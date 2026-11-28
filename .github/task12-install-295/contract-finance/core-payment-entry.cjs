@@ -129,6 +129,7 @@ async function main() {
     else if(precision) await withCombinedExpenseWitness349(receipt,consume,{...source,...material});
     else if(expenseWitness346) await install(receipt,consume,material,count);
     else await install(receipt,consume,material);
+    if(paymentRefund && receipt.consumerFailure) throw new Error(receipt.consumerFailure.code ?? 'PAYMENT_REFUND_353_CONSUMER_FAILURE');
     assert.equal(receipt.forward320.sourceTree,source.sourceTree);
     assert.equal(receipt.forward320.ledgerSha256,expenseWitness346?source.predecessor334.ledgerSha256:source.ledgerSha256);
     assert.equal(receipt.forward320.sameBaseB7,true);
