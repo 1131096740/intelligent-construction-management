@@ -878,6 +878,7 @@ async function main(args) {
         const chain = outcome.match(/TASK426_PROJECT_CHAIN_PROOF (\{[^\n]+\})/u);
         assert.ok(proof && chain);
         assert.equal(receipt.activeArchiveObservation?.acl, "RESTORED", "TASK426_ACTIVE_ARCHIVE_ACL_UNPROVEN");
+        assert.equal(receipt.activeArchiveObservation?.projectionAcl, "RESTORED", "TASK426_PROJECTION_ACL_UNPROVEN");
         receipt.activeArchiveQualification = { temporaryProjectLockColumns: true, temporaryFactAndImpactReadColumns: true, temporaryImpactWriterExecute: true,
           temporaryProjectScopedCloseAggregate: true,
           readColumnsNotRowScoped: true,

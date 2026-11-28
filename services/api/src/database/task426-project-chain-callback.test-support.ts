@@ -189,7 +189,17 @@ export async function runProjectChainCallback(input: {
     const result = await verifyProjectChainPayment({ call: financeCall, withPaymentCreation, observer, runtimeRead: runtime as unknown as PrismaClient,
       projectId: seed.project.id, contractId, settlementId: settlement.negativeId, positiveSettlementId: settlement.positiveId,
       companyId, passwordFor: role => actors[actorIndex(role)].password, date: today });
-    const projection = await financeCall("finance_director", `/operating-projections/project/${seed.project.id}?numericProtocolVersion=2`);
+    const manifest: { select: Record<string, string[]> } = require("../../../../.github/task12-install-295/contract-finance/issue-ordered/issue426-company-read-acl.json");
+    const [projectionFunctions] = await runtime.$queryRaw<Array<{ ready: boolean }>>`SELECT
+      has_function_privilege(current_user,'public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND
+      has_function_privilege(current_user,'public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)','EXECUTE') AND
+      has_function_privilege(current_user,'public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)','EXECUTE') AS ready`;
+    expect(projectionFunctions).toEqual({ready:true});
+    const entries = Object.entries(manifest.select).flatMap(([table, columns]) => columns.map(column => ({ table, column })));
+    const { withProjectionAcl }: { withProjectionAcl: <T>(options: { owner: PrismaClient; entries: Array<{table:string;column:string}>; run: () => Promise<T>; restored: () => void }) => Promise<T> } =
+      require("../../test-support/task426-projection-acl.cjs");
+    return await withProjectionAcl({ owner, entries, restored: () => process.stdout.write("TASK426_PROJECTION_ACL_RESTORED\n"), run: async () => {
+      const projection = await financeCall("finance_director", `/operating-projections/project/${seed.project.id}?numericProtocolVersion=2`);
     expect(projection.status).toBe(200);
     expect(projection.body).toMatchObject({ scope: { label: "单项目口径", projectCount: 1 },
       operating: { confirmedCostYuan: "100.0000" }, actualFunds: { projectExternalPaidCents: "10000" } });
@@ -197,7 +207,8 @@ export async function runProjectChainCallback(input: {
     expect(details.status).toBe(200);
     expect((details.body as unknown as { items: Array<{ sourceBusinessId: string }> }).items)
       .toEqual(expect.arrayContaining([expect.objectContaining({ sourceBusinessId: input.contractVersionId })]));
-    return { ...result, ...settlement, lineCreationQualified, operatingProjectionHttpCovered: true };
+      return { ...result, ...settlement, lineCreationQualified, operatingProjectionHttpCovered: true };
+    } });
   } finally {
     try { await signed?.close(); } finally {
       try { await financeApp?.close(); } finally {

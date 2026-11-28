@@ -4,7 +4,8 @@ function projectActiveArchiveObservation(result) {
   const output = typeof result?.stdout === 'string' ? result.stdout : '';
   return {
     outcome: result?.status === 0 ? 'EXIT_ZERO' : result?.error?.code === 'ETIMEDOUT' ? 'TIMEOUT' : result?.signal ? 'SIGNALED' : 'EXIT_NONZERO',
-    acl: /(?:^|\n)TASK426_ACTIVE_ARCHIVE_ACL_RESTORED(?:\r?\n|$)/u.test(output) ? 'RESTORED' : 'UNPROVEN'
+    acl: /(?:^|\n)TASK426_ACTIVE_ARCHIVE_ACL_RESTORED(?:\r?\n|$)/u.test(output) ? 'RESTORED' : 'UNPROVEN',
+    projectionAcl: /(?:^|\n)TASK426_PROJECTION_ACL_RESTORED(?:\r?\n|$)/u.test(output) ? 'RESTORED' : 'UNPROVEN'
   };
 }
 function observeActiveArchiveCommand(previous, phase, command, result) {
