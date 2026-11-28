@@ -364,6 +364,8 @@ describe("A07 original ten-column mechanical real source",()=>{
       const draft=await createTask09Draft(server,"capped","equipment_rental");expect(draft.contract).toMatchObject({contractTypeKey:"equipment_rental"});expect((await saveTask09Draft(server,draft,"equipment_rental",layout.id)).status).toBe(200);
       const get=async(path:string)=>{const r=await fetch(draft.base+path,{headers:draft.headers});expect(r.status).toBe(200);return r.json();};
       const before=await get("/document-body");const ordinary=before.blocks.find((x:{editable:boolean;text:string})=>x.editable&&x.text.startsWith("甲方因工程施工需要租赁乙方的机械设备"));expect(ordinary).toBeDefined();
+      expect(before.blocks.find((x:{id:string})=>x.id==="6cfc904be153f1c805a39018e1918824863827410ebe675e407ddb1c5c067ac0")).toMatchObject({format:{fontFamily:"方正小标宋简体",fontSizePt:22}});
+      expect(before.blocks.find((x:{text:string})=>x.text.startsWith("第一条  租赁机械设备名称"))).toMatchObject({format:{fontFamily:"黑体",fontSizePt:14}});
       const manualText=ordinary.text+"原十列机械人工补充条款保留。";
       const save=async(final:boolean)=>{
         const wb=await get("/workbench");
@@ -638,14 +640,15 @@ describe("A07 PAGE server-owned public failure boundaries", () => {
       const draft = await createTask09Draft(server, "capped", "equipment_rental");
       const save = await saveTask09Draft(server, draft, "equipment_rental", layout.id); expect(save.status === 200 ? "OK" : await save.text()).toBe("OK");
       const response = await fetch(draft.base + "/workbench", { headers: draft.headers }); expect(response.status).toBe(200); const wb = await response.json();
-      expect(wb.version.draftData.documentRenderProfile).toEqual({ pageNumberVersion: pageVersion });
+      expect(wb.version.draftData.documentRenderProfile).toEqual({ pageNumberVersion: pageVersion, typographyVersion: "reviewed-original-mechanical-primary-secondary-roles-v1" });
       return { server, layout, draft, wb };
     } catch (cause) { await server.processor.onApplicationShutdown(); await server.app.close(); throw cause; }
   }
-  it.each(["unknown", "null", "mixed"] as const)("refuses persisted %s PAGE profiles even when the client omits metadata", async vector => {
+  it.each(["unknown", "null", "mixed", "typographyWithoutPage"] as const)("refuses persisted %s PAGE profiles even when the client omits metadata", async vector => {
     const { server, layout, draft, wb } = await fixture();
     try {
       const profile = vector === "unknown" ? { pageNumberVersion: "unsupported-page-version" } : vector === "null" ? { pageNumberVersion: null }
+        : vector === "typographyWithoutPage" ? { typographyVersion: "reviewed-original-mechanical-primary-secondary-roles-v1" }
         : { pageNumberVersion: pageVersion, typographyVersion: "reviewed-mechanical-primary-secondary-roles-v1" };
       await server.store.prisma.contractVersion.update({ where: { id: draft.version.id }, data: { draftData: { ...wb.version.draftData, documentRenderProfile: profile } } });
       const before = await fetch(draft.base + "/workbench", { headers: draft.headers }).then(response => response.json());
@@ -671,7 +674,17 @@ describe("A07 PAGE server-owned public failure boundaries", () => {
       const after = await fetch(draft.base + "/workbench", { headers: draft.headers }).then(response => response.json()); expect(after.version).toEqual(wb.version);
       const omitted = await saveTask09Draft(server, draft, "equipment_rental", layout.id); expect(omitted.status).toBe(200);
       const restored = await fetch(draft.base + "/workbench", { headers: draft.headers }).then(response => response.json());
-      expect(restored.version.draftData.documentRenderProfile).toEqual({ pageNumberVersion: pageVersion });
+      expect(restored.version.draftData.documentRenderProfile).toEqual({ pageNumberVersion: pageVersion, typographyVersion: "reviewed-original-mechanical-primary-secondary-roles-v1" });
+    } finally { await server.processor.onApplicationShutdown(); await server.app.close(); }
+  });
+  it("preserves an existing page-only mechanical draft when saved again", async () => {
+    const { server, layout, draft, wb } = await fixture();
+    try {
+      await server.store.prisma.contractVersion.update({ where: { id: draft.version.id }, data: { draftData: { ...wb.version.draftData, documentRenderProfile: { pageNumberVersion: pageVersion } } } });
+      const saved = await saveTask09Draft(server, draft, "equipment_rental", layout.id);
+      expect(saved.status === 200 ? "OK" : await saved.text()).toBe("OK");
+      const after = await fetch(draft.base + "/workbench", { headers: draft.headers }).then(response => response.json());
+      expect(after.version.draftData.documentRenderProfile).toEqual({ pageNumberVersion: pageVersion });
     } finally { await server.processor.onApplicationShutdown(); await server.app.close(); }
   });
   it.each(["missingValue", "missingBody", "wrongValue", "wrongBody", "nullValue", "nullBody", "wrongSource", "wrongEngine", "wrongMoney", "typographyBody", "typographyValue", "dateBody", "dateValue", "taxValue"] as const)("refuses frozen %s PAGE metadata before any template read or generated upload", async vector => {

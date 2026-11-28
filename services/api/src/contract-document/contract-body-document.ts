@@ -74,9 +74,10 @@ export const REVIEWED_MATERIAL_TYPOGRAPHY_V3_VERSION = "reviewed-material-primar
 export const REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION = "reviewed-material-primary-secondary-body25-v4";
 export const REVIEWED_MECHANICAL_SOURCE_SHA256 = "b846a2f93a3f118581a58fe137b9a74c0433a7faa271eed1569068da6d5cef89";
 export const REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION = "reviewed-mechanical-primary-secondary-roles-v1";
+export const REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION = "reviewed-original-mechanical-primary-secondary-roles-v1";
 export const REVIEWED_GENERIC_SOURCE_SHA256 = "ef9b75b39a487903d33bfc239f7c9754b8172ff1a1f6c6b6b3ba20178e098e5d";
 export const REVIEWED_GENERIC_TYPOGRAPHY_VERSION = "reviewed-generic-primary-roles-v1";
-export type ReviewedTypographyVersion = typeof REVIEWED_MATERIAL_TYPOGRAPHY_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V2_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V3_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION | typeof REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_LABOR_TYPOGRAPHY_VERSION | typeof REVIEWED_GENERIC_TYPOGRAPHY_VERSION;
+export type ReviewedTypographyVersion = typeof REVIEWED_MATERIAL_TYPOGRAPHY_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V2_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V3_VERSION | typeof REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION | typeof REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_LABOR_TYPOGRAPHY_VERSION | typeof REVIEWED_GENERIC_TYPOGRAPHY_VERSION;
 export function isReviewedTypographyVersion(value: unknown): value is ReviewedTypographyVersion {
   return typeof value === "string" && Object.hasOwn(REVIEWED_TYPOGRAPHY_POLICIES, value);
 }
@@ -133,10 +134,14 @@ export function readContractBodyRenderProfile(draftData: unknown): ContractBodyR
   if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
   const profile = value as Record<string, unknown>;
   if (Object.hasOwn(profile, "pageNumberVersion")) {
-    if (Object.keys(profile).length !== 1 || profile.pageNumberVersion !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION) return invalid();
-    return { pageNumberVersion: REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION };
+    const typographyVersion = profile.typographyVersion;
+    if (profile.pageNumberVersion !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION ||
+      (Object.keys(profile).length !== 1 && !(Object.keys(profile).length === 2 && typographyVersion === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION))) return invalid();
+    return { pageNumberVersion: REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION,
+      ...(typographyVersion === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION ? { typographyVersion } : {}) };
   }
   const hasLaborTypography = Object.hasOwn(profile, "typographyVersion") && profile.typographyVersion === REVIEWED_LABOR_TYPOGRAPHY_VERSION;
+  if (profile.typographyVersion === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION) return invalid();
   const hasSignatureDate = Object.hasOwn(profile, "signatureDateVersion");
   if (Object.keys(profile).length !== (hasLaborTypography ? 2 : 1) + (hasSignatureDate ? 1 : 0) ||
     (hasSignatureDate && (profile.signatureDateVersion !== REVIEWED_MATERIAL_SIGNATURE_DATE_VERSION || profile.typographyVersion !== REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION)) ||
@@ -194,6 +199,28 @@ const REVIEWED_MATERIAL_PRIMARY_SECONDARY_ROLE_CONTEXT = [
   { id: "47ed4b1e12d481f93d46b90f4680d85c23335d96bd18824547e4760127b63bd4", text: "第十九条  合同生效、合同的终止与解除", family: "黑体", sizePt: 14 },
   { id: "ff018d5aaa492b1a0055fcb9d50d23e85aa52b562a7f8cf940d7cb0f59683d0c", text: "第二十条  工作联络", family: "黑体", sizePt: 14 },
   { id: "8612ac838c3965a150d63f65bdc87b3b758ec008b63567c13f48a2b4dca61fb9", text: "第二十一条  其他约定事项", family: "黑体", sizePt: 14 },
+] as const;
+
+// The original ten-column master has its own source-bound title and clause roles.
+const REVIEWED_ORIGINAL_MECHANICAL_ROLE_CONTEXT = [
+  { id: "4ff5e668ad51fb77fc485a94cc24f4a615b68005f69df3fa1087ce536f802aa9", text: "{合同名称}", family: "方正小标宋简体", sizePt: 22 },
+  { id: "6cfc904be153f1c805a39018e1918824863827410ebe675e407ddb1c5c067ac0", text: "{合同名称}", family: "方正小标宋简体", sizePt: 22 },
+  { id: "8b9305032b5018b3ab5a5455d8dd2895623fe666e0b9d95b314f11f062d6e83b", text: "第一条  租赁机械设备名称、规格型号、数量及金额", family: "黑体", sizePt: 14 },
+  { id: "5c88b6cf4ad3446e5ff99a38950568da563ee03930dcb64f7697d4662bb24c4d", text: "第二条  合同期限", family: "黑体", sizePt: 14 },
+  { id: "2a6195e4291140447c23f452619cf8a77f509ca6f0fe2baf28393c4a98856ccb", text: "2.具体设备租赁期限的计算", family: "楷体_GB2312", sizePt: 14 },
+  { id: "f7e1bee503d25270728fa9984374e4de5568cd369c9446b02ce2e1a5f0081a58", text: "第三条  机械设备进出场交接与验收", family: "黑体", sizePt: 14 },
+  { id: "dde8d597439bc02786e60e3a1812f45b55ef9bf1766db6e8a0e7f69fc5273455", text: "第四条  租金及对账结算方式", family: "黑体", sizePt: 14 },
+  { id: "5fa8db85f1fd53e2b7c0e71d4d903643ce2089e620aae8d89d60c8b329717bd9", text: "第五条  发票有关事项", family: "黑体", sizePt: 14 },
+  { id: "6b98f253bba704bad8854c60b6021868897841eee6729657c9114ae21c6748fc", text: "2.甲乙双方开票信息", family: "楷体_GB2312", sizePt: 14 },
+  { id: "d638f939513fdea19dbdf0fde04b0b96e9a05fee87f973eb5e5aeecef431c020", text: "3.增值税发票开具时间和类型的要求：", family: "楷体_GB2312", sizePt: 14 },
+  { id: "01709dec0da122000e1020a7c8ec8648c0814018b64b87dcc239f7aba0d3eb7b", text: "第六条  支付", family: "黑体", sizePt: 14 },
+  { id: "f80e4feb643d8f3aa41704c51c55360b700e018cfd201b62947d07416e7e920c", text: "第七条  双方权利义务", family: "黑体", sizePt: 14 },
+  { id: "2c35fe07067c60915b1a0c33d99f5bd70ed9992b0769990ef56a8b4a60aadf9b", text: "第八条  违约责任", family: "黑体", sizePt: 14 },
+  { id: "d678f32377a388ca62a2fda64682ea6799035c44dd1515f80f0fca695b423ab1", text: "第九条  保密", family: "黑体", sizePt: 14 },
+  { id: "3324edb66e279b994d4f490df190922969d28785b29d267bfc85b4a205f217fd", text: "第十条  不可抗力", family: "黑体", sizePt: 14 },
+  { id: "ce325c52202e2313adb86f34ff66955fd4459d191f795ff8408879c4a67170e4", text: "第十一条  争议的解决", family: "黑体", sizePt: 14 },
+  { id: "4163d01e69ca506f653632770642a9c89015d04757161f2ad15fa54f4bfd188d", text: "第十二条  合同生效、合同的终止与解除", family: "黑体", sizePt: 14 },
+  { id: "1e9e35909e5a2f84e2b04a76d966dc43d17e69940455bcd9dc5c64d1d3d27314", text: "第十三条  其他", family: "黑体", sizePt: 14 },
 ] as const;
 
 // Mechanical V1 changes only the sixteen reviewed main-contract source roles.
@@ -430,6 +457,7 @@ const REVIEWED_TYPOGRAPHY_POLICIES = {
   [REVIEWED_MATERIAL_TYPOGRAPHY_V3_VERSION]: { sourceSha256: REVIEWED_MATERIAL_SOURCE_SHA256, context: REVIEWED_MATERIAL_PRIMARY_SECONDARY_ROLE_CONTEXT },
   [REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION]: { sourceSha256: REVIEWED_MATERIAL_SOURCE_SHA256, context: REVIEWED_MATERIAL_PRIMARY_SECONDARY_ROLE_CONTEXT },
   [REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION]: { sourceSha256: REVIEWED_MECHANICAL_SOURCE_SHA256, context: REVIEWED_MECHANICAL_ROLE_CONTEXT },
+  [REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION]: { sourceSha256: REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256, context: REVIEWED_ORIGINAL_MECHANICAL_ROLE_CONTEXT },
   [REVIEWED_LABOR_TYPOGRAPHY_VERSION]: { sourceSha256: REVIEWED_LABOR_SOURCE_SHA256, context: REVIEWED_LABOR_PRIMARY_ROLE_CONTEXT },
   [REVIEWED_GENERIC_TYPOGRAPHY_VERSION]: { sourceSha256: REVIEWED_GENERIC_SOURCE_SHA256, context: REVIEWED_GENERIC_PRIMARY_ROLE_CONTEXT }
 } as const;
@@ -1051,9 +1079,12 @@ export function renderContractBody(source: Buffer, mapped: Buffer, input: Contra
   }
   const hasPageValue = Object.hasOwn(values, "contract.pageNumberVersion");
   const hasPageOption = Object.hasOwn(options, "pageNumberVersion");
+  if (options.typographyVersion === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION && (!hasPageValue || !hasPageOption)) {
+    throw new BadRequestException("合同页码呈现版本无法核对，请联系管理员处理");
+  }
   if ((hasPageValue || hasPageOption) && (!hasPageValue || !hasPageOption ||
     values["contract.pageNumberVersion"] !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION || options.pageNumberVersion !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION ||
-    hasTypographyVersion || hasTypographyOption || hasDateValue || hasDateOption || hasReviewedTaxVersion ||
+    ((hasTypographyVersion || hasTypographyOption) && options.typographyVersion !== REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION) || hasDateValue || hasDateOption || hasReviewedTaxVersion ||
     values["contract.renderSemanticVersion"] !== CONTRACT_BODY_MONEY_SEMANTICS_VERSION)) {
     throw new BadRequestException("合同页码呈现版本无法核对，请联系管理员处理");
   }

@@ -29,7 +29,7 @@ import { compareContractDocumentSnapshots } from "./contract-document-comparison
 import { renderContractDocx } from "./contract-docx-renderer";
 import { appendLegacySignatureBankFields, prepareLegacyPartyRoleBindings, removeMechanicalPartyDetailsFromLegacyDocx } from "./contract-mechanical-party-placement";
 import { appendLaborFinalPartyPageToDocx, applyLaborMainSignaturePageToDocx, LABOR_MAIN_SIGNATURE_PAGE_VERSION } from "./contract-labor-final-party-page";
-import { MAPPED_MATERIAL_SIGNATURE_GATE, MAPPED_GENERIC_BODY_GATE, MAPPED_GENERIC_LEGACY_GATE, type PartyPlacementVersion, LEGACY_BODY_SIGNATURE_VERSION, LEGACY_SIGNATURE_BANK_VERSION, LEGACY_MECHANICAL_SOURCE_BOUND_VERSION, BUILT_IN_PARTY_PLACEMENT_VERSION, SIGNATURE_SUPPLEMENT_PLACEMENT_VERSION, SIGNATURE_SUPPLEMENT_COMPANY_VERSION, SIGNATURE_SUPPLEMENT_PAGE_VERSION, builtInPartyPlacementKind, REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION, REVIEWED_MATERIAL_SIGNATURE_DATE_VERSION, finalizeContractBodyLineBoxScope, REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION, reviewedTypographySourceSha256, isReviewedTypographyVersion, REVIEWED_LABOR_SOURCE_SHA256, REVIEWED_LABOR_TAX_BINDING_VERSION, REVIEWED_LABOR_TYPOGRAPHY_VERSION, isContractBodyTableLayoutVersion, prepareContractBodyTableMargins, CONTRACT_BODY_MONEY_SEMANTICS_VERSION, renderContractBody } from "./contract-body-document";
+import { MAPPED_MATERIAL_SIGNATURE_GATE, MAPPED_GENERIC_BODY_GATE, MAPPED_GENERIC_LEGACY_GATE, type PartyPlacementVersion, LEGACY_BODY_SIGNATURE_VERSION, LEGACY_SIGNATURE_BANK_VERSION, LEGACY_MECHANICAL_SOURCE_BOUND_VERSION, BUILT_IN_PARTY_PLACEMENT_VERSION, SIGNATURE_SUPPLEMENT_PLACEMENT_VERSION, SIGNATURE_SUPPLEMENT_COMPANY_VERSION, SIGNATURE_SUPPLEMENT_PAGE_VERSION, builtInPartyPlacementKind, REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION, REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION, REVIEWED_MATERIAL_SIGNATURE_DATE_VERSION, finalizeContractBodyLineBoxScope, REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION, reviewedTypographySourceSha256, isReviewedTypographyVersion, REVIEWED_LABOR_SOURCE_SHA256, REVIEWED_LABOR_TAX_BINDING_VERSION, REVIEWED_LABOR_TYPOGRAPHY_VERSION, isContractBodyTableLayoutVersion, prepareContractBodyTableMargins, CONTRACT_BODY_MONEY_SEMANTICS_VERSION, renderContractBody } from "./contract-body-document";
 import { assertContractBodyPdfRuntimeLock, convertContractBodyDocxToPdf } from "./contract-body-pdf-converter";
 import { laborFinalPartyNames } from "./contract-labor-final-party-page";
 import { LABOR_FONT_CHECK_ERROR, LABOR_NAME_GLYPH_ERROR } from "./labor-font-coverage";
@@ -1194,12 +1194,17 @@ export class ContractDocumentProcessor
     }
     const hasPageBody = Boolean(snapshot.bodyDocument && Object.hasOwn(snapshot.bodyDocument, "pageNumberVersion"));
     const hasPageValue = Object.hasOwn(values, "contract.pageNumberVersion");
+    if ((snapshot.bodyDocument?.typographyVersion === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION ||
+      values["contract.typographyVersion"] === REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION) && (!hasPageBody || !hasPageValue)) {
+      throw new Error("合同页码呈现版本无法核对，请联系管理员处理");
+    }
     if ((hasPageBody || hasPageValue) && (!hasPageBody || !hasPageValue ||
       snapshot.bodyDocument?.pageNumberVersion !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION || values["contract.pageNumberVersion"] !== REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION ||
       snapshot.bodyDocument?.sourceSha256 !== REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256 || snapshot.bodyDocument?.pdfEngine !== "docx4j-17.3.5" ||
       snapshot.bodyDocument?.renderSemanticVersion !== CONTRACT_BODY_MONEY_SEMANTICS_VERSION ||
-      Object.hasOwn(snapshot.bodyDocument, "typographyVersion") || Object.hasOwn(snapshot.bodyDocument, "signatureDateVersion") ||
-      Object.hasOwn(values, "contract.typographyVersion") || Object.hasOwn(values, "contract.signatureDateVersion") || Object.hasOwn(values, "contract.reviewedLaborTaxBindingVersion"))) {
+      ((Object.hasOwn(snapshot.bodyDocument, "typographyVersion") || Object.hasOwn(values, "contract.typographyVersion")) &&
+        (snapshot.bodyDocument?.typographyVersion !== REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION || values["contract.typographyVersion"] !== REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION)) ||
+      Object.hasOwn(snapshot.bodyDocument, "signatureDateVersion") || Object.hasOwn(values, "contract.signatureDateVersion") || Object.hasOwn(values, "contract.reviewedLaborTaxBindingVersion"))) {
       throw new Error("合同页码呈现版本无法核对，请联系管理员处理");
     }
     const hasDateBody = Boolean(snapshot.bodyDocument && Object.hasOwn(snapshot.bodyDocument, "signatureDateVersion"));

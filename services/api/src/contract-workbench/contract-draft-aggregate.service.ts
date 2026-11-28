@@ -42,7 +42,7 @@ import { ContractWorkbenchService } from "./contract-workbench.service";
 import { CONTRACT_BASIC_ENTRY_DEFINITION, CONTRACT_SETTLEMENT_MODE_ENTRY_DEFINITION, contractBasicEntryValues, resolveContractTemplateEntry, resolveContractBillEntries } from "./contract-business-entry-definition";
 import { projectContractDraftOperationCapabilities } from "./contract-mutation-authority";
 import { mappedLayoutSourceForVersion } from "../contract-template/layout-field-mapping";
-import { REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION, assertReviewedOriginalMechanicalPageSource, CONTRACT_BODY_RENDER_PROFILE_KEY, REVIEWED_MATERIAL_SIGNATURE_DATE_VERSION, REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION, REVIEWED_MECHANICAL_SOURCE_SHA256, REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION, assertReviewedTypographySource, REVIEWED_LABOR_SOURCE_SHA256, REVIEWED_LABOR_TAX_BINDING_VERSION, REVIEWED_LABOR_TYPOGRAPHY_VERSION, REVIEWED_GENERIC_SOURCE_SHA256, REVIEWED_GENERIC_TYPOGRAPHY_VERSION, readContractBodyRenderProfile, upgradeReviewedLaborTaxPlan, normalizeContractBodyPlan } from "../contract-document/contract-body-document";
+import { REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256, REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION, assertReviewedOriginalMechanicalPageSource, CONTRACT_BODY_RENDER_PROFILE_KEY, REVIEWED_MATERIAL_SIGNATURE_DATE_VERSION, REVIEWED_MATERIAL_SOURCE_SHA256, REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION, REVIEWED_MECHANICAL_SOURCE_SHA256, REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION, REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION, assertReviewedTypographySource, REVIEWED_LABOR_SOURCE_SHA256, REVIEWED_LABOR_TAX_BINDING_VERSION, REVIEWED_LABOR_TYPOGRAPHY_VERSION, REVIEWED_GENERIC_SOURCE_SHA256, REVIEWED_GENERIC_TYPOGRAPHY_VERSION, readContractBodyRenderProfile, upgradeReviewedLaborTaxPlan, normalizeContractBodyPlan } from "../contract-document/contract-body-document";
 import type {
   SaveContractDraftAggregateDto,
   SaveContractDraftAttachmentDto
@@ -510,7 +510,7 @@ export class ContractDraftAggregateService {
         }
         delete draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY];
         let reviewedLaborTaxBindingVersion: typeof REVIEWED_LABOR_TAX_BINDING_VERSION | undefined;
-        let typographyVersion: typeof REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION | typeof REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_LABOR_TYPOGRAPHY_VERSION | typeof REVIEWED_GENERIC_TYPOGRAPHY_VERSION | undefined;
+        let typographyVersion: typeof REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION | typeof REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_LABOR_TYPOGRAPHY_VERSION | typeof REVIEWED_GENERIC_TYPOGRAPHY_VERSION | undefined;
         if (effectiveLayoutTemplateVersionId && (input.draft.numericProtocolVersion === 2 || version.numericProtocolVersion === 2)) {
           const selected = await tx.contractLayoutTemplateVersion.findUnique({ where: { id: effectiveLayoutTemplateVersionId } });
           if (!selected) throw new BadRequestException("原已选合同模板不存在，请保留当前正文并重新选择模板");
@@ -531,7 +531,15 @@ export class ContractDraftAggregateService {
             draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY] = { typographyVersion };
           } else if (selectedSourceSha256 === REVIEWED_ORIGINAL_MECHANICAL_SOURCE_SHA256) {
             assertReviewedOriginalMechanicalPageSource(selectedSource.buffer);
-            draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY] = { pageNumberVersion: REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION };
+            const preserveLegacy = effectiveLayoutTemplateVersionId === version.layoutTemplateVersionId &&
+              currentBodyRenderProfile?.typographyVersion !== REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION;
+            if (preserveLegacy) {
+              draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY] = { pageNumberVersion: REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION };
+            } else {
+              assertReviewedTypographySource(selectedSource.buffer, REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION);
+              typographyVersion = REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION;
+              draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY] = { pageNumberVersion: REVIEWED_ORIGINAL_MECHANICAL_PAGE_NUMBER_VERSION, typographyVersion };
+            }
           } else if (selectedSourceSha256 === REVIEWED_GENERIC_SOURCE_SHA256) {
             assertReviewedTypographySource(selectedSource.buffer, REVIEWED_GENERIC_TYPOGRAPHY_VERSION);
             typographyVersion = REVIEWED_GENERIC_TYPOGRAPHY_VERSION;
