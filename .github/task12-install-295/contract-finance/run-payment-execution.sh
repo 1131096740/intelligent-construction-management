@@ -48,7 +48,6 @@ const baseline = require(prepared + '/prepared/context/workspace/services/api/pr
 require(plan + '/' + source.mode + '-profile.cjs').assertRuntimeBaseline(baseline);
 JS
 fi
-if [[ $count == 353 && $host_only == false ]]; then exit 64; fi
 if [[ $host_only == false ]]; then
   build=$(cd "$4" && pwd -P)
   image=$(cat "$build/image.id")
