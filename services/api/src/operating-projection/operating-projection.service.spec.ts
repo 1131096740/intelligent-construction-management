@@ -132,6 +132,46 @@ describe("OperatingProjectionService", () => {
     expect(afterRefund.integrity.notices).toContain("原公共现金费用已有归属确认，后续退款或更正影响承担关系的范围待核对。");
   });
 
+  it("nets a same-project refund from the original downstream payments without changing confirmed cost", async () => {
+    const readAt = new Date("2026-11-26T02:00:00.000Z");
+    const occurredAt = new Date("2026-11-20T00:00:00.000Z");
+    const paymentFacts = ["execution-1", "execution-2"].map((execution, index) => ({
+      id: `payment-fact-${index}`, projectId: project.id, sourceType: "payment_execution", sourceBusinessId: execution,
+      sourceVersion: 1, sourceBusinessCode: execution, occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: null,
+      affiliateNameSnapshot: null, factKind: "downstream_payment", operatingLevel: "project", evidenceLevel: "A",
+      amountCents: 6000n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {}, subjectSnapshot: {}, entryKind: "original"
+    }));
+    const impacts = paymentFacts.map((row, index) => ({ id: `payment-impact-${index}`, factId: row.id,
+      sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId, impactKind: "company_project_funds_decrease",
+      amountCents: 6000n, numericProtocolVersion: 1, direction: "decrease", subjectKind: null, subjectId: null }));
+    const tx = { ...emptyProjectionTx(readAt, [project]),
+      paymentExecutionRefund: { findMany: jest.fn().mockImplementation(async (query: { where: { receivedAt: { lte: Date }; createdAt: { lte: Date } } }) => {
+        const row = { id: "refund-1", projectId: project.id, paymentExecutionId: "execution-1", amountCents: 2000n,
+          receivedAt: new Date("2026-11-25T00:00:00.000Z"), createdAt: occurredAt };
+        return row.receivedAt <= query.where.receivedAt.lte && row.createdAt <= query.where.createdAt.lte ? [row] : [];
+      }) }
+    };
+    tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, overviewVisibility([project.id]) as never,
+      zeroRiskReader() as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+    );
+    const beforeRefund = await service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-24" });
+    expect(beforeRefund.actualFunds.projectExternalPaidCents).toBe("12000");
+    tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+    const view = await service.getProjectView("finance", { projectId: project.id });
+    expect(view.operating.confirmedCostCents).toBe("0");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(tx.paymentExecutionRefund.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.paymentExecutionRefund.findMany.mock.calls[1][0]).toMatchObject({
+      where: { projectId: { in: [project.id] }, paymentExecutionId: { in: ["execution-1", "execution-2"] },
+        receivedAt: { lte: readAt }, createdAt: { lte: readAt } },
+      select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }
+    });
+  });
+
   it("returns each exact reimbursement line and only the linked whole-cent cost in a company view", async () => {
     const readAt = new Date("2026-11-26T02:00:00Z");
     const occurredAt = new Date("2026-11-20T00:00:00Z");

@@ -1728,6 +1728,7 @@ export class OperatingProjectionStreamAccumulator {
   private confirmedProjectOutflowsCents = 0n;
   private constructionEnterprisePaidCents = 0n;
   private projectExternalPaidCents = 0n;
+  private readonly paymentExecutionOutflows = new Map<string, { projectId: string; amountCents: bigint }>();
   private readonly costByBearingCompany = new Map<string, { kind: string; id: string; name: string | null; costCents: bigint }>();
   private unattributedCostCents = 0n;
   private publicCashCostCents = 0n;
@@ -1983,7 +1984,14 @@ export class OperatingProjectionStreamAccumulator {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
         if (fact.factKind === "downstream_payment") {
-          this.projectExternalPaidCents += nonNegative(-state.downstreamExternalCashNetCents);
+          const outflow = nonNegative(-state.downstreamExternalCashNetCents);
+          this.projectExternalPaidCents += outflow;
+          if (fact.sourceType === "payment_execution" && outflow > 0n) {
+            const previous = this.paymentExecutionOutflows.get(fact.sourceBusinessId);
+            if (previous && previous.projectId !== fact.projectId) throw new Error("付款经营事实项目不一致");
+            if (!previous && this.paymentExecutionOutflows.size >= (this.context.maxSourceReferenceTotals ?? Infinity)) throw new ProjectionResourceBudgetExceededError();
+            this.paymentExecutionOutflows.set(fact.sourceBusinessId, { projectId: fact.projectId, amountCents: (previous?.amountCents ?? 0n) + outflow });
+          }
         }
         if (this.context.collectSourceReferenceTotals) {
           for (const sourceReferenceId of sourceReferenceIds(fact.sourceSnapshot)) {
@@ -2042,6 +2050,7 @@ export class OperatingProjectionStreamAccumulator {
         notices: [...this.notices]
       } satisfies ProjectionAggregateSeed,
       suppressedSettlementFactIds: this.context.settlementDeduplication?.suppressedFactIds ?? new Set<string>(),
+      paymentExecutionOutflows: this.paymentExecutionOutflows,
       integrityFacts: this.integrityFacts,
       restrictionCashContext: {
         conflict: this.restrictionConflict,

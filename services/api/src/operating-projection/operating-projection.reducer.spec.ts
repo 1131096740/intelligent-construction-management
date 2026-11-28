@@ -2057,3 +2057,25 @@ describe("G3/FND-22 成本主体归属读侧", () => {
     });
   });
 });
+
+describe("退款原付款选择", () => {
+  it("只记录纳入投影的实付款，不把历史期初或其他来源当作实付款", () => {
+    const payment = fact({ id: "payment", projectId: "project-1", sourceType: "payment_execution", sourceBusinessId: "exec-1",
+      factKind: "downstream_payment", amountCents: 6000n,
+      impacts: [{ id: "payment-cash", impactKind: "company_project_funds_decrease", amountCents: 6000n, direction: "decrease" }] });
+    const opening = fact({ ...payment, id: "opening", sourceType: "historical_takeover", sourceBusinessId: "exec-1",
+      impacts: [{ id: "opening-cash", impactKind: "company_project_funds_decrease", amountCents: 3000n, direction: "decrease" }] });
+    const context = { scope: { kind: "project" as const, projectId: "project-1", projectIds: ["project-1"] }, cutoffAt: "2026-11-30T00:00:00Z" };
+    const read = (sourceType?: string) => {
+      const stream = new OperatingProjectionStreamAccumulator({ ...context, scope: { ...context.scope, filters: { sourceType } } });
+      for (const row of [opening, payment]) {
+        stream.startFacts([{ ...row, impacts: [] }]);
+        stream.addImpacts(row.impacts.map(impact => ({ ...impact, factId: row.id })));
+        stream.finishFacts();
+      }
+      return stream.result();
+    };
+    expect(read().paymentExecutionOutflows.get("exec-1")).toEqual({ projectId: "project-1", amountCents: 6000n });
+    expect(read("historical_takeover").paymentExecutionOutflows.size).toBe(0);
+  });
+});
