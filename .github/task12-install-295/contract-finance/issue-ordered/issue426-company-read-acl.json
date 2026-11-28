@@ -168,6 +168,7 @@
       "createdAt"
     ],
     "OperatingCostAttributionConfirmation": [
+      "id",
       "projectId",
       "status",
       "expenseCashCostLinkId",
