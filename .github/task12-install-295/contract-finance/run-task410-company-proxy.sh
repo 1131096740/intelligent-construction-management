@@ -92,7 +92,7 @@ if (( count >= 346 )); then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task410-runner-353.patch"
       [[ $(sha256sum "$runner" | cut -d' ' -f1) == 5d080311d9a08896ca8aa2a11ad5f9dceb90e892f07e5f51fe0959c11797075e ]] || exit 65
       patch --batch --forward --fuzz=0 --silent "$support" < "$plan/task410-support-353.patch"
-      [[ $(sha256sum "$support" | cut -d' ' -f1) == 487496c13ae398b68bb2d9de1ce6e239e909519adbecc5bf17835c2e391efa8c ]] || exit 65
+      [[ $(sha256sum "$support" | cut -d' ' -f1) == 2a32550e318afe8f22cf0001cdc5928e7d0e342da18e440d28a078de9eead316 ]] || exit 65
     fi
     node --check "$runner"
   fi
