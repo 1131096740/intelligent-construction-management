@@ -17,7 +17,7 @@ test('353 changes only the admitted mode and exact issue400 lane',()=>{
 });
 test('unimplemented and unknown shards are blocked, exact terminal enforced',()=>{
  assert.equal(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),undefined);
- assert.equal(gate.commandFor353('task398_shared_standard','candidate'),undefined);
+ assert.equal(gate.commandFor353('project_expense_finance','candidate'),undefined);
  assert.equal(gate.commandFor353('project_financing_quota','candidate','unknown'),undefined);
  const blocked=gate.unadmittedGroups353(manifest.coveredGroups);
  assert.ok(blocked.includes('remaining_dynamic_postgresql16'));
@@ -84,6 +84,13 @@ test('A28 maps to its original continuation lane and A29 is not invented as an i
 
 test('payment retains its original top-level lane',()=>{
  for(const id of ['payment_execution','employee_onboarding','general_procurement']) {
+  const before=old.commandFor352(id,'candidate');
+  assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
+ }
+});
+
+test('line A and Task398 entries preserve the 352 group lanes',()=>{
+ for(const id of ['line_a_real_db','task398_shared_standard','task398_browser','task398_browser_completion']) {
   const before=old.commandFor352(id,'candidate');
   assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }

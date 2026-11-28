@@ -14,7 +14,7 @@ if [[ ${3-} == --payment-refund-353 ]]; then
     issue417) [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64; issue_lane=true ;;
     pol275)
       [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
-    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|onboarding|procurement|historical-takeover-a28|historical-takeover-a29)
+    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|onboarding|procurement|line-a|task398-standard|browser-partial|browser-completion|historical-takeover-a28|historical-takeover-a29)
       [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64 ;;
     *)
   [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
@@ -190,6 +190,12 @@ if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ||
       company-proxy) bash "$plan/run-task410-company-proxy.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
       pfq) bash "$plan/run-pfq.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
       core-payment) bash "$plan/run-core-payment.sh" "$work/source" "$sha" --host-only core "$3" ;;
+      line-a) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" original --host-only ;;
+      task398-standard) for variant in standard-353 text-direct-353; do
+        bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work" "$variant" --host-only
+      done ;;
+      browser-partial|browser-completion) kind=${lane#browser-};
+        bash "$plan/browser-$kind/run-browser-$kind.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
       payment-execution) bash "$plan/run-payment-execution.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
       onboarding) bash "$plan/onboarding/run-onboarding295.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
       procurement) for kind in general16 project11; do
@@ -382,7 +388,7 @@ case "$lane" in
   task398-competition)
     bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work/browser" "$(if [[ $company_352 == true ]]; then printf %s competition-352; else printf %s competition-346; fi)" ;;
   task398-standard)
-    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true ]]; then
+    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then
       count=${3##*-}
       for variant in "standard-$count" "text-direct-$count"; do
         bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work/browser" "$variant"
@@ -412,7 +418,7 @@ case "$lane" in
   company-proxy) bash "$plan/run-task410-company-proxy.sh" "$root" "$work/source" "$sha" "$work/browser" ;;
   browser-partial|browser-completion)
     browser_args=()
-    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true ]]; then browser_args=("$3"); fi
+    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then browser_args=("$3"); fi
     bash "$plan/$lane/run-$lane.sh" "$root" "$work/source" "$sha" "$work/browser" ${browser_args[@]+"${browser_args[@]}"}
     ;;
   v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work/browser" "$lane" ${mode_args[@]+"${mode_args[@]}"} ;;
