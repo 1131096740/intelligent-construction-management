@@ -80,3 +80,20 @@ test('records only whitelisted postgres diagnostics', async () => {
   assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', code: 'INSTALLER_COMMAND_FAILED', sqlstate: '42501', permissionDenied: true });
   assert.doesNotMatch(JSON.stringify(receipt), /private|SQL/);
 });
+
+test('full restricted grant precheck has balanced SQL parentheses', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require('node:path').join(__dirname, 'entry.cjs'), 'utf8');
+  const sql = source.split('  const paymentGrantsSql = `')[1].split('`;\n')[0];
+  const balanced = text => {
+    let depth = 0, quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "'") { if (quoted && text[i + 1] === "'") { i++; continue; } quoted = !quoted; continue; }
+      if (!quoted && text[i] === '(') depth++;
+      if (!quoted && text[i] === ')' && --depth < 0) return false;
+    }
+    return !quoted && depth === 0;
+  };
+  assert.equal(balanced(sql), true);
+  assert.equal(balanced(sql.replace("AND a.privilege_type='EXECUTE')))\n    FROM pg_roles", "AND a.privilege_type='EXECUTE'))\n    FROM pg_roles")), false);
+});

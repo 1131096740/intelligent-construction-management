@@ -122,7 +122,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
         to_regprocedure('public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)'))
       AND has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE')
       AND NOT has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE WITH GRANT OPTION')
-      AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
+      AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')))
     FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime';`;
   const doBusiness = async () => {
   if (payment353) {
