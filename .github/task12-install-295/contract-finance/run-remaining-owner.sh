@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 case $#:${6-}:${7-} in
-  6:--signed-settlement-350:|7:--signed-settlement-350:--host-only|6:--company-history-352:|7:--company-history-352:--host-only)
+  6:--signed-settlement-350:|7:--signed-settlement-350:--host-only|6:--company-history-352:|7:--company-history-352:--host-only|6:--payment-refund-353:|7:--payment-refund-353:--host-only)
     [[ ${6-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64 ;;
   *)
     [[ $# == 5 || ( $# == 6 && ( $6 == --current-320 || $6 == --text-direct-330 || $6 == --payment-remainder-331 || $6 == --upward-archive-332 || $6 == --historical-settlement-334 || $6 == --expense-witness-34[69] ) ) ||
@@ -27,6 +27,7 @@ if [[ $# -ge 6 ]]; then
     --expense-witness-349) count=349 ;;
     --signed-settlement-350) count=350 ;;
     --company-history-352) count=352 ;;
+    --payment-refund-353) count=353 ;;
   esac
 fi
 [[ $sha =~ ^[a-f0-9]{40}$ && $(git -C "$root" rev-parse HEAD) == "$sha" ]] || exit 65
@@ -42,7 +43,7 @@ const source=require(sourceFile),terminal=require(terminalFile);
 if(source.sourceSha!==sha||!Object.hasOwn(require(profilesFile),lane))process.exit(65);
 if(mode!==undefined) {
   const count={'--current-320':329,'--text-direct-330':330,'--payment-remainder-331':331,'--upward-archive-332':332,
-    '--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352}[mode];
+    '--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352,'--payment-refund-353':353}[mode];
   if(source.mode!==mode.slice(2)||source.migrationCount!==count||source.predecessor?.migrationCount!==295||
      source.predecessor.ledgerSha256!==terminal.final||source.tails.length!==count-295) process.exit(65);
   if(count===332) require(upwardProfile).assertSource(source,sha,terminal.final);
@@ -173,9 +174,10 @@ const receipt={status:'REMAINING_OWNER_'+source.migrationCount+'_HOST_READY',sou
   profileSha256:hash(profiles),runnerSha256:hash(owner),fixtures,
   suites:Object.keys(profile.files).length,cases:Object.values(profile.files).reduce((n,file)=>n+file.count,0),database:'NOT_STARTED'};
 if(source.migrationCount>=349) receipt.predecessor346=source.predecessor346;
-if(source.migrationCount===350) {
+if(source.migrationCount>=350) {
   receipt.predecessor349=source.predecessor349;
   receipt.terminal=source.tails.at(-1);
+  if(source.migrationCount===353) receipt.predecessor352=source.predecessor352;
 }
 fs.writeFileSync(out+'/host-receipt.json',JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
 console.log(out+'/host-receipt.json');
