@@ -37,8 +37,11 @@ function render({ role, projectId, versionId }, action) {
     LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $guard$
     BEGIN
       IF session_user='${role}' THEN
-        IF TG_RELID='public."ProjectAffiliateAssignment"'::regclass OR TG_RELID<>'public."Project"'::regclass
-          OR OLD.id<>'${projectId}' OR pg_trigger_depth()<2
+        IF TG_RELID='public."ProjectAffiliateAssignment"'::regclass THEN
+          RAISE EXCEPTION 'TASK426_ACTIVE_ARCHIVE_SCOPE' USING ERRCODE='42501';
+        ELSIF TG_RELID<>'public."Project"'::regclass THEN
+          RAISE EXCEPTION 'TASK426_ACTIVE_ARCHIVE_SCOPE' USING ERRCODE='42501';
+        ELSIF OLD.id<>'${projectId}' OR pg_trigger_depth()<2
           OR NOT EXISTS (SELECT 1 FROM public."ContractVersion" v JOIN public."Contract" c ON c.id=v."contractId"
             WHERE v.id='${versionId}' AND c."projectId"='${projectId}' AND v.status='effective'
               AND v.xmin::text=mod(pg_current_xact_id()::text::numeric,4294967296)::text)
