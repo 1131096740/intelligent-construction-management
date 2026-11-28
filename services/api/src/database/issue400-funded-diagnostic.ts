@@ -33,3 +33,9 @@ export function fundedExceptionCategory(error: unknown): "PRISMA_KNOWN" | "PRISM
   if (error instanceof Error && error.name === "PrismaClientUnknownRequestError") return "PRISMA_UNKNOWN";
   return "OTHER";
 }
+
+export function fundedTransactionStatus(value: unknown): "committed" | "aborted" | "in_progress" | "unknown" {
+  if (value === "committed" || value === "aborted") return value;
+  if (value === "in progress") return "in_progress";
+  return "unknown";
+}

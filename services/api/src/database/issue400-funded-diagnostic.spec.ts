@@ -1,4 +1,15 @@
-import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const classifyServerLog: (text: string) => { sourceCapacity: number; accountCapacity: number } = require("../../prisma/issue400-funded-server-log.cjs");
+
+it("emits only fixed transaction states and counts from the server log", () => {
+  expect(["committed", "aborted", "in progress", "private xid"].map(fundedTransactionStatus))
+    .toEqual(["committed", "aborted", "in_progress", "unknown"]);
+  const result = classifyServerLog("NATIVE_TASK16 [42] ERROR:  registered payment exceeds its unambiguous source capacity\nprivate SQL and params\nNATIVE_TASK16 [71] ERROR:  registered payment exceeds the confirmed account capacity");
+  expect(result).toEqual({ sourceCapacity: 1, accountCapacity: 1 });
+  expect(JSON.stringify(result)).not.toMatch(/private|42|71/u);
+});
 
 it("retains only transaction command labels and never echoes SQL or error details", () => {
   const inputs = ["BEGIN", "BEGIN ISOLATION LEVEL SERIALIZABLE", "COMMIT;", "ROLLBACK", "SELECT 'private value'", "BEGIN; SELECT 'private value'", "COMMIT -- private"];

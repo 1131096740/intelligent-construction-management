@@ -186,7 +186,9 @@ let text=fs.readFileSync(runner,'utf8');
 for (const [before,after] of [
  ['src/database/task16-text-agreement-payments.http.pg.spec.ts','src/database/issue400-funded-correction.http.pg.spec.ts'],
  ['if(textDirectFinance)env.RUN_TASK425_TEXT_FINANCE="1";','if(textDirectFinance)env.RUN_TASK400_FUNDED_CORRECTION="1";'],
- ['records a two-part text agreement payment with original replay, real refund and repayment','corrects an actually funded payment and preserves account facts']
+ ['records a two-part text agreement payment with original replay, real refund and repayment','corrects an actually funded payment and preserves account facts'],
+ ['textDirectReceipt.postgresFailure={denied,...(constraint?{constraint}:{})};',
+  'textDirectReceipt.postgresFailure={denied,...(constraint?{constraint}:{}),fundedCapacity:require("./issue400-funded-server-log.cjs")(failed)};']
 ]) {
  if(text.split(before).length!==2)throw Error('TASK400_HOST_RUNNER_BINDING');
  text=text.replace(before,after);

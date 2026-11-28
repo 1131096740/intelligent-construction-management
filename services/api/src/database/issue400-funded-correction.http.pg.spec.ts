@@ -2,7 +2,7 @@ import { hash } from "bcryptjs";
 import { Catch, type ArgumentsHost, type INestApplication } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { randomBytes, randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { PaymentCorrectionService } from "../payment/payment-correction.service";
@@ -15,7 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
-import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -182,13 +182,29 @@ run("corrects an actually funded payment and preserves account facts", async () 
     expect(forbidden.status).toBe(500);
     expect(correctionFailure).toEqual({ kind: "UNKNOWN_REQUEST_ERROR", sqlState: "42501" });
     expect(await owner.paymentExecutionCorrection.count({ where: { paymentExecutionId: executionId } })).toBe(0);
-    const corrections = new PaymentCorrectionService(owner as never, new AuditService(), app.get(AuthService));
+    let captureXid = false;
+    let pendingXid: string | undefined;
+    const probedPrisma = {
+      $transaction: <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>, options: { isolationLevel: Prisma.TransactionIsolationLevel }) =>
+        owner.$transaction(async tx => {
+          const value = await callback(tx);
+          // Test-only probe after business work; this adds a query and can affect timing.
+          if (captureXid) {
+            const rows = await tx.$queryRaw<Array<{ xid: string }>>`SELECT pg_current_xact_id()::text AS xid`;
+            pendingXid = rows[0]?.xid;
+          }
+          return value;
+        }, options)
+    };
+    const corrections = new PaymentCorrectionService(probedPrisma as never, new AuditService(), app.get(AuthService));
     const accountBalance = async () => {
       const response = await json("/fund-accounts", finance);
       return response.body.accounts.find((value: { scopeKey: string }) => value.scopeKey === scopeKey).balanceYuan;
     };
     const correctionIds: string[] = [];
     const confirmationCommands: Array<Array<"BEGIN" | "COMMIT" | "ROLLBACK">> = [];
+    const probeXids: string[] = [];
+    const probeStatuses: Array<"committed" | "aborted" | "in_progress" | "unknown"> = [];
     for (const [amount, expectedBalance] of [["6000", "40.0000"], ["8000", "20.0000"]]) {
       const request = await corrections.request(payment.id, executionId, plan.ids.actor, {
         correctedAmountCents: amount, correctedPaidAt: plan.paidAt, correctionReason: "虚构核对", idempotencyKey: randomUUID()
@@ -197,6 +213,8 @@ run("corrects an actually funded payment and preserves account facts", async () 
       correctionIds.push(request.correctionId);
       const commands: Array<"BEGIN" | "COMMIT" | "ROLLBACK"> = [];
       transactionWindow = commands;
+      captureXid = true;
+      pendingXid = undefined;
       let result: Awaited<ReturnType<PaymentCorrectionService["confirm"]>>;
       try {
         result = await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key });
@@ -205,6 +223,20 @@ run("corrects an actually funded payment and preserves account facts", async () 
         throw error;
       } finally {
         transactionWindow = undefined;
+        captureXid = false;
+      }
+      const xid = pendingXid;
+      if (xid) probeXids.push(xid);
+      const probeClient = new PrismaClient({ datasources: { db: { url: setup.href } } });
+      try {
+        const probe = xid ? await safeFundedDiagnostic(async () => {
+          const rows = await probeClient.$queryRaw<Array<{ status: string | null }>>`SELECT pg_xact_status(${xid}::xid8)::text AS status`;
+          return fundedTransactionStatus(rows[0]?.status);
+        }) : "unknown";
+        probeStatuses.push(typeof probe === "string" ? probe : "unknown");
+      } finally {
+        pendingXid = undefined;
+        await probeClient.$disconnect();
       }
       confirmationCommands.push(commands);
       expect(result.netPaidCents).toBe(amount);
@@ -278,7 +310,8 @@ run("corrects an actually funded payment and preserves account facts", async () 
             requestExecutionMatches: facts.byRequest?.paymentExecutionId === executionId,
             paidState: facts.paid.paidAmountCents === 6000n ? "first" : facts.paid.paidAmountCents === 8000n ? "second" : "other",
             crossOwnerState: cross.state, crossOwnerReturnedExists: cross.returnedExists, crossOwnerSameIdentity: cross.sameIdentity,
-            confirmationCommands, transactionIdRelation: "notObserved",
+            confirmationCommands, probeStatuses,
+            transactionIdRelation: probeXids.length === 2 ? (probeXids[0] === probeXids[1] ? "same" : "different") : "notObserved",
             fundingAccountMatches: funding?.accountId === account.id,
             ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === stage.expectedLedger,
             ownerAvailableIsExpected: available.balanceYuan?.toFixed(4) === expectedBalance,
