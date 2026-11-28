@@ -27,6 +27,7 @@ import { extractContractDocx } from "../contract-document/contract-docx-extracto
 import { createTask12Con18DefaultHttp } from "./task12-con18-default-http";
 import { buildTask12GeneratedApprovalFixture, hashTask12GeneratedAdmissionPassword } from "./task12-generated-approval-admission";
 import { runTask12GeneratedDocument } from "./task12-generated-document-seam";
+import { runProjectChainCallback } from "./task426-project-chain-callback.test-support";
 import { publishTask12GeneratedEquipmentTemplate } from "./task12-generated-material-template";
 import type { Task12LocalLifecycleRequest } from "./task12-local-lifecycle-case";
 
@@ -167,6 +168,15 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     const construction = { party: randomUUID(), version: randomUUID(), assignment: randomUUID() };
     executeOwnerFixtureSql(packet, renderNormal274ConstructionFixture(archiveIdentity, construction, seed.project.id, seed.handler.id));
     executeOwnerFixtureSql(packet, renderTask12NativeApprovalLock(archiveIdentity, seed));
+    if (process.env.TASK426_PROJECT_CHAIN === "1") {
+      const secret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET;
+      if (!secret) throw new Error("PROJECT_CHAIN_RUNTIME_REQUIRED");
+      await owner.$executeRaw`INSERT INTO "OperatingLedgerWriteSecret" ("id", "secretHash") VALUES (1, public.crypt(${secret}, public.gen_salt('bf'))) ON CONFLICT ("id") DO NOTHING`;
+      const today = new Date().toISOString().slice(0, 10);
+      const profile = await owner.project.update({ where: { id: seed.project.id },
+        data: { operatingLedgerEffectiveDate: new Date(`${today}T00:00:00.000Z`) }, select: { operatingLedgerEffectiveDate: true } });
+      expect(profile.operatingLedgerEffectiveDate?.toISOString().slice(0, 10)).toBe(today);
+    }
 
     const qualifiedFiles = new Set<string>();
     const qualifiedWrites = new Set<string>();
@@ -250,7 +260,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
-    const http = createTask12Con18DefaultHttp(await app.getUrl(), AbortSignal.timeout(360_000));
+    const http = createTask12Con18DefaultHttp(await app.getUrl(), AbortSignal.timeout(process.env.TASK426_PROJECT_CHAIN === "1" ? 720_000 : 360_000));
     const send = (actor: number, path: string, method: Task12LocalLifecycleRequest["method"] = "GET", details: RequestDetails = {}) =>
       http.send(actor, { path, method, ...details, headers: { "x-contract-numeric-protocol": "2", ...details.headers } });
     const expectStatus = async (response: ReturnType<typeof send>, expected: number): Promise<Payload> => {
@@ -550,6 +560,22 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     expect(bothRolesView).toMatchObject({ status: 200, body: { contractVersionId: versionId } });
     expect(outsiderView.status).toBe(404);
 
+    if (process.env.TASK426_PROJECT_CHAIN === "1") {
+      stage = "PROJECT_CHAIN";
+      const runtimeUrl = process.env.TASK426_FINANCE_RUNTIME_URL;
+      const observerUrl = process.env.TASK426_FINANCE_OBSERVER_URL;
+      const operatingWriteSecret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET;
+      if (!runtimeUrl || !observerUrl || !operatingWriteSecret) throw new Error("PROJECT_CHAIN_RUNTIME_REQUIRED");
+      const contractFacts = await owner.operatingFact.findMany({ where: { projectId: seed.project.id,
+        sourceType: "contract_version", sourceBusinessId: versionId, status: "confirmed" }, select: { id: true } });
+      expect(contractFacts).toHaveLength(1);
+      const chain = await runProjectChainCallback({ owner, ownerUrl: packet.ownerUrl, psql: packet.psql, runtimeUrl, observerUrl,
+        operatingWriteSecret, seed, passwords, companyId: company.id, contractId, contractVersionId: versionId });
+      expect(chain).toMatchObject({ projectId: seed.project.id, contractId });
+      process.stdout.write("TASK426_PROJECT_CHAIN_PROOF " + JSON.stringify({ ...chain, archiveOperatingLedgerEnabled: true,
+        contractOperatingFactCovered: true }) + "\n");
+    }
+
     process.stdout.write("SEAL_329_NATIVE_PROOF " + JSON.stringify({ candidate: packet.candidate, docxSha256: hash(docx), pdfSha256: hash(pdf),
       contractType: "equipment_rental", originalSha256: originals.map(original => original.sha256),
       authoritySha256: durableArchive.authoritySha256, fileManifestSha256: durableArchive.fileManifestSha256, approvals: remainingActors.length + 1,
@@ -557,16 +583,20 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
       legacyRouteResponses: [410,410,410,410], sealTasks: 1, storage: "local",
       accounts: seed.users.length + additionalUsers.length, concurrentReadStatuses: [handlerView.status, bothRolesView.status, outsiderView.status] }) + "\n");
   } catch (error) {
-    const detail = error as { code?: unknown; status?: unknown; expected?: unknown; message?: unknown };
+    const detail = error as { code?: unknown; status?: unknown; expected?: unknown; message?: unknown; stack?: unknown };
     const code = typeof detail?.code === "string" && /^[A-Z0-9_]{1,100}$/u.test(detail.code) ? detail.code : undefined;
-    const marker = typeof detail?.message === "string" && /^(?:NATIVE_329|TASK12)_[A-Z0-9_]{1,100}$/u.test(detail.message) ? detail.message : undefined;
+    const marker = typeof detail?.message === "string" ? /^(?:(?:NATIVE_329|TASK12|PROJECT_CHAIN|POL114_SIGNED_SETTLEMENT|TASK426_LINE_A|LINE_A)_[A-Z0-9_]{1,100})/u.exec(detail.message)?.[0] : undefined;
+    const chainFrame = stage === "PROJECT_CHAIN" && typeof detail.stack === "string"
+      ? /task426-project-chain-(callback|settlement|payment)[.]test-support[.]ts:(\d{1,5}):\d{1,5}/u.exec(detail.stack)?.slice(1)
+      : undefined;
     const status = typeof detail?.status === "number" ? detail.status : undefined;
     const expected = typeof detail?.expected === "number" ? detail.expected : undefined;
-    const diagnostic = JSON.stringify({ stage, code, marker, status, expected, databaseFailure, authFailure, loggedAuthFailure,
-      loginBoundary, loginError, loginFacts, generatedFacts });
+    const seedFailure = stage.startsWith("CHAIN_SEED_") ? projectTask16RegistrationError(error) : undefined;
+    const diagnostic = JSON.stringify({ stage, code, marker, status, expected, chainFrame, databaseFailure, authFailure, loggedAuthFailure,
+      loginBoundary, loginError, loginFacts, generatedFacts, seedFailure });
     process.stdout.write("SEAL_329_NATIVE_FAILURE " + diagnostic + "\n");
     throw new Error(diagnostic);
   } finally {
     await Promise.allSettled([app?.close(), owner.$disconnect(), readOnlyApplication.$disconnect()]);
   }
-}, 420_000);
+}, process.env.TASK426_PROJECT_CHAIN === "1" ? 780_000 : 420_000);

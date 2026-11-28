@@ -39,13 +39,13 @@ function captureSource(candidate, paymentRemainder, a24Profile, expenseTerminal)
     .map(name => ({ name: path.basename(path.dirname(name)), sha256: hash(fs.readFileSync(path.join(root, name))), finished: true, rolledBack: false }));
   if (a24Profile) {
     const tree = git(["rev-parse", candidate + "^{tree}"]).toString().trim();
-    if (expenseTerminal !== 352) return a24Profile.qualifyA24Source(candidate, tree, ledger, expenseTerminal);
+    if (expenseTerminal !== 352 && expenseTerminal !== 353) return a24Profile.qualifyA24Source(candidate, tree, ledger, expenseTerminal);
     const prefix = a24Profile.qualifyA24Source(candidate, tree, ledger.slice(0, 346), 346);
     const archive = JSON.parse(execFileSync(process.execPath,
-      [path.join(root, ".github/task12-install-295/contract-finance/check-ledger.cjs"), root, candidate, "--company-history-352"], { env }));
-    assert.equal(ledger.length, 352);
+      [path.join(root, ".github/task12-install-295/contract-finance/check-ledger.cjs"), root, candidate, expenseTerminal === 353 ? "--payment-refund-353" : "--company-history-352"], { env }));
+    assert.equal(ledger.length, expenseTerminal);
     assert.equal(hash(JSON.stringify(ledger)), archive.ledgerSha256);
-    return { ...prefix, ledger, ledgerDigest: archive.ledgerSha256, a24Prefixes: [...prefix.a24Prefixes, 347, 348, 349, 350, 351, 352] };
+    return { ...prefix, ledger, ledgerDigest: archive.ledgerSha256, a24Prefixes: [...prefix.a24Prefixes, 347, 348, 349, 350, 351, 352, ...(expenseTerminal === 353 ? [353] : [])] };
   }
   assert.ok(paymentRemainder ? ledger.length === 331 : ledger.length === 329 || ledger.length === 330);
   const mode = paymentRemainder ? "--payment-remainder-331" : ledger.length === 330 ? "--text-direct-330" : "--current-320";
@@ -200,7 +200,7 @@ async function migrate({ source, archive, database, directory, sql, url, run, st
   const archiveMaterial = installArchive(archive, sql, runId, port, { name: plan.appName, oid: setup.appOid, nonce: plan.nonce }, stage);
   let paymentRemainderPredecessor;
   const a24Installation = [];
-  const signed350 = source.ledger.length === 352 ? require("../../.." + "/.github/task12-install-295/contract-finance/signed-settlement-350-profile.cjs") : null;
+  const signed350 = source.ledger.length >= 352 ? require("../../.." + "/.github/task12-install-295/contract-finance/signed-settlement-350-profile.cjs") : null;
   const precision349 = signed350 && require("../../.." + "/.github/task12-install-295/contract-finance/expense-witness-349-profile.cjs");
   const precisionCatalog = {};
   let signed350Before, signed350After;
@@ -248,7 +248,7 @@ async function migrate({ source, archive, database, directory, sql, url, run, st
     if (source.a24Prefixes?.includes(size)) {
       if (size > 346) {
         const digest = hash(JSON.stringify(installed.ledger));
-        require("../../.." + "/.github/task12-install-295/contract-finance/company-history-352-profile.cjs").assertPrefix(size, digest);
+        require("../../.." + (source.ledger.length === 353 ? "/.github/task12-install-295/contract-finance/payment-refund-353-profile.cjs" : "/.github/task12-install-295/contract-finance/company-history-352-profile.cjs")).assertPrefix(size, digest);
         a24Installation.push({ count: size, ledgerSha256: digest, sameIdentity: true });
       } else a24Installation.push(a24Profile.verifyA24Prefix(size, installed.ledger));
       if (historicalCatalog && [332, 333, 334, 340, 341, 342, 343, 344, 345, 346].includes(size)) {
@@ -403,8 +403,9 @@ async function main(args) {
   const expenseApproval = args.length === 12 && args.at(-2) === "--payment-remainder-331" && args.at(-1) === "--approval-round-a04";
   const issue430ApprovalSms = args.length === 12 && args.at(-2) === "--payment-remainder-331" && args.at(-1) === "--issue430-approval-sms";
   const businessMode = args.length === 12 && args.at(-2) === "--payment-remainder-331" && args.at(-1);
-  const a08Is352 = ["--approval-archive-a08-inside-352", "--approval-archive-a08-outside-352", "--approval-archive-a08-upward-352"].includes(businessMode);
-  const a08Inside346 = businessMode === "--approval-archive-a08-inside-346" || businessMode === "--approval-archive-a08-inside-352";
+  const projectChain = businessMode === "--approval-archive-a08-chain-353";
+  const a08Is352 = projectChain || ["--approval-archive-a08-inside-352", "--approval-archive-a08-outside-352", "--approval-archive-a08-upward-352"].includes(businessMode);
+  const a08Inside346 = projectChain || businessMode === "--approval-archive-a08-inside-346" || businessMode === "--approval-archive-a08-inside-352";
   const expenseOperatingCash346 = businessMode === "--expense-cash-a24-combined-346";
   const a08DirectRelationship = new Map([
     ["--approval-archive-a08-outside-346", "outside"],
@@ -428,7 +429,7 @@ async function main(args) {
   assert.ok(args.length === 10 || paymentRemainder);
   const [mode, sha, pgManifest, pgSha, docManifest, docSha, office, officeSha, archiveAdmission, archiveSha] = args;
   assert.ok(["verify", "run"].includes(mode));
-  const source = captureSource(sha, paymentRemainder, a24Profile, a08Is352 ? 352 : combined346 ? 346 : expenseCashVoucher344 ? 344 : expensePending342 ? 342 : expenseAssignment341 ? 341 : undefined);
+  const source = captureSource(sha, paymentRemainder, a24Profile, projectChain ? 353 : a08Is352 ? 352 : combined346 ? 346 : expenseCashVoucher344 ? 344 : expensePending342 ? 342 : expenseAssignment341 ? 341 : undefined);
   const normalArchiveRecipeSha = "90b698f5230ae172518e285bf8c4e197eb1d552518c55670c2b3794eb82f1b75";
   file(path.join(__dirname, "task12-normal274-archive-binding.cjs"), normalArchiveRecipeSha);
   const approvalLockRecipeSha = "5d565dc516cd26c64e3fda295b97968be7912abc62f47ab47ffd93be29fd6c2f";
@@ -440,6 +441,17 @@ async function main(args) {
     postgresMaterialSha256: pgSha, historicalSourceAdmissionSha256: archiveSha, normalArchiveRecipeSha256: normalArchiveRecipeSha, approvalLockRecipeSha256: approvalLockRecipeSha, documentManifestSha256: docSha, libreOfficeWrapperSha256: officeSha, libreOfficeExecutableSha256: runtime.nativeOfficeSha,
     status: "HOST_MATERIAL_VERIFIED", stages: [], cleanup: "NOT_NEEDED" };
   if (a08Inside346) receipt.profile = "APPROVAL_ARCHIVE_A08_INSIDE_" + (a08Is352 ? "352" : "346");
+  const sharedTask398 = projectChain && require("../test-support/task426-task398-shared-context.cjs")
+    .loadTask398SharedContext(root, process.env.TASK426_TASK398_STAGED);
+  if (projectChain) {
+    receipt.profile = "APPROVAL_ARCHIVE_PROJECT_CHAIN_353";
+    require("../test-support/task426-line-a-shared-context.cjs").loadLineASharedContext(root);
+    const binding = path.join(api, "dist/file/file-business-binding.js");
+    assert.ok(Array.isArray(require(binding).NON_RECEIPT_FILE_BINDINGS));
+    receipt.lineABindingBuildSha256 = hash(fs.readFileSync(binding));
+    receipt.lineABindingSourceSha256 = hash(fs.readFileSync(path.join(api, "src/file/file-business-binding.ts")));
+
+  }
   const a08Runtime = a08DirectRelationship && require("../test-support/task426-a08-native-runtime.cjs");
   let a08Direct;
   if (a08Runtime) {
@@ -461,7 +473,7 @@ async function main(args) {
   if (a24Profile) receipt.a24ExpectedPrefixes = source.a24Prefixes.map(size => {
     if (size > 346) {
       const ledgerSha256 = hash(JSON.stringify(source.ledger.slice(0, size)));
-      require("../../.." + "/.github/task12-install-295/contract-finance/company-history-352-profile.cjs").assertPrefix(size, ledgerSha256);
+      require("../../.." + (projectChain ? "/.github/task12-install-295/contract-finance/payment-refund-353-profile.cjs" : "/.github/task12-install-295/contract-finance/company-history-352-profile.cjs")).assertPrefix(size, ledgerSha256);
       return { count: size, ledgerSha256 };
     }
     const { ledgerSha256 } = a24Profile.verifyA24Prefix(size, source.ledger.slice(0, size));
@@ -820,6 +832,51 @@ async function main(args) {
       assert.equal(report.numPassedTests, 2);
       assert.equal(report.numFailedTests, 0);
       receipt.proof = { candidate: source.candidate, passed: report.numPassedTests };
+    } else if (projectChain) {
+      stage("PROJECT_CHAIN_RESTRICTED_ROLES");
+      const roleUrls = {};
+      for (const role of ["jg_task01_runtime", "jg_task01_observer"]) {
+        const password = secret();
+        const safe = sql(`SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolinherit)
+          AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid OR roleid=pg_roles.oid)
+          FROM pg_roles WHERE rolname='${role}';`).trim();
+        assert.equal(safe, "t", "PROJECT_CHAIN_ARCHIVE_ROLE");
+        sql(`ALTER ROLE ${role} PASSWORD '${password}';`);
+        const url = new URL(ownerUrl);
+        url.username = role;
+        url.password = password;
+        roleUrls[role] = url.toString();
+      }
+      stage("PROJECT_CHAIN_SHARED_CONTEXT");
+      const taskReceipt = { purpose: "TASK425_TEXT_DIRECT_FINANCE_353", companyHistoryForward: {
+        sourceTree: source.sourceTree, count: 352, ledgerSha256: require("../../.." + "/.github/task12-install-295/contract-finance/company-history-352-profile.cjs").ledgerSha256, sameIdentity: true
+      } };
+      receipt.task398 = await sharedTask398({ candidateTree: source.sourceTree, sourceBaseSha: sha, verifiedCandidate: sha,
+        runId, database, workDir: directory, sql: async statement => ({ stdout: sql(statement) }),
+        readPostgresLog: () => fs.readFileSync(path.join(directory, "postgres.log"), "utf8"),
+        ownerUrl: ownerUrl.toString(), runtimeUrl: roleUrls.jg_task01_runtime, observerUrl: roleUrls.jg_task01_observer
+      }, "text-direct-353", taskReceipt, async context => {
+        stage("PUBLIC_LIFECYCLE");
+        const outcome = run(process.execPath, [require.resolve("jest/bin/jest"), "--runInBand", "--testRegex", "seal-retirement-329[.]native[.]test-support[.]ts$", "--runTestsByPath", "src/database/seal-retirement-329.native.test-support.ts"], {
+          NODE_ENV: "test", TMPDIR: directory, SEAL_329_NATIVE_PACKET: packet, DATABASE_URL: appUrl.toString(),
+          TASK426_PROJECT_CHAIN: "1", TASK426_FINANCE_RUNTIME_URL: context.runtimeUrl, TASK426_FINANCE_OBSERVER_URL: context.observerUrl,
+          FILE_STORAGE_DRIVER: "local", FILE_STORAGE_ROOT: files, FILE_DOWNLOAD_SECRET: secret(),
+          JWT_ACCESS_SECRET: context.jwtAccessSecret, JWT_REFRESH_SECRET: context.jwtRefreshSecret,
+          OPERATING_LEDGER_DB_WRITE_SECRET: context.operatingWriteSecret,
+          CONTRACT_DOCX4J_RUNTIME_MANIFEST: runtime.document, DOC_CONVERTER_COMMAND: office
+        }, undefined, 800_000);
+        const proof = outcome.match(/SEAL_329_NATIVE_PROOF (\{[^\n]+\})/u);
+        const chain = outcome.match(/TASK426_PROJECT_CHAIN_PROOF (\{[^\n]+\})/u);
+        assert.ok(proof && chain);
+        receipt.proof = JSON.parse(proof[1]);
+        receipt.projectChain = JSON.parse(chain[1]);
+        assert.equal(receipt.proof.candidate, source.candidate);
+        return "TASK426_PROJECT_CHAIN_PASSED";
+      });
+      receipt.task398TextDirect = taskReceipt.finance;
+      receipt.projectChainQualification = taskReceipt.projectChainQualification;
+      assert.deepEqual(receipt.projectChainQualification, { signedSettlementTableSelectException: true, nonProductionOnly: true, baselineBeforeAndAfter: true, guardBeforeAndAfter: true });
+      assert.deepEqual(receipt.task398TextDirect, { passed: 1, skipped: 0 });
     } else {
       stage("PUBLIC_LIFECYCLE");
       const outcome = run(process.execPath, [require.resolve("jest/bin/jest"), "--runInBand", "--testRegex", "seal-retirement-329[.]native[.]test-support[.]ts$", "--runTestsByPath", "src/database/seal-retirement-329.native.test-support.ts"], {
