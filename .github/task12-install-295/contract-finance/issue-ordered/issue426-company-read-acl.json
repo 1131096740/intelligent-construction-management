@@ -260,7 +260,8 @@
       "action",
       "businessType",
       "businessId",
-      "metadata"
+      "metadata",
+      "createdAt"
     ]
   }
 }

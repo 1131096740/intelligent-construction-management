@@ -9,7 +9,7 @@ test('candidate permits only named column reads and bounded audit insert', () =>
   assert.equal(manifest.scope, 'synthetic-353-company-refund-owner-write-runtime-projection');
   assert.deepEqual(Object.keys(manifest).sort(), ['insert', 'scope', 'select', 'status']);
   assert.deepEqual(Object.keys(manifest.insert), ['AuditLog']);
-  assert.deepEqual(manifest.insert.AuditLog, ['id', 'actorUserId', 'action', 'businessType', 'businessId', 'metadata']);
+  assert.deepEqual(manifest.insert.AuditLog, ['id', 'actorUserId', 'action', 'businessType', 'businessId', 'metadata', 'createdAt']);
   assert.equal(Object.hasOwn(manifest.select, 'PaymentExecutionCorrection'), false);
   assert.deepEqual(manifest.select.ProjectNecessaryExpenseReserveReplacement, ['id', 'reserveEntryId', 'operatingImpactEntryId']);
   assert.deepEqual(manifest.select.ProjectFundDisputeReplacement, ['id', 'disputeEntryId', 'operatingImpactEntryId']);
@@ -41,7 +41,7 @@ test('ACL delta revokes only originally absent columns and rejects broad access'
   assert.doesNotMatch(revoke, /PaymentExecutionCorrection|UPDATE|DELETE|TRUNCATE|PUBLIC/u);
   const firstTableStatement = grant.split("\n").find(line => line.includes(`public."${before[0].table}"`));
   assert.ok(firstTableStatement && !firstTableStatement.includes(`"${before[0].column}"`));
-  assert.match(grant, /GRANT INSERT \("id","actorUserId","action","businessType","businessId","metadata"\) ON public\."AuditLog"/u);
+  assert.match(grant, /GRANT INSERT \("id","actorUserId","action","businessType","businessId","metadata","createdAt"\) ON public\."AuditLog"/u);
   assert.match(revoke, /REVOKE INSERT/u);
   for (const field of ['grantable', 'tableAllowed', 'publicAllowed']) {
     const unsafe = before.map((row, index) => index === 0 ? { ...row, [field]: true } : row);
