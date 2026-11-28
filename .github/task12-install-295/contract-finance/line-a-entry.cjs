@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { admitSource } = require('./install-only292.cjs');
 const {
   withCombined320ContractPayment, withCombined330TextAgreement, withCombined331PaymentRemainder, withCombined332UpwardArchive,
-  withCombined334HistoricalSettlement, withCombinedExpenseWitness, withCombinedExpenseWitness349, withCombinedSignedSettlement350, withCombinedCompanyHistory352
+  withCombined334HistoricalSettlement, withCombinedExpenseWitness, withCombinedExpenseWitness349, withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353
 } = require('./installer.cjs');
 const { final } = require('./multi-witness.cjs');
 const source = require('./contract-finance-source.json');
@@ -16,13 +16,14 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const spec = 'src/database/line-a-real-db.http.pg.spec.ts';
-const company = source.mode === 'company-history-352';
+const paymentRefund = source.mode === 'payment-refund-353';
+const company = paymentRefund || source.mode === 'company-history-352';
 const signedSubcent = source.mode === 'signed-settlement-350' || company;
 const fullSignedSuite = signedSubcent && process.argv[2] === 'original';
 const signedSubcentOnly = signedSubcent && !fullSignedSuite;
-const signedProfile = signedSubcent ? require(company ? './company-history-352-profile.cjs' : './signed-settlement-350-profile.cjs') : null;
+const signedProfile = signedSubcent ? require(paymentRefund ? './payment-refund-353-profile.cjs' : company ? './company-history-352-profile.cjs' : './signed-settlement-350-profile.cjs') : null;
 const signedSubcentTitle = 'line A contract candidate on real PostgreSQL and HTTP A01 已签结算不足一分冲减在确认后保留经营原值';
-const signedSubcentFixture = company ? 'c2e5ab20b4853386a050db4c619bbf654103926ef21b363d511902de176197b5' : '71d0f8004a04acdf5947ce196c39695983caab36a83afd25aad36ba4670909ea';
+const signedSubcentFixture = paymentRefund ? '0f3a2d35b5ade335c252e4478e3266f236a8d6eb288791acae9ace0fa692a8ab' : company ? 'c2e5ab20b4853386a050db4c619bbf654103926ef21b363d511902de176197b5' : '71d0f8004a04acdf5947ce196c39695983caab36a83afd25aad36ba4670909ea';
 const precision = source.mode === 'expense-witness-349' || signedSubcent;
 const expenseWitness = precision ? require('./expense-witness-349-profile.cjs')
   : source.mode === 'expense-witness-346' ? require('./expense-witness-346-profile.cjs') : null;
@@ -192,6 +193,20 @@ async function consume(context) {
     ...insertions, 'COMMIT;'
   ].join('\n'));
   try {
+    if (paymentRefund) {
+      const bytes=fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql'));
+      assert.equal(createHash('sha256').update(bytes).digest('hex'),signedProfile.grantsSha256);
+      const original=bytes.toString('utf8');
+      const grant=original.replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE','\\set runtime_role '+role);
+      assert.notEqual(grant,original);
+      await context.sql(grant);
+      const acl=await context.sql(`SELECT count(*) FROM pg_proc WHERE oid IN (
+        to_regprocedure('public.jg_read_payment_refund_capacity_v1(text,text)'),
+        to_regprocedure('public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)'),
+        to_regprocedure('public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)')
+      ) AND has_function_privilege('${role}',oid,'EXECUTE');`);
+      assert.equal(acl.stdout.trim(),'3','LINE_A_PAYMENT_REFUND_EXECUTE');
+    }
     const acl = await context.sql(`SELECT (
       (SELECT rolconnlimit=1 FROM pg_roles WHERE rolname='jg_task01_runtime')
       AND EXISTS (
@@ -361,7 +376,11 @@ async function main() {
     : upwardArchive ? withCombined332UpwardArchive : paymentRemainder ? withCombined331PaymentRemainder
     : textDirect ? withCombined330TextAgreement : withCombined320ContractPayment;
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
-  if (company) {
+  if (paymentRefund) {
+    await withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
+      consume:()=>consume(context),grantBytes:fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql')),
+      expectedHash:signedProfile.grantsSha256}), { ...source, ...material });
+  } else if (company) {
     await withCombinedCompanyHistory352(receipt, consume, { ...source, ...material });
   } else if (signedSubcent) {
     await withCombinedSignedSettlement350(receipt, consume, { ...source, ...material });
