@@ -102,7 +102,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
   const passwords = Array.from({length: 8}, () => randomBytes(32).toString("hex"));
   let app: INestApplication | undefined;
   let stage = "IDENTITY";
-  let databaseFailure: { model?: string; action: string; kind: string; code?: string; sqlState?: string; relation?: string; routine?: string } | undefined;
+  let databaseFailure: { model?: string; action: string; kind: string; code?: string; sqlState?: string; relation?: string; routine?: string; queryShape?: string } | undefined;
   let generatedFacts: { engine: string; docxSha256: string; pdfSha256: string } | undefined;
   let loginFacts: { rateLimitRows?: number; lastLoginRecorded?: boolean; auditRows?: number; refreshRows?: number } | undefined;
   let authFailure: ReturnType<typeof takeTask12AuthError>;
@@ -255,8 +255,11 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
           );
           const relation = /permission denied for (?:table|relation) "?([a-zA-Z0-9_]+)"?/u.exec(message)?.[1];
           const routine = /permission denied for function (jg_[a-z0-9_]{1,95}|appendOperatingFactThroughService|appendOperatingImpactThroughService)\b/u.exec(message)?.[1];
+          const selection = params.model === "OperatingImpactEntry" && params.action === "findUnique" ? params.args?.select : undefined;
+          const queryShape = params.model !== "OperatingImpactEntry" || params.action !== "findUnique" ? undefined
+            : !selection ? "ALL_COLUMNS" : Object.keys(selection).sort().join(",") === "createdAt,id" ? "ID_CREATED_AT" : "OTHER_SELECT";
           databaseFailure = { model: params.model, action: params.action, kind: projected.serverErrorKind, code: projected.serverPrismaCode,
-            sqlState, relation: relation && (Object.hasOwn(Prisma.ModelName, relation) || relation === "_prisma_migrations") ? relation : undefined, routine };
+            sqlState, relation: relation && (Object.hasOwn(Prisma.ModelName, relation) || relation === "_prisma_migrations") ? relation : undefined, routine, queryShape };
         }
         throw error;
       }
