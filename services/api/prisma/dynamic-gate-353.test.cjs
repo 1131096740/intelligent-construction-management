@@ -16,11 +16,11 @@ test('353 changes only the admitted mode and exact issue400 lane',()=>{
  assert.equal(a.file,b.file); assert.deepEqual(a.titles,b.titles);
 });
 test('unimplemented and unknown shards are blocked, exact terminal enforced',()=>{
- assert.equal(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),undefined);
+ assert.deepEqual(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),old.commandFor352('remaining_dynamic_postgresql16','candidate').map(value=>value==='--company-history-352'?'--payment-refund-353':value));
  assert.equal(gate.commandFor353('contract_finance_acceptance','candidate'),undefined);
  assert.equal(gate.commandFor353('project_financing_quota','candidate','unknown'),undefined);
  const blocked=gate.unadmittedGroups353(manifest.coveredGroups);
- assert.ok(blocked.includes('remaining_dynamic_postgresql16'));
+ assert.equal(blocked.includes('remaining_dynamic_postgresql16'),false);
  assert.ok(blocked.includes('contract_finance_acceptance'));
  const baseline=manifest.migrationBaseline;
  assert.equal(gate.matchesBaseline353(baseline),true);
@@ -116,4 +116,14 @@ test('expense lanes preserve each original 352 group',()=>{
   const before=old.commandFor352(id,'candidate');
   assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }
+});
+
+
+test('remaining 353 retains the complete original 352 inventory and dispatch',()=>{
+ const group=manifest.coveredGroups.find(row=>row.id==='remaining_dynamic_postgresql16');
+ assert.equal(group.pendingTests,180); assert.equal(group.testFiles.length,39);
+ assert.deepEqual(gate.commandFor353(group.id,'a'.repeat(40)),[
+   '.github/task12-install-295/contract-finance/run-remaining.sh','a'.repeat(40),'--payment-refund-353']);
+ assert.equal(gate.commandFor353('contract_finance_acceptance','a'.repeat(40)),undefined);
+ assert.ok(manifest.remainingFiles.some(row=>row.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
 });
