@@ -91,17 +91,23 @@ async function main() {
       const key=randomBytes(32).toString('hex');
       const table='public.jg_signed_settlement_attachment_witness_key';
       await context.sql(`INSERT INTO ${table}("key") VALUES(decode('${key}','hex'));`);
+      let verifyFailed=false;
       try {
-        try { receipt.finance=await verify(mode,context,count,key); }
-        catch(error) {
-          receipt.coreFailureDiagnostic=classifyCoreFailure(error);
-          throw error;
-        }
+        receipt.finance=await verify(mode,context,count,key);
+      } catch(error) {
+        verifyFailed=true;
+        receipt.coreFailureDiagnostic=classifyCoreFailure(error);
+        throw error;
       } finally {
-        await context.sql(`DELETE FROM ${table} WHERE "key"=decode('${key}','hex');`);
-        const {stdout}=await context.sql(`SELECT NOT EXISTS(SELECT FROM ${table});`);
-        assert.equal(stdout.trim(),'t');
-        receipt.settlementReadWitnessCleared=true;
+        try {
+          await context.sql(`DELETE FROM ${table} WHERE "key"=decode('${key}','hex');`);
+          const {stdout}=await context.sql(`SELECT NOT EXISTS(SELECT FROM ${table});`);
+          assert.equal(stdout.trim(),'t');
+          receipt.settlementReadWitnessCleared=true;
+        } catch(error) {
+          receipt.settlementReadWitnessCleanupFailure='WITNESS_CLEANUP_FAILED';
+          if(!verifyFailed) throw error;
+        }
       }
     } else {
       receipt.finance=await verify(mode,context,count);
