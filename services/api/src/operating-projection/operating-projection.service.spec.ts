@@ -169,7 +169,7 @@ describe("OperatingProjectionService", () => {
     expect(tx.paymentExecutionRefund.findMany.mock.calls[1][0]).toMatchObject({
       where: { paymentExecutionId: { in: ["execution-1", "execution-2"] },
         receivedAt: { lte: readAt }, createdAt: { lte: readAt } },
-      select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }
+      select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true, receivedAt: true, createdAt: true }
     });
     expect(view.integrity.notices).toContain("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
     tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);

@@ -2077,7 +2077,8 @@ describe("退款原付款选择", () => {
     };
     expect(read().paymentExecutionOutflows.get("exec-1")).toEqual({ projectId: "project-1", amountCents: 6000n });
     expect(read("historical_takeover").paymentExecutionOutflows.size).toBe(0);
-    const refund = { id: "refund", projectId: "project-1", paymentExecutionId: "exec-1", amountCents: 2000n };
+    const refund = { id: "refund", projectId: "project-1", paymentExecutionId: "exec-1", amountCents: 2000n,
+      receivedAt: new Date("2026-11-20T00:00:00Z"), createdAt: new Date("2026-11-20T00:00:00Z") };
     const reduction = { ...context, readAt: context.cutoffAt, facts: [payment], riskByProject: [], paymentRefunds: [refund] };
     const direct = reduceOperatingProjection(reduction);
     const stream = new OperatingProjectionStreamAccumulator({ ...context, collectPaymentExecutionOutflows: true });
@@ -2091,6 +2092,8 @@ describe("退款原付款选择", () => {
     expect(() => reduceOperatingProjection({ ...reduction, paymentRefunds: [{ ...refund, amountCents: 6001n }] })).toThrow("退款超出纳入的原付款");
     expect(() => reduceOperatingProjection({ ...reduction, facts: [opening] })).toThrow("退款关联的原付款不一致");
     expect(() => reduceOperatingProjection({ ...reduction, paymentRefunds: [refund, refund] })).toThrow("退款关联的原付款不一致");
+    expect(() => reduceOperatingProjection({ ...reduction, paymentRefunds: [{ ...refund, receivedAt: new Date("2026-12-01T00:00:00Z") }] })).toThrow("退款超出投影读取时间");
+    expect(() => reduceOperatingProjection({ ...reduction, paymentRefunds: [{ ...refund, createdAt: new Date("2026-12-01T00:00:00Z") }] })).toThrow("退款超出投影读取时间");
     expect(() => reduceOperatingProjection({ ...reduction, paymentRefunds: [{ ...refund, projectId: "project-2" }] })).toThrow("退款关联的原付款不一致");
     expect(() => reduceOperatingProjection({ ...reduction, scope: { ...context.scope, filters: { sourceType: "historical_takeover" } } })).toThrow("退款关联的原付款不一致");
     const inactive = new OperatingProjectionStreamAccumulator({ ...context, maxSourceReferenceTotals: 0 });

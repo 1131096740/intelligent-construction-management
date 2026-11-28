@@ -1208,13 +1208,13 @@ export class OperatingProjectionService {
       const streamed = accumulator.result();
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
-      let paymentRefunds: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint }> = [];
+      let paymentRefunds: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint; receivedAt: Date; createdAt: Date }> = [];
       if (collectRefunds) {
         const executions = streamed.paymentExecutionOutflows;
         paymentRefunds = await collectInBatchesWithBudget([...executions.keys()], DATABASE_IN_BATCH_SIZE, MAX_RESTRICTION_INTEGRITY_FACTS,
           (ids, remaining) => tx.paymentExecutionRefund.findMany({
             where: { paymentExecutionId: { in: ids }, receivedAt: { lte: cutoffAt }, createdAt: { lte: readAt } },
-            select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }, take: remaining + 1
+            select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true, receivedAt: true, createdAt: true }, take: remaining + 1
           }));
       }
       const reserveEntryIds = new Set(

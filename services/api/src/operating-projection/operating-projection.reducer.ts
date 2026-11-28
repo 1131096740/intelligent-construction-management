@@ -191,8 +191,8 @@ export interface ReduceOperatingProjectionInput {
   holderAliases?: ProjectionHolderAliasInput[];
   restrictionSources?: ProjectionRestrictionSourceInput[];
   aggregateSeed?: ProjectionAggregateSeed;
-  /** Refund rows already time-filtered by the caller; selection is rechecked here. */
-  paymentRefunds?: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint }>;
+  /** Refund rows are checked against the selected payment and read timestamps. */
+  paymentRefunds?: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint; receivedAt: Date; createdAt: Date }>;
   integrityFacts?: ProjectionFactInput[];
   restrictionCashContext?: {
     conflict: boolean;
@@ -3210,6 +3210,11 @@ function reduceLegacyOperatingProjection(
   const seenRefunds = new Set<string>();
   const refunded = new Map<string, bigint>();
   for (const refund of input.paymentRefunds ?? []) {
+    const receivedAt = refund.receivedAt.getTime(), createdAt = refund.createdAt.getTime();
+    const cutoffAt = Date.parse(input.cutoffAt), readAt = Date.parse(input.readAt);
+    if (!Number.isFinite(receivedAt) || !Number.isFinite(createdAt) || !Number.isFinite(cutoffAt) || !Number.isFinite(readAt) || receivedAt > cutoffAt || createdAt > readAt) {
+      throw new Error("退款超出投影读取时间");
+    }
     const original = refund.paymentExecutionId && executionOutflows.get(refund.paymentExecutionId);
     if (!original || original.projectId !== refund.projectId || seenRefunds.has(refund.id)) throw new Error("退款关联的原付款不一致");
     seenRefunds.add(refund.id);
