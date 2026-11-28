@@ -26,6 +26,7 @@ const gate334 = require("./dynamic-gate-334.cjs");
 const gate346 = require("./dynamic-gate-346.cjs");
 const gate349 = require("./dynamic-gate-349.cjs");
 const gate352 = require("./dynamic-gate-352.cjs");
+const gate353 = require("./dynamic-gate-353.cjs");
 const exactGates = new Map([
   [334, { commandFor: gate334.commandFor334, unadmittedGroups: gate334.unadmittedGroups334 }],
   [346, { commandFor: gate346.commandFor346, unadmittedGroups: gate346.unadmittedGroups346,
@@ -33,7 +34,9 @@ const exactGates = new Map([
   [349, { commandFor: gate349.commandFor349, unadmittedGroups: gate349.unadmittedGroups349,
     matchesBaseline: gate349.matchesBaseline349, issue418Tests: gate349.issue418Tests349 }],
   [352, { commandFor: gate352.commandFor352, unadmittedGroups: gate352.unadmittedGroups352,
-    matchesBaseline: gate352.matchesBaseline352, issue418Tests: gate352.issue418Tests352 }]
+    matchesBaseline: gate352.matchesBaseline352, issue418Tests: gate352.issue418Tests352 }],
+  [353, { commandFor: gate353.commandFor353, unadmittedGroups: gate353.unadmittedGroups353,
+    matchesBaseline: gate353.matchesBaseline353, issue418Tests: gate353.issue418Tests353 }]
 ]);
 
 const root = path.resolve(__dirname, "../../..");
@@ -145,7 +148,7 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
   }
   const exactGate = exactGates.get(migrationCount);
   if (exactGate?.issue418Tests && groupId === "issue418_operating_dedup") {
-    const [expected] = exactGate.commandFor(groupId);
+    const [expected] = (migrationCount === 353 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
     if (runner.kind !== "exactLedgerShell" || runner.path !== expected ||
         Object.keys(runner).sort().join(",") !== "kind,path" ||
         !statSync(resolveRepositoryPath(expected, `${migrationCount} PostgreSQL 隔离入口`), { throwIfNoEntry: false })?.isFile()) {
