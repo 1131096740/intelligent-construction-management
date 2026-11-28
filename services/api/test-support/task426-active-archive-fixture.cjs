@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const readColumns = {
   "ProjectCloseAggregate": ["createdAt", "projectId", "revision", "updatedAt"],
+  "ProjectCloseImpact": ["id", "projectId", "sourceFingerprint", "sourceId", "sourceType"],
+  "ProjectCloseStageVersion": ["amountSnapshot", "id", "projectId", "projectionCutoffAt", "projectionFingerprint", "projectionReadAt", "revision", "stageKey", "stateSnapshot", "status"],
   "OperatingFact": [
     "id",
     "projectId",
