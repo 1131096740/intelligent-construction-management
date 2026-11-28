@@ -496,6 +496,10 @@ async function main(args) {
   const run = (program, command, extra = {}, input, timeout = 60_000) => {
     const result = spawnSync(program, command, { cwd: api, env: { ...env, HOME: directory, ...extra },
       input, encoding: "utf8", maxBuffer: 3 * 1024 * 1024, timeout });
+    if (projectChain && phase === "PUBLIC_LIFECYCLE") {
+      const { projectActiveArchiveObservation } = require("../test-support/task426-active-archive-observation.cjs");
+      receipt.activeArchiveObservation = projectActiveArchiveObservation(result);
+    }
     if (result.status !== 0) {
       // Some tools return connection strings and fixture secrets on failure.
       // Each command's projection is limited to its status and business stage.
@@ -868,7 +872,7 @@ async function main(args) {
         const proof = outcome.match(/SEAL_329_NATIVE_PROOF (\{[^\n]+\})/u);
         const chain = outcome.match(/TASK426_PROJECT_CHAIN_PROOF (\{[^\n]+\})/u);
         assert.ok(proof && chain);
-        assert.match(outcome, /\bTASK426_ACTIVE_ARCHIVE_ACL_RESTORED\b/u);
+        assert.equal(receipt.activeArchiveObservation?.acl, "RESTORED", "TASK426_ACTIVE_ARCHIVE_ACL_UNPROVEN");
         receipt.activeArchiveQualification = { temporaryProjectLockColumns: true,
           legacyVoucherBooleanReaderException: true, directUpdateNegativeControls: true, restored: true };
         receipt.proof = JSON.parse(proof[1]);
