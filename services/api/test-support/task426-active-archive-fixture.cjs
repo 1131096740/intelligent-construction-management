@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const readColumns = {
+  "ProjectCloseAggregate": ["createdAt", "projectId", "revision", "updatedAt"],
   "OperatingFact": [
     "id",
     "projectId",
@@ -84,6 +85,16 @@ function render({ role, projectId, versionId }, action) {
   assert.match(versionId, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
   assert.ok(['install','remove'].includes(action));
   if (action === 'remove') return `BEGIN;
+    DO $acl$ DECLARE r record; BEGIN
+      FOR r IN SELECT privilege_name,column_name FROM public.jg_task426_close_acl_delta LOOP
+        EXECUTE format('REVOKE %s (%I) ON public."ProjectCloseAggregate" FROM %I',r.privilege_name,r.column_name,'${role}');
+        IF has_column_privilege('${role}','public."ProjectCloseAggregate"',r.column_name,r.privilege_name) THEN
+          RAISE EXCEPTION 'TASK426_CLOSE_ACL_RESTORE'; END IF;
+      END LOOP;
+    END $acl$;
+    DROP TABLE public.jg_task426_close_acl_delta;
+    DROP TRIGGER jg_task426_scope_close ON public."ProjectCloseAggregate";
+    DROP FUNCTION public.jg_task426_scope_close_guard();
     REVOKE EXECUTE ON FUNCTION public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayloadV2",text,text) FROM "${role}";
     DO $acl$ DECLARE r record; BEGIN
       FOR r IN SELECT table_name,column_name FROM public.jg_task426_read_acl_delta LOOP
@@ -118,6 +129,8 @@ function render({ role, projectId, versionId }, action) {
       OR has_function_privilege('${role}','public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayloadV2",text,text)','EXECUTE')
       OR to_regprocedure('public.jg_task426_scope_lock_guard()') IS NOT NULL
       OR to_regclass('public.jg_task426_read_acl_delta') IS NOT NULL
+      OR to_regclass('public.jg_task426_close_acl_delta') IS NOT NULL
+      OR to_regprocedure('public.jg_task426_scope_close_guard()') IS NOT NULL
       THEN RAISE EXCEPTION 'TASK426_ACTIVE_ARCHIVE_ACL_BASELINE'; END IF; END $check$;
     CREATE TABLE public.jg_task426_read_acl_delta (table_name text NOT NULL, column_name text NOT NULL);
     REVOKE ALL ON public.jg_task426_read_acl_delta FROM PUBLIC;
@@ -129,6 +142,25 @@ function render({ role, projectId, versionId }, action) {
         EXECUTE format('GRANT SELECT (%I) ON public.%I TO %I',r.column_name,r.table_name,'${role}');
       END LOOP;
     END $acl$;
+    CREATE TABLE public.jg_task426_close_acl_delta (privilege_name text NOT NULL,column_name text NOT NULL);
+    REVOKE ALL ON public.jg_task426_close_acl_delta FROM PUBLIC;
+    INSERT INTO public.jg_task426_close_acl_delta
+      SELECT v.privilege_name,v.column_name FROM (VALUES ('INSERT','createdAt'),('INSERT','projectId'),('INSERT','revision'),('INSERT','updatedAt'),('UPDATE','updatedAt')) v(privilege_name,column_name)
+      WHERE NOT has_column_privilege('${role}','public."ProjectCloseAggregate"',v.column_name,v.privilege_name);
+    DO $acl$ DECLARE r record; BEGIN
+      FOR r IN SELECT privilege_name,column_name FROM public.jg_task426_close_acl_delta LOOP
+        EXECUTE format('GRANT %s (%I) ON public."ProjectCloseAggregate" TO %I',r.privilege_name,r.column_name,'${role}');
+      END LOOP;
+    END $acl$;
+    CREATE FUNCTION public.jg_task426_scope_close_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $guard$
+    BEGIN
+      IF session_user='${role}' AND (NEW."projectId" <> '${projectId}' OR (TG_OP='UPDATE' AND OLD."projectId" <> '${projectId}')) THEN
+        RAISE EXCEPTION 'TASK426_CLOSE_SCOPE' USING ERRCODE='42501';
+      END IF;
+      RETURN NEW;
+    END $guard$;
+    REVOKE ALL ON FUNCTION public.jg_task426_scope_close_guard() FROM PUBLIC;
+    CREATE TRIGGER jg_task426_scope_close BEFORE INSERT OR UPDATE ON public."ProjectCloseAggregate" FOR EACH ROW EXECUTE FUNCTION public.jg_task426_scope_close_guard();
     CREATE FUNCTION public.jg_task426_scope_lock_guard() RETURNS trigger
     LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $guard$
     BEGIN

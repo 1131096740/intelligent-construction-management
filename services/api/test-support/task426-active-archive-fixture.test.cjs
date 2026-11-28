@@ -18,6 +18,9 @@ test('isolated scoped grant has explicit revocation and direct-write guard',()=>
   assert.match(revoke,/TASK426_ACTIVE_ARCHIVE_READ_ACL_RESTORE/u);
   assert.ok(readColumns.OperatingFact.includes('sourceSnapshot'));
   assert.ok(readColumns.OperatingImpactEntry.includes('impactSnapshot'));
+  assert.deepEqual(readColumns.ProjectCloseAggregate, ['createdAt','projectId','revision','updatedAt']);
+  assert.match(grant,/TASK426_CLOSE_SCOPE/u);
+  assert.match(revoke,/TASK426_CLOSE_ACL_RESTORE/u);
   assert.doesNotMatch(grant,/GRANT SELECT ON public\."Operating/u);
 });
 test('rejects untrusted role, project and action',()=>{

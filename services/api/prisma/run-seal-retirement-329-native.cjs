@@ -879,6 +879,7 @@ async function main(args) {
         assert.ok(proof && chain);
         assert.equal(receipt.activeArchiveObservation?.acl, "RESTORED", "TASK426_ACTIVE_ARCHIVE_ACL_UNPROVEN");
         receipt.activeArchiveQualification = { temporaryProjectLockColumns: true, temporaryFactAndImpactReadColumns: true, temporaryImpactWriterExecute: true,
+          temporaryProjectScopedCloseAggregate: true,
           readColumnsNotRowScoped: true,
           legacyVoucherBooleanReaderException: true, directUpdateNegativeControls: true, restored: true };
         receipt.proof = JSON.parse(proof[1]);
