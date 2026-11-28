@@ -2,15 +2,16 @@
 
 const assert = require('node:assert/strict');
 const {admitSource} = require('./install-only292.cjs');
-const {withCombined295RetainedCleanup,withCombined320RetainedCleanup,withCombined330RetainedCleanup,withCombined331RetainedCleanup,withCombined332RetainedCleanup,withCombined334RetainedCleanup,withCombined346RetainedCleanup,withCombined349RetainedCleanup,withCombined350RetainedCleanup,withCombined352RetainedCleanup} = require('./installer.cjs');
+const {withCombined295RetainedCleanup,withCombined320RetainedCleanup,withCombined330RetainedCleanup,withCombined331RetainedCleanup,withCombined332RetainedCleanup,withCombined334RetainedCleanup,withCombined346RetainedCleanup,withCombined349RetainedCleanup,withCombined350RetainedCleanup,withCombined352RetainedCleanup,withCombined353RetainedCleanup} = require('./installer.cjs');
 const {final, digest} = require('./multi-witness.cjs');
 const {runRetained} = require('./remaining-retained.cjs');
 
 const root = '/qualification';
 const source = require('./contract-finance-source.json');
-const company=source.mode==='company-history-352';
+const paymentRefund=source.mode==='payment-refund-353';
+const company=paymentRefund||source.mode==='company-history-352';
 const signed=company||source.mode==='signed-settlement-350';
-const expense=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352'].includes(source.mode)?
+const expense=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(source.mode)?
   require('./'+source.mode+'-profile.cjs'):undefined;
 const historicalSettlement=source.mode==='historical-settlement-334';
 const historical=historicalSettlement?require('./historical-settlement-334-profile.cjs'):undefined;
@@ -43,10 +44,11 @@ async function main() {
   if(upwardArchive) require('./upward-archive-332-profile.cjs').assertSource(source,source.sourceSha,final);
   historical?.assertSource(source,final);
   receipt.input=admitSource(root,root+'/source/services/api/prisma',root+'/source-seal.txt');
-  const consume=context=>runRetained(context,receipt,'cleanup');
+  const consume=context=>paymentRefund?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,expense,()=>runRetained(context,receipt,'cleanup')):runRetained(context,receipt,'cleanup');
   if(expense){
     const material={sourceTree:source.sourceTree,migrations:root+'/workspace/services/api/prisma/migrations',tails:source.tails};
-    if(company) await withCombined352RetainedCleanup(receipt,consume,{...source,...material});
+    if(paymentRefund) await withCombined353RetainedCleanup(receipt,consume,{...source,...material});
+    else if(company) await withCombined352RetainedCleanup(receipt,consume,{...source,...material});
     else if(signed) await withCombined350RetainedCleanup(receipt,consume,{...source,...material});
     else if(count===349) await withCombined349RetainedCleanup(receipt,consume,{...source,...material});
     else await withCombined346RetainedCleanup(receipt,consume,material);
@@ -92,6 +94,11 @@ async function main() {
   assert.equal(receipt.retainedOriginal.originalModelPassed,10);
   assert.equal(receipt.retainedOriginal.exact,true);
   assert.equal(receipt.retainedOriginal.seen.length,6);
+  if(paymentRefund) {
+    assert.equal(receipt.consumerFailure,undefined,'PAYMENT_REFUND_353_CONSUMER_FAILURE');
+    assert.equal(receipt.consumerCleanupFailure,undefined,'PAYMENT_REFUND_353_CLEANUP_FAILURE');
+    assert.ok(receipt.postBusinessChecks.every(check=>check.status==='passed'),'PAYMENT_REFUND_353_POST_CHECK_FAILURE');
+  }
   assert.equal(receipt.business,'CALLBACK_COMPLETED');
   assert.equal(receipt.cleanup,'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT');
   receipt.status='REMAINING_RETAINED_CLEANUP_'+count+'_PASSED';
