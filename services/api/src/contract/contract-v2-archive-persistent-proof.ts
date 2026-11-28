@@ -85,8 +85,8 @@ export async function assertContractV2ArchivePersistentProof(tx: Prisma.Transact
     throw new ServiceUnavailableException("归档来源的持久结果尚未核对，请保留原标识");
   }
   if (!requiresFixedOriginals && consequence.mode === "projection_required") {
-    const fact = await tx.operatingFact.findUnique({ where: { idempotencyKey: `contract_version:${versionId}` } });
-    const impact = await tx.operatingImpactEntry.findUnique({ where: { idempotencyKey: `contract_version:${versionId}:commitment` } });
+    const fact = await tx.operatingFact.findUnique({ where: { idempotencyKey: `contract_version:${versionId}` }, select: { amountCents: true, amountYuan: true, confirmedAt: true, confirmedByUserId: true, currencyCode: true, debtorSubjectId: true, debtorSubjectKind: true, direction: true, entryKind: true, factKind: true, id: true, idempotencyKey: true, numericProtocolVersion: true, occurredAt: true, projectId: true, sourceBusinessId: true, sourceSnapshot: true, sourceType: true, sourceVersion: true, status: true } });
+    const impact = await tx.operatingImpactEntry.findUnique({ where: { idempotencyKey: `contract_version:${versionId}:commitment` }, select: { amountCents: true, amountYuan: true, direction: true, factId: true, idempotencyKey: true, impactKind: true, numericProtocolVersion: true, projectId: true, sourceBusinessId: true, sourceImpactKey: true, sourceType: true, subjectId: true, subjectKind: true, subjectRole: true } });
     const expected = object(consequence.expectedSource), basis = object(frozen.sourceBasis), locator = object(basis.sourceLocator), money = object(basis.money), subjects = object(basis.subjects), signing = object(subjects.signingIdentity), company = object(signing.company);
     const persistedSource = object(fact?.sourceSnapshot);
     const amountMatches = (value: Prisma.Decimal | null | undefined) => expected.amountYuan === null ? value === null : typeof expected.amountYuan === "string" && value !== null && value !== undefined && value.toFixed(4) === expected.amountYuan;
