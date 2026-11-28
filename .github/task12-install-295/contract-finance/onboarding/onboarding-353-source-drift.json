@@ -1,4 +1,5 @@
 {
+  "apps/web-admin/e2e/signature-handoff.e2e.ts": "bc3a64d1d6c26f26a749a1a0b21e073c32f964515893ebaa4803c6dea00053bb",
   "apps/web-admin/e2e/handwritten-signature-responsive.e2e.ts": "ca5b5e8c242818a17cb6a673bf361907e08ac754e10e9fe6e2c962db8975e01e",
   "services/api/scripts/check-business-errors.cjs": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3",
   "services/api/.eslintrc.cjs": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757",

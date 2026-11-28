@@ -1,5 +1,10 @@
 [
   {
+    "path": "apps/web-admin/e2e/signature-handoff.e2e.ts",
+    "expected": "cba4ed334fc03a59302998667b97c9c2b5db7cce438588f6326655c2678b087c",
+    "candidate": "bc3a64d1d6c26f26a749a1a0b21e073c32f964515893ebaa4803c6dea00053bb"
+  },
+  {
     "path": "apps/web-admin/e2e/handwritten-signature-responsive.e2e.ts",
     "expected": "a62e27ce5a8d516dd00ffe5e495cc5acbb7067ef3fef9126568c6bda5097ec6c",
     "candidate": "ca5b5e8c242818a17cb6a673bf361907e08ac754e10e9fe6e2c962db8975e01e"
