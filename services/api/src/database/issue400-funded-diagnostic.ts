@@ -39,3 +39,17 @@ export function fundedTransactionStatus(value: unknown): "committed" | "aborted"
   if (value === "in progress") return "in_progress";
   return "unknown";
 }
+
+export function withFundedConfirmationBarrier<T extends object>(tx: T, onLock: () => Promise<void>): T {
+  return new Proxy(tx, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (property !== "$queryRaw") return value;
+      return async (...args: unknown[]) => {
+        const statement = args[0] as { sql?: unknown } | undefined;
+        if (statement?.sql === 'SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ? FOR UPDATE') await onLock();
+        return (value as (...values: unknown[]) => unknown).apply(target, args);
+      };
+    }
+  });
+}

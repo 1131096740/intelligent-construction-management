@@ -15,7 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
-import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic, withFundedConfirmationBarrier } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -359,21 +359,22 @@ run("corrects an actually funded payment and preserves account facts", async () 
     let release!: () => void;
     const barrier = new Promise<void>(resolve => { release = resolve; });
     const timeout = setTimeout(() => { barrierTimedOut = true; arrivalsAtRelease = arrivals; release(); }, 5000);
-    for (const client of clients) client.$use(async (params, next) => {
-      const raw = params.args as { query?: string; sql?: string } | undefined;
-      if (params.action === "queryRaw" && String(raw?.query ?? raw?.sql ?? "").includes("PaymentExecutionCorrection") && arrivals < 2) {
-        arrivals++;
-        if (arrivals === 2 && !barrierTimedOut) { arrivalsAtRelease = arrivals; release(); }
-        await barrier;
-      }
-      return next(params);
-    });
+    const onLock = async () => {
+      arrivals++;
+      if (arrivals === 2 && !barrierTimedOut) { arrivalsAtRelease = arrivals; release(); }
+      await barrier;
+    };
     const key = randomUUID();
     try {
-      const results = await Promise.allSettled(clients.map(client =>
-        new PaymentCorrectionService(client as never, new AuditService(), app!.get(AuthService)).confirm(pending.correctionId, actors.director, {
+      const results = await Promise.allSettled(clients.map(client => {
+        const connection = {
+          $transaction: <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>, options: { isolationLevel: Prisma.TransactionIsolationLevel }) =>
+            client.$transaction(tx => callback(withFundedConfirmationBarrier(tx, onLock)), options)
+        };
+        return new PaymentCorrectionService(connection as never, new AuditService(), app!.get(AuthService)).confirm(pending.correctionId, actors.director, {
           confirmationPassword: password, idempotencyKey: key
-        })));
+        });
+      }));
       expect(arrivals).toBe(2);
       expect({ barrierTimedOut, arrivalsAtRelease }).toEqual({ barrierTimedOut: false, arrivalsAtRelease: 2 });
       expect(results.filter(result => result.status === "fulfilled").length).toBeGreaterThanOrEqual(1);

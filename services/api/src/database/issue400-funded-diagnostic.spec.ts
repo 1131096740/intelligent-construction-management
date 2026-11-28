@@ -1,4 +1,16 @@
-import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { Prisma } from "@prisma/client";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, fundedTransactionStatus, safeFundedDiagnostic, withFundedConfirmationBarrier } from "./issue400-funded-diagnostic";
+
+it("releases two independent lock calls only after both reach the confirmation barrier", async () => {
+  let arrivals = 0, executed = 0;
+  let release!: () => void;
+  const barrier = new Promise<void>(resolve => { release = resolve; });
+  const onLock = async () => { if (++arrivals === 2) release(); await barrier; };
+  const make = () => withFundedConfirmationBarrier({ $queryRaw: async (query: unknown) => { void query; executed++; return []; } }, onLock);
+  const sql = Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${"synthetic"} FOR UPDATE`;
+  await Promise.all([make().$queryRaw(sql), make().$queryRaw(sql)]);
+  expect({ arrivals, executed }).toEqual({ arrivals: 2, executed: 2 });
+});
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const classifyServerLog: (text: string) => { sourceCapacity: number; accountCapacity: number } = require("../../prisma/issue400-funded-server-log.cjs");
