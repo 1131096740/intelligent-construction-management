@@ -25,8 +25,16 @@ const failureTitles = new Set([
 ]);
 const safeTitle = title => failureTitles.has(title) ? title : 'unrecognized';
 
+function assertApprovalSource(source) {
+  assert.ok(['payment-remainder-331', 'upward-archive-332', 'historical-settlement-334', 'expense-witness-346', 'expense-witness-349', 'company-history-352', 'payment-refund-353'].includes(source.mode));
+  if (source.mode === 'payment-refund-353') {
+    assert.equal(source.migrationCount, 353);
+    assert.deepEqual(source.tails.at(-1), { name: '20261129022000_payment_refund_effective_execution',
+      sha256: 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a', finished: true, rolledBack: false });
+  }
+}
 async function runIssue430ApprovalSms(context, receipt, source) {
-  assert.ok(['payment-remainder-331', 'upward-archive-332', 'historical-settlement-334', 'expense-witness-346', 'expense-witness-349', 'company-history-352'].includes(source.mode));
+  assertApprovalSource(source);
   assert.equal(context.candidateTree, source.sourceTree);
   assert.equal(context.database, 'jg_task01_' + context.runId.replaceAll('-', ''));
   const uri = new URL(context.ownerUrl);
@@ -84,4 +92,4 @@ async function runIssue430ApprovalSms(context, receipt, source) {
   receipt.issue430 = { tests: report.numPassedTests, scenarios, externalSends: 0 };
 }
 
-module.exports = { runIssue430ApprovalSms };
+module.exports = { runIssue430ApprovalSms, assertApprovalSource };
