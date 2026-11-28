@@ -42,7 +42,7 @@ async function install(receipt, consume, source) {
       const after=await read(); assertCatalog(after); assert.deepEqual(after,before,'PAYMENT_353_CATALOG_CHANGED');
       receipt.payment353CatalogPreserved=true;
     } catch (error) {
-      receipt.payment353CatalogFailure=String(error);
+      receipt.payment353CatalogFailure=true;
       if (!businessFailure) throw error;
     }
     if (businessFailure) throw businessFailure;
