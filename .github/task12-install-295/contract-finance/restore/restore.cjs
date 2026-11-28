@@ -7,7 +7,7 @@ const {spawnSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {pgDumpArgs,classifyArchive}=require('./archive-contract.cjs');
 const {key,operatingVerifier,operatingContext}=require('./technical-relations.json');
-const {legacy,successor,textDirect,expense346,expense349,signed350,company352}=require('./restore-profile.cjs');
+const {legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353}=require('./restore-profile.cjs');
 const {paymentRowsSql,paymentRows,paymentCatalogChecks}=require('./text-direct-330.cjs');
 const {scope,exactCatalog,catalogSql}=require('./successor.cjs');
 const notice=require('./terminal.cjs');
@@ -296,12 +296,13 @@ function importAsNamedBackup(sql,invoke,tables,sequences,dataArchive,dataList,pr
 
 async function restoreBusinessDatabase(context,credentials,enter,forward320,textDirectInputs) {
   const expenseSource=textDirectInputs?.expenseSource;
-  const company=expenseSource?.migrationCount===352;
+  const refund=expenseSource?.migrationCount===353;
+  const company=refund||expenseSource?.migrationCount===352;
   const signed=company||expenseSource?.migrationCount===350;
   const precision=signed||expenseSource?.migrationCount===349;
-  const profile=company?company352:signed?signed350:precision?expense349:expenseSource?expense346:textDirectInputs?textDirect:forward320?successor:legacy;
-  assert.equal([330,331,332,334,346,349,350,352].includes(forward320?.count),Boolean(textDirectInputs),'BACKUP330_PAYMENT_PREIMAGE_REQUIRED');
-  assert.equal([346,349,350,352].includes(forward320?.count),Boolean(expenseSource),'BACKUP346_SOURCE_REQUIRED');
+  const profile=refund?refund353:company?company352:signed?signed350:precision?expense349:expenseSource?expense346:textDirectInputs?textDirect:forward320?successor:legacy;
+  assert.equal([330,331,332,334,346,349,350,352,353].includes(forward320?.count),Boolean(textDirectInputs),'BACKUP330_PAYMENT_PREIMAGE_REQUIRED');
+  assert.equal([346,349,350,352,353].includes(forward320?.count),Boolean(expenseSource),'BACKUP346_SOURCE_REQUIRED');
   if(expenseSource) assert.equal(forward320.count,expenseSource.migrationCount,'BACKUP_EXPENSE_SOURCE_COUNT');
   const expectedTree=forward320?.sourceTree ?? scope.tree;
   assert.match(expectedTree,/^[a-f0-9]{40}$/u);
@@ -329,8 +330,11 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
   }
   const paymentProof=paymentChecks?readTextDirect330(source):undefined;
   const paymentRemainderProof=textDirectInputs?.paymentRemainder?readPaymentRemainder331(source):undefined;
-  const historical=[334,346,349,350,352].includes(forward320?.count)?require('./historical-settlement-334-profile.cjs'):undefined;
+  const historical=[334,346,349,350,352,353].includes(forward320?.count)?require('./historical-settlement-334-profile.cjs'):undefined;
   const exact=expenseSource?require('./exact-'+expenseSource.migrationCount+'.cjs'):undefined;
+  const readRefundGuards=db=>JSON.parse(sql(owner,db,exact.refundGuardCatalogSql));
+  const refundGuards=refund?readRefundGuards(source):undefined;
+  if(refund) exact.assertRestoredRefundGuards(refundGuards,refundGuards);
   const precisionProfile=precision?require('./expense-witness-349-profile.cjs'):undefined;
   const expense=expenseSource?require('./expense-witness-346-profile.cjs'):undefined;
   const signedProfile=signed?require('./signed-settlement-350-profile.cjs'):undefined;
@@ -543,6 +547,10 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
       assert.deepEqual(restored.comparable,historicalProof.comparable,'BACKUP334_RESTORED_SETTLEMENT_CATALOG');
       assert.deepEqual(unchangedSource,historicalProof,'BACKUP334_SOURCE_SETTLEMENT_CATALOG');
     }
+    if(refund) {
+      exact.assertRestoredRefundGuards(refundGuards,readRefundGuards(restoreDb));
+      exact.assertRestoredRefundGuards(refundGuards,readRefundGuards(source));
+    }
     if(expenseProof) {
       const restored=readExpense346(restoreDb);
       assert.deepEqual(exact.portableCatalog(restored.catalog),exact.portableCatalog(expenseProof.catalog),'BACKUP346_RESTORED_CATALOG');
@@ -584,7 +592,8 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
       ...(expenseProof?{['expense'+forward320.count]:{ledgerSha256:forward320.ledgerSha256,sourceAndRestoredMatched:true,
         ...(precision?{precisionCatalogMatched:true}:{}),
         ...(signed?{signedCatalogMatched:true}:{}),
-        ...(company?{companyCatalogMatched:true}:{})}}:{}),
+        ...(company?{companyCatalogMatched:true}:{}),
+        ...(refund?{refundGuardCatalogMatched:true}:{})}}:{}),
       ...(paymentProof?{textDirect330:{...paymentProof,oldColumnProjectionMatched:true,newColumnNull:true,
         sourceAndRestoredCatalogMatched:true,sourceAndRestoredNamedExecutionDenied:true}}:{})};
   } finally {
