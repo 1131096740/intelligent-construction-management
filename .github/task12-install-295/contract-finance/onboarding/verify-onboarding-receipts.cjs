@@ -9,7 +9,7 @@ const textDirect330=source?.mode==='text-direct-330';
 const paymentRemainder331=source?.mode==='payment-remainder-331';
 const upwardArchive332=source?.mode==='upward-archive-332';
 const historical=source?.mode==='historical-settlement-334'?require('../historical-settlement-334-profile.cjs'):undefined;
-const expenseWitness=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352'].includes(source?.mode)
+const expenseWitness=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(source?.mode)
   ?require('../'+source.mode+'-profile.cjs'):undefined;
 const forward=expenseWitness||current320||textDirect330||paymentRemainder331||upwardArchive332||historical;
 const profile=upwardArchive332?require('../upward-archive-332-profile.cjs'):
@@ -41,7 +41,15 @@ function verifyLane(lane,receipt) {
   if(expenseWitness) {
     assert.equal(source.sourceSha,process.argv[5]);
     expenseWitness.assertSource(source,scope.expectedLedgerSha256);
-    require('../payment-execution-'+count+'.cjs').assertInstallation(receipt,source);
+    if(count===353) {
+      const history=require('../historical-settlement-334-profile.cjs');
+      const base=source.predecessor.migrationCount, historical=source.predecessor334.migrationCount;
+      const {migrationCount:count346,ledgerSha256}=source.predecessor346;
+      history.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,historical-base)});
+      assert.deepEqual(receipt.expenseWitnessForward,{count:count346,ledgerSha256,sameIdentity:true,sourceTree:source.sourceTree,tails:source.tails.slice(historical-base,count346-base).map(({name,sha256})=>({name,sha256}))});
+      expenseWitness.assertInstallation(receipt,source);
+      for(const field of ['historicalTakeoverCatalogAfterBusiness','historicalSettlementCatalogAfterBusiness','expenseWitnessCatalogAfterBusiness','expenseWitnessPrecisionCatalogAfterBusiness']) assert.equal(receipt[field],true);
+    } else require('../payment-execution-'+count+'.cjs').assertInstallation(receipt,source);
     assert.equal(receipt.multiWitnessCatalogAfterBusiness,true);
   }
   if(historical) {

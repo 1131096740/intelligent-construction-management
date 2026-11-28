@@ -1,0 +1,107 @@
+[
+  {
+    "path": "packages/shared-domain/src/operating-projection-export.test.ts",
+    "expected": "04c989dfdf0391d9b3f339289c1513f632885af044fff708020ad5395b1199b2",
+    "candidate": "a13e28be53e85b5db6061c0e29389aacea4132c077b51ce45a8dc2cf8401c5a7"
+  },
+  {
+    "path": "packages/shared-domain/src/operating-projection-export.ts",
+    "expected": "c1154de32481863ebf25b32feeb8475f65be662fae7dc0cc73f677c0361e95a6",
+    "candidate": "c0124519907843c57ab729aa4e6a6c6f4cccc3a95b166c68faa380178b1d37c1"
+  },
+  {
+    "path": "services/api/src/company-transfer/company-transfer-legacy-balances.ts",
+    "expected": "ae1abbe1852178a89646da025da6ad70fef10646cfce04438f48d28bddcd49d1",
+    "candidate": "77b78dbad03d54187e34153547da800fb88af350ce4002339ee95ae4fb2f7645"
+  },
+  {
+    "path": "services/api/src/company-transfer/company-transfer-legacy.spec.ts",
+    "expected": "abc130d481a75f7b0499d7d0789d3710bd4b0ec20dba5766680dc4e0064ffc38",
+    "candidate": "6d32afa4a2432f6eb0e8a37cfdfe7083db093989646bb5759062fdff4f4baf2e"
+  },
+  {
+    "path": "services/api/src/company-transfer/company-transfer-legacy.ts",
+    "expected": "e5dc0e30cb05e8b1f230c98400d5512880b41b4ae70ee4d129698c693c1c1f3a",
+    "candidate": "deb4ff889cb7b34b75809721adfbdd688ed69705b7970420c0c87abecc1ab3d2"
+  },
+  {
+    "path": "services/api/src/company-transfer/company-transfer-summary.spec.ts",
+    "expected": "a2af75fe9dff3a0f09125b17009e25c3110fa1d83f50de927bd061ceb88e002b",
+    "candidate": "c8316d642cf88b9cf47fe999a6a3b0f1c2d6093dc779fc4b136a5651ab35668b"
+  },
+  {
+    "path": "services/api/src/company-transfer/company-transfer-summary.ts",
+    "expected": "a3251e5273e07933e700732bfd4fd470b191d55584aa57309a1429b7a820269d",
+    "candidate": "8953a019955e25f18be4a900762b8a5d60cbe02020d3cd30bd7aa35bb94df0d2"
+  },
+  {
+    "path": "services/api/src/contract-document/contract-body-document.ts",
+    "expected": "277d74d88aa030df6a7c25f0791ea01336089eac508c7320623e15abcc9096c4",
+    "candidate": "7ae1693e8f931b3fdb1380d892a5d586690ff22983f5f4cf24732de40cc1df35"
+  },
+  {
+    "path": "services/api/src/contract-document/contract-document.processor.ts",
+    "expected": "743b71c1848c8de4e981dee308d0cb7197cd86c10257a683b1539a3cbf650d57",
+    "candidate": "f654c5e8152b4d4e723dec1c77e2430be3460b1d6dab6c6d81a0e9c567feea2e"
+  },
+  {
+    "path": "services/api/src/contract-template/task10-formal-mechanical-45-row-export.http.spec.ts",
+    "expected": "e9ab5c3d19270019db731c75be62a8e4c19bbcaf84164de593148d2cf2699f8d",
+    "candidate": "219c8d16ff3fca21eeb563eeab4a5932cd703362c719434d353fa775c5cfb601"
+  },
+  {
+    "path": "services/api/src/contract-workbench/contract-draft-aggregate.service.ts",
+    "expected": "50e2aba9ac23c10d3a26491820839f409b6375fee1502f16aaaa6f203c3238d7",
+    "candidate": "d264c9d0bd73c0625a59172fff146a0e21f28d438acc6f25d2340f48a7f9e34a"
+  },
+  {
+    "path": "services/api/src/contract/contract-v2-archive-persistent-proof.ts",
+    "expected": "f72ecf709a0bd6ae09d5c36f4fe9a0a26c31f9f7a3ca50b56a20cede51c0bf2b",
+    "candidate": "64e96dd756e99a863cfc4a2a8de4884a0f12a1c9f46240d11dba507e84db9320"
+  },
+  {
+    "path": "services/api/src/fund-execution/fund-execution-entry.http.pg.spec.ts",
+    "expected": "e90b3d8a1220b7c3e40db0dd9ebe14d16df390de9c65e00c78c46c88d4469cb5",
+    "candidate": "fd92ef9ef20249410569837dc8aa558323d35d0781a8a2641f2e6c2185b29314"
+  },
+  {
+    "path": "services/api/src/operating-ledger/operating-ledger.service.ts",
+    "expected": "7f04a2ab7fb46b2e48b856dd6c1977b4c92475a02c32cfd15ec0eb27d9207a6b",
+    "candidate": "a248413932b8243937e5fedf82d9b6d5e07513a10fcf7d9e7d8834df6a4b0790"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection-cursor.spec.ts",
+    "expected": "2d9b30eb1c5caab43dbb62066a107ec7e2e5ce32f2d5add02bae0e0764eb0ef7",
+    "candidate": "142b85a46555493d5c71d8333888ba9594b50e69d444206022374da0594e338e"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection-cursor.ts",
+    "expected": "072b7757bdc1fc50e4a45ca44b1486610cbac9cdd3ae0a37dbec49c633d91837",
+    "candidate": "e7e839c616d5fc55b11c9e5dc4b9b72c4dcb72bb3e91022dd911f24c92220ea9"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.reducer.spec.ts",
+    "expected": "06a294fec93f7e014734a80e973c804b35379e0f785b7b557723d7713f8610df",
+    "candidate": "bd578035b3016953250dedd5378de61a116a5b6993787f7ef11134d144bad7e5"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.reducer.ts",
+    "expected": "f0a1f1fb47106a66dfbf21ce4bb0dcb9433e874cb26110c85faf57eaf5d6693c",
+    "candidate": "36b344f8d6182610d4c8e47b46ac05dcbb0ead9f8fff346d12b631bc9343d531"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.service.spec.ts",
+    "expected": "61935cb7aa74bc9d6a7d5b9678df3cbd6dc5d1ff640ab14f76ba376d61d36739",
+    "candidate": "c49cd7f28e48a6410a5b1acb05fbf67ac3a4b510e02cefc8bad0d419657e07ec"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.service.ts",
+    "expected": "584d3bdc230749b81dd07064640ced8d79835dacb2a76b581c847ee0034dcf0e",
+    "candidate": "4c58a24be72596b3d6f8f5b4b6b7bd2db41069e85871f07ff6dd847f9515040f"
+  },
+  {
+    "path": "services/api/src/operating-projection/projection-work-budget.ts",
+    "expected": "6085f00b35a248bb49c9e7bdbf7ffa47069af286e223f9b8c29561b5907b95f0",
+    "candidate": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001"
+  }
+]

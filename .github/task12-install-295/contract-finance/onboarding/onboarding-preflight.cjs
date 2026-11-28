@@ -7,7 +7,7 @@ const {verify}=require('./verify-application-source.cjs');
 const {withInstalled295Onboarding}=require('./installer.cjs');
 const count=require('./contract-finance-source.json').migrationCount;
 assert.equal(typeof withInstalled295Onboarding,'function');
-if(count===350||count===352) {
+if(count===350||count===352||count===353) {
   const {install,assertInstallation}=require('./payment-execution-'+count+'.cjs');
   assert.equal(typeof install,'function');
   assert.equal(typeof assertInstallation,'function');
