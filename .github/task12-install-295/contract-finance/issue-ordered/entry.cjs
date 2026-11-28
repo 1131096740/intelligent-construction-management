@@ -227,7 +227,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   receipt.consumerPhase = 'BUSINESS_TEST';
   receipt.stages.push(profile.stage);
   const writeSecret = profile.requiresOperatingLedgerWriteSecret ? secret() : undefined;
-  if (scope === 'issue426_a01_349' || scope === 'issue426_a01_350' || scope === 'issue426_a01_352' || (scope === 'issue434_349' || scope === 'issue434_352')) {
+  if (scope === 'issue426_a01_349' || scope === 'issue426_a01_350' || scope === 'issue426_a01_352' || scope === 'issue426_a01_353' || (scope === 'issue434_349' || scope === 'issue434_352' || scope === 'issue434_353')) {
     await sql(`INSERT INTO public."OperatingLedgerWriteSecret" ("id", "secretHash")
       VALUES (1, public.crypt('${writeSecret}', public.gen_salt('bf')));`);
   }
@@ -281,8 +281,8 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     if (!firstFailed && !receipt.suite.complete) receipt.suite.firstFailure = classifySuiteFailure(report, child, file);
     if (firstFailed) {
       receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
-        scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));
-      if ((scope === 'issue434_349' || scope === 'issue434_352')) {
+        scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || scope === 'issue418_recognized_dedup_353' || (scope === 'issue434_349' || scope === 'issue434_352' || scope === 'issue434_353'));
+      if ((scope === 'issue434_349' || scope === 'issue434_352' || scope === 'issue434_353')) {
         const { failureMessages = [] } = firstFailed;
         const review = failureMessages.join('\n').match(
           /\bISSUE434_APPROVAL_DUTY_([0-3])_HTTP_([1-5]\d{2})_(LEDGER_NOT_ACTIVE|COMPANY_NOT_PARTICIPATING|OTHER)\b/u);
@@ -291,7 +291,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
         });
       }
     }
-    if (scope === 'issue404' || scope === 'issue404_349' || scope === 'issue404_350') {
+    if (scope === 'issue404' || scope === 'issue404_349' || scope === 'issue404_350' || scope === 'issue404_353') {
       const failedCases = rows.slice(0, titles.length).flatMap((row, index) =>
         row.status === 'failed' ? [{ index, ...summarizeFirstFailure(file, row, true) }] : []);
       if (failedCases.length) receipt.suite.failedCases = failedCases;

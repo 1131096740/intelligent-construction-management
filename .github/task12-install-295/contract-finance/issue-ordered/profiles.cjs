@@ -590,10 +590,25 @@ profiles.issue426_legacy_projection_353 = {
   requiredTerminalMigrationSha256: profiles.issue400_353.requiredTerminalMigrationSha256
 };
 
+// Carry each ordered 352 business fixture forward without changing its test titles,
+// source hash, fixture generator or role contract. The 400 fixture is special:
+// its 353 profile above already binds the changed correction test and fixture.
+const issueOrderedScopes353 = Object.freeze(issueOrderedScopes352.map(scope => scope.replace(/_352$/u, '_353')));
+for (const scope of [...issueOrderedScopes353, 'issue434_353', 'issue435_353']) {
+  if (scope === 'issue400_353') continue;
+  const predecessor = scope.replace(/_353$/u, '_352');
+  const original = profiles[predecessor];
+  profiles[scope] = { ...original,
+    ...(original.fixtureDigest && !original.fixturePatch && { fixturePatch: predecessor + '.fixture.patch' }),
+    requiredMigrationCount: profiles.issue400_353.requiredMigrationCount,
+    requiredTerminalMigration: profiles.issue400_353.requiredTerminalMigration,
+    requiredTerminalMigrationSha256: profiles.issue400_353.requiredTerminalMigrationSha256 };
+}
+
 function profileFor(scope) {
   assert.ok(Object.hasOwn(profiles, scope), 'ORDERED_334_SCOPE');
   return profiles[scope];
 }
 
 module.exports = { profileFor, issue418OperatingScopes, issue418OperatingScopes349,
-  issue418OperatingScopes350, issueOrderedScopes350, issueOrderedScopes352 };
+  issue418OperatingScopes350, issueOrderedScopes350, issueOrderedScopes352, issueOrderedScopes353 };
