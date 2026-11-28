@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-if [[ ${5-} == --payment-refund-353 && ${4-} == restore && ${7-} != --host-only ]]; then exit 64; fi
 if [[ ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 ]]; then
   [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   case "$4:$#" in

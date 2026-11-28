@@ -37,10 +37,6 @@ prepare_predecessor() {
   bash "$plan/prepare.sh" "$predecessor_worktree" "$predecessor" "$work/predecessor-source"
 }
 mode=${2-}
-if [[ $mode == --payment-refund-353 && ${4-} != --host-only && ${5-} != --host-only ]]; then
-  printf '%s\n' 'CONTRACT_FINANCE_353_RESTORE_NOT_ADMITTED' >&2
-  exit 65
-fi
 restore_predecessor=
 if [[ $mode == --text-direct-330 || $mode == --payment-remainder-331 || $mode == --upward-archive-332 ||
   $mode == --historical-settlement-334 || $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
