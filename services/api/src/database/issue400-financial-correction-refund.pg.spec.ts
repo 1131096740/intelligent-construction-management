@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 
@@ -214,14 +214,46 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
           confirmationPassword: "current-password", idempotencyKey: randomUUID()
         })).netPaidCents).toBe(amount);
       }
-      // 旧版本的待确认快照没有新字段，但其前态仍可由已确认事实证明。
+      // 旧版本待确认事实沿用当时的三段快照及请求指纹。
+      const repeatExecution = await prisma.paymentExecution.findUniqueOrThrow({ where: { id: repeatExecutionId } });
+      const legacyReason = "历史待确认";
+      const legacyFingerprint = createHash("sha256").update(JSON.stringify({
+        kind: "correction-request", paymentId: repeatPaymentId, executionId: repeatExecutionId,
+        actorUserId: fixture.staffUserId, correctedAmountCents: "7000", correctedPaidAt: "2026-11-03", correctionReason: legacyReason
+      }), "utf8").digest("hex");
       const legacy = await prisma.paymentExecutionCorrection.create({ data: {
         idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
         projectId: fixture.projectId, correctionReason: "历史待确认", originalAmountCents: 8000n,
         correctedAmountCents: 7000n, amountDeltaCents: -1000n, originalPaidAt: new Date("2026-11-03"),
-        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: { paidAt: "2026-11-03" }, reversalSnapshot: { paidAt: "2026-11-03" }, correctionSnapshot: { paidAt: "2026-11-03" },
-        requestedByUserId: fixture.staffUserId, payloadFingerprint: "a".repeat(64)
+        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: { entryKind: "original", executionId: repeatExecutionId, paymentRequestId: repeatPaymentId, projectId: fixture.projectId, amountCents: "8000", paidAt: "2026-11-03", executedByUserId: repeatExecution.executedByUserId, companyEntityIdSnapshot: repeatExecution.companyEntityIdSnapshot, fundingAccountId: null, correctionOf: null },
+        reversalSnapshot: { entryKind: "reversal", executionId: repeatExecutionId, paymentRequestId: repeatPaymentId, amountCents: "8000", paidAt: "2026-11-03", reason: legacyReason, adjusts: "original" },
+        correctionSnapshot: { entryKind: "correction", executionId: repeatExecutionId, paymentRequestId: repeatPaymentId, amountCents: "7000", paidAt: "2026-11-03", reason: legacyReason, adjusts: "original" },
+        requestedByUserId: fixture.staffUserId, payloadFingerprint: legacyFingerprint
       } });
+      // 模拟旧应用时钟领先：当前资金上限必须计入已确认事实，历史投影则明确拒绝不可靠时间。
+      await expect(prisma.$transaction(async tx => {
+        const [{ future }] = await tx.$queryRaw<Array<{ future: Date }>>`SELECT clock_timestamp() + interval '1 minute' AS future`;
+        await tx.paymentExecutionCorrection.update({ where: { id: legacy.id }, data: {
+          status: "confirmed", confirmedByUserId: fixture.directorUserId,
+          confirmedAt: future, confirmationKey: randomUUID()
+        } });
+        const current = await tx.$queryRaw<Array<{ effective_amount: bigint }>>`
+          SELECT effective_amount FROM public.jg_read_payment_refund_capacity_v1(${repeatPaymentId}, ${repeatExecutionId})
+        `;
+        expect(current[0].effective_amount).toBe(7000n);
+        await tx.$queryRaw`SELECT * FROM public.jg_read_payment_projection_corrections_v1(${fixture.projectId}, ARRAY[${repeatExecutionId}]::text[], clock_timestamp())`;
+      })).rejects.toThrow("payment_correction_history_requires_review");
+      await expect(prisma.$transaction(async tx => {
+        const [{ future }] = await tx.$queryRaw<Array<{ future: Date }>>`SELECT clock_timestamp() + interval '1 minute' AS future`;
+        await tx.paymentExecutionCorrection.update({ where: { id: legacy.id }, data: {
+          status: "confirmed", confirmedByUserId: fixture.directorUserId, confirmedAt: future, confirmationKey: randomUUID()
+        } });
+        await tx.paymentExecutionRefund.create({ data: {
+          idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
+          projectId: fixture.projectId, amountCents: 7001n, receivedAt: new Date("2026-11-20T00:00:00.000Z"),
+          reason: "时钟偏差下的退款上限", recordedByUserId: fixture.staffUserId, payloadFingerprint: "e".repeat(64)
+        } });
+      })).rejects.toThrow("payment_execution_refund_cap_exceeded");
       expect((await corrections.confirm(legacy.id, fixture.directorUserId, {
         confirmationPassword: "current-password", idempotencyKey: randomUUID()
       })).netPaidCents).toBe("7000");

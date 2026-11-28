@@ -379,7 +379,9 @@ export class PaymentCorrectionService {
         }
       }
 
-      const confirmedAt = new Date();
+      const [{ confirmedAt }] = await tx.$queryRaw<Array<{ confirmedAt: Date }>>`
+        SELECT clock_timestamp() AS "confirmedAt"
+      `;
       const updated = await tx.paymentExecutionCorrection.update({
         where: { id: correction.id },
         data: {

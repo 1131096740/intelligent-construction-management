@@ -89,18 +89,27 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.jg_normalize_payment_correction_v1(public."PaymentExecutionCorrection",public."PaymentExecution",text,text) FROM PUBLIC;
 
-CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text, read_at timestamptz DEFAULT statement_timestamp())
+CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text, read_at timestamptz DEFAULT NULL)
 RETURNS TABLE (effective_amount bigint, effective_day date, chain_digest text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE original_amount bigint; original_day date; start_node text; bad boolean;
 BEGIN
-  IF read_at IS NULL OR NOT isfinite(read_at) OR read_at > clock_timestamp() THEN
+  IF read_at IS NOT NULL AND (NOT isfinite(read_at) OR read_at > clock_timestamp()) THEN
     RAISE EXCEPTION 'payment_projection_read_time_invalid' USING ERRCODE='22023';
   END IF;
   SELECT e."amountCents", ((e."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai')::date
     INTO original_amount, original_day FROM public."PaymentExecution" e
-    WHERE e.id = execution_id AND e."createdAt" <= (read_at AT TIME ZONE 'UTC');
+    WHERE e.id = execution_id AND (read_at IS NULL OR e."createdAt" <= (read_at AT TIME ZONE 'UTC'));
   IF NOT FOUND THEN RAISE EXCEPTION 'payment_execution_not_found' USING ERRCODE='23503'; END IF;
+  -- Current financial state includes all committed confirmations, even old rows
+  -- whose application-generated timestamps lie in the database's future.
+  -- A historical cutoff cannot establish when such a row was confirmed.
+  IF read_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public."PaymentExecutionCorrection" c
+    WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
+      AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND c."confirmedAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+  ) THEN RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514'; END IF;
   -- Validate every visible edge through the same normalizer used by confirmation.
   PERFORM public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId")
   FROM public."PaymentExecutionCorrection" c
@@ -108,7 +117,7 @@ BEGIN
   JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
   LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
   WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-    AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
+    AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')));
   start_node := original_amount::text || ':' || original_day::text;
   WITH RECURSIVE edges AS (
     SELECT c."originalAmountCents"::text || ':' || normalized.original_day::text AS a,
@@ -120,7 +129,7 @@ BEGIN
     LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
     CROSS JOIN LATERAL public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId") normalized
     WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')))
   ), nodes AS (
     SELECT start_node AS node UNION SELECT a FROM edges UNION SELECT b FROM edges
   ), reach(node) AS (
@@ -143,8 +152,8 @@ BEGIN
       c."originalSnapshot"->>'paidAt', c."correctionSnapshot"->>'paidAt', c."confirmedAt"::text) ORDER BY c.id)
       FILTER (WHERE c.id IS NOT NULL), '[]'::jsonb))::text, 'UTF8'), 'sha256'), 'hex') INTO chain_digest
   FROM public."PaymentExecutionCorrection" c
-  WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed' AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC')
-    AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
+  WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
+    AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')));
   RETURN NEXT;
 END;
 $$;
@@ -417,6 +426,14 @@ BEGIN
       page_limit IS NULL OR page_limit < 1 OR page_limit > 500 OR
       (after_execution_id IS NOT NULL AND (after_execution_id = '' OR octet_length(after_execution_id) > 128)) THEN
     RAISE EXCEPTION 'payment_projection_input_invalid' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public."PaymentExecutionCorrection" c
+    JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
+    JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+    WHERE p."projectId"=project_id AND c.status='confirmed'
+      AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND c."confirmedAt" > (clock_timestamp() AT TIME ZONE 'UTC')) THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
   END IF;
   RETURN QUERY SELECT candidate.id FROM (
     SELECT DISTINCT c."paymentExecutionId" AS id FROM public."PaymentExecutionCorrection" c
