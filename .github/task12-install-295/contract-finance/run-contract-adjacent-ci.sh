@@ -9,11 +9,11 @@ company_352=false
 signed_issue_ordered=false
 payment_353=false
 if [[ ${3-} == --payment-refund-353 ]]; then
-  [[ $2 == issue400_353 && ( $# == 3 || ( $# == 4 && $4 == --host-only ) ) ]] || exit 64
+  [[ ( $2 == issue400_353 || $2 == issue426_company_refund_353 ) && ( $# == 3 || ( $# == 4 && $4 == --host-only ) ) ]] || exit 64
   payment_353=true
   issue_lane=true
   signed_issue_ordered=true
-  signed_issue_scopes=(issue400_353)
+  signed_issue_scopes=("$2")
 fi
 if [[ ${3-} == --signed-settlement-350 ]]; then
   [[ ${GITHUB_ACTIONS:-} != true ]] || exit 64

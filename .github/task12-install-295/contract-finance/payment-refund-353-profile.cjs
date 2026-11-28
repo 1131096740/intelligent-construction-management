@@ -7,8 +7,8 @@ const previous = require('./company-history-352-profile.cjs');
 const mode = 'payment-refund-353';
 const count = 353;
 const terminal = Object.freeze({ name: '20261129022000_payment_refund_effective_execution',
-  sha256: '416f6e36d56e5592df385307851da0dbd061b3e4fbd3e1935ca8a7bd032134a5', finished: true, rolledBack: false });
-const ledgerSha256 = 'f4e1ec1ae3b56cd598bb102ad23e93c31c260fb720fc5865c2786e27244054df';
+  sha256: 'd163c54fa32bdf5e71ead15b3e3a42b1a9e5dadeb1875a42ce4cf8905f088682', finished: true, rolledBack: false });
+const ledgerSha256 = 'd82a2f3c3e53ee63d66e264d670e6b8afa39fb839e4760adca36293dac2d0414';
 const installerSha256 = 'af76866f5f357431e87c306efa7ddc5914e1b6e7dabd691467e8e7f17fdea0fb';
 const grantsSha256 = '76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 

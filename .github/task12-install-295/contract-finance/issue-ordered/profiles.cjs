@@ -528,7 +528,7 @@ profiles.issue400_353 = { ...profiles.issue400_352, requiredMigrationCount: 353,
   sourceDigest: '7473821e10584e58918f72587e979fab1eeadec19d3009c876bb5f3ad48e2150',
   fixtureDigest: '5d24e6484d5ebff31c3bd516b60a3cc8aace77a7491cfc49835fa5d24d8ed976',
   requiredTerminalMigration: '20261129022000_payment_refund_effective_execution',
-  requiredTerminalMigrationSha256: '416f6e36d56e5592df385307851da0dbd061b3e4fbd3e1935ca8a7bd032134a5' };
+  requiredTerminalMigrationSha256: 'd163c54fa32bdf5e71ead15b3e3a42b1a9e5dadeb1875a42ce4cf8905f088682' };
 profiles.issue416_his_352 = {
   ...profiles.issue416_his_352,
   fixturePatch: 'issue416-his-352.fixture.patch',
@@ -555,6 +555,20 @@ profiles.issue426_company_refund_352 = {
   enableKey: 'ISSUE426_COMPANY_REFUND_RUN',
   stage: 'ISSUE426_COMPANY_REFUND_PROJECTION_JEST',
   titles: ['未参与项目的我方公司真实收退款，按实际账户进入公司台账并保留权限']
+};
+
+profiles.issue426_company_refund_353 = {
+  file: 'src/database/issue426-company-refund-projection.pg.spec.ts',
+  sourceDigest: 'fe6801269058d569eeaafab74c8711acc6ba69c9e2785e822b20293647fb6f2f',
+  orderedDatabaseKey: 'JG_ORDERED_ISSUE333_DATABASE',
+  databaseUrlKey: 'ISSUE426_COMPANY_REFUND_DATABASE_URL',
+  enableKey: 'ISSUE426_COMPANY_REFUND_RUN',
+  stage: 'ISSUE426_COMPANY_REFUND_RESTRICTED_JEST',
+  requiresOperatingLedgerWriteSecret: true,
+  titles: ['未参与项目的我方公司真实收退款，按实际账户进入公司台账并保留权限'],
+  requiredMigrationCount: profiles.issue400_353.requiredMigrationCount,
+  requiredTerminalMigration: profiles.issue400_353.requiredTerminalMigration,
+  requiredTerminalMigrationSha256: profiles.issue400_353.requiredTerminalMigrationSha256
 };
 
 function profileFor(scope) {

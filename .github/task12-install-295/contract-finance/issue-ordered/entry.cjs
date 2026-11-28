@@ -69,7 +69,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
     ...(statusPair && { expectedStatus: Number(statusPair[1]), receivedStatus: Number(statusPair[2]) }) };
 }
 
-async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql }) {
+async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql }) {
   assert.equal(candidateTree, source.sourceTree);
   assert.equal(database, 'jg_task01_' + runId.replaceAll('-', ''));
   const url = new URL(ownerUrl);
@@ -100,7 +100,8 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   )::text;`);
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
-  let paymentGrantsBefore, paymentGuardsBefore;
+  let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore;
+  const projectionRuntime = scope === 'issue426_company_refund_353';
   const paymentGuardsSql = `SELECT json_build_object(
     'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
       'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname)
@@ -130,6 +131,26 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
       GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
       GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`);
     await sql(grantScript);
+    if (projectionRuntime) {
+      const runtime = new URL(runtimeUrl);
+      assert.equal(runtime.username, 'jg_task01_runtime', 'ISSUE426_RUNTIME_IDENTITY');
+      assert.equal(runtime.hostname, url.hostname, 'ISSUE426_RUNTIME_HOST');
+      assert.equal(runtime.port, url.port, 'ISSUE426_RUNTIME_PORT');
+      assert.equal(runtime.pathname, url.pathname, 'ISSUE426_RUNTIME_DATABASE');
+      assert.deepEqual(runtime.searchParams.getAll('sslmode'), ['require']);
+      assert.deepEqual(runtime.searchParams.getAll('sslaccept'), ['strict']);
+      assert.deepEqual(runtime.searchParams.getAll('sslcert'), [path.join(workDir, 'ca.crt')]);
+      const runtimeSql = paymentGrantsSql.replaceAll('jg_payment_refund_353_runtime', 'jg_task01_runtime');
+      projectionRuntimeBefore = JSON.parse((await sql(runtimeSql)).stdout.trim());
+      assert.deepEqual(projectionRuntimeBefore, { restricted: true, functionCount: 0 }, 'ISSUE426_RUNTIME_BASELINE');
+      const hidden = (await sql(`SELECT NOT has_any_column_privilege('jg_task01_runtime', 'public."PaymentExecutionCorrection"', 'SELECT') OR
+        (NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','originalSnapshot','SELECT')
+         AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','reversalSnapshot','SELECT')
+         AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','correctionSnapshot','SELECT'));`)).stdout.trim();
+      assert.equal(hidden, 't', 'ISSUE426_HIDDEN_CORRECTION_SNAPSHOTS');
+      await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
+      assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');
+    }
     paymentGrantsBefore = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
     assert.deepEqual(paymentGrantsBefore, { restricted: true, functionCount: 3 }, 'PAYMENT_REFUND_353_GRANTS_BEFORE');
     paymentGuardsBefore = JSON.parse((await sql(paymentGuardsSql)).stdout.trim());
@@ -155,6 +176,7 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
       [profile.enableKey]: '1',
       ...(profile.enableSettledReturn && { RUN_ISSUE435_SETTLED_RETURN: '1' }),
       ...(profile.databaseUrlKey && { [profile.databaseUrlKey]: ownerUrl }),
+      ...(projectionRuntime && { ISSUE426_COMPANY_REFUND_APP_DATABASE_URL: runtimeUrl }),
       ...(writeSecret && { OPERATING_LEDGER_DB_WRITE_SECRET: writeSecret }),
       FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_ROOT: path.join(work, 'files'),
       FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret(),
@@ -171,6 +193,14 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
       counts.registered === titles.length && counts.passed === titles.length && counts.skipped === 0 &&
       rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
   if (payment353) {
+    if (projectionRuntime) {
+      await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
+        public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
+        public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`);
+      const runtimeSql = paymentGrantsSql.replaceAll('jg_payment_refund_353_runtime', 'jg_task01_runtime');
+      assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), projectionRuntimeBefore, 'ISSUE426_RUNTIME_RESTORED');
+      receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
+    }
     const after = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
     assert.deepEqual(after, paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
     assert.deepEqual(JSON.parse((await sql(paymentGuardsSql)).stdout.trim()), paymentGuardsBefore, 'PAYMENT_REFUND_353_GUARDS_AFTER');
