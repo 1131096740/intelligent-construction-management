@@ -1,5 +1,5 @@
 diff --git a/fixture.ts b/fixture.ts
-index e3f7885c9..a4858c5d2 100644
+index e3f7885c9..9a31b9140 100644
 --- a/fixture.ts
 +++ b/fixture.ts
 @@ -37 +37 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
@@ -150,6 +150,9 @@ index e3f7885c9..a4858c5d2 100644
 -    } });
 +    const sampleIndex = (isolationLevel === "ReadCommitted" ? 0 : 2) + (first === "refund" ? 0 : 1);
 +    const { paymentId, executionId } = fixture.raceSamples[sampleIndex];
+@@ -531 +500 @@ async function verifyDirectRefundCorrectionRace(
+-        const rows = await observer.$queryRaw<Array<{ blocked: boolean }>>`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`;
++        const rows = await observer.$queryRaw<Array<{ blocked: boolean }>>`SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS blocked`;
 @@ -556 +525,12 @@ function assertDedicatedDatabase() {
 -  assert.match(url, /^postgresql:\/\/[^/]+\/jiangkong_issue400_[a-z_]+(\?.*)?$/u);
 +  const target = new URL(url);
