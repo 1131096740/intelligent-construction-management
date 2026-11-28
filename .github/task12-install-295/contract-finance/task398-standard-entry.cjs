@@ -90,6 +90,7 @@ async function run(){
   if(refund && (standard || ledgerLoss || competition)){
     assert.equal(receipt.refund353GrantsRestored,true);
     assert.equal(receipt.refund353GuardsPreserved,true);
+    if(standard) assert.equal(receipt.refund353AmountColumnRestored,true);
   }
   if(textFinance){
     assert.deepEqual(receipt.finance,{passed:1,skipped:0});

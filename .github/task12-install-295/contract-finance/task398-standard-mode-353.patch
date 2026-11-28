@@ -38,7 +38,7 @@
   const current330=textDirect||standard;
   const paymentCount=expenseWitness?.count??(current334?334:current332?332:current331?331:330);
   if(standard&&receipt?.purpose!=="TASK398_STANDARD_EXACT_"+paymentCount)throw Error("TASK398_STANDARD_SCOPE");
-@@ -645,7 +646,11 @@
+@@ -645,26 +646,68 @@
     ${owned280CapacitySql}
     ${options.handoverScenario?owned282CashHandoverSql:""}
   `);
@@ -51,23 +51,28 @@
    const initial=await sql("jg_task01_owner",`SELECT (NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)','EXECUTE'))::text;`);
    if(initial!=="true") throw Error("TASK425_REFUND353_GRANTS_PREEXIST");
   }
-@@ -652,6 +657,7 @@
-   if(initial!=="true") throw Error("TASK425_REFUND353_GRANTS_PREEXIST");
-  }
   let catalog;
++ let refundAmountGranted=false;
++ if(mode==="standard-353") {
++  const present=await sql("jg_task01_owner",`SELECT has_column_privilege('jg_task01_runtime','public."PaymentExecutionRefund"','amountCents','SELECT')::text;`);
++  if(present!=="true"&&present!=="false") throw Error("TASK398_REFUND_COLUMN_PRECHECK");
++  if(present==="false") {
++   await sql("jg_task01_owner",`GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_task01_runtime;`);
++   refundAmountGranted=true;
++  }
++ }
 + let businessFailed=false,postCheckFailed=false;
   try { catalog=await runBusiness(options,{candidate,short,storage,url,sql,env,current280:true,readPostgresLog,
    correctionCatalog:mode==="correction-catalog"?{context,receipt}:undefined,standard290:standard||standard320||standard295||mode==="standard-290"?receipt:undefined,
    textDirectReceipt:textDirect?receipt:undefined,ownedMigrationBaseline:{
-@@ -657,14 +662,29 @@
+   expectedDirectoryCount:282,terminalMigration:"20261118231000_registered_payment_voucher_fixed_read",
    terminalMigrationChecksum:"e1ff36a191e8173a2cf06db3c20aa386db58360bfceba39eed010f9444da196e"
   }});
-- } finally {
 + } catch (error) {
 +  businessFailed=true;
 +  if(receipt) receipt.refund353BusinessFailed=true;
 +  throw error;
-+ } finally {
+  } finally {
 -  if(mode==="text-direct-353") {
 +  try {
 +  if(mode==="text-direct-353"||mode==="standard-353") {
@@ -79,13 +84,26 @@
 +   if(JSON.stringify(guardsAfter)!==JSON.stringify(guards353Before)) throw Error("TASK398_REFUND353_GUARD_CHANGED");
 +   receipt.refund353GuardsPreserved=true;
    }
++
 +  } catch (error) {
 +   postCheckFailed=true;
 +   if(receipt) receipt.refund353PostCheckFailed=true;
 +   if(!businessFailed) throw error;
 +  } finally {
++   try {
++   if(mode==="standard-353") {
++    if(refundAmountGranted) await sql("jg_task01_owner",`REVOKE SELECT ("amountCents") ON public."PaymentExecutionRefund" FROM jg_task01_runtime;`);
++    const restored=await sql("jg_task01_owner",`SELECT has_column_privilege('jg_task01_runtime','public."PaymentExecutionRefund"','amountCents','SELECT')::text;`);
++    if(restored!==(refundAmountGranted?"false":"true")) throw Error("TASK398_REFUND_COLUMN_NOT_RESTORED");
++    receipt.refund353AmountColumnRestored=true;
++   }
++   } catch (error) {
++    if(receipt) receipt.refund353ColumnCleanupFailed=true;
++    if(!businessFailed&&!postCheckFailed) { postCheckFailed=true; throw error; }
++   } finally {
 +   try { await closeOwned280CashProfile(sql,protectedExec,fences); }
 +   catch (error) { if(receipt) receipt.refund353CleanupFailed=true; if(!businessFailed&&!postCheckFailed) throw error; }
++   }
 +  }
   }
 - await closeOwned280CashProfile(sql,protectedExec,fences);

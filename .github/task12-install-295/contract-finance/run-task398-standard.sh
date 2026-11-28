@@ -157,7 +157,7 @@ if (( count >= 330 )); then
         [[ $(runner_sha) == d78b8c17acb67fff45cf9041029181f9d7b92cdca3b29b156235e763f5e655b9 ]] || exit 65
         if [[ $variant == standard-353 || $funded == true ]]; then
           patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-mode-353.patch"
-          [[ $(runner_sha) == 4847fe17494c318f43b7d8ea0c74cc1bc2e270748371fd5d6ff1cbc8cca29fbc ]] || exit 65
+          [[ $(runner_sha) == d2bb4b7b0a216db108339622633fa5d897f38c8e62af5460f8560821a66c683c ]] || exit 65
         fi
       fi
       if [[ -z $variant || $variant == text-direct-353 || $variant == text-direct-346 || $variant == text-direct-349 || $variant == text-direct-352 ]]; then
