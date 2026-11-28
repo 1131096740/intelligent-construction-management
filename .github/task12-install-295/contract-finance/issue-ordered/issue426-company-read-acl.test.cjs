@@ -11,6 +11,8 @@ test('candidate permits only named column reads and bounded audit insert', () =>
   assert.deepEqual(Object.keys(manifest.insert), ['AuditLog']);
   assert.deepEqual(manifest.insert.AuditLog, ['id', 'actorUserId', 'action', 'businessType', 'businessId', 'metadata']);
   assert.equal(Object.hasOwn(manifest.select, 'PaymentExecutionCorrection'), false);
+  assert.deepEqual(manifest.select.ProjectNecessaryExpenseReserveReplacement, ['id', 'reserveEntryId']);
+  assert.deepEqual(manifest.select.ProjectFundDisputeReplacement, ['id', 'disputeEntryId']);
   assert.deepEqual(manifest.select.OperatingCostAttributionConfirmation, ['id', 'projectId', 'status', 'expenseCashCostLinkId', 'operatingFactId', 'companyEntityVersionId', 'companyNameSnapshot']);
   assert.deepEqual(manifest.select.PaymentExecutionRefund, ['id', 'executionType', 'paymentExecutionId', 'projectId', 'accountId', 'amountCents', 'receivedAt', 'createdAt']);
   for (const [table, columns] of Object.entries(manifest.select)) {

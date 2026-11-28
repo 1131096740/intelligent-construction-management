@@ -224,6 +224,14 @@
     "ClearingCase": [
       "id",
       "projectId"
+    ],
+    "ProjectNecessaryExpenseReserveReplacement": [
+      "id",
+      "reserveEntryId"
+    ],
+    "ProjectFundDisputeReplacement": [
+      "id",
+      "disputeEntryId"
     ]
   },
   "insert": {
