@@ -17,7 +17,7 @@ test('353 changes only the admitted mode and exact issue400 lane',()=>{
 });
 test('unimplemented and unknown shards are blocked, exact terminal enforced',()=>{
  assert.equal(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),undefined);
- assert.equal(gate.commandFor353('project_expense_finance','candidate'),undefined);
+ assert.equal(gate.commandFor353('contract_finance_acceptance','candidate'),undefined);
  assert.equal(gate.commandFor353('project_financing_quota','candidate','unknown'),undefined);
  const blocked=gate.unadmittedGroups353(manifest.coveredGroups);
  assert.ok(blocked.includes('remaining_dynamic_postgresql16'));
@@ -33,7 +33,7 @@ test('local dynamic runner admits exact 353 refund scope and rejects an unported
   const result=resolveGroupCommand(group,{candidateSha:sha,migrationCount:353});
   assert.equal(result.command,'bash');
   assert.deepEqual(result.args.slice(1),[sha,'issue400_353','--payment-refund-353']);
-  assert.throws(()=>resolveGroupCommand({...group,id:'project_expense_execution'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
+  assert.throws(()=>resolveGroupCommand({...group,id:'contract_finance_acceptance'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
   assert.throws(()=>resolveGroupCommand(group,{migrationCount:353}),/完整候选 SHA/);
 });
 
@@ -108,5 +108,12 @@ test('contract lanes keep their original 352 scope at the 353 terminal',()=>{
  for(const id of ['contract_template_scenario','contract_settlement_v2','settlement_draft_lifecycle']) {
   const original=old.commandFor352(id,'candidate');
   assert.deepEqual(gate.commandFor353(id,'candidate'),original.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
+ }
+});
+
+test('expense lanes preserve each original 352 group',()=>{
+ for(const id of ['project_expense_execution','project_expense_finance','project_expense_receipt']) {
+  const before=old.commandFor352(id,'candidate');
+  assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }
 });

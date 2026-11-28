@@ -14,7 +14,7 @@ if [[ ${3-} == --payment-refund-353 ]]; then
     issue417) [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64; issue_lane=true ;;
     pol275)
       [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
-    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|onboarding|procurement|template|settlement|draft|pol115-full|line-a|task398-standard|browser-partial|browser-completion|historical-takeover-a28|historical-takeover-a29)
+    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|onboarding|procurement|template|settlement|draft|expense-execution|expense-finance|expense-receipt|pol115-full|line-a|task398-standard|browser-partial|browser-completion|historical-takeover-a28|historical-takeover-a29)
       [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64 ;;
     *)
   [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
@@ -185,6 +185,7 @@ if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ||
       issue417) bash "$plan/expense-witness/run.sh" "$root" "$work/source" "$sha" "$work" --issue417-history-expense --host-only ;;
       v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
       settlement|template|draft) bash "$plan/run-contract-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
+      expense-execution|expense-finance|expense-receipt) bash "$plan/run-expense.sh" "$root" "$work/source" "$sha" "$work" "${lane#expense-}" "$3" --host-only ;;
       pol108-core|pol108-facts|pol108-impacts) bash "$plan/run-pol108.sh" "$root" "$work/source" "$sha" "$work" "${lane#pol108-}" "$3" --host-only ;;
       pol109) bash "$plan/run-pol109.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
       cash-handover|principal-return) bash "$plan/run-task398-cash-principal.sh" "$root" "$work/source" "$sha" "$work" "$lane" --host-only ;;
@@ -415,7 +416,7 @@ case "$lane" in
   cash-handover|principal-return|cash-transfer|project-advance) bash "$plan/run-task398-cash-principal.sh" "$root" "$work/source" "$sha" "$work/browser" "$lane" ;;
   expense-execution|expense-finance|expense-receipt)
     expense_args=()
-    if [[ ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true ]]; then expense_args=("$3"); fi
+    if [[ ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then expense_args=("$3"); fi
     bash "$plan/run-expense.sh" "$root" "$work/source" "$sha" "$work/browser" "${lane#expense-}" ${expense_args[@]+"${expense_args[@]}"}
     ;;
   bank) bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$work/browser" bank "$3" ;;
