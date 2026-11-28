@@ -236,22 +236,51 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         confirmationPassword: "current-password", idempotencyKey: randomUUID()
       })).rejects.toThrow("前态已变化");
       const unclearExecutionId = randomUUID();
+      const unclearVoucher = await prisma.fileObject.create({ data: {
+        bucket: "private-local", objectKey: `issue400/${fixture.prefix}/${randomUUID()}.pdf`,
+        originalName: "历史付款凭证.pdf", mimeType: "application/pdf", sizeBytes: 128,
+        uploadedByUserId: fixture.staffUserId, contentSha256: "a".repeat(64), storageStatus: "active"
+      } });
       await prisma.paymentExecution.create({ data: {
         id: unclearExecutionId, paymentRequestId: repeatPaymentId, amountCents: 10000n,
         idempotencyKey: randomUUID(), paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
         companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
-        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId, voucherFileId: unclearVoucher.id
       } });
       const unclear = await prisma.paymentExecutionCorrection.create({ data: {
         idempotencyKey: randomUUID(), paymentExecutionId: unclearExecutionId, paymentRequestId: repeatPaymentId,
         projectId: fixture.projectId, correctionReason: "历史日期不一致", originalAmountCents: 10000n,
         correctedAmountCents: 6000n, amountDeltaCents: -4000n, originalPaidAt: new Date("2026-11-01"),
-        correctedPaidAt: new Date("2026-11-01"), originalSnapshot: { paidAt: "2026-11-01" },
+        correctedPaidAt: new Date("2026-11-01T16:00:00.000Z"), originalSnapshot: { paidAt: "2026-11-01" },
         reversalSnapshot: { paidAt: "2026-11-01" }, correctionSnapshot: { paidAt: "2026-11-02" },
         requestedByUserId: fixture.staffUserId, payloadFingerprint: "c".repeat(64)
       } });
       await expect(corrections.confirm(unclear.id, fixture.directorUserId, {
         confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).rejects.toThrow("日期与快照不一致");
+      const confirmedVoucher = await prisma.fileObject.create({ data: {
+        bucket: "private-local", objectKey: `issue400/${fixture.prefix}/${randomUUID()}.pdf`,
+        originalName: "历史付款凭证.pdf", mimeType: "application/pdf", sizeBytes: 128,
+        uploadedByUserId: fixture.staffUserId, contentSha256: "a".repeat(64), storageStatus: "active"
+      } });
+      const confirmedExecution = await prisma.paymentExecution.create({ data: {
+        paymentRequestId: repeatPaymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+        paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(), companyEntityNameSnapshot: "我方公司",
+        companyEntityCreditCodeSnapshot: "91350000TEST400000", paidAt: new Date("2026-11-01T00:00:00.000Z"),
+        executedByUserId: fixture.staffUserId, voucherFileId: confirmedVoucher.id
+      } });
+      await prisma.paymentExecutionCorrection.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: confirmedExecution.id, paymentRequestId: repeatPaymentId,
+        projectId: fixture.projectId, status: "confirmed", correctionReason: "历史确认日期不一致",
+        originalAmountCents: 10000n, correctedAmountCents: 6000n, amountDeltaCents: -4000n,
+        originalPaidAt: new Date("2026-11-01"), correctedPaidAt: new Date("2026-11-01T16:00:00.000Z"),
+        originalSnapshot: { paidAt: "2026-11-01" }, reversalSnapshot: { paidAt: "2026-11-01" },
+        correctionSnapshot: { paidAt: "2026-11-02" }, requestedByUserId: fixture.staffUserId,
+        confirmedByUserId: fixture.directorUserId, confirmedAt: new Date(), confirmationKey: randomUUID(),
+        payloadFingerprint: "d".repeat(64)
+      } });
+      await expect(corrections.request(repeatPaymentId, confirmedExecution.id, fixture.staffUserId, {
+        correctedAmountCents: "8000", correctedPaidAt: "2026-11-03", correctionReason: "核对历史日期", idempotencyKey: randomUUID()
       })).rejects.toThrow("日期与快照不一致");
 
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
