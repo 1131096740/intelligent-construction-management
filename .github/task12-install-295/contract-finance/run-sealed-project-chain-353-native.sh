@@ -22,6 +22,7 @@ staged="${BASH_REMATCH[1]}/services/api/prisma/run-task398-shared-standard-local
 # The driver validates the staged runner, its fixtures, every supplied material
 # hash, archive admission, and exact migration ledger before opening PostgreSQL.
 # Compile the application from this clean candidate before the driver inspects dist.
+pnpm --filter @jiangkong/api exec prisma generate
 pnpm --filter @jiangkong/api build
 TASK426_TASK398_STAGED="$staged" node "$root/services/api/prisma/run-seal-retirement-329-native.cjs" \
   "$mode" "$sha" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" \
