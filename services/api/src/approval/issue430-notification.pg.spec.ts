@@ -227,11 +227,14 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       const first = await seed();
       const round = await roundFor(first.id);
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
+      const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
+      expect(initialRows).toHaveLength(2);
+      for (const actor of [reviewer, secondReviewer]) {
+        expect(initialRows.filter(row => (row.metadata as Prisma.JsonObject).recipientId === actor.id)).toHaveLength(1);
+      }
       await db.$transaction(tx => notifications.queue(tx, round.id, applicant.id));
       const approvalRows = await db.auditLog.findMany({ where: queued(round.id) });
-      for (const actor of [reviewer, secondReviewer]) {
-        expect(approvalRows.filter(row => (row.metadata as Prisma.JsonObject).recipientId === actor.id)).toHaveLength(1);
-      }
+      expect(approvalRows).toHaveLength(initialRows.length);
       expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });
 
       const reject = async (record: typeof first, target: typeof round) => {

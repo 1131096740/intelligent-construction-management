@@ -133,8 +133,13 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const notifications = app.get(ApprovalTransitionNotificationService);
       const where = { businessType: "approval_transition_duty_notification", businessId: submitted.approvalInstanceId, action: "queued" };
       const dutyRows = await db.auditLog.findMany({ where });
-      expect(dutyRows.filter(row => (row.metadata as { recipientId?: string }).recipientId === smsReviewerId)).toHaveLength(1);
-      expect(dutyRows.filter(row => (row.metadata as { recipientId?: string }).recipientId === smsSecondReviewerId)).toHaveLength(1);
+      expect(dutyRows).toHaveLength(2);
+      for (const recipientId of [smsReviewerId, smsSecondReviewerId]) {
+        expect(dutyRows.filter(row => {
+          const metadata = row.metadata as { recipientId?: string; duty?: number };
+          return metadata.recipientId === recipientId && metadata.duty === 0;
+        })).toHaveLength(1);
+      }
       await db.$transaction(async tx => { expect(await notifications.queue(tx, submitted.approvalInstanceId, smsApplicant.id)).toBe(false); });
       expect(await db.auditLog.count({ where })).toBe(dutyRows.length);
 
