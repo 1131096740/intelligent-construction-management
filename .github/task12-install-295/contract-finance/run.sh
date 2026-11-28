@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 signed_finance=false
-if [[ ${2-} == --signed-settlement-350 || ${2-} == --company-history-352 ]]; then
+if [[ ${2-} == --signed-settlement-350 || ${2-} == --company-history-352 || ${2-} == --payment-refund-353 ]]; then
   [[ ( ${2-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ) && ${3-} == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64
   case "$#:${4-}:${5-}" in
     3::|4:--host-only:) ;;
@@ -37,9 +37,13 @@ prepare_predecessor() {
   bash "$plan/prepare.sh" "$predecessor_worktree" "$predecessor" "$work/predecessor-source"
 }
 mode=${2-}
+if [[ $mode == --payment-refund-353 && ${4-} != --host-only && ${5-} != --host-only ]]; then
+  printf '%s\n' 'CONTRACT_FINANCE_353_RESTORE_NOT_ADMITTED' >&2
+  exit 65
+fi
 restore_predecessor=
 if [[ $mode == --text-direct-330 || $mode == --payment-remainder-331 || $mode == --upward-archive-332 ||
-  $mode == --historical-settlement-334 || $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 ]]; then
+  $mode == --historical-settlement-334 || $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
   [[ $sha =~ ^[a-f0-9]{40}$ && $(git -C "$root" rev-parse HEAD) == "$sha" ]] || exit 65
   plan_status=$(git -C "$root" status --porcelain --untracked-files=all -- "$plan")
   [[ -z $plan_status ]] || exit 65
@@ -50,14 +54,14 @@ if [[ $mode == --text-direct-330 || $mode == --payment-remainder-331 || $mode ==
     prepare_predecessor "$restore_predecessor"
   fi
   if [[ ${3-} == --host-only || ${4-} == --host-only || ${5-} == --host-only ]]; then
-    if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 ]]; then
+    if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
       export RUNNER_TEMP="$work"
       if [[ $signed_finance == true ]]; then
         bash "$plan/run-bank-restore.sh" "$work/source" "$sha" --host-only bank "$mode" --host-only
       fi
       bash "$plan/run-bank-restore.sh" "$work/predecessor-source" "$restore_predecessor" --host-only \
         restore "$mode" "$work/source" --host-only
-      if [[ $signed_finance == true || $mode == --company-history-352 ]]; then
+      if [[ $signed_finance == true || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
         bash "$plan/run-core-payment.sh" "$work/source" "$sha" --host-only core "$mode"
       fi
       if [[ $signed_finance == true ]]; then
@@ -107,8 +111,8 @@ trap 'cleanup "$?"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 ]]; then
-  if [[ $signed_finance == true || $mode == --company-history-352 ]]; then
+if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+  if [[ $signed_finance == true || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
     bash "$plan/build.sh" "$work/source" "$sha" browser "$work/browser"
   fi
   if [[ $signed_finance == true ]]; then
@@ -117,7 +121,7 @@ if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 ]]; the
   bash "$plan/build.sh" "$work/predecessor-source" "$restore_predecessor" restore "$work/restore"
   bash "$plan/run-bank-restore.sh" "$work/predecessor-source" "$restore_predecessor" "$work/restore" \
     restore "$mode" "$work/source"
-  if [[ $signed_finance == true || $mode == --company-history-352 ]]; then
+  if [[ $signed_finance == true || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
     bash "$plan/run-core-payment.sh" "$work/source" "$sha" "$work/browser" core "$mode"
   fi
   if [[ $signed_finance == true ]]; then
