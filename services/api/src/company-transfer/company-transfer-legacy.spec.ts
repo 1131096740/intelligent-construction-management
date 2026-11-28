@@ -53,6 +53,9 @@ describe('旧公司代付与新互转余额同源', () => {
       companyTransferEvent: { findMany: jest.fn().mockResolvedValue([{ kind: 'incoming', amountCents: 40n, occurredAt: new Date('2026-09-01') }]) }
     };
     const earlier = await appendLegacyProxyBalances(tx as never, [], new Date('2026-08-31'), { projectIds: ['p'] });
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('evidenceFileId');
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('idempotencyKey');
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('debtorSnapshot');
     expect(earlier.find(b => b.companyId === 'a')).toMatchObject({ cashChangeCents: '0', legacyReceivableCents: '90', legacyPayableCents: '0' });
     expect(earlier.find(b => b.companyId === 'b')).toMatchObject({ legacyReceivableCents: '0', legacyPayableCents: '90' });
     const later = await appendLegacyProxyBalances(tx as never, [], new Date('2026-09-30'), { projectIds: ['p'], companyId: 'a' });

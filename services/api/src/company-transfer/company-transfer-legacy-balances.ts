@@ -3,7 +3,7 @@ import type { CompanyTransferBalance } from './company-transfer-summary';
 import { transferRepaymentUsage } from './company-transfer-legacy';
 /** Read direct proxy debt once from its original ledger or operational payment fact. */
 export async function appendLegacyProxyBalances(tx: Prisma.TransactionClient, balances: CompanyTransferBalance[], until: Date, scope: { projectIds?: string[]; companyId?: string }) {
-  const roots = await tx.interEntityRelationshipEntry.findMany({ where: { status: 'confirmed', entryKind: 'proxy_payment', direction: 'increase', adjustsEntryId: null, projectId: scope.projectIds ? { in: scope.projectIds } : { not: null }, confirmedAt: { lte: until }, ...(scope.companyId ? { OR: [{ originalDebtorCompanyId: scope.companyId }, { creditorCompanyId: scope.companyId }] } : {}) } });
+  const roots = await tx.interEntityRelationshipEntry.findMany({ where: { status: 'confirmed', entryKind: 'proxy_payment', direction: 'increase', adjustsEntryId: null, projectId: scope.projectIds ? { in: scope.projectIds } : { not: null }, confirmedAt: { lte: until }, ...(scope.companyId ? { OR: [{ originalDebtorCompanyId: scope.companyId }, { creditorCompanyId: scope.companyId }] } : {}) }, select: { id: true, originalDebtorCompanyId: true, creditorCompanyId: true, projectId: true, amountCents: true } });
   const operational = await tx.registeredOperationalPayment.findMany({ where: {
     actualPayerCompanyId: { not: null },
     projectId: scope.projectIds ? { in: scope.projectIds } : undefined,

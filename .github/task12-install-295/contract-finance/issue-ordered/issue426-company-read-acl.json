@@ -187,7 +187,9 @@
       "projectId",
       "paidAt",
       "createdAt",
-      "actualPayerCompanyId"
+      "actualPayerCompanyId",
+      "originalDebtorCompanyId",
+      "amountCents"
     ],
     "CompanyEntityVersion": [
       "id",
@@ -234,6 +236,17 @@
       "id",
       "disputeEntryId",
       "operatingImpactEntryId"
+    ],
+    "CompanyTransfer": [
+      "id", "kind", "sourceCompanyId", "destinationCompanyId", "sourceProjectId",
+      "destinationProjectId", "originalTransferId", "repaymentDebtorCompanyId", "frozenParties"
+    ],
+    "CompanyTransferEvent": [
+      "id", "transferId", "kind", "amountCents", "returnedIncomingEventId", "occurredAt"
+    ],
+    "InterEntityRelationshipEntry": [
+      "id", "entryKind", "direction", "status", "adjustsEntryId", "originalDebtorCompanyId",
+      "creditorCompanyId", "amountCents", "projectId", "confirmedAt"
     ]
   },
   "insert": {

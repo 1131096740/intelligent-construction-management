@@ -1,7 +1,26 @@
-import { summarizeCompanyTransfers } from "./company-transfer-summary";
+import { readCompanyTransferBalances, summarizeCompanyTransfers } from "./company-transfer-summary";
 import type { CompanyTransfer, CompanyTransferEvent } from "@prisma/client";
 const loan = { id: "loan", kind: "loan", sourceCompanyId: "a", destinationCompanyId: "b", sourceProjectId: "p", destinationProjectId: null, frozenParties: { source: { name: "甲公司" }, destination: { name: "乙公司" } } } as unknown as CompanyTransfer;
 const events = [{ transferId: "loan", kind: "outgoing", amountCents: 10000n }, { transferId: "loan", kind: "incoming", amountCents: 6000n }, { transferId: "loan", kind: "returned", amountCents: 1000n }] as CompanyTransferEvent[];
+it("读取项目互转余额时不读取账号摘要、凭证及幂等字段", async () => {
+  const tx = {
+    companyTransfer: { findMany: jest.fn().mockResolvedValue([loan]) },
+    companyTransferEvent: { findMany: jest.fn().mockResolvedValue(events) },
+    project: { findMany: jest.fn().mockResolvedValue([{ id: "p", name: "合成项目" }]) },
+    interEntityRelationshipEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) }
+  };
+  const result = await readCompanyTransferBalances(tx as never, ["p"], new Date("2026-11-01T00:00:00Z"));
+  expect(result).toEqual([expect.objectContaining({ companyId: "a", projectName: "合成项目", cashChangeCents: "-9000", receivableCents: "6000" })]);
+  const transferSelect = tx.companyTransfer.findMany.mock.calls[0][0].select;
+  const eventSelect = tx.companyTransferEvent.findMany.mock.calls[0][0].select;
+  expect(transferSelect).not.toHaveProperty("sourceAccountHash");
+  expect(transferSelect).not.toHaveProperty("sourceAccountLast4");
+  expect(transferSelect).not.toHaveProperty("evidenceFileId");
+  expect(transferSelect).not.toHaveProperty("idempotencyKey");
+  expect(eventSelect).not.toHaveProperty("idempotencyKey");
+  expect(eventSelect).not.toHaveProperty("requestFingerprint");
+});
 it("项目借给自有资金，出款不冒充债务，到账形成双方往来且在途只在转出侧", () => { const result = summarizeCompanyTransfers([loan], events, { includeOwn: true }); expect(result).toEqual([{ companyId: "a", companyName: "甲公司", projectId: "p", cashChangeCents: "-9000", inTransitCents: "3000", receivableCents: "6000", payableCents: "0" }, { companyId: "b", companyName: "乙公司", projectId: null, cashChangeCents: "6000", inTransitCents: "0", receivableCents: "0", payableCents: "6000" }]); });
 it("项目余额不泄漏自有资金或未授权项目；跨项目按本侧归属计算", () => { expect(summarizeCompanyTransfers([loan], events, { projectIds: ["p"], includeOwn: false })).toHaveLength(1); expect(summarizeCompanyTransfers([loan], events, { projectIds: ["other"], includeOwn: false })).toEqual([]); const cross = { ...loan, destinationProjectId: "q" }; expect(summarizeCompanyTransfers([cross], events, { projectIds: ["q"], includeOwn: false })).toEqual([expect.objectContaining({ companyId: "b", projectId: "q", payableCents: "6000" })]); });
 it("归还原借款到账才冲往来；原代付归还不重复扣借款余额", () => { const repay = { ...loan, id: "repay", kind: "repayment", sourceCompanyId: "b", destinationCompanyId: "a", sourceProjectId: null, destinationProjectId: "p", originalTransferId: "loan", frozenParties: { source: { name: "乙公司" }, destination: { name: "甲公司" } } } as unknown as CompanyTransfer; const legs = [...events, { transferId: "repay", kind: "outgoing", amountCents: 2000n }, { transferId: "repay", kind: "incoming", amountCents: 1500n }] as CompanyTransferEvent[]; expect(summarizeCompanyTransfers([loan, repay], legs, { projectIds: ["p"], includeOwn: false })[0]).toMatchObject({ receivableCents: "4500", cashChangeCents: "-7500" }); expect(summarizeCompanyTransfers([loan, { ...repay, originalTransferId: null, originalProxyId: "proxy" }], legs, { projectIds: ["p"], includeOwn: false })[0].receivableCents).toBe("6000"); });
