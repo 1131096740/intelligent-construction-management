@@ -14,7 +14,7 @@ if [[ ${3-} == --payment-refund-353 ]]; then
     issue417) [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64; issue_lane=true ;;
     pol275)
       [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
-    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|historical-takeover-a28|historical-takeover-a29)
+    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|payment-execution|onboarding|procurement|historical-takeover-a28|historical-takeover-a29)
       [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64 ;;
     *)
   [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
@@ -191,6 +191,10 @@ if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ||
       pfq) bash "$plan/run-pfq.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
       core-payment) bash "$plan/run-core-payment.sh" "$work/source" "$sha" --host-only core "$3" ;;
       payment-execution) bash "$plan/run-payment-execution.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
+      onboarding) bash "$plan/onboarding/run-onboarding295.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      procurement) for kind in general16 project11; do
+        bash "$plan/procurement/run-procurement295.sh" "$root" "$work/source" "$sha" "$work" "$kind" "$3" --host-only
+      done ;;
       pol275)
         bash "$plan/pol275/run-pol275-cold.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only
         git -C "$root" merge-base --is-ancestor "$4" "$sha"

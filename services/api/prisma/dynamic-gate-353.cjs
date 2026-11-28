@@ -7,7 +7,7 @@ const admitted=new Set([
   'clearing_reconciliation_pol275','necessary_expense_reserve_pol279','project_fund_dispute_pol280',
   'operating_projection_pol108','operating_projection_pol108_facts','operating_projection_pol108_impacts',
   'project_close_profit_pol109','task407_public_cash_handover','task409_principal_return',
-  'task410_company_proxy_repayment','historical_takeover_a28','payment_execution','issue400_financial_correction_refund',
+  'task410_company_proxy_repayment','historical_takeover_a28','payment_execution','employee_onboarding','general_procurement','issue400_financial_correction_refund',
   'issue403_actual_purchase_batch','issue404_reimbursement','issue405_other_project_payment',
   'issue411_third_company_repayment','issue413_construction_paid','issue414_construction_deduction',
   'issue416_his_gap','issue416_takeover_handover','issue417_history_expense','issue418_operating_dedup',
