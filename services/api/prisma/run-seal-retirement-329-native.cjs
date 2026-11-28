@@ -838,6 +838,11 @@ async function main(args) {
       receipt.proof = { candidate: source.candidate, passed: report.numPassedTests };
     } else if (projectChain) {
       stage("PROJECT_CHAIN_RESTRICTED_ROLES");
+      receipt.archiveOperatingWriterAcl = JSON.parse(sql(`SELECT jsonb_build_object(
+        'factTypeUsage', has_type_privilege('${app}', 'public."OperatingLedgerFactWritePayloadV2"', 'USAGE'),
+        'impactTypeUsage', has_type_privilege('${app}', 'public."OperatingLedgerImpactWritePayloadV2"', 'USAGE'),
+        'factWriterExecute', has_function_privilege('${app}', 'public."appendOperatingFactThroughService"(public."OperatingLedgerFactWritePayloadV2",text,text)', 'EXECUTE'),
+        'impactWriterExecute', has_function_privilege('${app}', 'public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayloadV2",text,text)', 'EXECUTE'));`));
       const roleUrls = {};
       for (const role of ["jg_task01_runtime", "jg_task01_observer"]) {
         const password = secret();

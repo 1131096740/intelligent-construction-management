@@ -254,7 +254,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
               ? unknownSqlState : undefined
           );
           const relation = /permission denied for (?:table|relation) "?([a-zA-Z0-9_]+)"?/u.exec(message)?.[1];
-          const routine = /permission denied for function (jg_[a-z0-9_]{1,95})\b/u.exec(message)?.[1];
+          const routine = /permission denied for function (jg_[a-z0-9_]{1,95}|appendOperatingFactThroughService|appendOperatingImpactThroughService)\b/u.exec(message)?.[1];
           databaseFailure = { model: params.model, action: params.action, kind: projected.serverErrorKind, code: projected.serverPrismaCode,
             sqlState, relation: relation && (Object.hasOwn(Prisma.ModelName, relation) || relation === "_prisma_migrations") ? relation : undefined, routine };
         }
