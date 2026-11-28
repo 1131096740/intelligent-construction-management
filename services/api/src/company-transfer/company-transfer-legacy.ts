@@ -48,8 +48,8 @@ export async function readLegacyTransferDebt(tx: Prisma.TransactionClient, ref: 
   return null;
 }
 export async function transferRepaymentUsage(tx: Prisma.TransactionClient, ref: LegacyOriginalRef, at?: Date) {
-  const requests = await tx.companyTransfer.findMany({ where: { ...ref, status: { in: ["submitted", "approved"] } } });
-  const events = await tx.companyTransferEvent.findMany({ where: { transferId: { in: requests.map(r => r.id) } } });
+  const requests = await tx.companyTransfer.findMany({ where: { ...ref, status: { in: ["submitted", "approved"] } }, select: { id: true, amountCents: true } });
+  const events = await tx.companyTransferEvent.findMany({ where: { transferId: { in: requests.map(r => r.id) } }, select: { transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true } });
   const [receivedCorrection, reservationCorrection] = await Promise.all([
     companyRepaymentCorrectionDelta(tx, ref, at, true),
     companyRepaymentCorrectionDelta(tx, ref),

@@ -239,14 +239,18 @@
     ],
     "CompanyTransfer": [
       "id", "kind", "sourceCompanyId", "destinationCompanyId", "sourceProjectId",
-      "destinationProjectId", "originalTransferId", "repaymentDebtorCompanyId", "frozenParties"
+      "destinationProjectId", "originalTransferId", "repaymentDebtorCompanyId", "frozenParties",
+      "amountCents", "status", "originalInterEntityRelationshipId", "originalOperationalPaymentId"
     ],
     "CompanyTransferEvent": [
-      "id", "transferId", "kind", "amountCents", "returnedIncomingEventId", "occurredAt"
+      "id", "transferId", "kind", "amountCents", "returnedIncomingEventId", "occurredAt", "outgoingEventId"
     ],
     "InterEntityRelationshipEntry": [
       "id", "entryKind", "direction", "status", "adjustsEntryId", "originalDebtorCompanyId",
       "creditorCompanyId", "amountCents", "projectId", "confirmedAt"
+    ],
+    "CompanyTransferOriginalDebtCorrection": [
+      "outgoingEventId", "status", "originalSource", "targetOriginalSource"
     ]
   },
   "insert": {

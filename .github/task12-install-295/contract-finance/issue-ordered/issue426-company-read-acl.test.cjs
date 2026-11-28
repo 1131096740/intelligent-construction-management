@@ -13,8 +13,9 @@ test('candidate permits only named column reads and bounded audit insert', () =>
   assert.equal(Object.hasOwn(manifest.select, 'PaymentExecutionCorrection'), false);
   assert.deepEqual(manifest.select.ProjectNecessaryExpenseReserveReplacement, ['id', 'reserveEntryId', 'operatingImpactEntryId']);
   assert.deepEqual(manifest.select.ProjectFundDisputeReplacement, ['id', 'disputeEntryId', 'operatingImpactEntryId']);
-  assert.deepEqual(manifest.select.CompanyTransfer, ['id', 'kind', 'sourceCompanyId', 'destinationCompanyId', 'sourceProjectId', 'destinationProjectId', 'originalTransferId', 'repaymentDebtorCompanyId', 'frozenParties']);
-  assert.deepEqual(manifest.select.CompanyTransferEvent, ['id', 'transferId', 'kind', 'amountCents', 'returnedIncomingEventId', 'occurredAt']);
+  assert.deepEqual(manifest.select.CompanyTransfer, ['id', 'kind', 'sourceCompanyId', 'destinationCompanyId', 'sourceProjectId', 'destinationProjectId', 'originalTransferId', 'repaymentDebtorCompanyId', 'frozenParties', 'amountCents', 'status', 'originalInterEntityRelationshipId', 'originalOperationalPaymentId']);
+  assert.deepEqual(manifest.select.CompanyTransferEvent, ['id', 'transferId', 'kind', 'amountCents', 'returnedIncomingEventId', 'occurredAt', 'outgoingEventId']);
+  assert.deepEqual(manifest.select.CompanyTransferOriginalDebtCorrection, ['outgoingEventId', 'status', 'originalSource', 'targetOriginalSource']);
   assert.deepEqual(manifest.select.InterEntityRelationshipEntry, ['id', 'entryKind', 'direction', 'status', 'adjustsEntryId', 'originalDebtorCompanyId', 'creditorCompanyId', 'amountCents', 'projectId', 'confirmedAt']);
   assert.ok(manifest.select.RegisteredOperationalPayment.includes('originalDebtorCompanyId'));
   assert.ok(manifest.select.RegisteredOperationalPayment.includes('amountCents'));

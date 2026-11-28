@@ -104,11 +104,18 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
   let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore, companyAclBefore;
-  let companyAcl, diagnosticAcl, diagnosticAclBefore;
+  let companyAcl, diagnosticAcl, diagnosticAclBefore, transferFunctionBefore;
+  let transferFunctionGrantAttempted = false;
   let captureFailure = () => {};
   let restrictedRoleMayExist = false, runtimeGrantAttempted = false;
   const diagnosticMode = scope === 'issue426_company_refund_diagnostic_353';
   const projectionRuntime = scope === 'issue426_company_refund_353' || diagnosticMode;
+  const transferFunctionSignature = 'public.jg_company_transfer_correction_delta(text,timestamp without time zone,boolean,text)';
+  const transferFunctionSql = `SELECT json_build_object(
+    'allowed',has_function_privilege('jg_task01_runtime',p.oid,'EXECUTE'),
+    'grantable',has_function_privilege('jg_task01_runtime',p.oid,'EXECUTE WITH GRANT OPTION'),
+    'publicAllowed',EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
+    FROM pg_proc p WHERE p.oid=to_regprocedure('${transferFunctionSignature}');`;
   const paymentGuardsSql = `SELECT json_build_object(
     'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
       'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname)
@@ -187,6 +194,16 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       runtimeGrantAttempted = true;
       await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
       assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');
+      transferFunctionBefore = JSON.parse((await sql(transferFunctionSql)).stdout.trim());
+      assert.equal(typeof transferFunctionBefore.allowed, 'boolean', 'ISSUE426_TRANSFER_FUNCTION_BASELINE');
+      assert.equal(transferFunctionBefore.grantable, false, 'ISSUE426_TRANSFER_FUNCTION_GRANT_OPTION');
+      assert.equal(transferFunctionBefore.publicAllowed, false, 'ISSUE426_TRANSFER_FUNCTION_PUBLIC');
+      if (!transferFunctionBefore.allowed) {
+        transferFunctionGrantAttempted = true;
+        await sql(`GRANT EXECUTE ON FUNCTION ${transferFunctionSignature} TO jg_task01_runtime;`);
+      }
+      const transferFunctionAfter = JSON.parse((await sql(transferFunctionSql)).stdout.trim());
+      assert.deepEqual(transferFunctionAfter, {allowed:true,grantable:false,publicAllowed:false}, 'ISSUE426_TRANSFER_FUNCTION_GRANTED');
       if (diagnosticMode) {
         diagnosticAcl = require('./issue426-acl-diagnostic-db.cjs');
         diagnosticAclBefore = JSON.parse((await sql(`SELECT coalesce(json_agg(q),'[]'::json) FROM (${diagnosticAcl.snapshotSql}) q;`)).stdout.trim());
@@ -284,6 +301,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   const doCleanup = async () => {
   if (payment353) {
     const checks = [];
+    if (projectionRuntime && transferFunctionBefore) checks.push(['transfer_function_restore', async () => {
+      if (transferFunctionGrantAttempted) await sql(`REVOKE EXECUTE ON FUNCTION ${transferFunctionSignature} FROM jg_task01_runtime;`);
+      assert.deepEqual(JSON.parse((await sql(transferFunctionSql)).stdout.trim()), transferFunctionBefore, 'ISSUE426_TRANSFER_FUNCTION_RESTORED');
+      receipt.companyTransferFunctionAclRestored = true;
+    }]);
     if (projectionRuntime && runtimeGrantAttempted) {
       checks.push(['runtime_revoke', async () => {
         await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
@@ -378,6 +400,7 @@ async function main() {
     assert.ok(!receipt.consumerFailure && !receipt.consumerCleanupFailure, 'ISSUE_ORDERED_CONSUMER_FAILED');
     assert.ok(receipt.postBusinessChecks?.length > 0 && receipt.postBusinessChecks.every(item => item.status === 'passed'), 'ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED');
     if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
+    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyTransferFunctionAclRestored, true, 'ISSUE426_TRANSFER_FUNCTION_RESTORED');
     if (scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyDiagnosticAclRestored, true, 'ISSUE426_DIAGNOSTIC_ACL_RESTORED');
     if (scope === 'issue426_company_refund_diagnostic_353') {
       assert.equal(receipt.companyReadDiagnostic?.outcome, 'PATH_COMPLETED', 'ISSUE426_DIAGNOSTIC_INCOMPLETE');
