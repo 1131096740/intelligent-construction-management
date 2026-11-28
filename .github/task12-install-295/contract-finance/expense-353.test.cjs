@@ -25,3 +25,16 @@ test('353 stages all original expense lanes and retains historical negative and 
    assert.equal(r.status,64,`${lane} live mode must remain closed`);
  }
 });
+
+test('353 consumers ship both guarded lifecycle dependencies',()=>{
+ const plan=__dirname;
+ for(const file of ['run-payment-execution.sh','run-contract-adjacent.sh','run-expense.sh']){
+   const source=fs.readFileSync(path.join(plan,file),'utf8');
+   for(const name of ['finance-adjacent-payment-353.cjs','issue-ordered/post-business-checks.cjs'])
+     assert.ok(source.includes(`dst=/qualification/${name},readonly`),`${file}: ${name}`);
+ }
+ const patch=fs.readFileSync(path.join(plan,'expense-353.patch'),'utf8');
+ assert.match(patch,/withPaymentRefund353\(context,receipt,refund,async\(\)=>/);
+ assert.match(patch,/if\(failure\) throw failure/);
+ assert.match(patch,/payment-execution-353[.]cjs'\)[.]assertInstallation/);
+});

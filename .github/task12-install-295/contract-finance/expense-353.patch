@@ -47,7 +47,7 @@ index 8b98fa6b4..d70c133a7 100644
    assert(EXPECTED_MIGRATION_COUNT === expectedCount && identity.every(row => row?.ok === true) &&
      new Set(identity.map(row => row?.oid)).size === 1 && new Set(identity.map(row => row?.pid)).size === clients.length,
 diff --git a/installer.cjs b/installer.cjs
-index 2dc79e59f..fac030052 100644
+index 2dc79e59f..8ac48766a 100644
 --- a/installer.cjs
 +++ b/installer.cjs
 @@ -962,6 +962,15 @@ statement_timeout='60s'
@@ -126,7 +126,7 @@ index 2dc79e59f..fac030052 100644
  }
  
  module.exports.withCombined320ContractPayment = (receipt,consume,material) => {
-@@ -1781,13 +1798,15 @@ module.exports.withCombined330MultiWitnessForProfile=(receipt,consume,material)=
+@@ -1781,10 +1798,11 @@ module.exports.withCombined330MultiWitnessForProfile=(receipt,consume,material)=
  const installExpenseWitness = async (receipt,consume,material) => {
    const source=require('./contract-finance-source.json');
    const expense=require('./expense-witness-346-profile.cjs');
@@ -140,11 +140,7 @@ index 2dc79e59f..fac030052 100644
    const historical=require('./historical-settlement-334-profile.cjs');
    profile.assertSource(source,require('./multi-witness.cjs').final);
    profile.assertRuntimeBaseline(require('./workspace/services/api/prisma/migration-baseline.cjs'));
-+  let callbackFailure;
-   await withCombinedOrdinaryLoan(receipt,async context=>{
-     need(context.candidateTree===source.sourceTree,'EXPENSE_346_CONTEXT');
-     const historyCount=source.predecessor334.migrationCount-source.predecessor.migrationCount;
-@@ -1811,12 +1830,23 @@ const installExpenseWitness = async (receipt,consume,material) => {
+@@ -1811,12 +1829,24 @@ const installExpenseWitness = async (receipt,consume,material) => {
      }
      if(company) need(equal(receipt.companyHistoryForward,{
        count:company.count,ledgerSha256:company.ledgerSha256,sameIdentity:true,sourceTree:source.sourceTree,
@@ -153,17 +149,18 @@ index 2dc79e59f..fac030052 100644
      }),'EXPENSE_352_SUCCESSOR');
 -    await consume(context);
 +    if(refund) {
-+      const guard=require('./payment-execution-353.cjs');
-+      const read=async()=>JSON.parse((await context.sql(guard.catalogSql)).stdout.trim());
-+      const before=await read(); guard.assertCatalog(before);
-+      let failure;
-+      try { await consume(context); } catch(error) { failure=error; }
-+      try { const after=await read(); guard.assertCatalog(after); need(equal(before,after),'EXPENSE_353_GUARD_CHANGED'); receipt.payment353CatalogPreserved=true; }
-+      catch(error) { if(!failure) failure=error; }
-+      callbackFailure=failure;
++      await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,refund,async()=>{
++        const guard=require('./payment-execution-353.cjs');
++        const read=async()=>JSON.parse((await context.sql(guard.catalogSql)).stdout.trim());
++        const before=await read(); guard.assertCatalog(before);
++        let failure;
++        try { await consume(context); } catch(error) { failure=error; }
++        try { const after=await read(); guard.assertCatalog(after); need(equal(before,after),'EXPENSE_353_GUARD_CHANGED'); receipt.payment353CatalogPreserved=true; }
++        catch(error) { if(!failure) failure=error; }
++        if(failure) throw failure;
++      });
 +    } else await consume(context);
    },exactMultiWitness295,false,readForward320(material,profile.count));
-+  if(callbackFailure) throw callbackFailure;
    if(precision) need(receipt.expenseWitnessPrecisionCatalogAfterBusiness===true,'EXPENSE_349_POST_BUSINESS');
 -  if(signed) (company??signed).assertInstallation(receipt,source);
 +  if(refund) require('./payment-execution-353.cjs').assertInstallation(receipt,source);
