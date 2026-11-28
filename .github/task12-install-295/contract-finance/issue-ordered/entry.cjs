@@ -100,7 +100,16 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   )::text;`);
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
-  let paymentGrantsBefore;
+  let paymentGrantsBefore, paymentGuardsBefore;
+  const paymentGuardsSql = `SELECT json_build_object(
+    'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
+      'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname)
+      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
+      AND p.proname IN ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')),
+    'triggers', (SELECT json_agg(json_build_object('name',t.tgname,'function',p.proname,'enabled',t.tgenabled) ORDER BY t.tgname)
+      FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE NOT t.tgisinternal AND n.nspname='public' AND p.proname IN
+        ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')));`;
   const paymentGrantsSql = `SELECT json_build_object(
     'restricted', NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls,
     'functionCount', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -123,6 +132,11 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
     await sql(grantScript);
     paymentGrantsBefore = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
     assert.deepEqual(paymentGrantsBefore, { restricted: true, functionCount: 3 }, 'PAYMENT_REFUND_353_GRANTS_BEFORE');
+    paymentGuardsBefore = JSON.parse((await sql(paymentGuardsSql)).stdout.trim());
+    assert.equal(paymentGuardsBefore.functions?.length, 3, 'PAYMENT_REFUND_353_GUARD_FUNCTIONS');
+    for (const name of ['jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity']) {
+      assert.ok(paymentGuardsBefore.triggers?.some(row => row.function === name && row.enabled === 'O'), 'PAYMENT_REFUND_353_GUARD_TRIGGER');
+    }
   }
   const work = fs.mkdtempSync(path.join(workDir, scope + '-'));
   const reportFile = path.join(work, 'jest.json');
@@ -159,7 +173,17 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   if (payment353) {
     const after = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
     assert.deepEqual(after, paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
+    assert.deepEqual(JSON.parse((await sql(paymentGuardsSql)).stdout.trim()), paymentGuardsBefore, 'PAYMENT_REFUND_353_GUARDS_AFTER');
+    receipt.paymentRefundGuardsAfterBusiness = true;
+    await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
+      public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
+      public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)
+      FROM jg_payment_refund_353_runtime;`);
+    const revoked = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
+    assert.deepEqual(revoked, { restricted: true, functionCount: 0 }, 'PAYMENT_REFUND_353_GRANTS_REVOKED');
+    await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
     receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
+    receipt.paymentRefundRoleRemoved = true;
   }
   const firstFailed = rows.find(row => row.status === 'failed');
   if (firstFailed) {

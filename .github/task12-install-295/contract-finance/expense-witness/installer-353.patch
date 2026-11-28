@@ -1,16 +1,24 @@
 diff --git a/installer.cjs b/installer.cjs
-index 904318bf7..c94885dec 100644
+index 904318bf7..7c3e72ff8 100644
 --- a/installer.cjs
 +++ b/installer.cjs
-@@ -826,6 +826,7 @@ statement_timeout='60s'
+@@ -826,6 +826,15 @@ statement_timeout='60s'
        const precision = forward320.expenseWitnessPrecision;
        const signedPrecision = forward320.signedSettlementPrecision;
        const companyHistory = forward320.companyHistory;
 +      const paymentRefund = forward320.paymentRefund;
++      let companyReturnGuardBranch;
++      const returnBranch = async () => {
++        const body = await jsonSql(`SELECT to_json(pg_get_functiondef('public.jg_payment_execution_refund_guard()'::regprocedure));`);
++        const first = body.indexOf(`IF NEW."executionType" = 'company_transfer_repayment' THEN`);
++        const last = body.indexOf(`IF NEW."executionType" = 'payment_execution' THEN`, first);
++        need(first >= 0 && last > first, 'PAYMENT_REFUND_353_RETURN_BRANCH_MISSING');
++        return body.slice(first, last);
++      };
        let priorExpenseCatalog;
        const precisionCatalog = {};
        if (signed) batches.push(expenseWitness ? tails.slice(38,39) : tails.slice(38));
-@@ -907,7 +908,7 @@ statement_timeout='60s'
+@@ -907,7 +916,7 @@ statement_timeout='60s'
          }
          if (expenseWitness) {
            const count=current.ledger.length;
@@ -19,20 +27,24 @@ index 904318bf7..c94885dec 100644
            if ([334,341,342,343,344,345,expenseWitness.count].includes(count)) {
              const observed=await jsonSql(expenseWitness.catalogSql);
              expenseWitness.assertCatalog(count,observed,priorExpenseCatalog);
-@@ -941,7 +942,11 @@ statement_timeout='60s'
+@@ -940,8 +949,15 @@ statement_timeout='60s'
+             }
            }
            if (companyHistory && count===companyHistory.count) {
++            if (paymentRefund) companyReturnGuardBranch=await returnBranch();
              receipt.companyHistoryForward={count,ledgerSha256:companyHistory.ledgerSha256,
 -              sameIdentity:true,sourceTree,tails:tails.slice(signedPrecision.count-295)};
 +              sameIdentity:true,sourceTree,tails:tails.slice(signedPrecision.count-295,companyHistory.count-295)};
 +          }
 +          if (paymentRefund && count===paymentRefund.count) {
++            need(companyReturnGuardBranch && await returnBranch() === companyReturnGuardBranch, 'PAYMENT_REFUND_353_RETURN_BRANCH_CHANGED');
++            receipt.companyReturnBranchPreserved=true;
 +            receipt.paymentRefundForward={count,ledgerSha256:paymentRefund.ledgerSha256,
 +              sameIdentity:true,sourceTree,tails:tails.slice(companyHistory.count-295,paymentRefund.count-295)};
            }
            if (signedPrecision && count===signedPrecision.count) {
              const after=await jsonSql(signedPrecision.catalogSql);
-@@ -1062,7 +1067,8 @@ statement_timeout='60s'
+@@ -1062,7 +1078,8 @@ statement_timeout='60s'
          const precision=forward320.expenseWitnessPrecision;
          const signedPrecision=forward320.signedSettlementPrecision;
          const companyHistory=forward320.companyHistory;
@@ -42,7 +54,7 @@ index 904318bf7..c94885dec 100644
          need(equal(await jsonSql(a28.catalogSql),receipt.historicalTakeover333Catalog),'A28_333_CATALOG_AFTER_CONSUMER');
          receipt.historicalTakeoverCatalogAfterBusiness=true;
          if (signed) {
-@@ -1492,10 +1498,11 @@ function readForward320({sourceTree,migrations,tails},target=329) {
+@@ -1492,10 +1509,11 @@ function readForward320({sourceTree,migrations,tails},target=329) {
    const upwardArchive=target>=332;
    const historicalTakeover=target>=333;
    const historicalSettlement=target>=334;
@@ -58,7 +70,7 @@ index 904318bf7..c94885dec 100644
      : target===345 ? require('./expense-witness-345-profile.cjs') : null;
    need(typeof sourceTree==='string' && /^[0-9a-f]{40}$/u.test(sourceTree) &&
      typeof migrations==='string' && path.isAbsolute(migrations) &&
-@@ -1535,7 +1542,7 @@ function readForward320({sourceTree,migrations,tails},target=329) {
+@@ -1535,7 +1553,7 @@ function readForward320({sourceTree,migrations,tails},target=329) {
      need(hash(bytes)===row.sha256,'FORWARD_320_TAIL_DIGEST');
      return bytes;
    });
@@ -67,7 +79,7 @@ index 904318bf7..c94885dec 100644
  }
  
  module.exports.withCombined320ContractPayment = (receipt,consume,material) => {
-@@ -1669,3 +1676,10 @@ module.exports.withCombinedCompanyHistory352 = (receipt,consume,material) => {
+@@ -1669,3 +1687,10 @@ module.exports.withCombinedCompanyHistory352 = (receipt,consume,material) => {
    selected.assertSource(material,require('./multi-witness.cjs').final);
    return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,selected.count));
  };

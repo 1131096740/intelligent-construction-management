@@ -69,7 +69,7 @@ source_spec="$prepared/prepared/context/workspace/$spec"
 [[ $(sha256sum "$source_spec" | cut -d' ' -f1) == "$source_digest" ]] || exit 65
 if [[ -n $fixture_digest ]]; then
   if [[ ${fixture_generator:--} != - ]]; then
-    [[ $mode == company-history-352 || $mode == payment-refund-353 && ( $fixture_generator == issue411 || $fixture_generator == issue435 ) ]] || exit 65
+    [[ ( $mode == company-history-352 || $mode == payment-refund-353 ) && ( $fixture_generator == issue411 || $fixture_generator == issue435 ) ]] || exit 65
     python3 "$base/forward-352/build-435-fixture.py" "$sha" "$work/fixture.ts" "$fixture_generator"
   else
     install -m 0644 "$source_spec" "$work/fixture.ts"

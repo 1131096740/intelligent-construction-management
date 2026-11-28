@@ -9,7 +9,7 @@ const count = 353;
 const terminal = Object.freeze({ name: '20261129022000_payment_refund_effective_execution',
   sha256: '416f6e36d56e5592df385307851da0dbd061b3e4fbd3e1935ca8a7bd032134a5', finished: true, rolledBack: false });
 const ledgerSha256 = 'f4e1ec1ae3b56cd598bb102ad23e93c31c260fb720fc5865c2786e27244054df';
-const installerSha256 = '06b7103720fe1d8eda8d279f52986c54ce616ffd981fcaf501b64562010f8d56';
+const installerSha256 = 'af76866f5f357431e87c306efa7ddc5914e1b6e7dabd691467e8e7f17fdea0fb';
 const grantsSha256 = '76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 
 function assertSource(source, predecessor295) {
@@ -40,6 +40,9 @@ function assertInstallation(receipt, source) {
   assert.deepEqual(receipt.paymentRefundForward, { count, ledgerSha256, sameIdentity: true, sourceTree: source.sourceTree,
     tails: [{ name: terminal.name, sha256: terminal.sha256 }] }, 'PAYMENT_REFUND_353_FORWARD_RECEIPT');
   assert.equal(receipt.paymentRefundRestrictedGrants, grantsSha256, 'PAYMENT_REFUND_353_RESTRICTED_GRANTS');
+  assert.equal(receipt.companyReturnBranchPreserved, true, 'PAYMENT_REFUND_353_RETURN_BRANCH');
+  assert.equal(receipt.paymentRefundGuardsAfterBusiness, true, 'PAYMENT_REFUND_353_GUARDS');
+  assert.equal(receipt.paymentRefundRoleRemoved, true, 'PAYMENT_REFUND_353_ROLE_REMOVED');
   assert.ok(receipt.combinedAfterBusiness?.count === count && receipt.combinedAfterBusiness.ledgerSha256 === ledgerSha256 &&
     receipt.combinedAfterBusiness.sameIdentity === true && receipt.combinedAfterBusiness.exactB7 === true &&
     receipt.business === 'CALLBACK_COMPLETED' && receipt.signedSettlementCatalogAfterBusiness === true,

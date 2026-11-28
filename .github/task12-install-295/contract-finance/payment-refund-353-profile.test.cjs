@@ -17,11 +17,11 @@ test('353 receipt requires predecessor, grants, post-business guards and cleanup
       tails: previous.tails.map(({ name, sha256 }) => ({ name, sha256 })) },
     paymentRefundForward: { count: 353, ledgerSha256: profile.ledgerSha256, sameIdentity: true, sourceTree: source.sourceTree,
       tails: [{ name: profile.terminal.name, sha256: profile.terminal.sha256 }] },
-    paymentRefundRestrictedGrants: profile.grantsSha256,
+    paymentRefundRestrictedGrants: profile.grantsSha256, companyReturnBranchPreserved: true, paymentRefundGuardsAfterBusiness: true, paymentRefundRoleRemoved: true,
     combinedAfterBusiness: { count: 353, ledgerSha256: profile.ledgerSha256, sameIdentity: true, exactB7: true },
     signedSettlementCatalogAfterBusiness: true, business: 'CALLBACK_COMPLETED', cleanup: 'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT' };
   profile.assertInstallation(receipt, source);
-  for (const key of ['companyHistoryForward', 'paymentRefundForward', 'paymentRefundRestrictedGrants', 'combinedAfterBusiness', 'cleanup']) {
+  for (const key of ['companyHistoryForward', 'paymentRefundForward', 'paymentRefundRestrictedGrants', 'companyReturnBranchPreserved', 'paymentRefundGuardsAfterBusiness', 'paymentRefundRoleRemoved', 'combinedAfterBusiness', 'cleanup']) {
     const modified = { ...receipt, [key]: null };
     assert.throws(() => profile.assertInstallation(modified, source), key);
   }
