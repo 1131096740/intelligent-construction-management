@@ -4,12 +4,13 @@ const {createHash} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const source = require('./contract-finance-source.json');
 const {browserDiagnostic,markBrowserPhase} = require('./task398-browser-diagnostics.cjs');
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352} = require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352,withCombinedPaymentRefund353} = require('./installer.cjs');
 const {runTask398Owned282Voucher} = require('./workspace/services/api/prisma/run-task398-shared-standard-local.cjs');
 
-const company=source.mode==='company-history-352';
+const paymentRefund=source.mode==='payment-refund-353';
+const company=paymentRefund||source.mode==='company-history-352';
 const precision=company||source.mode==='expense-witness-349';
-const expenseWitness=company?require('./company-history-352-profile.cjs'):precision?require('./expense-witness-349-profile.cjs'):
+const expenseWitness=paymentRefund?require('./payment-refund-353-profile.cjs'):company?require('./company-history-352-profile.cjs'):precision?require('./expense-witness-349-profile.cjs'):
   source.mode==='expense-witness-346'?require('./expense-witness-346-profile.cjs'):undefined;
 const historicalSettlement=Boolean(expenseWitness)||source.mode==='historical-settlement-334';
 const upwardArchive=source.mode==='upward-archive-332';
@@ -42,7 +43,8 @@ async function main(){
     const install=historicalSettlement?withCombined334HistoricalSettlement:upwardArchive?withCombined332UpwardArchive:paymentRemainder?withCombined331PaymentRemainder:textDirect?withCombined330TextAgreement:withCombined320ContractPayment;
     const material={sourceTree:source.sourceTree,
       migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails};
-    if(company) await withCombinedCompanyHistory352(receipt,consume,{...source,...material});
+    if(paymentRefund) await withCombinedPaymentRefund353(receipt,consume,{...source,...material});
+    else if(company) await withCombinedCompanyHistory352(receipt,consume,{...source,...material});
     else if(precision) await withCombinedExpenseWitness349(receipt,consume,{...source,...material});
     else if(expenseWitness) await withCombinedExpenseWitness(receipt,consume,material,expenseWitness.count);
     else await install(receipt,consume,material);
@@ -55,7 +57,7 @@ async function main(){
       assert.equal(receipt.historicalSettlementCatalogAfterBusiness,true);
     }
     if(expenseWitness){
-      const installed=company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward;
+      const installed=paymentRefund?receipt.paymentRefundForward:company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward;
       assert.equal(installed?.count,count);
       assert.equal(installed.sourceTree,source.sourceTree);
       assert.equal(installed.ledgerSha256,source.ledgerSha256);
@@ -81,6 +83,11 @@ async function main(){
   assert.equal(receipt.combinedAfterBusiness?.exactB7,true);
   assert.equal(receipt.combinedAfterBusiness?.balance.keyUnprovisioned,true);
   assert.equal(receipt.multiWitnessCatalogAfterBusiness,true);
+  if(paymentRefund) {
+    assert.equal(receipt.companyReturnBranchPreserved,true);
+    assert.equal(receipt.refund353GrantsRestored,true);
+    assert.equal(receipt.refund353GuardsPreserved,true);
+  }
   assert.equal(receipt.cleanup,'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT');
   receipt.status = purpose+'_PASSED';
 }
