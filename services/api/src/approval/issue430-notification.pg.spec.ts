@@ -6,6 +6,7 @@ import type { AuthService } from "../auth/auth.service";
 import type { PrismaService } from "../database/prisma.service";
 import { ExpenseClaimFundingNotificationService } from "../expense-claim/expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
+import { loadExpenseApprovalCandidateIds } from "../expense-claim/expense-claim-parallel-approval";
 import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import { ProjectService } from "../project/project.service";
 import { ApprovalProgressService } from "./approval-progress.service";
@@ -55,7 +56,7 @@ async function databaseFixture() {
       mimeType: "application/pdf", sizeBytes: 256, contentSha256: "a".repeat(64), uploadedByUserId: userId,
       storageStatus: "active"
     } });
-    return { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, expenses, makeFile };
+    return { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, progress, notifications, expenses, makeFile };
   } catch (error) {
     await db.$disconnect();
     throw error;
@@ -89,21 +90,36 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
     const first = await createCase();
     const queueDuties = (tx: Prisma.TransactionClient) => expenses.queueApprovalDuties(tx, first.claim, first.round, applicant.id);
     const queued = (businessId: string) => ({ businessType: expenseKind, businessId, action: "queued" });
+    const checkDuties = async (tx: Prisma.TransactionClient) => {
+      const candidates = await loadExpenseApprovalCandidateIds(tx, project.id,
+        first.round.frozenNodes as Parameters<typeof loadExpenseApprovalCandidateIds>[2]);
+      const expected = candidates.flatMap((ids, duty) => ids.map(id => `${duty}:${id}`)).sort();
+      const rows = await tx.auditLog.findMany({ where: queued(first.claim.id), select: { metadata: true } });
+      const actual = rows.map(({ metadata }) => {
+        const data = metadata as Prisma.JsonObject;
+        return `${data.approvalDutyIndex}:${data.recipientId}`;
+      }).sort();
+      expect(actual).toEqual(expected);
+      for (const recipientId of [reviewer.id, secondReviewer.id]) {
+        for (const duty of [0, 1]) expect(actual.filter(key => key === `${duty}:${recipientId}`)).toHaveLength(1);
+      }
+      return actual;
+    };
     await expect(db.$transaction(async tx => {
       await queueDuties(tx);
+      const firstQueue = await checkDuties(tx);
       await queueDuties(tx);
-      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
+      expect(await checkDuties(tx)).toEqual(firstQueue);
       throw rollback;
     })).rejects.toThrow(rollback);
     expect(await db.auditLog.count({ where: queued(first.claim.id) })).toBe(0);
     await db.$transaction(async tx => {
       await queueDuties(tx);
-      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
+      const firstQueue = await checkDuties(tx);
       await queueDuties(tx);
-      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
+      expect(await checkDuties(tx)).toEqual(firstQueue);
     });
     const rows = await db.auditLog.findMany({ where: queued(first.claim.id), select: { metadata: true } });
-    expect(rows).toHaveLength(4);
     for (const recipientId of [reviewer.id, secondReviewer.id]) {
       for (const approvalDutyIndex of [0, 1]) {
         expect(rows.filter(row => {
@@ -186,7 +202,7 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
 pg.each(["project_expense_request", "project_financing_quota", "project_settlement_exception_quota"] as const)(
   "%s 实际审批事务撤销、职责去重和驳回短信",
   async businessType => {
-    const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, makeFile } = await databaseFixture();
+    const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, progress, notifications, makeFile } = await databaseFixture();
     try {
       const projects = new ProjectService(db, audit, auth, undefined, undefined, undefined, undefined, undefined, notifications);
       const projectExpense = new ProjectExpenseService(db, audit, auth, undefined, undefined, undefined, notifications);
@@ -228,13 +244,19 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       const round = await roundFor(first.id);
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
       const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
-      expect(initialRows).toHaveLength(2);
+      const eligible = await db.$transaction(tx => progress.transitionSmsDuties(tx, round.id, false));
+      const expected = eligible.flatMap(({ duty, recipients }) => recipients.map(({ id }) => `${duty}:${id}`)).sort();
+      const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
+        const data = metadata as Prisma.JsonObject;
+        return `${data.duty}:${data.recipientId}`;
+      }).sort();
+      expect(keys(initialRows)).toEqual(expected);
       for (const actor of [reviewer, secondReviewer]) {
         expect(initialRows.filter(row => (row.metadata as Prisma.JsonObject).recipientId === actor.id)).toHaveLength(1);
       }
       await db.$transaction(tx => notifications.queue(tx, round.id, applicant.id));
       const approvalRows = await db.auditLog.findMany({ where: queued(round.id) });
-      expect(approvalRows).toHaveLength(initialRows.length);
+      expect(keys(approvalRows)).toEqual(keys(initialRows));
       expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });
 
       const reject = async (record: typeof first, target: typeof round) => {

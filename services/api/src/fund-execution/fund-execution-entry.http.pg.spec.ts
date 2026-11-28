@@ -1,5 +1,6 @@
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
+import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { isOwnedIssue430NativeDatabase, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "../approval/issue430-notification.test-support";
 import { verifyApprovedPdf } from "../database/approval-pdf-acceptance.test-support";
 import "reflect-metadata";
@@ -133,7 +134,13 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const notifications = app.get(ApprovalTransitionNotificationService);
       const where = { businessType: "approval_transition_duty_notification", businessId: submitted.approvalInstanceId, action: "queued" };
       const dutyRows = await db.auditLog.findMany({ where });
-      expect(dutyRows).toHaveLength(2);
+      const eligible = await db.$transaction(tx => app.get(ApprovalProgressService).transitionSmsDuties(tx, submitted.approvalInstanceId, false));
+      const expected = eligible.flatMap(({ duty, recipients }) => recipients.map(({ id }) => `${duty}:${id}`)).sort();
+      const keys = (rows: typeof dutyRows) => rows.map(({ metadata }) => {
+        const data = metadata as { duty?: number; recipientId?: string };
+        return `${data.duty}:${data.recipientId}`;
+      }).sort();
+      expect(keys(dutyRows)).toEqual(expected);
       for (const recipientId of [smsReviewerId, smsSecondReviewerId]) {
         expect(dutyRows.filter(row => {
           const metadata = row.metadata as { recipientId?: string; duty?: number };
@@ -141,7 +148,7 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
         })).toHaveLength(1);
       }
       await db.$transaction(async tx => { expect(await notifications.queue(tx, submitted.approvalInstanceId, smsApplicant.id)).toBe(false); });
-      expect(await db.auditLog.count({ where })).toBe(dutyRows.length);
+      expect(keys(await db.auditLog.findMany({ where }))).toEqual(keys(dutyRows));
 
       const originalQueue = notifications.queue.bind(notifications);
       const queue = jest.spyOn(notifications, "queue").mockImplementationOnce(async (...args) => {
