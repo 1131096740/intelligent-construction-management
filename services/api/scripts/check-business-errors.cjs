@@ -20,6 +20,14 @@ const EXCEPTION_KINDS = new Set([...NEST_EXCEPTION_KINDS, "Error"]);
 const OUTPUT_KINDS = new Set([...EXCEPTION_KINDS, "AmbiguousConstructorAlias"]);
 
 const ALLOWED_INTERNAL_ERRORS = [
+  { file: "src/database/seal-retirement-329.native.test-support.ts", kind: "Error", message: "PROJECT_CHAIN_RUNTIME_REQUIRED", expectedOccurrences: 2, reason: "隔离同项目验收的本机运行前置诊断" },
+  { file: "src/database/task426-project-chain-callback.test-support.ts", kind: "Error", message: "PROJECT_CHAIN_RESTRICTED_SESSION_REQUIRED", expectedOccurrences: 1, reason: "隔离同项目验收受限连接校验" },
+  { file: "src/database/task426-project-chain-callback.test-support.ts", kind: "Error", message: "PROJECT_CHAIN_ACTOR_MISSING", expectedOccurrences: 1, reason: "隔离同项目验收的角色夹具校验" },
+  { file: "src/database/task426-project-chain-callback.test-support.ts", kind: "Error", message: "template:[\"PROJECT_CHAIN_\",\"_\",\"\"]", expectedOccurrences: 1, reason: "隔离同项目验收的固定类别诊断" },
+  { file: "src/database/task426-project-chain-payment.test-support.ts", kind: "Error", message: "template:[\"PROJECT_CHAIN_PAYMENT_CREATE_STATUS_\",\"\"]", expectedOccurrences: 1, reason: "隔离同项目付款申请的状态断言" },
+  { file: "src/database/task426-project-chain-payment.test-support.ts", kind: "Error", message: "PROJECT_CHAIN_PAYMENT_DUTY_MISSING", expectedOccurrences: 1, reason: "隔离同项目付款审批职责断言" },
+  { file: "src/database/task426-project-chain-payment.test-support.ts", kind: "Error", message: "template:[\"PROJECT_CHAIN_APPROVAL_\",\"_\",\"\"]", expectedOccurrences: 1, reason: "隔离同项目付款审批状态断言" },
+  { file: "src/database/task426-project-chain-payment.test-support.ts", kind: "Error", message: "template:[\"PROJECT_CHAIN_SECOND_PAYMENT_STATUS_\",\"_\",\"\"]", expectedOccurrences: 1, reason: "隔离同项目第二次付款的固定类别诊断" },
   { file: "src/contract-document/builtin-template-parts.ts", kind: "Error", message: "zip", expectedOccurrences: 12, reason: "内置模板 ZIP 识别失败在函数内部转为未识别" },
   { file: "src/contract-document/task12-con18-worker-diagnostic.ts", kind: "Error", message: "TASK12_PRIVATE_WORKER_DIAGNOSTIC", expectedOccurrences: 1, reason: "隔离 CON-18 工作者诊断启动失败，由本地运行器截获" },
   { file: "src/database/registered-payment-ledger-competition-observer.ts", kind: "Error", message: "PG_COMPETITION_LEDGER_EVIDENCE", expectedOccurrences: 1, reason: "隔离付款竞争的账本观察断言" },

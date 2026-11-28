@@ -1,5 +1,10 @@
 [
   {
+    "path": "services/api/scripts/check-business-errors.cjs",
+    "expected": "35a9a218cf4f411f22417cb5970a483e2723de303fc59d4133c9562780ca0339",
+    "candidate": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3"
+  },
+  {
     "path": "services/api/.eslintrc.cjs",
     "expected": "98d87569e504d2c0852697f74cb52c3dc1e08bb97bd85eb83f015aa6aab4f9ef",
     "candidate": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757"
