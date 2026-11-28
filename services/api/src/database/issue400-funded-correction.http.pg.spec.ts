@@ -63,7 +63,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
     app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
     app.useGlobalPipes(createApiValidationPipe());
     let correctionFailure: { kind: string; sqlState?: string } | undefined;
-    let transferFailure: { kind: string; code?: string; permission: boolean } | undefined;
+    let transferFailure: { kind: string; code?: string; permission: boolean; resource?: string } | undefined;
     @Catch()
     class CorrectionFailureFilter extends Task16RegistrationErrorFilter {
       override catch(error: unknown, host: ArgumentsHost) {
@@ -76,7 +76,8 @@ run("corrects an actually funded payment and preserves account facts", async () 
         if (request.method === "POST" && request.path === "/fund-account-transfers") {
           const safe = projectTask16RegistrationError(error);
           const message = error instanceof Error ? error.message : "";
-          transferFailure = { kind: safe.serverErrorKind, code: safe.serverPrismaCode, permission: /\b42501\b|permission denied/iu.test(message) };
+          const resource = /permission denied for (?:table|sequence|function) ["\']?([A-Za-z0-9_]+)/iu.exec(message)?.[1];
+          transferFailure = { kind: safe.serverErrorKind, code: safe.serverPrismaCode, permission: /\b42501\b|permission denied/iu.test(message), resource };
         }
         super.catch(error, host);
       }
