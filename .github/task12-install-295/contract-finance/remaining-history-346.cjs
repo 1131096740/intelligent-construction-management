@@ -18,7 +18,8 @@ function assertInputs(source) {
 
 function assertForward(receipt,source) {
   historical.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)});
-  const company=source.mode==='company-history-352';
+  const paymentRefund=source.mode==='payment-refund-353';
+  const company=paymentRefund||source.mode==='company-history-352';
   const signed=company||source.mode==='signed-settlement-350';
   const precision=signed||source.mode==='expense-witness-349';
   const witness=precision?source.predecessor346:source;
@@ -42,24 +43,32 @@ function assertForward(receipt,source) {
 }
 
 async function install(receipt,source,consume) {
-  const company=source.mode==='company-history-352';
+  const paymentRefund=source.mode==='payment-refund-353';
+  const company=paymentRefund||source.mode==='company-history-352';
   const signed=company||source.mode==='signed-settlement-350';
   const precision=signed||source.mode==='expense-witness-349';
-  const {withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352}=require('./installer.cjs');
+  const {withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
   const consumeOwned=async context=>{
     assert.equal(context.candidateTree,source.sourceTree);
     assert.equal(receipt.installOnly295.nonOwnerDenied,true);
     assertForward(receipt,source);
-    await consume(context);
+    if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>consume(context));
+    else await consume(context);
   };
   const material={sourceTree:source.sourceTree,migrations:api+'/prisma/migrations',tails:source.tails};
-  if(company) await withCombinedCompanyHistory352(receipt,consumeOwned,{...source,...material});
+  if(paymentRefund) await withCombinedPaymentRefund353(receipt,consumeOwned,{...source,...material});
+  else if(company) await withCombinedCompanyHistory352(receipt,consumeOwned,{...source,...material});
   else if(signed) await withCombinedSignedSettlement350(receipt,consumeOwned,{...source,...material});
   else if(precision) await withCombinedExpenseWitness349(receipt,consumeOwned,{...source,...material});
   else await withCombinedExpenseWitness(receipt,consumeOwned,material,346);
   assertForward(receipt,source);
   assert.equal(receipt.combinedAfterBusiness.count,source.migrationCount);
-  if(company) require('./company-history-352-profile.cjs').assertInstallation(receipt,source);
+  if(paymentRefund) {
+    require('./payment-refund-353-profile.cjs').assertInstallation(receipt,source);
+    assert.equal(receipt.consumerFailure,undefined,'PAYMENT_REFUND_353_CONSUMER_FAILURE');
+    assert.equal(receipt.consumerCleanupFailure,undefined,'PAYMENT_REFUND_353_CLEANUP_FAILURE');
+    assert.ok(receipt.postBusinessChecks.every(check=>check.status==='passed'),'PAYMENT_REFUND_353_POST_CHECK_FAILURE');
+  } else if(company) require('./company-history-352-profile.cjs').assertInstallation(receipt,source);
   else if(signed) require('./signed-settlement-350-profile.cjs').assertInstallation(receipt,source);
   assert.equal(receipt.historicalTakeoverCatalogAfterBusiness,true);
   assert.equal(receipt.historicalSettlementCatalogAfterBusiness,true);
