@@ -93,6 +93,6 @@ for name in sorted(partial_pins.keys() | completion_pins.keys()):
             check(target.read_bytes(), 'e2db95a155b02e92e01b6983ae87f71d2c570c83efc5dc78fdd0a45c7b2fe1bb', target.name)
             if options == ['--payment-refund-353']:
                 subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--silent', str(target), str(Path(__file__).with_name('completion353.patch'))], check=True)
-                check(target.read_bytes(), 'ce2d3256d4e0d505796bba0622f25d663408fdae739b93befa75ac274463e19e', target.name)
+                check(target.read_bytes(), '4b13c9e6f1835f36e144ad7608958b8123e37e8d97d5ddeddc4cb8b5b917a729', target.name)
     target.chmod(0o644)
     print(name)
