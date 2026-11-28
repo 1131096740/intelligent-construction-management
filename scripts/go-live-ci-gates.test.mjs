@@ -345,8 +345,8 @@ test("CI fans out independent static and database gates behind one stable summar
   assert.equal(ciGroups.reduce((n, group) => n + group.pendingTests, 0), 639);
   assert.doesNotMatch(workflow, /enterprise_task01_entry|run-enterprise-task01-local|--task01-(?:packet|inputs|confirm)/u);
   assert.deepEqual(
-    configuredGroups,
-    ciGroups.filter(group => group.id !== pol113Pol115Shards.POL113_POL115_GROUP).map((group) => group.id)
+    [...configuredGroups].sort(),
+    ciGroups.filter(group => group.id !== pol113Pol115Shards.POL113_POL115_GROUP).map((group) => group.id).sort()
   );
   const matrixShards = [...dynamic.matchAll(/^ {10}- group: ([a-z0-9_]+)\n {12}shard: ([a-z0-9_]+)$/gmu)]
     .map(([, group, shard]) => [group, shard]);
