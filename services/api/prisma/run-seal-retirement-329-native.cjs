@@ -496,9 +496,9 @@ async function main(args) {
   const run = (program, command, extra = {}, input, timeout = 60_000) => {
     const result = spawnSync(program, command, { cwd: api, env: { ...env, HOME: directory, ...extra },
       input, encoding: "utf8", maxBuffer: 3 * 1024 * 1024, timeout });
-    if (projectChain && phase === "PUBLIC_LIFECYCLE") {
-      const { projectActiveArchiveObservation } = require("../test-support/task426-active-archive-observation.cjs");
-      receipt.activeArchiveObservation = projectActiveArchiveObservation(result);
+    if (projectChain) {
+      const { observeActiveArchiveCommand } = require("../test-support/task426-active-archive-observation.cjs");
+      receipt.activeArchiveObservation = observeActiveArchiveCommand(receipt.activeArchiveObservation, phase, command, result);
     }
     if (result.status !== 0) {
       // Some tools return connection strings and fixture secrets on failure.

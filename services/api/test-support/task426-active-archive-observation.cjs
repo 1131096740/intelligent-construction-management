@@ -7,4 +7,8 @@ function projectActiveArchiveObservation(result) {
     acl: /(?:^|\n)TASK426_ACTIVE_ARCHIVE_ACL_RESTORED(?:\r?\n|$)/u.test(output) ? 'RESTORED' : 'UNPROVEN'
   };
 }
-module.exports = { projectActiveArchiveObservation };
+function observeActiveArchiveCommand(previous, phase, command, result) {
+  return phase === 'PUBLIC_LIFECYCLE' && command.includes('src/database/seal-retirement-329.native.test-support.ts')
+    ? projectActiveArchiveObservation(result) : previous;
+}
+module.exports = { projectActiveArchiveObservation, observeActiveArchiveCommand };
