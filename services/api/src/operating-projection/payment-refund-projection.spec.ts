@@ -20,6 +20,11 @@ it("受控更正读取按项目及500笔分批，拒绝越界和不可信链摘�
   tx.$queryRaw.mockResolvedValueOnce([{ id: "row", paymentExecutionId: "other", originalAmountCents: 100n, correctedAmountCents: 150n,
     originalPaidAt: date, correctedPaidAt: date, confirmedAt: date, chainDigest: "a".repeat(64) }]);
   await expect(readAuthorisedProjectionCorrections(tx as never, new Map([["execution-1", { projectId: "authorised-project" }]]), date, 10)).rejects.toThrow("受控读取结果无法核对");
+  await expect(readAuthorisedProjectionCorrections(tx as never, new Map([["x".repeat(129), { projectId: "authorised-project" }]]), date, 10)).rejects.toThrow("付款标识无法核对");
+  const longIds = new Map(Array.from({ length: 260 }, (_, index) => [`${String(index).padStart(4, "0")}${"x".repeat(124)}`, { projectId: "authorised-project" }]));
+  const longTx = { $queryRaw: jest.fn().mockResolvedValue([]) };
+  await readAuthorisedProjectionCorrections(longTx as never, longIds, date, 1000);
+  expect(longTx.$queryRaw).toHaveBeenCalledTimes(2);
 });
 
 it("受控更正发现按项目和 C 字节序分页，超过预算或倒序均拒绝", async () => {

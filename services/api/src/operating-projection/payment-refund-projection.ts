@@ -166,15 +166,16 @@ export async function readAuthorisedProjectionCorrections(
   const seen = new Set<string>();
   const chains = new Map<string, string>();
   for (const [projectId, ids] of byProject) {
+    if (!projectId || Buffer.byteLength(projectId, "utf8") > 128) throw new ConflictException("付款项目标识无法核对");
     for (let i = 0; i < ids.length;) {
       const batch: string[] = [];
       let bytes = 0;
       while (i < ids.length && batch.length < 500) {
         const size = Buffer.byteLength(ids[i], "utf8");
-        if (!size || size > 32_768) throw new ConflictException("付款标识无法核对");
-        if (bytes + size > 32_768) break;
+        if (!size || size > 128) throw new ConflictException("付款标识无法核对");
+        if (bytes + size + (batch.length ? 1 : 0) > 32_768) break;
         batch.push(ids[i++]);
-        bytes += size;
+        bytes += size + (batch.length > 1 ? 1 : 0);
       }
       let rows: Array<ProjectionCorrectionFact & { chainDigest: string }>;
       try {
@@ -218,6 +219,7 @@ export async function discoverProjectionCorrectionExecutions(
   const discovered = new Set<string>();
   const seen = new Set<string>();
   for (const projectId of projectIds) {
+    if (!projectId || Buffer.byteLength(projectId, "utf8") > 128) throw new ConflictException("付款项目标识无法核对");
     let after: string | null = null;
     for (;;) {
       const rows: Array<{ execution_id: string }> = await tx.$queryRaw(Prisma.sql`
@@ -227,7 +229,7 @@ export async function discoverProjectionCorrectionExecutions(
       const page: string[] = [];
       for (const row of rows) {
         const id = row.execution_id;
-        if (typeof id !== "string" || !id || Buffer.byteLength(id, "utf8") > 256 ||
+        if (typeof id !== "string" || !id || Buffer.byteLength(id, "utf8") > 128 ||
             (after !== null && Buffer.compare(Buffer.from(after), Buffer.from(id)) >= 0) || seen.has(id)) {
           throw new ConflictException("付款更正发现顺序或项目归属无法核对");
         }
