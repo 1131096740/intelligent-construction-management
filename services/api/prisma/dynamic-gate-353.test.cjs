@@ -17,11 +17,11 @@ test('353 changes only the admitted mode and exact issue400 lane',()=>{
 });
 test('unimplemented and unknown shards are blocked, exact terminal enforced',()=>{
  assert.deepEqual(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),old.commandFor352('remaining_dynamic_postgresql16','candidate').map(value=>value==='--company-history-352'?'--payment-refund-353':value));
- assert.equal(gate.commandFor353('contract_finance_acceptance','candidate'),undefined);
+ assert.deepEqual(gate.commandFor353('contract_finance_acceptance','candidate'),['.github/task12-install-295/contract-finance/run.sh','candidate','--payment-refund-353','a187dc73a133114e1cfbbc891a4aec923abe2545']);
  assert.equal(gate.commandFor353('project_financing_quota','candidate','unknown'),undefined);
  const blocked=gate.unadmittedGroups353(manifest.coveredGroups);
  assert.equal(blocked.includes('remaining_dynamic_postgresql16'),false);
- assert.ok(blocked.includes('contract_finance_acceptance'));
+ assert.equal(blocked.includes('contract_finance_acceptance'),false);
  const baseline=manifest.migrationBaseline;
  assert.equal(gate.matchesBaseline353(baseline),true);
  assert.equal(gate.matchesBaseline353({...baseline,terminalMigrationChecksum:'0'.repeat(64)}),false);
@@ -33,7 +33,7 @@ test('local dynamic runner admits exact 353 refund scope and rejects an unported
   const result=resolveGroupCommand(group,{candidateSha:sha,migrationCount:353});
   assert.equal(result.command,'bash');
   assert.deepEqual(result.args.slice(1),[sha,'issue400_353','--payment-refund-353']);
-  assert.throws(()=>resolveGroupCommand({...group,id:'contract_finance_acceptance'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
+  assert.throws(()=>resolveGroupCommand({...group,id:'unknown_unported_group'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
   assert.throws(()=>resolveGroupCommand(group,{migrationCount:353}),/完整候选 SHA/);
 });
 
@@ -124,6 +124,6 @@ test('remaining 353 retains the complete original 352 inventory and dispatch',()
  assert.equal(group.pendingTests,180); assert.equal(group.testFiles.length,39);
  assert.deepEqual(gate.commandFor353(group.id,'a'.repeat(40)),[
    '.github/task12-install-295/contract-finance/run-remaining.sh','a'.repeat(40),'--payment-refund-353']);
- assert.equal(gate.commandFor353('contract_finance_acceptance','a'.repeat(40)),undefined);
+ assert.deepEqual(gate.commandFor353('contract_finance_acceptance','a'.repeat(40)),['.github/task12-install-295/contract-finance/run.sh','a'.repeat(40),'--payment-refund-353','a187dc73a133114e1cfbbc891a4aec923abe2545']);
  assert.ok(manifest.remainingFiles.some(row=>row.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
 });

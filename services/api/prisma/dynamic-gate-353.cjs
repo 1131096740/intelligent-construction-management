@@ -3,7 +3,7 @@ const previous=require('./dynamic-gate-352.cjs');
 const {count,terminal}=require('../../../.github/task12-install-295/contract-finance/payment-refund-353-profile.cjs');
 // Only entries whose native 353 callbacks preserve the original 352 lane are admitted.
 const admitted=new Set([
-  'remaining_dynamic_postgresql16',
+  'remaining_dynamic_postgresql16','contract_finance_acceptance',
   'project_expense_execution','project_expense_finance','project_expense_receipt',
   'project_financing_quota','contract_template_scenario','contract_settlement_v2','settlement_draft_lifecycle','fund_execution_v7','invoice_ledger_pol260','pol113_pol115_business_entries',
   'clearing_reconciliation_pol275','necessary_expense_reserve_pol279','project_fund_dispute_pol280',
