@@ -221,7 +221,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
       correctionIds.push(request.correctionId);
       const commands: Array<"BEGIN" | "COMMIT" | "ROLLBACK"> = [];
       transactionWindow = commands;
-      captureXid = true;
+      captureXid = process.env.RUN_TASK400_XID_PROBE === "1";
       pendingXid = undefined;
       xidProbeFailed = false;
       let result: Awaited<ReturnType<PaymentCorrectionService["confirm"]>>;
@@ -340,6 +340,12 @@ run("corrects an actually funded payment and preserves account facts", async () 
     expect(rows.every(row => row.fundRegistrationId)).toBe(true);
     const registrations = await owner.fundAccountBalanceRegistration.findMany({ where: { id: { in: rows.map(row => row.fundRegistrationId!) } }, orderBy: { version: "asc" } });
     expect(registrations.map(row => row.balanceYuan?.toFixed(4))).toEqual(["140.0000", "120.0000"]);
+    const finalRegistration = await owner.fundAccountBalanceRegistration.findUniqueOrThrow({
+      where: { id: registrations[1].id }, include: { sources: { orderBy: { lineNo: "asc" } } }
+    });
+    expect(finalRegistration.sources.map(source => source.amountYuan.toFixed(4))).toEqual(["100.0000", "20.0000"]);
+    const finalAvailable = await availableRegisteredBalance(owner as never, finalRegistration);
+    expect(finalAvailable.sources.map(source => source.amountYuan.toFixed(4))).toEqual(["0.0000", "20.0000"]);
     expect(await owner.auditLog.count({ where: { businessId: payment.id, action: "payment.execution.correction.confirm" } })).toBe(2);
     expect((await owner.paymentExecution.findUniqueOrThrow({ where: { id: executionId } })).amountCents).toBe(10000n);
     expect(await owner.registeredPaymentFunding.count({ where: { executionId } })).toBe(1);

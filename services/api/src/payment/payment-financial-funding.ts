@@ -135,10 +135,14 @@ export async function appendPaymentFinancialFunding(
     let remaining = amountYuan;
     for (const line of lines) {
       if (remaining.lte(0)) break;
-      const availableYuan = new RegisteredBalanceDecimal(line.amountYuan.toFixed(4));
+      const sourceId = line.previousSourceBatchId!;
+      if (available.pendingAllocations.some(allocation => allocation.candidateSourceIds.includes(sourceId)) ||
+          available.heldTransferAllocations.some(hold => hold.candidateSourceIds.length !== 1 &&
+            (hold.candidateSourceIds.length === 0 || hold.candidateSourceIds.includes(sourceId)))) continue;
+      const availableYuan = available.sources.find(source => source.id === sourceId)!.amountYuan;
       if (availableYuan.lte(0)) continue;
       const take = availableYuan.lt(remaining) ? availableYuan : remaining;
-      line.amountYuan = availableYuan.minus(take);
+      line.amountYuan = new RegisteredBalanceDecimal(line.amountYuan.toFixed(4)).minus(take);
       remaining = remaining.minus(take);
     }
     if (remaining.gt(0)) throw new ConflictException("资金来源不足以冲减本次更正，请先核对资金登记");
