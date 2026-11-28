@@ -103,5 +103,15 @@
     "path": "services/api/src/operating-projection/projection-work-budget.ts",
     "expected": "6085f00b35a248bb49c9e7bdbf7ffa47069af286e223f9b8c29561b5907b95f0",
     "candidate": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001"
+  },
+  {
+    "path": "services/api/prisma/database-dynamic-gate-manifest.json",
+    "expected": "945ae553d511df229336f33fbbb360a60b75930835c086beab6accf549d2455c",
+    "candidate": "2b6197c77cc762cf731d289958fa0f6a4680a6741da5d195f75546ef33cd406e"
+  },
+  {
+    "path": "services/api/prisma/run-database-dynamic-gate-local.cjs",
+    "expected": "ec39311717c5e8a4bc93910fe5a0443c3fdb45a1b40477ce39222a79effe8a89",
+    "candidate": "22cc122608d36e68cde473c794f1144937f7c6dbc9f2ecfc600a3f400f2863b0"
   }
 ]
