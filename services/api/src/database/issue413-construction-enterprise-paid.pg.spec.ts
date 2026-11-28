@@ -36,6 +36,7 @@ describe("issue 413 construction enterprise paid PostgreSQL", () => {
         await prisma.$connect();
         await seedFixture(prisma, fixture);
         // A25: an authenticated finance user cannot register a normal payment without a settlement.
+        await prisma.user.update({ where: { id: fixture.financeUserId }, data: { mustChangePassword: false } });
         const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication({ logger: false });
         try {
           app.useGlobalPipes(createApiValidationPipe());
