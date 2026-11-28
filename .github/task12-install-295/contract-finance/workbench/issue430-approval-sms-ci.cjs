@@ -17,6 +17,13 @@ const expectedScenarios = [
   'expense_claim', 'fund_execution_case', 'project_expense_request',
   'project_financing_quota', 'project_settlement_exception_quota'
 ];
+const failureTitles = new Set([
+  '费用报销并联逐人入队及退回修改持久化',
+  ...['project_expense_request', 'project_financing_quota', 'project_settlement_exception_quota']
+    .map(type => `${type} 实际审批事务撤销、职责去重和驳回短信`),
+  '经公开候选创建分类并提交，回读冻结字段且同命令重放保持同一快照'
+]);
+const safeTitle = title => failureTitles.has(title) ? title : 'unrecognized';
 
 async function runIssue430ApprovalSms(context, receipt, source) {
   assert.ok(['payment-remainder-331', 'upward-archive-332', 'historical-settlement-334', 'expense-witness-346', 'expense-witness-349', 'company-history-352'].includes(source.mode));
@@ -50,7 +57,7 @@ async function runIssue430ApprovalSms(context, receipt, source) {
     receipt.issue430 = {
       jestExit: Number.isInteger(error.code) ? error.code : null,
       failedCases: report?.testResults?.flatMap(suite => suite.assertionResults)
-        .filter(test => test.status === 'failed').map(test => test.title),
+        .filter(test => test.status === 'failed').map(test => safeTitle(test.title)),
       failureDiagnostics: report?.testResults?.flatMap(suite => suite.assertionResults)
         .filter(test => test.status === 'failed').map(test => {
           const message = test.failureMessages.join('\n').replace(/\u001b\[[0-9;]*m/gu, '');
@@ -59,7 +66,7 @@ async function runIssue430ApprovalSms(context, receipt, source) {
           const matcher = message.match(/\.(toEqual|toHaveLength|toMatchObject|toThrow|toBeNull|toBe)\(/u)?.[1] ?? null;
           const expected = message.match(/Expected(?: length)?:\s*(\d+)/u)?.[1] ?? null;
           const received = message.match(/Received(?: length)?:\s*(\d+)/u)?.[1] ?? null;
-          return { title: test.title, location, matcher, expected, received };
+          return { title: safeTitle(test.title), location, matcher, expected, received };
         }),
       prismaCodes: [...new Set(String(error.stderr ?? '').match(/\bP[0-9]{4}\b/gu) ?? [])]
     };

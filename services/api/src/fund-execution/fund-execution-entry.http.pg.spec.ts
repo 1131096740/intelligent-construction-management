@@ -1,7 +1,6 @@
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
-import { ApprovalProgressService } from "../approval/approval-progress.service";
-import { isOwnedIssue430NativeDatabase, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "../approval/issue430-notification.test-support";
+import { isOwnedIssue430NativeDatabase, issue430EligibleRoleUsers, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "../approval/issue430-notification.test-support";
 import { verifyApprovedPdf } from "../database/approval-pdf-acceptance.test-support";
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
@@ -134,8 +133,8 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const notifications = app.get(ApprovalTransitionNotificationService);
       const where = { businessType: "approval_transition_duty_notification", businessId: submitted.approvalInstanceId, action: "queued" };
       const dutyRows = await db.auditLog.findMany({ where });
-      const eligible = await db.$transaction(tx => app.get(ApprovalProgressService).transitionSmsDuties(tx, submitted.approvalInstanceId, false));
-      const expected = eligible.flatMap(({ duty, recipients }) => recipients.map(({ id }) => `${duty}:${id}`)).sort();
+      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx, "finance_director", ""));
+      const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (rows: typeof dutyRows) => rows.map(({ metadata }) => {
         const data = metadata as { duty?: number; recipientId?: string };
         return `${data.duty}:${data.recipientId}`;

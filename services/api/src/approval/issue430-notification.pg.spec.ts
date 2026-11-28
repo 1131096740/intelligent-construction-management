@@ -6,12 +6,11 @@ import type { AuthService } from "../auth/auth.service";
 import type { PrismaService } from "../database/prisma.service";
 import { ExpenseClaimFundingNotificationService } from "../expense-claim/expense-claim-funding-notification.service";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
-import { loadExpenseApprovalCandidateIds } from "../expense-claim/expense-claim-parallel-approval";
 import { ProjectExpenseService } from "../project-expense/project-expense.service";
 import { ProjectService } from "../project/project.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
-import { isOwnedIssue430NativeDatabase, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "./issue430-notification.test-support";
+import { isOwnedIssue430NativeDatabase, issue430EligibleRoleUsers, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "./issue430-notification.test-support";
 
 const enabled = process.env.RUN_POL115_ENTRY_PG16 === "1";
 const pg = enabled ? test : test.skip;
@@ -56,7 +55,7 @@ async function databaseFixture() {
       mimeType: "application/pdf", sizeBytes: 256, contentSha256: "a".repeat(64), uploadedByUserId: userId,
       storageStatus: "active"
     } });
-    return { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, progress, notifications, expenses, makeFile };
+    return { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, expenses, makeFile };
   } catch (error) {
     await db.$disconnect();
     throw error;
@@ -91,8 +90,8 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
     const queueDuties = (tx: Prisma.TransactionClient) => expenses.queueApprovalDuties(tx, first.claim, first.round, applicant.id);
     const queued = (businessId: string) => ({ businessType: expenseKind, businessId, action: "queued" });
     const checkDuties = async (tx: Prisma.TransactionClient) => {
-      const candidates = await loadExpenseApprovalCandidateIds(tx, project.id,
-        first.round.frozenNodes as Parameters<typeof loadExpenseApprovalCandidateIds>[2]);
+      const candidates = await Promise.all([issue430EligibleRoleUsers(tx, "finance_director", project.id),
+        issue430EligibleRoleUsers(tx, "project_manager", project.id)]);
       const expected = candidates.flatMap((ids, duty) => ids.map(id => `${duty}:${id}`)).sort();
       const rows = await tx.auditLog.findMany({ where: queued(first.claim.id), select: { metadata: true } });
       const actual = rows.map(({ metadata }) => {
@@ -202,7 +201,7 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
 pg.each(["project_expense_request", "project_financing_quota", "project_settlement_exception_quota"] as const)(
   "%s 实际审批事务撤销、职责去重和驳回短信",
   async businessType => {
-    const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, progress, notifications, makeFile } = await databaseFixture();
+    const { db, probe, project, applicant, reviewer, secondReviewer, auth, audit, notifications, makeFile } = await databaseFixture();
     try {
       const projects = new ProjectService(db, audit, auth, undefined, undefined, undefined, undefined, undefined, notifications);
       const projectExpense = new ProjectExpenseService(db, audit, auth, undefined, undefined, undefined, notifications);
@@ -244,8 +243,10 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       const round = await roundFor(first.id);
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
       const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
-      const eligible = await db.$transaction(tx => progress.transitionSmsDuties(tx, round.id, false));
-      const expected = eligible.flatMap(({ duty, recipients }) => recipients.map(({ id }) => `${duty}:${id}`)).sort();
+      const eligible = businessType === "project_expense_request" ? [reviewer.id, secondReviewer.id]
+        : await db.$transaction(tx => issue430EligibleRoleUsers(tx,
+          businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id));
+      const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
         const data = metadata as Prisma.JsonObject;
         return `${data.duty}:${data.recipientId}`;

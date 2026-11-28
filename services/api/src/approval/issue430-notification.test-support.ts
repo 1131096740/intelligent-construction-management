@@ -1,5 +1,17 @@
 import type { ApprovalSmsService, SmsOutcome } from "./approval-sms.service";
 import type { AuditDutyNoticeStatus } from "./audit-duty-notification-delivery";
+import type { Prisma } from "@prisma/client";
+
+export async function issue430EligibleRoleUsers(tx: Prisma.TransactionClient, role: "finance_director" | "project_manager", projectId: string) {
+  const position = await tx.position.findUniqueOrThrow({ where: { key: role }, select: { id: true } });
+  const assignments = await tx.userPosition.findMany({
+    where: { positionId: position.id, projectId: role === "finance_director" ? null : projectId }, select: { userId: true }
+  });
+  const members = role === "project_manager"
+    ? await tx.projectMember.findMany({ where: { projectId, positionKey: role }, select: { userId: true } }) : [];
+  const users = await tx.user.findMany({ where: { id: { in: [...assignments, ...members].map(row => row.userId) }, isActive: true }, select: { id: true } });
+  return users.map(user => user.id).sort();
+}
 
 export function issue430SmsProbe() {
   let enabled = false;
