@@ -6,6 +6,30 @@ import sys
 from pathlib import Path
 
 archive_arg, common_arg, stage_arg, *options = sys.argv[1:]
+if options == ['--payment-refund-353']:
+    subprocess.run([sys.executable, __file__, archive_arg, common_arg, stage_arg, '--company-history-352'], check=True)
+    stage = Path(stage_arg)
+    plan = Path(__file__).parent
+    subprocess.run(['git', 'apply', '--unidiff-zero', str((plan / 'expense-witness/installer-353.patch').resolve())], cwd=stage, check=True)
+    subprocess.run(['git', 'apply', '--unidiff-zero', '-p0', str((plan / 'payment-execution-353-fixtures.patch').resolve())], cwd=stage, check=True)
+    installer = stage / 'installer.cjs'
+    old = b'PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352)'
+    contents = installer.read_bytes()
+    if contents.count(old) != 1:
+        raise SystemExit('PAYMENT_353_RETAINED_VALID_PREIMAGE')
+    installer.write_bytes(contents.replace(old, old[:-1] + b'|353)'))
+    for name, digest in {
+        'installer.cjs': '39c9facd8fdc08026441c248d47150f2e68d8a147891bbc24aacac31b5bb58ca',
+        'fresh.cjs': 'dedeeda3f6ca3294b2628bbccd03a591959830924d0d4c91734f20db6010e865',
+        'valid.cjs': '908d6ef2dbf5833894898dc4baf6e17c94dd267084eb2f5c5eb5dd7bfb033c4e',
+        'payment-execution-concurrency.spec.ts': 'f5b44b9e802d970fef550ee661cb995538756835afddad12aad90c53c0693635',
+        'contract-finance-owned.test-support.ts': '62f29fa9a2247aca300464c1aa57a54236d288fd3a0ebfad64dceb70cc15738d',
+    }.items():
+        if hashlib.sha256((stage / name).read_bytes()).hexdigest() != digest:
+            raise SystemExit(f'PAYMENT_353_POSTIMAGE {name}')
+    for file in stage.rglob('*'):
+        if file.is_file(): file.chmod(0o644)
+    raise SystemExit(0)
 if options == ['--company-history-352']:
     subprocess.run([sys.executable, __file__, archive_arg, common_arg, stage_arg, '--signed-settlement-350'], check=True)
     stage = Path(stage_arg)
