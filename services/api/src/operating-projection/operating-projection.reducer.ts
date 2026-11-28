@@ -8,6 +8,7 @@ import {
 import type {CompanyTransferBalance} from "../company-transfer/company-transfer-summary";
 import {
   CONTRACT_RELATIONSHIP_LABELS,
+  chinaDateOnly,
   normalizeBusinessAmount, businessAmountFromLegacyCents, businessAmountToLegacyCents, sumBusinessAmounts,
   operatingContractRelationship,
   type ContractRelationship,
@@ -99,6 +100,8 @@ export interface ProjectionFactInput {
   costBearingCompanySubject?: { kind: string; id: string; name?: string | null } | null;
   actualPayerSubject?: { kind: string; id: string } | null;
   subjectReferences?: Array<{ kind: string; id: string }>;
+  /** Internal read-side proof for a refund received by a registered company account. */
+  syntheticRefundOwner?: { companyEntityId: string };
   impacts: ProjectionImpactInput[];
 }
 
@@ -191,6 +194,11 @@ export interface ReduceOperatingProjectionInput {
   holderAliases?: ProjectionHolderAliasInput[];
   restrictionSources?: ProjectionRestrictionSourceInput[];
   aggregateSeed?: ProjectionAggregateSeed;
+  /** Refund rows are checked against the selected payment and read timestamps. */
+  paymentRefunds?: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint; receivedAt: Date; createdAt: Date }>;
+  refundOriginalExecutions?: Array<[string, { projectId: string; amountCents: bigint }]>;
+  publicCashRefundInflowCents?: bigint;
+  projectExternalPaymentBasisAdjustmentCents?: bigint;
   integrityFacts?: ProjectionFactInput[];
   restrictionCashContext?: {
     conflict: boolean;
@@ -233,6 +241,7 @@ export interface ProjectionAggregateSeed {
   confirmedProjectOutflowsCents: bigint;
   constructionEnterprisePaidCents: bigint;
   projectExternalPaidCents: bigint;
+  paymentExecutionOutflows?: Array<[string, { projectId: string; amountCents: bigint }]>;
   sourceReferenceOutflows: Array<[string, bigint]>;
   retroactiveFactCount: number;
   crossSourceDedupedFactCount?: number;
@@ -832,6 +841,7 @@ const PROJECT_EXTERNAL_PAYMENT_KINDS = new Set<OperatingImpactKind>([
   "public_cash_funds_decrease"
 ]);
 const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  payment_execution_refund: "付款退款",
   owner_settlement: "业主结算",
   project_upstream_settlement: "对上结算",
   project_owner_settlement_entry: "业主结算登记",
@@ -1233,6 +1243,11 @@ function resolveCanonicalHolder(
   aliases: ReadonlyMap<string, string>,
   validateHolder: boolean
 ): string | null {
+  if (fact.sourceType === "payment_execution_refund" && expectedKind === "participating_company" &&
+      fact.syntheticRefundOwner?.companyEntityId && impact.subjectKind === expectedKind &&
+      impact.subjectId === fact.syntheticRefundOwner.companyEntityId) {
+    return holderAliasKey(fact.projectId, expectedKind, fact.syntheticRefundOwner.companyEntityId);
+  }
   const resolve = (id: string) => {
     const raw = holderAliasKey(fact.projectId, expectedKind, id);
     return aliases.get(raw) ?? (validateHolder ? null : raw);
@@ -1401,7 +1416,8 @@ function matchesFilters(
     ? { ...impact, subjectKind: fact.debtorSubject.kind, subjectId: fact.debtorSubject.id }
     : selectedCostCompany ? { ...impact, subjectKind: "participating_company", subjectId: selectedCostCompany } : impact;
   if (filters.contractRelationship && operatingContractRelationship(fact.sourceType, fact.sourceSnapshot) !== filters.contractRelationship) return false;
-  if (filters.sourceType && fact.sourceType !== filters.sourceType) return false;
+  if (filters.sourceType && fact.sourceType !== filters.sourceType &&
+      !(filters.sourceType === "payment_execution" && fact.sourceType === "payment_execution_refund")) return false;
   if (filters.costCategoryCode && impact.costCategoryCode !== filters.costCategoryCode) return false;
   if (filters.constructionEnterpriseId && ![
     filters.constructionEnterpriseId,
@@ -1728,6 +1744,7 @@ export class OperatingProjectionStreamAccumulator {
   private confirmedProjectOutflowsCents = 0n;
   private constructionEnterprisePaidCents = 0n;
   private projectExternalPaidCents = 0n;
+  private readonly paymentExecutionOutflows = new Map<string, { projectId: string; amountCents: bigint }>();
   private readonly costByBearingCompany = new Map<string, { kind: string; id: string; name: string | null; costCents: bigint }>();
   private unattributedCostCents = 0n;
   private publicCashCostCents = 0n;
@@ -1747,6 +1764,7 @@ export class OperatingProjectionStreamAccumulator {
     maxHolderAliases?: number;
     maxHolderCoordinates?: number;
     maxSourceReferenceTotals?: number;
+    collectPaymentExecutionOutflows?: boolean;
     constructionEnterpriseSubjectIds?: string[];
     companyEntityVersionIds?: string[];
     holderAliases?: ProjectionHolderAliasInput[];
@@ -1983,7 +2001,14 @@ export class OperatingProjectionStreamAccumulator {
           this.constructionEnterprisePaidCents += nonNegative(-state.constructionEnterpriseFundsNetCents);
         }
         if (fact.factKind === "downstream_payment") {
-          this.projectExternalPaidCents += nonNegative(-state.downstreamExternalCashNetCents);
+          const outflow = nonNegative(-state.downstreamExternalCashNetCents);
+          this.projectExternalPaidCents += outflow;
+          if (this.context.collectPaymentExecutionOutflows && fact.sourceType === "payment_execution" && outflow > 0n) {
+            const previous = this.paymentExecutionOutflows.get(fact.sourceBusinessId);
+            if (previous && previous.projectId !== fact.projectId) throw new Error("付款经营事实项目不一致");
+            if (!previous && this.paymentExecutionOutflows.size >= (this.context.maxSourceReferenceTotals ?? Infinity)) throw new ProjectionResourceBudgetExceededError();
+            this.paymentExecutionOutflows.set(fact.sourceBusinessId, { projectId: fact.projectId, amountCents: (previous?.amountCents ?? 0n) + outflow });
+          }
         }
         if (this.context.collectSourceReferenceTotals) {
           for (const sourceReferenceId of sourceReferenceIds(fact.sourceSnapshot)) {
@@ -2035,6 +2060,7 @@ export class OperatingProjectionStreamAccumulator {
         })),
         constructionEnterprisePaidCents: this.constructionEnterprisePaidCents,
         projectExternalPaidCents: this.projectExternalPaidCents,
+        ...(this.context.collectPaymentExecutionOutflows ? { paymentExecutionOutflows: [...this.paymentExecutionOutflows] } : {}),
         sourceReferenceOutflows: Array.from(this.sourceReferenceOutflows.entries()),
         retroactiveFactCount: this.retroactiveFactCount,
         settlementUncertainty: this.settlementUncertainty,
@@ -2042,6 +2068,7 @@ export class OperatingProjectionStreamAccumulator {
         notices: [...this.notices]
       } satisfies ProjectionAggregateSeed,
       suppressedSettlementFactIds: this.context.settlementDeduplication?.suppressedFactIds ?? new Set<string>(),
+      paymentExecutionOutflows: this.paymentExecutionOutflows,
       integrityFacts: this.integrityFacts,
       restrictionCashContext: {
         conflict: this.restrictionConflict,
@@ -3164,9 +3191,9 @@ function reduceLegacyOperatingProjection(
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
   ).reduce((sum, balance) => sum + nonNegative(balance), 0n);
-  const confirmedProjectInflows = input.aggregateSeed?.confirmedProjectInflowsCents ??
+  const confirmedProjectInflows = (input.aggregateSeed?.confirmedProjectInflowsCents ??
     Array.from(cashNetByFact.values())
-      .reduce((sum, value) => sum + nonNegative(value), 0n);
+      .reduce((sum, value) => sum + nonNegative(value), 0n)) + (input.publicCashRefundInflowCents ?? 0n);
   const confirmedProjectOutflows = input.aggregateSeed?.confirmedProjectOutflowsCents ??
     Array.from(cashNetByFact.values())
       .reduce((sum, value) => sum + nonNegative(-value), 0n);
@@ -3176,12 +3203,47 @@ function reduceLegacyOperatingProjection(
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
         return kind === "construction_enterprise_deduction" ? sum : sum + nonNegative(-value);
       }, 0n);
-  const projectExternalPaid = input.aggregateSeed?.projectExternalPaidCents ??
+  const grossProjectExternalPaid = input.aggregateSeed?.projectExternalPaidCents ??
     Array.from(downstreamExternalCashNetByFact.entries())
       .reduce((sum, [factId, value]) => {
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
         return kind === "downstream_payment" ? sum + nonNegative(-value) : sum;
       }, 0n);
+  const executionOutflows = new Map(input.refundOriginalExecutions ?? input.aggregateSeed?.paymentExecutionOutflows ?? []);
+  if (!input.aggregateSeed && !input.refundOriginalExecutions) {
+    for (const fact of input.facts) {
+      if (fact.sourceType !== "payment_execution" || fact.factKind !== "downstream_payment") continue;
+      const amountCents = nonNegative(-(downstreamExternalCashNetByFact.get(fact.id) ?? 0n));
+      if (amountCents === 0n) continue;
+      const previous = executionOutflows.get(fact.sourceBusinessId);
+      if (previous && previous.projectId !== fact.projectId) throw new Error("付款经营事实项目不一致");
+      executionOutflows.set(fact.sourceBusinessId, { projectId: fact.projectId, amountCents: (previous?.amountCents ?? 0n) + amountCents });
+    }
+  }
+  const seenRefunds = new Set<string>();
+  const refunded = new Map<string, bigint>();
+  for (const refund of input.paymentRefunds ?? []) {
+    const receivedAt = refund.receivedAt.getTime(), createdAt = refund.createdAt.getTime();
+    const cutoffAt = Date.parse(input.cutoffAt), readAt = Date.parse(input.readAt);
+    if (!Number.isFinite(receivedAt) || !Number.isFinite(createdAt) || !Number.isFinite(cutoffAt) || !Number.isFinite(readAt) || chinaDateOnly(refund.receivedAt) > chinaDateOnly(new Date(cutoffAt)) || createdAt > readAt) {
+      throw new Error("退款超出投影读取时间");
+    }
+    const original = refund.paymentExecutionId && executionOutflows.get(refund.paymentExecutionId);
+    if (!original || original.projectId !== refund.projectId || seenRefunds.has(refund.id)) throw new Error("退款关联的原付款不一致");
+    seenRefunds.add(refund.id);
+    const total = (refunded.get(refund.paymentExecutionId!) ?? 0n) + refund.amountCents;
+    if (refund.amountCents <= 0n || total > original.amountCents) throw new Error("退款超出纳入的原付款");
+    refunded.set(refund.paymentExecutionId!, total);
+  }
+  const selectedRefunds = [...refunded.values()].reduce((sum, amount) => sum + amount, 0n);
+  const projectExternalPaid = grossProjectExternalPaid + (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) - selectedRefunds;
+  if (input.scope.filters?.sourceType === "payment_execution_refund") {
+    notices.push("当前仅筛选付款退款，对外支付为筛选结果的净变化，负数表示退款流入，不代表项目全部对外净支付。");
+  }
+  if (input.scope.filters?.sourceType === "payment_execution_correction") {
+    notices.push("当前仅筛选付款更正，对外支付为筛选结果的调整额，不代表项目全部对外净支付。");
+  }
+  if (selectedRefunds > 0n) notices.push("项目对外支付已扣除关联退款；原付款和退款分别保留，其他收支和资金余额按各自口径显示。");
   const sourceReferenceOutflows = new Map<string, bigint>(
     input.aggregateSeed?.sourceReferenceOutflows ?? []
   );

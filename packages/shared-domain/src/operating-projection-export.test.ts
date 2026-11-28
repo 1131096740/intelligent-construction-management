@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OPERATING_FACT_KINDS, OPERATING_IMPACT_KINDS } from "./project-operating-contracts";
 import { OPERATING_SOURCE_TYPES, OPERATING_EXPORT_SOURCE_KINDS, OPERATING_EXPORT_FACT_KINDS,
-  OPERATING_EXPORT_IMPACT_KINDS, OPERATING_PROJECTION_RISK_IMPACTS,
+  OPERATING_EXPORT_IMPACT_KINDS, OPERATING_PROJECTION_RISK_IMPACTS, OPERATING_PROJECTION_REFUND_IMPACTS,
   operatingProjectionExportMatches } from "./operating-projection-export";
 
 describe("operating projection export contract", () => {
@@ -10,7 +10,7 @@ describe("operating projection export contract", () => {
     expect(Object.keys(OPERATING_EXPORT_FACT_KINDS).sort())
       .toEqual([...OPERATING_FACT_KINDS, "clearing_reconciliation_risk"].sort());
     expect(Object.keys(OPERATING_EXPORT_IMPACT_KINDS).sort())
-      .toEqual([...OPERATING_IMPACT_KINDS, ...OPERATING_PROJECTION_RISK_IMPACTS].sort());
+      .toEqual([...OPERATING_IMPACT_KINDS, ...OPERATING_PROJECTION_RISK_IMPACTS, ...OPERATING_PROJECTION_REFUND_IMPACTS].sort());
     for (const map of [OPERATING_EXPORT_SOURCE_KINDS, OPERATING_EXPORT_FACT_KINDS, OPERATING_EXPORT_IMPACT_KINDS]) {
       expect(Object.isFrozen(map)).toBe(true);
       for (const values of Object.values(map)) expect(Object.isFrozen(values)).toBe(true);
@@ -29,6 +29,17 @@ describe("operating projection export contract", () => {
       "owner_settlement", "confirmed_income", "B")).toBe(true);
     expect(operatingProjectionExportMatches("construction_enterprise_funds_reconciliation", "clearing_event_version",
       "clearing_reconciliation_risk", "clearing_open_reconciliation_risk", null)).toBe(true);
+  });
+  it("exports a public-cash refund as an inflow without putting it in the company subledger", () => {
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "payment_execution_refund", "fund_movement", "payment_refund_public_cash_inflow", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "payment_execution_refund", "fund_movement", "payment_refund_public_cash_inflow", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_refund", "fund_movement", "payment_refund_public_cash_inflow", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_refund", "fund_movement", "payment_refund_company_inflow", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_correction", "fund_movement", "payment_correction_company_cash", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_correction", "fund_movement", "payment_correction_public_cash", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(false);
   });
   it("does not silently accept unknown values or inherited property names", () => {
     for (const value of ["new_kind", "constructor", "__proto__"]) {

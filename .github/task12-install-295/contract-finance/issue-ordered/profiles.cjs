@@ -547,6 +547,15 @@ profiles.issue435_352 = { ...profiles.issue411_352,
     'issue 435 keeps the debt correction net and freezes the target for a later refund'
   ]
 };
+profiles.issue426_company_refund_352 = {
+  ...profiles.issue418_paired_funds_352,
+  file: 'src/database/issue426-company-refund-projection.pg.spec.ts',
+  sourceDigest: 'fe6801269058d569eeaafab74c8711acc6ba69c9e2785e822b20293647fb6f2f',
+  databaseUrlKey: 'ISSUE426_COMPANY_REFUND_DATABASE_URL',
+  enableKey: 'ISSUE426_COMPANY_REFUND_RUN',
+  stage: 'ISSUE426_COMPANY_REFUND_PROJECTION_JEST',
+  titles: ['未参与项目的我方公司真实收退款，按实际账户进入公司台账并保留权限']
+};
 
 function profileFor(scope) {
   assert.ok(Object.hasOwn(profiles, scope), 'ORDERED_334_SCOPE');

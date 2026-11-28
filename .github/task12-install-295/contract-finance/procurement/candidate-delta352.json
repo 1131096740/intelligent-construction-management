@@ -153,5 +153,25 @@
     "path": "services/api/src/payment/payment-operating-source.adapter.ts",
     "expected": "bdb65e534f76d069eb7089f53c1e1d429d5a3666aa6868567ac72c82dc798768",
     "candidate": "077242d3a820801bbe73095a23920ba0990adc3ffeeb1f2832113d7c76d6a0df"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.reducer.spec.ts",
+    "expected": "06a294fec93f7e014734a80e973c804b35379e0f785b7b557723d7713f8610df",
+    "candidate": "40b7b2ed821347ed27208fbb81445de0674cbb99eabd7e08aa5b5f3d86973d60"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.reducer.ts",
+    "expected": "f0a1f1fb47106a66dfbf21ce4bb0dcb9433e874cb26110c85faf57eaf5d6693c",
+    "candidate": "b4c65d64a8abe309c2d204e837ecabd6dffc35a59d4982354b62924ed6c95fe7"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.service.spec.ts",
+    "expected": "61935cb7aa74bc9d6a7d5b9678df3cbd6dc5d1ff640ab14f76ba376d61d36739",
+    "candidate": "cb4326ee1eeb6a4898637160eb1898af09daec8430f222a382494ec1a69c732e"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-projection.service.ts",
+    "expected": "584d3bdc230749b81dd07064640ced8d79835dacb2a76b581c847ee0034dcf0e",
+    "candidate": "f2f43b66116602064c7876912a0b8f8eec26ef2bd4c33addeb3d34b69ca6abfd"
   }
 ]

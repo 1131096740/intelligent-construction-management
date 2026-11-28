@@ -20,8 +20,11 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
+  chinaDateOnly,
   businessAmountFromLegacyCents,
+  CONTRACT_RELATIONSHIP_LABELS,
   normalizeBusinessAmount,
+  operatingContractRelationship,
   operatingProjectionExportMatches,
   OPERATING_PROJECTION_ROW_STATUSES,
   OPERATING_PROJECTION_ROW_STATUS_LABELS,
@@ -31,7 +34,9 @@ import {
 
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { preflightProjectionWork } from "./projection-work-budget";
+import { preflightProjectionWork, projectionPaymentDateCutoff } from "./projection-work-budget";
+import { fingerprint } from "../operating-takeover/operating-takeover.utils";
+import { buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
   type OperatingProjectionExportKind
 } from "./dto/operating-projection-export.dto";
@@ -40,6 +45,7 @@ import {
   ProjectVisibilityService
 } from "../auth/project-visibility.service";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
+import { hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -162,6 +168,8 @@ type ProjectionReadContext = {
   moneyComplete: boolean;
   sourceReferenceTotals: OperatingProjectionReadModel["sourceReferenceTotals"];
   projectionContextFingerprint: string;
+  refundRows: Map<string, { refund: OwnedProjectionRefund; original: ProjectionFactInput; subjectLabel: string }>;
+  correctionRows: Map<string, { correction: ProjectionCorrectionFact; original: ProjectionFactInput; subjectLabel: string; cashKind: "company" | "enterprise" | "public_cash" | "opening_basis"; leg: "original" | "corrected" }>;
 };
 
 export class OwnerSettlementBelowCentForCloseError extends ConflictException {
@@ -405,7 +413,7 @@ export class OperatingProjectionService {
         ? await this.readRiskDetailPageInTransaction(tx, context, position, pageSize)
         : position?.phase === "done"
           ? { items: [], nextPosition: null }
-          : await readFactDetailPageInTransaction(tx, context, position, pageSize);
+          : await readMergedDetailPageInTransaction(tx, context, position, pageSize);
       if (
         detailPage.items.length === 0 &&
         detailPage.nextPosition?.phase === "risks"
@@ -648,7 +656,7 @@ export class OperatingProjectionService {
               )
             : position?.phase === "done"
               ? { items: [], nextPosition: null }
-              : await readFactDetailPageInTransaction(
+              : await readMergedDetailPageInTransaction(
                   tx,
                   context,
                   position,
@@ -878,6 +886,7 @@ export class OperatingProjectionService {
       if (!projectIds.length && input.scope.kind === "project") {
         throw new NotFoundException("项目不存在或已停用");
       }
+      let detailRolesByProject: Map<string, string[]> | undefined;
       if (input.requireDetailPermission || input.requireOverviewPermission) {
         const roleKeysByProject =
           await this.projectVisibility.effectiveRoleKeysByProjectInTransaction(
@@ -886,6 +895,7 @@ export class OperatingProjectionService {
             projectIds
           );
         if (input.requireDetailPermission) {
+          detailRolesByProject = roleKeysByProject;
           if (projectIds.some((projectId) =>
             !canPerform(
               "operating_projection.detail.read",
@@ -1161,6 +1171,17 @@ export class OperatingProjectionService {
       // Pairing may change when another row is found on a later fact page.
       // Read only settlement candidates before folding any impacts in this snapshot.
       const settlementDeduplication = await readSettlementDeduplication(tx, projectIds, cutoffAt, readAt);
+      const refundSnapshot = await buildProjectionRefundSnapshot(tx, {
+        projectIds, readAt, cutoffAt, filters: scope.filters,
+        companySubjectIds: companyEntityVersionIds ? Array.from(companyEntityVersionIds) : undefined,
+        constructionEnterpriseSubjectIds,
+        memberships: participatingCompanies,
+        maxFacts: MAX_RESTRICTION_INTEGRITY_FACTS,
+        maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
+        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId)
+      });
+      const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
+        !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && scope.filters?.sourceType !== "payment_execution_correction";
       const accumulator = new OperatingProjectionStreamAccumulator({
         numericProtocolVersion: input.numericProtocolVersion ?? 1,
         scope,
@@ -1176,7 +1197,8 @@ export class OperatingProjectionService {
         maxIntegrityImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
         maxHolderAliases: MAX_HOLDER_ALIAS_COORDINATES,
         maxHolderCoordinates: MAX_HOLDER_BALANCE_COORDINATES,
-        maxSourceReferenceTotals: MAX_SOURCE_REFERENCE_TOTALS
+        maxSourceReferenceTotals: MAX_SOURCE_REFERENCE_TOTALS,
+        collectPaymentExecutionOutflows: collectRefunds
       });
       await readOperatingFactsInBatches(tx, projectIds, cutoffAt, readAt, {
         startFacts: (facts) => {
@@ -1197,12 +1219,105 @@ export class OperatingProjectionService {
               ),
               impact.sourceType, expenseCashByImpactId.get(impact.id), companyEntityId, companyEntityVersionIds
             );
-            return projected ? [{ ...projected, factId: impact.factId }] : [];
+            if (!projected) return [];
+            const original = impact.sourceType === "payment_execution" ? refundSnapshot.originals.get(impact.sourceBusinessId) : undefined;
+            const cashKind = ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(projected.impactKind);
+            if (original && cashKind) {
+              if (projected.numericProtocolVersion === 2 || projected.amountCents !== original.amountCents || projected.direction !== "decrease") {
+                throw new ConflictException("原付款资金影响无法核对，请核对原付款记录");
+              }
+              const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
+              return corrected ? [{ ...projected, amountCents: corrected.amountCents, factId: impact.factId }] : [];
+            }
+            return [{ ...projected, factId: impact.factId }];
           })
         ),
         finishFacts: () => accumulator.finishFacts()
       });
+      for (const [executionId, original] of refundSnapshot.originals) {
+        const corrected = refundSnapshot.corrected.get(executionId);
+        if (!corrected || Date.parse(original.occurredAt) <= projectionPaymentDateCutoff(cutoffAt).getTime()) continue;
+        const cashImpacts = original.impacts.filter((impact) => ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(impact.impactKind));
+        if (!cashImpacts.length) continue;
+        if (cashImpacts.length !== 1 || cashImpacts[0].amountCents !== original.amountCents || cashImpacts[0].direction !== "decrease") {
+          throw new ConflictException("原付款资金影响无法核对，请核对原付款记录");
+        }
+        const moved = { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] };
+        accumulator.startFacts([moved]);
+        accumulator.addImpacts([{ ...cashImpacts[0], amountCents: corrected.amountCents, factId: moved.id }]);
+        accumulator.finishFacts();
+      }
+      for (const refund of refundSnapshot.refunds) {
+        const original = refund.paymentExecutionId && refundSnapshot.originals.get(refund.paymentExecutionId);
+        if (!original) throw new ConflictException("退款缺少原付款事实，请核对原付款记录");
+        const cashFact = companyRefundCashFact(refund, original);
+        if (!cashFact) continue;
+        accumulator.startFacts([{ ...cashFact, impacts: [] }]);
+        accumulator.addImpacts(cashFact.impacts.map((impact) => ({ ...impact, factId: cashFact.id })));
+        accumulator.finishFacts();
+      }
       const streamed = accumulator.result();
+      const includedExecutions = collectRefunds && scope.filters?.sourceType !== "payment_execution_refund"
+        ? [...refundSnapshot.originals].filter(([, fact]) =>
+            jsonRecord(jsonRecord(fact.sourceSnapshot).registeredFunding).openingTreatment === "included")
+        : [];
+      if (includedExecutions.length) {
+        const mappings = await tx.historicalFinancialTakeoverRowMapping.findMany({
+          where: { projectId: { in: projectIds }, kind: "payment_execution", evidenceLevel: "A", mappingDecision: "LINK",
+            targetKind: "payment_execution", targetRef: { in: includedExecutions.map(([id]) => id) }, createdAt: { lte: readAt } },
+          select: { targetRef: true, projectId: true, amountCents: true, targetFingerprint: true, targetSnapshot: true,
+            legacyProjectProxyPaymentId: true, legacyProjectAffiliatePaymentFactId: true,
+            batch: { select: { projectId: true, manifestFingerprint: true, activation: { select: { activatedAt: true, manifestFingerprint: true } }, compensation: { select: { compensatedAt: true } } } } },
+          take: MAX_RESTRICTION_INTEGRITY_FACTS + 1
+        });
+        if (mappings.length > MAX_RESTRICTION_INTEGRITY_FACTS) throw new ProjectionResourceBudgetExceededError();
+        const activeMappings = mappings.filter((mapping) => mapping.batch?.activation && mapping.batch.activation.activatedAt <= readAt &&
+          (!mapping.batch.compensation || mapping.batch.compensation.compensatedAt > readAt));
+        const legacyReferences = activeMappings.flatMap((mapping) => [
+          ...(mapping.legacyProjectProxyPaymentId ? [{ projectId: mapping.projectId, sourceType: "project_proxy_payment", sourceBusinessId: mapping.legacyProjectProxyPaymentId }] : []),
+          ...(mapping.legacyProjectAffiliatePaymentFactId ? [{ projectId: mapping.projectId, sourceType: "project_affiliate_payment_fact", sourceBusinessId: mapping.legacyProjectAffiliatePaymentFactId }] : [])
+        ]);
+        for (let i = 0; i < legacyReferences.length; i += DATABASE_IN_BATCH_SIZE) {
+          const duplicates = await tx.operatingFact.findMany({ where: { OR: legacyReferences.slice(i, i + DATABASE_IN_BATCH_SIZE), status: "confirmed", occurredAt: { lte: cutoffAt },
+            confirmedAt: { lte: readAt }, createdAt: { lte: readAt }, impacts: { some: { impactKind: { in: ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"] }, createdAt: { lte: readAt } } } },
+            select: { id: true }, take: 1 });
+          if (duplicates.length) throw new ConflictException("付款与历史接管存在已投影的同源支付，请先核对历史事实");
+        }
+        const linkedIds = [...new Set(activeMappings.flatMap((mapping) => mapping.targetRef ? [mapping.targetRef] : []))];
+        const linkedExecutions = linkedIds.length ? await tx.paymentExecution.findMany({ where: { id: { in: linkedIds }, createdAt: { lte: readAt } },
+          select: { id: true, paymentRequestId: true, idempotencyKey: true, voucherFileId: true, amountCents: true, paidAt: true,
+            companyEntityIdSnapshot: true, registeredVoucher: { select: { fileId: true, createdAt: true } } } }) : [];
+        const linkedById = new Map(linkedExecutions.map((execution) => [execution.id, execution]));
+        for (const mapping of activeMappings) {
+          const activation = mapping.batch?.activation;
+          if (!activation) continue;
+          const original = mapping.targetRef && refundSnapshot.originals.get(mapping.targetRef);
+          const linked = mapping.targetRef ? linkedById.get(mapping.targetRef) : undefined;
+          const voucher = linked?.voucherFileId ?? (linked?.registeredVoucher && linked.registeredVoucher.createdAt <= activation.activatedAt ? linked.registeredVoucher.fileId : null);
+          const target = linked && voucher ? { id: linked.id, idempotencyKey: linked.idempotencyKey, voucherFileId: voucher,
+            amountCents: linked.amountCents, paidAt: linked.paidAt, payerCompanyEntityId: linked.companyEntityIdSnapshot } : null;
+          if (!original || mapping.batch.projectId !== original.projectId || mapping.projectId !== original.projectId ||
+              activation.manifestFingerprint !== mapping.batch.manifestFingerprint || !mapping.targetFingerprint ||
+              !linked || !target || fingerprint(mapping.targetSnapshot) !== mapping.targetFingerprint || fingerprint(target) !== mapping.targetFingerprint ||
+              linked.paymentRequestId !== jsonRecord(original.sourceSnapshot).paymentRequestId ||
+              linked.amountCents !== original.amountCents || mapping.amountCents !== original.amountCents ||
+              linked.paidAt.getTime() !== Date.parse(original.occurredAt)) {
+            throw new ConflictException("付款与历史接管存在同源关联但来源不一致，请先核对历史事实");
+          }
+          // LINK is an identity reference to the already-read payment execution;
+          // the historical financial activation does not append a second fact.
+        }
+      }
+      const includedPaymentBasis = includedExecutions.reduce((sum, [id]) => sum + (refundSnapshot.corrected.get(id)?.amountCents ?? 0n), 0n);
+      const correctionOnlyAdjustment = scope.filters?.sourceType === "payment_execution_correction" &&
+        !scope.filters.companyEntityId && !scope.filters.constructionEnterpriseId
+        ? refundSnapshot.corrections.reduce((sum, correction) => sum +
+            (chinaDateOnly(correction.correctedPaidAt) <= chinaDateOnly(cutoffAt) ? correction.correctedAmountCents : 0n) -
+            (chinaDateOnly(correction.originalPaidAt) <= chinaDateOnly(cutoffAt) ? correction.originalAmountCents : 0n), 0n)
+        : 0n;
+      // Project-wide external payments are net of refunds linked to an included
+      // original payment. Company and subject-filtered attribution is separate.
+      const paymentRefunds = collectRefunds ? refundSnapshot.refunds : [];
       const reserveEntryIds = new Set(
         streamed.integrityFacts
           .filter((fact) => fact.sourceType === "project_necessary_expense_reserve_entry")
@@ -1385,6 +1500,7 @@ export class OperatingProjectionService {
         values.push(impact);
         replacementImpactsByFactId.set(impact.factId, values);
       }
+      const refundSummary = summarizeProjectionRefunds(refundSnapshot.refunds, scope.filters);
       const reduction = {
         scope,
         readAt: readAt.toISOString(),
@@ -1395,6 +1511,12 @@ export class OperatingProjectionService {
           : undefined,
         facts: [],
         aggregateSeed: streamed.aggregateSeed,
+        paymentRefunds,
+        refundOriginalExecutions: collectRefunds
+          ? [...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: refundSnapshot.effective.get(id)?.amountCents ?? fact.amountCents }])
+          : undefined,
+        publicCashRefundInflowCents: refundSummary.publicCashInflowCents,
+        projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
         integrityFacts: [
           ...streamed.integrityFacts,
           ...replacementFacts.map((fact) => projectionReplacementTargetFromStored(
@@ -1416,6 +1538,102 @@ export class OperatingProjectionService {
         projection.restrictions.openCoveredReconciliationCents !== null &&
         projection.restrictions.openUncoveredReconciliationCents !== null &&
         projection.restrictions.continuedWithheldRetainedCents !== null;
+      const unassignedCompanyIds = input.requireDetailPermission ? [...new Set(refundSnapshot.refunds.flatMap((refund) => {
+        if (refund.owner.kind !== "company" || refund.owner.participates) return [];
+        return [refund.owner.companyEntityId];
+      }))] : [];
+      const unassignedCompanyVersions = unassignedCompanyIds.length ? await tx.companyEntityVersion.findMany({
+        where: { companyEntityId: { in: unassignedCompanyIds }, createdAt: { lte: readAt } },
+        select: { companyEntityId: true, versionNo: true, name: true, createdAt: true },
+        orderBy: [{ companyEntityId: "asc" }, { versionNo: "desc" }], take: MAX_HOLDER_ALIAS_COORDINATES + 1
+      }) : [];
+      if (unassignedCompanyVersions.length > MAX_HOLDER_ALIAS_COORDINATES) throw new ProjectionResourceBudgetExceededError();
+      const refundRows = new Map<string, { refund: OwnedProjectionRefund; original: ProjectionFactInput; subjectLabel: string }>();
+      if (input.requireDetailPermission) for (const refund of refundSnapshot.refunds) {
+        if (scope.filters?.sourceType === "payment_execution_correction") continue;
+        if (!refund.projectId || !hasSensitiveLedgerReadRole("payment_request", detailRolesByProject?.get(refund.projectId) ?? [])) {
+          throw new ForbiddenException("当前岗位无权读取付款退款明细");
+        }
+        if (scope.filters?.constructionEnterpriseId) continue;
+        if (scope.filters?.companyEntityId && (refund.owner.kind !== "company" || refund.owner.companyEntityId !== scope.filters.companyEntityId)) continue;
+        const original = refund.paymentExecutionId && refundSnapshot.originals.get(refund.paymentExecutionId);
+        if (!original) throw new ConflictException("退款缺少原付款事实，请核对原付款记录");
+        const receivingCompanyId = refund.owner.kind === "company" ? refund.owner.companyEntityId : null;
+        const membership = receivingCompanyId ? participatingCompanies.find((row) =>
+          row.projectId === refund.projectId && row.companyEntityId === receivingCompanyId &&
+          row.effectiveFrom <= refund.receivedAt && (!row.endedAt || row.endedAt > refund.receivedAt)) : undefined;
+        const version = receivingCompanyId && !membership ? unassignedCompanyVersions.find((row) =>
+          row.companyEntityId === receivingCompanyId && row.createdAt <= refund.createdAt) : undefined;
+        const subjectLabel = refund.owner.kind === "public_cash" ? "公共现金" : membership?.companyNameSnapshot ?? version?.name;
+        if (!subjectLabel) throw new ConflictException("退款收款公司名称待核对");
+        refundRows.set(refund.id, { refund, original, subjectLabel });
+      }
+      const correctionRows = new Map<string, { correction: ProjectionCorrectionFact; original: ProjectionFactInput; subjectLabel: string; cashKind: "company" | "enterprise" | "public_cash" | "opening_basis"; leg: "original" | "corrected" }>();
+      const openingAccountIds = input.requireDetailPermission && scope.filters?.sourceType !== "payment_execution_refund"
+        ? [...new Set(refundSnapshot.corrections.flatMap((correction) => {
+            const original = refundSnapshot.originals.get(correction.paymentExecutionId);
+            const funding = jsonRecord(jsonRecord(original?.sourceSnapshot).registeredFunding);
+            return funding.openingTreatment === "included" && typeof funding.accountId === "string" ? [funding.accountId] : [];
+          }))] : [];
+      const openingAccounts = openingAccountIds.length ? await tx.registeredFundAccount.findMany({ where: { id: { in: openingAccountIds } },
+        select: { id: true, kind: true, companyEntityId: true, createdAt: true } }) : [];
+      const openingAccountById = new Map(openingAccounts.map((account) => [account.id, account]));
+      if (input.requireDetailPermission && scope.filters?.sourceType !== "payment_execution_refund") for (const correction of refundSnapshot.corrections) {
+        const original = refundSnapshot.originals.get(correction.paymentExecutionId);
+        if (!original || !hasSensitiveLedgerReadRole("payment_request", detailRolesByProject?.get(original.projectId) ?? [])) {
+          throw new ForbiddenException("当前岗位无权读取付款更正明细");
+        }
+        const cashImpacts = original.impacts.filter((impact) => ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(impact.impactKind));
+        if (!cashImpacts.length && jsonRecord(jsonRecord(original.sourceSnapshot).registeredFunding).openingTreatment === "included") {
+          const source = jsonRecord(original.sourceSnapshot);
+          const registered = jsonRecord(source.registeredFunding);
+          const payer = original.actualPayerSubject;
+          if (!payer || !["participating_company", "public_cash"].includes(payer.kind)) throw new ConflictException("期初付款的实际付款主体待核对");
+          const company = payer.kind === "participating_company" ? participatingCompanies.find((row) => row.projectId === original.projectId &&
+            (row.companyEntityId === payer.id || row.companyEntityVersionId === payer.id)) : undefined;
+          const account = typeof registered.accountId === "string" ? openingAccountById.get(registered.accountId) : undefined;
+          if (!account || account.createdAt > readAt || account.createdAt > new Date(original.confirmedAt) ||
+              (payer.kind === "public_cash" ? account.kind !== "public_cash" || account.companyEntityId !== null || source.actualPayerType !== "public_cash" :
+                !company || account.kind !== "company" || account.companyEntityId !== company.companyEntityId || source.actualPayerType !== "our_company" || source.actualPayerId !== company.companyEntityId)) {
+            throw new ConflictException("期初付款账户与实际付款主体不一致，请核对原付款记录");
+          }
+          const subjectLabel = payer.kind === "public_cash" ? "公共现金" : company?.companyNameSnapshot;
+          if (!subjectLabel) throw new ConflictException("期初付款的实际付款主体待核对");
+          const subjectFilters = { ...scope.filters, sourceType: undefined };
+          const matchingImpact = original.impacts.find((impact) => projectionFactMatchesFilters(original, {
+            ...impact, impactKind: payer.kind === "public_cash" ? "public_cash_funds_decrease" : "company_project_funds_decrease",
+            subjectKind: payer.kind, subjectId: payer.id
+          }, subjectFilters, constructionEnterpriseSubjectIds, companyEntityVersionIds ? Array.from(companyEntityVersionIds) : undefined));
+          if (!matchingImpact) continue;
+          for (const leg of ["original", "corrected"] as const) {
+            const occurredAt = leg === "original" ? correction.originalPaidAt : correction.correctedPaidAt;
+            if (chinaDateOnly(occurredAt) <= chinaDateOnly(cutoffAt)) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind: "opening_basis", leg });
+          }
+          continue;
+        }
+        if (!cashImpacts.length) throw new ConflictException("期初付款更正的原资金依据待核对，请核对原付款记录");
+        if (cashImpacts.length !== 1 || cashImpacts[0].amountCents !== original.amountCents) throw new ConflictException("付款更正的原资金影响无法核对");
+        const cash = cashImpacts[0];
+        const subjectFilters = { ...scope.filters, sourceType: undefined };
+        if (!projectionFactMatchesFilters(original, cash, subjectFilters, constructionEnterpriseSubjectIds,
+          companyEntityVersionIds ? Array.from(companyEntityVersionIds) : undefined)) continue;
+        const cashKind = cash.impactKind === "public_cash_funds_decrease" ? "public_cash" :
+          cash.impactKind === "construction_enterprise_funds_decrease" ? "enterprise" : "company";
+        const company = cashKind === "company" ? participatingCompanies.find((row) => row.projectId === original.projectId &&
+          (row.companyEntityId === cash.subjectId || row.companyEntityVersionId === cash.subjectId)) : undefined;
+        const enterprise = cashKind === "enterprise" ? affiliateAssignments.find((row) => row.projectId === original.projectId &&
+          [row.id, row.businessPartyId, row.businessPartyVersionId].includes(cash.subjectId ?? "")) : undefined;
+        const subjectLabel = cashKind === "public_cash" ? "公共现金" : company?.companyNameSnapshot ?? enterprise?.affiliateNameSnapshot;
+        if (!subjectLabel) throw new ConflictException("付款更正的实际付款主体待核对");
+        for (const leg of ["original", "corrected"] as const) {
+          const occurredAt = leg === "original" ? correction.originalPaidAt : correction.correctedPaidAt;
+          if (chinaDateOnly(occurredAt) <= chinaDateOnly(cutoffAt)) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind, leg });
+        }
+      }
+      const detailContextFingerprint = projectionContextFingerprint({ base: contextFingerprint,
+        refunds: [...refundRows].map(([id, row]) => ({ id, owner: row.refund.owner, accountId: row.refund.accountId, subjectLabel: row.subjectLabel })),
+        corrections: [...correctionRows].map(([id, row]) => ({ id, subjectLabel: row.subjectLabel,
+          originalPaidAt: row.correction.originalPaidAt.toISOString(), correctedPaidAt: row.correction.correctedPaidAt.toISOString(), chainDigest: row.correction.chainDigest ?? null })) });
       const additional = readAdditional
         ? await readAdditional(tx, projectIds, {
             readAt,
@@ -1435,7 +1653,9 @@ export class OperatingProjectionService {
             riskDetailsAllowed,
             moneyComplete: projection.integrity.moneyComplete,
             sourceReferenceTotals: projection.sourceReferenceTotals,
-            projectionContextFingerprint: contextFingerprint
+            projectionContextFingerprint: detailContextFingerprint,
+            refundRows,
+            correctionRows
           }, projection)
         : undefined as T;
       return { projection, additional };
@@ -1569,16 +1789,29 @@ export class OperatingProjectionService {
     readAt: Date
   ): Promise<string[]> {
     const projects = await tx.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
-      SELECT DISTINCT membership."projectId"
-      FROM "ProjectParticipatingCompany" AS membership
+      SELECT DISTINCT candidate."projectId"
+      FROM (
+        SELECT membership."projectId"
+        FROM "ProjectParticipatingCompany" AS membership
+        WHERE membership."companyEntityId" = ${companyEntityId}
+          AND membership."effectiveFrom" <= ${chinaDateOnly(cutoffAt)}::date
+          AND membership."createdAt" <= ${readAt}
+          AND (membership."endedAt" IS NULL OR membership."endedAt" > ${chinaDateOnly(cutoffAt)}::date)
+        UNION
+        SELECT request."projectId"
+        FROM "PaymentExecutionRefund" refund
+        JOIN "RegisteredFundAccount" account ON account.id = refund."accountId"
+        JOIN "PaymentExecution" execution ON execution.id = refund."paymentExecutionId"
+        JOIN "PaymentRequest" request ON request.id = execution."paymentRequestId"
+        WHERE account.kind = 'company' AND account."companyEntityId" = ${companyEntityId}
+          AND account."createdAt" <= ${readAt} AND account."createdAt" <= refund."createdAt"
+          AND refund."executionType" = 'payment_execution' AND refund."receivedAt" <= ${chinaDateOnly(cutoffAt)}::date
+          AND refund."createdAt" <= ${readAt} AND execution."createdAt" <= ${readAt} AND request."createdAt" <= ${readAt}
+      ) candidate
       INNER JOIN "Project" project
-        ON project.id = membership."projectId"
+        ON project.id = candidate."projectId"
        AND project."isActive" = TRUE
-      WHERE membership."companyEntityId" = ${companyEntityId}
-        AND membership."effectiveFrom" <= ${cutoffAt}
-        AND membership."createdAt" <= ${readAt}
-        AND (membership."endedAt" IS NULL OR membership."endedAt" > ${cutoffAt})
-      ORDER BY membership."projectId" ASC
+      ORDER BY candidate."projectId" ASC
       LIMIT ${MAX_PROJECT_SCOPE_SIZE + 1}
     `);
     if (projects.length > MAX_PROJECT_SCOPE_SIZE) {
@@ -1958,7 +2191,8 @@ async function preflightDetailSnapshotPageResources(
   const afterSql = after
     ? Prisma.sql`AND (
         fact."occurredAt" < ${new Date(after.occurredAt)} OR
-        (fact."occurredAt" = ${new Date(after.occurredAt)} AND impact.id > ${after.impactId})
+        (${after.source === "correction"} AND fact."occurredAt" = ${new Date(after.occurredAt)}) OR
+        (${after.source !== "refund" && after.source !== "correction"} AND fact."occurredAt" = ${new Date(after.occurredAt)} AND impact.id > ${after.impactId})
       )`
     : Prisma.empty;
   const result = (await tx.$queryRaw<Array<{ snapshotBytes: bigint }>>(Prisma.sql`
@@ -1974,7 +2208,7 @@ async function preflightDetailSnapshotPageResources(
       WHERE impact."createdAt" <= ${context.readAt}
         AND fact."projectId" IN (${Prisma.join(context.scope.projectIds)})
         AND fact.status = 'confirmed'
-        AND fact."occurredAt" <= ${context.cutoffAt}
+        AND (fact."occurredAt" <= ${context.cutoffAt} OR (fact."sourceType" = 'payment_execution' AND fact."occurredAt" <= ${projectionPaymentDateCutoff(context.cutoffAt)}))
         AND fact."confirmedAt" <= ${context.readAt}
         AND fact."createdAt" <= ${context.readAt}
         ${afterSql}
@@ -1992,7 +2226,8 @@ async function readFactDetailPageInTransaction(
   context: ProjectionReadContext,
   position: Extract<OperatingProjectionCursorPosition, { phase: "facts" }> | null,
   pageSize: number,
-  includeExportMetadata = false
+  includeExportMetadata = false,
+  retainCursor = false
 ): Promise<{ items: Array<Record<string, unknown>>; nextPosition: OperatingProjectionCursorPosition | null }> {
   const items: Array<Record<string, unknown>> = [];
   const needsSubjectSnapshots = context.numericProtocolVersion === 2 || includeExportMetadata || Boolean(
@@ -2012,17 +2247,19 @@ async function readFactDetailPageInTransaction(
         fact: {
           projectId: { in: context.scope.projectIds },
           status: "confirmed",
-          occurredAt: { lte: context.cutoffAt },
+          ...(projectionPaymentDateCutoff(context.cutoffAt) > context.cutoffAt
+            ? { OR: [{ occurredAt: { lte: context.cutoffAt } }, { sourceType: "payment_execution", occurredAt: { lte: projectionPaymentDateCutoff(context.cutoffAt) } }] }
+            : { occurredAt: { lte: context.cutoffAt } }),
           confirmedAt: { lte: context.readAt },
           createdAt: { lte: context.readAt }
         },
         ...(after ? {
           OR: [
             { fact: { occurredAt: { lt: new Date(after.occurredAt) } } },
-            {
+            ...(after.source === "correction" ? [{ fact: { occurredAt: new Date(after.occurredAt) } }] : after.source !== "refund" ? [{
               fact: { occurredAt: new Date(after.occurredAt) },
               id: { gt: after.impactId }
-            }
+            }] : [])
           ]
         } : {})
       },
@@ -2112,7 +2349,7 @@ async function readFactDetailPageInTransaction(
           _cursor?: { occurredAt: string; impactId: string };
         };
         const nextPosition = lastReturned._cursor;
-        for (const item of items) delete item._cursor;
+        if (!retainCursor) for (const item of items) delete item._cursor;
         return {
           items,
           nextPosition: nextPosition
@@ -2149,12 +2386,74 @@ async function readFactDetailPageInTransaction(
     }
     if (rows.length < DETAIL_IMPACT_SCAN_BATCH_SIZE) break;
   }
-  for (const item of items) delete item._cursor;
+  if (!retainCursor) for (const item of items) delete item._cursor;
   return {
     items,
     nextPosition: riskFiltersEligible(context.scope.filters)
       ? { phase: "risks" }
       : null
+  };
+}
+
+async function readMergedDetailPageInTransaction(
+  tx: Prisma.TransactionClient,
+  context: ProjectionReadContext,
+  position: Extract<OperatingProjectionCursorPosition, { phase: "facts" }> | null,
+  pageSize: number,
+  includeExportMetadata = false
+): Promise<ProjectionDetailPageResult> {
+  const factPage = await readFactDetailPageInTransaction(tx, context, position, pageSize, includeExportMetadata, true);
+  const facts = factPage.items.map((item) => {
+    const cursor = item._cursor as { occurredAt: string; impactId: string };
+    delete item._cursor;
+    return { source: "fact" as const, occurredAt: cursor.occurredAt, id: cursor.impactId, item };
+  });
+  const refundIds = [...context.refundRows.keys()];
+  const correctionDates = [...context.correctionRows].map(([id, row]) => ({ id,
+    occurredAt: (row.leg === "original" ? row.correction.originalPaidAt : row.correction.correctedPaidAt).toISOString() }));
+  const correctionJson = JSON.stringify(correctionDates);
+  if (Buffer.byteLength(correctionJson, "utf8") > MAX_DETAIL_SCAN_SNAPSHOT_BYTES) throw new ProjectionResourceBudgetExceededError();
+  const branches: Prisma.Sql[] = [];
+  if (refundIds.length) branches.push(Prisma.sql`SELECT 'refund'::text AS source, id::text AS id, "receivedAt"::timestamp AT TIME ZONE 'UTC' AS "occurredAt" FROM "PaymentExecutionRefund" WHERE id IN (${Prisma.join(refundIds)})`);
+  if (correctionDates.length) branches.push(Prisma.sql`SELECT 'correction'::text AS source, id, "occurredAt"
+    FROM jsonb_to_recordset(${correctionJson}::jsonb) AS verified(id text, "occurredAt" timestamptz)`);
+  const afterSource = position?.source ?? "fact";
+  const afterSql = position ? Prisma.sql`WHERE ("occurredAt" < ${new Date(position.occurredAt)} OR
+    ("occurredAt" = ${new Date(position.occurredAt)} AND (source COLLATE "C" > ${afterSource} OR
+      (source = ${afterSource} AND id COLLATE "C" > ${position.impactId}))))` : Prisma.empty;
+  const syntheticRows = branches.length ? await tx.$queryRaw<Array<{ source: "refund" | "correction"; id: string; occurredAt: Date }>>(Prisma.sql`
+    SELECT source, id, "occurredAt" FROM (${Prisma.join(branches, " UNION ALL ")}) synthetic
+    ${afterSql} ORDER BY "occurredAt" DESC, source COLLATE "C" ASC, id COLLATE "C" ASC LIMIT ${pageSize + 1}
+  `) : [];
+  const refunds = syntheticRows.slice(0, pageSize).map((row) => {
+    if (row.source === "refund") {
+      const entry = context.refundRows.get(row.id);
+      if (!entry || row.occurredAt.getTime() !== entry.refund.receivedAt.getTime()) throw new ConflictException("退款明细与读取快照不一致，请刷新第一页");
+      const relationship = operatingContractRelationship(entry.original.sourceType, entry.original.sourceSnapshot);
+      return { source: "refund" as const, occurredAt: row.occurredAt.toISOString(), id: row.id,
+        item: projectionRefundDetail(entry.refund, { projectCode: entry.original.projectCode, projectName: entry.original.projectName,
+          sourceBusinessCode: entry.original.sourceBusinessCode, contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[relationship] },
+        context.cutoffAt, context.numericProtocolVersion ?? 1, entry.subjectLabel, includeExportMetadata) };
+    }
+    const entry = context.correctionRows.get(row.id);
+    if (row.source !== "correction" || !entry) throw new ConflictException("付款更正明细与读取快照不一致，请刷新第一页");
+    const expectedDate = entry.leg === "original" ? entry.correction.originalPaidAt : entry.correction.correctedPaidAt;
+    if (row.occurredAt.getTime() !== expectedDate.getTime()) throw new ConflictException("付款更正日期与读取快照不一致，请刷新第一页");
+    const relationship = operatingContractRelationship(entry.original.sourceType, entry.original.sourceSnapshot);
+    return { source: "correction" as const, occurredAt: row.occurredAt.toISOString(), id: row.id,
+      item: projectionCorrectionDetail(entry.correction, entry.leg, { projectCode: entry.original.projectCode, projectName: entry.original.projectName,
+        sourceBusinessCode: entry.original.sourceBusinessCode, contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[relationship] },
+      entry.cashKind, context.cutoffAt, context.numericProtocolVersion ?? 1, entry.subjectLabel, includeExportMetadata) };
+  });
+  const after = position ? { occurredAt: position.occurredAt, source: position.source ?? "fact", id: position.impactId } : null;
+  const merged = mergeProjectionTimeline(
+    { rows: facts, hasMore: factPage.nextPosition?.phase === "facts" },
+    { rows: refunds, hasMore: syntheticRows.length > pageSize }, after, pageSize
+  );
+  return {
+    items: merged.items.map((row) => row.item),
+    nextPosition: merged.next ? { phase: "facts", occurredAt: merged.next.occurredAt, impactId: merged.next.id, source: merged.next.source }
+      : riskFiltersEligible(context.scope.filters) ? { phase: "risks" } : null
   };
 }
 
@@ -2272,7 +2571,9 @@ async function* operatingFactPages<Fact extends { id: string }>(
         where: {
           projectId: { in: projectBatch },
           status: "confirmed",
-          occurredAt: { lte: cutoffAt },
+          ...(projectionPaymentDateCutoff(cutoffAt) > cutoffAt
+            ? { OR: [{ occurredAt: { lte: cutoffAt } }, { sourceType: "payment_execution", occurredAt: { lte: projectionPaymentDateCutoff(cutoffAt) } }] }
+            : { occurredAt: { lte: cutoffAt } }),
           confirmedAt: { lte: readAt },
           createdAt: { lte: readAt }
         },
