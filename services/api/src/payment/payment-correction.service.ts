@@ -22,16 +22,54 @@ export function correctionDateColumn(value: Date): Date {
   return new Date(`${chinaDateOnly(value)}T00:00:00.000Z`);
 }
 
-function assertCorrectionDateSnapshots(correction: {
-  originalPaidAt: Date; correctedPaidAt: Date; originalSnapshot: Prisma.JsonValue; reversalSnapshot: Prisma.JsonValue; correctionSnapshot: Prisma.JsonValue;
-}) {
-  const snapshotDate = (value: Prisma.JsonValue) =>
-    value && typeof value === "object" && !Array.isArray(value) ? value.paidAt : undefined;
-  if (snapshotDate(correction.originalSnapshot) !== chinaDateOnly(correction.originalPaidAt) ||
-      snapshotDate(correction.reversalSnapshot) !== chinaDateOnly(correction.originalPaidAt) ||
-      snapshotDate(correction.correctionSnapshot) !== chinaDateOnly(correction.correctedPaidAt)) {
-    throw new ConflictException("历史实付更正日期与快照不一致，请先核对历史账务");
+type CorrectionDateEvidence = {
+  paymentExecutionId: string; paymentRequestId: string; projectId: string; status: string; fundRegistrationId: string | null;
+  originalAmountCents: bigint; correctedAmountCents: bigint; amountDeltaCents: bigint; originalPaidAt: Date; correctedPaidAt: Date;
+  correctionReason: string; requestedByUserId: string; payloadFingerprint: string;
+  originalSnapshot: Prisma.JsonValue; reversalSnapshot: Prisma.JsonValue; correctionSnapshot: Prisma.JsonValue;
+};
+type OriginalExecutionEvidence = {
+  id: string; paymentRequestId: string; amountCents: bigint; paidAt: Date; executedByUserId: string; companyEntityIdSnapshot: string | null;
+};
+
+export function normalizeLegacyCorrectionDate<T extends CorrectionDateEvidence>(correction: T, execution: OriginalExecutionEvidence, fundingAccountId: string | null): T {
+  const object = (value: Prisma.JsonValue): Prisma.JsonObject | null =>
+    value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  const original = object(correction.originalSnapshot), reversal = object(correction.reversalSnapshot), corrected = object(correction.correctionSnapshot);
+  if (original?.paidAt === chinaDateOnly(correction.originalPaidAt) && reversal?.paidAt === chinaDateOnly(correction.originalPaidAt) &&
+      corrected?.paidAt === chinaDateOnly(correction.correctedPaidAt)) return correction;
+  const conflict = () => new ConflictException("历史实付更正日期与快照不一致，请先核对历史账务");
+  const validDay = (value: Prisma.JsonValue | undefined): value is string => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (!original || !reversal || !corrected || !validDay(original.paidAt) || !validDay(corrected.paidAt)) throw conflict();
+  const originalDay = original.paidAt, correctedDay = corrected.paidAt;
+  const correctedColumn = correction.correctedPaidAt.toISOString().slice(0, 10);
+  const previousDay = new Date(new Date(`${correctedDay}T00:00:00.000Z`).getTime() - 86400000).toISOString().slice(0, 10);
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    kind: "correction-request", paymentId: correction.paymentRequestId, executionId: correction.paymentExecutionId,
+    actorUserId: correction.requestedByUserId, correctedAmountCents: correction.correctedAmountCents.toString(),
+    correctedPaidAt: correctedDay, correctionReason: correction.correctionReason
+  }), "utf8").digest("hex");
+  const identityMatches = [original, reversal, corrected].every(snapshot =>
+    snapshot.executionId === execution.id && snapshot.paymentRequestId === execution.paymentRequestId);
+  if (!identityMatches || correction.paymentExecutionId !== execution.id || correction.paymentRequestId !== execution.paymentRequestId ||
+      correction.originalAmountCents !== execution.amountCents || correction.amountDeltaCents !== correction.correctedAmountCents - correction.originalAmountCents ||
+      original.entryKind !== "original" || original.projectId !== correction.projectId || original.amountCents !== correction.originalAmountCents.toString() ||
+      original.executedByUserId !== execution.executedByUserId || original.companyEntityIdSnapshot !== execution.companyEntityIdSnapshot ||
+      original.fundingAccountId !== fundingAccountId || original.correctionOf !== null ||
+      reversal.entryKind !== "reversal" || reversal.amountCents !== correction.originalAmountCents.toString() || reversal.paidAt !== originalDay ||
+      reversal.reason !== correction.correctionReason || reversal.adjusts !== "original" ||
+      corrected.entryKind !== "correction" || corrected.amountCents !== correction.correctedAmountCents.toString() ||
+      corrected.reason !== correction.correctionReason || corrected.adjusts !== "original" ||
+      originalDay !== chinaDateOnly(execution.paidAt) || correction.originalPaidAt.toISOString().slice(0, 10) !== execution.paidAt.toISOString().slice(0, 10) ||
+      ![correctedDay, previousDay].includes(correctedColumn) || fingerprint !== correction.payloadFingerprint) throw conflict();
+  if (correction.status === "confirmed" && (correction.fundRegistrationId || (fundingAccountId && correction.amountDeltaCents !== 0n))) {
+    throw new ConflictException("历史实付更正的资金登记日期需人工核对，暂不能继续办理");
   }
+  return { ...correction, originalPaidAt: new Date(`${originalDay}T00:00:00.000Z`), correctedPaidAt: new Date(`${correctedDay}T00:00:00.000Z`) };
 }
 
 export function resolveCorrectionState(execution: { amountCents: bigint; paidAt: Date }, rows: Array<{ originalAmountCents: bigint; correctedAmountCents: bigint; amountDeltaCents: bigint; originalPaidAt: Date; correctedPaidAt: Date }>) {
@@ -111,12 +149,12 @@ export class PaymentCorrectionService {
     return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
   }
 
-  private async currentExecutionState(tx: Prisma.TransactionClient, execution: { id: string; amountCents: bigint; paidAt: Date }) {
+  private async currentExecutionState(tx: Prisma.TransactionClient, execution: OriginalExecutionEvidence) {
     const rows = await tx.paymentExecutionCorrection.findMany({
       where: { paymentExecutionId: execution.id, status: "confirmed" }
     });
-    for (const row of rows) assertCorrectionDateSnapshots(row);
-    return resolveCorrectionState(execution, rows);
+    const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
+    return resolveCorrectionState(execution, rows.map(row => normalizeLegacyCorrectionDate(row, execution, funding?.accountId ?? null)));
   }
 
   async request(paymentId: string, executionId: string, actorUserId: string, input: RequestPaymentCorrectionDto) {
@@ -241,10 +279,18 @@ export class PaymentCorrectionService {
       await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
 
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${correction.paymentExecutionId} FOR UPDATE`);
-      assertCorrectionDateSnapshots(correction);
+      const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
+      const effectiveCorrection = normalizeLegacyCorrectionDate(correction, execution, funding?.accountId ?? null);
       const current = await this.currentExecutionState(tx, execution);
-      if (current.amountCents !== correction.originalAmountCents || chinaDateOnly(current.paidAt) !== chinaDateOnly(correction.originalPaidAt)) {
+      if (current.amountCents !== effectiveCorrection.originalAmountCents || chinaDateOnly(current.paidAt) !== chinaDateOnly(effectiveCorrection.originalPaidAt)) {
         throw new ConflictException("实付更正前态已变化，请先核对历史账务");
+      }
+      const refunds = await tx.paymentExecutionRefund.aggregate({
+        where: { executionType: "payment_execution", paymentExecutionId: execution.id },
+        _sum: { amountCents: true }
+      });
+      if (correction.correctedAmountCents < (refunds._sum.amountCents ?? 0n)) {
+        throw new ConflictException("更正后的实付金额不能低于本笔已退款金额");
       }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${correction.paymentRequestId} FOR UPDATE`);
       const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId } });
@@ -266,7 +312,6 @@ export class PaymentCorrectionService {
 
       let fundRegistrationId: string | null = null;
       if (correction.amountDeltaCents !== 0n) {
-        const funding = await readPaymentExecutionFundingAccount(tx, correction.paymentExecutionId);
         if (funding) {
           const result = await appendPaymentFinancialFunding(tx, {
             kind: "payment_correction",
@@ -276,7 +321,7 @@ export class PaymentCorrectionService {
             executionId: correction.paymentExecutionId,
             referenceId: correction.id,
             reason: correction.correctionReason,
-            occurredOn: chinaDateOnly(correction.correctedPaidAt),
+            occurredOn: chinaDateOnly(effectiveCorrection.correctedPaidAt),
             amountCents: correction.amountDeltaCents > 0n ? correction.amountDeltaCents : -correction.amountDeltaCents,
             actorUserId,
             actorRoles: [ "finance_director" ]
@@ -345,14 +390,10 @@ export class PaymentCorrectionService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  private async view(tx: Prisma.TransactionClient, correction: {
-    id: string; paymentExecutionId: string; paymentRequestId: string; status: string;
-    originalAmountCents: bigint; correctedAmountCents: bigint; amountDeltaCents: bigint;
-    originalPaidAt: Date; correctedPaidAt: Date; correctionReason: string; selfReviewReason: string | null;
-    reviewNote: string | null; originalSnapshot: Prisma.JsonValue; reversalSnapshot: Prisma.JsonValue;
-    correctionSnapshot: Prisma.JsonValue; requestedByUserId: string; confirmedByUserId: string | null;
-    confirmedAt: Date | null; fundRegistrationId: string | null; createdAt: Date;
-  }, idempotent: boolean) {
+  private async view(tx: Prisma.TransactionClient, correction: Prisma.PaymentExecutionCorrectionGetPayload<Record<string, never>>, idempotent: boolean) {
+    const execution = await tx.paymentExecution.findUniqueOrThrow({ where: { id: correction.paymentExecutionId } });
+    const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
+    const effectiveCorrection = normalizeLegacyCorrectionDate(correction, execution, funding?.accountId ?? null);
     const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId }, select: { paidAmountCents: true, status: true, code: true } });
     return {
       correctionId: correction.id,
@@ -363,8 +404,8 @@ export class PaymentCorrectionService {
       originalAmountCents: moneyCentsToApi(correction.originalAmountCents),
       correctedAmountCents: moneyCentsToApi(correction.correctedAmountCents),
       amountDeltaCents: moneyCentsToApi(correction.amountDeltaCents),
-      originalPaidAt: chinaDateOnly(correction.originalPaidAt),
-      correctedPaidAt: chinaDateOnly(correction.correctedPaidAt),
+      originalPaidAt: chinaDateOnly(effectiveCorrection.originalPaidAt),
+      correctedPaidAt: chinaDateOnly(effectiveCorrection.correctedPaidAt),
       correctionReason: correction.correctionReason,
       selfReviewReason: correction.selfReviewReason,
       reviewNote: correction.reviewNote,

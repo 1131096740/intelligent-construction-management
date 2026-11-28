@@ -283,6 +283,85 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         correctedAmountCents: "8000", correctedPaidAt: "2026-11-03", correctionReason: "核对历史日期", idempotencyKey: randomUUID()
       })).rejects.toThrow("日期与快照不一致");
 
+      // 同一申请的另一笔付款不能掩盖本笔有效实付的退款上限。
+      const capPaymentId = randomUUID();
+      const capExecutionId = randomUUID();
+      await prisma.paymentRequest.create({ data: {
+        id: capPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+        contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-CAP-${fixture.prefix}`,
+        status: "paid", requestedAmountCents: 20000n, approvedAmountCents: 20000n, paidAmountCents: 20000n,
+        sourceType: "signed_settlement", signedSettlementId: null
+      } });
+      for (const id of [capExecutionId, randomUUID()]) await prisma.paymentExecution.create({ data: {
+        id, paymentRequestId: capPaymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+        paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+      } });
+      const capCorrection = await corrections.request(capPaymentId, capExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "4000", correctedPaidAt: "2026-11-02", correctionReason: "核对有效实付", idempotencyKey: randomUUID()
+      });
+      await corrections.confirm(capCorrection.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      });
+      expect((await refunds.capability(capPaymentId, fixture.staffUserId)).executions)
+        .toContainEqual(expect.objectContaining({ executionId: capExecutionId, amountCents: "10000", refundableCents: "4000" }));
+      const capInput = { receivedAt: "2026-11-20", reason: "核对退款上限", accountId: fixture.accountId, idempotencyKey: randomUUID() };
+      await expect(prisma.paymentExecutionRefund.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: capExecutionId, paymentRequestId: capPaymentId,
+        projectId: fixture.projectId, amountCents: 4001n, receivedAt: new Date("2026-11-20T00:00:00.000Z"),
+        reason: "数据库有效实付上限", recordedByUserId: fixture.staffUserId, payloadFingerprint: "e".repeat(64)
+      } })).rejects.toThrow("payment_execution_refund_cap_exceeded");
+      await expect(refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, {
+        ...capInput, amountCents: "4001"
+      })).rejects.toThrow();
+      expect(await prisma.paymentExecutionRefund.count({ where: { paymentExecutionId: capExecutionId } })).toBe(0);
+      const belowRefund = await corrections.request(capPaymentId, capExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "3999", correctedPaidAt: "2026-11-02", correctionReason: "不得低于已退", idempotencyKey: randomUUID()
+      });
+      const capRefund = await refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, { ...capInput, amountCents: "4000" });
+      expect(capRefund.netPaidCents).toBe("10000");
+      expect((await refunds.capability(capPaymentId, fixture.staffUserId)).executions)
+        .toContainEqual(expect.objectContaining({ executionId: capExecutionId, amountCents: "10000", refundableCents: "0" }));
+      expect((await refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, { ...capInput, amountCents: "4000" })).idempotent).toBe(true);
+      await expect(prisma.paymentExecutionCorrection.update({ where: { id: belowRefund.correctionId }, data: {
+        status: "confirmed", confirmedByUserId: fixture.directorUserId, confirmedAt: new Date(), confirmationKey: randomUUID()
+      } })).rejects.toThrow("payment_correction_below_refunded");
+      await expect(corrections.confirm(belowRefund.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).rejects.toThrow();
+      expect((await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: belowRefund.correctionId } })).status).toBe("pending_confirm");
+      expect((await prisma.paymentExecution.findUniqueOrThrow({ where: { id: capExecutionId } })).amountCents).toBe(10000n);
+
+      // 上调后可以超过原始金额退款，但不能超过更正后的有效金额。
+      const raisedPaymentId = randomUUID();
+      const raisedExecutionId = randomUUID();
+      await prisma.paymentRequest.create({ data: {
+        id: raisedPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+        contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-RAISE-${fixture.prefix}`,
+        status: "partially_paid", requestedAmountCents: 25000n, approvedAmountCents: 25000n, paidAmountCents: 20000n,
+        sourceType: "signed_settlement", signedSettlementId: null
+      } });
+      for (const id of [raisedExecutionId, randomUUID()]) await prisma.paymentExecution.create({ data: {
+        id, paymentRequestId: raisedPaymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+        paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+      } });
+      const raised = await corrections.request(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "15000", correctedPaidAt: "2026-11-02", correctionReason: "核对上调实付", idempotencyKey: randomUUID()
+      });
+      await corrections.confirm(raised.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      });
+      expect((await refunds.capability(raisedPaymentId, fixture.staffUserId)).executions)
+        .toContainEqual(expect.objectContaining({ executionId: raisedExecutionId, amountCents: "10000", refundableCents: "15000" }));
+      const raisedRefund = await refunds.recordRefund(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
+        amountCents: "12000", receivedAt: "2026-11-20", reason: "上调后的退款", accountId: fixture.accountId, idempotencyKey: randomUUID()
+      });
+      expect(raisedRefund.netPaidCents).toBe("13000");
+      await verifyDirectRefundCorrectionRace(prisma, databaseUrl, fixture, corrections);
+
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
       const selfRequested = await corrections.request(
         fixture.selfReviewPaymentId,
@@ -316,6 +395,82 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
     }
   });
 });
+
+async function verifyDirectRefundCorrectionRace(
+  observer: PrismaClient, databaseUrl: string,
+  fixture: { projectId: string; correctionContractId: string; prefix: string; staffUserId: string; directorUserId: string },
+  corrections: PaymentCorrectionService
+) {
+  for (const isolationLevel of ["ReadCommitted", "Serializable"] as const) for (const first of ["refund", "correction"] as const) {
+    const paymentId = randomUUID(), executionId = randomUUID();
+    await observer.paymentRequest.create({ data: {
+      id: paymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+      contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-RACE-${isolationLevel}-${first}-${fixture.prefix}`,
+      status: "partially_paid", requestedAmountCents: 20000n, approvedAmountCents: 20000n, paidAmountCents: 10000n,
+      sourceType: "signed_settlement", signedSettlementId: null
+    } });
+    await observer.paymentExecution.create({ data: {
+      id: executionId, paymentRequestId: paymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+      paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(), companyEntityNameSnapshot: "我方公司",
+      companyEntityCreditCodeSnapshot: "91350000TEST400000", paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+    } });
+    const pending = await corrections.request(paymentId, executionId, fixture.staffUserId, {
+      correctedAmountCents: "4000", correctedPaidAt: "2026-11-02", correctionReason: "并发核对", idempotencyKey: randomUUID()
+    });
+    const clients = [0, 1].map(() => new PrismaClient({ datasources: { db: { url: databaseUrl } } }));
+    let ready!: () => void, failReady!: (error: unknown) => void, release!: () => void;
+    let pidReady!: (pid: number) => void, failPid!: (error: unknown) => void;
+    const locked = new Promise<void>((resolve, reject) => { ready = resolve; failReady = reject; });
+    const proceed = new Promise<void>(resolve => { release = resolve; });
+    const secondPid = new Promise<number>((resolve, reject) => { pidReady = resolve; failPid = reject; });
+    const refundData = {
+      idempotencyKey: randomUUID(), paymentExecutionId: executionId, paymentRequestId: paymentId,
+      projectId: fixture.projectId, amountCents: 8000n, receivedAt: new Date("2026-11-20T00:00:00.000Z"),
+      reason: "并发退款", recordedByUserId: fixture.staffUserId, payloadFingerprint: "f".repeat(64)
+    };
+    const confirmData = { status: "confirmed", confirmedByUserId: fixture.directorUserId, confirmedAt: new Date(), confirmationKey: randomUUID() };
+    try {
+      const primary = clients[0].$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "PaymentExecution" WHERE id = ${executionId} FOR UPDATE`;
+        if (first === "refund") await tx.paymentExecutionRefund.create({ data: refundData });
+        else await tx.paymentExecutionCorrection.update({ where: { id: pending.correctionId }, data: confirmData });
+        ready();
+        await proceed;
+      }, { isolationLevel, timeout: 20000 }).catch(error => { failReady(error); throw error; });
+      const primaryResult = Promise.allSettled([primary]);
+      await locked;
+      const competing = clients[1].$transaction(async tx => {
+        const rows = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid()::int AS pid`;
+        pidReady(rows[0].pid);
+        if (first === "refund") await tx.paymentExecutionCorrection.update({ where: { id: pending.correctionId }, data: confirmData });
+        else await tx.paymentExecutionRefund.create({ data: refundData });
+      }, { isolationLevel, timeout: 20000 }).catch(error => { failPid(error); throw error; });
+      const competingResult = Promise.allSettled([competing]);
+      // Observe the server-side lock wait before committing the winning fact.
+      const pid = await secondPid;
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        const rows = await observer.$queryRaw<Array<{ blocked: boolean }>>`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`;
+        waiting = rows[0].blocked;
+        if (!waiting) await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      release();
+      expect((await primaryResult)[0].status).toBe("fulfilled");
+      const result = await competingResult;
+      expect(waiting).toBe(true);
+      expect(result[0].status).toBe("rejected");
+      if (result[0].status === "rejected") {
+        expect(String(result[0].reason)).toMatch(/payment_correction_below_refunded|payment_execution_refund_cap_exceeded|P2034|40001|serialize/i);
+      }
+      expect(await observer.paymentExecutionRefund.count({ where: { paymentExecutionId: executionId } })).toBe(first === "refund" ? 1 : 0);
+      expect((await observer.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: pending.correctionId } })).status)
+        .toBe(first === "refund" ? "pending_confirm" : "confirmed");
+    } finally {
+      release();
+      await Promise.all(clients.map(client => client.$disconnect()));
+    }
+  }
+}
 
 function assertDedicatedDatabase() {
   const url = process.env.ISSUE400_FINANCIAL_CORRECTION_DATABASE_URL;

@@ -17,6 +17,14 @@ import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } fro
 
 const FINANCE_FACT_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 
+async function readRefundCapacity(tx: Prisma.TransactionClient, paymentId: string, executionId: string) {
+  const rows = await tx.$queryRaw<Array<{ effective_amount: bigint; refunded_amount: Prisma.Decimal }>>`
+    SELECT effective_amount, refunded_amount FROM public.jg_read_payment_refund_capacity_v1(${paymentId}, ${executionId})
+  `;
+  if (rows.length !== 1) throw new ConflictException("付款退款额度无法核对，请刷新付款详情");
+  return { effective: rows[0].effective_amount, refunded: BigInt(rows[0].refunded_amount.toFixed(0)) };
+}
+
 function refundRejected(message: string) {
   return new ConflictException({ code: "PAYMENT_REFUND_REJECTED", message });
 }
@@ -75,6 +83,7 @@ export class PaymentRefundService {
         refundedByExecution.set(refund.paymentExecutionId, (refundedByExecution.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents);
       }
       const refundedCents = refunds.reduce((sum, refund) => sum + refund.amountCents, 0n);
+      const capacities = await Promise.all(executions.map(execution => readRefundCapacity(tx, payment.id, execution.id)));
       return {
         paymentId: payment.id,
         code: payment.code,
@@ -86,14 +95,15 @@ export class PaymentRefundService {
         canRefund: payment.paidAmountCents > 0n,
         canCorrect: roles.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role)),
         canConfirmCorrection: roles.includes("finance_director"),
-        executions: executions.map(execution => {
+        executions: executions.map((execution, index) => {
           const refunded = refundedByExecution.get(execution.id) ?? 0n;
+          const remaining = remainingRefundableCents(capacities[index].effective, refunded);
           return {
             executionId: execution.id,
             paidAt: chinaDateOnly(execution.paidAt),
             amountCents: moneyCentsToApi(execution.amountCents),
             refundedCents: moneyCentsToApi(refunded),
-            refundableCents: moneyCentsToApi(remainingRefundableCents(execution.amountCents, refunded) > 0n ? remainingRefundableCents(execution.amountCents, refunded) : 0n)
+            refundableCents: moneyCentsToApi(remaining > 0n ? remaining : 0n)
           };
         }),
         roles
@@ -136,13 +146,10 @@ export class PaymentRefundService {
         if (amountCents > payment.paidAmountCents) {
           throw new BadRequestException(`退款金额超过当前净已付，最多可退 ${this.formatYuan(payment.paidAmountCents)} 元`);
         }
-        const refunded = await tx.paymentExecutionRefund.aggregate({
-          where: { paymentExecutionId: execution.id },
-          _sum: { amountCents: true }
-        });
-        const alreadyRefunded = refunded._sum.amountCents ?? 0n;
-        if (amountCents > remainingRefundableCents(execution.amountCents, alreadyRefunded)) {
-          throw new BadRequestException(`累计退款不得超过原实付 ${this.formatYuan(execution.amountCents)} 元，当前最多可退 ${this.formatYuan(remainingRefundableCents(execution.amountCents, alreadyRefunded) > 0n ? remainingRefundableCents(execution.amountCents, alreadyRefunded) : 0n)} 元`);
+        const capacity = await readRefundCapacity(tx, payment.id, execution.id);
+        const remaining = remainingRefundableCents(capacity.effective, capacity.refunded);
+        if (amountCents > remaining) {
+          throw new BadRequestException(`累计退款不得超过本笔有效实付 ${this.formatYuan(capacity.effective)} 元，当前最多可退 ${this.formatYuan(remaining > 0n ? remaining : 0n)} 元`);
         }
         const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
         const accountId = input.accountId ?? funding?.accountId ?? null;
@@ -226,7 +233,7 @@ export class PaymentRefundService {
             fundRegistrationId: fundingResult.registrationId,
             originalPaidCents: moneyCentsToApi(execution.amountCents),
             netPaidCents: moneyCentsToApi(newPaidCents),
-            refundedCents: moneyCentsToApi(alreadyRefunded + amountCents),
+            refundedCents: moneyCentsToApi(capacity.refunded + amountCents),
             idempotencyKey
           }
         });
@@ -235,7 +242,7 @@ export class PaymentRefundService {
     } catch (error) {
       if (error instanceof ConflictException || error instanceof BadRequestException || error instanceof ForbiddenException || error instanceof NotFoundException) throw error;
       const message = error instanceof Error ? error.message : "";
-      if (message.includes("payment_execution_refund_cap_exceeded")) throw new BadRequestException("累计退款不得超过原实付");
+      if (message.includes("payment_execution_refund_cap_exceeded")) throw new BadRequestException("累计退款不得超过本笔有效实付");
       if (message.includes("payment_execution_refund_before_payment")) throw new BadRequestException("退款到账日期不能早于原付款日期");
       if (message.includes("payment_execution_refund_future_date")) throw new BadRequestException("退款到账日期不能晚于当前日期");
       if (message.includes("payment_execution_refund_is_append_only")) throw refundRejected("退款事实不可修改或删除");
