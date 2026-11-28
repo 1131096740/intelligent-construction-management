@@ -51,6 +51,14 @@ async function runIssue430ApprovalSms(context, receipt, source) {
       jestExit: Number.isInteger(error.code) ? error.code : null,
       failedCases: report?.testResults?.flatMap(suite => suite.assertionResults)
         .filter(test => test.status === 'failed').map(test => test.title),
+      failureDiagnostics: report?.testResults?.flatMap(suite => suite.assertionResults)
+        .filter(test => test.status === 'failed').map(test => {
+          const message = test.failureMessages.join('\n').replace(/\u001b\[[0-9;]*m/gu, '');
+          const location = message.match(/(?:src\/approval\/issue430-notification\.pg\.spec\.ts|src\/fund-execution\/fund-execution-entry\.http\.pg\.spec\.ts):\d+:\d+/u)?.[0] ?? null;
+          const expected = message.match(/Expected(?: length)?:\s*(\d+)/u)?.[1] ?? null;
+          const received = message.match(/Received(?: length)?:\s*(\d+)/u)?.[1] ?? null;
+          return { title: test.title, location, expected, received };
+        }),
       prismaCodes: [...new Set(String(error.stderr ?? '').match(/\bP[0-9]{4}\b/gu) ?? [])]
     };
     throw new Error('ISSUE430_APPROVAL_SMS_JEST');
