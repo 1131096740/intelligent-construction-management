@@ -193,23 +193,46 @@ run("corrects an actually funded payment and preserves account facts", async () 
       const observedBalance = await accountBalance();
       if (observedBalance !== expectedBalance) {
         const diagnostic = await safeFundedDiagnostic(async () => {
-          const latest = await owner.fundAccountBalanceRegistration.findFirstOrThrow({
-            where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true }
-          });
+          const facts = await owner.$transaction(async tx => {
+            await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+            const latest = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+              where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true }
+            });
+            const returned = result.fundRegistrationId ? await tx.fundAccountBalanceRegistration.findUnique({
+              where: { id: result.fundRegistrationId }, select: { id: true, accountId: true, status: true, version: true, balanceYuan: true, previousRegistrationId: true }
+            }) : null;
+            const corrections = await tx.paymentExecutionCorrection.findMany({
+              where: { id: { in: correctionIds } }, select: { id: true, status: true, fundRegistrationId: true }
+            });
+            const first = corrections.find(row => row.id === correctionIds[0]);
+            const current = corrections.find(row => row.id === result.correctionId);
+            const funding = await tx.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
+            const available = await availableRegisteredBalance(tx, latest);
+            return {
+              latest, returned, funding, available,
+              firstConfirmed: first?.status === "confirmed", currentConfirmed: current?.status === "confirmed",
+              currentLinksReturned: current?.fundRegistrationId === result.fundRegistrationId,
+              previousLinksFirst: Boolean(first?.fundRegistrationId && returned?.previousRegistrationId === first.fundRegistrationId)
+            };
+          }, { isolationLevel: "RepeatableRead" });
+          const { latest, returned, funding, available } = facts;
           const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
             where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
           });
-          const funding = await owner.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
-          const ownerAvailable = await availableRegisteredBalance(owner as never, latest);
           return {
             expectedDelta: result.amountDeltaCents === (amount === "8000" ? "2000" : "-4000"),
             registrationPresent: Boolean(result.fundRegistrationId), registrationIsLatest: result.fundRegistrationId === latest.id,
+            returnedExists: Boolean(returned), returnedAccountMatches: returned?.accountId === account.id,
+            returnedConfirmed: returned?.status === "confirmed", returnedBalanceIsExpected: returned?.balanceYuan?.toFixed(4) === "120.0000",
+            returnedVersionRelation: !returned ? "missing" : returned.version < latest.version ? "older" : returned.version > latest.version ? "newer" : "equal",
+            latestIsCorrection: latest.kind === "payment_correction", firstConfirmed: facts.firstConfirmed,
+            currentConfirmed: facts.currentConfirmed, currentLinksReturned: facts.currentLinksReturned, previousLinksFirst: facts.previousLinksFirst,
             fundingAccountMatches: funding?.accountId === account.id,
             ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === (amount === "8000" ? "120.0000" : "140.0000"),
-            ownerAvailableIsExpected: ownerAvailable.balanceYuan?.toFixed(4) === expectedBalance,
+            ownerAvailableIsExpected: available.balanceYuan?.toFixed(4) === expectedBalance,
             runtimeVersionMatchesOwner: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
             ownerSourceCount: latest.sources.length,
-            unresolvedAllocations: ownerAvailable.pendingAllocations.length
+            unresolvedAllocations: available.pendingAllocations.length
           };
         });
         console.info("TASK400_FUNDED_DIAGNOSTIC", JSON.stringify(diagnostic));
