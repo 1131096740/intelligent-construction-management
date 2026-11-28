@@ -86,6 +86,9 @@ if (( count >= 349 )); then
 fi
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-procurement-$lane.XXXXXXXX")
 python3 "$plan/stage-procurement295.py" "$lane" "$root" "$workspace" "$work/runtime" ${stage_args[@]+"${stage_args[@]}"}
+if (( count == 353 )); then
+  JG_PROCUREMENT_353_STAGED_INSTALLER="$work/runtime/installer.cjs" node --test "$plan/payment-refund-353-staging.test.cjs"
+fi
 
 if [[ ${7-} == --host-only ]]; then
   for file in "$work/runtime/"*.cjs; do node --check "$file"; done
