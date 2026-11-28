@@ -1,6 +1,6 @@
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
-import { isOwnedIssue430NativeDatabase, issue430EligibleRoleUsers, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "../approval/issue430-notification.test-support";
+import { isOwnedIssue430NativeDatabase, issue430EligibleRoleUsers, issue430FundDelegates, issue430SmsProbe, verifyIssue430CorrectionDelivery } from "../approval/issue430-notification.test-support";
 import { verifyApprovedPdf } from "../database/approval-pdf-acceptance.test-support";
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
@@ -111,6 +111,15 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
     const observations = await request<Array<{ selectionRef: string }>>("/fund-executions/observation-options");
     expect(observations).toHaveLength(1);
     const created = await request<CaseBody>("/fund-executions/cases", "POST", { observationSelectionRef: observations[0]!.selectionRef, reason: "公司资金到账", idempotencyKey: randomUUID() });
+    let delegateId: string | undefined;
+    if (verifySms) {
+      const db = app.get(PrismaService);
+      const delegate = await db.user.create({ data: { name: "合成受托人", phone: `delegate-${randomUUID()}` } });
+      delegateId = delegate.id;
+      await db.approvalDelegation.create({ data: { fromUserId: smsReviewerId, toUserId: delegate.id,
+        startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3_600_000), enabled: true,
+        actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: created.caseId } });
+    }
     const path = `/fund-executions/cases/${created.caseId}`;
     const plans = await request<Array<{ lines: Array<{ axes: Array<{ selectionRef: string }> }> }>>(`${path}/classification-options`);
     expect(plans).toHaveLength(1);
@@ -133,7 +142,10 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const notifications = app.get(ApprovalTransitionNotificationService);
       const where = { businessType: "approval_transition_duty_notification", businessId: submitted.approvalInstanceId, action: "queued" };
       const dutyRows = await db.auditLog.findMany({ where });
-      const eligible = await db.$transaction(tx => issue430EligibleRoleUsers(tx, "finance_director", ""));
+      const eligible = await db.$transaction(async tx => {
+        const principals = await issue430EligibleRoleUsers(tx, "finance_director", "", "global");
+        return [...new Set([...principals, ...await issue430FundDelegates(tx, principals, created.caseId)])];
+      });
       const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (rows: typeof dutyRows) => rows.map(({ metadata }) => {
         const data = metadata as { duty?: number; recipientId?: string };
@@ -146,6 +158,7 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
           return metadata.recipientId === recipientId && metadata.duty === 0;
         })).toHaveLength(1);
       }
+      expect(keys(dutyRows).filter(key => key === `0:${delegateId}`)).toHaveLength(1);
       await db.$transaction(async tx => { expect(await notifications.queue(tx, submitted.approvalInstanceId, smsApplicant.id)).toBe(false); });
       expect(keys(await db.auditLog.findMany({ where }))).toEqual(keys(dutyRows));
 

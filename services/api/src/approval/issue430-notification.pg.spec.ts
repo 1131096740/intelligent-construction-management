@@ -90,8 +90,8 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
     const queueDuties = (tx: Prisma.TransactionClient) => expenses.queueApprovalDuties(tx, first.claim, first.round, applicant.id);
     const queued = (businessId: string) => ({ businessType: expenseKind, businessId, action: "queued" });
     const checkDuties = async (tx: Prisma.TransactionClient) => {
-      const candidates = await Promise.all([issue430EligibleRoleUsers(tx, "finance_director", project.id),
-        issue430EligibleRoleUsers(tx, "project_manager", project.id)]);
+      const candidates = await Promise.all([issue430EligibleRoleUsers(tx, "finance_director", project.id, "global"),
+        issue430EligibleRoleUsers(tx, "project_manager", project.id, "project")]);
       const expected = candidates.flatMap((ids, duty) => ids.map(id => `${duty}:${id}`)).sort();
       const rows = await tx.auditLog.findMany({ where: queued(first.claim.id), select: { metadata: true } });
       const actual = rows.map(({ metadata }) => {
@@ -245,7 +245,7 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       const initialRows = await db.auditLog.findMany({ where: queued(round.id) });
       const eligible = businessType === "project_expense_request" ? [reviewer.id, secondReviewer.id]
         : await db.$transaction(tx => issue430EligibleRoleUsers(tx,
-          businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id));
+          businessType === "project_financing_quota" ? "finance_director" : "project_manager", project.id, "both"));
       const expected = eligible.map(id => `0:${id}`).sort();
       const keys = (items: typeof initialRows) => items.map(({ metadata }) => {
         const data = metadata as Prisma.JsonObject;

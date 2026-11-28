@@ -2,15 +2,29 @@ import type { ApprovalSmsService, SmsOutcome } from "./approval-sms.service";
 import type { AuditDutyNoticeStatus } from "./audit-duty-notification-delivery";
 import type { Prisma } from "@prisma/client";
 
-export async function issue430EligibleRoleUsers(tx: Prisma.TransactionClient, role: "finance_director" | "project_manager", projectId: string) {
+export async function issue430EligibleRoleUsers(tx: Prisma.TransactionClient, role: "finance_director" | "project_manager", projectId: string, scope: "global" | "project" | "both") {
   const position = await tx.position.findUniqueOrThrow({ where: { key: role }, select: { id: true } });
   const assignments = await tx.userPosition.findMany({
-    where: { positionId: position.id, projectId: role === "finance_director" ? null : projectId }, select: { userId: true }
+    where: { positionId: position.id, projectId: scope === "both" ? { in: [projectId] } : scope === "global" ? null : projectId }, select: { userId: true }
   });
-  const members = role === "project_manager"
+  const globalAssignments = scope === "both"
+    ? await tx.userPosition.findMany({ where: { positionId: position.id, projectId: null }, select: { userId: true } }) : [];
+  const members = scope !== "global"
     ? await tx.projectMember.findMany({ where: { projectId, positionKey: role }, select: { userId: true } }) : [];
-  const users = await tx.user.findMany({ where: { id: { in: [...assignments, ...members].map(row => row.userId) }, isActive: true }, select: { id: true } });
+  const users = await tx.user.findMany({ where: { id: { in: [...assignments, ...globalAssignments, ...members].map(row => row.userId) }, isActive: true }, select: { id: true } });
   return users.map(user => user.id).sort();
+}
+
+export async function issue430FundDelegates(tx: Prisma.TransactionClient, principals: string[], caseId: string) {
+  const now = new Date();
+  const delegations = await tx.approvalDelegation.findMany({ where: {
+    fromUserId: { in: principals }, enabled: true, startsAt: { lte: now }, endsAt: { gt: now }, OR: [
+      { actionKey: null, resourceType: null, resourceId: null },
+      { actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: caseId }
+    ]
+  }, select: { toUserId: true } });
+  const users = await tx.user.findMany({ where: { id: { in: delegations.map(row => row.toUserId) }, isActive: true }, select: { id: true } });
+  return users.map(user => user.id);
 }
 
 export function issue430SmsProbe() {
