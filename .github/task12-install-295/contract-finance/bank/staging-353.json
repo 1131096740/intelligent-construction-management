@@ -17,6 +17,6 @@
   "bank/execution-files.json": {
     "kind": "execution-manifest",
     "material": "e58461424f84e7aeb2440c0f9b6c251c2b2fd668c4f1c7a673a8cf4748910890.gz",
-    "sha256": "85c0487566f8e141d4952e57a86d699b341dc7cb938d06291f81f8a660632c8c"
+    "sha256": "ad385df7078f052bfe5962333b13f856321c86919d403de3c37fa993d9e19d7d"
   }
 }
