@@ -155,7 +155,7 @@ if (( count >= 330 )); then
       if (( count == 353 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-353.patch"
         [[ $(runner_sha) == d78b8c17acb67fff45cf9041029181f9d7b92cdca3b29b156235e763f5e655b9 ]] || exit 65
-        if [[ $variant == standard-353 ]]; then
+        if [[ $variant == standard-353 || $funded == true ]]; then
           patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-mode-353.patch"
           [[ $(runner_sha) == 4cc1c121df16e40a71015ddccbcc388766d916390ad6b4b3e6d1244e10d0e7c6 ]] || exit 65
         fi
@@ -225,6 +225,11 @@ for (const [before,after] of [
 }
 fs.writeFileSync(runner,text);
 let source=fs.readFileSync(entry,'utf8');
+if(count==='353') {
+ const anchor='    assert.deepEqual(receipt.finance,{passed:1,skipped:0});';
+ if(source.split(anchor).length!==2)throw Error('TASK400_353_ENTRY_BINDING');
+ source=source.replace(anchor,anchor+'\n    assert.equal(receipt.refund353GrantsRestored,true);\n    assert.equal(receipt.refund353GuardsPreserved,true);');
+}
 const before="}).finally(() => process.stdout.write(JSON.stringify(receipt)+'\\n'));";
 const after="}).finally(() => { if (receipt.status === receipt.purpose+'_PASSED') receipt.status='TASK400_FUNDED_OWNER_"+count+"_PASSED'; receipt.purpose='TASK400_FUNDED_OWNER_"+count+"'; process.stdout.write(JSON.stringify(receipt)+'\\n'); });";
 if(source.split(before).length!==2)throw Error('TASK400_HOST_ENTRY_BINDING');

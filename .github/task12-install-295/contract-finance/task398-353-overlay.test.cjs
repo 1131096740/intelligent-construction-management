@@ -29,3 +29,13 @@ for (const [mode, branch] of Object.entries(branches)) test(`${mode} retains its
   assert.match(text,/refund353GrantsRestored/);
   assert.match(text,/refund353GuardsPreserved/);
 });
+
+test('funded 353 stages the same protected runner and requires its guard evidence',()=>{
+ const source=readFileSync(path.join(__dirname,'run-task398-standard.sh'),'utf8');
+ assert.match(source,/\$variant == standard-353 \|\| \$funded == true/);
+ assert.match(source,/assert[.]equal\(receipt[.]refund353GuardsPreserved,true\)/);
+ assert.match(source,/assert[.]equal\(receipt[.]refund353GrantsRestored,true\)/);
+ const guard=readFileSync(path.join(__dirname,'task398-standard-mode-353.patch'),'utf8');
+ assert.match(guard,/guards353Before[.]functions\?\.[\s\S]*length!==3/);
+ assert.match(guard,/JSON[.]stringify\(guardsAfter\)!==JSON[.]stringify\(guards353Before\)/);
+});
