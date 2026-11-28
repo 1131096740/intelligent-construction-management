@@ -16,7 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
-const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -51,6 +51,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
   const serverMessageSha256 = postgres && sha256(postgres[2]);
   const timeout = detailed && diagnostic.match(/^Error: thrown: "Exceeded timeout of (\d{1,6}) ms for a test\./u)?.[1];
   const raceDiagnostic = scope === 'issue400_353' ? classifyRaceDiagnostic(diagnostic) : undefined;
+  const deniedObject = scope === 'issue426_company_refund_353' ? classifyPermissionText(diagnostic) : undefined;
   const dateDiagnostic = scope === 'issue400_352' && diagnostic.match(/\b(JG400_DATE_COLUMN_PREVIOUS_DAY|JG400_DATE_COLUMN_OTHER_MISMATCH|JG400_DATE_VIEW_MISMATCH)\b/u)?.[1];
   if (detailed && !kind) {
     kind = timeout ? 'JEST_TIMEOUT' :
@@ -62,7 +63,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
       'UNCLASSIFIED';
   }
   return { codes: [...new Set(codes)].slice(0, 6),
-    ...(dateDiagnostic && { dateDiagnostic }), ...(raceDiagnostic && { raceDiagnostic }),
+    ...(dateDiagnostic && { dateDiagnostic }), ...(raceDiagnostic && { raceDiagnostic }), ...(deniedObject && { deniedObject }),
     ...(kind && { kind }), ...(line && { line: Number(line) }),
     ...(timeout && { timeoutMilliseconds: Number(timeout) }),
     ...(detailed && Number.isSafeInteger(test.duration) && test.duration >= 0 && { durationMilliseconds: test.duration }),
@@ -71,7 +72,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
     ...(statusPair && { expectedStatus: Number(statusPair[1]), receivedStatus: Number(statusPair[2]) }) };
 }
 
-async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql }) {
+async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql, readPostgresLog }) {
   assert.equal(candidateTree, source.sourceTree);
   assert.equal(database, 'jg_task01_' + runId.replaceAll('-', ''));
   const url = new URL(ownerUrl);
@@ -206,6 +207,8 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     await sql(`INSERT INTO public."OperatingLedgerWriteSecret" ("id", "secretHash")
       VALUES (1, public.crypt('${writeSecret}', public.gen_salt('bf')));`);
   }
+  let postgresBefore;
+  if (projectionRuntime) { try { postgresBefore = readPostgresLog(); } catch { /* diagnostic only */ } }
   const child = spawnSync(process.execPath, [path.join(api, 'node_modules/jest/bin/jest.js'),
     '--runInBand', '--runTestsByPath', file, '--json', '--outputFile', reportFile], {
     cwd: api, encoding: 'utf8', timeout: 600_000, maxBuffer: 8 * 1024 * 1024,
@@ -220,6 +223,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret(),
       APPROVAL_SMS_ENABLED: 'false', SMS_ENABLED: 'false' }
   });
+  let postgresDenied;
+  if (projectionRuntime) {
+    try { postgresDenied = classifyPermissionLog(postgresBefore, readPostgresLog()); }
+    catch { postgresDenied = 'UNAVAILABLE'; }
+  }
   const { report, error: reportError } = readJestReport(reportFile, fs);
   const rows = report?.testResults?.[0]?.assertionResults ?? [];
   const counts = { registered: report?.numTotalTests, passed: report?.numPassedTests,
@@ -231,6 +239,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
   captureFailure = () => {
     if (reportError) receipt.suite.reportError = reportError;
+    if (postgresDenied) receipt.suite.postgresDeniedObject = postgresDenied;
     const firstFailed = rows.find(row => row.status === 'failed');
     if (!firstFailed && !receipt.suite.complete) receipt.suite.firstFailure = classifySuiteFailure(report, child, file);
     if (firstFailed) {

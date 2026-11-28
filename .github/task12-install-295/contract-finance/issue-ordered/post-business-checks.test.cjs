@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 
 test('preserves business and post-check failures while continuing to installer postchecks', async () => {
   const receipt = { suite: { complete: false } };
@@ -122,4 +122,13 @@ test('grant failure projects only a fixed marker and SQLSTATE', async () => {
   await runGuardedConsumer(receipt, async () => { const e = new Error('INSTALLER_COMMAND_FAILED'); e.psqlObservation = observed; throw e; }, async () => {});
   assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', code: 'INSTALLER_COMMAND_FAILED', sqlstate: 'P0001', marker: 'PAYMENT_RUNTIME_READ_REQUIRED' });
   assert.doesNotMatch(JSON.stringify(receipt), /secret|payment financial runtime/);
+});
+
+test('permission diagnostics expose only fixed schema names in the test window', () => {
+  const before = 'prior SECRET\n';
+  assert.equal(classifyPermissionLog(before, before + 'ERROR: permission denied for table Project\nprivate SQL'), 'Project');
+  assert.equal(classifyPermissionLog(before, before + 'ERROR: permission denied for table sensitive_customer_name\n'), 'OTHER');
+  assert.equal(classifyPermissionLog('changed', before), 'UNAVAILABLE');
+  assert.equal(classifyPermissionText('SQLSTATE 42501 without object'), undefined);
+  assert.equal(classifyPermissionLog(before, before + 'ERROR: permission denied for table "PaymentExecutionCorrection"\n'), 'PaymentExecutionCorrection');
 });

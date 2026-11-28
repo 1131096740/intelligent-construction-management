@@ -19,6 +19,26 @@ function readJestReport(file, fs) {
   }
 }
 
+const permissionObjects = new Set([
+  'User', 'UserPosition', 'Position', 'ProjectMember', 'ProjectRosterMember', 'Project',
+  'OperatingFact', 'OperatingImpactEntry', 'OperatingCostAttributionConfirmation', 'ExpensePublicCashCostLink',
+  'RegisteredOperationalPayment', 'ExpenseClaimPaymentExecution', 'PaymentExecutionRefund', 'PaymentExecution',
+  'PaymentRequest', 'RegisteredFundAccount', 'CompanyEntityVersion', 'CompanyEntity', 'ProjectAffiliateAssignment',
+  'ProjectParticipatingCompany', 'ClearingCase', 'AuditLog', 'PaymentExecutionCorrection', 'RegisteredPaymentVoucher',
+  'ProjectFundDisputeEntry', 'ProjectFundDisputeReplacement', 'ProjectNecessaryExpenseReserveEntry',
+  'ProjectNecessaryExpenseReserveReplacement', 'HistoricalFinancialTakeoverRowMapping',
+  'jg_read_payment_refund_capacity_v1', 'jg_read_payment_projection_corrections_v1',
+  'jg_find_payment_projection_correction_executions_v1'
+]);
+function classifyPermissionText(text) {
+  const match = /permission denied for (?:table|relation|function) ["']?([A-Za-z][A-Za-z0-9_]*)(?:["'\s:(]|$)/u.exec(text);
+  return match ? (permissionObjects.has(match[1]) ? match[1] : 'OTHER') : undefined;
+}
+function classifyPermissionLog(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string' || !after.startsWith(before)) return 'UNAVAILABLE';
+  return classifyPermissionText(after.slice(before.length));
+}
+
 function classifyRaceDiagnostic(text) {
   const match = /\bJG400_RACE_(RC|SER)_(REFUND|CORRECTION)_(P2034|P2010|P2003|P2004|P2028|OTHER)_(23514|40001|40P01|OTHER)\b/u.exec(text);
   return match ? { isolation: match[1], first: match[2], prismaCode: match[3], sqlstate: match[4] } : undefined;
@@ -78,4 +98,4 @@ async function runGuardedConsumer(receipt, business, cleanup) {
     catch { receipt.consumerCleanupFailure = { kind: 'CONSUMER_CLEANUP_FAILURE' }; }
   }
 }
-module.exports = { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer };
+module.exports = { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer };
