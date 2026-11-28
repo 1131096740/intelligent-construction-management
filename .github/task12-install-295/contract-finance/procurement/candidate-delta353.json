@@ -22,7 +22,7 @@
   {
     "path": "services/api/prisma/run-database-dynamic-gate-local.test.cjs",
     "expected": "78a8d474a9bef166001372b1e096b4f9b190d1d6fce3988bee01ad7f9b6eb09d",
-    "candidate": "a37fb456551e335b2dd5bdd3cfdff9b7773d822bf9379b9bf94f6ff7877b7b38"
+    "candidate": "a308373a800af358664615f954c2c071015c84d2b490ac68554dce8996a86ec7"
   },
   {
     "path": "services/api/src/company-transfer/company-transfer-legacy-balances.ts",
