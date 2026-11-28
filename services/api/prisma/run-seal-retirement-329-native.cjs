@@ -868,6 +868,9 @@ async function main(args) {
         const proof = outcome.match(/SEAL_329_NATIVE_PROOF (\{[^\n]+\})/u);
         const chain = outcome.match(/TASK426_PROJECT_CHAIN_PROOF (\{[^\n]+\})/u);
         assert.ok(proof && chain);
+        assert.match(outcome, /\bTASK426_ACTIVE_ARCHIVE_ACL_RESTORED\b/u);
+        receipt.activeArchiveQualification = { temporaryProjectLockColumns: true,
+          legacyVoucherBooleanReaderException: true, directUpdateNegativeControls: true, restored: true };
         receipt.proof = JSON.parse(proof[1]);
         receipt.projectChain = JSON.parse(chain[1]);
         assert.equal(receipt.proof.candidate, source.candidate);

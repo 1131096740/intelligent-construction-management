@@ -50,6 +50,9 @@ const { renderTask12NativeApprovalLock }: {
   renderTask12NativeApprovalLock(identity: ArchiveIdentity, fixture: ReturnType<typeof buildTask12GeneratedApprovalFixture>): string;
   // eslint-disable-next-line @typescript-eslint/no-var-requires
 } = require("../../prisma/task12-native-approval-lock.cjs");
+const { render: renderActiveArchiveFixture }: {
+  render(input: { role: string; projectId: string; versionId: string }, action: "install" | "remove"): string;
+} = require("../../test-support/task426-active-archive-fixture.cjs");
 type RequestDetails = Pick<Task12LocalLifecycleRequest, "json" | "form" | "headers">;
 // The existing public transport returns untyped JSON. The assertions below check the fields used by the case.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -95,6 +98,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
   const packet = privatePacket();
   const owner = new PrismaClient({ datasources: { db: { url: packet.ownerUrl } } });
   const readOnlyApplication = new PrismaClient();
+  let activeArchiveFixture: { role: string; projectId: string; versionId: string } | undefined;
   const passwords = Array.from({length: 8}, () => randomBytes(32).toString("hex"));
   let app: INestApplication | undefined;
   let stage = "IDENTITY";
@@ -491,9 +495,19 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     stage = "ARCHIVE_ADMISSION";
     const leaseIdentity = { identity: archiveIdentity, serverPort: archiveIdentity.serverPort,
       roles: { 3: { name: archiveIdentity.ordinaryName, oid: archiveIdentity.ordinaryOid } } };
-    executeOwnerFixtureSql(packet, renderNormal274ArchiveBinding(leaseIdentity, { projectId: seed.project.id, handlerId: seed.handler.id, contractId, versionId,
-      approvalInstanceId: submitted.approvalInstanceId, requestKey: archive.idempotencyKey, documentContentRevision: submission.documentContentRevision,
-      documentContentFingerprint: submission.documentContentFingerprint, originals }, true));
+    if (process.env.TASK426_PROJECT_CHAIN === "1") {
+      const fixture = { role: archiveIdentity.ordinaryName, projectId: seed.project.id, versionId };
+      executeOwnerFixtureSql(packet, renderActiveArchiveFixture(fixture, "install"));
+      activeArchiveFixture = fixture;
+      await expect(readOnlyApplication.$executeRaw`UPDATE "Project" SET "constructionEnterpriseLockedAt"=now() WHERE id=${seed.project.id}`)
+        .rejects.toMatchObject({ code: "P2010", meta: { code: "42501" } });
+      await expect(readOnlyApplication.$executeRaw`UPDATE "ProjectAffiliateAssignment" SET id=id WHERE "projectId"=${seed.project.id}`)
+        .rejects.toMatchObject({ code: "P2010", meta: { code: "42501" } });
+    } else {
+      executeOwnerFixtureSql(packet, renderNormal274ArchiveBinding(leaseIdentity, { projectId: seed.project.id, handlerId: seed.handler.id, contractId, versionId,
+        approvalInstanceId: submitted.approvalInstanceId, requestKey: archive.idempotencyKey, documentContentRevision: submission.documentContentRevision,
+        documentContentFingerprint: submission.documentContentFingerprint, originals }, true));
+    }
 
     stage = "ARCHIVE_ACCESS";
     await expectStatus(send(7, contract + "/signed-archive", "POST", { json: archive }), 403);
@@ -597,6 +611,13 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     process.stdout.write("SEAL_329_NATIVE_FAILURE " + diagnostic + "\n");
     throw new Error(diagnostic);
   } finally {
-    await Promise.allSettled([app?.close(), owner.$disconnect(), readOnlyApplication.$disconnect()]);
+    try {
+      if (activeArchiveFixture) {
+        executeOwnerFixtureSql(packet, renderActiveArchiveFixture(activeArchiveFixture, "remove"));
+        process.stdout.write("TASK426_ACTIVE_ARCHIVE_ACL_RESTORED\n");
+      }
+    } finally {
+      await Promise.allSettled([app?.close(), owner.$disconnect(), readOnlyApplication.$disconnect()]);
+    }
   }
 }, process.env.TASK426_PROJECT_CHAIN === "1" ? 780_000 : 420_000);
