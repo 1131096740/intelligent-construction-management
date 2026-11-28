@@ -130,12 +130,15 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     assert.equal(sha256(grantBytes), ledgerProfile.grantsSha256, 'PAYMENT_REFUND_353_GRANTS_SOURCE');
     const grantScript = grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_payment_refund_353_runtime');
     assert.notEqual(grantScript, grantBytes.toString('utf8'), 'PAYMENT_REFUND_353_GRANTS_BINDING');
+    receipt.consumerPhase = 'RESTRICTED_ROLE_ABSENT';
     assert.equal((await sql("SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime');")).stdout.trim(), 't', 'PAYMENT_REFUND_353_ROLE_ABSENT');
+    receipt.consumerPhase = 'RESTRICTED_ROLE_CREATE';
     restrictedRoleMayExist = true;
     await sql(`CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
       GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
       GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
       GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`);
+    receipt.consumerPhase = 'RESTRICTED_ROLE_GRANTS';
     await sql(grantScript);
     if (projectionRuntime) {
       const runtime = new URL(runtimeUrl);
@@ -158,8 +161,10 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
       assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');
     }
+    receipt.consumerPhase = 'RESTRICTED_GRANTS_PRECHECK';
     paymentGrantsBefore = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
     assert.deepEqual(paymentGrantsBefore, { restricted: true, functionCount: 3 }, 'PAYMENT_REFUND_353_GRANTS_BEFORE');
+    receipt.consumerPhase = 'PAYMENT_GUARDS_PRECHECK';
     paymentGuardsBefore = JSON.parse((await sql(paymentGuardsSql)).stdout.trim());
     assert.equal(paymentGuardsBefore.functions?.length, 3, 'PAYMENT_REFUND_353_GUARD_FUNCTIONS');
     for (const name of ['jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity']) {
@@ -169,6 +174,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   const work = fs.mkdtempSync(path.join(workDir, scope + '-'));
   const reportFile = path.join(work, 'jest.json');
   const secret = () => randomBytes(32).toString('hex');
+  receipt.consumerPhase = 'BUSINESS_TEST';
   receipt.stages.push(profile.stage);
   const writeSecret = profile.requiresOperatingLedgerWriteSecret ? secret() : undefined;
   if (scope === 'issue426_a01_349' || scope === 'issue426_a01_350' || scope === 'issue426_a01_352' || (scope === 'issue434_349' || scope === 'issue434_352')) {

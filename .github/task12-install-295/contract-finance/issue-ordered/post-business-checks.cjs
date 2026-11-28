@@ -61,7 +61,10 @@ async function runGuardedConsumer(receipt, business, cleanup) {
     await business();
   } catch (error) {
     const code = error instanceof Error && /^[A-Z0-9_]{1,100}$/u.test(error.message) ? error.message : undefined;
-    receipt.consumerFailure = { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', ...(code && { code }) };
+    const observation = error && typeof error === 'object' ? error.psqlObservation : null;
+    const sqlstate = typeof observation?.sqlstate === 'string' && /^[0-9A-Z]{5}$/u.test(observation.sqlstate) ? observation.sqlstate : undefined;
+    receipt.consumerFailure = { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', ...(code && { code }),
+      ...(sqlstate && { sqlstate }), ...(observation?.permissionDenied === true && { permissionDenied: true }) };
   } finally {
     try { await cleanup(); }
     catch { receipt.consumerCleanupFailure = { kind: 'CONSUMER_CLEANUP_FAILURE' }; }

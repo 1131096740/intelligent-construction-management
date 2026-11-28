@@ -69,3 +69,14 @@ test('compile diagnostics expose only a TS code and the authorized test file lin
   assert.deepEqual(result('typescript: private details'), { kind: 'JEST_COMPILE' });
   assert.doesNotMatch(JSON.stringify(result('src/database/example.spec.ts:42:7 - error TS2339: secret SQL')), /secret|SQL|src\//);
 });
+
+test('records only whitelisted postgres diagnostics', async () => {
+  const receipt = {};
+  await runGuardedConsumer(receipt, async () => {
+    const error = new Error('INSTALLER_COMMAND_FAILED');
+    error.psqlObservation = { sqlstate: '42501', permissionDenied: true, message: 'private SQL' };
+    throw error;
+  }, async () => {});
+  assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', code: 'INSTALLER_COMMAND_FAILED', sqlstate: '42501', permissionDenied: true });
+  assert.doesNotMatch(JSON.stringify(receipt), /private|SQL/);
+});
