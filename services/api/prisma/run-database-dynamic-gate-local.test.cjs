@@ -504,7 +504,7 @@ module.exports.executeAutomaticFixture = async argv => {
 };
 `;
   fixture._compile(
-    "const process = { ...require('node:process'), stdout: { write: () => true } };\n" +
+    "const process = { ...require('node:process'), env: { PATH: '', NODE_ENV: 'test' }, stdout: { write: () => true } };\n" +
       readFileSync(runnerPath, "utf8").replace(/^#!.*\n/u, "") + hook,
     runnerPath
   );
@@ -2050,7 +2050,7 @@ for (const [name, bypassDatabase] of [
           return { ...runtime, createCommandRuntime: ({ defaultCwd }) => ({
             stopAll: async () => {},
             command: async (_bin, args, options = {}) => {
-              if (options.env?.DATABASE_URL) calls.push({ args, cwd: options.cwd ?? defaultCwd, env: options.env });
+              if (options.env?.DATABASE_URL && !/^docker(?:\.exe)?$/u.test(path.basename(_bin))) calls.push({ args, cwd: options.cwd ?? defaultCwd, env: options.env });
               if (args.includes('seed') || args.some(arg => arg.endsWith('seed.cjs'))) {
                 const storage = options.env.FILE_STORAGE_ROOT;
                 assert.equal(options.env.FILE_STORAGE_DRIVER, 'local');
