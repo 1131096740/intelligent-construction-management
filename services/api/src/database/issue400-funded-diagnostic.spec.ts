@@ -40,3 +40,15 @@ it("reports a diagnostic query failure without replacing the balance assertion",
   };
   await expect(run()).rejects.toThrow(/20\.0000/u);
 });
+
+it("classifies a probe disconnect failure without exposing it or replacing the balance assertion", async () => {
+  const disconnect = async () => { throw new Error("private connection detail"); };
+  const result = await safeFundedDiagnostic(disconnect);
+  expect(result).toEqual({ diagnosticQueryFailed: true });
+  expect(JSON.stringify(result)).not.toContain("private connection detail");
+  const run = async () => {
+    await safeFundedDiagnostic(disconnect);
+    expect("40.0000").toBe("20.0000");
+  };
+  await expect(run()).rejects.toThrow(/20\.0000/u);
+});

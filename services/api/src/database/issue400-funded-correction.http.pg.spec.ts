@@ -184,14 +184,21 @@ run("corrects an actually funded payment and preserves account facts", async () 
     expect(await owner.paymentExecutionCorrection.count({ where: { paymentExecutionId: executionId } })).toBe(0);
     let captureXid = false;
     let pendingXid: string | undefined;
+    let xidProbeFailed = false;
     const probedPrisma = {
       $transaction: <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>, options: { isolationLevel: Prisma.TransactionIsolationLevel }) =>
         owner.$transaction(async tx => {
           const value = await callback(tx);
           // Test-only probe after business work; this adds a query and can affect timing.
           if (captureXid) {
-            const rows = await tx.$queryRaw<Array<{ xid: string }>>`SELECT pg_current_xact_id()::text AS xid`;
-            pendingXid = rows[0]?.xid;
+            try {
+              const rows = await tx.$queryRaw<Array<{ xid: string }>>`SELECT pg_current_xact_id()::text AS xid`;
+              pendingXid = rows[0]?.xid;
+              if (!pendingXid) throw new Error("TASK400_XID_PROBE_FAILED");
+            } catch {
+              xidProbeFailed = true;
+              throw new Error("TASK400_XID_PROBE_FAILED");
+            }
           }
           return value;
         }, options)
@@ -205,6 +212,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
     const confirmationCommands: Array<Array<"BEGIN" | "COMMIT" | "ROLLBACK">> = [];
     const probeXids: string[] = [];
     const probeStatuses: Array<"committed" | "aborted" | "in_progress" | "unknown"> = [];
+    let probeDisconnectFailed = false;
     for (const [amount, expectedBalance] of [["6000", "40.0000"], ["8000", "20.0000"]]) {
       const request = await corrections.request(payment.id, executionId, plan.ids.actor, {
         correctedAmountCents: amount, correctedPaidAt: plan.paidAt, correctionReason: "虚构核对", idempotencyKey: randomUUID()
@@ -215,11 +223,12 @@ run("corrects an actually funded payment and preserves account facts", async () 
       transactionWindow = commands;
       captureXid = true;
       pendingXid = undefined;
+      xidProbeFailed = false;
       let result: Awaited<ReturnType<PaymentCorrectionService["confirm"]>>;
       try {
         result = await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key });
       } catch (error) {
-        console.info("TASK400_CONFIRM_TRACE", JSON.stringify({ commands, exception: fundedExceptionCategory(error), transactionIdRelation: "notObserved" }));
+        console.info("TASK400_CONFIRM_TRACE", JSON.stringify({ commands, exception: xidProbeFailed ? "PROBE_ERROR" : fundedExceptionCategory(error), transactionIdRelation: "notObserved" }));
         throw error;
       } finally {
         transactionWindow = undefined;
@@ -236,7 +245,8 @@ run("corrects an actually funded payment and preserves account facts", async () 
         probeStatuses.push(typeof probe === "string" ? probe : "unknown");
       } finally {
         pendingXid = undefined;
-        await probeClient.$disconnect();
+        const disconnected = await safeFundedDiagnostic(async () => { await probeClient.$disconnect(); return true; });
+        if (disconnected !== true) probeDisconnectFailed = true;
       }
       confirmationCommands.push(commands);
       expect(result.netPaidCents).toBe(amount);
@@ -310,7 +320,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
             requestExecutionMatches: facts.byRequest?.paymentExecutionId === executionId,
             paidState: facts.paid.paidAmountCents === 6000n ? "first" : facts.paid.paidAmountCents === 8000n ? "second" : "other",
             crossOwnerState: cross.state, crossOwnerReturnedExists: cross.returnedExists, crossOwnerSameIdentity: cross.sameIdentity,
-            confirmationCommands, probeStatuses,
+            confirmationCommands, probeStatuses, probeDisconnectFailed,
             transactionIdRelation: probeXids.length === 2 ? (probeXids[0] === probeXids[1] ? "same" : "different") : "notObserved",
             fundingAccountMatches: funding?.accountId === account.id,
             ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === stage.expectedLedger,
