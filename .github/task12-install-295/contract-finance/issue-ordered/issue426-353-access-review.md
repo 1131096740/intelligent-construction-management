@@ -45,3 +45,16 @@
 拆分后，本案 runtime 的 `PaymentExecutionRefund` 使用以下 8 列进行原生 SQL 发现、汇总、公司归属及明细排序：`id`、`executionType`、`paymentExecutionId`、`projectId`、`accountId`、`amountCents`、`receivedAt`、`createdAt`。这些查询不需要 `PaymentExecutionRefund` 的 INSERT、UPDATE、DELETE，也不需要全部退款标量列；不能把 #425 原写侧的宽于此的字段列表直接当成读侧最小权限。
 
 数据库函数授予脚本另外要求 `PaymentRequest.id/projectId`、`PaymentExecution.id/paymentRequestId` 和 `PaymentExecutionRefund.amountCents` 已有 SELECT。以上是明确下界，其他项目、经营事实、资金视图、身份和审计列仍需补齐；因此它不是可直接执行的完整 ACL。
+
+### 已核对的身份与审计部分
+
+`CompanyRoleResolverService` 需要 `User.id/isActive`、`UserPosition.userId/projectId/positionId` 和 `Position.id/key`；`ProjectVisibilityService` 对 `UserPosition`、`Position`、`ProjectMember` 使用未指定 select 的 Prisma 查询，因此还需要它们的当前全部标量：
+
+- `UserPosition`: `id,userId,positionId,projectId,createdAt`。
+- `Position`: `id,key,name,createdAt,updatedAt`。
+- `ProjectMember`: `id,projectId,userId,positionKey,createdAt`。
+- `ProjectRosterMember`: `userId,projectId`（本案 groupBy/where）。
+- 导出口令的 `User.findUnique` 未指定 select，需要当前所有标量：`id,phone,name,departmentId,wxOpenid,passwordHash,mustChangePassword,sessionVersion,temporaryPasswordExpiresAt,recoveryCodeHash,requiresChairmanManagement,lastLoginAt,isActive,signatureFileId,createdAt,updatedAt`。这是实际 Prisma 返回边界，在一次性合成角色内须单独列出，不可泛化为生产权限。
+- `AuditService.record` 的 create 需要 `id,actorUserId,action,businessType,businessId,metadata` 的 INSERT；未指定 select 的返回需要当前 `AuditLog` 全标量 SELECT：`id,actorUserId,action,businessType,businessId,ipAddress,userAgent,metadata,createdAt`。禁止 UPDATE/DELETE。
+
+项目/公司投影的其余表及关联 where/join 列尚未全部核对。为避免以部分清单发放宽权限，本草案不附执行授权脚本。

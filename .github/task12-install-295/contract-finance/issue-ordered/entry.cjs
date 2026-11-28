@@ -102,7 +102,8 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   )::text;`);
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
-  let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore;
+  let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore, companyAclBefore;
+  let companyAcl;
   let captureFailure = () => {};
   let restrictedRoleMayExist = false, runtimeGrantAttempted = false;
   const projectionRuntime = scope === 'issue426_company_refund_353';
@@ -158,6 +159,17 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','reversalSnapshot','SELECT')
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','correctionSnapshot','SELECT'));`)).stdout.trim();
       assert.equal(hidden, 't', 'ISSUE426_HIDDEN_CORRECTION_SNAPSHOTS');
+      companyAcl = require('./issue426-company-read-acl.cjs');
+      receipt.consumerPhase = 'RUNTIME_COLUMN_ACL_BASELINE';
+      companyAclBefore = JSON.parse((await sql(companyAcl.snapshotSql)).stdout.trim());
+      companyAcl.validateSnapshot(companyAclBefore);
+      const addedColumnSql = companyAcl.commands(companyAclBefore, 'GRANT');
+      receipt.companyRuntimeColumnGrantCount = companyAclBefore.filter(row => !row.allowed).length;
+      receipt.consumerPhase = 'RUNTIME_COLUMN_ACL_GRANT';
+      if (addedColumnSql) await sql(addedColumnSql);
+      const afterColumnGrant = JSON.parse((await sql(companyAcl.snapshotSql)).stdout.trim());
+      companyAcl.validateSnapshot(afterColumnGrant);
+      assert.ok(afterColumnGrant.every(row => row.allowed), 'ISSUE426_READ_ACL_MISSING');
       receipt.consumerPhase = 'RUNTIME_GRANT_ELIGIBILITY';
       const eligibility = JSON.parse((await sql(`SELECT json_build_object(
         'requestId', has_column_privilege('jg_task01_runtime','public."PaymentRequest"','id','SELECT'),
@@ -255,6 +267,14 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
         receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
       }]);
     }
+    if (projectionRuntime && companyAclBefore) checks.push(['runtime_column_acl_restore', async () => {
+      const revokeSql = companyAcl.commands(companyAclBefore, 'REVOKE');
+      if (revokeSql) await sql(revokeSql);
+      const restored = JSON.parse((await sql(companyAcl.snapshotSql)).stdout.trim());
+      companyAcl.validateSnapshot(restored);
+      assert.deepEqual(restored, companyAclBefore, 'ISSUE426_READ_ACL_RESTORED');
+      receipt.companyRuntimeColumnAclRestored = true;
+    }]);
     if (restrictedRoleMayExist) checks.push(['restricted_grants', async () => {
       assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()), paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
     }]);
@@ -318,6 +338,7 @@ async function main() {
     await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });
     assert.ok(!receipt.consumerFailure && !receipt.consumerCleanupFailure, 'ISSUE_ORDERED_CONSUMER_FAILED');
     assert.ok(receipt.postBusinessChecks?.length > 0 && receipt.postBusinessChecks.every(item => item.status === 'passed'), 'ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED');
+    if (projectionRuntime) assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
     ledgerProfile.assertInstallation(receipt, source);
   } else if (company) {
     await withCombinedCompanyHistory352(receipt, consume, { ...source, ...material });
