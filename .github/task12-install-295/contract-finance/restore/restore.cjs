@@ -363,7 +363,7 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
     },'BACKUP332_UPWARD_ARCHIVE_POSTIMAGES');
     return {ledgerSha256,postimages};
   }
-  const upwardArchiveProof=[332,334,346,349,350,352].includes(forward320?.count)?readUpwardArchive332(source):undefined;
+  const upwardArchiveProof=[332,334,346,349,350,352,353].includes(forward320?.count)?readUpwardArchive332(source):undefined;
   function readHistoricalSettlement334(db) {
     const previous=require('./historical-takeover-333-profile.cjs');
     const checks=JSON.parse(sql(owner,db,previous.catalogSql));

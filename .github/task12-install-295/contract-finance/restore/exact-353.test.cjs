@@ -54,3 +54,14 @@ test('353 reader ACL proof must retain non-PUBLIC grants and grant options',()=>
  const altered=structuredClone(source);altered.readers[0].acl.push(['jg_task01_runtime','jg_task01_owner','EXECUTE',true]);
  assert.throws(()=>exact.assertRestoredRefundGuards(source,altered));
 });
+
+test('353 restore captures original upward archive proof for source and restored catalogs',()=>{
+  const text=fs.readFileSync(path.join(__dirname,'restore.cjs'),'utf8');
+  const match=text.match(/const upwardArchiveProof=(\[[0-9,]+\]\.includes\(forward320\?\.count\)\?readUpwardArchive332\(source\):undefined);/);
+  assert.ok(match);
+  const evaluate=new Function('forward320','readUpwardArchive332','source',`return ${match[1]}`);
+  const sentinel={}; assert.equal(evaluate({count:353},()=>sentinel,{}),sentinel);
+  assert.equal(evaluate({count:331},()=>sentinel,{}),undefined);
+  assert.match(text,/assert\.deepEqual\(readUpwardArchive332\(restoreDb\),upwardArchiveProof\)/);
+  assert.match(text,/assert\.deepEqual\(readUpwardArchive332\(source\),upwardArchiveProof\)/);
+});
