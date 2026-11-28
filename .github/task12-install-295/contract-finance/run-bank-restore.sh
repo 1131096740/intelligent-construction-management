@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-if [[ ${5-} == --payment-refund-353 && ( ( ${4-} == restore && ${7-} != --host-only ) || ( ${4-} == bank && ${6-} != --host-only ) ) ]]; then exit 64; fi
+if [[ ${5-} == --payment-refund-353 && ${4-} == restore && ${7-} != --host-only ]]; then exit 64; fi
 if [[ ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 ]]; then
   [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   case "$4:$#" in
@@ -257,6 +257,7 @@ if [[ $lane == bank ]]; then
     fi
     if [[ $count == 353 ]]; then
       readonly_mount "$plan/payment-refund-353-profile.cjs" /qualification/payment-refund-353-profile.cjs
+      readonly_mount "$plan/bank/refund-353-guard.cjs" /qualification/refund-353-guard.cjs
       for exact in 346 349 350 352 353; do readonly_mount "$plan/restore/exact-$exact.cjs" "/qualification/exact-$exact.cjs"; done
     fi
     readonly_mount "$plan/bank/staging-$count.json" "/qualification/bank-staging-$count.json"

@@ -140,9 +140,9 @@ Promise.resolve().then(async()=>{
     if (!refund) return verifyNamedBank(context,receipt,titles,forward?{sourceTree:source.sourceTree,count}:undefined);
     const exact=require('./exact-353.cjs');
     const readGuards=async()=>JSON.parse((await context.sql(exact.refundGuardCatalogSql)).stdout.trim());
-    const before=await readGuards(); exact.assertRestoredRefundGuards(before,before);
-    try { return await verifyNamedBank(context,receipt,titles,{sourceTree:source.sourceTree,count}); }
-    finally { exact.assertRestoredRefundGuards(before,await readGuards()); receipt.refund353GuardsPreserved=true; }
+    return require('./refund-353-guard.cjs').withRefundGuard({receipt,read:readGuards,
+      verify:exact.assertRestoredRefundGuards,
+      consume:()=>verifyNamedBank(context,receipt,titles,{sourceTree:source.sourceTree,count})});
 
   };
   if(refund) {
