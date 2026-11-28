@@ -55,21 +55,22 @@ export function validateProjectionRefundFacts(
   executions: ReadonlyMap<string, { projectId: string; amountCents: bigint; paidAt: Date; createdAt: Date }>,
   cutoffAt: Date,
   readAt: Date,
-  effectiveAmounts?: ReadonlyMap<string, bigint>
+  effectivePayments?: ReadonlyMap<string, { amountCents: bigint; paidAt: Date }>
 ): void {
   const seen = new Set<string>();
   const sums = new Map<string, bigint>();
   for (const refund of refunds) {
     const execution = refund.paymentExecutionId && executions.get(refund.paymentExecutionId);
+    const effective = refund.paymentExecutionId ? effectivePayments?.get(refund.paymentExecutionId) : undefined;
     if (!execution || !refund.paymentExecutionId || refund.projectId !== execution.projectId || seen.has(refund.id) ||
         !Number.isFinite(refund.receivedAt.getTime()) || !Number.isFinite(refund.createdAt.getTime()) ||
-        chinaDateOnly(refund.receivedAt) > chinaDateOnly(cutoffAt) || refund.createdAt > readAt || chinaDateOnly(refund.receivedAt) < chinaDateOnly(execution.paidAt) ||
+        chinaDateOnly(refund.receivedAt) > chinaDateOnly(cutoffAt) || refund.createdAt > readAt || chinaDateOnly(refund.receivedAt) < chinaDateOnly(effective?.paidAt ?? execution.paidAt) ||
         execution.createdAt > readAt || refund.amountCents <= 0n) {
       throw new ConflictException("退款与原付款或读取时间不一致，请核对原付款记录");
     }
     seen.add(refund.id);
     const total = (sums.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents;
-    if (total > (effectiveAmounts?.get(refund.paymentExecutionId) ?? execution.amountCents)) throw new ConflictException("退款金额超过有效实付，请核对付款记录");
+    if (total > (effective?.amountCents ?? execution.amountCents)) throw new ConflictException("退款金额超过有效实付，请核对付款记录");
     sums.set(refund.paymentExecutionId, total);
   }
 }
@@ -591,7 +592,7 @@ export async function loadProjectionRefundSnapshot(
     }
     if (snapshot && chinaDateOnly(snapshot.paidAt) <= chinaDateOnly(cutoffAt)) corrected.set(id, snapshot);
   }
-  validateProjectionRefundFacts(refunds, originals, cutoffAt, readAt, new Map([...effective].map(([id, row]) => [id, row.amountCents])));
+  validateProjectionRefundFacts(refunds, originals, cutoffAt, readAt, effective);
   const owned = includeRefundOwners ? await loadProjectionRefundOwners(tx, refunds, memberships, authorisedProjectIds, readAt) : [];
   return { refunds: owned, corrections: [...correctionsByExecution.values()].flat(), corrected, effective };
 }

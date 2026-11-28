@@ -2239,6 +2239,19 @@ describe("退款经营投影按实际账户收付", () => {
     expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("15000");
     expect(view.actualFunds.confirmedProjectInflowsCents).toBe("12000");
   });
+  it("原付款日更正提前后，实际退款晚于有效日但早于原日期仍正常入账", async () => {
+    const data = fixture("account-b", { originalPaidAt: new Date("2026-11-20T00:00:00Z"),
+      correctedPaidAt: new Date("2026-11-01T00:00:00Z"), correctedAmount: 12000n,
+      receivedAt: new Date("2026-11-05T00:00:00Z"), createdAt: readAt });
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    const cutoff = fixture("account-b", { originalPaidAt: new Date("2026-11-20T00:00:00Z"),
+      correctedPaidAt: new Date("2026-11-01T00:00:00Z"), correctedAmount: 12000n,
+      receivedAt: new Date("2026-11-05T00:00:00Z"), createdAt: readAt });
+    const historical = await cutoff.service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-07" });
+    expect(historical.actualFunds.projectExternalPaidCents).toBe("10000");
+  });
   it("更正发现命中但受控读取未返回对应事实时不得静默当零", async () => {
     const data = fixture("account-b", { correctedAmount: 15000n });
     data.tx.paymentExecutionCorrection.findMany.mockResolvedValue([]);
