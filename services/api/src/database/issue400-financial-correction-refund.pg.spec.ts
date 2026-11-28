@@ -180,11 +180,52 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       const repeatRows = await prisma.paymentExecutionCorrection.findMany({ where: { paymentExecutionId: repeatExecutionId }, orderBy: { createdAt: "asc" } });
       expect(repeatRows).toHaveLength(2);
       expect(repeatRows.map(row => row.status)).toEqual(["confirmed", "confirmed"]);
+      expect(repeatRows.map(row => row.originalAmountCents)).toEqual([10000n, 6000n]);
+      expect(repeatRows.map(row => row.amountDeltaCents)).toEqual([-4000n, 2000n]);
       expect(await prisma.auditLog.count({ where: { businessType: "payment_request", businessId: repeatPaymentId, action: "payment.execution.correction.request" } })).toBe(2);
       expect(await prisma.auditLog.count({ where: { businessType: "payment_request", businessId: repeatPaymentId, action: "payment.execution.correction.confirm" } })).toBe(2);
       expect((await prisma.paymentExecution.findUniqueOrThrow({ where: { id: repeatExecutionId } })).amountCents).toBe(10000n);
       expect(repeatConfirmations.map(row => row.netPaidCents)).toEqual(["6000", "8000"]);
       expect(await prisma.paymentRequest.findUniqueOrThrow({ where: { id: repeatPaymentId } })).toMatchObject({ paidAmountCents: 8000n, status: "partially_paid" });
+      await expect(corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "8000", correctedPaidAt: "2026-11-02", correctionReason: "核对", idempotencyKey: randomUUID()
+      })).rejects.toThrow("无需更正");
+      const dateOnly = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "8000", correctedPaidAt: "2026-11-03", correctionReason: "更正付款日期", idempotencyKey: randomUUID()
+      });
+      expect(dateOnly.amountDeltaCents).toBe("0");
+      expect((await corrections.confirm(dateOnly.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).netPaidCents).toBe("8000");
+      for (const amount of ["10000", "8000"]) {
+        const cycle = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, {
+          correctedAmountCents: amount, correctedPaidAt: "2026-11-03", correctionReason: "复核回环", idempotencyKey: randomUUID()
+        });
+        expect((await corrections.confirm(cycle.correctionId, fixture.directorUserId, {
+          confirmationPassword: "current-password", idempotencyKey: randomUUID()
+        })).netPaidCents).toBe(amount);
+      }
+      // 旧版本的待确认快照没有新字段，但其前态仍可由已确认事实证明。
+      const legacy = await prisma.paymentExecutionCorrection.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
+        projectId: fixture.projectId, correctionReason: "历史待确认", originalAmountCents: 8000n,
+        correctedAmountCents: 7000n, amountDeltaCents: -1000n, originalPaidAt: new Date("2026-11-03"),
+        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: {}, reversalSnapshot: {}, correctionSnapshot: {},
+        requestedByUserId: fixture.staffUserId, payloadFingerprint: "a".repeat(64)
+      } });
+      expect((await corrections.confirm(legacy.id, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).netPaidCents).toBe("7000");
+      const stale = await prisma.paymentExecutionCorrection.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
+        projectId: fixture.projectId, correctionReason: "历史待确认前态不符", originalAmountCents: 8000n,
+        correctedAmountCents: 6000n, amountDeltaCents: -2000n, originalPaidAt: new Date("2026-11-03"),
+        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: {}, reversalSnapshot: {}, correctionSnapshot: {},
+        requestedByUserId: fixture.staffUserId, payloadFingerprint: "b".repeat(64)
+      } });
+      await expect(corrections.confirm(stale.id, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).rejects.toThrow("前态已变化");
 
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
       const selfRequested = await corrections.request(

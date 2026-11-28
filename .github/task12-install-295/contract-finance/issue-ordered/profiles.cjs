@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const profiles = {
   issue400: {
     file: 'src/database/issue400-financial-correction-refund.pg.spec.ts',
-    sourceDigest: '263db63fb01eb5a821669039c92b645f456d45a51766f08d2345a4cb9986f329',
-    fixtureDigest: '4b74d949924a41c7e5e0aa070f616b4d28dcfc0562d06f93086fb6802d3b74b7',
+    sourceDigest: '97eb5687de00d9d5b8f2b41202753ac1098cbf09a4c5fb87f03b29de2f171189',
+    fixtureDigest: '10ad322ee2b9471feb1b3266030608b9bc95c273ece062dcd294d398ca429121',
     orderedDatabaseKey: 'JG_ISSUE400_ORDERED_DATABASE',
     databaseUrlKey: 'ISSUE400_FINANCIAL_CORRECTION_DATABASE_URL',
     enableKey: 'ISSUE400_FINANCIAL_CORRECTION_RUN',
@@ -520,8 +520,8 @@ for (const scope of issueOrderedScopes352) {
   profiles[scope] = { ...profiles[scope.replace(/_352$/u, '_350')], ...companyHistoryBaseline };
 }
 profiles.issue400_352 = { ...profiles.issue400_352,
-  sourceDigest: 'dbc497bd61cf2c1437cf5be699eed6adb6e88f8bfb1ed10cc2550b42a7f4e882',
-  fixtureDigest: 'bd39117db2797e081f3a8ae7a05d2da2b267fdd6afc6f6b454f89977c96bf934',
+  sourceDigest: '97eb5687de00d9d5b8f2b41202753ac1098cbf09a4c5fb87f03b29de2f171189',
+  fixtureDigest: 'a31b05a7f8d68c704a54d89378f64d1ac9a8b660843c1a1ff0696df56a133e63',
   fixturePatch: 'issue400-352.fixture.patch'
 };
 profiles.issue416_his_352 = {

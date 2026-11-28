@@ -18,6 +18,46 @@ import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } fro
 
 const REQUEST_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 
+export function resolveCorrectionState(execution: { amountCents: bigint; paidAt: Date }, rows: Array<{ originalAmountCents: bigint; correctedAmountCents: bigint; amountDeltaCents: bigint; originalPaidAt: Date; correctedPaidAt: Date }>) {
+  const conflict = () => new ConflictException("历史实付更正的顺序或前态不明确，请先核对历史账务");
+  const nodes = new Map<string, { amountCents: bigint; paidAt: Date; incoming: number; outgoing: number; neighbors: Set<string> }>();
+  const node = (amountCents: bigint, paidAt: Date) => {
+    const key = `${amountCents}:${chinaDateOnly(paidAt)}`;
+    if (!nodes.has(key)) nodes.set(key, { amountCents, paidAt, incoming: 0, outgoing: 0, neighbors: new Set() });
+    return key;
+  };
+  const start = node(execution.amountCents, execution.paidAt);
+  for (const row of rows) {
+    if (row.amountDeltaCents !== row.correctedAmountCents - row.originalAmountCents) throw conflict();
+    const from = node(row.originalAmountCents, row.originalPaidAt);
+    const to = node(row.correctedAmountCents, row.correctedPaidAt);
+    nodes.get(from)!.outgoing++;
+    nodes.get(to)!.incoming++;
+    nodes.get(from)!.neighbors.add(to);
+    nodes.get(to)!.neighbors.add(from);
+  }
+  const visited = new Set<string>();
+  const pending = [start];
+  while (pending.length) {
+    const key = pending.pop()!;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const neighbor of nodes.get(key)!.neighbors) pending.push(neighbor);
+  }
+  if (visited.size !== nodes.size) throw conflict();
+  let end: string | undefined;
+  let hasStartDifference = false;
+  for (const [key, value] of nodes) {
+    const difference = value.outgoing - value.incoming;
+    if (difference === 1 && key === start) hasStartDifference = true;
+    else if (difference === -1 && end === undefined) end = key;
+    else if (difference !== 0) throw conflict();
+  }
+  if (hasStartDifference !== (end !== undefined)) throw conflict();
+  const result = nodes.get(end ?? start)!;
+  return { amountCents: result.amountCents, paidAt: result.paidAt };
+}
+
 @Injectable()
 export class PaymentCorrectionService {
   private readonly roles: CompanyRoleResolverService;
@@ -55,6 +95,13 @@ export class PaymentCorrectionService {
     return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
   }
 
+  private async currentExecutionState(tx: Prisma.TransactionClient, execution: { id: string; amountCents: bigint; paidAt: Date }) {
+    const rows = await tx.paymentExecutionCorrection.findMany({
+      where: { paymentExecutionId: execution.id, status: "confirmed" }
+    });
+    return resolveCorrectionState(execution, rows);
+  }
+
   async request(paymentId: string, executionId: string, actorUserId: string, input: RequestPaymentCorrectionDto) {
     const correctedAmountCents = parseMoneyCentsInput(input.correctedAmountCents, "更正后的金额", "更正后的金额必须按分填写为大于 0 的整数");
     if (correctedAmountCents <= 0n) throw new BadRequestException("更正后的实付金额必须大于 0");
@@ -76,7 +123,6 @@ export class PaymentCorrectionService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${executionId} FOR UPDATE`);
       const execution = await tx.paymentExecution.findFirst({ where: { id: executionId, paymentRequestId: payment.id } });
       if (!execution) throw new NotFoundException("待更正的实付记录不存在，请刷新付款详情");
-      const originalPaidAt = chinaDateOnly(execution.paidAt);
       const fingerprint = this.fingerprint({
         kind: "correction-request", paymentId: payment.id, executionId, actorUserId,
         correctedAmountCents: correctedAmountCents.toString(), correctedPaidAt: chinaDateOnly(correctedPaidAt), correctionReason
@@ -88,28 +134,30 @@ export class PaymentCorrectionService {
         }
         return this.view(tx, existing, true);
       }
-      if (execution.amountCents === correctedAmountCents && originalPaidAt === chinaDateOnly(correctedPaidAt)) {
-        throw new BadRequestException("更正后的金额和日期与原实付相同，无需更正");
-      }
       const open = await tx.paymentExecutionCorrection.findFirst({ where: { paymentExecutionId: execution.id, status: "pending_confirm" } });
       if (open) throw new ConflictException("该实付已有待财务主管确认的更正，请先完成或等待处理");
+      const current = await this.currentExecutionState(tx, execution);
+      const originalPaidAt = chinaDateOnly(current.paidAt);
+      if (current.amountCents === correctedAmountCents && originalPaidAt === chinaDateOnly(correctedPaidAt)) {
+        throw new BadRequestException("更正后的金额和日期与当前实付相同，无需更正");
+      }
       const approvedCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
-      const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, execution.amountCents, correctedAmountCents);
+      const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, current.amountCents, correctedAmountCents);
       if (nextPaid < 0n) throw new BadRequestException("更正后净已付不能为负数");
       if (nextPaid > approvedCents) {
-        throw new BadRequestException(`更正后实付超过付款申请批复金额，当前最多可更正为 ${this.formatYuan(payment.paidAmountCents - execution.amountCents + approvedCents)} 元`);
+        throw new BadRequestException(`更正后实付超过付款申请批复金额，当前最多可更正为 ${this.formatYuan(approvedCents - payment.paidAmountCents + current.amountCents)} 元`);
       }
       const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
-      const amountDeltaCents = correctionDeltaCents(execution.amountCents, correctedAmountCents);
+      const amountDeltaCents = correctionDeltaCents(current.amountCents, correctedAmountCents);
       const originalSnapshot = {
         entryKind: "original", executionId: execution.id, paymentRequestId: payment.id, projectId: payment.projectId,
-        amountCents: moneyCentsToApi(execution.amountCents), paidAt: originalPaidAt,
+        amountCents: moneyCentsToApi(current.amountCents), paidAt: originalPaidAt,
         executedByUserId: execution.executedByUserId, companyEntityIdSnapshot: execution.companyEntityIdSnapshot,
         fundingAccountId: funding?.accountId ?? null, correctionOf: null
       };
       const reversalSnapshot = {
         entryKind: "reversal", executionId: execution.id, paymentRequestId: payment.id,
-        amountCents: moneyCentsToApi(execution.amountCents), paidAt: originalPaidAt,
+        amountCents: moneyCentsToApi(current.amountCents), paidAt: originalPaidAt,
         reason: correctionReason, adjusts: "original"
       };
       const correctionSnapshot = {
@@ -125,10 +173,10 @@ export class PaymentCorrectionService {
           projectId: payment.projectId,
           status: "pending_confirm",
           correctionReason,
-          originalAmountCents: execution.amountCents,
+          originalAmountCents: current.amountCents,
           correctedAmountCents,
           amountDeltaCents,
-          originalPaidAt: execution.paidAt,
+          originalPaidAt: current.paidAt,
           correctedPaidAt,
           originalSnapshot,
           reversalSnapshot,
@@ -144,7 +192,7 @@ export class PaymentCorrectionService {
         businessId: payment.id,
         metadata: {
           code: payment.code, projectId: payment.projectId, executionId: execution.id,
-          correctionId: correction.id, originalAmountCents: moneyCentsToApi(execution.amountCents),
+          correctionId: correction.id, originalAmountCents: moneyCentsToApi(current.amountCents),
           correctedAmountCents: moneyCentsToApi(correctedAmountCents), amountDeltaCents: moneyCentsToApi(amountDeltaCents),
           originalPaidAt, correctedPaidAt: chinaDateOnly(correctedPaidAt), correctionReason, idempotencyKey
         }
@@ -176,6 +224,10 @@ export class PaymentCorrectionService {
       await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
 
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${correction.paymentExecutionId} FOR UPDATE`);
+      const current = await this.currentExecutionState(tx, execution);
+      if (current.amountCents !== correction.originalAmountCents || chinaDateOnly(current.paidAt) !== chinaDateOnly(correction.originalPaidAt)) {
+        throw new ConflictException("实付更正前态已变化，请先核对历史账务");
+      }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${correction.paymentRequestId} FOR UPDATE`);
       const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId } });
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, correction.originalAmountCents, correction.correctedAmountCents);
