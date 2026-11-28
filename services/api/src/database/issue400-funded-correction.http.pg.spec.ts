@@ -8,6 +8,7 @@ import { AppModule } from "../app.module";
 import { PaymentCorrectionService } from "../payment/payment-correction.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { availableRegisteredBalance } from "../payment/registered-payment-funding";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixture";
@@ -188,7 +189,28 @@ run("corrects an actually funded payment and preserves account facts", async () 
       correctionIds.push(request.correctionId);
       const result = await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key });
       expect(result.netPaidCents).toBe(amount);
-      expect(await accountBalance()).toBe(expectedBalance);
+      const observedBalance = await accountBalance();
+      if (observedBalance !== expectedBalance) {
+        const latest = await owner.fundAccountBalanceRegistration.findFirstOrThrow({
+          where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true }
+        });
+        const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
+          where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
+        });
+        const funding = await owner.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
+        const ownerAvailable = await availableRegisteredBalance(owner as never, latest);
+        console.info("TASK400_FUNDED_DIAGNOSTIC", JSON.stringify({
+          expectedDelta: result.amountDeltaCents === (amount === "8000" ? "2000" : "-4000"),
+          registrationPresent: Boolean(result.fundRegistrationId), registrationIsLatest: result.fundRegistrationId === latest.id,
+          fundingAccountMatches: funding?.accountId === account.id,
+          ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === (amount === "8000" ? "120.0000" : "140.0000"),
+          ownerAvailableIsExpected: ownerAvailable.balanceYuan?.toFixed(4) === expectedBalance,
+          runtimeVersionMatchesOwner: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
+          ownerSourceCount: latest.sources.length,
+          unresolvedAllocations: ownerAvailable.pendingAllocations.length
+        }));
+      }
+      expect(observedBalance).toBe(expectedBalance);
       expect((await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key })).idempotent).toBe(true);
     }
     const rows = await owner.paymentExecutionCorrection.findMany({ where: { id: { in: correctionIds } }, orderBy: { originalAmountCents: "desc" } });
