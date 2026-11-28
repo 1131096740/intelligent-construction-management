@@ -76,7 +76,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
         if (request.method === "POST" && request.path === "/fund-account-transfers") {
           const safe = projectTask16RegistrationError(error);
           const message = error instanceof Error ? error.message : "";
-          const resource = /permission denied for (?:table|sequence|function) ["\']?([A-Za-z0-9_]+)/iu.exec(message)?.[1];
+          const resource = /permission denied for (?:table|sequence|function) ["']?([A-Za-z0-9_]+)/iu.exec(message)?.[1];
           transferFailure = { kind: safe.serverErrorKind, code: safe.serverPrismaCode, permission: /\b42501\b|permission denied/iu.test(message), resource };
         }
         super.catch(error, host);
