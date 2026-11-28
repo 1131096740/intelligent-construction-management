@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-if [[ ${5-} == --payment-refund-353 && ( ${4-} != restore || ${7-} != --host-only ) ]]; then exit 64; fi
+if [[ ${5-} == --payment-refund-353 && ( ( ${4-} == restore && ${7-} != --host-only ) || ( ${4-} == bank && ${6-} != --host-only ) ) ]]; then exit 64; fi
 if [[ ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 ]]; then
   [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   case "$4:$#" in
@@ -22,7 +22,7 @@ sha=$2
 lane=$4
 mode=${5-}
 precision_bank=false
-if [[ $lane == bank && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 ) ]]; then
+if [[ $lane == bank && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ) ]]; then
   precision_bank=true
 fi
 precision_restore=false
@@ -246,14 +246,18 @@ if [[ $lane == bank ]]; then
     done
     bank_env=(--env "JG_BANK_SOURCE_SHA=$sha")
     count="${mode##*-}"
-    if [[ $count == 349 || $count == 350 || $count == 352 ]]; then
+    if [[ $count == 349 || $count == 350 || $count == 352 || $count == 353 ]]; then
       readonly_mount "$plan/expense-witness-349-profile.cjs" /qualification/expense-witness-349-profile.cjs
     fi
-    if [[ $count == 350 || $count == 352 ]]; then
+    if [[ $count == 350 || $count == 352 || $count == 353 ]]; then
       readonly_mount "$plan/signed-settlement-350-profile.cjs" /qualification/signed-settlement-350-profile.cjs
     fi
-    if [[ $count == 352 ]]; then
+    if [[ $count == 352 || $count == 353 ]]; then
       readonly_mount "$plan/company-history-352-profile.cjs" /qualification/company-history-352-profile.cjs
+    fi
+    if [[ $count == 353 ]]; then
+      readonly_mount "$plan/payment-refund-353-profile.cjs" /qualification/payment-refund-353-profile.cjs
+      for exact in 346 349 350 352 353; do readonly_mount "$plan/restore/exact-$exact.cjs" "/qualification/exact-$exact.cjs"; done
     fi
     readonly_mount "$plan/bank/staging-$count.json" "/qualification/bank-staging-$count.json"
     readonly_mount "$plan/bank/migration-inputs-346.cjs" /qualification/migration-inputs-346.cjs
@@ -351,7 +355,7 @@ capture(){
     node - "$out/$mode.stdout" "$out/$mode.json" "$mode" "$sha" ${bank_args[@]+"${bank_args[@]}"} <<'JS' || proof_status=$?
 const [file,receipt,mode,sha,sourceMode]=process.argv.slice(2);
 const r=JSON.parse(require('node:fs').readFileSync(file,'utf8').trimEnd().split('\n').at(-1));
-const count=sourceMode==='--company-history-352'?352:sourceMode==='--signed-settlement-350'?350:sourceMode==='--expense-witness-349'?349:sourceMode==='--expense-witness-346'?346:sourceMode==='--historical-settlement-334'?334:sourceMode==='--upward-archive-332'?332:sourceMode==='--payment-remainder-331'?331:sourceMode==='--text-direct-330'?330:sourceMode==='--current-320'?329:295;
+const count=sourceMode==='--payment-refund-353'?353:sourceMode==='--company-history-352'?352:sourceMode==='--signed-settlement-350'?350:sourceMode==='--expense-witness-349'?349:sourceMode==='--expense-witness-346'?346:sourceMode==='--historical-settlement-334'?334:sourceMode==='--upward-archive-332'?332:sourceMode==='--payment-remainder-331'?331:sourceMode==='--text-direct-330'?330:sourceMode==='--current-320'?329:295;
 const result=mode==='preflight'?'DIAGNOSTIC_NO_DATABASE_PREFLIGHT_PASSED':'ORIGINAL_FULL_12_PASSED';
 const expected='BANK_'+count+'_'+result;
 require('node:fs').writeFileSync(receipt,JSON.stringify(r,null,2)+'\n',{flag:'wx',mode:0o600});

@@ -5,7 +5,7 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const {admitSource}=require('./install-only292.cjs');
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352}=require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
 const tree=require('./tree-proof.json');
 const titles=require('./original-titles.json');
 const prefix='/qualification';
@@ -18,14 +18,15 @@ const textDirect330=args[0]==='--text-direct-330';
 const upwardArchive332=args[0]==='--upward-archive-332';
 const paymentRemainder331=args[0]==='--payment-remainder-331';
 const historicalSettlement334=args[0]==='--historical-settlement-334';
-const company=args[0]==='--company-history-352'?require('./company-history-352-profile.cjs'):undefined;
+const refund=args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;
+const company=refund||args[0]==='--company-history-352'?require('./company-history-352-profile.cjs'):undefined;
 const signed=company||args[0]==='--signed-settlement-350'?require('./signed-settlement-350-profile.cjs'):undefined;
 const precision=signed||args[0]==='--expense-witness-349'?require('./expense-witness-349-profile.cjs'):undefined;
 const expenseWitness346=Boolean(precision)||args[0]==='--expense-witness-346';
 const historical=historicalSettlement334||expenseWitness346?require('./historical-settlement-334-profile.cjs'):undefined;
 const expense=expenseWitness346?require('./expense-witness-346-profile.cjs'):undefined;
 const forward=current320||textDirect330||paymentRemainder331||upwardArchive332||historicalSettlement334||expenseWitness346;
-const count=company?company.count:signed?signed.count:precision?precision.count:expenseWitness346?346:historicalSettlement334?334:upwardArchive332?332:paymentRemainder331?331:textDirect330?330:current320?329:295;
+const count=refund?refund.count:company?company.count:signed?signed.count:precision?precision.count:expenseWitness346?346:historicalSettlement334?334:upwardArchive332?332:paymentRemainder331?331:textDirect330?330:current320?329:295;
 const runArgs=forward?args.slice(1):args;
 const profile=upwardArchive332?require('./upward-archive-332-profile.cjs'):
   paymentRemainder331?require('./payment-remainder-331-profile.cjs'):
@@ -87,7 +88,7 @@ Promise.resolve().then(async()=>{
     assert.equal(source.sourceSha,process.env.JG_BANK_SOURCE_SHA,'BANK_346_SOURCE_SHA');
     assert.match(source.sourceTree,/^[a-f0-9]{40}$/u,'BANK_346_SOURCE_TREE');
     assert.equal(process.env.DATABASE_URL,undefined,'BANK_346_EXTERNAL_DATABASE');
-    const activeProfile=company??signed??precision??expense;
+    const activeProfile=refund??company??signed??precision??expense;
     activeProfile.assertSource(source,require('./multi-witness.cjs').final);
     require('./migration-inputs-346.cjs')(path.join(workspace,'services/api'),source,activeProfile);
     assert.equal(sha(fs.readFileSync(path.join(prefix,'installer.cjs'))),activeProfile.installerSha256,'BANK_'+count+'_INSTALLER_SHA');
@@ -136,9 +137,19 @@ Promise.resolve().then(async()=>{
       assert.equal(receipt.forward320.sourceTree,source.sourceTree);
       assert.deepEqual(receipt.forward320.tails,source.tails.map(({name,sha256})=>({name,sha256})));
     }
-    return verifyNamedBank(context,receipt,titles,forward?{sourceTree:source.sourceTree,count}:undefined);
+    if (!refund) return verifyNamedBank(context,receipt,titles,forward?{sourceTree:source.sourceTree,count}:undefined);
+    const exact=require('./exact-353.cjs');
+    const readGuards=async()=>JSON.parse((await context.sql(exact.refundGuardCatalogSql)).stdout.trim());
+    const before=await readGuards(); exact.assertRestoredRefundGuards(before,before);
+    try { return await verifyNamedBank(context,receipt,titles,{sourceTree:source.sourceTree,count}); }
+    finally { exact.assertRestoredRefundGuards(before,await readGuards()); receipt.refund353GuardsPreserved=true; }
+
   };
-  if(company) {
+  if(refund) {
+    await withCombinedPaymentRefund353(receipt,consume,{...source,migrations:path.join(workspace,'services/api/prisma/migrations')});
+    require('./exact-353.cjs').forward(receipt,source,historical);
+    assert.equal(receipt.refund353GuardsPreserved,true,'BANK_353_GUARDS');
+  } else if(company) {
     await withCombinedCompanyHistory352(receipt,consume,{...source,migrations:path.join(workspace,'services/api/prisma/migrations')});
     company.assertInstallation(receipt,source);
   } else if(signed) {
