@@ -1,22 +1,59 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { runPostBusinessChecks } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 
-test('retains the business failure and attempts independent cleanup after an ACL failure', async () => {
+test('preserves business and post-check failures while continuing to installer postchecks', async () => {
   const receipt = { suite: { complete: false } };
-  const capture = () => { receipt.suite.firstFailure = { kind: 'JEST_ASSERTION', line: 321 }; };
   const calls = [];
-  await assert.rejects(runPostBusinessChecks(receipt, [
-    ['runtime_acl', async () => { assert.equal(receipt.suite.firstFailure?.kind, 'JEST_ASSERTION'); calls.push('runtime_acl'); throw new Error('sensitive parameters'); }],
+  await runPostBusinessChecks(receipt, [
+    ['runtime_acl', async () => { assert.equal(receipt.suite.firstFailure.kind, 'JEST_ASSERTION'); calls.push('runtime_acl'); throw new Error('sensitive parameters'); }],
     ['guard_check', async () => { calls.push('guard_check'); }],
     ['role_cleanup', async () => { calls.push('role_cleanup'); throw new Error('private database error'); }]
-  ], capture), /ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED/);
-  assert.deepEqual(calls, ['runtime_acl', 'guard_check', 'role_cleanup']);
+  ], () => { receipt.suite.firstFailure = { kind: 'JEST_ASSERTION', line: 321 }; });
+  calls.push('installer_postcheck');
+  assert.deepEqual(calls, ['runtime_acl', 'guard_check', 'role_cleanup', 'installer_postcheck']);
   assert.deepEqual(receipt.suite.firstFailure, { kind: 'JEST_ASSERTION', line: 321 });
   assert.deepEqual(receipt.postBusinessChecks, [
     { label: 'runtime_acl', status: 'failed' }, { label: 'guard_check', status: 'passed' },
     { label: 'role_cleanup', status: 'failed' }
   ]);
+  assert.equal(receipt.postBusinessChecks.every(item => item.status === 'passed'), false);
   assert.doesNotMatch(JSON.stringify(receipt), /sensitive|private database/);
+});
+
+test('malformed or truncated reports are safely classified and cleanup still runs', async () => {
+  const fs = { existsSync: () => true, statSync: () => ({ size: 23 }), readFileSync: () => '{"private":"truncated' };
+  const result = readJestReport('/private/path', fs);
+  assert.deepEqual(result, { report: null, error: 'REPORT_INVALID' });
+  const receipt = { suite: { complete: false } };
+  const calls = [];
+  await runPostBusinessChecks(receipt, [['cleanup', async () => { calls.push('cleanup'); }]], () => { receipt.suite.reportError = result.error; });
+  calls.push('installer_postcheck');
+  assert.deepEqual(calls, ['cleanup', 'installer_postcheck']);
+  assert.equal(receipt.suite.reportError, 'REPORT_INVALID');
+  assert.equal(receipt.suite.complete, false);
+  assert.doesNotMatch(JSON.stringify(receipt), /private|truncated/);
+  assert.equal(readJestReport('/private/path', { ...fs, readFileSync: () => '{"testResults":"wrong"}' }).error, 'REPORT_INVALID');
+});
+
+test('classifies compilation and process failure without disclosing suite messages', () => {
+  const report = { testResults: [{ status: 'failed', assertionResults: [], message: 'TS1234 private SQL credentials' }] };
+  assert.deepEqual(classifySuiteFailure(report, { status: 1 }), { kind: 'JEST_COMPILE' });
+  assert.deepEqual(classifySuiteFailure(null, { status: 1 }), { kind: 'JEST_PROCESS_FAILURE' });
+  assert.deepEqual(classifySuiteFailure(null, { error: { code: 'ETIMEDOUT' } }), { kind: 'JEST_TIMEOUT' });
+  assert.doesNotMatch(JSON.stringify(classifySuiteFailure(report, { status: 1 })), /private|SQL|credentials/);
+});
+
+test('cleans up a role after a post-grant precheck failure without leaking it', async () => {
+  const receipt = {};
+  const calls = [];
+  await runGuardedConsumer(receipt, async () => {
+    calls.push('grant');
+    throw new Error('private connection details');
+  }, async () => { calls.push('revoke'); });
+  calls.push('installer_postcheck');
+  assert.deepEqual(calls, ['grant', 'revoke', 'installer_postcheck']);
+  assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE' });
+  assert.doesNotMatch(JSON.stringify(receipt), /private|connection/);
 });

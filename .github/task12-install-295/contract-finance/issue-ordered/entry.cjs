@@ -16,7 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
-const { runPostBusinessChecks } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -102,6 +102,8 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
   let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore;
+  let captureFailure = () => {};
+  let restrictedRoleMayExist = false, runtimeGrantAttempted = false;
   const projectionRuntime = scope === 'issue426_company_refund_353';
   const paymentGuardsSql = `SELECT json_build_object(
     'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
@@ -122,11 +124,14 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       AND NOT has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE WITH GRANT OPTION')
       AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
     FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime';`;
+  const doBusiness = async () => {
   if (payment353) {
     const grantBytes = fs.readFileSync(path.join(api, 'prisma/payment-financial-runtime-grants.sql'));
     assert.equal(sha256(grantBytes), ledgerProfile.grantsSha256, 'PAYMENT_REFUND_353_GRANTS_SOURCE');
     const grantScript = grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_payment_refund_353_runtime');
     assert.notEqual(grantScript, grantBytes.toString('utf8'), 'PAYMENT_REFUND_353_GRANTS_BINDING');
+    assert.equal((await sql("SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime');")).stdout.trim(), 't', 'PAYMENT_REFUND_353_ROLE_ABSENT');
+    restrictedRoleMayExist = true;
     await sql(`CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
       GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
       GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
@@ -149,6 +154,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','reversalSnapshot','SELECT')
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','correctionSnapshot','SELECT'));`)).stdout.trim();
       assert.equal(hidden, 't', 'ISSUE426_HIDDEN_CORRECTION_SNAPSHOTS');
+      runtimeGrantAttempted = true;
       await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
       assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');
     }
@@ -183,8 +189,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret(),
       APPROVAL_SMS_ENABLED: 'false', SMS_ENABLED: 'false' }
   });
-  const report = fs.existsSync(reportFile) && fs.statSync(reportFile).size <= 8 * 1024 * 1024
-    ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null;
+  const { report, error: reportError } = readJestReport(reportFile, fs);
   const rows = report?.testResults?.[0]?.assertionResults ?? [];
   const counts = { registered: report?.numTotalTests, passed: report?.numPassedTests,
     skipped: report?.numPendingTests, processExit: child.status };
@@ -193,8 +198,10 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       report?.testResults?.length === 1 && report.testResults[0].name === path.join(api, file) &&
       counts.registered === titles.length && counts.passed === titles.length && counts.skipped === 0 &&
       rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
-  const captureFailure = () => {
+  captureFailure = () => {
+    if (reportError) receipt.suite.reportError = reportError;
     const firstFailed = rows.find(row => row.status === 'failed');
+    if (!firstFailed && !receipt.suite.complete) receipt.suite.firstFailure = classifySuiteFailure(report, child);
     if (firstFailed) {
       receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
         scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));
@@ -213,9 +220,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       if (failedCases.length) receipt.suite.failedCases = failedCases;
     }
   };
+  };
+  const doCleanup = async () => {
   if (payment353) {
     const checks = [];
-    if (projectionRuntime) {
+    if (projectionRuntime && runtimeGrantAttempted) {
       checks.push(['runtime_revoke', async () => {
         await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
           public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
@@ -227,25 +236,25 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
         receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
       }]);
     }
-    checks.push(['restricted_grants', async () => {
+    if (restrictedRoleMayExist) checks.push(['restricted_grants', async () => {
       assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()), paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
     }]);
     checks.push(['guards', async () => {
       assert.deepEqual(JSON.parse((await sql(paymentGuardsSql)).stdout.trim()), paymentGuardsBefore, 'PAYMENT_REFUND_353_GUARDS_AFTER');
       receipt.paymentRefundGuardsAfterBusiness = true;
     }]);
-    checks.push(['restricted_revoke', async () => {
+    if (restrictedRoleMayExist) checks.push(['restricted_revoke', async () => {
       await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
         public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
         public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)
         FROM jg_payment_refund_353_runtime;`);
     }]);
-    checks.push(['restricted_revoked', async () => {
+    if (restrictedRoleMayExist) checks.push(['restricted_revoked', async () => {
       assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()),
         { restricted: true, functionCount: 0 }, 'PAYMENT_REFUND_353_GRANTS_REVOKED');
       receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
     }]);
-    checks.push(['role_cleanup', async () => {
+    if (restrictedRoleMayExist) checks.push(['role_cleanup', async () => {
       await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
       receipt.paymentRefundRoleRemoved = true;
     }]);
@@ -253,7 +262,9 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   } else {
     captureFailure();
   }
-
+  };
+  if (payment353) await runGuardedConsumer(receipt, doBusiness, doCleanup);
+  else { await doBusiness(); await doCleanup(); }
 }
 
 async function main() {
@@ -286,6 +297,8 @@ async function main() {
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
   if (payment353) {
     await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });
+    assert.ok(!receipt.consumerFailure && !receipt.consumerCleanupFailure, 'ISSUE_ORDERED_CONSUMER_FAILED');
+    assert.ok(receipt.postBusinessChecks?.length > 0 && receipt.postBusinessChecks.every(item => item.status === 'passed'), 'ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED');
     ledgerProfile.assertInstallation(receipt, source);
   } else if (company) {
     await withCombinedCompanyHistory352(receipt, consume, { ...source, ...material });
