@@ -1,5 +1,10 @@
 [
   {
+    "path": "apps/web-admin/e2e/handwritten-signature-responsive.e2e.ts",
+    "expected": "a62e27ce5a8d516dd00ffe5e495cc5acbb7067ef3fef9126568c6bda5097ec6c",
+    "candidate": "ca5b5e8c242818a17cb6a673bf361907e08ac754e10e9fe6e2c962db8975e01e"
+  },
+  {
     "path": "services/api/scripts/check-business-errors.cjs",
     "expected": "35a9a218cf4f411f22417cb5970a483e2723de303fc59d4133c9562780ca0339",
     "candidate": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3"

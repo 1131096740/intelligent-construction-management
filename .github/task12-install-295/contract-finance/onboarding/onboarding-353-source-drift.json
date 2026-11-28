@@ -1,4 +1,5 @@
 {
+  "apps/web-admin/e2e/handwritten-signature-responsive.e2e.ts": "ca5b5e8c242818a17cb6a673bf361907e08ac754e10e9fe6e2c962db8975e01e",
   "services/api/scripts/check-business-errors.cjs": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3",
   "services/api/.eslintrc.cjs": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757",
   "packages/shared-domain/src/operating-projection-export.test.ts": "a13e28be53e85b5db6061c0e29389aacea4132c077b51ce45a8dc2cf8401c5a7",
