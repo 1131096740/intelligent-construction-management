@@ -18,7 +18,8 @@ source = json.loads((prepared / 'source.json').read_bytes())
 ref = source['sourceSha']
 count = source['migrationCount']
 source_mode = source.get('mode')
-company = source_mode == 'company-history-352'
+payment_refund = source_mode == 'payment-refund-353'
+company = payment_refund or source_mode == 'company-history-352'
 signed_settlement = company or source_mode == 'signed-settlement-350'
 if signed_settlement and not company and os.environ.get('GITHUB_ACTIONS') == 'true':
     sys.exit(64)
@@ -34,7 +35,7 @@ ledger329 = '3e88a4a2ad3ebb128572fafd29f08a816bada6d61795ce35c6c8a4b73ba08bd2'
 previous = source['predecessor'] if current320 else source
 assert previous['migrationCount'] == 295 and len(previous['tails']) == 3
 if current320:
-    expected_count = {'current-320': 329, 'text-direct-330': 330, 'payment-remainder-331': 331, 'upward-archive-332': 332, 'historical-settlement-334': 334, 'expense-witness-346': 346, 'expense-witness-349': 349, 'signed-settlement-350': 350, 'company-history-352': 352}
+    expected_count = {'current-320': 329, 'text-direct-330': 330, 'payment-remainder-331': 331, 'upward-archive-332': 332, 'historical-settlement-334': 334, 'expense-witness-346': 346, 'expense-witness-349': 349, 'signed-settlement-350': 350, 'company-history-352': 352, 'payment-refund-353': 353}
     assert count == expected_count[source_mode] and len(source['tails']) == count - 295
 assert subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip() == ref
 admission = subprocess.check_output(['node',str(common.parent/'check-ledger.cjs'),str(repo),ref,*mode])
@@ -129,6 +130,12 @@ if company:
     assert digest(new_installer) == '6d110dd5500ed36af32aec9f87ef5689a54c509dbb03db1cd99ecd1c18b07656'
     profile = 'company-history-352-profile.cjs'
     write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+if payment_refund:
+    new_installer = patch(new_installer,read_pinned(plan/'installer-named353.patch','f93da20f8184c3cbe228afd23e8b6ddaaa5440e0b87ddfe154c186e340f49df6'))
+    assert digest(new_installer) == '953f27e0665da2fc556c95d5cb476b568cf5ff2aa114a50a9464a34827464176'
+    profile = 'payment-refund-353-profile.cjs'
+    write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+    write(context/'named353-qualification.cjs',read_pinned(plan/'named353-qualification.cjs','d09dce89437011311bc3abd40ebe630ad2615f2b89efabe8fbdad6bfd0fd3d3a'))
 write(context/'installer.cjs',new_installer)
 for name, pin in pins['runtime'].items():
     material = read_pinned(repo/pin['repoFile'] if 'repoFile' in pin else donor/pin['file'],pin['digest'])
@@ -285,6 +292,9 @@ for name, pin in pins['runtime'].items():
             if company:
                 material = patch(material,read_pinned(plan/'entry-named352.patch','b82bf7e4ce67d1e30998aa687f03bd0b0252f897bec4b728bf463fe16e528f57'))
                 assert digest(material) == '17c8235a558983562a6c203bc6135003da7dd48201702a86da666e476a5570aa'
+                if payment_refund:
+                    material = patch(material,read_pinned(plan/'entry-named353.patch','05967b52cf12517416b9b95111f408037ffae94588e85063e9082cdb0b024726'))
+                    assert digest(material) == '3a215386bd21793db239637cd312bff2fd8d15616eae6e1f345e7cd0a4c93427'
 
     if text_direct and name == 'browser-evidence.cjs':
         material = patch(material,(plan/'browser-330-diagnostics.patch').read_bytes())
@@ -325,7 +335,9 @@ for name,pin in pins['workspace'].items():
         before = json.loads(material)
         keys = ('expectedDirectoryCount','terminalMigration','terminalMigrationChecksum')
         manifest_count = before['migrationBaseline']['expectedDirectoryCount']
-        if signed_settlement and not company:
+        if payment_refund:
+            assert manifest_count in (source['predecessor352']['migrationCount'], count)
+        elif signed_settlement and not company:
             assert manifest_count == source['predecessor349']['migrationCount'] == 349
         else:
             assert manifest_count == count or (expense_witness and not precision and manifest_count == 334)
@@ -380,7 +392,8 @@ write(context/'candidate-admission.json',(json.dumps({
     **({'sourceMode':source_mode,'ledger349':source['predecessor349']['ledgerSha256']
         if signed_settlement else source['ledgerSha256']} if precision else {}),
     **({'ledger350':source['predecessor350']['ledgerSha256'] if company else source['ledgerSha256']} if signed_settlement else {}),
-    **({'ledger352':source['ledgerSha256']} if company else {}),
+    **({'ledger352':source['predecessor352']['ledgerSha256'] if payment_refund else source['ledgerSha256']} if company else {}),
+    **({'ledger353':source['ledgerSha256']} if payment_refund else {}),
 })+'\n').encode())
 docker = read_pinned(donor/'Dockerfile.in','456025c143f993973d1947343c7636565406c74c5a0456addc1e1ff3dcffc24e').decode()
 copy = read_pinned(donor/'runtime-copy.txt','de9a7b69c406aa307423a7231ec086b8c6995bd435bfc1fae0bb0dab5d4b40e6').decode().strip()
@@ -396,6 +409,8 @@ if signed_settlement:
     copy += '\nCOPY --chmod=0644 signed-settlement-350-profile.cjs /qualification/'
 if company:
     copy += '\nCOPY --chmod=0644 company-history-352-profile.cjs /qualification/'
+if payment_refund:
+    copy += '\nCOPY --chmod=0644 payment-refund-353-profile.cjs named353-qualification.cjs /qualification/'
 docker = docker.replace('@RUNTIME_COPY@',copy)
 write(context/'Dockerfile',docker.encode())
 for file in context.glob('*.cjs'):
