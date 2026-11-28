@@ -40,7 +40,7 @@ async function databaseFixture() {
       return user;
     };
     const reviewer = await createReviewer(reviewerPhone, ["finance_director", "project_manager"]);
-    const secondReviewer = await createReviewer(otherReviewerPhone, ["finance_director"]);
+    const secondReviewer = await createReviewer(otherReviewerPhone, ["finance_director", "project_manager"]);
     const fundingApplicantRole = await db.position.upsert({
       where: { key: "finance_staff" }, create: { key: "finance_staff", name: "财务人员" }, update: {}
     });
@@ -92,17 +92,26 @@ pg("费用报销并联逐人入队及退回修改持久化", async () => {
     await expect(db.$transaction(async tx => {
       await queueDuties(tx);
       await queueDuties(tx);
-      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBeGreaterThanOrEqual(3);
+      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
       throw rollback;
     })).rejects.toThrow(rollback);
     expect(await db.auditLog.count({ where: queued(first.claim.id) })).toBe(0);
-    await db.$transaction(async tx => { await queueDuties(tx); await queueDuties(tx); });
+    await db.$transaction(async tx => {
+      await queueDuties(tx);
+      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
+      await queueDuties(tx);
+      expect(await tx.auditLog.count({ where: queued(first.claim.id) })).toBe(4);
+    });
     const rows = await db.auditLog.findMany({ where: queued(first.claim.id), select: { metadata: true } });
-    expect(rows.map(row => row.metadata)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ recipientId: reviewer.id, approvalDutyIndex: 0 }),
-      expect.objectContaining({ recipientId: reviewer.id, approvalDutyIndex: 1 }),
-      expect.objectContaining({ recipientId: secondReviewer.id, approvalDutyIndex: 0 })
-    ]));
+    expect(rows).toHaveLength(4);
+    for (const recipientId of [reviewer.id, secondReviewer.id]) {
+      for (const approvalDutyIndex of [0, 1]) {
+        expect(rows.filter(row => {
+          const metadata = row.metadata as Prisma.JsonObject;
+          return metadata.recipientId === recipientId && metadata.approvalDutyIndex === approvalDutyIndex;
+        })).toHaveLength(1);
+      }
+    }
     const ids = rows.map(row => JSON.stringify(row.metadata));
     expect(new Set(ids).size).toBe(rows.length);
     probe.enable();
@@ -220,8 +229,7 @@ pg.each(["project_expense_request", "project_financing_quota", "project_settleme
       const queued = (id: string) => ({ businessType: transitionKind, businessId: id, action: "queued" });
       await db.$transaction(tx => notifications.queue(tx, round.id, applicant.id));
       const approvalRows = await db.auditLog.findMany({ where: queued(round.id) });
-      const expected = businessType === "project_settlement_exception_quota" ? [reviewer] : [reviewer, secondReviewer];
-      for (const actor of expected) {
+      for (const actor of [reviewer, secondReviewer]) {
         expect(approvalRows.filter(row => (row.metadata as Prisma.JsonObject).recipientId === actor.id)).toHaveLength(1);
       }
       expect(approvalRows.map(row => row.metadata)).toContainEqual({ duty: 0, recipientId: reviewer.id });

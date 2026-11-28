@@ -24,6 +24,7 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
   const smsProbe = issue430SmsProbe();
   let smsApplicant: { id: string; phone: string | null };
   let smsReviewerId: string;
+  let smsSecondReviewerId: string;
   let baseUrl: string;
   let token: string;
   let reviewerToken: string;
@@ -56,6 +57,11 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
     await db.userPosition.create({ data: { userId: actor.id, positionId: role.id } });
     const reviewerRole = await db.position.upsert({ where: { key: "finance_director" }, create: { key: "finance_director", name: "财务主管" }, update: {} });
     await db.userPosition.create({ data: { userId: reviewer.id, positionId: reviewerRole.id } });
+    if (verifySms) {
+      const secondReviewer = await db.user.create({ data: { name: "第二核验人", phone: `reviewer2-${suffix}` } });
+      smsSecondReviewerId = secondReviewer.id;
+      await db.userPosition.create({ data: { userId: secondReviewer.id, positionId: reviewerRole.id } });
+    }
     // Synthetic external master data and trusted bank evidence; no confirmed business fact is seeded.
     const company = await db.companyEntity.create({ data: { name: "资金合成公司", unifiedSocialCreditCode: "91310000POL115001", dataStatus: "complete", currentVersionNo: 1 } });
     const companyVersion = await db.companyEntityVersion.create({ data: { companyEntityId: company.id, versionNo: 1, name: company.name, unifiedSocialCreditCode: company.unifiedSocialCreditCode, isActive: true, action: "test_master", actorUserId: actor.id } });
@@ -128,7 +134,9 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       const where = { businessType: "approval_transition_duty_notification", businessId: submitted.approvalInstanceId, action: "queued" };
       const dutyRows = await db.auditLog.findMany({ where });
       expect(dutyRows.filter(row => (row.metadata as { recipientId?: string }).recipientId === smsReviewerId)).toHaveLength(1);
+      expect(dutyRows.filter(row => (row.metadata as { recipientId?: string }).recipientId === smsSecondReviewerId)).toHaveLength(1);
       await db.$transaction(async tx => { expect(await notifications.queue(tx, submitted.approvalInstanceId, smsApplicant.id)).toBe(false); });
+      expect(await db.auditLog.count({ where })).toBe(dutyRows.length);
 
       const originalQueue = notifications.queue.bind(notifications);
       const queue = jest.spyOn(notifications, "queue").mockImplementationOnce(async (...args) => {
