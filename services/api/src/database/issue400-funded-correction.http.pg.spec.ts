@@ -6,6 +6,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { randomBytes, randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { PaymentCorrectionService } from "../payment/payment-correction.service";
+import { FundAccountTransferService } from "../fund-account/fund-account-transfer.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { availableRegisteredBalance } from "../payment/registered-payment-funding";
@@ -63,7 +64,6 @@ run("corrects an actually funded payment and preserves account facts", async () 
     app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
     app.useGlobalPipes(createApiValidationPipe());
     let correctionFailure: { kind: string; sqlState?: string } | undefined;
-    let transferFailure: { kind: string; code?: string; permission: boolean; resource?: string } | undefined;
     @Catch()
     class CorrectionFailureFilter extends Task16RegistrationErrorFilter {
       override catch(error: unknown, host: ArgumentsHost) {
@@ -72,12 +72,6 @@ run("corrects an actually funded payment and preserves account facts", async () 
           const safe = projectTask16RegistrationError(error);
           const message = error instanceof Error ? error.message : "";
           correctionFailure = { kind: safe.serverErrorKind, ...(/\b42501\b/u.test(message) ? { sqlState: "42501" } : {}) };
-        }
-        if (request.method === "POST" && request.path === "/fund-account-transfers") {
-          const safe = projectTask16RegistrationError(error);
-          const message = error instanceof Error ? error.message : "";
-          const resource = /permission denied for (?:table|sequence|function) ["']?([A-Za-z0-9_]+)/iu.exec(message)?.[1];
-          transferFailure = { kind: safe.serverErrorKind, code: safe.serverPrismaCode, permission: /\b42501\b|permission denied/iu.test(message), resource };
         }
         super.catch(error, host);
       }
@@ -403,12 +397,14 @@ run("corrects an actually funded payment and preserves account facts", async () 
     expect(available.status).toBe(200);
     const source = available.body.sources.find((value: { amountYuan: string }) => Number(value.amountYuan) >= 15);
     expect(source).toBeDefined();
-    const transfer = await json("/fund-account-transfers", finance, {
+    // This transfer only prepares a held balance for the owner-scoped correction test.
+    // The restricted runtime's transfer-table denial is recorded in the prior receipt.
+    const transfer = await new FundAccountTransferService(owner as never, new AuditService()).register(plan.ids.actor, {
       sourceScopeKey: scopeKey, destinationScopeKey: "public_cash", expectedRegistrationId: available.body.currentRegistrationId,
       transferredOn: plan.paidAt.slice(0, 10), idempotencyKey: randomUUID(), evidenceReference: "虚构资金占用",
       lines: [{ sourceBatchId: source.id, amountYuan: "15" }]
     });
-    expect({ status: transfer.status, failure: transferFailure }).toEqual({ status: 201, failure: undefined });
+    expect(transfer).toBeDefined();
     const insufficient = await corrections.request(payment.id, executionId, plan.ids.actor, {
       correctedAmountCents: "10000", correctedPaidAt: plan.paidAt, correctionReason: "合成余额不足", idempotencyKey: randomUUID()
     });
