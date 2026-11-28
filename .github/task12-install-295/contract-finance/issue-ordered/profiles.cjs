@@ -519,6 +519,11 @@ const issueOrderedScopes352 = Object.freeze(issueOrderedScopes350.map(scope => s
 for (const scope of issueOrderedScopes352) {
   profiles[scope] = { ...profiles[scope.replace(/_352$/u, '_350')], ...companyHistoryBaseline };
 }
+profiles.issue400_352 = { ...profiles.issue400_352,
+  sourceDigest: 'dbc497bd61cf2c1437cf5be699eed6adb6e88f8bfb1ed10cc2550b42a7f4e882',
+  fixtureDigest: 'bd39117db2797e081f3a8ae7a05d2da2b267fdd6afc6f6b454f89977c96bf934',
+  fixturePatch: 'issue400-352.fixture.patch'
+};
 profiles.issue416_his_352 = {
   ...profiles.issue416_his_352,
   fixturePatch: 'issue416-his-352.fixture.patch',
