@@ -1,0 +1,243 @@
+diff --git a/app/entry.cjs b/app/entry.cjs
+index 65cb33703..76630cad6 100644
+--- a/app/entry.cjs
++++ b/app/entry.cjs
+@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
+ const lane=process.argv[2];
+ assert.ok(process.argv.length===3 && Object.hasOwn(require('./profiles.json'),lane));
+ const source=require('./contract-finance-source.json');
+-const count=source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
++const count=source.mode==='payment-refund-353'?353:source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
+ const forward=count>295;
+ const material=forward?{mode:source.mode,sourceTree:source.sourceTree,
+   migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails}:undefined;
+@@ -13,7 +13,7 @@ Promise.resolve().then(()=>require('./installer.cjs').withExpense295(receipt,lan
+   assert.equal(receipt.combinedAfterBusiness?.count,count);
+   assert.equal(receipt.combinedAfterBusiness?.ledgerSha256,source.ledgerSha256);
+   if(forward){
+-    const applied=receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
++    const applied=receipt.paymentRefundForward??receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
+     assert.equal(applied?.count,count);
+     assert.equal(applied?.sameIdentity,true);
+     assert.equal(receipt.forward320?.sameBaseB7,true);
+diff --git a/app/expense-app.cjs b/app/expense-app.cjs
+index fa143f753..03d7470b6 100644
+--- a/app/expense-app.cjs
++++ b/app/expense-app.cjs
+@@ -37,7 +37,7 @@ async function runExpenseApp(lane,context,receipt,runCommand) {
+   assert.equal(state.ownerOid,10);
+   assert.equal(state.tls,true);
+   assert.equal(state.database,context.database);
+-  const forward=receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
++  const forward=receipt.paymentRefundForward??receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
+   assert.equal(state.ledger.length,forward?.count??295);
+   assert.equal(digest(JSON.stringify(state.ledger.slice(0,295))),expectedLedgerSha256);
+   if(forward) {
+diff --git a/app/receipt/project-expense-receipt-concurrency.spec.ts b/app/receipt/project-expense-receipt-concurrency.spec.ts
+index 8b98fa6b4..d70c133a7 100644
+--- a/app/receipt/project-expense-receipt-concurrency.spec.ts
++++ b/app/receipt/project-expense-receipt-concurrency.spec.ts
+@@ -160,7 +160,7 @@ async function assertOwnedReceiptDatabase(clients: PrismaClientType[], target: U
+     `;
+     return row;
+   }));
+-  const expectedCount = [329, 330, 331, 332, 334, 346, 349, 350, 352].find(
++  const expectedCount = [329, 330, 331, 332, 334, 346, 349, 350, 352, 353].find(
+     count => String(count) === process.env.JG_CONTRACT_FINANCE_LEDGER) ?? 295;
+   assert(EXPECTED_MIGRATION_COUNT === expectedCount && identity.every(row => row?.ok === true) &&
+     new Set(identity.map(row => row?.oid)).size === 1 && new Set(identity.map(row => row?.pid)).size === clients.length,
+diff --git a/installer.cjs b/installer.cjs
+index 2dc79e59f..fac030052 100644
+--- a/installer.cjs
++++ b/installer.cjs
+@@ -962,6 +962,15 @@ statement_timeout='60s'
+       const precision = forward320.expenseWitnessPrecision;
+       const signedPrecision = forward320.signedSettlementPrecision;
+       const companyHistory = forward320.companyHistory;
++      const paymentRefund = forward320.paymentRefund;
++      let companyReturnGuardBranch;
++      const returnBranch = async () => {
++        const body = await jsonSql(`SELECT to_json(pg_get_functiondef('public.jg_payment_execution_refund_guard()'::regprocedure));`);
++        const first = body.indexOf(`IF NEW."executionType" = 'company_transfer_repayment' THEN`);
++        const last = body.indexOf(`IF NEW."executionType" = 'payment_execution' THEN`, first);
++        need(first >= 0 && last > first, 'PAYMENT_REFUND_353_RETURN_BRANCH_MISSING');
++        return body.slice(first, last);
++      };
+       const expenseWitness = forward320.expenseWitness;
+       const precisionCatalog = {};
+       let priorExpenseCatalog;
+@@ -1040,7 +1049,7 @@ statement_timeout='60s'
+         }
+         if (expenseWitness) {
+           const count=qualifiedLedger.length;
+-          if (count>=334) (companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(qualifiedLedger)));
++          if (count>=334) (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(qualifiedLedger)));
+           if ([334,341,342,343,344,345,expenseWitness.count].includes(count)) {
+             const observed=await jsonSql(expenseWitness.catalogSql);
+             expenseWitness.assertCatalog(count,observed,priorExpenseCatalog);
+@@ -1073,8 +1082,15 @@ statement_timeout='60s'
+             }
+           }
+           if (companyHistory && count===companyHistory.count) {
++            if(paymentRefund) companyReturnGuardBranch=await returnBranch();
+             receipt.companyHistoryForward={count,ledgerSha256:companyHistory.ledgerSha256,
+-              sameIdentity:true,sourceTree,tails:tails.slice(signedPrecision.count-295)};
++              sameIdentity:true,sourceTree,tails:tails.slice(signedPrecision.count-295,companyHistory.count-295)};
++          }
++          if(paymentRefund && count===paymentRefund.count) {
++            need(companyReturnGuardBranch && await returnBranch()===companyReturnGuardBranch,'PAYMENT_REFUND_353_RETURN_BRANCH_CHANGED');
++            receipt.companyReturnBranchPreserved=true;
++            receipt.paymentRefundForward={count,ledgerSha256:paymentRefund.ledgerSha256,sameIdentity:true,sourceTree,
++              tails:tails.slice(companyHistory.count-295,paymentRefund.count-295)};
+           }
+           if (signedPrecision && count===signedPrecision.count) {
+             const after=await jsonSql(signedPrecision.catalogSql);
+@@ -1196,7 +1212,7 @@ statement_timeout='60s'
+         const precision=forward320.expenseWitnessPrecision;
+         const signedPrecision=forward320.signedSettlementPrecision;
+         const companyHistory=forward320.companyHistory;
+-        need(hash(JSON.stringify(qualifiedLedger))===(companyHistory?.ledgerSha256 ?? signedPrecision?.ledgerSha256 ?? precision?.ledgerSha256 ?? forward320.expenseWitness?.ledgerSha256 ?? signed?.ledgerSha256 ?? a28.ledgerSha256),'A28_LEDGER_AFTER_CONSUMER');
++        need(hash(JSON.stringify(qualifiedLedger))===(forward320.paymentRefund?.ledgerSha256 ?? companyHistory?.ledgerSha256 ?? signedPrecision?.ledgerSha256 ?? precision?.ledgerSha256 ?? forward320.expenseWitness?.ledgerSha256 ?? signed?.ledgerSha256 ?? a28.ledgerSha256),'A28_LEDGER_AFTER_CONSUMER');
+         need(equal(await jsonSql(a28.catalogSql),receipt.historicalTakeover333Catalog),'A28_333_CATALOG_AFTER_CONSUMER');
+         receipt.historicalTakeoverCatalogAfterBusiness=true;
+         if (signed) {
+@@ -1634,10 +1650,11 @@ function readForward320({sourceTree,migrations,tails},target=329) {
+   const upwardArchive=target>=332;
+   const historicalTakeover=target>=333;
+   const historicalSettlement=target>=334;
+-  const companyHistory=target===352 ? require('./company-history-352-profile.cjs') : null;
+-  const signedSettlementPrecision=[350,352].includes(target) ? require('./signed-settlement-350-profile.cjs') : null;
+-  const expenseWitnessPrecision=[349,350,352].includes(target) ? require('./expense-witness-349-profile.cjs') : null;
+-  const expenseWitness=[346,349,350,352].includes(target) ? require('./expense-witness-346-profile.cjs') : null;
++  const paymentRefund=target===353 ? require('./payment-refund-353-profile.cjs') : null;
++  const companyHistory=[352,353].includes(target) ? require('./company-history-352-profile.cjs') : null;
++  const signedSettlementPrecision=[350,352,353].includes(target) ? require('./signed-settlement-350-profile.cjs') : null;
++  const expenseWitnessPrecision=[349,350,352,353].includes(target) ? require('./expense-witness-349-profile.cjs') : null;
++  const expenseWitness=[346,349,350,352,353].includes(target) ? require('./expense-witness-346-profile.cjs') : null;
+   need(typeof sourceTree==='string' && /^[0-9a-f]{40}$/u.test(sourceTree) &&
+     typeof migrations==='string' && path.isAbsolute(migrations) &&
+     Array.isArray(tails) && tails.length===target-295,'FORWARD_320_SOURCE');
+@@ -1676,7 +1693,7 @@ function readForward320({sourceTree,migrations,tails},target=329) {
+     need(hash(bytes)===row.sha256,'FORWARD_320_TAIL_DIGEST');
+     return bytes;
+   });
+-  return {sourceTree,tails:rows,sql,textDirect,paymentRemainder,upwardArchive,historicalTakeover,historicalSettlement,expenseWitness,expenseWitnessPrecision,signedSettlementPrecision,companyHistory};
++  return {sourceTree,tails:rows,sql,textDirect,paymentRemainder,upwardArchive,historicalTakeover,historicalSettlement,expenseWitness,expenseWitnessPrecision,signedSettlementPrecision,companyHistory,paymentRefund};
+ }
+ 
+ module.exports.withCombined320ContractPayment = (receipt,consume,material) => {
+@@ -1781,13 +1798,15 @@ module.exports.withCombined330MultiWitnessForProfile=(receipt,consume,material)=
+ const installExpenseWitness = async (receipt,consume,material) => {
+   const source=require('./contract-finance-source.json');
+   const expense=require('./expense-witness-346-profile.cjs');
+-  const company=material.mode==='company-history-352'?require('./company-history-352-profile.cjs'):undefined;
++  const refund=material.mode==='payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;
++  const company=refund||material.mode==='company-history-352'?require('./company-history-352-profile.cjs'):undefined;
+   const signed=company||material.mode==='signed-settlement-350'?require('./signed-settlement-350-profile.cjs'):undefined;
+   const precision=signed||material.mode==='expense-witness-349'?require('./expense-witness-349-profile.cjs'):undefined;
+-  const profile=company??signed??precision??expense;
++  const profile=refund??company??signed??precision??expense;
+   const historical=require('./historical-settlement-334-profile.cjs');
+   profile.assertSource(source,require('./multi-witness.cjs').final);
+   profile.assertRuntimeBaseline(require('./workspace/services/api/prisma/migration-baseline.cjs'));
++  let callbackFailure;
+   await withCombinedOrdinaryLoan(receipt,async context=>{
+     need(context.candidateTree===source.sourceTree,'EXPENSE_346_CONTEXT');
+     const historyCount=source.predecessor334.migrationCount-source.predecessor.migrationCount;
+@@ -1811,12 +1830,23 @@ const installExpenseWitness = async (receipt,consume,material) => {
+     }
+     if(company) need(equal(receipt.companyHistoryForward,{
+       count:company.count,ledgerSha256:company.ledgerSha256,sameIdentity:true,sourceTree:source.sourceTree,
+-      tails:source.tails.slice(signed.count-295).map(({name,sha256})=>({name,sha256}))
++      tails:source.tails.slice(signed.count-295,company.count-295).map(({name,sha256})=>({name,sha256}))
+     }),'EXPENSE_352_SUCCESSOR');
+-    await consume(context);
++    if(refund) {
++      const guard=require('./payment-execution-353.cjs');
++      const read=async()=>JSON.parse((await context.sql(guard.catalogSql)).stdout.trim());
++      const before=await read(); guard.assertCatalog(before);
++      let failure;
++      try { await consume(context); } catch(error) { failure=error; }
++      try { const after=await read(); guard.assertCatalog(after); need(equal(before,after),'EXPENSE_353_GUARD_CHANGED'); receipt.payment353CatalogPreserved=true; }
++      catch(error) { if(!failure) failure=error; }
++      callbackFailure=failure;
++    } else await consume(context);
+   },exactMultiWitness295,false,readForward320(material,profile.count));
++  if(callbackFailure) throw callbackFailure;
+   if(precision) need(receipt.expenseWitnessPrecisionCatalogAfterBusiness===true,'EXPENSE_349_POST_BUSINESS');
+-  if(signed) (company??signed).assertInstallation(receipt,source);
++  if(refund) require('./payment-execution-353.cjs').assertInstallation(receipt,source);
++  else if(signed) (company??signed).assertInstallation(receipt,source);
+   need(receipt.combinedAfterBusiness?.count===profile.count&&
+     receipt.combinedAfterBusiness?.ledgerSha256===profile.ledgerSha256&&
+     receipt.combinedAfterBusiness?.sameIdentity===true&&receipt.combinedAfterBusiness?.exactB7===true&&
+@@ -1840,6 +1870,7 @@ module.exports.withExpense295 = (receipt,lane,material) => {
+     'expense-witness-349':installExpenseWitness,
+     'signed-settlement-350':installExpenseWitness,
+     'company-history-352':installExpenseWitness,
++    'payment-refund-353':installExpenseWitness,
+   })[material.mode] : module.exports.withCombined295MultiWitness;
+   need(typeof install==='function','EXPENSE_295_INSTALL_MODE');
+   need(!material || mode!=='ORIGINAL_EXPENSE_HISTORICAL_NEGATIVES_295_SOURCE','EXPENSE_320_NEGATIVE_MUST_RETAIN_HISTORY');
+@@ -1852,7 +1883,7 @@ module.exports.withExpense295 = (receipt,lane,material) => {
+       need(receipt.expenseRecovery?.PrismaResolve===true&&receipt.expenseRecovery?.expectedFailure===true,
+         'EXPENSE_RECOVERY_COMPLETION');
+       assertOutsideWitness(289,JSON.parse((await context.sql(outsideWitnessSql(289,Boolean(material),
+-        ['upward-archive-332','historical-settlement-334','expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352'].includes(material?.mode)))).stdout.trim()));
++        ['upward-archive-332','historical-settlement-334','expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(material?.mode)))).stdout.trim()));
+       return;
+     }
+     need(mode==='ORIGINAL_EXPENSE_295_RETAINED_VALID_ONLY','EXPENSE_NEGATIVE_UNEXPECTED_CONTINUATION');
+@@ -1864,7 +1895,7 @@ module.exports.withExpense295 = (receipt,lane,material) => {
+       need(context.database===receipt.retainedFinanceValid.identity.database,'FINANCE_RETAINED_VALID_CONTEXT');
+       const material=require('./task12-expense-finance-retained-valid.json');
+       await verifyRetainedFinanceValid(material,context.sql);
+-      receipt.retainedFinanceValid['after'+(receipt.companyHistoryForward?.count??receipt.signedSettlementForward?.count??receipt.expenseWitnessPrecisionForward?.count??receipt.expenseWitnessForward?.count??receipt.forward320?.count??295)]=material.expected;
++      receipt.retainedFinanceValid['after'+(receipt.paymentRefundForward?.count??receipt.companyHistoryForward?.count??receipt.signedSettlementForward?.count??receipt.expenseWitnessPrecisionForward?.count??receipt.expenseWitnessForward?.count??receipt.forward320?.count??295)]=material.expected;
+     }else{
+       const legacyKey=await context.sql(`SELECT COALESCE("receiptConfirmationIdempotencyKey", '<NULL>')
+         FROM "ProjectExpenseRequest" WHERE "id"='receipt_valid_request'`);
+diff --git a/recovery/entry.cjs b/recovery/entry.cjs
+index 3228721c3..bddc9920e 100644
+--- a/recovery/entry.cjs
++++ b/recovery/entry.cjs
+@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
+ const lane=process.argv[2];
+ assert.ok(process.argv.length===3 && ['execution','finance'].includes(lane));
+ const source=require('./contract-finance-source.json');
+-const count=source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
++const count=source.mode==='payment-refund-353'?353:source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
+ const forward=count>295;
+ const material=forward?{mode:source.mode,sourceTree:source.sourceTree,
+   migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails}:undefined;
+@@ -17,7 +17,7 @@ Promise.resolve().then(()=>{
+   assert.equal(receipt.combinedAfterBusiness?.count,count);
+   assert.equal(receipt.combinedAfterBusiness?.ledgerSha256,source.ledgerSha256);
+   if(forward){
+-    const applied=receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
++    const applied=receipt.paymentRefundForward??receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
+     assert.equal(applied?.count,count);
+     assert.equal(applied?.sameIdentity,true);
+     assert.equal(receipt.forward320?.sameBaseB7,true);
+diff --git a/valid/entry.cjs b/valid/entry.cjs
+index c2542b6bf..a57bea17a 100644
+--- a/valid/entry.cjs
++++ b/valid/entry.cjs
+@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
+ const lane=process.argv[2];
+ assert.ok(process.argv.length===3 && ['execution','finance','receipt'].includes(lane));
+ const source=require('./contract-finance-source.json');
+-const count=source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
++const count=source.mode==='payment-refund-353'?353:source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
+ const forward=count>295;
+ const material=forward?{mode:source.mode,sourceTree:source.sourceTree,
+   migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails}:undefined;
+@@ -13,7 +13,7 @@ Promise.resolve().then(()=>require('./installer.cjs').withExpense295(receipt,lan
+   assert.equal(receipt.combinedAfterBusiness?.count,count);
+   assert.equal(receipt.combinedAfterBusiness?.ledgerSha256,source.ledgerSha256);
+   if(forward){
+-    const applied=receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
++    const applied=receipt.paymentRefundForward??receipt.companyHistoryForward??receipt.signedSettlementForward??receipt.expenseWitnessPrecisionForward??receipt.expenseWitnessForward??receipt.forward320;
+     assert.equal(applied?.count,count);
+     assert.equal(applied?.sameIdentity,true);
+     assert.equal(receipt.forward320?.sameBaseB7,true);
