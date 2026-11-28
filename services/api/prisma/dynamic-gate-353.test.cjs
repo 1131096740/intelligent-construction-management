@@ -88,4 +88,3 @@ test('payment retains its original top-level lane',()=>{
   assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }
 });
-
