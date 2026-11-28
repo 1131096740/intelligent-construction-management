@@ -1,8 +1,8 @@
 {
   "bank/overlay/services/api/src/database/project-affiliate-company-contract-db.spec.ts": {
     "kind": "full",
-    "material": "dccfd9315c5005d9fd90b905c938326b899b5c242a2d87f5769a2b83f54455a4.gz",
-    "sha256": "dccfd9315c5005d9fd90b905c938326b899b5c242a2d87f5769a2b83f54455a4"
+    "material": "c61b23e230215e3440230f306d1d02a1fb95b770811c968443dfd97fbe64854a.gz",
+    "sha256": "c61b23e230215e3440230f306d1d02a1fb95b770811c968443dfd97fbe64854a"
   },
   "bank/overlay/services/api/prisma/contract-finance-owned-ci.cjs": {
     "kind": "full",
@@ -17,6 +17,6 @@
   "bank/execution-files.json": {
     "kind": "execution-manifest",
     "material": "e58461424f84e7aeb2440c0f9b6c251c2b2fd668c4f1c7a673a8cf4748910890.gz",
-    "sha256": "7bccd43c34b40e9aea0e6552a3281543da1a7fe568822d9840af1816a1b3e686"
+    "sha256": "7431a24133b8485497f2a0f6869f077d8aac946d4917c2158160198ebf48b294"
   }
 }

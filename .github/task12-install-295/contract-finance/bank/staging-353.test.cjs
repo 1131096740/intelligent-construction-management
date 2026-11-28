@@ -16,6 +16,7 @@ test('353 bank overlay binds the exact current runtime and retains original twel
  assert.match(helper,/ledger\.slice\(0,352\)/);assert.match(helper,/ledger\?\.length !== 353/);
  assert.match(helper,/c04b6e42e85d05c541085b39707c69c180098138978723da479d0e7e1c2fd520/);
  const spec=fs.readFileSync(path.join(dest,'bank/overlay/services/api/src/database/project-affiliate-company-contract-db.spec.ts'),'utf8');
+ assert.match(spec,/JG_BANK_EXACT_352!=="1" && process\.env\.JG_BANK_EXACT_353!=="1"/);
  const titles=require('./original-titles.json');assert.equal(titles.length,12);
  for(const title of titles) assert.ok(spec.includes(title),title);
  assert.match(createHash('sha256').update(fs.readFileSync(path.join(dest,'bank/execution-files.json'))).digest('hex'),/^[a-f0-9]{64}$/);
