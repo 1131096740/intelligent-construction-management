@@ -561,6 +561,8 @@ profiles.issue426_company_refund_352 = {
 profiles.issue426_company_refund_353 = {
   file: 'src/database/issue426-company-refund-projection.pg.spec.ts',
   sourceDigest: 'fe6801269058d569eeaafab74c8711acc6ba69c9e2785e822b20293647fb6f2f',
+  fixtureDigest: '7d9d6005f6033ff8933b34269d5fe9107d21d7bf622976b353ddc27db0d25f80',
+  fixturePatch: 'issue426-company-refund-353.fixture.patch',
   orderedDatabaseKey: 'JG_ORDERED_ISSUE333_DATABASE',
   databaseUrlKey: 'ISSUE426_COMPANY_REFUND_DATABASE_URL',
   enableKey: 'ISSUE426_COMPANY_REFUND_RUN',
