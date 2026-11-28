@@ -33,7 +33,7 @@ test('local dynamic runner admits exact 353 refund scope and rejects an unported
   const result=resolveGroupCommand(group,{candidateSha:sha,migrationCount:353});
   assert.equal(result.command,'bash');
   assert.deepEqual(result.args.slice(1),[sha,'issue400_353','--payment-refund-353']);
-  assert.throws(()=>resolveGroupCommand({...group,id:'payment_execution'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
+  assert.throws(()=>resolveGroupCommand({...group,id:'project_expense_execution'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
   assert.throws(()=>resolveGroupCommand(group,{migrationCount:353}),/完整候选 SHA/);
 });
 
@@ -79,4 +79,12 @@ test('A28 maps to its original continuation lane and A29 is not invented as an i
  assert.deepEqual(gate.commandFor353('historical_takeover_a28','candidate'),[
   '.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh','candidate','historical-takeover-a28','--payment-refund-353']);
  assert.equal(gate.commandFor353('historical_takeover_a29','candidate'),undefined);
+});
+
+
+test('payment, onboarding and procurement retain their original top-level lanes',()=>{
+ for(const id of ['payment_execution','employee_onboarding','general_procurement']) {
+  const before=old.commandFor352(id,'candidate');
+  assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
+ }
 });
