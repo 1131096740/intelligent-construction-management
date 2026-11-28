@@ -31,6 +31,19 @@ const count=expenseProfile?expenseProfile.count:historicalSettlement334?334:upwa
 const receipt = {schemaVersion:1,purpose:'CONTRACT_FINANCE_CORE_OR_PAYMENT_EXACT_'+count,
   scope:mode,sourceSha:source.sourceSha,migrationSha256:forward?source.tails.at(-1).sha256:digest,stages:['INPUTS'],status:'STOPPED'};
 
+function classifyCoreFailure(error) {
+  const diagnostic=error?.diagnostic;
+  const kinds=['MODULE_NOT_FOUND','ASSERTION','TIMEOUT','OTHER'];
+  const names=['src/database/contract-business-entry-http.spec.ts','src/database/company-transfer-http-postgres.spec.ts'];
+  return {
+    ...(typeof error?.failedTest==='string' && /^[a-f0-9]{64}$/u.test(error.failedTest) ? {failedTest:error.failedTest} : {}),
+    ...(Number.isSafeInteger(error?.passed) && error.passed>=0 ? {passed:error.passed} : {}),
+    diagnostic:{kind:kinds.includes(diagnostic?.kind)?diagnostic.kind:'UNAVAILABLE',
+      ...Object.fromEntries(['status','expected','received'].filter(key=>Number.isInteger(diagnostic?.[key]) && diagnostic[key]>=100 && diagnostic[key]<=599).map(key=>[key,diagnostic[key]]))},
+    completedSuites:Array.isArray(error?.completedSuites)?error.completedSuites.filter(row=>names.includes(row?.file) && Number.isSafeInteger(row.passed) && row.passed>=0 && Number.isSafeInteger(row.skipped) && row.skipped>=0).map(({file,passed,skipped})=>({file,passed,skipped})):[],
+  };
+}
+
 async function main() {
   assert.equal(process.argv.length,3);
   assert.ok(['core','payment'].includes(mode));
@@ -79,7 +92,11 @@ async function main() {
       const table='public.jg_signed_settlement_attachment_witness_key';
       await context.sql(`INSERT INTO ${table}("key") VALUES(decode('${key}','hex'));`);
       try {
-        receipt.finance=await verify(mode,context,count,key);
+        try { receipt.finance=await verify(mode,context,count,key); }
+        catch(error) {
+          receipt.coreFailureDiagnostic=classifyCoreFailure(error);
+          throw error;
+        }
       } finally {
         await context.sql(`DELETE FROM ${table} WHERE "key"=decode('${key}','hex');`);
         const {stdout}=await context.sql(`SELECT NOT EXISTS(SELECT FROM ${table});`);

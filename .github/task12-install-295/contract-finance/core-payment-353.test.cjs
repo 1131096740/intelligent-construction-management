@@ -15,3 +15,12 @@ test('consumer failure is surfaced after installer cleanup and before later asse
   const forward=text.indexOf('assert.equal(receipt.forward320.sourceTree');
   assert.ok(install>=0 && failure>install && forward>failure);
 });
+
+test('failure diagnostics retain only bounded safe categories',()=>{
+  const text=fs.readFileSync(require.resolve('./core-payment-entry.cjs'),'utf8');
+  const start=text.indexOf('function classifyCoreFailure('), end=text.indexOf('\nasync function main()',start);
+  assert.ok(start>=0 && end>start);
+  const classify=new Function(text.slice(start,end)+'; return classifyCoreFailure;')();
+  assert.deepEqual(classify({failedTest:'a'.repeat(64),passed:2,diagnostic:{kind:'ASSERTION',expected:200,received:403,status:500,private:'secret'},message:'secret'}),{failedTest:'a'.repeat(64),passed:2,diagnostic:{kind:'ASSERTION',expected:200,received:403,status:500},completedSuites:[]});
+  assert.deepEqual(classify({failedTest:'secret',passed:-1,diagnostic:{kind:'secret',status:999},completedSuites:[{file:'secret',passed:1,skipped:0}]}),{diagnostic:{kind:'UNAVAILABLE'},completedSuites:[]});
+});
