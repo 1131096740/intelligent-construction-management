@@ -2,12 +2,12 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == text-direct-353 || $5 == funded-352 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == competition-353 || $5 == ledger-loss-353 || $5 == standard-353 || $5 == text-direct-353 || $5 == funded-352 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
 variant=${5-}
 funded=false
 if [[ $variant == funded-352 ]]; then funded=true; variant=text-direct-352; fi
 case "$variant" in
-  ''|text-direct-353|standard-330|standard-331|standard-332|standard-334|standard-346|text-direct-346|standard-349|text-direct-349|standard-352|text-direct-352|ledger-loss-330|ledger-loss-331|ledger-loss-332|ledger-loss-346|ledger-loss-352|competition-331|competition-332|competition-346|competition-352) ;;
+  ''|competition-353|ledger-loss-353|standard-353|text-direct-353|standard-330|standard-331|standard-332|standard-334|standard-346|text-direct-346|standard-349|text-direct-349|standard-352|text-direct-352|ledger-loss-330|ledger-loss-331|ledger-loss-332|ledger-loss-346|ledger-loss-352|competition-331|competition-332|competition-346|competition-352) ;;
   *) exit 64 ;;
 esac
 [[ $# == 4 || -n $variant ]] || exit 64
@@ -30,7 +30,7 @@ count=$(node -e '
   console.log(count);
 ' "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan")
 if [[ $count == 346 && $variant != ledger-loss-346 && $variant != competition-346 && $variant != standard-346 && $variant != text-direct-346 ]]; then exit 64; fi
-if [[ $count == 353 && $variant != text-direct-353 ]]; then exit 64; fi
+if [[ $count == 353 && $variant != text-direct-353 && $variant != standard-353 && $variant != competition-353 && $variant != ledger-loss-353 ]]; then exit 64; fi
 if [[ $count == 352 && $variant != standard-352 && $variant != text-direct-352 && $variant != ledger-loss-352 && $variant != competition-352 ]]; then exit 64; fi
 if [[ $count == 349 && $variant != standard-349 && $variant != text-direct-349 ]]; then exit 64; fi
 if [[ $count == 334 && -n $variant && $variant != standard-334 ]]; then exit 64; fi
@@ -47,7 +47,7 @@ case "$variant" in
   '') if (( count >= 330 )); then purpose=TASK425_TEXT_DIRECT_FINANCE_$count; fi ;;
 esac
 if [[ $funded == true ]]; then purpose=TASK400_FUNDED_OWNER_352; fi
-if [[ $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
+if [[ $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
   [[ $plan == "$repo/.github/task12-install-295/contract-finance" && $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$repo/.github/task12-install-290/standard/fixtures") ]] || exit 65
   cmp -s "$prepared/source.json" <(node "$plan/check-ledger.cjs" "$repo" "$sha" "$(if [[ $count == 353 ]]; then printf %s --payment-refund-353; elif [[ $count == 352 ]]; then printf %s --company-history-352; else printf %s "--expense-witness-$count"; fi)") || exit 65
@@ -91,17 +91,21 @@ if (( count >= 330 )); then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-ledger-loss-331.patch"
       [[ $(runner_sha) == af42b4c2fb8489cd6560b8dfb2775f4880ed806730e9e00d36073ebd1bb89b29 ]] || exit 65
     fi
-    if [[ $count == 332 || $count == 346 || $count == 352 ]]; then
+    if [[ $count == 332 || $count == 346 || $count == 352 || $count == 353 ]]; then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-ledger-loss-332.patch"
       [[ $(runner_sha) == f999f4eeeecee567a8391c5aa9d46e9102648bb285d6e849af720491c38878db ]] || exit 65
     fi
-    if [[ $count == 346 || $count == 352 ]]; then
+    if [[ $count == 346 || $count == 352 || $count == 353 ]]; then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-ledger-loss-346.patch"
       [[ $(runner_sha) == 2987bc05d395030c264c4a55def4e6b0e771e851dac47c13935fded0648d9ce2 ]] || exit 65
     fi
-    if [[ $count == 352 ]]; then
+    if [[ $count == 352 || $count == 353 ]]; then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-ledger-loss-352.patch"
       [[ $(runner_sha) == c95fda992ce629d1fdf415a4508b46c381da1537f3e3129583ce7d03ce6baa34 ]] || exit 65
+      if [[ $count == 353 ]]; then
+        patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-ledger-loss-353.patch"
+        [[ $(runner_sha) == cfda7af4d2889358aceaacba5f1f8fb928be634904d8ebb8cbe30d68f849c99b ]] || exit 65
+      fi
     fi
   elif (( count >= 331 )); then
     patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-331.patch"
@@ -113,17 +117,21 @@ if (( count >= 330 )); then
       patch --batch --forward --fuzz=0 --silent "$spec" < "$plan/task398-competition-spec-331.patch"
       [[ $(runner_sha) == e5bc00fab58ecac6786b9bc6a8228f6af3906c8a093bedea2a052bcd9a02973b ]] || exit 65
       [[ $(sha256sum "$spec" | cut -d' ' -f1) == 05bfdec5b4e12815b6ca7c3ea9345d44b4c27ab77a52223f62ccbda18187ad1c ]] || exit 65
-      if [[ $count == 332 || $count == 346 || $count == 352 ]]; then
+      if [[ $count == 332 || $count == 346 || $count == 352 || $count == 353 ]]; then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-competition-runner-332.patch"
         [[ $(runner_sha) == 75de360063ce1d7a60abacaf015e2718aab99fc871995bea9e127fe6adeba924 ]] || exit 65
       fi
-      if [[ $count == 346 || $count == 352 ]]; then
+      if [[ $count == 346 || $count == 352 || $count == 353 ]]; then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-competition-runner-346.patch"
         [[ $(runner_sha) == 4838c88e40550af557caadd31cb1d4a6c6b3ab83fa306bc551dec5a7687c2193 ]] || exit 65
       fi
-      if [[ $count == 352 ]]; then
+      if [[ $count == 352 || $count == 353 ]]; then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-competition-352.patch"
         [[ $(runner_sha) == 5544bb7445e1f80cc3a80d7f5df31edda25b2083b4e110db54a3e665183c21a4 ]] || exit 65
+      if [[ $count == 353 ]]; then
+        patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-competition-353.patch"
+        [[ $(runner_sha) == 62e8fea83923c5eaaff35ddfc3b6afc78cbe8fb42045aa984c218f0018f0750b ]] || exit 65
+      fi
       fi
     elif (( count >= 332 )); then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-332.patch"
@@ -147,6 +155,10 @@ if (( count >= 330 )); then
       if (( count == 353 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-353.patch"
         [[ $(runner_sha) == d78b8c17acb67fff45cf9041029181f9d7b92cdca3b29b156235e763f5e655b9 ]] || exit 65
+        if [[ $variant == standard-353 ]]; then
+          patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-mode-353.patch"
+          [[ $(runner_sha) == 4cc1c121df16e40a71015ddccbcc388766d916390ad6b4b3e6d1244e10d0e7c6 ]] || exit 65
+        fi
       fi
       if [[ -z $variant || $variant == text-direct-353 || $variant == text-direct-346 || $variant == text-direct-349 || $variant == text-direct-352 ]]; then
         relative=services/api/src/database/task16-text-agreement-payments.http.pg.spec.ts
@@ -258,7 +270,7 @@ if (( count >= 334 )); then
     fi
     chmod 0644 "$installer"
     if [[ ${6:-} == --host-only ]]; then
-      if [[ $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
+      if [[ $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
         node --check "$runner"
         node --check "$installer"
         node --check "$entry"

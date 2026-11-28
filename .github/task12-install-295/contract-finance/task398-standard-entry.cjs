@@ -87,6 +87,10 @@ async function run(){
       count:330,ledgerSha256:source.predecessor330.ledgerSha256,sameIdentity:true,sameBaseB7:true
     });
   }
+  if(refund && (standard || ledgerLoss || competition)){
+    assert.equal(receipt.refund353GrantsRestored,true);
+    assert.equal(receipt.refund353GuardsPreserved,true);
+  }
   if(textFinance){
     assert.deepEqual(receipt.finance,{passed:1,skipped:0});
   }else{
