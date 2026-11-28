@@ -529,7 +529,7 @@ profiles.issue400_353 = { ...profiles.issue400_352, requiredMigrationCount: 353,
   fixtureDigest: 'a169b35c8df4977ce71c8f894d7c2d7115d9e0a74e30f252ca21b8122bad636a',
   fixturePatch: 'issue400-353.fixture.patch',
   requiredTerminalMigration: '20261129022000_payment_refund_effective_execution',
-  requiredTerminalMigrationSha256: '465d2b78edd29f2b2f630f7a1403cd7f8fda6d37f89b36735864e20fee9363ed' };
+  requiredTerminalMigrationSha256: '9046d27b3b86a10a3e25b8954a6fb83eb71a727b4f0c6d18914de2709bc6a2d4' };
 profiles.issue416_his_352 = {
   ...profiles.issue416_his_352,
   fixturePatch: 'issue416-his-352.fixture.patch',
