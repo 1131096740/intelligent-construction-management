@@ -15,6 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
+import { safeFundedDiagnostic } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -191,24 +192,27 @@ run("corrects an actually funded payment and preserves account facts", async () 
       expect(result.netPaidCents).toBe(amount);
       const observedBalance = await accountBalance();
       if (observedBalance !== expectedBalance) {
-        const latest = await owner.fundAccountBalanceRegistration.findFirstOrThrow({
-          where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true }
+        const diagnostic = await safeFundedDiagnostic(async () => {
+          const latest = await owner.fundAccountBalanceRegistration.findFirstOrThrow({
+            where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true }
+          });
+          const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
+            where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
+          });
+          const funding = await owner.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
+          const ownerAvailable = await availableRegisteredBalance(owner as never, latest);
+          return {
+            expectedDelta: result.amountDeltaCents === (amount === "8000" ? "2000" : "-4000"),
+            registrationPresent: Boolean(result.fundRegistrationId), registrationIsLatest: result.fundRegistrationId === latest.id,
+            fundingAccountMatches: funding?.accountId === account.id,
+            ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === (amount === "8000" ? "120.0000" : "140.0000"),
+            ownerAvailableIsExpected: ownerAvailable.balanceYuan?.toFixed(4) === expectedBalance,
+            runtimeVersionMatchesOwner: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
+            ownerSourceCount: latest.sources.length,
+            unresolvedAllocations: ownerAvailable.pendingAllocations.length
+          };
         });
-        const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
-          where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
-        });
-        const funding = await owner.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
-        const ownerAvailable = await availableRegisteredBalance(owner as never, latest);
-        console.info("TASK400_FUNDED_DIAGNOSTIC", JSON.stringify({
-          expectedDelta: result.amountDeltaCents === (amount === "8000" ? "2000" : "-4000"),
-          registrationPresent: Boolean(result.fundRegistrationId), registrationIsLatest: result.fundRegistrationId === latest.id,
-          fundingAccountMatches: funding?.accountId === account.id,
-          ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === (amount === "8000" ? "120.0000" : "140.0000"),
-          ownerAvailableIsExpected: ownerAvailable.balanceYuan?.toFixed(4) === expectedBalance,
-          runtimeVersionMatchesOwner: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
-          ownerSourceCount: latest.sources.length,
-          unresolvedAllocations: ownerAvailable.pendingAllocations.length
-        }));
+        console.info("TASK400_FUNDED_DIAGNOSTIC", JSON.stringify(diagnostic));
       }
       expect(observedBalance).toBe(expectedBalance);
       expect((await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key })).idempotent).toBe(true);
