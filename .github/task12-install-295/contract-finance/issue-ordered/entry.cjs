@@ -104,10 +104,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
   let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore, companyAclBefore;
-  let companyAcl;
+  let companyAcl, diagnosticAcl, diagnosticAclBefore;
   let captureFailure = () => {};
   let restrictedRoleMayExist = false, runtimeGrantAttempted = false;
-  const projectionRuntime = scope === 'issue426_company_refund_353';
+  const diagnosticMode = scope === 'issue426_company_refund_diagnostic_353';
+  const projectionRuntime = scope === 'issue426_company_refund_353' || diagnosticMode;
   const paymentGuardsSql = `SELECT json_build_object(
     'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
       'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname)
@@ -186,6 +187,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       runtimeGrantAttempted = true;
       await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
       assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');
+      if (diagnosticMode) {
+        diagnosticAcl = require('./issue426-acl-diagnostic-db.cjs');
+        diagnosticAclBefore = JSON.parse((await sql(`SELECT coalesce(json_agg(q),'[]'::json) FROM (${diagnosticAcl.snapshotSql}) q;`)).stdout.trim());
+        diagnosticAcl.validate(diagnosticAclBefore);
+      }
     }
     receipt.consumerPhase = 'RESTRICTED_GRANTS_PRECHECK';
     paymentGrantsBefore = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
@@ -199,6 +205,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   }
   const work = fs.mkdtempSync(path.join(workDir, scope + '-'));
   const reportFile = path.join(work, 'jest.json');
+  const diagnosticFile = path.join(work, 'diagnostic.json');
   const secret = () => randomBytes(32).toString('hex');
   receipt.consumerPhase = 'BUSINESS_TEST';
   receipt.stages.push(profile.stage);
@@ -218,6 +225,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       ...(profile.enableSettledReturn && { RUN_ISSUE435_SETTLED_RETURN: '1' }),
       ...(profile.databaseUrlKey && { [profile.databaseUrlKey]: ownerUrl }),
       ...(projectionRuntime && { ISSUE426_COMPANY_REFUND_APP_DATABASE_URL: runtimeUrl }),
+      ...(diagnosticMode && { ISSUE426_ACL_DIAGNOSTIC_OUT: diagnosticFile }),
       ...(writeSecret && { OPERATING_LEDGER_DB_WRITE_SECRET: writeSecret }),
       FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_ROOT: path.join(work, 'files'),
       FILE_DOWNLOAD_SECRET: secret(), JWT_ACCESS_SECRET: secret(), JWT_REFRESH_SECRET: secret(),
@@ -229,6 +237,18 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     catch { postgresDenied = 'UNAVAILABLE'; }
   }
   const { report, error: reportError } = readJestReport(reportFile, fs);
+  if (diagnosticMode) {
+    try {
+      const data = fs.readFileSync(diagnosticFile, 'utf8');
+      assert.ok(data.length < 65536);
+      const result = JSON.parse(data);
+      assert.ok(['PATH_COMPLETED','ATTEMPT_ERROR','OTHER_FAILURE','UNKNOWN_OBJECT','REPEATED_DENIAL','NO_DIFFERENCE','GRANT_ERROR','INVALID_DIFFERENCE'].includes(result.outcome));
+      assert.ok(['OK','MISMATCH','ERROR'].includes(result.cleanup));
+      assert.ok(Array.isArray(result.events) && result.events.every(({object,difference}) => Object.hasOwn(diagnosticAcl.groups,object) && Array.isArray(difference) && difference.every(column => diagnosticAcl.groups[object].includes(column))));
+      receipt.companyReadDiagnostic = { outcome: result.outcome, cleanup: result.cleanup, events: result.events,
+        ...(result.firstFailure && { firstFailure: { code: '42501', object: Object.hasOwn(diagnosticAcl.groups,result.firstFailure.object) ? result.firstFailure.object : 'UNKNOWN' } }) };
+    } catch { receipt.companyReadDiagnostic = { outcome: 'UNAVAILABLE' }; }
+  }
   const rows = report?.testResults?.[0]?.assertionResults ?? [];
   const counts = { registered: report?.numTotalTests, passed: report?.numPassedTests,
     skipped: report?.numPendingTests, processExit: child.status };
@@ -276,6 +296,16 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
         receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
       }]);
     }
+    if (diagnosticMode && diagnosticAclBefore) checks.push(['diagnostic_column_acl_restore', async () => {
+      for (const object of Object.keys(diagnosticAcl.groups)) {
+        const command = diagnosticAcl.command(diagnosticAclBefore,object,'REVOKE');
+        if (command.sql) await sql(command.sql);
+      }
+      const restored = JSON.parse((await sql(`SELECT coalesce(json_agg(q),'[]'::json) FROM (${diagnosticAcl.snapshotSql}) q;`)).stdout.trim());
+      diagnosticAcl.validate(restored);
+      assert.deepEqual(restored,diagnosticAclBefore,'ISSUE426_DIAGNOSTIC_ACL_RESTORED');
+      receipt.companyDiagnosticAclRestored = true;
+    }]);
     if (projectionRuntime && companyAclBefore) checks.push(['runtime_column_acl_restore', async () => {
       const revokeSql = companyAcl.commands(companyAclBefore, 'REVOKE');
       if (revokeSql) await sql(revokeSql);
@@ -347,7 +377,12 @@ async function main() {
     await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });
     assert.ok(!receipt.consumerFailure && !receipt.consumerCleanupFailure, 'ISSUE_ORDERED_CONSUMER_FAILED');
     assert.ok(receipt.postBusinessChecks?.length > 0 && receipt.postBusinessChecks.every(item => item.status === 'passed'), 'ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED');
-    if (projectionRuntime) assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
+    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
+    if (scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyDiagnosticAclRestored, true, 'ISSUE426_DIAGNOSTIC_ACL_RESTORED');
+    if (scope === 'issue426_company_refund_diagnostic_353') {
+      assert.equal(receipt.companyReadDiagnostic?.outcome, 'PATH_COMPLETED', 'ISSUE426_DIAGNOSTIC_INCOMPLETE');
+      assert.equal(receipt.companyReadDiagnostic?.cleanup, 'OK', 'ISSUE426_DIAGNOSTIC_CLEANUP');
+    }
     ledgerProfile.assertInstallation(receipt, source);
   } else if (company) {
     await withCombinedCompanyHistory352(receipt, consume, { ...source, ...material });

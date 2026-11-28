@@ -573,6 +573,12 @@ profiles.issue426_company_refund_353 = {
   requiredTerminalMigration: profiles.issue400_353.requiredTerminalMigration,
   requiredTerminalMigrationSha256: profiles.issue400_353.requiredTerminalMigrationSha256
 };
+profiles.issue426_company_refund_diagnostic_353 = {
+  ...profiles.issue426_company_refund_353,
+  fixtureDigest: 'b46464bd01a8b0bb4b6e31d984d5103cad16d0d3cb50f6dd2c343b9d0865897d',
+  fixturePatch: 'issue426-company-refund-diagnostic-353.fixture.patch',
+  stage: 'ISSUE426_COMPANY_REFUND_DIAGNOSTIC_JEST'
+};
 
 function profileFor(scope) {
   assert.ok(Object.hasOwn(profiles, scope), 'ORDERED_334_SCOPE');

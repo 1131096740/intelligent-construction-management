@@ -153,9 +153,14 @@ fi
 if [[ $mode == payment-refund-353 ]]; then
   args+=(--mount "type=bind,src=$base/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly")
 fi
-if [[ $scope == issue426_company_refund_353 ]]; then
+if [[ $scope == issue426_company_refund_353 || $scope == issue426_company_refund_diagnostic_353 ]]; then
   args+=(--mount "type=bind,src=$plan/issue426-company-read-acl.cjs,dst=/qualification/issue426-company-read-acl.cjs,readonly"
     --mount "type=bind,src=$plan/issue426-company-read-acl.json,dst=/qualification/issue426-company-read-acl.json,readonly")
+fi
+if [[ $scope == issue426_company_refund_diagnostic_353 ]]; then
+  for file in issue426-acl-diagnostic.cjs issue426-acl-diagnostic-db.cjs issue426-diagnostic-read-groups.json; do
+    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+  done
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
