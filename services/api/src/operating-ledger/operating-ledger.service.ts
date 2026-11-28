@@ -677,7 +677,7 @@ export class OperatingLedgerService {
           sourceBusinessId: input.sourceBusinessId
         }
       },
-      include: { impacts: true }
+      select: { ...{ id: true, projectId: true, occurredAt: true, confirmedAt: true, sourceVersion: true, sourceBusinessCode: true, affiliateAssignmentId: true, affiliateBusinessPartyVersionId: true, affiliateNameSnapshot: true, affiliateCreditCodeSnapshot: true, operatingLedgerEffectiveDateSnapshot: true, isBeforeOperatingLedgerEffectiveDate: true, historicalTakeoverBatchId: true, factKind: true, operatingLevel: true, evidenceLevel: true, amountCents: true, numericProtocolVersion: true, amountYuan: true, currencyCode: true, direction: true, debtorSubjectKind: true, debtorSubjectId: true, creditorSubjectKind: true, creditorSubjectId: true, approvedPayerSubjectKind: true, approvedPayerSubjectId: true, actualPayerSubjectKind: true, actualPayerSubjectId: true, payeeSubjectKind: true, payeeSubjectId: true, costBearingCompanySubjectKind: true, costBearingCompanySubjectId: true, subjectSnapshot: true, sourceSnapshot: true, basisSnapshot: true, entryKind: true, adjustsFactId: true, confirmedByUserId: true, paymentExecutionId: true, fundExecutionId: true, fundExecutionCaseId: true, sourceType: true, sourceBusinessId: true }, impacts: { select: { id: true } } }
     });
     if (entryKind === "reversal" && adjustmentTarget && allowPartialReversal) {
       const reversedAmountCents = adjustmentTarget.adjustments
@@ -826,7 +826,8 @@ export class OperatingLedgerService {
           sourceBusinessId: input.sourceBusinessId,
           sourceImpactKey: impact.sourceImpactKey
         }
-      }
+      },
+      select: { id: true, factId: true, projectId: true, impactKind: true, amountCents: true, numericProtocolVersion: true, amountYuan: true, direction: true, subjectRole: true, subjectKind: true, subjectId: true, costCategoryCode: true, fundPurpose: true, description: true, impactSnapshot: true, paymentExecutionId: true, fundExecutionId: true, fundExecutionCaseId: true, executionAllocationLineId: true }
     });
     if (existing) {
       assertCompatibleImpact(existing, factId, projectId, impact, impactSnapshot);

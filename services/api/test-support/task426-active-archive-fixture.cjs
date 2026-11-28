@@ -1,5 +1,78 @@
 'use strict';
 const assert = require('node:assert/strict');
+const readColumns = {
+  "OperatingFact": [
+    "id",
+    "projectId",
+    "occurredAt",
+    "confirmedAt",
+    "sourceVersion",
+    "sourceBusinessCode",
+    "affiliateAssignmentId",
+    "affiliateBusinessPartyVersionId",
+    "affiliateNameSnapshot",
+    "affiliateCreditCodeSnapshot",
+    "operatingLedgerEffectiveDateSnapshot",
+    "isBeforeOperatingLedgerEffectiveDate",
+    "historicalTakeoverBatchId",
+    "factKind",
+    "operatingLevel",
+    "evidenceLevel",
+    "amountCents",
+    "numericProtocolVersion",
+    "amountYuan",
+    "currencyCode",
+    "direction",
+    "debtorSubjectKind",
+    "debtorSubjectId",
+    "creditorSubjectKind",
+    "creditorSubjectId",
+    "approvedPayerSubjectKind",
+    "approvedPayerSubjectId",
+    "actualPayerSubjectKind",
+    "actualPayerSubjectId",
+    "payeeSubjectKind",
+    "payeeSubjectId",
+    "costBearingCompanySubjectKind",
+    "costBearingCompanySubjectId",
+    "subjectSnapshot",
+    "sourceSnapshot",
+    "basisSnapshot",
+    "entryKind",
+    "adjustsFactId",
+    "confirmedByUserId",
+    "paymentExecutionId",
+    "fundExecutionId",
+    "fundExecutionCaseId",
+    "sourceType",
+    "sourceBusinessId"
+  ],
+  "OperatingImpactEntry": [
+    "id",
+    "factId",
+    "projectId",
+    "impactKind",
+    "amountCents",
+    "numericProtocolVersion",
+    "amountYuan",
+    "direction",
+    "subjectRole",
+    "subjectKind",
+    "subjectId",
+    "costCategoryCode",
+    "fundPurpose",
+    "description",
+    "impactSnapshot",
+    "paymentExecutionId",
+    "fundExecutionId",
+    "fundExecutionCaseId",
+    "executionAllocationLineId",
+    "sourceType",
+    "sourceBusinessId",
+    "sourceImpactKey"
+  ]
+};
+const readColumnValues = Object.entries(readColumns).flatMap(([table, columns]) => columns.map(column => `('${table}','${column}')`)).join(',');
 
 // Isolated synthetic database only. The legacy boolean voucher reader exposes
 // owner-settlement binding existence for arbitrary known file IDs; this is an
@@ -10,6 +83,14 @@ function render({ role, projectId, versionId }, action) {
   assert.match(versionId, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
   assert.ok(['install','remove'].includes(action));
   if (action === 'remove') return `BEGIN;
+    DO $acl$ DECLARE r record; BEGIN
+      FOR r IN SELECT table_name,column_name FROM public.jg_task426_read_acl_delta LOOP
+        EXECUTE format('REVOKE SELECT (%I) ON public.%I FROM %I',r.column_name,r.table_name,'${role}');
+        IF has_column_privilege('${role}',format('public.%I',r.table_name),r.column_name,'SELECT') THEN
+          RAISE EXCEPTION 'TASK426_ACTIVE_ARCHIVE_READ_ACL_RESTORE'; END IF;
+      END LOOP;
+    END $acl$;
+    DROP TABLE public.jg_task426_read_acl_delta;
     REVOKE UPDATE ("constructionEnterpriseLockedAt") ON public."Project" FROM "${role}";
     REVOKE UPDATE (id) ON public."ProjectAffiliateAssignment" FROM "${role}";
     REVOKE EXECUTE ON FUNCTION public.jg_project_owner_settlement_voucher_bound(text) FROM "${role}";
@@ -32,7 +113,18 @@ function render({ role, projectId, versionId }, action) {
       OR has_function_privilege('${role}','public.jg_lock_normal_generated_archive_assignment_v1(text)','EXECUTE')
       OR has_function_privilege('${role}','public.jg_project_owner_settlement_voucher_bound(text)','EXECUTE')
       OR to_regprocedure('public.jg_task426_scope_lock_guard()') IS NOT NULL
+      OR to_regclass('public.jg_task426_read_acl_delta') IS NOT NULL
       THEN RAISE EXCEPTION 'TASK426_ACTIVE_ARCHIVE_ACL_BASELINE'; END IF; END $check$;
+    CREATE TABLE public.jg_task426_read_acl_delta (table_name text NOT NULL, column_name text NOT NULL);
+    REVOKE ALL ON public.jg_task426_read_acl_delta FROM PUBLIC;
+    INSERT INTO public.jg_task426_read_acl_delta
+      SELECT v.table_name,v.column_name FROM (VALUES ${readColumnValues}) v(table_name,column_name)
+      WHERE NOT has_column_privilege('${role}',format('public.%I',v.table_name),v.column_name,'SELECT');
+    DO $acl$ DECLARE r record; BEGIN
+      FOR r IN SELECT table_name,column_name FROM public.jg_task426_read_acl_delta LOOP
+        EXECUTE format('GRANT SELECT (%I) ON public.%I TO %I',r.column_name,r.table_name,'${role}');
+      END LOOP;
+    END $acl$;
     CREATE FUNCTION public.jg_task426_scope_lock_guard() RETURNS trigger
     LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $guard$
     BEGIN
@@ -60,4 +152,4 @@ function render({ role, projectId, versionId }, action) {
     GRANT EXECUTE ON FUNCTION public.jg_project_owner_settlement_voucher_bound(text) TO "${role}";
     COMMIT;`;
 }
-module.exports = { render };
+module.exports = { render, readColumns };
