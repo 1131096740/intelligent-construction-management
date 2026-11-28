@@ -1,6 +1,6 @@
 --- run-task398-shared-standard-local.cjs
 +++ run-task398-shared-standard-local.cjs
-@@ -215,12 +215,12 @@
+@@ -215,15 +215,16 @@
   const requirements=require("./task16-current259-voucher-acl.requirements.json");
   const plan=runtimePlan();
   // The current browser reads use late-migration facts projected by the API.
@@ -15,7 +15,11 @@
    // Filters and relation keys used by the public-cash cost projection.
    browserReads.OperatingCostAttributionConfirmation.push("expenseCashCostLinkId","reviewedAt","attributedAmountCents");
    browserReads.PaymentExecutionRefund.push("expenseClaimPaymentExecutionId");
-@@ -266,6 +266,14 @@
++  if(ownedMigrationBaseline?.expectedDirectoryCount===353) browserReads.PaymentExecutionRefund.push("executionType","projectId","accountId","createdAt");
+   browserReads.ExpensePublicCashCostLink=["id","operationalPaymentId","costImpactId","amountCents"];
+  }
+  for(const [table,select] of Object.entries(browserReads)){
+@@ -266,6 +267,14 @@
    }).join(" AND ");
    const proof=await sql("jg_task01_owner",`SELECT CASE WHEN ${exact} THEN 'TASK398_BROWSER_READ_SCOPE_OK' END;`);
    if(!proof.includes("TASK398_BROWSER_READ_SCOPE_OK"))throw new Error("TASK398_BROWSER_READ_SCOPE");
@@ -30,7 +34,7 @@
   }
   if(transferScenario){
    const transferCheck=await sql("jiangkong",`SELECT CASE WHEN
-@@ -364,7 +372,7 @@
+@@ -364,7 +373,7 @@
    const knownTitle="rejects a project source gap, then shares three valid instalments and supplements the voucher";
    const reportFile=path.join(privateLogDir,"standard-290-jest.json");
    const selection=standard290||browser290?["--json","--outputFile",reportFile]:[];
@@ -39,7 +43,7 @@
    browserDiagnostics?.markBrowserPhase(browser290,"JEST_SCENARIO");
    const output=command("pnpm",["--filter","@jiangkong/api","exec","jest","--runInBand",...scenarios,...selection],{
     env,timeout:300000,onFailure:browserDiagnostics?result=>browserDiagnostics.recordBrowserJestFailure(browser290,reportFile,scenario,result):undefined
-@@ -538,18 +546,19 @@
+@@ -538,18 +547,19 @@
   `);
  }
  async function runTask398Owned282Voucher(context, mode="standard", receipt){
@@ -63,7 +67,7 @@
   if(current320&&(receipt?.purpose!=="TASK398_BROWSER_PARTIAL_EXACT_"+count||
    !/^[a-f0-9]{40}$/u.test(receipt.sourceSha)||forward?.count!==(expenseWitness?334:count)||forward.sameIdentity!==true||
    forward.sameBaseB7!==true||forward.tails?.length!==forward.count-295))throw Error("TASK398_BROWSER_320_SCOPE");
-@@ -559,14 +568,14 @@
+@@ -559,14 +569,14 @@
     .assertFinanceInstallation(receipt,expenseWitness?{...source,tails:source.tails.slice(0,39)}:source);
    if(expenseWitness){
     const boundary=precision?source.predecessor346.migrationCount-source.predecessor.migrationCount:39;
@@ -80,7 +84,7 @@
     assert.deepEqual(installed,{
      count,ledgerSha256:source.ledgerSha256,sameIdentity:true,sourceTree:forward.sourceTree,tails:tails.slice(finalBoundary)
     });
-@@ -641,14 +650,35 @@
+@@ -641,14 +651,35 @@
     ${owned280CapacitySql}
     ${options.handoverScenario?owned282CashHandoverSql:""}
   `);

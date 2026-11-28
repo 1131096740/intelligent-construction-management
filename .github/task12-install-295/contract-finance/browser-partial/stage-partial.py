@@ -93,7 +93,7 @@ for name in sorted(partial_pins.keys() | completion_pins.keys()):
             check(target.read_bytes(), '54f65ce29121e19570019fe1c3c87d5fefa1345c2685059f15c01a3e8a7f2f2a', target.name)
             if options == ['--payment-refund-353']:
                 subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--silent', str(target), str(Path(__file__).with_name('partial353.patch'))], check=True)
-                check(target.read_bytes(), '24e83a2b262bd0a85a68fc51917cbb6b3613c41746a39491b8d9b9e4d23e90cf', target.name)
+                check(target.read_bytes(), 'f7fffae7dd524aa8b4427861cd5b65f554fa5f86973c5af3bdab622539278a39', target.name)
     if source.name == 'task16-real-browser.pg.spec.ts' and options in (['--company-history-352'], ['--payment-refund-353']):
         check(target.read_bytes(), 'f1d73217d4a308e3bd8bb436f1b7f62ff3b00c1a22228c1e19c16e59ae551477', target.name)
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--silent', str(target),
