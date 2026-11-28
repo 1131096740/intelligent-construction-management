@@ -7,7 +7,7 @@ work=$2
 mode=$3
 precision=$mode
 exact346=false
-if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 ]]; then
+if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
   exact346=true
   mode=historical-settlement-334
 fi
@@ -124,15 +124,15 @@ const assert=require('node:assert/strict');
 assert.equal(createHash('sha256').update(readFileSync(process.argv[2])).digest('hex'),
   'e2afc9fe3da2262eee0c2cb3d13c113eff125c24fda9f959eb09949639ffa8ff','CORE_346_LEDGER_FIXTURE');
 JS
-  if [[ $precision == expense-witness-349 || $precision == signed-settlement-350 || $precision == company-history-352 ]]; then
+  if [[ $precision == expense-witness-349 || $precision == signed-settlement-350 || $precision == company-history-352 || $precision == payment-refund-353 ]]; then
     (cd "$fixtures" && git apply -p0 --include=contract-finance-owned.test-support.ts "$plan/payment-execution-349-fixtures.patch")
     [[ $(sha256sum "$fixtures/contract-finance-owned.test-support.ts" | cut -d' ' -f1) == fc17a8068503366316ef5cba8c86e376d2b8ddb88dd5cf82237e80d2b9229e39 ]] || exit 65
   fi
-  if [[ $precision == signed-settlement-350 || $precision == company-history-352 ]]; then
+  if [[ $precision == signed-settlement-350 || $precision == company-history-352 || $precision == payment-refund-353 ]]; then
     git -C "$fixtures" apply -p0 "$plan/core-payment-350-ledger.patch"
     [[ $(sha256sum "$fixtures/contract-finance-owned.test-support.ts" | cut -d' ' -f1) == 87bb2cae10d3cb927c5e2f32c624f57c53e992949bf8ea7efe357cd989c28e7e ]] || exit 65
   fi
-  if [[ $precision == company-history-352 ]]; then
+  if [[ $precision == company-history-352 || $precision == payment-refund-353 ]]; then
     (cd "$fixtures" && git apply -p0 --include=contract-finance-owned.test-support.ts "$plan/payment-execution-352-fixtures.patch")
     [[ $(sha256sum "$fixtures/contract-finance-owned.test-support.ts" | cut -d' ' -f1) == d12ddb8a4d8a898f5f33f6e166e1b7fbdc6884ebde4a0a153e0dacd6819c515c ]] || exit 65
   fi
@@ -142,7 +142,7 @@ fi
 # Retired HTTP entry must stay closed. Keep the downstream historical quota
 # review, PDF and allocation witnesses with an isolated historical fixture.
 case "$precision" in
-  expense-witness-349|signed-settlement-350|company-history-352)
+  expense-witness-349|signed-settlement-350|company-history-352|payment-refund-353)
     guard="$workspace/services/api/src/retired-write-entry/retired-write-entry.guard.ts"
     retired='  { controller: "ProjectController", handler: "requestProjectFinancingQuota" },'
     if grep -Fxq "$retired" "$guard"; then
