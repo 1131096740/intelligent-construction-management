@@ -10,6 +10,21 @@
     "candidate": "c0124519907843c57ab729aa4e6a6c6f4cccc3a95b166c68faa380178b1d37c1"
   },
   {
+    "path": "services/api/prisma/database-dynamic-gate-manifest.json",
+    "expected": "945ae553d511df229336f33fbbb360a60b75930835c086beab6accf549d2455c",
+    "candidate": "0e3216371f163e1af3ae4fcc31971d4966c42e476e22c22af5f0ad6f6576a2e8"
+  },
+  {
+    "path": "services/api/prisma/run-database-dynamic-gate-local.cjs",
+    "expected": "ec39311717c5e8a4bc93910fe5a0443c3fdb45a1b40477ce39222a79effe8a89",
+    "candidate": "ab37f90f7c5e72d43d1a68c1cf40cf51bbad0e8300f63e135712fa5d7f13f021"
+  },
+  {
+    "path": "services/api/prisma/run-database-dynamic-gate-local.test.cjs",
+    "expected": "78a8d474a9bef166001372b1e096b4f9b190d1d6fce3988bee01ad7f9b6eb09d",
+    "candidate": "a37fb456551e335b2dd5bdd3cfdff9b7773d822bf9379b9bf94f6ff7877b7b38"
+  },
+  {
     "path": "services/api/src/company-transfer/company-transfer-legacy-balances.ts",
     "expected": "ae1abbe1852178a89646da025da6ad70fef10646cfce04438f48d28bddcd49d1",
     "candidate": "77b78dbad03d54187e34153547da800fb88af350ce4002339ee95ae4fb2f7645"
@@ -103,15 +118,5 @@
     "path": "services/api/src/operating-projection/projection-work-budget.ts",
     "expected": "6085f00b35a248bb49c9e7bdbf7ffa47069af286e223f9b8c29561b5907b95f0",
     "candidate": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001"
-  },
-  {
-    "path": "services/api/prisma/database-dynamic-gate-manifest.json",
-    "expected": "945ae553d511df229336f33fbbb360a60b75930835c086beab6accf549d2455c",
-    "candidate": "0e3216371f163e1af3ae4fcc31971d4966c42e476e22c22af5f0ad6f6576a2e8"
-  },
-  {
-    "path": "services/api/prisma/run-database-dynamic-gate-local.cjs",
-    "expected": "ec39311717c5e8a4bc93910fe5a0443c3fdb45a1b40477ce39222a79effe8a89",
-    "candidate": "ab37f90f7c5e72d43d1a68c1cf40cf51bbad0e8300f63e135712fa5d7f13f021"
   }
 ]
