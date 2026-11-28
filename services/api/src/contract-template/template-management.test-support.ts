@@ -931,10 +931,22 @@ export class TemplateSyntheticStore {
         if (restrictions.length) throw new Error("本合同合成读取未登记限制快照来源");
         return [{ replacementCount: 0n, snapshotBytes: 0n, maxSnapshotBytes: 0 }];
       }
-      if (createHash("sha256").update(text).digest("hex") === "0dca1ffc31a615edbf215e15be8da59a2f7333e1cdd7d87043f6efc1cf30d251") {
-        const [projectId, cutoffAt, readAt] = query.values;
-        if (query.values.length !== 9 || typeof projectId !== "string" || !(cutoffAt instanceof Date) || !(readAt instanceof Date)) throw new Error("合成经营读取预算参数不符");
-        const facts = (this.rows.operatingFact ?? []).filter(row => row.projectId === projectId && row.status === "confirmed" && Number(row.occurredAt) <= cutoffAt.getTime() && Number(row.confirmedAt) <= readAt.getTime() && Number(row.createdAt) <= readAt.getTime());
+      if (createHash("sha256").update(text).digest("hex") === "87e5e4e8668b1d5e96888b7c502c1f6e35a72dbd5b4a0cd656447e3ed5d963e2") {
+        if (query.values.length !== 6 || typeof query.values[2] !== "string" || (this.rows.paymentExecutionRefund ?? []).length) throw new Error("本合同合成退款读取仅支持无退款项目");
+        return [];
+      }
+      if (createHash("sha256").update(text).digest("hex") === "3f47cf29a8c1d7e446b20b1a50d8e7b8d951c19564c0d8442befa2a69480e6c9") {
+        if (query.values.length !== 4 || typeof query.values[0] !== "string" || (this.rows.paymentExecutionCorrection ?? []).length) throw new Error("本合同合成更正读取仅支持无更正项目");
+        return [];
+      }
+      if (createHash("sha256").update(text).digest("hex") === "f6835ec6cf38a398fc679d31b6b0376ce569b9712510218c9545f0ef6ebaee77") {
+        if (query.values.length !== 4 || typeof query.values[0] !== "string" || (this.rows.operatingFact ?? []).some(row => row.sourceType === "payment_execution")) throw new Error("本合同合成期初读取仅支持无实付事实项目");
+        return [];
+      }
+      if (createHash("sha256").update(text).digest("hex") === "ce0d2306385ffb019262e27d2f7491c43a6d8f14403f1acf3fda7f8f9f465a8d") {
+        const [projectId, cutoffAt, paymentCutoffAt, readAt, createdAt, factLimit, impactReadAt, impactLimit, maxFacts, maxImpacts] = query.values;
+        if (query.values.length !== 10 || typeof projectId !== "string" || !(cutoffAt instanceof Date) || !(paymentCutoffAt instanceof Date) || !(readAt instanceof Date) || !(createdAt instanceof Date) || !(impactReadAt instanceof Date) || createdAt.getTime() !== readAt.getTime() || impactReadAt.getTime() !== readAt.getTime() || factLimit !== 20001 || impactLimit !== 100001 || maxFacts !== 20000 || maxImpacts !== 100000) throw new Error("合成经营读取预算参数不符");
+        const facts = (this.rows.operatingFact ?? []).filter(row => row.projectId === projectId && row.status === "confirmed" && (Number(row.occurredAt) <= cutoffAt.getTime() || (row.sourceType === "payment_execution" && Number(row.occurredAt) <= paymentCutoffAt.getTime())) && Number(row.confirmedAt) <= readAt.getTime() && Number(row.createdAt) <= readAt.getTime());
         if (facts.some(row => ["project_necessary_expense_reserve_entry", "project_fund_dispute_entry"].includes(String(row.sourceType)))) throw new Error("本合同合成预算未声明限制替代目标");
         const ids = new Set(facts.map(row => row.id));
         const impacts = (this.rows.operatingImpactEntry ?? []).filter(row => ids.has(row.factId) && Number(row.createdAt) <= readAt.getTime());
