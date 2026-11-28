@@ -136,6 +136,10 @@ JS
     (cd "$fixtures" && git apply -p0 --include=contract-finance-owned.test-support.ts "$plan/payment-execution-352-fixtures.patch")
     [[ $(sha256sum "$fixtures/contract-finance-owned.test-support.ts" | cut -d' ' -f1) == d12ddb8a4d8a898f5f33f6e166e1b7fbdc6884ebde4a0a153e0dacd6819c515c ]] || exit 65
   fi
+  if [[ $precision == payment-refund-353 ]]; then
+    (cd "$fixtures" && git apply -p0 "$plan/core-payment-owned-353.patch")
+    [[ $(sha256sum "$fixtures/contract-finance-owned.test-support.ts" | cut -d' ' -f1) == 62f29fa9a2247aca300464c1aa57a54236d288fd3a0ebfad64dceb70cc15738d ]] || exit 65
+  fi
   chmod 0644 "$fixtures/contract-finance-owned.test-support.ts"
 fi
 
