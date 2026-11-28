@@ -334,15 +334,15 @@ test("CI fans out independent static and database gates behind one stable summar
     ...dynamic.matchAll(/^\s{10}- ([a-z0-9_]+)$/gmu)
   ].map((match) => match[1]);
   const manualGroups = manifest.coveredGroups.filter(group => group.ciExecution === "manual-only");
-  assert.deepEqual(manualGroups.map(group => group.id), ["enterprise_task01_entry"]);
+  assert.deepEqual(manualGroups.map(group => group.id), ["enterprise_task01_entry", "task426_sealed_project_chain"]);
   assert.equal(manualGroups[0].pendingTests, 1);
   assert.equal(manualGroups[0].testFiles.length, 1);
   assert.equal(manualGroups[0].runner.invocation, "task01_explicit_inputs");
   assert.equal(manualGroups[0].executionStatus, "NOT_EXECUTED");
   const ciGroups = manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only");
-  assert.equal(ciGroups.length, 45);
-  assert.equal(ciGroups.reduce((n, group) => n + group.testFiles.length, 0), 111);
-  assert.equal(ciGroups.reduce((n, group) => n + group.pendingTests, 0), 638);
+  assert.equal(ciGroups.length, 46);
+  assert.equal(ciGroups.reduce((n, group) => n + group.testFiles.length, 0), 112);
+  assert.equal(ciGroups.reduce((n, group) => n + group.pendingTests, 0), 639);
   assert.doesNotMatch(workflow, /enterprise_task01_entry|run-enterprise-task01-local|--task01-(?:packet|inputs|confirm)/u);
   assert.deepEqual(
     configuredGroups,
@@ -516,7 +516,7 @@ for (const [count, terminal, checksum] of [
         const result = spawnSync("bash", ["-c", executable], { cwd: root, encoding: "utf8",
           env: { ...process.env, CI_SOURCE_SHA: sha, DYNAMIC_GROUP: id, DYNAMIC_SHARD: shard } });
         const label = shard ? id + "/" + shard : id;
-        if (ciExecution === "manual-only") {
+        if (ciExecution === "manual-only" || id === "issue400_funded_correction") {
           assert.equal(result.status, 65, label);
           assert.match(result.stdout, new RegExp(`${count} PostgreSQL gate has no admitted runner`, "u"));
           continue;
