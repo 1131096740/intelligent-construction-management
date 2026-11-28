@@ -11,6 +11,7 @@ payment_353=false
 if [[ ${3-} == --payment-refund-353 ]]; then
   payment_353=true
   case "${2-}" in
+    issue417) [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64; issue_lane=true ;;
     pol275)
       [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
     v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment)
@@ -179,6 +180,7 @@ if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ||
     done
   elif [[ $payment_353 == true ]]; then
     case "$lane" in
+      issue417) bash "$plan/expense-witness/run.sh" "$root" "$work/source" "$sha" "$work" --issue417-history-expense --host-only ;;
       v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
       pol108-core|pol108-facts|pol108-impacts) bash "$plan/run-pol108.sh" "$root" "$work/source" "$sha" "$work" "${lane#pol108-}" "$3" --host-only ;;
       pol109) bash "$plan/run-pol109.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;

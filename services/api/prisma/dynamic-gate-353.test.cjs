@@ -56,5 +56,6 @@ test('new issue mappings preserve source, fixture, role keys, stages and origina
  assert.deepEqual(gate.issue418Tests353(),old.issue418Tests352());
  assert.equal(gate.commandFor353('issue404_reimbursement','candidate')[2],'issue404_matrix_353');
  assert.equal(gate.commandFor353('issue418_operating_dedup','candidate')[2],'issue418-operating');
- assert.equal(gate.commandFor353('issue417_history_expense','candidate'),undefined);
+ assert.deepEqual(gate.commandFor353('issue417_history_expense','candidate'),[
+  '.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh','candidate','issue417','--payment-refund-353']);
 });

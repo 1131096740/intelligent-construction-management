@@ -10,7 +10,7 @@ const admitted=new Set([
   'task410_company_proxy_repayment','issue400_financial_correction_refund',
   'issue403_actual_purchase_batch','issue404_reimbursement','issue405_other_project_payment',
   'issue411_third_company_repayment','issue413_construction_paid','issue414_construction_deduction',
-  'issue416_his_gap','issue416_takeover_handover','issue418_operating_dedup',
+  'issue416_his_gap','issue416_takeover_handover','issue417_history_expense','issue418_operating_dedup',
   'issue420_approval_center','issue421_signed_settlement_ledger','issue421b_four_ledger','issue422_archives'
 ]);
 function commandFor353(groupId,sha,shard) {

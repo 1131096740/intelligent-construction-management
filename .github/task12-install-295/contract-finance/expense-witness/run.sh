@@ -13,7 +13,7 @@ base="$plan/.."
 common="$base/common"
 [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$base") ]] || exit 65
 mode=$(node -p 'require(process.argv[1]).mode' "$prepared/source.json")
-if [[ $mode == signed-settlement-350 || $mode == company-history-352 ]]; then
+if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
   [[ ( $mode != signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ) && ${5-} == --issue417-history-expense ]] || exit 64
   node "$base/check-ledger.cjs" "$repo" "$sha" "--$mode" | cmp -s "$prepared/source.json" - || exit 65
 fi
@@ -55,12 +55,18 @@ if [[ ${5-} == --issue417-history-expense ]]; then
     race="$work/historical-expense-335-race.cjs"
     args+=(--mount "type=bind,src=$base/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
   fi
-  if [[ $mode == signed-settlement-350 || $mode == company-history-352 ]]; then
+  if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
     args+=(--mount "type=bind,src=$base/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly"
       --mount "type=bind,src=$base/bank/migration-inputs-346.cjs,dst=/qualification/migration-inputs-346.cjs,readonly")
   fi
-  if [[ $mode == company-history-352 ]]; then
+  if [[ $mode == company-history-352 || $mode == payment-refund-353 ]]; then
     args+=(--mount "type=bind,src=$base/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+  fi
+  if [[ $mode == payment-refund-353 ]]; then
+    for file in payment-refund-353-profile.cjs finance-adjacent-payment-353.cjs; do
+      args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
+    done
+    args+=(--mount "type=bind,src=$base/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
   fi
   args+=(--mount "type=bind,src=$race,dst=/qualification/historical-expense-335-race.cjs,readonly")
 fi
@@ -86,7 +92,7 @@ const assert=require('node:assert/strict');
 const [file,sha,sourceFile,scope]=process.argv.slice(2),r=require(file),source=require(sourceFile);
 assert.equal(r.sourceSha,sha);
 if (scope === '--issue417-history-expense') {
-  assert.ok([346,349,350,352].includes(source.migrationCount));
+  assert.ok([346,349,350,352,353].includes(source.migrationCount));
   if (source.migrationCount >= 350) {
     assert.equal(r.installOnly295.nonOwnerDenied,true);
     assert.equal(r.signedSettlementCatalogAfterBusiness,true);
