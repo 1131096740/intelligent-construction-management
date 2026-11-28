@@ -23,5 +23,9 @@
   "services/api/src/operating-projection/operating-projection.reducer.ts": "36b344f8d6182610d4c8e47b46ac05dcbb0ead9f8fff346d12b631bc9343d531",
   "services/api/src/operating-projection/operating-projection.service.spec.ts": "c49cd7f28e48a6410a5b1acb05fbf67ac3a4b510e02cefc8bad0d419657e07ec",
   "services/api/src/operating-projection/operating-projection.service.ts": "4c58a24be72596b3d6f8f5b4b6b7bd2db41069e85871f07ff6dd847f9515040f",
-  "services/api/src/operating-projection/projection-work-budget.ts": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001"
+  "services/api/src/operating-projection/projection-work-budget.ts": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001",
+  "services/api/src/contract-template/template-management.test-support.ts": "0e435c00bc10e0ad7b17598983db4fe8b2184146f8c815c42355e396a87f6b7f",
+  "services/api/src/operating-projection/operating-precision-read.service.spec.ts": "0d6ddfe85244d2a62ca978af159057b9d550ac9070b1d1c9f7ee46a81ad1e3ae",
+  "services/api/src/payment/testing/registered-payment-execution.synthetic-db.ts": "f87617a1c863a2f50665ac7974335f5bd5c98459c88fe7a7980a44086b8216e7",
+  "services/api/src/project/project-completion-public.spec.ts": "131fdc1f637991b6dd4c047fbd46ad8a654a06e1d9d635dc2e026d544218f2e2"
 }

@@ -65,6 +65,11 @@
     "candidate": "219c8d16ff3fca21eeb563eeab4a5932cd703362c719434d353fa775c5cfb601"
   },
   {
+    "path": "services/api/src/contract-template/template-management.test-support.ts",
+    "expected": "a456d498881dddabcfbf987fa46ce69fb9b3f9c3e41f39d3ec7fc9758da5852f",
+    "candidate": "0e435c00bc10e0ad7b17598983db4fe8b2184146f8c815c42355e396a87f6b7f"
+  },
+  {
     "path": "services/api/src/contract-workbench/contract-draft-aggregate.service.ts",
     "expected": "50e2aba9ac23c10d3a26491820839f409b6375fee1502f16aaaa6f203c3238d7",
     "candidate": "d264c9d0bd73c0625a59172fff146a0e21f28d438acc6f25d2340f48a7f9e34a"
@@ -83,6 +88,11 @@
     "path": "services/api/src/operating-ledger/operating-ledger.service.ts",
     "expected": "7f04a2ab7fb46b2e48b856dd6c1977b4c92475a02c32cfd15ec0eb27d9207a6b",
     "candidate": "a248413932b8243937e5fedf82d9b6d5e07513a10fcf7d9e7d8834df6a4b0790"
+  },
+  {
+    "path": "services/api/src/operating-projection/operating-precision-read.service.spec.ts",
+    "expected": "e4209670b3581c126248229f5fac657dfa1bf2ed875122d4155a14af00e0913c",
+    "candidate": "0d6ddfe85244d2a62ca978af159057b9d550ac9070b1d1c9f7ee46a81ad1e3ae"
   },
   {
     "path": "services/api/src/operating-projection/operating-projection-cursor.spec.ts",
@@ -118,5 +128,15 @@
     "path": "services/api/src/operating-projection/projection-work-budget.ts",
     "expected": "6085f00b35a248bb49c9e7bdbf7ffa47069af286e223f9b8c29561b5907b95f0",
     "candidate": "df4abe0c1ac7f9cbb70a3c3abde9e85e685add49f04e95fe90d0e3565dd04001"
+  },
+  {
+    "path": "services/api/src/payment/testing/registered-payment-execution.synthetic-db.ts",
+    "expected": "c91649f5ebdc52bd54334330f61b69945762aa1b46654251ca5868e4356cf340",
+    "candidate": "f87617a1c863a2f50665ac7974335f5bd5c98459c88fe7a7980a44086b8216e7"
+  },
+  {
+    "path": "services/api/src/project/project-completion-public.spec.ts",
+    "expected": "912e50354e715ada4696d0ea3b833adcdccd4619896e1d0f62d422f37fe90a5a",
+    "candidate": "131fdc1f637991b6dd4c047fbd46ad8a654a06e1d9d635dc2e026d544218f2e2"
   }
 ]
