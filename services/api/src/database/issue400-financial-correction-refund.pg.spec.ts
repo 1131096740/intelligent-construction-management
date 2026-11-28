@@ -172,6 +172,15 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         const requestKey = randomUUID(), confirmationKey = randomUUID();
         const input = { correctedAmountCents: amount, correctedPaidAt: "2026-11-02", correctionReason: `核对后更正为${amount}分`, idempotencyKey: requestKey };
         const next = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, input);
+        if (amount === "6000") {
+          const saved = await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: next.correctionId } });
+          const storedDay = saved.correctedPaidAt.toISOString().slice(0, 10);
+          if (storedDay !== "2026-11-02") {
+            throw new Error(storedDay === "2026-11-01" ? "JG400_DATE_COLUMN_PREVIOUS_DAY" : "JG400_DATE_COLUMN_OTHER_MISMATCH");
+          }
+          if (next.correctedPaidAt !== "2026-11-02") throw new Error("JG400_DATE_VIEW_MISMATCH");
+          expect(saved.correctionSnapshot).toMatchObject({ paidAt: "2026-11-02" });
+        }
         const confirmation = await corrections.confirm(next.correctionId, fixture.directorUserId, { confirmationPassword: "current-password", idempotencyKey: confirmationKey });
         expect((await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, input)).idempotent).toBe(true);
         expect((await corrections.confirm(next.correctionId, fixture.directorUserId, { confirmationPassword: "current-password", idempotencyKey: confirmationKey })).idempotent).toBe(true);
