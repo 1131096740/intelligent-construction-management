@@ -14,7 +14,7 @@ if [[ ${3-} == --payment-refund-353 ]]; then
     issue417) [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64; issue_lane=true ;;
     pol275)
       [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
-    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment)
+    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment|historical-takeover-a28|historical-takeover-a29)
       [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64 ;;
     *)
   [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
@@ -164,8 +164,8 @@ if [[ ${3:-} == --payment-remainder-331 ]]; then
     *) exit 64 ;;
   esac
 fi
-if [[ $lane == historical-takeover-a28 && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-34[69] && $company_352 != true ]]; then exit 64; fi
-if [[ $lane == historical-takeover-a29 && ${3:-} != --expense-witness-346 && $company_352 != true ]]; then exit 64; fi
+if [[ $lane == historical-takeover-a28 && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-34[69] && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
+if [[ $lane == historical-takeover-a29 && ${3:-} != --expense-witness-346 && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
 if [[ $lane == pol115-full && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-346 && ${3:-} != --expense-witness-349 && ${3:-} != --company-history-352 ]]; then exit 64; fi
 if [[ ( $lane == cash-transfer || $lane == project-advance ) && ${3:-} != --upward-archive-332 && ${3:-} != --expense-witness-346 ]]; then exit 64; fi
 if [[ $lane == task398-ledger-loss && ${3:-} != --text-direct-330 && ${3:-} != --payment-remainder-331 && ${3:-} != --upward-archive-332 && ${3:-} != --expense-witness-346 && $company_352 != true ]]; then exit 64; fi
@@ -180,6 +180,8 @@ if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ||
     done
   elif [[ $payment_353 == true ]]; then
     case "$lane" in
+      historical-takeover-a28) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" --a28-continuation --host-only ;;
+      historical-takeover-a29) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" --a29-opening --host-only ;;
       issue417) bash "$plan/expense-witness/run.sh" "$root" "$work/source" "$sha" "$work" --issue417-history-expense --host-only ;;
       v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
       pol108-core|pol108-facts|pol108-impacts) bash "$plan/run-pol108.sh" "$root" "$work/source" "$sha" "$work" "${lane#pol108-}" "$3" --host-only ;;
@@ -357,7 +359,7 @@ case "$lane" in
     bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser" ${line_a_args[@]+"${line_a_args[@]}"}
     ;;
   historical-takeover-a28)
-    if [[ $3 == --expense-witness-34[69] || $company_352 == true ]]; then
+    if [[ $3 == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then
       bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser" --a28-continuation
     else
       bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser"

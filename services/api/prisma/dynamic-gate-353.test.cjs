@@ -74,3 +74,9 @@ test('funded case is registered, selected by CI, and dispatches its exact 353 ru
   assert.match(workflow,/m.inventory.remainingTests!==0 \|\| m.inventory.remainingFiles!==0/);
   assert.ok(manifest.remainingFiles.some(file=>file.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
 });
+
+test('A28 maps to its original continuation lane and A29 is not invented as an inventory group',()=>{
+ assert.deepEqual(gate.commandFor353('historical_takeover_a28','candidate'),[
+  '.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh','candidate','historical-takeover-a28','--payment-refund-353']);
+ assert.equal(gate.commandFor353('historical_takeover_a29','candidate'),undefined);
+});
