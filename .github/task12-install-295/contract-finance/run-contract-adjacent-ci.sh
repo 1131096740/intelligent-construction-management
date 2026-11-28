@@ -373,7 +373,7 @@ fi
 case "$lane" in
   line-a)
     line_a_args=()
-    if [[ ${3:-} == --historical-settlement-334 || ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true ]]; then line_a_args=(original); fi
+    if [[ ${3:-} == --historical-settlement-334 || ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then line_a_args=(original); fi
     bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser" ${line_a_args[@]+"${line_a_args[@]}"}
     ;;
   historical-takeover-a28)

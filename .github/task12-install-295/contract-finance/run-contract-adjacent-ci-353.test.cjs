@@ -26,3 +26,18 @@ test('unadapted ordinary, unknown, historical and invalid argument lanes are rej
  assert.equal(dispatch('issue400_353','--unexpected').status,64);
  assert.equal(dispatch('issue400_353','--host-only','extra').status,64);
 });
+
+test('real line-a dispatch passes original scope for 353 and 352',()=>{
+ const marker='case "$lane" in\n  line-a)';
+ const pos=text.indexOf(marker); assert.ok(pos>=0);
+ const end=text.indexOf('    ;;',pos); assert.ok(end>pos);
+ const lineCase=text.slice(pos+marker.indexOf('line-a)'),end+6);
+ const invoke=(mode,p353,c352,body=lineCase)=>spawnSync('bash',['-c',`set -u; lane=line-a; plan=plan; work=work; sha=sha; payment_353=${p353}; company_352=${c352}; signed_350=false; bash(){ printf '%s\\n' "$@"; }; case "$lane" in ${body} esac`,script,'sha','line-a',mode],{encoding:'utf8'});
+ for(const [mode,p,c] of [['--payment-refund-353','true','false'],['--company-history-352','false','true'],['--historical-settlement-334','false','false']]){
+   const result=invoke(mode,p,c); assert.equal(result.status,0,result.stderr);
+   assert.match(result.stdout,/original/);
+ }
+ const oldCase=lineCase.replace(' || $payment_353 == true','');
+ const previous=invoke('--payment-refund-353','true','false',oldCase); assert.equal(previous.status,0); assert.doesNotMatch(previous.stdout,/original/);
+ const legacy=invoke('--current-320','false','false'); assert.equal(legacy.status,0,legacy.stderr); assert.doesNotMatch(legacy.stdout,/original/);
+});
