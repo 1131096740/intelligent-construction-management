@@ -1208,25 +1208,14 @@ export class OperatingProjectionService {
       const streamed = accumulator.result();
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
-      let selectedPaymentRefundCents = 0n;
+      let paymentRefunds: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint }> = [];
       if (collectRefunds) {
         const executions = streamed.paymentExecutionOutflows;
-        const refunds = await collectInBatchesWithBudget([...executions.keys()], DATABASE_IN_BATCH_SIZE, MAX_RESTRICTION_INTEGRITY_FACTS,
+        paymentRefunds = await collectInBatchesWithBudget([...executions.keys()], DATABASE_IN_BATCH_SIZE, MAX_RESTRICTION_INTEGRITY_FACTS,
           (ids, remaining) => tx.paymentExecutionRefund.findMany({
             where: { paymentExecutionId: { in: ids }, receivedAt: { lte: cutoffAt }, createdAt: { lte: readAt } },
             select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }, take: remaining + 1
           }));
-        const seen = new Set<string>();
-        const refunded = new Map<string, bigint>();
-        for (const refund of refunds) {
-          const original = refund.paymentExecutionId && executions.get(refund.paymentExecutionId);
-          if (!original || original.projectId !== refund.projectId || seen.has(refund.id)) throw new Error("退款关联的原付款不一致");
-          seen.add(refund.id);
-          const total = (refunded.get(refund.paymentExecutionId!) ?? 0n) + refund.amountCents;
-          if (refund.amountCents <= 0n || total > original.amountCents) throw new Error("退款超出纳入的原付款");
-          refunded.set(refund.paymentExecutionId!, total);
-        }
-        for (const amount of refunded.values()) selectedPaymentRefundCents += amount;
       }
       const reserveEntryIds = new Set(
         streamed.integrityFacts
@@ -1420,7 +1409,7 @@ export class OperatingProjectionService {
           : undefined,
         facts: [],
         aggregateSeed: streamed.aggregateSeed,
-        selectedPaymentRefundCents,
+        paymentRefunds,
         integrityFacts: [
           ...streamed.integrityFacts,
           ...replacementFacts.map((fact) => projectionReplacementTargetFromStored(
