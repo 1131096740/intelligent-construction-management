@@ -36,7 +36,7 @@ BEGIN
     OR (SELECT count(*) FROM degrees WHERE degree=1) <> (SELECT count(*) FROM degrees WHERE degree=-1)
     OR (SELECT count(*) FROM degrees WHERE degree=-1)>1,
     (original_amount::numeric + COALESCE((SELECT sum(delta) FROM edges),0))::bigint,
-    COALESCE((SELECT split_part(node, ':', 2)::date FROM degrees WHERE degree=-1), original_day)
+    COALESCE((SELECT split_part(node, ':', 2)::date FROM degrees WHERE degree=-1 LIMIT 1), original_day)
     INTO bad, effective_amount, effective_day;
   IF bad OR effective_amount <= 0 THEN RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514'; END IF;
   RETURN NEXT;
