@@ -51,10 +51,23 @@
    const initial=await sql("jg_task01_owner",`SELECT (NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)','EXECUTE'))::text;`);
    if(initial!=="true") throw Error("TASK425_REFUND353_GRANTS_PREEXIST");
   }
-@@ -657,14 +662,18 @@
+@@ -652,6 +657,7 @@
+   if(initial!=="true") throw Error("TASK425_REFUND353_GRANTS_PREEXIST");
+  }
+  let catalog;
++ let businessFailed=false,postCheckFailed=false;
+  try { catalog=await runBusiness(options,{candidate,short,storage,url,sql,env,current280:true,readPostgresLog,
+   correctionCatalog:mode==="correction-catalog"?{context,receipt}:undefined,standard290:standard||standard320||standard295||mode==="standard-290"?receipt:undefined,
+   textDirectReceipt:textDirect?receipt:undefined,ownedMigrationBaseline:{
+@@ -657,14 +662,29 @@
    terminalMigrationChecksum:"e1ff36a191e8173a2cf06db3c20aa386db58360bfceba39eed010f9444da196e"
   }});
-  } finally {
+- } finally {
++ } catch (error) {
++  businessFailed=true;
++  if(receipt) receipt.refund353BusinessFailed=true;
++  throw error;
++ } finally {
 -  if(mode==="text-direct-353") {
 +  try {
 +  if(mode==="text-direct-353"||mode==="standard-353") {
@@ -66,7 +79,14 @@
 +   if(JSON.stringify(guardsAfter)!==JSON.stringify(guards353Before)) throw Error("TASK398_REFUND353_GUARD_CHANGED");
 +   receipt.refund353GuardsPreserved=true;
    }
-+  } finally { await closeOwned280CashProfile(sql,protectedExec,fences); }
++  } catch (error) {
++   postCheckFailed=true;
++   if(receipt) receipt.refund353PostCheckFailed=true;
++   if(!businessFailed) throw error;
++  } finally {
++   try { await closeOwned280CashProfile(sql,protectedExec,fences); }
++   catch (error) { if(receipt) receipt.refund353CleanupFailed=true; if(!businessFailed&&!postCheckFailed) throw error; }
++  }
   }
 - await closeOwned280CashProfile(sql,protectedExec,fences);
   return catalog;
