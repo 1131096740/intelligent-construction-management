@@ -9,11 +9,26 @@ company_352=false
 signed_issue_ordered=false
 payment_353=false
 if [[ ${3-} == --payment-refund-353 ]]; then
-  [[ ( $2 == issue400_353 || $2 == issue426_company_refund_353 || $2 == issue426_company_refund_diagnostic_353 || $2 == issue426_legacy_projection_353 ) && ( $# == 3 || ( $# == 4 && $4 == --host-only ) ) ]] || exit 64
+  [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
+  scopes=$(node - "$plan/issue-ordered/profiles.cjs" "$2" <<'JS'
+const [file,lane]=process.argv.slice(2);
+const {issueOrderedScopes353}=require(file);
+const allowed=[...issueOrderedScopes353,'issue434_353','issue435_353',
+  'issue426_company_refund_353','issue426_company_refund_diagnostic_353','issue426_legacy_projection_353'];
+const groups={
+  'issue-matrix-353':issueOrderedScopes353,
+  'issue404_matrix_353':['issue404_353','issue426_a01_353'],
+  'issue418-operating':issueOrderedScopes353.filter(scope=>scope.startsWith('issue418_'))
+};
+const selected=Object.hasOwn(groups,lane)?groups[lane]:[lane];
+if(selected.length===0 || selected.some(scope=>!allowed.includes(scope))) process.exit(64);
+process.stdout.write(selected.join(' '));
+JS
+  ) || exit 64
   payment_353=true
   issue_lane=true
   signed_issue_ordered=true
-  signed_issue_scopes=("$2")
+  read -r -a signed_issue_scopes <<< "$scopes"
 fi
 if [[ ${3-} == --signed-settlement-350 ]]; then
   [[ ${GITHUB_ACTIONS:-} != true ]] || exit 64
