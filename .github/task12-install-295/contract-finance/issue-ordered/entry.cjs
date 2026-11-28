@@ -158,6 +158,18 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','reversalSnapshot','SELECT')
          AND NOT has_column_privilege('jg_task01_runtime','public."PaymentExecutionCorrection"','correctionSnapshot','SELECT'));`)).stdout.trim();
       assert.equal(hidden, 't', 'ISSUE426_HIDDEN_CORRECTION_SNAPSHOTS');
+      receipt.consumerPhase = 'RUNTIME_GRANT_ELIGIBILITY';
+      const eligibility = JSON.parse((await sql(`SELECT json_build_object(
+        'requestId', has_column_privilege('jg_task01_runtime','public."PaymentRequest"','id','SELECT'),
+        'requestProject', has_column_privilege('jg_task01_runtime','public."PaymentRequest"','projectId','SELECT'),
+        'executionId', has_column_privilege('jg_task01_runtime','public."PaymentExecution"','id','SELECT'),
+        'executionRequest', has_column_privilege('jg_task01_runtime','public."PaymentExecution"','paymentRequestId','SELECT'),
+        'refundAmount', has_column_privilege('jg_task01_runtime','public."PaymentExecutionRefund"','amountCents','SELECT'));`)).stdout.trim());
+      const expectedKeys = ['requestId', 'requestProject', 'executionId', 'executionRequest', 'refundAmount'];
+      assert.deepEqual(Object.keys(eligibility).sort(), [...expectedKeys].sort(), 'ISSUE426_ELIGIBILITY_SHAPE');
+      assert.ok(expectedKeys.every(key => typeof eligibility[key] === 'boolean'), 'ISSUE426_ELIGIBILITY_TYPE');
+      receipt.companyRuntimeEligibility = eligibility;
+      receipt.consumerPhase = 'RUNTIME_FUNCTION_GRANTS';
       runtimeGrantAttempted = true;
       await sql(grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_task01_runtime'));
       assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), { restricted: true, functionCount: 3 }, 'ISSUE426_RUNTIME_GRANTS');

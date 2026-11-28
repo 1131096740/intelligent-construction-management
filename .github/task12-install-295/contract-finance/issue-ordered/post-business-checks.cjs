@@ -68,8 +68,11 @@ async function runGuardedConsumer(receipt, business, cleanup) {
     const code = error instanceof Error && /^[A-Z0-9_]{1,100}$/u.test(error.message) ? error.message : undefined;
     const observation = error && typeof error === 'object' ? error.psqlObservation : null;
     const sqlstate = typeof observation?.sqlstate === 'string' && /^[0-9A-Z]{5}$/u.test(observation.sqlstate) ? observation.sqlstate : undefined;
+    const allowedMarkers = ['PAYMENT_RUNTIME_READ_REQUIRED', 'PAYMENT_RUNTIME_ROLE_INVALID', 'PAYMENT_RUNTIME_FUNCTION_MISSING',
+      'PAYMENT_RUNTIME_PUBLIC_FUNCTION', 'PAYMENT_RUNTIME_GRANT_NOT_RESTRICTED'];
+    const marker = allowedMarkers.includes(observation?.marker) ? observation.marker : undefined;
     receipt.consumerFailure = { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', ...(code && { code }),
-      ...(sqlstate && { sqlstate }), ...(observation?.permissionDenied === true && { permissionDenied: true }) };
+      ...(sqlstate && { sqlstate }), ...(marker && { marker }), ...(observation?.permissionDenied === true && { permissionDenied: true }) };
   } finally {
     try { await cleanup(); }
     catch { receipt.consumerCleanupFailure = { kind: 'CONSUMER_CLEANUP_FAILURE' }; }

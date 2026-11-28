@@ -104,3 +104,22 @@ test('race diagnostics admit only fixed classifications', () => {
   assert.equal(classifyRaceDiagnostic('JG400_RACE_SER_REFUND_SECRET_OTHER'), undefined);
   assert.doesNotMatch(JSON.stringify(classifyRaceDiagnostic('JG400_RACE_RC_CORRECTION_P2010_23514 private SQL')), /private|SQL/);
 });
+
+test('runtime eligibility probe reads only five named boolean privileges', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require('node:path').join(__dirname, 'entry.cjs'), 'utf8');
+  const section = source.split("receipt.consumerPhase = 'RUNTIME_GRANT_ELIGIBILITY';")[1].split("receipt.consumerPhase = 'RUNTIME_FUNCTION_GRANTS';")[0];
+  assert.equal((section.match(/has_column_privilege\(/g) ?? []).length, 5);
+  for (const name of ['requestId', 'requestProject', 'executionId', 'executionRequest', 'refundAmount']) assert.ok(section.includes(`'${name}'`));
+  assert.doesNotMatch(section, /\b(?:GRANT|REVOKE|INSERT|UPDATE|DELETE)\b/u);
+  assert.match(section, /typeof eligibility\[key\] === 'boolean'/);
+});
+
+test('grant failure projects only a fixed marker and SQLSTATE', async () => {
+  const { projectPsql } = require('../common/owner-observation.cjs');
+  const observed = projectPsql('ERROR: P0001: payment financial runtime lacks existing payment read permissions\nsecret SQL');
+  const receipt = {};
+  await runGuardedConsumer(receipt, async () => { const e = new Error('INSTALLER_COMMAND_FAILED'); e.psqlObservation = observed; throw e; }, async () => {});
+  assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE', code: 'INSTALLER_COMMAND_FAILED', sqlstate: 'P0001', marker: 'PAYMENT_RUNTIME_READ_REQUIRED' });
+  assert.doesNotMatch(JSON.stringify(receipt), /secret|payment financial runtime/);
+});

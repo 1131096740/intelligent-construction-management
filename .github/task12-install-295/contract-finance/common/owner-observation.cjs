@@ -11,7 +11,14 @@ const fixedMarkers=[
 function projectPsql(stderr) {
   const output=typeof stderr==="string"?stderr:"";
   const sqlstate=/\b(?:ERROR|FATAL):\s*([0-9A-Z]{5}):/u.exec(output)?.[1];
-  const marker=fixedMarkers.find(value=>output.includes(value));
+  const paymentMarkers = [
+    ['payment financial runtime lacks existing payment read permissions', 'PAYMENT_RUNTIME_READ_REQUIRED'],
+    ['payment financial runtime must be a distinct restricted role', 'PAYMENT_RUNTIME_ROLE_INVALID'],
+    ['payment financial routine missing:', 'PAYMENT_RUNTIME_FUNCTION_MISSING'],
+    ['payment financial routine must not be public', 'PAYMENT_RUNTIME_PUBLIC_FUNCTION'],
+    ['payment financial execute grant is not restricted', 'PAYMENT_RUNTIME_GRANT_NOT_RESTRICTED'],
+  ];
+  const marker=fixedMarkers.find(value=>output.includes(value)) ?? paymentMarkers.find(([text])=>output.includes(text))?.[1];
   return {
     ...(sqlstate?{sqlstate}:{}),
     ...(marker?{marker}:{}),
