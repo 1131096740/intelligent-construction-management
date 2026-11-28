@@ -189,6 +189,11 @@ export async function runProjectChainCallback(input: {
     const result = await verifyProjectChainPayment({ call: financeCall, withPaymentCreation, observer, runtimeRead: runtime as unknown as PrismaClient,
       projectId: seed.project.id, contractId, settlementId: settlement.negativeId, positiveSettlementId: settlement.positiveId,
       companyId, passwordFor: role => actors[actorIndex(role)].password, date: today });
+    const contractFacts = await owner.operatingFact.findMany({ where: { projectId: seed.project.id, sourceType: "contract_version",
+      sourceBusinessId: input.contractVersionId, status: "confirmed" }, select: { sourceBusinessCode: true, amountYuan: true,
+        impacts: { where: { impactKind: "contract_commitment_reference" }, select: { id: true } } } });
+    expect(contractFacts).toHaveLength(1);
+    expect(contractFacts[0].impacts).toHaveLength(1);
     const manifest: { select: Record<string, string[]> } = require("../../../../.github/task12-install-295/contract-finance/issue-ordered/issue426-company-read-acl.json");
     const [projectionFunctions] = await runtime.$queryRaw<Array<{ ready: boolean }>>`SELECT
       has_function_privilege(current_user,'public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND
@@ -205,8 +210,9 @@ export async function runProjectChainCallback(input: {
       operating: { confirmedCostYuan: "100.0000" }, actualFunds: { projectExternalPaidCents: "10000" } });
     const details = await financeCall("finance_director", `/operating-projections/project/${seed.project.id}/details?sourceType=contract_version&numericProtocolVersion=2`);
     expect(details.status).toBe(200);
-    expect((details.body as unknown as { items: Array<{ sourceBusinessId: string }> }).items)
-      .toEqual(expect.arrayContaining([expect.objectContaining({ sourceBusinessId: input.contractVersionId })]));
+    expect((details.body as unknown as { items: Array<Record<string, unknown>> }).items)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ sourceTypeLabel: "下游合同",
+        sourceBusinessCode: contractFacts[0].sourceBusinessCode, amountYuan: contractFacts[0].amountYuan?.toFixed(4) ?? null })]));
       return { ...result, ...settlement, lineCreationQualified, operatingProjectionHttpCovered: true };
     } });
   } finally {
