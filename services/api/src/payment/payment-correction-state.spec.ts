@@ -1,4 +1,4 @@
-import { resolveCorrectionState } from "./payment-correction.service";
+import { correctionDateColumn, resolveCorrectionState } from "./payment-correction.service";
 import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
 
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
@@ -13,6 +13,12 @@ describe("payment correction current state", () => {
     const value = requiredPastChinaDate("2026-11-02", "付款日期", day("2026-11-28"));
     expect(value.toISOString()).toBe("2026-11-01T16:00:00.000Z");
     expect(chinaDateOnly(value)).toBe("2026-11-02");
+  });
+
+  it("stores the China calendar day at UTC midnight on both sides of the UTC and China boundaries", () => {
+    expect(correctionDateColumn(new Date("2026-11-01T15:59:59.999Z")).toISOString()).toBe("2026-11-01T00:00:00.000Z");
+    expect(correctionDateColumn(new Date("2026-11-01T16:00:00.000Z")).toISOString()).toBe("2026-11-02T00:00:00.000Z");
+    expect(correctionDateColumn(new Date("2026-11-02T00:00:00.000Z")).toISOString()).toBe("2026-11-02T00:00:00.000Z");
   });
 
   it("resolves continuous confirmations with identical timestamps", () => {

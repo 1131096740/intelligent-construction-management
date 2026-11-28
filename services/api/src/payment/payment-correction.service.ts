@@ -18,6 +18,22 @@ import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } fro
 
 const REQUEST_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 
+export function correctionDateColumn(value: Date): Date {
+  return new Date(`${chinaDateOnly(value)}T00:00:00.000Z`);
+}
+
+function assertCorrectionDateSnapshots(correction: {
+  originalPaidAt: Date; correctedPaidAt: Date; originalSnapshot: Prisma.JsonValue; reversalSnapshot: Prisma.JsonValue; correctionSnapshot: Prisma.JsonValue;
+}) {
+  const snapshotDate = (value: Prisma.JsonValue) =>
+    value && typeof value === "object" && !Array.isArray(value) ? value.paidAt : undefined;
+  if (snapshotDate(correction.originalSnapshot) !== chinaDateOnly(correction.originalPaidAt) ||
+      snapshotDate(correction.reversalSnapshot) !== chinaDateOnly(correction.originalPaidAt) ||
+      snapshotDate(correction.correctionSnapshot) !== chinaDateOnly(correction.correctedPaidAt)) {
+    throw new ConflictException("历史实付更正日期与快照不一致，请先核对历史账务");
+  }
+}
+
 export function resolveCorrectionState(execution: { amountCents: bigint; paidAt: Date }, rows: Array<{ originalAmountCents: bigint; correctedAmountCents: bigint; amountDeltaCents: bigint; originalPaidAt: Date; correctedPaidAt: Date }>) {
   const conflict = () => new ConflictException("历史实付更正的顺序或前态不明确，请先核对历史账务");
   const nodes = new Map<string, { amountCents: bigint; paidAt: Date; incoming: number; outgoing: number; neighbors: Set<string> }>();
@@ -99,6 +115,7 @@ export class PaymentCorrectionService {
     const rows = await tx.paymentExecutionCorrection.findMany({
       where: { paymentExecutionId: execution.id, status: "confirmed" }
     });
+    for (const row of rows) assertCorrectionDateSnapshots(row);
     return resolveCorrectionState(execution, rows);
   }
 
@@ -176,8 +193,8 @@ export class PaymentCorrectionService {
           originalAmountCents: current.amountCents,
           correctedAmountCents,
           amountDeltaCents,
-          originalPaidAt: current.paidAt,
-          correctedPaidAt,
+          originalPaidAt: correctionDateColumn(current.paidAt),
+          correctedPaidAt: correctionDateColumn(correctedPaidAt),
           originalSnapshot,
           reversalSnapshot,
           correctionSnapshot,
@@ -224,6 +241,7 @@ export class PaymentCorrectionService {
       await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
 
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${correction.paymentExecutionId} FOR UPDATE`);
+      assertCorrectionDateSnapshots(correction);
       const current = await this.currentExecutionState(tx, execution);
       if (current.amountCents !== correction.originalAmountCents || chinaDateOnly(current.paidAt) !== chinaDateOnly(correction.originalPaidAt)) {
         throw new ConflictException("实付更正前态已变化，请先核对历史账务");

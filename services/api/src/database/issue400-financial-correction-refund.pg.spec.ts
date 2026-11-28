@@ -172,7 +172,7 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         const requestKey = randomUUID(), confirmationKey = randomUUID();
         const input = { correctedAmountCents: amount, correctedPaidAt: "2026-11-02", correctionReason: `核对后更正为${amount}分`, idempotencyKey: requestKey };
         const next = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, input);
-        if (amount === "6000") {
+        {
           const saved = await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: next.correctionId } });
           const storedDay = saved.correctedPaidAt.toISOString().slice(0, 10);
           if (storedDay !== "2026-11-02") {
@@ -219,7 +219,7 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
         projectId: fixture.projectId, correctionReason: "历史待确认", originalAmountCents: 8000n,
         correctedAmountCents: 7000n, amountDeltaCents: -1000n, originalPaidAt: new Date("2026-11-03"),
-        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: {}, reversalSnapshot: {}, correctionSnapshot: {},
+        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: { paidAt: "2026-11-03" }, reversalSnapshot: { paidAt: "2026-11-03" }, correctionSnapshot: { paidAt: "2026-11-03" },
         requestedByUserId: fixture.staffUserId, payloadFingerprint: "a".repeat(64)
       } });
       expect((await corrections.confirm(legacy.id, fixture.directorUserId, {
@@ -229,12 +229,30 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
         idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
         projectId: fixture.projectId, correctionReason: "历史待确认前态不符", originalAmountCents: 8000n,
         correctedAmountCents: 6000n, amountDeltaCents: -2000n, originalPaidAt: new Date("2026-11-03"),
-        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: {}, reversalSnapshot: {}, correctionSnapshot: {},
+        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: { paidAt: "2026-11-03" }, reversalSnapshot: { paidAt: "2026-11-03" }, correctionSnapshot: { paidAt: "2026-11-03" },
         requestedByUserId: fixture.staffUserId, payloadFingerprint: "b".repeat(64)
       } });
       await expect(corrections.confirm(stale.id, fixture.directorUserId, {
         confirmationPassword: "current-password", idempotencyKey: randomUUID()
       })).rejects.toThrow("前态已变化");
+      const unclearExecutionId = randomUUID();
+      await prisma.paymentExecution.create({ data: {
+        id: unclearExecutionId, paymentRequestId: repeatPaymentId, amountCents: 10000n,
+        idempotencyKey: randomUUID(), paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+      } });
+      const unclear = await prisma.paymentExecutionCorrection.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: unclearExecutionId, paymentRequestId: repeatPaymentId,
+        projectId: fixture.projectId, correctionReason: "历史日期不一致", originalAmountCents: 10000n,
+        correctedAmountCents: 6000n, amountDeltaCents: -4000n, originalPaidAt: new Date("2026-11-01"),
+        correctedPaidAt: new Date("2026-11-01"), originalSnapshot: { paidAt: "2026-11-01" },
+        reversalSnapshot: { paidAt: "2026-11-01" }, correctionSnapshot: { paidAt: "2026-11-02" },
+        requestedByUserId: fixture.staffUserId, payloadFingerprint: "c".repeat(64)
+      } });
+      await expect(corrections.confirm(unclear.id, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).rejects.toThrow("日期与快照不一致");
 
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
       const selfRequested = await corrections.request(
