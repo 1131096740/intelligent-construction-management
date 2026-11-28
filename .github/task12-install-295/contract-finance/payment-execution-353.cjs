@@ -36,10 +36,16 @@ async function install(receipt, consume, source) {
   await withCombinedPaymentRefund353(receipt, context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,profile,async()=>{
     const read=async()=>JSON.parse((await context.sql(catalogSql)).stdout.trim());
     const before=await read(); assertCatalog(before);
-    try { await consume(context); } finally {
+    let businessFailure;
+    try { await consume(context); } catch (error) { businessFailure=error; }
+    try {
       const after=await read(); assertCatalog(after); assert.deepEqual(after,before,'PAYMENT_353_CATALOG_CHANGED');
       receipt.payment353CatalogPreserved=true;
+    } catch (error) {
+      receipt.payment353CatalogFailure=String(error);
+      if (!businessFailure) throw error;
     }
+    if (businessFailure) throw businessFailure;
   }), {
     ...source, migrations: path.join(api, 'prisma/migrations'),
   });
