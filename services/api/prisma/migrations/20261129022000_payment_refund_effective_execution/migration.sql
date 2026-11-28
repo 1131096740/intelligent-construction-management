@@ -89,26 +89,32 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.jg_normalize_payment_correction_v1(public."PaymentExecutionCorrection",public."PaymentExecution",text,text) FROM PUBLIC;
 
--- The audit timestamp is the database transaction start, not its commit time.
--- If it is at or before the cutoff while the application timestamp is after it,
--- the historical visibility is unknowable even after the database clock catches up.
-CREATE FUNCTION public.jg_payment_correction_cutoff_ambiguous_v1(c public."PaymentExecutionCorrection", read_at timestamptz)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT c."createdAt" <= (read_at AT TIME ZONE 'UTC')
-    AND c."confirmedAt" > (read_at AT TIME ZONE 'UTC')
-    AND NOT EXISTS (
-      SELECT 1 FROM public."AuditLog" a
-      WHERE a.action='payment.execution.correction.confirm' AND a."businessType"='payment_request'
-        AND a."businessId"=c."paymentRequestId" AND a.metadata->>'correctionId'=c.id
-        AND a."actorUserId"=c."confirmedByUserId" AND a.metadata->>'executionId'=c."paymentExecutionId"
-        AND a.metadata->>'confirmationKey'=c."confirmationKey"
-        AND a."createdAt" > (read_at AT TIME ZONE 'UTC')
-        AND 1 = (SELECT count(*) FROM public."AuditLog" b
-          WHERE b.action='payment.execution.correction.confirm' AND b."businessType"='payment_request'
-            AND b."businessId"=c."paymentRequestId" AND b.metadata->>'correctionId'=c.id)
-    );
+-- Audit time is the database transaction start, not the commit time. It can
+-- prove that a confirmation started after a historical cutoff, even when an old
+-- application clock was behind. Conflicting or incomplete evidence is not guessed.
+CREATE FUNCTION public.jg_payment_correction_visible_at_v1(c public."PaymentExecutionCorrection", read_at timestamptz)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE audit_count bigint; matched_count bigint; audit_started timestamp;
+BEGIN
+  IF c."createdAt" > (read_at AT TIME ZONE 'UTC') THEN RETURN false; END IF;
+  SELECT count(*), count(*) FILTER (WHERE a."actorUserId"=c."confirmedByUserId"
+      AND a.metadata->>'executionId'=c."paymentExecutionId"
+      AND a.metadata->>'confirmationKey'=c."confirmationKey"), min(a."createdAt")
+    INTO audit_count, matched_count, audit_started
+    FROM public."AuditLog" a WHERE a.action='payment.execution.correction.confirm'
+      AND a."businessType"='payment_request' AND a."businessId"=c."paymentRequestId"
+      AND a.metadata->>'correctionId'=c.id;
+  IF audit_count <> 1 OR matched_count <> 1 THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  IF audit_started > (read_at AT TIME ZONE 'UTC') THEN RETURN false; END IF;
+  IF c."confirmedAt" > (read_at AT TIME ZONE 'UTC') THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  RETURN true;
+END;
 $$;
-REVOKE ALL ON FUNCTION public.jg_payment_correction_cutoff_ambiguous_v1(public."PaymentExecutionCorrection",timestamptz) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jg_payment_correction_visible_at_v1(public."PaymentExecutionCorrection",timestamptz) FROM PUBLIC;
 
 CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text, read_at timestamptz DEFAULT NULL)
 RETURNS TABLE (effective_amount bigint, effective_day date, chain_digest text)
@@ -124,12 +130,6 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'payment_execution_not_found' USING ERRCODE='23503'; END IF;
   -- Current financial state includes all committed confirmations, even old rows
   -- whose application-generated timestamps lie in the database's future.
-  -- A historical cutoff cannot establish when an ambiguous row was confirmed.
-  IF read_at IS NOT NULL AND EXISTS (
-    SELECT 1 FROM public."PaymentExecutionCorrection" c
-    WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-      AND public.jg_payment_correction_cutoff_ambiguous_v1(c,read_at)
-  ) THEN RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514'; END IF;
   -- Validate every visible edge through the same normalizer used by confirmation.
   PERFORM public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId")
   FROM public."PaymentExecutionCorrection" c
@@ -137,7 +137,7 @@ BEGIN
   JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
   LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
   WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-    AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')));
+    AND (read_at IS NULL OR public.jg_payment_correction_visible_at_v1(c,read_at));
   start_node := original_amount::text || ':' || original_day::text;
   WITH RECURSIVE edges AS (
     SELECT c."originalAmountCents"::text || ':' || normalized.original_day::text AS a,
@@ -149,7 +149,7 @@ BEGIN
     LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
     CROSS JOIN LATERAL public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId") normalized
     WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-      AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')))
+      AND (read_at IS NULL OR public.jg_payment_correction_visible_at_v1(c,read_at))
   ), nodes AS (
     SELECT start_node AS node UNION SELECT a FROM edges UNION SELECT b FROM edges
   ), reach(node) AS (
@@ -173,7 +173,7 @@ BEGIN
       FILTER (WHERE c.id IS NOT NULL), '[]'::jsonb))::text, 'UTF8'), 'sha256'), 'hex') INTO chain_digest
   FROM public."PaymentExecutionCorrection" c
   WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-    AND (read_at IS NULL OR (c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')));
+    AND (read_at IS NULL OR public.jg_payment_correction_visible_at_v1(c,read_at));
   RETURN NEXT;
 END;
 $$;
@@ -409,7 +409,7 @@ BEGIN
   END IF;
   SELECT count(*) INTO returned_count FROM public."PaymentExecutionCorrection" c
     WHERE c."paymentExecutionId"=ANY(execution_ids) AND c.status='confirmed'
-      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
+      AND public.jg_payment_correction_visible_at_v1(c,read_at);
   IF returned_count > 20000 THEN RAISE EXCEPTION 'payment_projection_limit_exceeded' USING ERRCODE='54000'; END IF;
   FOREACH requested_id IN ARRAY execution_ids LOOP
     SELECT * INTO state FROM public.jg_payment_effective_state_v1(requested_id, read_at);
@@ -421,7 +421,7 @@ BEGIN
       LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
       CROSS JOIN LATERAL public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId") normalized
       WHERE c."paymentExecutionId"=requested_id AND c.status='confirmed'
-        AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+        AND public.jg_payment_correction_visible_at_v1(c,read_at)
       ORDER BY c.id;
   END LOOP;
 END;
@@ -447,19 +447,12 @@ BEGIN
       (after_execution_id IS NOT NULL AND (after_execution_id = '' OR octet_length(after_execution_id) > 128)) THEN
     RAISE EXCEPTION 'payment_projection_input_invalid' USING ERRCODE='22023';
   END IF;
-  IF EXISTS (SELECT 1 FROM public."PaymentExecutionCorrection" c
-    JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
-    JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
-    WHERE p."projectId"=project_id AND c.status='confirmed'
-      AND public.jg_payment_correction_cutoff_ambiguous_v1(c,read_at)) THEN
-    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
-  END IF;
   RETURN QUERY SELECT candidate.id FROM (
     SELECT DISTINCT c."paymentExecutionId" AS id FROM public."PaymentExecutionCorrection" c
     JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
     JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
     WHERE p."projectId"=project_id AND c.status='confirmed'
-      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND public.jg_payment_correction_visible_at_v1(c,read_at)
       AND e."createdAt" <= (read_at AT TIME ZONE 'UTC') AND p."createdAt" <= (read_at AT TIME ZONE 'UTC')
       AND (after_execution_id IS NULL OR c."paymentExecutionId" COLLATE "C" > after_execution_id COLLATE "C")
   ) candidate ORDER BY candidate.id COLLATE "C" LIMIT page_limit;

@@ -254,6 +254,24 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
           reason: "时钟偏差下的退款上限", recordedByUserId: fixture.staffUserId, payloadFingerprint: "e".repeat(64)
         } });
       })).rejects.toThrow("payment_execution_refund_cap_exceeded");
+      // 旧应用时钟落后：审计证明确认事务在水位之后开始时，不能将该更正算进历史。
+      await expect(prisma.$transaction(async tx => {
+        const [{ before, after }] = await tx.$queryRaw<Array<{ before: Date; after: Date }>>`
+          SELECT clock_timestamp() - interval '1 minute' AS before, clock_timestamp() + interval '1 minute' AS after
+        `;
+        const key = randomUUID();
+        await tx.paymentExecutionCorrection.update({ where: { id: legacy.id }, data: {
+          status: "confirmed", confirmedByUserId: fixture.directorUserId, confirmedAt: before, confirmationKey: key
+        } });
+        await tx.auditLog.create({ data: { actorUserId: fixture.directorUserId, action: "payment.execution.correction.confirm",
+          businessType: "payment_request", businessId: repeatPaymentId, createdAt: after,
+          metadata: { correctionId: legacy.id, executionId: repeatExecutionId, confirmationKey: key } } });
+        const rows = await tx.$queryRaw<Array<{ correction_id: string }>>`
+          SELECT correction_id FROM public.jg_read_payment_projection_corrections_v1(${fixture.projectId}, ARRAY[${repeatExecutionId}]::text[], clock_timestamp())
+        `;
+        expect(rows.some(row => row.correction_id === legacy.id)).toBe(false);
+        throw new Error("ROLLBACK_CLOCK_SKEW_FIXTURE");
+      })).rejects.toThrow("ROLLBACK_CLOCK_SKEW_FIXTURE");
       expect((await corrections.confirm(legacy.id, fixture.directorUserId, {
         confirmationPassword: "current-password", idempotencyKey: randomUUID()
       })).netPaidCents).toBe("7000");
