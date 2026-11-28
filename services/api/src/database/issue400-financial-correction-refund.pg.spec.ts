@@ -319,8 +319,8 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       const belowRefund = await corrections.request(capPaymentId, capExecutionId, fixture.staffUserId, {
         correctedAmountCents: "3999", correctedPaidAt: "2026-11-02", correctionReason: "不得低于已退", idempotencyKey: randomUUID()
       });
-      const capRefund = await refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, { ...capInput, amountCents: "4000" });
-      expect(capRefund.netPaidCents).toBe("10000");
+      const effectiveCapRefund = await refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, { ...capInput, amountCents: "4000" });
+      expect(effectiveCapRefund.netPaidCents).toBe("10000");
       expect((await refunds.capability(capPaymentId, fixture.staffUserId)).executions)
         .toContainEqual(expect.objectContaining({ executionId: capExecutionId, amountCents: "10000", refundableCents: "0" }));
       expect((await refunds.recordRefund(capPaymentId, capExecutionId, fixture.staffUserId, { ...capInput, amountCents: "4000" })).idempotent).toBe(true);
