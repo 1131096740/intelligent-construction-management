@@ -201,7 +201,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   captureFailure = () => {
     if (reportError) receipt.suite.reportError = reportError;
     const firstFailed = rows.find(row => row.status === 'failed');
-    if (!firstFailed && !receipt.suite.complete) receipt.suite.firstFailure = classifySuiteFailure(report, child);
+    if (!firstFailed && !receipt.suite.complete) receipt.suite.firstFailure = classifySuiteFailure(report, child, file);
     if (firstFailed) {
       receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
         scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));

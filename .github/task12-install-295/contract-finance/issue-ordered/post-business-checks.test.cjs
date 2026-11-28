@@ -39,7 +39,7 @@ test('malformed or truncated reports are safely classified and cleanup still run
 
 test('classifies compilation and process failure without disclosing suite messages', () => {
   const report = { testResults: [{ status: 'failed', assertionResults: [], message: 'TS1234 private SQL credentials' }] };
-  assert.deepEqual(classifySuiteFailure(report, { status: 1 }), { kind: 'JEST_COMPILE' });
+  assert.deepEqual(classifySuiteFailure(report, { status: 1 }), { kind: 'JEST_COMPILE', code: 'TS1234' });
   assert.deepEqual(classifySuiteFailure(null, { status: 1 }), { kind: 'JEST_PROCESS_FAILURE' });
   assert.deepEqual(classifySuiteFailure(null, { error: { code: 'ETIMEDOUT' } }), { kind: 'JEST_TIMEOUT' });
   assert.doesNotMatch(JSON.stringify(classifySuiteFailure(report, { status: 1 })), /private|SQL|credentials/);
@@ -56,4 +56,16 @@ test('cleans up a role after a post-grant precheck failure without leaking it', 
   assert.deepEqual(calls, ['grant', 'revoke', 'installer_postcheck']);
   assert.deepEqual(receipt.consumerFailure, { kind: 'CONSUMER_SETUP_OR_PROCESS_FAILURE' });
   assert.doesNotMatch(JSON.stringify(receipt), /private|connection/);
+});
+
+test('compile diagnostics expose only a TS code and the authorized test file line', () => {
+  const file = 'src/database/example.spec.ts';
+  const result = message => classifySuiteFailure({ testResults: [{ status: 'failed', assertionResults: [], message }] }, { status: 1 }, file);
+  assert.deepEqual(result('\u001b[31msrc/database/example.spec.ts:42:7 - error TS2339: secret SQL\u001b[0m'),
+    { kind: 'JEST_COMPILE', code: 'TS2339', line: 42 });
+  assert.deepEqual(result('src/database/unrelated.spec.ts:7:9 - error TS2339: private'), { kind: 'JEST_COMPILE', code: 'TS2339' });
+  assert.deepEqual(result('src/database/unrelated.spec.ts:7:9 - error TS1111: private\nsrc/database/example.spec.ts:42:7 - error TS2222: private'),
+    { kind: 'JEST_COMPILE', code: 'TS1111' });
+  assert.deepEqual(result('typescript: private details'), { kind: 'JEST_COMPILE' });
+  assert.doesNotMatch(JSON.stringify(result('src/database/example.spec.ts:42:7 - error TS2339: secret SQL')), /secret|SQL|src\//);
 });

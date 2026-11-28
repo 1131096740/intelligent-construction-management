@@ -1,5 +1,7 @@
 'use strict';
 
+const { stripVTControlCharacters } = require('node:util');
+
 function readJestReport(file, fs) {
   try {
     if (!fs.existsSync(file)) return { report: null, error: 'REPORT_MISSING' };
@@ -17,11 +19,21 @@ function readJestReport(file, fs) {
   }
 }
 
-function classifySuiteFailure(report, child) {
+function classifySuiteFailure(report, child, testFile) {
   if (child.error?.code === 'ETIMEDOUT') return { kind: 'JEST_TIMEOUT' };
   if (child.signal) return { kind: 'JEST_TERMINATED' };
   const messages = Array.isArray(report?.testResults) ? report.testResults.map(row => typeof row?.message === 'string' ? row.message : '').join('\n') : '';
-  if (/\bTS\d{4}\b|typescript|failed to compile/iu.test(messages)) return { kind: 'JEST_COMPILE' };
+  if (/\bTS\d{4}\b|typescript|failed to compile/iu.test(messages)) {
+    const clean = stripVTControlCharacters(messages);
+    const code = clean.match(/\bTS\d{4}\b/u)?.[0];
+    let line;
+    if (typeof testFile === 'string' && /^src\/[a-zA-Z0-9_./-]+\.spec\.ts$/u.test(testFile)) {
+      const escaped = testFile.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      const match = clean.match(new RegExp(`(?:^|[\\s/])${escaped}:(\\d{1,6}):(\\d{1,6})\\s*-\\s*error\\s+(TS\\d{4})\\b`, 'mu'));
+      if (match && match[3] === code && Number(match[1]) > 0) line = Number(match[1]);
+    }
+    return { kind: 'JEST_COMPILE', ...(code && { code }), ...(line && { line }) };
+  }
   if (/Cannot find module|MODULE_NOT_FOUND/u.test(messages)) return { kind: 'MODULE_NOT_FOUND' };
   if (/PrismaClientInitializationError/u.test(messages)) return { kind: 'PRISMA_INITIALIZATION' };
   if (report?.testResults?.some(row => row.status === 'failed')) return { kind: 'JEST_SUITE_FAILURE' };
