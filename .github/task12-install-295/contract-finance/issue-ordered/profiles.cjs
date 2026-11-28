@@ -514,6 +514,7 @@ const companyHistoryBaseline = {
   requiredTerminalMigration: '20261129021000_company_history_expense',
   requiredTerminalMigrationSha256: '8cb43f1ae9a6fb6108280f1ea08df4d2d2edf7c060b39b37dfbeeaff7ae368e5'
 };
+profiles.issue434_352 = { ...profiles.issue434_349, fixturePatch: 'issue434_349.fixture.patch', ...companyHistoryBaseline };
 const issueOrderedScopes352 = Object.freeze(issueOrderedScopes350.map(scope => scope.replace(/_350$/u, '_352')));
 for (const scope of issueOrderedScopes352) {
   profiles[scope] = { ...profiles[scope.replace(/_352$/u, '_350')], ...companyHistoryBaseline };

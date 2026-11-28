@@ -102,7 +102,7 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   const secret = () => randomBytes(32).toString('hex');
   receipt.stages.push(profile.stage);
   const writeSecret = profile.requiresOperatingLedgerWriteSecret ? secret() : undefined;
-  if (scope === 'issue426_a01_349' || scope === 'issue426_a01_350' || scope === 'issue426_a01_352' || scope === 'issue434_349') {
+  if (scope === 'issue426_a01_349' || scope === 'issue426_a01_350' || scope === 'issue426_a01_352' || (scope === 'issue434_349' || scope === 'issue434_352')) {
     await sql(`INSERT INTO public."OperatingLedgerWriteSecret" ("id", "secretHash")
       VALUES (1, public.crypt('${writeSecret}', public.gen_salt('bf')));`);
   }
@@ -132,8 +132,8 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   const firstFailed = rows.find(row => row.status === 'failed');
   if (firstFailed) {
     receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
-      scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || scope === 'issue434_349');
-    if (scope === 'issue434_349') {
+      scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));
+    if ((scope === 'issue434_349' || scope === 'issue434_352')) {
       const { failureMessages = [] } = firstFailed;
       const review = failureMessages.join('\n').match(
         /\bISSUE434_APPROVAL_DUTY_([0-3])_HTTP_([1-5]\d{2})_(LEDGER_NOT_ACTIVE|COMPANY_NOT_PARTICIPATING|OTHER)\b/u);

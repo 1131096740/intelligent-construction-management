@@ -51,7 +51,7 @@ if [[ ${3-} == --company-history-352 ]]; then
     scopes=$(node - "$plan/issue-ordered/profiles.cjs" "$2" <<'JS'
 const [file,lane]=process.argv.slice(2);
 const {issueOrderedScopes352}=require(file);
-const allowed=[...issueOrderedScopes352,'issue435_352'];
+const allowed=[...issueOrderedScopes352,'issue435_352','issue434_352'];
 const groups={
   'issue-matrix-352':issueOrderedScopes352,
   'issue404_matrix_352':['issue404_352','issue426_a01_352'],
