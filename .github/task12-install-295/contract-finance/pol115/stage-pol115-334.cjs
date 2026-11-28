@@ -16,10 +16,11 @@ const selected = pol115Scope(cases, scope);
 assert.match(candidateSha, /^[a-f0-9]{40}$/u);
 const source = require(path.join(prepared, 'source.json'));
 assert.equal(source.sourceSha, candidateSha);
-const company = source.mode === 'company-history-352';
+const paymentRefund = source.mode === 'payment-refund-353';
+const company = paymentRefund || source.mode === 'company-history-352';
 const precision = company || source.mode === 'expense-witness-349';
 const expenseWitness = precision || source.mode === 'expense-witness-346' ? require('../expense-witness-346-profile.cjs') : null;
-const profile = company ? require('../company-history-352-profile.cjs') : precision ? require('../expense-witness-349-profile.cjs') : expenseWitness ?? historical;
+const profile = paymentRefund ? require('../payment-refund-353-profile.cjs') : company ? require('../company-history-352-profile.cjs') : precision ? require('../expense-witness-349-profile.cjs') : expenseWitness ?? historical;
 profile.assertSource(source, final);
 
 const workspace = path.join(prepared, 'prepared/context/workspace');
@@ -141,7 +142,7 @@ if (precision) {
   execFileSync('git', ['apply', '--unidiff-zero', path.join(__dirname, '../expense-witness/installer-349.patch')], { cwd: output });
 }
 if (company) {
-  for (const patch of ['installer-350.patch','installer-352.patch'])
+  for (const patch of ['installer-350.patch','installer-352.patch',...(paymentRefund ? ['installer-353.patch'] : [])])
     execFileSync('git', ['apply', '--unidiff-zero', path.join(__dirname, '../expense-witness', patch)], { cwd: output });
 }
 assert.equal(hash(read(installer)), profile.installerSha256);

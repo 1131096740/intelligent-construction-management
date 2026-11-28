@@ -66,7 +66,8 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
       const expenseWitness = process.env.TASK_POL115_WORKBENCH_EXPENSE_WITNESS_346 === "1";
       const precision = process.env.TASK_POL115_WORKBENCH_EXPENSE_WITNESS_349 === "1";
       const company = process.env.TASK_POL115_WORKBENCH_COMPANY_HISTORY_352 === "1";
-      const count = company ? 352 : precision ? 349 : expenseWitness ? 346 : historicalSettlement ? 334 : upwardArchive ? 332 : paymentRemainder ? 331 : textDirect ? 330 : current320 ? 329 : 295;
+      const paymentRefund = process.env.TASK_POL115_WORKBENCH_PAYMENT_REFUND_353 === "1";
+      const count = paymentRefund ? 353 : company ? 352 : precision ? 349 : expenseWitness ? 346 : historicalSettlement ? 334 : upwardArchive ? 332 : paymentRemainder ? 331 : textDirect ? 330 : current320 ? 329 : 295;
       const [witness] = await app.get(PrismaService).$queryRaw<Array<{ accepted: boolean }>>`
         SELECT (d.datname = ${url.pathname.slice(1)} AND d.datdba = 10 AND
           current_user = 'jg_task01_owner' AND current_user::regrole::oid = 10 AND current_user = session_user AND
@@ -111,7 +112,10 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
               AND checksum = '86ad90ea7fad6231f1d8b24dd8e4eb25d5ba0b1696d3544f5999680ebaa4c6e4') AND
             EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
               AND migration_name = '20261129021000_company_history_expense'
-              AND checksum = '8cb43f1ae9a6fb6108280f1ea08df4d2d2edf7c060b39b37dfbeeaff7ae368e5')))) AS accepted
+              AND checksum = '8cb43f1ae9a6fb6108280f1ea08df4d2d2edf7c060b39b37dfbeeaff7ae368e5'))) AND
+          (NOT ${paymentRefund} OR EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+            AND migration_name = '20261129022000_payment_refund_effective_execution'
+            AND checksum = 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a'))) AS accepted
         FROM pg_catalog.pg_database d WHERE d.datname = current_database()
       `;
       if (witness?.accepted !== true) throw new Error("POL115_WORKBENCH_OWNED_282_DATABASE");

@@ -4,11 +4,12 @@ const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {verifyInputs}=require('./workbench-inputs.cjs');
 const {admitSource}=require('./install-only292.cjs');
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352}=require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
 const terminal=require('./multi-witness.cjs');
 const source=require('./contract-finance-source.json');
 const mode=process.argv[2];
-const company=mode==='--company-history-352'?require('./company-history-352-profile.cjs'):undefined;
+const paymentRefund=mode==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;
+const company=paymentRefund??(mode==='--company-history-352'?require('./company-history-352-profile.cjs'):undefined);
 const precision=company||mode==='--expense-witness-349'?require('./expense-witness-349-profile.cjs'):undefined;
 const expenseWitness=precision||mode==='--expense-witness-346'?require('./expense-witness-346-profile.cjs'):undefined;
 const ledgerProfile=company??precision??expenseWitness;
@@ -54,6 +55,9 @@ Promise.resolve().then(()=>{
     await runWorkbench(context,receipt,current320?source:undefined);
     if(paymentRemainder) await require('./issue430-approval-sms-ci.cjs').runIssue430ApprovalSms(context,receipt,source);
   };
+  if(paymentRefund) return withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
+    consume:()=>consume(context),grantBytes:readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:paymentRefund.grantsSha256}),
+    {...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});
   if(company) return withCombinedCompanyHistory352(receipt,consume,{...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});
   if(precision) return withCombinedExpenseWitness349(receipt,consume,{
     ...source,migrations:'/qualification/workspace/services/api/prisma/migrations'

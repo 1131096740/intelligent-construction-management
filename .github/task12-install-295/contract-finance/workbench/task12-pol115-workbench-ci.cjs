@@ -39,7 +39,8 @@ function stageBrowser(workDir) {
 }
 
 async function runWorkbench(context, receipt, source) {
-  const company=source?.mode==='company-history-352';
+  const paymentRefund=source?.mode==='payment-refund-353';
+  const company=paymentRefund||source?.mode==='company-history-352';
   const precision=company||source?.mode==='expense-witness-349';
   const expenseWitness=precision||source?.mode==='expense-witness-346';
   const historicalSettlement=expenseWitness||source?.mode==='historical-settlement-334';
@@ -47,7 +48,7 @@ async function runWorkbench(context, receipt, source) {
   const paymentRemainder=upwardArchive||source?.mode==='payment-remainder-331';
   const textDirect=paymentRemainder||source?.mode==='text-direct-330';
   const current320=textDirect||source?.mode==='current-320';
-  const count=company?352:precision?349:expenseWitness?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current320?329:295;
+  const count=paymentRefund?353:company?352:precision?349:expenseWitness?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current320?329:295;
   if (receipt.purpose !== 'POL115_WORKBENCH_ORIGINAL_'+count || context.candidateTree !== (current320?source.sourceTree:tree) ||
       context.database !== 'jg_task01_'+context.runId.replaceAll('-','')) {
     throw new Error('POL115_WORKBENCH_OWNED_SCOPE');
@@ -80,6 +81,7 @@ async function runWorkbench(context, receipt, source) {
     ...(expenseWitness?{TASK_POL115_WORKBENCH_EXPENSE_WITNESS_346:'1'}:{}),
     ...(precision?{TASK_POL115_WORKBENCH_EXPENSE_WITNESS_349:'1'}:{}),
     ...(company?{TASK_POL115_WORKBENCH_COMPANY_HISTORY_352:'1'}:{}),
+    ...(paymentRefund?{TASK_POL115_WORKBENCH_PAYMENT_REFUND_353:'1'}:{}),
     TASK_POL115_WORKBENCH_290_RUN_ID:context.runId.replaceAll('-',''), TASK_POL115_WORKBENCH_290_WEB_ROOT:web,
   };
 

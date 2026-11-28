@@ -26,7 +26,7 @@ function pol115Scope(cases, scope) {
 function verifyPol115ChildReceipt({ cases, source, scope, receipt }) {
   const rows = pol115Scope(cases, scope);
   const [declared, currentPassed] = scopeCounts[scope];
-  assert.ok([334, 346, 349, 352].includes(source.migrationCount), 'POL115_MIGRATION_SCOPE');
+  assert.ok([334, 346, 349, 352, 353].includes(source.migrationCount), 'POL115_MIGRATION_SCOPE');
   assert.equal(receipt.status, 'POL115_' + source.migrationCount + '_ORIGINAL_' + scope.toUpperCase() + '_PASSED');
   assert.equal(receipt.sourceSha, source.sourceSha);
   assert.equal(receipt.scope, scope);
@@ -39,6 +39,7 @@ function verifyPol115ChildReceipt({ cases, source, scope, receipt }) {
   assert.equal(receipt.combinedAfterBusiness.ledgerSha256, source.ledgerSha256);
   assert.equal(receipt.combinedAfterBusiness.sameIdentity, true);
   assert.equal(receipt.cleanup, 'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT');
+  if(source.migrationCount===353){assert.equal(receipt.companyReturnBranchPreserved,true);assert.equal(receipt.paymentRefundGuardsAfterBusiness,true);assert.equal(receipt.paymentRefundRoleRemoved,true);assert.equal(receipt.refund353GrantsRestored,true);}
 }
 
 function aggregatePol115Shards({ cases, source, receipts }) {

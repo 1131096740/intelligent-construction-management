@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --company-history-352 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --company-history-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
 repo=$(cd "$1" && pwd -P)
 prepared=$(cd "$2" && pwd -P)
 sha=$3
@@ -19,6 +19,7 @@ case ${5-} in
   --expense-witness-346) mode_args=("$5"); count=346 ;;
   --expense-witness-349) mode_args=("$5"); count=349 ;;
   --company-history-352) mode_args=("$5"); count=352 ;;
+  --payment-refund-353) mode_args=("$5"); count=353 ;;
 esac
 [[ $sha =~ ^[a-f0-9]{40}$ ]] || exit 65
 plan=$(cd "$(dirname "$0")" && pwd -P)
@@ -34,7 +35,7 @@ fi
 node -e '
   const [file,sha,count,base,tree]=process.argv.slice(1);
   const source=require(file);
-  const modes={"329":"current-320","330":"text-direct-330","331":"payment-remainder-331","332":"upward-archive-332","334":"historical-settlement-334","346":"expense-witness-346","349":"expense-witness-349","352":"company-history-352"};
+  const modes={"329":"current-320","330":"text-direct-330","331":"payment-remainder-331","332":"upward-archive-332","334":"historical-settlement-334","346":"expense-witness-346","349":"expense-witness-349","352":"company-history-352","353":"payment-refund-353"};
   if(source.sourceSha!==sha||source.migrationCount!==Number(count)||(modes[count]&&source.mode!==modes[count]))process.exit(1);
   if(count==="334") require(base+"/historical-settlement-334-profile.cjs").assertSource(source,require(base+"/common/multi-witness.cjs").final);
   if(Number(count)>=346){
@@ -55,9 +56,10 @@ if (( count >= 346 )); then
   if (( count >= 349 )); then
     git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-349.patch"
   fi
-  if (( count == 352 )); then
+  if (( count == 352 || count == 353 )); then
     git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-350.patch"
     git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-352.patch"
+    if (( count == 353 )); then git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-353.patch"; fi
   fi
   node - "$plan" "$prepared" "$installer" "$spec" <<'JS'
 const assert=require("node:assert/strict");
@@ -99,6 +101,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$plan/workbench-entry.cjs,dst=/qualification/workbench-entry.cjs,readonly"
   --mount "type=bind,src=$plan/workbench-inputs.cjs,dst=/qualification/workbench-inputs.cjs,readonly")
+if (( count == 353 )); then args+=(--mount "type=bind,src=$base/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly" --mount "type=bind,src=$base/pol115/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly"); fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
@@ -115,7 +118,7 @@ fi
 if (( count >= 349 )); then
   args+=(--mount "type=bind,src=$base/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if (( count == 352 )); then
+if (( count == 352 || count == 353 )); then
   for profile_file in signed-settlement-350-profile.cjs company-history-352-profile.cjs; do
     args+=(--mount "type=bind,src=$base/$profile_file,dst=/qualification/$profile_file,readonly")
   done

@@ -14,9 +14,9 @@ base="$plan/.."
 common="$base/common"
 [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$common/installer.cjs"   "$base/stage-historical-takeover-333.cjs" "$base/historical-takeover-333-profile.cjs"   "$base/historical-settlement-334-profile.cjs" "$base/upward-archive-332-profile.cjs"   "$base/historical-takeover-333-installer.patch" "$base/historical-settlement-334-installer.patch"   "$base/task12-pol109-stage-browser.cjs" "$base/expense-witness/installer.patch" "$base/expense-witness/installer-349.patch" "$base/expense-witness-349-profile.cjs" "$base/expense-witness-345-profile.cjs" "$base/expense-witness-346-profile.cjs" "$base/expense-witness-prefixes.json") ]] || exit 65
 source_mode=$(node -p 'require(process.argv[1]).mode' "$prepared/source.json")
-if [[ $source_mode == company-history-352 ]]; then
+if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$base") ]] || exit 65
-  node "$base/check-ledger.cjs" "$repo" "$sha" --company-history-352 | cmp -s "$prepared/source.json" - || exit 65
+  node "$base/check-ledger.cjs" "$repo" "$sha" "--$source_mode" | cmp -s "$prepared/source.json" - || exit 65
 fi
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-pol115-334-$scope.XXXXXXXX")
 if [[ $scope == pol115 ]]; then
@@ -98,13 +98,16 @@ done
 for file in task12-pol109-stage-browser.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
   args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
 done
-if [[ $source_mode == expense-witness-349 || $source_mode == company-history-352 ]]; then
+if [[ $source_mode == expense-witness-349 || $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
   args+=(--mount "type=bind,src=$base/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if [[ $source_mode == company-history-352 ]]; then
+if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
   for file in signed-settlement-350-profile.cjs company-history-352-profile.cjs; do
     args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
   done
+fi
+if [[ $source_mode == payment-refund-353 ]]; then
+  args+=(--mount "type=bind,src=$base/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly" --mount "type=bind,src=$plan/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")

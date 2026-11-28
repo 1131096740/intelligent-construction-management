@@ -42,7 +42,7 @@ test('assigns each original POL115 file to one fresh database and leaves Spot se
   assert.deepEqual(pol115Scope(cases, 'spot'), cases.spot);
 });
 
-for (const migrationCount of [334, 346, 349, 352]) {
+for (const migrationCount of [334, 346, 349, 352, 353]) {
   test(`combines ${migrationCount} children with the same candidate ledger and distinct databases`, () => {
     const source = { sourceSha: 'a'.repeat(40), migrationCount, ledgerSha256: 'b'.repeat(64) };
     function child(scope, runId) {
@@ -54,6 +54,7 @@ for (const migrationCount of [334, 346, 349, 352]) {
           currentPassed: rows.reduce((sum, row) => sum + row.reported, 0), independentSmsCounted: 0 },
         combinedAfterBusiness: { count: migrationCount, ledgerSha256: source.ledgerSha256, sameIdentity: true },
         cleanup: 'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT',
+        ...(migrationCount===353?{companyReturnBranchPreserved:true,paymentRefundGuardsAfterBusiness:true,paymentRefundRoleRemoved:true,refund353GrantsRestored:true}:{}),
         jest: { exit: 0, files: rows.map(row => ({
           file: row.file, declared: row.declared, passed: row.reported, skipped: row.skipped.length, namesSha256: row.namesSha256
         })) }
@@ -75,6 +76,8 @@ for (const migrationCount of [334, 346, 349, 352]) {
       ...notification.combinedAfterBusiness, count: migrationCount - 1
     } }, main));
     assert.throws(() => combine({ ...notification, cleanup: 'STOPPED' }, main));
+    if(migrationCount===353) for(const field of ['companyReturnBranchPreserved','paymentRefundGuardsAfterBusiness','paymentRefundRoleRemoved','refund353GrantsRestored'])
+      assert.throws(() => combine({ ...notification, [field]: false }, main));
     assert.throws(() => combine({ ...notification, jest: { ...notification.jest, files: [] } }, main));
   });
 }
