@@ -191,6 +191,8 @@ export interface ReduceOperatingProjectionInput {
   holderAliases?: ProjectionHolderAliasInput[];
   restrictionSources?: ProjectionRestrictionSourceInput[];
   aggregateSeed?: ProjectionAggregateSeed;
+  /** Refund total already matched to selected original payments at the read cutoff. */
+  selectedPaymentRefundCents?: bigint;
   integrityFacts?: ProjectionFactInput[];
   restrictionCashContext?: {
     conflict: boolean;
@@ -3186,12 +3188,16 @@ function reduceLegacyOperatingProjection(
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
         return kind === "construction_enterprise_deduction" ? sum : sum + nonNegative(-value);
       }, 0n);
-  const projectExternalPaid = input.aggregateSeed?.projectExternalPaidCents ??
+  const grossProjectExternalPaid = input.aggregateSeed?.projectExternalPaidCents ??
     Array.from(downstreamExternalCashNetByFact.entries())
       .reduce((sum, [factId, value]) => {
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
         return kind === "downstream_payment" ? sum + nonNegative(-value) : sum;
       }, 0n);
+  const selectedRefunds = input.selectedPaymentRefundCents ?? 0n;
+  if (selectedRefunds < 0n || selectedRefunds > grossProjectExternalPaid) throw new Error("退款超出纳入的原付款");
+  const projectExternalPaid = grossProjectExternalPaid - selectedRefunds;
+  if (selectedRefunds > 0n) notices.push("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
   const sourceReferenceOutflows = new Map<string, bigint>(
     input.aggregateSeed?.sourceReferenceOutflows ?? []
   );

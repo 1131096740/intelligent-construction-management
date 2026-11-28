@@ -139,7 +139,8 @@ describe("OperatingProjectionService", () => {
       id: `payment-fact-${index}`, projectId: project.id, sourceType: "payment_execution", sourceBusinessId: execution,
       sourceVersion: 1, sourceBusinessCode: execution, occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: null,
       affiliateNameSnapshot: null, factKind: "downstream_payment", operatingLevel: "project", evidenceLevel: "A",
-      amountCents: 6000n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {}, subjectSnapshot: {}, entryKind: "original"
+      amountCents: 6000n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {}, subjectSnapshot: {}, entryKind: "original",
+      payeeSubjectKind: "downstream_counterparty", payeeSubjectId: "supplier-1"
     }));
     const impacts = paymentFacts.map((row, index) => ({ id: `payment-impact-${index}`, factId: row.id,
       sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId, impactKind: "company_project_funds_decrease",
@@ -175,6 +176,14 @@ describe("OperatingProjectionService", () => {
     tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
     const projects = await service.getAsOfView("finance", { scopeKind: "projects", projectIds: [project.id] });
     expect(projects.actualFunds.projectExternalPaidCents).toBe("10000");
+    tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+    const supplier = await service.getProjectView("finance", { projectId: project.id, counterpartyId: "supplier-1" });
+    expect(supplier.actualFunds.projectExternalPaidCents).toBe("10000");
+    tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+    const differentSupplier = await service.getProjectView("finance", { projectId: project.id, counterpartyId: "supplier-2" });
+    expect(differentSupplier.actualFunds.projectExternalPaidCents).toBe("0");
     for (const badProject of [null, "other-project"]) {
       tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
       tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);

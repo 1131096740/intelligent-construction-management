@@ -1162,7 +1162,7 @@ export class OperatingProjectionService {
       // Read only settlement candidates before folding any impacts in this snapshot.
       const settlementDeduplication = await readSettlementDeduplication(tx, projectIds, cutoffAt, readAt);
       const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
-        !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && !scope.filters?.counterpartyId;
+        !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId;
       const accumulator = new OperatingProjectionStreamAccumulator({
         numericProtocolVersion: input.numericProtocolVersion ?? 1,
         scope,
@@ -1208,6 +1208,7 @@ export class OperatingProjectionService {
       const streamed = accumulator.result();
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
+      let selectedPaymentRefundCents = 0n;
       if (collectRefunds) {
         const executions = streamed.paymentExecutionOutflows;
         const refunds = await collectInBatchesWithBudget([...executions.keys()], DATABASE_IN_BATCH_SIZE, MAX_RESTRICTION_INTEGRITY_FACTS,
@@ -1225,8 +1226,7 @@ export class OperatingProjectionService {
           if (refund.amountCents <= 0n || total > original.amountCents) throw new Error("退款超出纳入的原付款");
           refunded.set(refund.paymentExecutionId!, total);
         }
-        for (const amount of refunded.values()) streamed.aggregateSeed.projectExternalPaidCents -= amount;
-        if (refunded.size > 0) streamed.aggregateSeed.notices.push("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
+        for (const amount of refunded.values()) selectedPaymentRefundCents += amount;
       }
       const reserveEntryIds = new Set(
         streamed.integrityFacts
@@ -1420,6 +1420,7 @@ export class OperatingProjectionService {
           : undefined,
         facts: [],
         aggregateSeed: streamed.aggregateSeed,
+        selectedPaymentRefundCents,
         integrityFacts: [
           ...streamed.integrityFacts,
           ...replacementFacts.map((fact) => projectionReplacementTargetFromStored(

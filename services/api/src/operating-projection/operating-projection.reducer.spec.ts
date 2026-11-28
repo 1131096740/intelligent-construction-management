@@ -2077,6 +2077,17 @@ describe("退款原付款选择", () => {
     };
     expect(read().paymentExecutionOutflows.get("exec-1")).toEqual({ projectId: "project-1", amountCents: 6000n });
     expect(read("historical_takeover").paymentExecutionOutflows.size).toBe(0);
+    const reduction = { ...context, readAt: context.cutoffAt, facts: [payment], riskByProject: [], selectedPaymentRefundCents: 2000n };
+    const direct = reduceOperatingProjection(reduction);
+    const stream = new OperatingProjectionStreamAccumulator({ ...context, collectPaymentExecutionOutflows: true });
+    stream.startFacts([{ ...payment, impacts: [] }]);
+    stream.addImpacts(payment.impacts.map(impact => ({ ...impact, factId: payment.id })));
+    stream.finishFacts();
+    const paged = reduceOperatingProjection({ ...reduction, facts: [], aggregateSeed: stream.result().aggregateSeed });
+    expect(direct.actualFunds.projectExternalPaidCents).toBe("4000");
+    expect(paged.actualFunds.projectExternalPaidCents).toBe("4000");
+    expect(direct.integrity.notices).toEqual(paged.integrity.notices);
+    expect(() => reduceOperatingProjection({ ...reduction, selectedPaymentRefundCents: 6001n })).toThrow("退款超出纳入的原付款");
     const inactive = new OperatingProjectionStreamAccumulator({ ...context, maxSourceReferenceTotals: 0 });
     inactive.startFacts([{ ...payment, impacts: [] }]);
     inactive.addImpacts(payment.impacts.map(impact => ({ ...impact, factId: payment.id })));
