@@ -525,11 +525,11 @@ profiles.issue400_352 = { ...profiles.issue400_352,
   fixturePatch: 'issue400-352.fixture.patch'
 };
 profiles.issue400_353 = { ...profiles.issue400_352, requiredMigrationCount: 353,
-  sourceDigest: 'c59dd4e4ea3748a220076c27a2a11b9ca544829e5bc5a73b930f07ffc0f61579',
-  fixtureDigest: 'a169b35c8df4977ce71c8f894d7c2d7115d9e0a74e30f252ca21b8122bad636a',
+  sourceDigest: '304d41b2eb076c0cc39914c085ab94ce41411dd56b36705484682b832745f62e',
+  fixtureDigest: '3378abaed12793de02e186920c6440fcbf15fd783263b7921ea0ae06e442cc11',
   fixturePatch: 'issue400-353.fixture.patch',
   requiredTerminalMigration: '20261129022000_payment_refund_effective_execution',
-  requiredTerminalMigrationSha256: '9046d27b3b86a10a3e25b8954a6fb83eb71a727b4f0c6d18914de2709bc6a2d4' };
+  requiredTerminalMigrationSha256: 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a' };
 profiles.issue416_his_352 = {
   ...profiles.issue416_his_352,
   fixturePatch: 'issue416-his-352.fixture.patch',
