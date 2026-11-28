@@ -1,5 +1,5 @@
 diff --git a/fixture.ts b/fixture.ts
-index 3270acaa1..c33460d46 100644
+index e3f7885c9..a4858c5d2 100644
 --- a/fixture.ts
 +++ b/fixture.ts
 @@ -37 +37 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
@@ -98,7 +98,59 @@ index 3270acaa1..c33460d46 100644
 +      const repeatExecutionId = fixture.repeatExecutionId;
 @@ -232,0 +235 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
 +      expect(legacy.originalSnapshot).not.toHaveProperty("stateVersion");
-@@ -538 +541,12 @@ function assertDedicatedDatabase() {
+@@ -348,14 +351,2 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
+-      const capPaymentId = randomUUID();
+-      const capExecutionId = randomUUID();
+-      await prisma.paymentRequest.create({ data: {
+-        id: capPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+-        contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-CAP-${fixture.prefix}`,
+-        status: "paid", requestedAmountCents: 20000n, approvedAmountCents: 20000n, paidAmountCents: 20000n,
+-        sourceType: "signed_settlement", signedSettlementId: null
+-      } });
+-      for (const id of [capExecutionId, randomUUID()]) await prisma.paymentExecution.create({ data: {
+-        id, paymentRequestId: capPaymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+-        paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+-        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+-        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+-      } });
++      const capPaymentId = fixture.effectiveCapPaymentId;
++      const capExecutionId = fixture.effectiveCapExecutionId;
+@@ -398,14 +389,2 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
+-      const raisedPaymentId = randomUUID();
+-      const raisedExecutionId = randomUUID();
+-      await prisma.paymentRequest.create({ data: {
+-        id: raisedPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+-        contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-RAISE-${fixture.prefix}`,
+-        status: "partially_paid", requestedAmountCents: 25000n, approvedAmountCents: 25000n, paidAmountCents: 20000n,
+-        sourceType: "signed_settlement", signedSettlementId: null
+-      } });
+-      for (const id of [raisedExecutionId, randomUUID()]) await prisma.paymentExecution.create({ data: {
+-        id, paymentRequestId: raisedPaymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+-        paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+-        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+-        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+-      } });
++      const raisedPaymentId = fixture.raisedPaymentId;
++      const raisedExecutionId = fixture.raisedExecutionId;
+@@ -475 +454 @@ async function verifyDirectRefundCorrectionRace(
+-  fixture: { projectId: string; correctionContractId: string; prefix: string; staffUserId: string; directorUserId: string },
++  fixture: { projectId: string; raceSamples: Array<{ paymentId: string; executionId: string }>; staffUserId: string; directorUserId: string },
+@@ -479,12 +458,2 @@ async function verifyDirectRefundCorrectionRace(
+-    const paymentId = randomUUID(), executionId = randomUUID();
+-    await observer.paymentRequest.create({ data: {
+-      id: paymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+-      contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-RACE-${isolationLevel}-${first}-${fixture.prefix}`,
+-      status: "partially_paid", requestedAmountCents: 20000n, approvedAmountCents: 20000n, paidAmountCents: 10000n,
+-      sourceType: "signed_settlement", signedSettlementId: null
+-    } });
+-    await observer.paymentExecution.create({ data: {
+-      id: executionId, paymentRequestId: paymentId, amountCents: 10000n, idempotencyKey: randomUUID(),
+-      paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(), companyEntityNameSnapshot: "我方公司",
+-      companyEntityCreditCodeSnapshot: "91350000TEST400000", paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+-    } });
++    const sampleIndex = (isolationLevel === "ReadCommitted" ? 0 : 2) + (first === "refund" ? 0 : 1);
++    const { paymentId, executionId } = fixture.raceSamples[sampleIndex];
+@@ -556 +525,12 @@ function assertDedicatedDatabase() {
 -  assert.match(url, /^postgresql:\/\/[^/]+\/jiangkong_issue400_[a-z_]+(\?.*)?$/u);
 +  const target = new URL(url);
 +  const ordered = process.env.JG_ISSUE400_ORDERED_DATABASE;
@@ -112,26 +164,24 @@ index 3270acaa1..c33460d46 100644
 +  assert.equal(target.searchParams.getAll("sslmode").join(","), "require");
 +  assert.equal(target.searchParams.getAll("sslaccept").join(","), "strict");
 +  assert.match(target.searchParams.get("sslcert") ?? "", /^\/tmp\/jg394-[A-Za-z0-9]+\/ca\.crt$/u);
-@@ -564,2 +577,0 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -582,2 +561,0 @@ async function seedFixture(prisma: PrismaClient) {
 -  const financeStaffPositionId = randomUUID();
 -  const financeDirectorPositionId = randomUUID();
-@@ -568,5 +580,2 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -586,11 +564,2 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.position.createMany({
 -    data: [
 -      { id: financeStaffPositionId, key: `finance_staff`, name: "财务人员" },
 -      { id: financeDirectorPositionId, key: `finance_director`, name: "财务主管" }
 -    ]
-+  const staff = await prisma.position.upsert({
-+    where: { key: "finance_staff" }, update: {}, create: { key: "finance_staff", name: "财务人员" }
-@@ -574,5 +583,2 @@ async function seedFixture(prisma: PrismaClient) {
+-  });
 -  await prisma.userPosition.createMany({
 -    data: [
 -      { userId: staffUserId, positionId: financeStaffPositionId },
 -      { userId: directorUserId, positionId: financeDirectorPositionId }
 -    ]
-+  const director = await prisma.position.upsert({
-+    where: { key: "finance_director" }, update: {}, create: { key: "finance_director", name: "财务主管" }
-@@ -580,15 +586,34 @@ async function seedFixture(prisma: PrismaClient) {
++  const staff = await prisma.position.upsert({
++    where: { key: "finance_staff" }, update: {}, create: { key: "finance_staff", name: "财务人员" }
+@@ -598,11 +567,2 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.registeredFundAccount.create({
 -    data: { id: accountId, scopeKey: "public_cash", kind: "public_cash" }
 -  });
@@ -143,7 +193,9 @@ index 3270acaa1..c33460d46 100644
 -      payloadFingerprint: "a".repeat(64), createdByUserId: staffUserId,
 -      confirmedByUserId: staffUserId, confirmedAt: new Date("2026-11-01T00:00:00.000Z")
 -    }
--  });
++  const director = await prisma.position.upsert({
++    where: { key: "finance_director" }, update: {}, create: { key: "finance_director", name: "财务主管" }
+@@ -610,3 +570,34 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.fundAccountSourceBatch.create({
 -    data: {
 -      id: sourceBatchId, registrationId: openingId, lineNo: 1, amountYuan: 5000,
@@ -181,7 +233,7 @@ index 3270acaa1..c33460d46 100644
 +    confirmedByUserId: staffUserId, confirmedAt: new Date("2026-11-19"),
 +    sources: { create: {
 +      id: sourceBatchId, lineNo: 1, amountYuan: 2000,
-@@ -596,53 +621,53 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -614,53 +605,80 @@ async function seedFixture(prisma: PrismaClient) {
 -    }
 -  });
 -  const refundContractId = randomUUID();
@@ -238,7 +290,7 @@ index 3270acaa1..c33460d46 100644
 +    } }
 +  } });
 +
-+  async function seedPaidRequest(label: string, approved: bigint, amountYuan: number) {
++  async function seedPaidRequest(label: string, approved: bigint, amountYuan: number, paid = approved) {
 +    const contract = await prisma.contract.create({ data: {
 +      projectId, code: `HT-${label}-${prefix}`, name: `隔离财务合同 ${label}`,
 +      counterparty: "隔离供应商", contractTypeKey: "material_purchase",
@@ -267,8 +319,8 @@ index 3270acaa1..c33460d46 100644
 +    } });
 +    const payment = await prisma.paymentRequest.create({ data: {
 +      projectId, contractId: contract.id, contractVersionId: version.id, paymentTermsVersionId: terms.id,
-+      code: `PAY-${label}-${prefix}`, status: "paid", requestedAmountCents: approved,
-+      approvedAmountCents: approved, paidAmountCents: approved, sourceType: "signed_settlement",
++      code: `PAY-${label}-${prefix}`, status: paid === approved ? "paid" : "partially_paid", requestedAmountCents: approved,
++      approvedAmountCents: approved, paidAmountCents: paid, sourceType: "signed_settlement",
 +      signedSettlementId: settlement.id, signedSettlementConfirmationNo: 1n,
 +      signedSettlementConfirmedYuan: amountYuan, signedSettlementContractConfirmedYuan: amountYuan,
 +      signedSettlementOccupiedCents: 0n, signedSettlementBasisAt: new Date("2026-10-31T03:30:00.000Z")
@@ -288,8 +340,7 @@ index 3270acaa1..c33460d46 100644
 +      companyEntityNameSnapshot: company.name, companyEntityCreditCodeSnapshot: company.unifiedSocialCreditCode!,
 +      executedByUserId: staffUserId, voucherFileId: voucher.id
 +    } });
-@@ -650 +675,23 @@ async function seedFixture(prisma: PrismaClient) {
--  return { prefix, projectId, staffUserId, directorUserId, accountId, refundContractId, correctionContractId, selfReviewContractId, refundPaymentId, correctionPaymentId, selfReviewPaymentId, refundExecutionId, correctionExecutionId, selfReviewExecutionId };
++  }
 +
 +  const refund = await seedPaidRequest("REFUND", 100000n, 1000);
 +  const refundExecution = await seedLegacyExecution(refund.paymentId, 100000n, "2026-11-01");
@@ -305,6 +356,19 @@ index 3270acaa1..c33460d46 100644
 +  await seedLegacyExecution(cap.paymentId, 50000n, "2026-11-02");
 +  const repeat = await seedPaidRequest("REPEAT", 10000n, 100);
 +  const repeatExecution = await seedLegacyExecution(repeat.paymentId, 10000n, "2026-11-01");
++  const effectiveCap = await seedPaidRequest("EFFECTIVE-CAP", 20000n, 200);
++  const effectiveCapExecution = await seedLegacyExecution(effectiveCap.paymentId, 10000n, "2026-11-01");
++  await seedLegacyExecution(effectiveCap.paymentId, 10000n, "2026-11-01");
++  const raised = await seedPaidRequest("RAISED", 25000n, 250, 20000n);
++  const raisedExecution = await seedLegacyExecution(raised.paymentId, 10000n, "2026-11-01");
++  await seedLegacyExecution(raised.paymentId, 10000n, "2026-11-01");
++  const raceSamples: Array<{ paymentId: string; executionId: string }> = [];
++  for (const label of ["RC-REFUND", "RC-CORRECTION", "SERIAL-REFUND", "SERIAL-CORRECTION"]) {
++    const race = await seedPaidRequest(`RACE-${label}`, 20000n, 200, 10000n);
++    const execution = await seedLegacyExecution(race.paymentId, 10000n, "2026-11-01");
++    raceSamples.push({ paymentId: race.paymentId, executionId: execution.id });
+@@ -668 +686,10 @@ async function seedFixture(prisma: PrismaClient) {
+-  return { prefix, projectId, staffUserId, directorUserId, accountId, refundContractId, correctionContractId, selfReviewContractId, refundPaymentId, correctionPaymentId, selfReviewPaymentId, refundExecutionId, correctionExecutionId, selfReviewExecutionId };
 +  const correction = await seedPaidRequest("CORR", 100000n, 1000);
 +  const correctionExecution = await seedLegacyExecution(correction.paymentId, 100000n, "2026-11-01");
 +  const selfReview = await seedPaidRequest("SELF", 100000n, 1000);
@@ -312,4 +376,6 @@ index 3270acaa1..c33460d46 100644
 +  return { projectId, staffUserId, directorUserId, accountId, refundContractId: refund.contractId,
 +    refundPaymentId: refund.paymentId, refundExecutionId: refundExecution.id, capPaymentId: cap.paymentId,
 +    capExecutionId: capExecution.id, repeatPaymentId: repeat.paymentId, repeatExecutionId: repeatExecution.id, correctionPaymentId: correction.paymentId, correctionExecutionId: correctionExecution.id,
++    effectiveCapPaymentId: effectiveCap.paymentId, effectiveCapExecutionId: effectiveCapExecution.id,
++    raisedPaymentId: raised.paymentId, raisedExecutionId: raisedExecution.id, raceSamples,
 +    selfReviewPaymentId: selfReview.paymentId, selfReviewExecutionId: selfReviewExecution.id };
