@@ -87,6 +87,16 @@ if(count!==295){
     assert.equal(outer.companyHistoryForward?.tails.length,2);
   }
 }
+if(count===353){
+  assert.equal(outer.paymentRefundForward?.count,353);
+  assert.equal(outer.paymentRefundForward?.ledgerSha256,'c04b6e42e85d05c541085b39707c69c180098138978723da479d0e7e1c2fd520');
+  assert.equal(outer.paymentRefundForward?.sameIdentity,true);
+  assert.equal(outer.paymentRefundForward?.sourceTree,outer.forward320.sourceTree);
+  assert.deepEqual(outer.paymentRefundForward?.tails,[{name:'20261129022000_payment_refund_effective_execution',sha256:'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a'}]);
+  assert.equal(outer.companyReturnBranchPreserved,true);
+  assert.equal(outer.refund353GrantsRestored,true);
+  assert.equal(outer.refund353GuardsPreserved,true);
+}
 assert.equal(outer.installOnly295.count,295);
 assert.equal(outer.installOnly295.ledgerSha256,'b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d');
 assert.deepEqual(outer.combinedAfterBusiness.balance.keyUnprovisioned,true);
