@@ -5,6 +5,7 @@ const {createHash} = require('node:crypto');
 const {scope} = require('./successor.cjs');
 const {seedSettlementHistory} = require('./settlement-history.cjs');
 const {restoreBusinessDatabase} = require('./restore.cjs');
+const {finishAsync}=require('./cleanup-failures.cjs');
 const {ledgerSha256: ledger294} = require('./combined294-source.json');
 const {final:finalLedger}=require('./multi-witness.cjs');
 const notice = require('./terminal.cjs');
@@ -93,6 +94,7 @@ async function runNamedBackup(context,receipt,namedRoles,forward320,textDirectSo
   enter(textDirectSource?'BACKUP'+textDirectSource.migrationCount+'_NAMED_EXPORT_IMPORT':
     forward320?'BACKUP320_NAMED_EXPORT_IMPORT':'BACKUP294_NAMED_EXPORT_IMPORT');
   const named=await namedRoles(context);
+  let primaryFailure;
   try {
     receipt.restore=await restoreBusinessDatabase(context,named.credentials,enter,forward320,
       textDirectSource?{historical:receipt.historicalPayment295,
@@ -107,15 +109,21 @@ async function runNamedBackup(context,receipt,namedRoles,forward320,textDirectSo
     assert.equal(receipt.restore.protectedPayloads,0);
     assert.deepEqual(receipt.restore.namedDataImport,{role:'contract_backup',tls:true,restoredTables:profile.businessCount,
       restoredSequences:1,targetWritesRevoked:true});
+  }catch(error){
+    primaryFailure=error;
   }finally{
-    await named.release();
+    await finishAsync(primaryFailure,[
+      ['named_roles',()=>named.release()],
+      ['withdrawal_check',async()=>{
+        const {stdout}=await context.sql(`SELECT NOT EXISTS(SELECT FROM pg_roles
+          WHERE rolname IN ('contract_backup','contract_runtime') OR rolname ~ '^finance_(runtime|untrusted)_[0-9a-f]{32}$')
+          AND NOT EXISTS(SELECT FROM pg_database WHERE datname='contract_restored');`);
+        assert.equal(stdout.trim(),'t','BACKUP294_ROLES_AND_TARGET_WITHDRAWN');
+        receipt.backupFixtureCleanup={rolesWithdrawn:true,restoredDatabaseRemoved:true};
+      }],
+      ['source_lease',()=>verifyLease(context,forward320,textDirectSource)]
+    ]);
   }
-  const {stdout}=await context.sql(`SELECT NOT EXISTS(SELECT FROM pg_roles
-    WHERE rolname IN ('contract_backup','contract_runtime') OR rolname ~ '^finance_(runtime|untrusted)_[0-9a-f]{32}$')
-    AND NOT EXISTS(SELECT FROM pg_database WHERE datname='contract_restored');`);
-  assert.equal(stdout.trim(),'t','BACKUP294_ROLES_AND_TARGET_WITHDRAWN');
-  receipt.backupFixtureCleanup={rolesWithdrawn:true,restoredDatabaseRemoved:true};
-  await verifyLease(context,forward320,textDirectSource);
 }
 
 async function runBackup295(context,receipt,admission,{correction,loan,namedRoles}) {

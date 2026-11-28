@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 const {runBackup295,prepareBackup295,runBackup320,verifyLease} = require('./backup-fixture.cjs');
+const {finishAsync}=require('./cleanup-failures.cjs');
 const admission=require('./committed-admission.json');
 const {admitSource} = require('./install-only292.cjs');
 const {checkClosure} = require('./verify-behavior.cjs');
@@ -73,15 +74,19 @@ async function namedRoles(context,forward320){
     return {
       credentials:{backupPassword:backup.password,runtimePassword:decodeURIComponent(url.password)},
       async release(){
-        try { await bank.releaseBankRoles(context); }
-        finally { await bank.releaseDiagnosticBackupIdentity(context); }
+        let failure;
+        try { await bank.releaseBankRoles(context); } catch(error) { failure=error; }
+        finally { await finishAsync(failure,[['backup_identity',()=>bank.releaseDiagnosticBackupIdentity(context)]]); }
       },
     };
   } catch(error){
-    const {stdout}=await context.sql("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname='contract_runtime');");
-    try { if(stdout.trim()==='t') await bank.releaseBankRoles(context); }
-    finally { await bank.releaseDiagnosticBackupIdentity(context); }
-    throw error;
+    await finishAsync(error,[
+      ['bank_role',async()=>{
+        const {stdout}=await context.sql("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname='contract_runtime');");
+        if(stdout.trim()==='t') await bank.releaseBankRoles(context);
+      }],
+      ['backup_identity',()=>bank.releaseDiagnosticBackupIdentity(context)]
+    ]);
   }
 }
 async function main(){
@@ -180,6 +185,6 @@ main().catch(error=>{
   receipt.status='STOPPED';
   receipt.failure={stage:receipt.stages.at(-1)??'INPUTS',
     code:/^[A-Z0-9_]+$/u.test(error.message)?error.message:'BACKUP292_UNCLASSIFIED',sqlstate:error.sqlstate,
-    prismaCode:error.prismaCode,exit:error.exit,restore:error.restoreDiagnostic,migrationCause:error.migrationCause,psqlObservation:error.psqlObservation};
+    prismaCode:error.prismaCode,exit:error.exit,cleanupFailures:error.cleanupFailures,restore:error.restoreDiagnostic,migrationCause:error.migrationCause,psqlObservation:error.psqlObservation};
   process.exitCode=1;
 }).finally(()=>process.stdout.write(JSON.stringify(receipt)+'\n'));

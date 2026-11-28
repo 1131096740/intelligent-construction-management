@@ -17,6 +17,7 @@ const noticeWitness='jg_fund_balance_notice_witness';
 const {readBusinessHistory,validateHistory}=require('./business-readback.cjs');
 const {restoreFailure}=require('./restore-diagnostic.cjs');
 const {dataOnlyList,namedDataArgs}=require('./named-data.cjs');
+const {finishSync}=require('./cleanup-failures.cjs');
 const restoreDb='contract_restored';
 const owner='jg_task01_owner', backupRole='contract_backup', bankRuntime='contract_runtime';
 const simple=/^[A-Za-z_][A-Za-z0-9_]{0,62}$/u;
@@ -462,7 +463,7 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
   verifySuccessorCatalogs(source);
   assert.ok(!fs.existsSync(dataArchive)&&!fs.existsSync(technicalArchive)&&!fs.existsSync(dataList),'BACKUP292_ARCHIVE_PREIMAGE');
   const outline=(role,file)=>invoke(role,source,'pg_restore',['--list',file]);
-  let restoredKey, granted=false, created=false;
+  let restoredKey, granted=false, created=false, primaryFailure;
   try {
     // The original role receives complete read access to the verified business
     // inventory only. The exact no-read roles and tables are separately checked.
@@ -596,22 +597,19 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
         ...(refund?{refundGuardCatalogMatched:true}:{})}}:{}),
       ...(paymentProof?{textDirect330:{...paymentProof,oldColumnProjectionMatched:true,newColumnNull:true,
         sourceAndRestoredCatalogMatched:true,sourceAndRestoredNamedExecutionDenied:true}}:{})};
+  } catch(error) {
+    primaryFailure=error;
   } finally {
-    restoredKey?.fill(0);
-    try {
-      if(created) sql(owner,source,`DROP DATABASE ${restoreDb};`);
-    }finally{
-      if(granted){
-        sql(owner,source,`BEGIN;
-          REVOKE SELECT ON TABLE ${readTargets} FROM ${backupRole};
-          REVOKE SELECT ON ALL SEQUENCES IN SCHEMA public FROM ${backupRole};
-          COMMIT;`);
-        technicalIntegrity(sql,source,[beforeKeys.keyCount],profile);
-      }
-      for(const file of [dataArchive,technicalArchive,dataList]){
-        if(fs.existsSync(file))fs.unlinkSync(file);
-      }
-    }
+    finishSync(primaryFailure,[
+      ['key',()=>restoredKey?.fill(0)],
+      ['target_database',()=>{if(created) sql(owner,source,`DROP DATABASE ${restoreDb};`);}],
+      ['source_revoke',()=>{if(granted) sql(owner,source,`BEGIN;
+        REVOKE SELECT ON TABLE ${readTargets} FROM ${backupRole};
+        REVOKE SELECT ON ALL SEQUENCES IN SCHEMA public FROM ${backupRole};
+        COMMIT;`);}],
+      ['technical_integrity',()=>{if(granted) technicalIntegrity(sql,source,[beforeKeys.keyCount],profile);}],
+      ...[dataArchive,technicalArchive,dataList].map((file,index)=>['artifact_'+index,()=>{if(fs.existsSync(file))fs.unlinkSync(file);}])
+    ]);
   }
 }
 module.exports={restoreBusinessDatabase};

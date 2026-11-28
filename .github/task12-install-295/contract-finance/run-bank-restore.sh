@@ -202,7 +202,7 @@ const receipt={status:'BACKUP'+current.migrationCount+'_HOST_INPUTS_VERIFIED',ca
   appInputsSha256:hash(out+'/overlay/restore/app-inputs.json'),
   relocatedLoanSha256:hash(out+'/overlay/restore/loan-relocated-manifest.json'),
   wrappers:Object.fromEntries(['run.sh','run-bank-restore.sh','common/installer.cjs',profile,'restore/run.cjs',
-    'restore/backup-fixture.cjs','restore/restore.cjs','restore/restore-profile.cjs','restore/settlement-history.cjs',
+    'restore/backup-fixture.cjs','restore/restore.cjs','restore/cleanup-failures.cjs','restore/restore-profile.cjs','restore/settlement-history.cjs',
     'restore/text-direct-330.cjs','restore/extract-receipt.cjs'].map(relative=>[relative,hash(plan+'/'+relative)])),
   database:'NOT_STARTED'};
 const file=out+'/host-restore-receipt.json';
@@ -280,7 +280,7 @@ if [[ $lane == bank ]]; then
   readonly_mount "$overlay/bank/execution-files.json" /qualification/execution-files.json
   mount_tree "$overlay/bank/overlay" /qualification/workspace
 else
-  for file in run.cjs backup-fixture.cjs settlement-history.cjs restore.cjs archive-contract.cjs restore-profile.cjs forward-320-inventory.json restore-diagnostic.cjs named-data.cjs text-direct-330.cjs technical-relations.json backup-original.sql business-readback.cjs approval-round-catalog.cjs controlled-correction.cjs verify-behavior.cjs combined294-source.json; do
+  for file in run.cjs backup-fixture.cjs settlement-history.cjs restore.cjs cleanup-failures.cjs archive-contract.cjs restore-profile.cjs forward-320-inventory.json restore-diagnostic.cjs named-data.cjs text-direct-330.cjs technical-relations.json backup-original.sql business-readback.cjs approval-round-catalog.cjs controlled-correction.cjs verify-behavior.cjs combined294-source.json; do
     readonly_mount "$plan/restore/$file" "/qualification/$file"
   done
   node - "$out/committed-admission.json" "$sha" "$plan/restore/combined294-source.json" "$mode" "$prepared/source.json" ${restore_source[@]+"${restore_source[@]}"} <<'JS'
