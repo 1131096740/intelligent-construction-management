@@ -1,9 +1,11 @@
 import { BadRequestException } from "@nestjs/common";
+import { createCipheriv, createHash } from "node:crypto";
 
 import {
   OperatingProjectionCursorCodec,
   projectionContextFingerprint,
-  projectionFingerprintsMatch
+  projectionFingerprintsMatch,
+  projectionScopeFingerprint
 } from "./operating-projection-cursor";
 
 describe("OperatingProjectionCursorCodec", () => {
@@ -39,6 +41,34 @@ describe("OperatingProjectionCursorCodec", () => {
         actorUserId: "user-1",
         readAt: now.toISOString()
       }));
+  });
+
+  it("rejects pre-refund cursors with an instruction to restart from page one", () => {
+    const purpose = "operating-projection-detail-cursor/V2";
+    const iv = Buffer.alloc(12, 7);
+    const key = createHash("sha256").update(`${purpose}\u0000test-secret`, "utf8").digest();
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(Buffer.from(purpose, "utf8"));
+    const fingerprint = projectionScopeFingerprint(scope);
+    const claims = { version: 2, purpose, actorUserId: "user-1", requestedAsOf: null,
+      requestScopeFingerprint: fingerprint, scopeFingerprint: fingerprint, projectionContextFingerprint: "a".repeat(64),
+      readAt: now.toISOString(), cutoffAt: now.toISOString(), pageSize: 50,
+      position: { phase: "facts", occurredAt: now.toISOString(), impactId: "impact-1" },
+      expiresAt: new Date(now.getTime() + 60000).toISOString() };
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(claims)), cipher.final()]);
+    const token = [iv, encrypted, cipher.getAuthTag()].map(value => value.toString("base64url")).join(".");
+    const codec = new OperatingProjectionCursorCodec("test-secret", () => now);
+    expect(() => codec.read(token, { actorUserId: "user-1", scope, pageSize: 50 })).toThrow("刷新第一页");
+  });
+
+  it("binds the merged payment-refund coordinate and rejects malformed sources", () => {
+    const codec = new OperatingProjectionCursorCodec("test-secret", () => now);
+    const input = { actorUserId: "user-1", requestedAsOf: null, requestScope: scope, scope,
+      projectionContextFingerprint: "a".repeat(64), readAt: now.toISOString(), cutoffAt: now.toISOString(), pageSize: 50,
+      position: { phase: "facts" as const, occurredAt: now.toISOString(), impactId: "refund-1", source: "refund" as const } };
+    const token = codec.issue(input);
+    expect(codec.read(token, { actorUserId: "user-1", scope, pageSize: 50 }).position).toEqual(input.position);
+    expect(() => codec.issue({ ...input, position: { ...input.position, source: "other" } as never })).toThrow();
   });
 
   it("keeps the encrypted cursor bounded when the resolved scope has many projects", () => {

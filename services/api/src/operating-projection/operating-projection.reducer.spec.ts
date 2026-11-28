@@ -1,3 +1,4 @@
+import { companyRefundCashFact } from "./payment-refund-projection";
 import {
   OperatingProjectionStreamAccumulator,
   SettlementProjectionCandidates,
@@ -2101,5 +2102,70 @@ describe("退款原付款选择", () => {
     inactive.addImpacts(payment.impacts.map(impact => ({ ...impact, factId: payment.id })));
     inactive.finishFacts();
     expect(inactive.result().paymentExecutionOutflows.size).toBe(0);
+  });
+});
+
+describe("跨公司退款实际收付", () => {
+  it("付款公司保留实付，实际收款公司显示退款，项目对外支付按净额", () => {
+    const payment = fact({ id: "payment-cross", projectId: "project-1", sourceType: "payment_execution", sourceBusinessId: "exec-cross",
+      factKind: "downstream_payment", amountCents: 12000n,
+      subjectReferences: [{ kind: "participating_company", id: "company-a" }],
+      impacts: [{ id: "cash-cross", impactKind: "company_project_funds_decrease", amountCents: 12000n, direction: "decrease", subjectKind: "participating_company", subjectId: "company-a" }] });
+    const refund = { id: "refund-cross", projectId: "project-1", paymentExecutionId: "exec-cross", amountCents: 2000n,
+      accountId: "account-b", owner: { kind: "company" as const, companyEntityId: "company-b", participates: true }, receivedAt: new Date("2026-11-20T00:00:00Z"), createdAt: new Date("2026-11-20T00:00:00Z") };
+    const returned = companyRefundCashFact(refund, payment)!;
+    const view = (companyEntityId?: string) => reduceOperatingProjection({
+      scope: { kind: "project", projectId: "project-1", projectIds: ["project-1"], ...(companyEntityId ? { filters: { companyEntityId } } : {}) },
+      cutoffAt: "2026-11-30T00:00:00Z", readAt: "2026-11-30T00:00:00Z", facts: [payment, returned], riskByProject: [],
+      paymentRefunds: companyEntityId ? [] : [refund], refundOriginalExecutions: [["exec-cross", { projectId: "project-1", amountCents: 12000n }]]
+    });
+    expect(view().actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(view("company-a").actualFunds.confirmedProjectOutflowsCents).toBe("12000");
+    expect(view("company-b").actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+});
+
+describe("期初已含的真实付款与后续退款", () => {
+  it("原付款仍属对外支付，到账退款减少对外净付但不再次扣期初资金", () => {
+    const payment = fact({ id: "opening-included-payment", projectId: "project-1", sourceType: "payment_execution", sourceBusinessId: "opening-exec",
+      factKind: "downstream_payment", amountCents: 12000n,
+      sourceSnapshot: { registeredFunding: { openingTreatment: "included" } },
+      impacts: [{ id: "opening-payable", impactKind: "payable_decrease", amountCents: 12000n, direction: "decrease" }] });
+    const refund = { id: "opening-refund", projectId: "project-1", paymentExecutionId: "opening-exec", accountId: "account-b", amountCents: 2000n,
+      owner: { kind: "company" as const, companyEntityId: "company-b", participates: true },
+      receivedAt: new Date("2026-11-20T00:00:00Z"), createdAt: new Date("2026-11-20T00:00:00Z") };
+    const result = reduceOperatingProjection({
+      scope: { kind: "project", projectId: "project-1", projectIds: ["project-1"] },
+      cutoffAt: "2026-11-30T00:00:00Z", readAt: "2026-11-30T00:00:00Z", facts: [payment, companyRefundCashFact(refund, payment)!], riskByProject: [], paymentRefunds: [refund],
+      refundOriginalExecutions: [["opening-exec", { projectId: "project-1", amountCents: 12000n }]], projectExternalPaymentBasisAdjustmentCents: 12000n
+    });
+    expect(result.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(result.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(result.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+});
+
+
+describe("退款实际收款公司的现金投影", () => {
+  it("乙公司收到退款不让甲公司出现收入，直读与流式汇总一致", () => {
+    const payment = fact({ id: "original", sourceType: "payment_execution", sourceBusinessId: "execution", factKind: "downstream_payment", amountCents: 12000n,
+      subjectReferences: [{ kind: "participating_company", id: "company-a" }],
+      impacts: [{ id: "paid", impactKind: "company_project_funds_decrease", amountCents: 12000n, direction: "decrease", subjectKind: "participating_company", subjectId: "company-a" }] });
+    const date = new Date("2026-11-20T00:00:00Z");
+    const refund = { id: "refund", projectId: "project-1", paymentExecutionId: "execution", accountId: "account-b", amountCents: 2000n, receivedAt: date, createdAt: date, owner: { kind: "company" as const, companyEntityId: "company-b", participates: true } };
+    const returned = companyRefundCashFact(refund, payment)!;
+    const context = { scope: { kind: "project" as const, projectId: "project-1", projectIds: ["project-1"], filters: { companyEntityId: "company-b" } }, readAt: "2026-11-30T00:00:00.000Z", cutoffAt: "2026-11-30T00:00:00.000Z" };
+    const direct = reduceOperatingProjection({ ...context, facts: [payment, returned], riskByProject: [] });
+    expect(direct.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    const sourceFiltered = reduceOperatingProjection({ ...context, scope: { ...context.scope, filters: { companyEntityId: "company-b", sourceType: "payment_execution" } }, facts: [payment, returned], riskByProject: [] });
+    expect(sourceFiltered.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(toOperatingProjectionDetailedView(sourceFiltered).sources).toContainEqual(expect.objectContaining({ sourceTypeLabel: "付款退款" }));
+    const stream = new OperatingProjectionStreamAccumulator(context);
+    for (const row of [payment, returned]) { stream.startFacts([{ ...row, impacts: [] }]); stream.addImpacts(row.impacts.map(impact => ({ ...impact, factId: row.id }))); stream.finishFacts(); }
+    const paged = reduceOperatingProjection({ ...context, facts: [], riskByProject: [], aggregateSeed: stream.result().aggregateSeed });
+    expect(paged.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    const companyA = reduceOperatingProjection({ ...context, scope: { ...context.scope, filters: { companyEntityId: "company-a" } }, facts: [payment, returned], riskByProject: [] });
+    expect(companyA.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(companyA.actualFunds.confirmedProjectOutflowsCents).toBe("12000");
   });
 });

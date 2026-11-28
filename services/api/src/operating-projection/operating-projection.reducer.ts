@@ -99,6 +99,8 @@ export interface ProjectionFactInput {
   costBearingCompanySubject?: { kind: string; id: string; name?: string | null } | null;
   actualPayerSubject?: { kind: string; id: string } | null;
   subjectReferences?: Array<{ kind: string; id: string }>;
+  /** Internal read-side proof for a refund received by a registered company account. */
+  syntheticRefundOwner?: { companyEntityId: string };
   impacts: ProjectionImpactInput[];
 }
 
@@ -193,6 +195,9 @@ export interface ReduceOperatingProjectionInput {
   aggregateSeed?: ProjectionAggregateSeed;
   /** Refund rows are checked against the selected payment and read timestamps. */
   paymentRefunds?: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint; receivedAt: Date; createdAt: Date }>;
+  refundOriginalExecutions?: Array<[string, { projectId: string; amountCents: bigint }]>;
+  publicCashRefundInflowCents?: bigint;
+  projectExternalPaymentBasisAdjustmentCents?: bigint;
   integrityFacts?: ProjectionFactInput[];
   restrictionCashContext?: {
     conflict: boolean;
@@ -835,6 +840,7 @@ const PROJECT_EXTERNAL_PAYMENT_KINDS = new Set<OperatingImpactKind>([
   "public_cash_funds_decrease"
 ]);
 const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  payment_execution_refund: "付款退款",
   owner_settlement: "业主结算",
   project_upstream_settlement: "对上结算",
   project_owner_settlement_entry: "业主结算登记",
@@ -1236,6 +1242,11 @@ function resolveCanonicalHolder(
   aliases: ReadonlyMap<string, string>,
   validateHolder: boolean
 ): string | null {
+  if (fact.sourceType === "payment_execution_refund" && expectedKind === "participating_company" &&
+      fact.syntheticRefundOwner?.companyEntityId && impact.subjectKind === expectedKind &&
+      impact.subjectId === fact.syntheticRefundOwner.companyEntityId) {
+    return holderAliasKey(fact.projectId, expectedKind, fact.syntheticRefundOwner.companyEntityId);
+  }
   const resolve = (id: string) => {
     const raw = holderAliasKey(fact.projectId, expectedKind, id);
     return aliases.get(raw) ?? (validateHolder ? null : raw);
@@ -1404,7 +1415,8 @@ function matchesFilters(
     ? { ...impact, subjectKind: fact.debtorSubject.kind, subjectId: fact.debtorSubject.id }
     : selectedCostCompany ? { ...impact, subjectKind: "participating_company", subjectId: selectedCostCompany } : impact;
   if (filters.contractRelationship && operatingContractRelationship(fact.sourceType, fact.sourceSnapshot) !== filters.contractRelationship) return false;
-  if (filters.sourceType && fact.sourceType !== filters.sourceType) return false;
+  if (filters.sourceType && fact.sourceType !== filters.sourceType &&
+      !(filters.sourceType === "payment_execution" && fact.sourceType === "payment_execution_refund")) return false;
   if (filters.costCategoryCode && impact.costCategoryCode !== filters.costCategoryCode) return false;
   if (filters.constructionEnterpriseId && ![
     filters.constructionEnterpriseId,
@@ -3178,9 +3190,9 @@ function reduceLegacyOperatingProjection(
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
   ).reduce((sum, balance) => sum + nonNegative(balance), 0n);
-  const confirmedProjectInflows = input.aggregateSeed?.confirmedProjectInflowsCents ??
+  const confirmedProjectInflows = (input.aggregateSeed?.confirmedProjectInflowsCents ??
     Array.from(cashNetByFact.values())
-      .reduce((sum, value) => sum + nonNegative(value), 0n);
+      .reduce((sum, value) => sum + nonNegative(value), 0n)) + (input.publicCashRefundInflowCents ?? 0n);
   const confirmedProjectOutflows = input.aggregateSeed?.confirmedProjectOutflowsCents ??
     Array.from(cashNetByFact.values())
       .reduce((sum, value) => sum + nonNegative(-value), 0n);
@@ -3196,8 +3208,8 @@ function reduceLegacyOperatingProjection(
         const kind = input.facts.find((row) => row.id === factId)?.factKind;
         return kind === "downstream_payment" ? sum + nonNegative(-value) : sum;
       }, 0n);
-  const executionOutflows = new Map(input.aggregateSeed?.paymentExecutionOutflows ?? []);
-  if (!input.aggregateSeed) {
+  const executionOutflows = new Map(input.refundOriginalExecutions ?? input.aggregateSeed?.paymentExecutionOutflows ?? []);
+  if (!input.aggregateSeed && !input.refundOriginalExecutions) {
     for (const fact of input.facts) {
       if (fact.sourceType !== "payment_execution" || fact.factKind !== "downstream_payment") continue;
       const amountCents = nonNegative(-(downstreamExternalCashNetByFact.get(fact.id) ?? 0n));
@@ -3223,8 +3235,14 @@ function reduceLegacyOperatingProjection(
     refunded.set(refund.paymentExecutionId!, total);
   }
   const selectedRefunds = [...refunded.values()].reduce((sum, amount) => sum + amount, 0n);
-  const projectExternalPaid = grossProjectExternalPaid - selectedRefunds;
-  if (selectedRefunds > 0n) notices.push("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
+  const projectExternalPaid = grossProjectExternalPaid + (input.projectExternalPaymentBasisAdjustmentCents ?? 0n) - selectedRefunds;
+  if (input.scope.filters?.sourceType === "payment_execution_refund") {
+    notices.push("当前仅筛选付款退款，对外支付为筛选结果的净变化，负数表示退款流入，不代表项目全部对外净支付。");
+  }
+  if (input.scope.filters?.sourceType === "payment_execution_correction") {
+    notices.push("当前仅筛选付款更正，对外支付为筛选结果的调整额，不代表项目全部对外净支付。");
+  }
+  if (selectedRefunds > 0n) notices.push("项目对外支付已扣除关联退款；原付款和退款分别保留，其他收支和资金余额按各自口径显示。");
   const sourceReferenceOutflows = new Map<string, bigint>(
     input.aggregateSeed?.sourceReferenceOutflows ?? []
   );
