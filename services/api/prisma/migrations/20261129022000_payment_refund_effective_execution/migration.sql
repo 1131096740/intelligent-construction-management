@@ -1,6 +1,94 @@
 -- Authoritative state is derived from every confirmed immutable edge.  Until a
 -- database-verifiable legacy evidence contract exists, mismatched DATE/snapshot
 -- facts are rejected rather than guessed.
+-- Normalize only evidence whose frozen snapshots and request fingerprint agree.
+-- Ambiguous historical DATE values and already-posted funding remain blocked.
+CREATE FUNCTION public.jg_normalize_payment_correction_v1(
+  c public."PaymentExecutionCorrection", e public."PaymentExecution", project_id text, funding_id text
+) RETURNS TABLE (original_day date, corrected_day date)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE original_text text; corrected_text text; fingerprint text; original_instant_day date;
+BEGIN
+  original_text := c."originalSnapshot"->>'paidAt';
+  corrected_text := c."correctionSnapshot"->>'paidAt';
+  IF original_text IS NULL OR corrected_text IS NULL OR original_text !~ '^\d{4}-\d{2}-\d{2}$'
+      OR corrected_text !~ '^\d{4}-\d{2}-\d{2}$' OR NOT pg_input_is_valid(original_text,'date')
+      OR NOT pg_input_is_valid(corrected_text,'date') THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  original_day := original_text::date; corrected_day := corrected_text::date;
+  IF to_char(original_day,'YYYY-MM-DD') <> original_text OR to_char(corrected_day,'YYYY-MM-DD') <> corrected_text THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  fingerprint := encode(public.digest(convert_to(
+    '{"kind":"correction-request","paymentId":' || to_json(c."paymentRequestId")::text ||
+    ',"executionId":' || to_json(c."paymentExecutionId")::text ||
+    ',"actorUserId":' || to_json(c."requestedByUserId")::text ||
+    ',"correctedAmountCents":' || to_json(c."correctedAmountCents"::text)::text ||
+    ',"correctedPaidAt":' || to_json(corrected_text)::text ||
+    ',"correctionReason":' || to_json(c."correctionReason")::text || '}', 'UTF8'), 'sha256'), 'hex');
+  IF c."paymentExecutionId" IS DISTINCT FROM e.id OR c."paymentRequestId" IS DISTINCT FROM e."paymentRequestId"
+      OR c."projectId" IS DISTINCT FROM project_id OR c."amountDeltaCents" <> c."correctedAmountCents" - c."originalAmountCents"
+      OR c."originalSnapshot"->>'entryKind' IS DISTINCT FROM 'original'
+      OR c."reversalSnapshot"->>'entryKind' IS DISTINCT FROM 'reversal'
+      OR c."correctionSnapshot"->>'entryKind' IS DISTINCT FROM 'correction'
+      OR c."originalSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."reversalSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."correctionSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."originalSnapshot"->>'paymentRequestId' IS DISTINCT FROM e."paymentRequestId"
+      OR c."reversalSnapshot"->>'paymentRequestId' IS DISTINCT FROM e."paymentRequestId"
+      OR c."correctionSnapshot"->>'paymentRequestId' IS DISTINCT FROM e."paymentRequestId"
+      OR c."originalSnapshot"->>'projectId' IS DISTINCT FROM project_id
+      OR c."originalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
+      OR c."reversalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
+      OR c."correctionSnapshot"->>'amountCents' IS DISTINCT FROM c."correctedAmountCents"::text
+      OR c."originalSnapshot"->>'executedByUserId' IS DISTINCT FROM e."executedByUserId"
+      OR c."originalSnapshot"->>'companyEntityIdSnapshot' IS DISTINCT FROM e."companyEntityIdSnapshot"
+      OR c."originalSnapshot"->>'fundingAccountId' IS DISTINCT FROM funding_id
+      OR c."originalSnapshot"->'correctionOf' IS DISTINCT FROM 'null'::jsonb
+      OR c."reversalSnapshot"->>'paidAt' IS DISTINCT FROM original_text
+      OR c."reversalSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
+      OR c."correctionSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
+      OR c."reversalSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
+      OR c."correctionSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
+      OR c."payloadFingerprint" IS DISTINCT FROM fingerprint THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  IF c."originalPaidAt" = original_day AND c."correctedPaidAt" = corrected_day THEN RETURN NEXT; RETURN; END IF;
+  original_instant_day := ((e."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai')::date;
+  IF c."originalAmountCents" <> e."amountCents" OR original_day <> original_instant_day
+      OR c."originalPaidAt" <> e."paidAt"::date OR c."correctedPaidAt" NOT IN (corrected_day, corrected_day - 1) THEN
+    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+  END IF;
+  IF c.status='confirmed' AND (c."fundRegistrationId" IS NOT NULL OR (funding_id IS NOT NULL AND c."amountDeltaCents" <> 0)) THEN
+    IF funding_id IS NULL OR c."fundRegistrationId" IS NULL OR c."confirmedByUserId" IS NULL OR c."amountDeltaCents"=0 OR
+       (SELECT count(*) FROM public."AuditLog" a WHERE a.action='payment.execution.correction.confirm'
+          AND a."businessType"='payment_request' AND a."businessId"=c."paymentRequestId" AND a.metadata->>'correctionId'=c.id) <> 1 OR
+       (SELECT count(*) FROM public."FundAccountBalanceRegistration" r
+        JOIN public."AuditLog" a ON a.action='payment.execution.correction.confirm' AND a."businessType"='payment_request'
+          AND a."businessId"=c."paymentRequestId" AND a."actorUserId"=c."confirmedByUserId"
+          AND a.metadata->>'correctionId'=c.id AND a.metadata->>'executionId'=e.id
+          AND a.metadata->>'fundRegistrationId'=r.id AND a.metadata->>'amountDeltaCents'=c."amountDeltaCents"::text
+          AND a.metadata->>'originalAmountCents'=c."originalAmountCents"::text
+          AND a.metadata->>'correctedAmountCents'=c."correctedAmountCents"::text
+          AND a.metadata->>'confirmedByUserId'=c."confirmedByUserId" AND a.metadata->>'confirmationKey'=c."confirmationKey"
+        WHERE r.id=c."fundRegistrationId" AND r."accountId"=funding_id AND r.kind='payment_correction' AND r.status='confirmed'
+          AND r."asOfDate"=corrected_text AND r."evidenceReference"='payment_correction:' || c.id
+          AND r."idempotencyKey"='payment_correction:' || c.id AND r."createdByUserId"=c."confirmedByUserId"
+          AND r."confirmedByUserId"=c."confirmedByUserId" AND r."payloadFingerprint"=encode(public.digest(convert_to(
+            '{"kind":"payment_correction","direction":' || to_json(CASE WHEN c."amountDeltaCents">0 THEN 'debit' ELSE 'credit' END)::text ||
+            ',"accountId":' || to_json(funding_id)::text || ',"executionId":' || to_json(e.id)::text ||
+            ',"referenceId":' || to_json(c.id)::text || ',"amountCents":' || to_json(abs(c."amountDeltaCents")::text)::text ||
+            ',"occurredOn":' || to_json(corrected_text)::text || ',"actorUserId":' || to_json(c."confirmedByUserId")::text || '}',
+            'UTF8'), 'sha256'), 'hex')) <> 1 THEN
+      RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEXT;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_normalize_payment_correction_v1(public."PaymentExecutionCorrection",public."PaymentExecution",text,text) FROM PUBLIC;
+
 CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text, read_at timestamptz DEFAULT statement_timestamp())
 RETURNS TABLE (effective_amount bigint, effective_day date, chain_digest text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -13,53 +101,25 @@ BEGIN
     INTO original_amount, original_day FROM public."PaymentExecution" e
     WHERE e.id = execution_id AND e."createdAt" <= (read_at AT TIME ZONE 'UTC');
   IF NOT FOUND THEN RAISE EXCEPTION 'payment_execution_not_found' USING ERRCODE='23503'; END IF;
-  IF EXISTS (SELECT 1 FROM public."PaymentExecutionCorrection" c
+  -- Validate every visible edge through the same normalizer used by confirmation.
+  PERFORM public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId")
+  FROM public."PaymentExecutionCorrection" c
+  JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
+  JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+  LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
+  WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
+    AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
+  start_node := original_amount::text || ':' || original_day::text;
+  WITH RECURSIVE edges AS (
+    SELECT c."originalAmountCents"::text || ':' || normalized.original_day::text AS a,
+           c."correctedAmountCents"::text || ':' || normalized.corrected_day::text AS b,
+           c."amountDeltaCents" AS delta
+    FROM public."PaymentExecutionCorrection" c
     JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
     JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
     LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
+    CROSS JOIN LATERAL public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId") normalized
     WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-    AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
-    AND (c."paymentRequestId" IS DISTINCT FROM e."paymentRequestId" OR c."projectId" IS DISTINCT FROM p."projectId"
-      OR c."amountDeltaCents" <> c."correctedAmountCents" - c."originalAmountCents"
-      OR c."originalSnapshot"->>'paidAt' IS DISTINCT FROM c."originalPaidAt"::text
-      OR c."reversalSnapshot"->>'paidAt' IS DISTINCT FROM c."originalPaidAt"::text
-      OR c."correctionSnapshot"->>'paidAt' IS DISTINCT FROM c."correctedPaidAt"::text
-      OR c."originalSnapshot"->>'entryKind' IS DISTINCT FROM 'original'
-      OR c."reversalSnapshot"->>'entryKind' IS DISTINCT FROM 'reversal'
-      OR c."correctionSnapshot"->>'entryKind' IS DISTINCT FROM 'correction'
-      OR c."originalSnapshot"->>'executionId' IS DISTINCT FROM e.id
-      OR c."reversalSnapshot"->>'executionId' IS DISTINCT FROM e.id
-      OR c."correctionSnapshot"->>'executionId' IS DISTINCT FROM e.id
-      OR c."originalSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
-      OR c."reversalSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
-      OR c."correctionSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
-      OR c."originalSnapshot"->>'projectId' IS DISTINCT FROM p."projectId"
-      OR c."originalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
-      OR c."reversalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
-      OR c."correctionSnapshot"->>'amountCents' IS DISTINCT FROM c."correctedAmountCents"::text
-      OR c."originalSnapshot"->>'executedByUserId' IS DISTINCT FROM e."executedByUserId"
-      OR c."originalSnapshot"->>'companyEntityIdSnapshot' IS DISTINCT FROM e."companyEntityIdSnapshot"
-      OR c."originalSnapshot"->>'fundingAccountId' IS DISTINCT FROM f."accountId"
-      OR c."originalSnapshot"->'correctionOf' IS DISTINCT FROM 'null'::jsonb
-      OR c."reversalSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
-      OR c."correctionSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
-      OR c."reversalSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
-      OR c."correctionSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
-      OR c."payloadFingerprint" IS DISTINCT FROM encode(public.digest(convert_to(
-        '{"kind":"correction-request","paymentId":' || to_json(c."paymentRequestId")::text ||
-        ',"executionId":' || to_json(c."paymentExecutionId")::text ||
-        ',"actorUserId":' || to_json(c."requestedByUserId")::text ||
-        ',"correctedAmountCents":' || to_json(c."correctedAmountCents"::text)::text ||
-        ',"correctedPaidAt":' || to_json(c."correctedPaidAt"::text)::text ||
-        ',"correctionReason":' || to_json(c."correctionReason")::text || '}', 'UTF8'), 'sha256'), 'hex'))) THEN
-    RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
-  END IF;
-  start_node := original_amount::text || ':' || original_day::text;
-  WITH RECURSIVE edges AS (
-    SELECT c."originalAmountCents"::text || ':' || c."originalPaidAt"::text AS a,
-           c."correctedAmountCents"::text || ':' || c."correctedPaidAt"::text AS b,
-           c."amountDeltaCents" AS delta
-    FROM public."PaymentExecutionCorrection" c WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
       AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
   ), nodes AS (
     SELECT start_node AS node UNION SELECT a FROM edges UNION SELECT b FROM edges
@@ -80,7 +140,7 @@ BEGIN
   IF bad OR effective_amount <= 0 THEN RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514'; END IF;
   SELECT encode(public.digest(convert_to(jsonb_build_array(execution_id, original_amount::text, original_day::text,
     COALESCE(jsonb_agg(jsonb_build_array(c.id, c."originalAmountCents"::text, c."correctedAmountCents"::text,
-      c."originalPaidAt"::text, c."correctedPaidAt"::text, c."confirmedAt"::text) ORDER BY c.id)
+      c."originalSnapshot"->>'paidAt', c."correctionSnapshot"->>'paidAt', c."confirmedAt"::text) ORDER BY c.id)
       FILTER (WHERE c.id IS NOT NULL), '[]'::jsonb))::text, 'UTF8'), 'sha256'), 'hex') INTO chain_digest
   FROM public."PaymentExecutionCorrection" c
   WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed' AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC')
@@ -99,11 +159,13 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public."PaymentExecutionRefund" r
     WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id
-      AND (SELECT count(*) FROM public."AuditLog" a
+      AND ((SELECT count(*) FROM public."AuditLog" a WHERE a.action='payment.execution.refund'
+        AND a."businessType"='payment_request' AND a."businessId"=r."paymentRequestId" AND a.metadata->>'refundId'=r.id) <> 1
+      OR (SELECT count(*) FROM public."AuditLog" a
         WHERE a.action='payment.execution.refund' AND a."businessType"='payment_request'
           AND a."businessId"=r."paymentRequestId" AND a.metadata->>'refundId'=r.id
           AND a.metadata->>'executionId'=execution_id AND a.metadata->>'amountCents'=r."amountCents"::text
-          AND a.metadata->>'receivedAt'=r."receivedAt"::text) <> 1
+          AND a.metadata->>'receivedAt'=r."receivedAt"::text) <> 1)
   ) THEN RAISE EXCEPTION 'payment_refund_date_requires_review' USING ERRCODE='23514'; END IF;
   SELECT min(r."receivedAt") INTO earliest FROM public."PaymentExecutionRefund" r
     WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id;
@@ -118,14 +180,16 @@ REVOKE ALL ON FUNCTION public.jg_verified_refund_earliest_v1(text) FROM PUBLIC;
 CREATE FUNCTION public.jg_payment_correction_refund_capacity()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE refunded NUMERIC; current_amount BIGINT; current_day DATE; first_refund_day DATE;
+  execution_row public."PaymentExecution"; project_id text; funding_id text; normalized record;
 BEGIN
   IF OLD.status = 'pending_confirm' AND NEW.status = 'confirmed' THEN
     PERFORM 1 FROM public."PaymentExecution" WHERE id = NEW."paymentExecutionId" FOR UPDATE;
+    SELECT * INTO STRICT execution_row FROM public."PaymentExecution" WHERE id=NEW."paymentExecutionId";
+    SELECT p."projectId" INTO STRICT project_id FROM public."PaymentRequest" p WHERE p.id=execution_row."paymentRequestId";
+    SELECT f."accountId" INTO funding_id FROM public."RegisteredPaymentFunding" f WHERE f."executionId"=execution_row.id;
+    SELECT * INTO normalized FROM public.jg_normalize_payment_correction_v1(OLD,execution_row,project_id,funding_id);
     SELECT effective_amount, effective_day INTO current_amount, current_day FROM public.jg_payment_effective_state_v1(NEW."paymentExecutionId");
-    IF NEW."originalAmountCents" <> current_amount OR NEW."originalPaidAt" <> current_day OR
-       NEW."originalSnapshot"->>'paidAt' IS DISTINCT FROM NEW."originalPaidAt"::text OR
-       NEW."reversalSnapshot"->>'paidAt' IS DISTINCT FROM NEW."originalPaidAt"::text OR
-       NEW."correctionSnapshot"->>'paidAt' IS DISTINCT FROM NEW."correctedPaidAt"::text THEN
+    IF NEW."originalAmountCents" <> current_amount OR normalized.original_day <> current_day THEN
       RAISE EXCEPTION 'payment_correction_stale_state' USING ERRCODE = '23514';
     END IF;
     SELECT COALESCE(SUM("amountCents"), 0) INTO refunded
@@ -135,7 +199,7 @@ BEGIN
       RAISE EXCEPTION 'payment_correction_below_refunded' USING ERRCODE = '23514';
     END IF;
     first_refund_day := public.jg_verified_refund_earliest_v1(NEW."paymentExecutionId");
-    IF first_refund_day IS NOT NULL AND NEW."correctedPaidAt" > first_refund_day THEN
+    IF first_refund_day IS NOT NULL AND normalized.corrected_day > first_refund_day THEN
       RAISE EXCEPTION 'payment_correction_after_refund' USING ERRCODE = '23514';
     END IF;
   END IF;
@@ -321,8 +385,13 @@ BEGIN
   FOREACH requested_id IN ARRAY execution_ids LOOP
     SELECT * INTO state FROM public.jg_payment_effective_state_v1(requested_id, read_at);
     RETURN QUERY SELECT c."paymentExecutionId", c.id, c."originalAmountCents", c."correctedAmountCents",
-      c."originalPaidAt", c."correctedPaidAt", c."confirmedAt", state.chain_digest
-      FROM public."PaymentExecutionCorrection" c WHERE c."paymentExecutionId"=requested_id AND c.status='confirmed'
+      normalized.original_day, normalized.corrected_day, c."confirmedAt", state.chain_digest
+      FROM public."PaymentExecutionCorrection" c
+      JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
+      JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+      LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
+      CROSS JOIN LATERAL public.jg_normalize_payment_correction_v1(c,e,p."projectId",f."accountId") normalized
+      WHERE c."paymentExecutionId"=requested_id AND c.status='confirmed'
         AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
       ORDER BY c.id;
   END LOOP;

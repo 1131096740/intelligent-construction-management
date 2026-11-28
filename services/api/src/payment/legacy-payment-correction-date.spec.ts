@@ -45,6 +45,14 @@ it("blocks an old confirmed correction with a financial registration", () => {
     .toThrow("资金登记");
 });
 
+it("accepts funded old dates only after the bound financial facts are proven", () => {
+  const funded = { ...legacy, originalSnapshot: { ...original, fundingAccountId: "account" } };
+  expect(normalizeLegacyCorrectionDate(funded, execution, "account").correctedPaidAt.toISOString()).toBe("2026-11-03T00:00:00.000Z");
+  const confirmed = { ...funded, status: "confirmed", fundRegistrationId: "fund", confirmedByUserId: "director", confirmationKey: "key" };
+  expect(() => normalizeLegacyCorrectionDate(confirmed, execution, "account")).toThrow("资金登记");
+  expect(normalizeLegacyCorrectionDate(confirmed, execution, "account", { verifiedByDatabase: true }).correctedPaidAt.toISOString()).toBe("2026-11-03T00:00:00.000Z");
+});
+
 it("retains old pending dates through read, request replay, confirmation and confirmation replay", async () => {
   let row = { ...legacy, idempotencyKey: "old-key", confirmationKey: null as string | null,
     confirmedByUserId: null as string | null, confirmedAt: null as Date | null,
