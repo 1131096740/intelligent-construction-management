@@ -5,12 +5,12 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Reuse the exact 352 Line A role, witness installation, ACL/TLS gates and
+// Reuse the exact 353 Line A role, witness installation, ACL/TLS gates and
 // finally teardown; replace only its standalone Jest invocation with the chain.
 function loadLineASharedContext(root) {
   const file = path.join(root, '.github/task12-install-295/contract-finance/line-a-entry.cjs');
   const source = fs.readFileSync(file, 'utf8');
-  assert.equal(createHash('sha256').update(source).digest('hex'), '1dbe89da049fa10a0c33375518abb6a0dcf722db68d77a66e9c569d8d14a18fb');
+  assert.equal(createHash('sha256').update(source).digest('hex'), 'd8c52f3e0613b4b90d38fe33fdeab977dda8abba5507c91c7b94debd79e79f45');
   const start = source.indexOf('const readTables = [');
   const stop = source.indexOf('\nasync function main()', start);
   assert.ok(start >= 0 && stop > start);
@@ -30,18 +30,20 @@ function loadLineASharedContext(root) {
   body = body.replace(aclAssertion, "    const acl = await readAcl();\n" + aclAssertion);
   assert.equal(body.split("spawnSync('psql'").length, 2);
   body = body.replace("spawnSync('psql'", 'spawnSync(context.psql');
-  const factory = new Function('require', 'api', 'receipt', 'callback', `
+  const signedProfile = require(path.join(root, '.github/task12-install-295/contract-finance/payment-refund-353-profile.cjs'));
+  const factory = new Function('require', 'api', 'receipt', 'callback', 'signedProfile', `
     const assert=require('node:assert/strict');
     const path=require('node:path');
-    const {randomBytes}=require('node:crypto');
+    const fs=require('node:fs');
+    const {randomBytes,createHash}=require('node:crypto');
     const {spawnSync}=require('node:child_process');
-    const textDirect=true, paymentRemainder=true, signedSubcent=true;
+    const textDirect=true, paymentRemainder=true, signedSubcent=true, paymentRefund=true;
     ${body}
     return consume;
   `);
   return (context, callback) => {
     const receipt = { stages: [] };
-    return factory(require, path.join(root, 'services/api'), receipt, callback)(context).then(() => receipt);
+    return factory(require, path.join(root, 'services/api'), receipt, callback, signedProfile)(context).then(() => receipt);
   };
 }
 module.exports = { loadLineASharedContext };
