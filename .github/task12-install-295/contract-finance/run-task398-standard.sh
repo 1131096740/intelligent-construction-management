@@ -2,10 +2,10 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == competition-353 || $5 == ledger-loss-353 || $5 == standard-353 || $5 == text-direct-353 || $5 == funded-352 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == competition-353 || $5 == ledger-loss-353 || $5 == standard-353 || $5 == text-direct-353 || $5 == funded-352 || $5 == funded-353 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
 variant=${5-}
 funded=false
-if [[ $variant == funded-352 ]]; then funded=true; variant=text-direct-352; fi
+if [[ $variant == funded-352 || $variant == funded-353 ]]; then funded=true; variant=text-direct-${variant##*-}; fi
 case "$variant" in
   ''|competition-353|ledger-loss-353|standard-353|text-direct-353|standard-330|standard-331|standard-332|standard-334|standard-346|text-direct-346|standard-349|text-direct-349|standard-352|text-direct-352|ledger-loss-330|ledger-loss-331|ledger-loss-332|ledger-loss-346|ledger-loss-352|competition-331|competition-332|competition-346|competition-352) ;;
   *) exit 64 ;;
@@ -46,7 +46,7 @@ case "$variant" in
   text-direct-346|text-direct-349|text-direct-352|text-direct-353) purpose=TASK425_TEXT_DIRECT_FINANCE_$count ;;
   '') if (( count >= 330 )); then purpose=TASK425_TEXT_DIRECT_FINANCE_$count; fi ;;
 esac
-if [[ $funded == true ]]; then purpose=TASK400_FUNDED_OWNER_352; fi
+if [[ $funded == true ]]; then purpose=TASK400_FUNDED_OWNER_$count; fi
 if [[ $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
   [[ $plan == "$repo/.github/task12-install-295/contract-finance" && $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$repo/.github/task12-install-290/standard/fixtures") ]] || exit 65
@@ -199,10 +199,19 @@ if [[ $funded == true ]]; then
   sample=services/api/src/database/issue400-funded-correction.http.pg.spec.ts
   cp "$prepared/prepared/context/workspace/$sample" "$work/$sample"
   chmod 0644 "$work/$sample"
+  if (( count == 353 )); then
+    node - "$work/$sample" <<'JS'
+const fs=require('node:fs'), file=process.argv[2];
+const source=fs.readFileSync(file,'utf8');
+const before='const expectedCount = 352;';
+if(source.split(before).length!==2)throw Error('TASK400_353_CASE_BINDING');
+fs.writeFileSync(file,source.replace(before,'const expectedCount = 353;'));
+JS
+  fi
   overlay_files+=("$sample")
-  node - "$runner" "$plan/task398-standard-entry.cjs" "$work/funded-entry.cjs" <<'JS'
+  node - "$runner" "$plan/task398-standard-entry.cjs" "$work/funded-entry.cjs" "$count" <<'JS'
 const fs=require('node:fs');
-const [runner,entry,out]=process.argv.slice(2);
+const [runner,entry,out,count]=process.argv.slice(2);
 let text=fs.readFileSync(runner,'utf8');
 for (const [before,after] of [
  ['src/database/task16-text-agreement-payments.http.pg.spec.ts','src/database/issue400-funded-correction.http.pg.spec.ts'],
@@ -217,7 +226,7 @@ for (const [before,after] of [
 fs.writeFileSync(runner,text);
 let source=fs.readFileSync(entry,'utf8');
 const before="}).finally(() => process.stdout.write(JSON.stringify(receipt)+'\\n'));";
-const after="}).finally(() => { if (receipt.status === receipt.purpose+'_PASSED') receipt.status='TASK400_FUNDED_OWNER_352_PASSED'; receipt.purpose='TASK400_FUNDED_OWNER_352'; process.stdout.write(JSON.stringify(receipt)+'\\n'); });";
+const after="}).finally(() => { if (receipt.status === receipt.purpose+'_PASSED') receipt.status='TASK400_FUNDED_OWNER_"+count+"_PASSED'; receipt.purpose='TASK400_FUNDED_OWNER_"+count+"'; process.stdout.write(JSON.stringify(receipt)+'\\n'); });";
 if(source.split(before).length!==2)throw Error('TASK400_HOST_ENTRY_BINDING');
 fs.writeFileSync(out,source.replace(before,after));
 JS
