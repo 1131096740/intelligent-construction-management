@@ -50,6 +50,15 @@
   const signed=exact350?receipt?.signedSettlementForward:undefined;
   if(exact350&&(signed?.count!==350||signed.sameIdentity!==true||signed.sourceTree!==forward.sourceTree
      ||signed.ledgerSha256!=="6dd4b8f7c484e4afeacd893991256275b087e2ae1ee2c940df87f812dc60a860"
+@@ -650,7 +650,7 @@
+  const ledger=readback.ledger.map(row=>({name:row.name,sha256:row.sha256,finished:true,rolledBack:false}));
+  if(readback.database!==database||readback.actor!=="jg_task01_owner"||readback.ownerOid!=="10"
+    ||readback.sameActor!==true||readback.tls!==true||readback.inactiveLedger!==0||ledger.length!==(exact320?count:exact295?295:(mode==="correction-catalog"||exact290)?290:282)
+-   ||createHash("sha256").update(JSON.stringify(ledger)).digest("hex")!==(exact346?(company??signed??precision??expense).ledgerSha256:exact320?forward.ledgerSha256:exact295?"b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d":(mode==="correction-catalog"||exact290)?"8741d9da09253efb803af9e132b4cde09de0dfef86da7edf952b6c0056a057a5":"be6d9aed22658af5e273010a2e1e839544fa27e74e998701fb3d9e9248f88cfc"))throw new Error("TASK398_OWNED_280_LEDGER");
++   ||createHash("sha256").update(JSON.stringify(ledger)).digest("hex")!==(exact346?(refund??company??signed??precision??expense).ledgerSha256:exact320?forward.ledgerSha256:exact295?"b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d":(mode==="correction-catalog"||exact290)?"8741d9da09253efb803af9e132b4cde09de0dfef86da7edf952b6c0056a057a5":"be6d9aed22658af5e273010a2e1e839544fa27e74e998701fb3d9e9248f88cfc"))throw new Error("TASK398_OWNED_280_LEDGER");
+  const protectedExec=await snapshotOwned280CashProfile(sql,fences);
+  const storage=mkdtempSync(path.join(workDir,"cash-storage-"));
+  chmodSync(storage,0o700);
 @@ -673,7 +676,7 @@
   `);
   const catalog=await runBusiness(options,{candidate,short,storage,url,sql,env,current280:true,readPostgresLog,

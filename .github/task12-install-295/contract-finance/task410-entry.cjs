@@ -142,7 +142,7 @@ async function main(){
   receipt.status = purpose+'_PASSED';
 }
 main().catch(error => {
-  const code = error.code ?? error.message;
+  const code = receipt.consumerFailure?.code ?? error.code ?? error.message;
   const state = error.psqlObservation?.sqlstate ?? error.sqlstate;
   receipt.status = 'STOPPED';
   receipt.failure = {
