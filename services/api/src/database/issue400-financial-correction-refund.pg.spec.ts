@@ -152,6 +152,40 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       expect(stored.correctionSnapshot).toMatchObject({ entryKind: "correction", amountCents: "80000" });
       expect(await prisma.paymentExecutionCorrection.count({ where: { paymentRequestId: fixture.correctionPaymentId, status: "confirmed" } })).toBe(1);
 
+      // PAY-14：第二次确认填写的是本笔正确金额，历史事实和审计仍保留。
+      const repeatPaymentId = randomUUID();
+      const repeatExecutionId = randomUUID();
+      await prisma.paymentRequest.create({ data: {
+        id: repeatPaymentId, projectId: fixture.projectId, contractId: fixture.correctionContractId,
+        contractVersionId: randomUUID(), paymentTermsVersionId: randomUUID(), code: `PAY-REPEAT-${fixture.prefix}`,
+        status: "paid", requestedAmountCents: 10000n, approvedAmountCents: 10000n, paidAmountCents: 10000n,
+        sourceType: "signed_settlement", signedSettlementId: null
+      } });
+      await prisma.paymentExecution.create({ data: {
+        id: repeatExecutionId, paymentRequestId: repeatPaymentId, amountCents: 10000n,
+        idempotencyKey: randomUUID(), paymentSubjectType: "our_company", companyEntityIdSnapshot: randomUUID(),
+        companyEntityNameSnapshot: "我方公司", companyEntityCreditCodeSnapshot: "91350000TEST400000",
+        paidAt: new Date("2026-11-01T00:00:00.000Z"), executedByUserId: fixture.staffUserId
+      } });
+      const repeatConfirmations = [];
+      for (const amount of ["6000", "8000"]) {
+        const requestKey = randomUUID(), confirmationKey = randomUUID();
+        const input = { correctedAmountCents: amount, correctedPaidAt: "2026-11-02", correctionReason: `核对后更正为${amount}分`, idempotencyKey: requestKey };
+        const next = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, input);
+        const confirmation = await corrections.confirm(next.correctionId, fixture.directorUserId, { confirmationPassword: "current-password", idempotencyKey: confirmationKey });
+        expect((await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, input)).idempotent).toBe(true);
+        expect((await corrections.confirm(next.correctionId, fixture.directorUserId, { confirmationPassword: "current-password", idempotencyKey: confirmationKey })).idempotent).toBe(true);
+        repeatConfirmations.push(confirmation);
+      }
+      const repeatRows = await prisma.paymentExecutionCorrection.findMany({ where: { paymentExecutionId: repeatExecutionId }, orderBy: { createdAt: "asc" } });
+      expect(repeatRows).toHaveLength(2);
+      expect(repeatRows.map(row => row.status)).toEqual(["confirmed", "confirmed"]);
+      expect(await prisma.auditLog.count({ where: { businessType: "payment_request", businessId: repeatPaymentId, action: "payment.execution.correction.request" } })).toBe(2);
+      expect(await prisma.auditLog.count({ where: { businessType: "payment_request", businessId: repeatPaymentId, action: "payment.execution.correction.confirm" } })).toBe(2);
+      expect((await prisma.paymentExecution.findUniqueOrThrow({ where: { id: repeatExecutionId } })).amountCents).toBe(10000n);
+      expect(repeatConfirmations.map(row => row.netPaidCents)).toEqual(["6000", "8000"]);
+      expect(await prisma.paymentRequest.findUniqueOrThrow({ where: { id: repeatPaymentId } })).toMatchObject({ paidAmountCents: 8000n, status: "partially_paid" });
+
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
       const selfRequested = await corrections.request(
         fixture.selfReviewPaymentId,
