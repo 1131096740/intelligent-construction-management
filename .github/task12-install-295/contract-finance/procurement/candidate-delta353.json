@@ -1,5 +1,10 @@
 [
   {
+    "path": "services/api/.eslintrc.cjs",
+    "expected": "98d87569e504d2c0852697f74cb52c3dc1e08bb97bd85eb83f015aa6aab4f9ef",
+    "candidate": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757"
+  },
+  {
     "path": "packages/shared-domain/src/operating-projection-export.test.ts",
     "expected": "04c989dfdf0391d9b3f339289c1513f632885af044fff708020ad5395b1199b2",
     "candidate": "a13e28be53e85b5db6061c0e29389aacea4132c077b51ce45a8dc2cf8401c5a7"
