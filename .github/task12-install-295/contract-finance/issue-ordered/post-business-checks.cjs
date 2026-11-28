@@ -27,6 +27,8 @@ const permissionObjects = new Set([
   'ProjectParticipatingCompany', 'ClearingCase', 'AuditLog', 'PaymentExecutionCorrection', 'RegisteredPaymentVoucher',
   'ProjectFundDisputeEntry', 'ProjectFundDisputeReplacement', 'ProjectNecessaryExpenseReserveEntry',
   'ProjectNecessaryExpenseReserveReplacement', 'HistoricalFinancialTakeoverRowMapping',
+  'CompanyTransfer', 'CompanyTransferEvent', 'InterEntityRelationshipEntry', 'CompanyTransferOriginalDebtCorrection',
+  'jg_company_transfer_correction_delta',
   'jg_read_payment_refund_capacity_v1', 'jg_read_payment_projection_corrections_v1',
   'jg_find_payment_projection_correction_executions_v1'
 ]);

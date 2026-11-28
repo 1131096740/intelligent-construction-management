@@ -251,6 +251,9 @@
     ],
     "CompanyTransferOriginalDebtCorrection": [
       "outgoingEventId", "status", "originalSource", "targetOriginalSource"
+    ],
+    "CompanyEntity": [
+      "id", "name"
     ]
   },
   "insert": {

@@ -131,4 +131,6 @@ test('permission diagnostics expose only fixed schema names in the test window',
   assert.equal(classifyPermissionLog('changed', before), 'UNAVAILABLE');
   assert.equal(classifyPermissionText('SQLSTATE 42501 without object'), undefined);
   assert.equal(classifyPermissionLog(before, before + 'ERROR: permission denied for table "PaymentExecutionCorrection"\n'), 'PaymentExecutionCorrection');
+  assert.equal(classifyPermissionText('permission denied for table CompanyTransferEvent'), 'CompanyTransferEvent');
+  assert.equal(classifyPermissionText('permission denied for function jg_company_transfer_correction_delta'), 'jg_company_transfer_correction_delta');
 });

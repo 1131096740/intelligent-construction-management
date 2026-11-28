@@ -69,8 +69,13 @@ source_spec="$prepared/prepared/context/workspace/$spec"
 [[ $(sha256sum "$source_spec" | cut -d' ' -f1) == "$source_digest" ]] || exit 65
 if [[ -n $fixture_digest ]]; then
   if [[ ${fixture_generator:--} != - ]]; then
-    [[ ( $mode == company-history-352 || $mode == payment-refund-353 ) && ( $fixture_generator == issue411 || $fixture_generator == issue435 ) ]] || exit 65
-    python3 "$base/forward-352/build-435-fixture.py" "$sha" "$work/fixture.ts" "$fixture_generator"
+    [[ ( $mode == company-history-352 || $mode == payment-refund-353 ) && ( $fixture_generator == issue411 || $fixture_generator == issue435 || $fixture_generator == issue426-legacy ) ]] || exit 65
+    if [[ $fixture_generator == issue426-legacy ]]; then
+      [[ $mode == payment-refund-353 ]] || exit 65
+      python3 "$base/forward-352/build-426-legacy-projection-fixture.py" "$sha" "$work/fixture.ts"
+    else
+      python3 "$base/forward-352/build-435-fixture.py" "$sha" "$work/fixture.ts" "$fixture_generator"
+    fi
   else
     install -m 0644 "$source_spec" "$work/fixture.ts"
     git -C "$work" apply --unidiff-zero "$plan/$fixture_patch"
@@ -153,7 +158,7 @@ fi
 if [[ $mode == payment-refund-353 ]]; then
   args+=(--mount "type=bind,src=$base/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly")
 fi
-if [[ $scope == issue426_company_refund_353 || $scope == issue426_company_refund_diagnostic_353 ]]; then
+if [[ $scope == issue426_company_refund_353 || $scope == issue426_company_refund_diagnostic_353 || $scope == issue426_legacy_projection_353 ]]; then
   args+=(--mount "type=bind,src=$plan/issue426-company-read-acl.cjs,dst=/qualification/issue426-company-read-acl.cjs,readonly"
     --mount "type=bind,src=$plan/issue426-company-read-acl.json,dst=/qualification/issue426-company-read-acl.json,readonly")
 fi

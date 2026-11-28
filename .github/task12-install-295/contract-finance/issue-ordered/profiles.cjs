@@ -579,6 +579,16 @@ profiles.issue426_company_refund_diagnostic_353 = {
   fixturePatch: 'issue426-company-refund-diagnostic-353.fixture.patch',
   stage: 'ISSUE426_COMPANY_REFUND_DIAGNOSTIC_JEST'
 };
+profiles.issue426_legacy_projection_353 = {
+  ...profiles.issue435_352,
+  fixtureDigest: '9caa2fd43f0eb1bee8a4c8eb8908357b06c4c154e5f04b1c18524ccd94f00d6f',
+  fixtureGenerator: 'issue426-legacy',
+  stage: 'ISSUE426_RESTRICTED_LEGACY_PROJECTION_JEST',
+  titles: ['issue 426 restricted legacy debt projection across correction and return'],
+  requiredMigrationCount: profiles.issue400_353.requiredMigrationCount,
+  requiredTerminalMigration: profiles.issue400_353.requiredTerminalMigration,
+  requiredTerminalMigrationSha256: profiles.issue400_353.requiredTerminalMigrationSha256
+};
 
 function profileFor(scope) {
   assert.ok(Object.hasOwn(profiles, scope), 'ORDERED_334_SCOPE');

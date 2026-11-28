@@ -51,7 +51,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
   const serverMessageSha256 = postgres && sha256(postgres[2]);
   const timeout = detailed && diagnostic.match(/^Error: thrown: "Exceeded timeout of (\d{1,6}) ms for a test\./u)?.[1];
   const raceDiagnostic = scope === 'issue400_353' ? classifyRaceDiagnostic(diagnostic) : undefined;
-  const deniedObject = scope === 'issue426_company_refund_353' ? classifyPermissionText(diagnostic) : undefined;
+  const deniedObject = scope === 'issue426_company_refund_353' || scope === 'issue426_legacy_projection_353' ? classifyPermissionText(diagnostic) : undefined;
   const dateDiagnostic = scope === 'issue400_352' && diagnostic.match(/\b(JG400_DATE_COLUMN_PREVIOUS_DAY|JG400_DATE_COLUMN_OTHER_MISMATCH|JG400_DATE_VIEW_MISMATCH)\b/u)?.[1];
   if (detailed && !kind) {
     kind = timeout ? 'JEST_TIMEOUT' :
@@ -109,7 +109,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   let captureFailure = () => {};
   let restrictedRoleMayExist = false, runtimeGrantAttempted = false;
   const diagnosticMode = scope === 'issue426_company_refund_diagnostic_353';
-  const projectionRuntime = scope === 'issue426_company_refund_353' || diagnosticMode;
+  const projectionRuntime = scope === 'issue426_company_refund_353' || scope === 'issue426_legacy_projection_353' || diagnosticMode;
   const transferFunctionSignature = 'public.jg_company_transfer_correction_delta(text,timestamp without time zone,boolean,text)';
   const transferFunctionSql = `SELECT json_build_object(
     'allowed',has_function_privilege('jg_task01_runtime',p.oid,'EXECUTE'),
@@ -399,8 +399,8 @@ async function main() {
     await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });
     assert.ok(!receipt.consumerFailure && !receipt.consumerCleanupFailure, 'ISSUE_ORDERED_CONSUMER_FAILED');
     assert.ok(receipt.postBusinessChecks?.length > 0 && receipt.postBusinessChecks.every(item => item.status === 'passed'), 'ISSUE_ORDERED_POST_BUSINESS_CHECK_FAILED');
-    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
-    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyTransferFunctionAclRestored, true, 'ISSUE426_TRANSFER_FUNCTION_RESTORED');
+    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353' || scope === 'issue426_legacy_projection_353') assert.equal(receipt.companyRuntimeColumnAclRestored, true, 'ISSUE426_READ_ACL_RESTORED');
+    if (scope === 'issue426_company_refund_353' || scope === 'issue426_company_refund_diagnostic_353' || scope === 'issue426_legacy_projection_353') assert.equal(receipt.companyTransferFunctionAclRestored, true, 'ISSUE426_TRANSFER_FUNCTION_RESTORED');
     if (scope === 'issue426_company_refund_diagnostic_353') assert.equal(receipt.companyDiagnosticAclRestored, true, 'ISSUE426_DIAGNOSTIC_ACL_RESTORED');
     if (scope === 'issue426_company_refund_diagnostic_353') {
       assert.equal(receipt.companyReadDiagnostic?.outcome, 'PATH_COMPLETED', 'ISSUE426_DIAGNOSTIC_INCOMPLETE');
