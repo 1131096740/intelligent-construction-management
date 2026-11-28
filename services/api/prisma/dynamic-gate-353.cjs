@@ -3,7 +3,7 @@ const previous=require('./dynamic-gate-352.cjs');
 const {count,terminal}=require('../../../.github/task12-install-295/contract-finance/payment-refund-353-profile.cjs');
 // Only entries whose native 353 callbacks preserve the original 352 lane are admitted.
 const admitted=new Set([
-  'project_financing_quota','fund_execution_v7','invoice_ledger_pol260',
+  'project_financing_quota','fund_execution_v7','invoice_ledger_pol260','pol113_pol115_business_entries',
   'clearing_reconciliation_pol275','necessary_expense_reserve_pol279','project_fund_dispute_pol280',
   'operating_projection_pol108','operating_projection_pol108_facts','operating_projection_pol108_impacts',
   'project_close_profit_pol109','task407_public_cash_handover','task409_principal_return',
@@ -14,7 +14,7 @@ const admitted=new Set([
   'issue420_approval_center','issue421_signed_settlement_ledger','issue421b_four_ledger','issue422_archives'
 ]);
 function commandFor353(groupId,sha,shard) {
-  if(shard) return undefined;
+  if(shard && groupId!=='pol113_pol115_business_entries') return undefined;
   if(groupId==='issue400_funded_correction') return ['.github/task12-install-295/contract-finance/run-funded-353-ci.sh',sha];
   if(!admitted.has(groupId)) return undefined;
   const command=previous.commandFor352(groupId,sha,shard);

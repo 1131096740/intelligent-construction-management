@@ -95,3 +95,11 @@ test('line A and Task398 entries preserve the 352 group lanes',()=>{
   assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }
 });
+
+test('POL113/POL114 and POL115/workbench remain a complete matrix',()=>{
+ for(const shard of [undefined,'pol113_pol114','pol115_workbench']) {
+  const before=old.commandFor352('pol113_pol115_business_entries','candidate',shard);
+  assert.deepEqual(gate.commandFor353('pol113_pol115_business_entries','candidate',shard),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
+ }
+ assert.equal(gate.commandFor353('pol113_pol115_business_entries','candidate','unknown'),undefined);
+});
