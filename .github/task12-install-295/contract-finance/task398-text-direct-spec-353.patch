@@ -1,0 +1,46 @@
+--- predecessor/fixture
++++ forward/fixture
+@@ -1,4 +1,6 @@
+ import { hash } from "bcryptjs";
++import { PaymentCorrectionService } from "../payment/payment-correction.service";
++import { AuditService } from "../audit/audit.service";
+ import type { INestApplication } from "@nestjs/common";
+ import { HttpAdapterHost } from "@nestjs/core";
+ import { Test } from "@nestjs/testing";
+@@ -40,7 +42,8 @@
+         WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS count,
+         current_setting('jg.task398_run_id', true) AS run
+     `;
+-    const expectedCount = process.env.TASK425_TEXT_FINANCE_352 === "1" ? 352
++    const expectedCount = process.env.TASK425_TEXT_FINANCE_353 === "1" ? 353
++      : process.env.TASK425_TEXT_FINANCE_352 === "1" ? 352
+       : process.env.TASK425_TEXT_FINANCE_349 === "1" ? 349
+       : process.env.TASK425_TEXT_FINANCE_346 === "1" ? 346
+       : process.env.TASK425_TEXT_FINANCE_334 === "1" ? 334
+@@ -200,6 +203,26 @@
+         expect.objectContaining({ sourceBusinessId: id, impactKind, amountCents: 6_000n })))));
+     expect(await owner.paymentTermsStage.count({ where: { paymentTermsVersionId: plan.ids.terms } })).toBe(0);
+     expect(await owner.settlement.count({ where: { contractId: plan.ids.contract } })).toBe(0);
++
++    // The prior original HTTP assertions remain intact. Set up an actual
++    // confirmed correction through the owner service, then exercise refunds
++    // only through the same restricted HTTP app.
++    const corrections = new PaymentCorrectionService(owner as never, new AuditService(), { confirmPassword: async () => undefined } as never);
++    const correction = await corrections.request(payment.id, first.body.id, plan.ids.actor, {
++      correctedAmountCents: "5000", correctedPaidAt: dateBefore(2), correctionReason: "合成有效实付核对", idempotencyKey: randomUUID()
++    });
++    await corrections.confirm(correction.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: randomUUID() });
++    const tooEarly = await json(refundPath, finance, { amountCents: "1", receivedAt: dateBefore(3), accountId: account.id, reason: "合成日期核对", idempotencyKey: randomUUID() });
++    expect(tooEarly).toMatchObject({ status: 400, body: { message: "退款到账日期不能早于更正后的付款日期" } });
++    const tooMuch = await json(refundPath, finance, { amountCents: "3001", receivedAt: plan.paidAt, accountId: account.id, reason: "合成额度核对", idempotencyKey: randomUUID() });
++    expect(tooMuch.status).toBe(400);
++    expect(String(tooMuch.body.message)).toContain("累计退款不得超过本笔有效实付");
++    const correctedRefundBody = { amountCents: "3000", receivedAt: plan.paidAt, accountId: account.id, reason: "合成更正后退款", idempotencyKey: randomUUID() };
++    const correctedRefund = await json(refundPath, finance, correctedRefundBody);
++    expect(correctedRefund.status).toBe(201);
++    expect(await json(refundPath, finance, correctedRefundBody)).toMatchObject({ status: 201, body: { refundId: correctedRefund.body.refundId, idempotent: true } });
++    expect(await owner.paymentExecutionRefund.count({ where: { paymentExecutionId: first.body.id } })).toBe(2);
++    expect((await owner.paymentRequest.findUniqueOrThrow({ where: { id: payment.id } })).paidAmountCents).toBe(6000n);
+   } finally {
+     await app?.close();
+     await owner.$disconnect();

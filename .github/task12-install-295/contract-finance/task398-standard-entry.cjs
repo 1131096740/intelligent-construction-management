@@ -5,9 +5,10 @@ const {sourceSha} = source;
 const current320=source.mode==='current-320';
 const textDirect=source.mode==='text-direct-330';
 const paymentRemainder=source.mode==='payment-remainder-331';
+const refund=source.mode==="payment-refund-353"?require("./payment-refund-353-profile.cjs"):null;
 const company=source.mode==="company-history-352"?require("./company-history-352-profile.cjs"):null;
 const precision=source.mode==="expense-witness-349"?require("./expense-witness-349-profile.cjs"):null;
-const expenseWitness=company??precision??(source.mode==="expense-witness-346"?require("./expense-witness-346-profile.cjs"):null);
+const expenseWitness=refund??company??precision??(source.mode==="expense-witness-346"?require("./expense-witness-346-profile.cjs"):null);
 const historical=expenseWitness||source.mode==="historical-settlement-334"?require("./historical-settlement-334-profile.cjs"):null;
 const upwardArchive=source.mode==='upward-archive-332';
 const count=expenseWitness?expenseWitness.count:historical?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current320?329:295;
@@ -17,7 +18,7 @@ const ledgerLoss=(!historical||(expenseWitness!==null&&!precision))&&process.arg
 const competition=(!historical||(expenseWitness!==null&&!precision))&&count>=331&&process.argv[2]===`competition-${count}`;
 assert.ok((!expenseWitness||standard||explicitTextFinance||ledgerLoss||competition)&&(process.argv.length===2||(process.argv.length===3&&count>=330&&(standard||explicitTextFinance||ledgerLoss||competition))));
 const textFinance=count>=330&&!standard&&!ledgerLoss&&!competition;
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness} = require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedPaymentRefund353} = require('./installer.cjs');
 const {runTask398Owned282Voucher} = require('./workspace/services/api/prisma/run-task398-shared-standard-local.cjs');
 
 const receipt = {schemaVersion:1,sourceSha,purpose:textFinance?`TASK425_TEXT_DIRECT_FINANCE_${count}`:ledgerLoss?`TASK398_LEDGER_LOSS_EXACT_${count}`:competition?`TASK398_COMPETITION_EXACT_${count}`:'TASK398_STANDARD_EXACT_'+count,business:'NOT_ENTERED',stages:[]};
@@ -38,12 +39,12 @@ async function run(){
     const historicalSource=expenseWitness?{...source,tails:source.tails.slice(0,39)}:source;
     historical?.assertFinanceInstallation(receipt,historicalSource);
     if(expenseWitness){
-      const installed=company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward;
+      const installed=refund?receipt.paymentRefundForward:company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward;
       assert.equal(installed.count,count);
       assert.equal(installed.ledgerSha256,source.ledgerSha256);
       assert.equal(installed.sourceTree,source.sourceTree);
       assert.equal(installed.sameIdentity,true);
-      const prefixCount=company?source.predecessor350.migrationCount-source.predecessor.migrationCount:precision?source.predecessor346.migrationCount-source.predecessor.migrationCount:historicalSource.tails.length;
+      const prefixCount=refund?source.predecessor352.migrationCount-source.predecessor.migrationCount:company?source.predecessor350.migrationCount-source.predecessor.migrationCount:precision?source.predecessor346.migrationCount-source.predecessor.migrationCount:historicalSource.tails.length;
       assert.deepEqual(installed.tails,source.tails.slice(prefixCount).map(({name,sha256})=>({name,sha256})));
     }
     return runTask398Owned282Voucher(context,textFinance?`text-direct-${count}`:process.argv[2]??'standard-'+count,receipt);
@@ -56,7 +57,9 @@ async function run(){
     const material={
       sourceTree:source.sourceTree,migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails
     };
-    if(precision||company){
+    if(refund){
+      await withCombinedPaymentRefund353(receipt,consume,{...source,migrations:"/qualification/workspace/services/api/prisma/migrations"});
+    }else if(precision||company){
       const installation=require(company?'./payment-execution-352.cjs':'./payment-execution-349.cjs');
       await installation.install(receipt,consume,source);
       installation.assertInstallation(receipt,source);
