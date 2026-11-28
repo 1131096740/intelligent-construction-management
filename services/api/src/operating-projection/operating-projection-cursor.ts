@@ -10,7 +10,7 @@ import { BadRequestException } from "@nestjs/common";
 
 import type { ProjectionFilters, ProjectionScopeInput } from "./operating-projection.reducer";
 
-const CURSOR_PURPOSE = "operating-projection-detail-cursor/V3";
+const CURSOR_PURPOSE = "operating-projection-detail-cursor/V4";
 const CURSOR_TTL_MS = 15 * 60 * 1_000;
 const CURSOR_MAX_LENGTH = 2_048;
 const CURSOR_TEXT_MAX_LENGTH = 256;
@@ -21,7 +21,7 @@ export type OperatingProjectionCursorPosition =
   | { phase: "done" };
 
 export interface OperatingProjectionCursorClaims {
-  version: 3;
+  version: 4;
   purpose: typeof CURSOR_PURPOSE;
   actorUserId: string;
   requestedAsOf: string | null;
@@ -68,7 +68,7 @@ export class OperatingProjectionCursorCodec {
     const { requestScope, scope, ...coordinates } = input;
     const claims: OperatingProjectionCursorClaims = {
       ...coordinates,
-      version: 3,
+      version: 4,
       purpose: CURSOR_PURPOSE,
       requestScopeFingerprint: projectionScopeFingerprint(requestScope),
       scopeFingerprint: projectionScopeFingerprint(scope),
@@ -133,7 +133,7 @@ export class OperatingProjectionCursorCodec {
 function validateClaims(value: unknown): asserts value is OperatingProjectionCursorClaims {
   if (!value || typeof value !== "object") throw new Error("游标声明错误");
   const claims = value as Partial<OperatingProjectionCursorClaims>;
-  if (claims.version !== 3 || claims.purpose !== CURSOR_PURPOSE ||
+  if (claims.version !== 4 || claims.purpose !== CURSOR_PURPOSE ||
       !validBoundedText(claims.actorUserId) ||
       !(claims.requestedAsOf === null ||
         (typeof claims.requestedAsOf === "string" &&

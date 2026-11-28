@@ -43,14 +43,14 @@ describe("OperatingProjectionCursorCodec", () => {
       }));
   });
 
-  it("rejects pre-refund cursors with an instruction to restart from page one", () => {
-    const purpose = "operating-projection-detail-cursor/V2";
+  it.each([2, 3])("rejects older cursor V%s with an instruction to restart from page one", (version) => {
+    const purpose = `operating-projection-detail-cursor/V${version}`;
     const iv = Buffer.alloc(12, 7);
     const key = createHash("sha256").update(`${purpose}\u0000test-secret`, "utf8").digest();
     const cipher = createCipheriv("aes-256-gcm", key, iv);
     cipher.setAAD(Buffer.from(purpose, "utf8"));
     const fingerprint = projectionScopeFingerprint(scope);
-    const claims = { version: 2, purpose, actorUserId: "user-1", requestedAsOf: null,
+    const claims = { version, purpose, actorUserId: "user-1", requestedAsOf: null,
       requestScopeFingerprint: fingerprint, scopeFingerprint: fingerprint, projectionContextFingerprint: "a".repeat(64),
       readAt: now.toISOString(), cutoffAt: now.toISOString(), pageSize: 50,
       position: { phase: "facts", occurredAt: now.toISOString(), impactId: "impact-1" },

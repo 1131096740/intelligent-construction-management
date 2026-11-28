@@ -49,12 +49,13 @@ export interface ProjectionRefundFact {
   createdAt: Date;
 }
 
-/** Validate against the immutable original execution, never the corrected report snapshot. */
+/** The original identifies the payment; the visible corrected amount sets its refund cap. */
 export function validateProjectionRefundFacts(
   refunds: readonly ProjectionRefundFact[],
   executions: ReadonlyMap<string, { projectId: string; amountCents: bigint; paidAt: Date; createdAt: Date }>,
   cutoffAt: Date,
-  readAt: Date
+  readAt: Date,
+  effectiveAmounts?: ReadonlyMap<string, bigint>
 ): void {
   const seen = new Set<string>();
   const sums = new Map<string, bigint>();
@@ -62,20 +63,20 @@ export function validateProjectionRefundFacts(
     const execution = refund.paymentExecutionId && executions.get(refund.paymentExecutionId);
     if (!execution || !refund.paymentExecutionId || refund.projectId !== execution.projectId || seen.has(refund.id) ||
         !Number.isFinite(refund.receivedAt.getTime()) || !Number.isFinite(refund.createdAt.getTime()) ||
-        refund.receivedAt > cutoffAt || refund.createdAt > readAt || chinaDateOnly(refund.receivedAt) < chinaDateOnly(execution.paidAt) ||
+        chinaDateOnly(refund.receivedAt) > chinaDateOnly(cutoffAt) || refund.createdAt > readAt || chinaDateOnly(refund.receivedAt) < chinaDateOnly(execution.paidAt) ||
         execution.createdAt > readAt || refund.amountCents <= 0n) {
       throw new ConflictException("退款与原付款或读取时间不一致，请核对原付款记录");
     }
     seen.add(refund.id);
     const total = (sums.get(refund.paymentExecutionId) ?? 0n) + refund.amountCents;
-    if (total > execution.amountCents) throw new ConflictException("退款金额超过原付款，请核对原付款记录");
+    if (total > (effectiveAmounts?.get(refund.paymentExecutionId) ?? execution.amountCents)) throw new ConflictException("退款金额超过有效实付，请核对付款记录");
     sums.set(refund.paymentExecutionId, total);
   }
 }
 
 export type ProjectionRefundOwner = { kind: "company"; companyEntityId: string; participates: boolean } | { kind: "public_cash" };
 export type OwnedProjectionRefund = ProjectionRefundFact & { owner: ProjectionRefundOwner };
-export type ProjectionCorrectionFact = ProjectionPaymentCorrection & { paymentExecutionId: string };
+export type ProjectionCorrectionFact = ProjectionPaymentCorrection & { paymentExecutionId: string; chainDigest?: string };
 
 function refundAccountScopeSql(filters: ProjectionFilters | undefined, readAt: Date): Prisma.Sql {
   const unknown = Prisma.sql`(account.id IS NULL OR account.kind NOT IN ('company', 'public_cash') OR
@@ -146,6 +147,106 @@ export interface ProjectionPaymentCorrection {
   originalPaidAt: Date;
   correctedPaidAt: Date;
   confirmedAt: Date;
+}
+
+/** Caller has already authorised each project in the current read-only transaction. */
+export async function readAuthorisedProjectionCorrections(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  originals: ReadonlyMap<string, { projectId: string }>,
+  readAt: Date,
+  maxRows: number
+): Promise<Array<ProjectionCorrectionFact & { chainDigest: string }>> {
+  const byProject = new Map<string, string[]>();
+  for (const [id, original] of originals) {
+    const ids = byProject.get(original.projectId) ?? [];
+    ids.push(id);
+    byProject.set(original.projectId, ids);
+  }
+  const result: Array<ProjectionCorrectionFact & { chainDigest: string }> = [];
+  const seen = new Set<string>();
+  const chains = new Map<string, string>();
+  for (const [projectId, ids] of byProject) {
+    for (let i = 0; i < ids.length;) {
+      const batch: string[] = [];
+      let bytes = 0;
+      while (i < ids.length && batch.length < 500) {
+        const size = Buffer.byteLength(ids[i], "utf8");
+        if (!size || size > 32_768) throw new ConflictException("付款标识无法核对");
+        if (bytes + size > 32_768) break;
+        batch.push(ids[i++]);
+        bytes += size;
+      }
+      let rows: Array<ProjectionCorrectionFact & { chainDigest: string }>;
+      try {
+        rows = await tx.$queryRaw<Array<ProjectionCorrectionFact & { chainDigest: string }>>(Prisma.sql`
+        SELECT execution_id AS "paymentExecutionId", correction_id AS id,
+          original_amount AS "originalAmountCents", corrected_amount AS "correctedAmountCents",
+          original_day AS "originalPaidAt", corrected_day AS "correctedPaidAt",
+          confirmed_at AS "confirmedAt", chain_digest AS "chainDigest"
+        FROM public.jg_read_payment_projection_corrections_v1(${projectId}, ARRAY[${Prisma.join(batch)}]::text[], ${readAt})
+        `);
+      } catch (error) {
+        if (error instanceof Error && /payment_(?:refund_date|correction_history)_requires_review/.test(error.message)) {
+          throw new ConflictException("历史付款或更正日期待核对，请先核对原始记录");
+        }
+        throw error;
+      }
+      if (result.length + rows.length > maxRows) throw new PayloadTooLargeException("付款更正数量过多，请缩小项目范围后重试");
+      for (const row of rows) {
+        if (!batch.includes(row.paymentExecutionId) || !row.id || seen.has(row.id) || !/^[a-f0-9]{64}$/.test(row.chainDigest) ||
+            (chains.has(row.paymentExecutionId) && chains.get(row.paymentExecutionId) !== row.chainDigest) ||
+            !(row.originalPaidAt instanceof Date) || !Number.isFinite(row.originalPaidAt.getTime()) ||
+            !(row.correctedPaidAt instanceof Date) || !Number.isFinite(row.correctedPaidAt.getTime()) ||
+            !(row.confirmedAt instanceof Date) || !Number.isFinite(row.confirmedAt.getTime()) || row.confirmedAt > readAt) {
+          throw new ConflictException("付款更正受控读取结果无法核对，请核对历史记录");
+        }
+        seen.add(row.id);
+        chains.set(row.paymentExecutionId, row.chainDigest);
+      }
+      result.push(...rows);
+    }
+  }
+  return result;
+}
+
+/** The authorised project is fixed before entering the database discovery function. */
+export async function discoverProjectionCorrectionExecutions(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  projectIds: readonly string[], readAt: Date, maxRows: number,
+  filterBatch?: (projectId: string, ids: readonly string[]) => Promise<string[]>
+): Promise<string[]> {
+  const discovered = new Set<string>();
+  const seen = new Set<string>();
+  for (const projectId of projectIds) {
+    let after: string | null = null;
+    for (;;) {
+      const rows: Array<{ execution_id: string }> = await tx.$queryRaw(Prisma.sql`
+        SELECT execution_id FROM public.jg_find_payment_projection_correction_executions_v1(${projectId}, ${readAt}, ${after}, ${500})
+      `);
+      if (rows.length > 500) throw new ConflictException("付款更正发现范围无法核对");
+      const page: string[] = [];
+      for (const row of rows) {
+        const id = row.execution_id;
+        if (typeof id !== "string" || !id || Buffer.byteLength(id, "utf8") > 256 ||
+            (after !== null && Buffer.compare(Buffer.from(after), Buffer.from(id)) >= 0) || seen.has(id)) {
+          throw new ConflictException("付款更正发现顺序或项目归属无法核对");
+        }
+        seen.add(id);
+        page.push(id);
+        after = id;
+        if (seen.size > 100_000) throw new PayloadTooLargeException("付款更正扫描范围过大，请缩小项目范围后重试");
+      }
+      const selected = filterBatch && page.length ? await filterBatch(projectId, page) : page;
+      const pageIds = new Set(page);
+      for (const id of selected) {
+        if (!pageIds.has(id) || discovered.has(id)) throw new ConflictException("付款更正筛选范围无法核对");
+        discovered.add(id);
+        if (discovered.size > maxRows) throw new PayloadTooLargeException("付款更正候选数量过多，请缩小项目范围后重试");
+      }
+      if (rows.length < 500) break;
+    }
+  }
+  return [...discovered];
 }
 
 /** Use the corrected fact only after confirmation and at its corrected business date. */
@@ -314,7 +415,7 @@ export function projectionExecutionAtSnapshot(
 ): { amountCents: bigint; paidAt: Date; createdAt: Date } | null {
   if (!Number.isFinite(cutoffAt.getTime())) throw new ConflictException("付款截止日期无法核对");
   const selected = resolveProjectionExecutionSnapshot(execution, corrections, readAt);
-  return selected && selected.paidAt <= cutoffAt ? selected : null;
+  return selected && chinaDateOnly(selected.paidAt) <= chinaDateOnly(cutoffAt) ? selected : null;
 }
 
 export interface ProjectionTimelineCoordinate {
@@ -421,7 +522,7 @@ export function projectionRefundDetail(
 
 /** Read refund and correction facts under an already-authorised snapshot. */
 export async function loadProjectionRefundSnapshot(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "paymentExecutionCorrection" | "registeredFundAccount">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "registeredFundAccount">,
   originals: ReadonlyMap<string, { projectId: string; amountCents: bigint; paidAt: Date; createdAt: Date }>,
   memberships: readonly ProjectionRefundMembership[],
   authorisedProjectIds: ReadonlySet<string>,
@@ -430,54 +531,35 @@ export async function loadProjectionRefundSnapshot(
   maxRows: number,
   includeRefundOwners = true,
   filters?: ProjectionFilters
-): Promise<{ refunds: OwnedProjectionRefund[]; corrections: ProjectionCorrectionFact[]; corrected: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }> }> {
+): Promise<{ refunds: OwnedProjectionRefund[]; corrections: ProjectionCorrectionFact[]; corrected: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>; effective: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }> }> {
   const ids = [...originals.keys()];
   if (ids.some((id) => !authorisedProjectIds.has(originals.get(id)!.projectId))) throw new ConflictException("原付款项目超出当前可读取范围");
-  if (!ids.length) return { refunds: [], corrections: [], corrected: new Map() };
+  if (!ids.length) return { refunds: [], corrections: [], corrected: new Map(), effective: new Map() };
   if (ids.length > maxRows) throw new PayloadTooLargeException("退款关联范围过大，请缩小项目范围后重试");
+  const cutoffDate = chinaDateOnly(cutoffAt);
   const totals = await tx.$queryRaw<Array<{ paymentExecutionId: string; totalCents: string; minimumCents: bigint; firstReceivedAt: Date }>>(Prisma.sql`
     SELECT "paymentExecutionId", SUM("amountCents")::text AS "totalCents", MIN("amountCents")::bigint AS "minimumCents",
       MIN("receivedAt") AS "firstReceivedAt"
     FROM "PaymentExecutionRefund"
-    WHERE "paymentExecutionId" IN (${Prisma.join(ids)}) AND "receivedAt" <= ${cutoffAt} AND "createdAt" <= ${readAt}
+    WHERE "paymentExecutionId" IN (${Prisma.join(ids)}) AND "receivedAt" <= ${cutoffDate}::date AND "createdAt" <= ${readAt}
     GROUP BY "paymentExecutionId"
   `);
   for (const total of totals) {
     const original = originals.get(total.paymentExecutionId);
-    if (!original || total.minimumCents <= 0n || BigInt(total.totalCents) > original.amountCents) {
-      throw new ConflictException("累计退款超过原付款，请核对原付款记录");
+    if (!original || total.minimumCents <= 0n) {
+      throw new ConflictException("累计退款关联或金额无法核对");
     }
   }
   const totalsByExecution = new Map(totals.map((row) => [row.paymentExecutionId, row]));
   const refunds = includeRefundOwners ? await tx.$queryRaw<ProjectionRefundFact[]>(Prisma.sql`
     SELECT refund.id, refund."projectId", refund."paymentExecutionId", refund."accountId", refund."amountCents", refund."receivedAt", refund."createdAt"
     FROM "PaymentExecutionRefund" refund LEFT JOIN "RegisteredFundAccount" account ON account.id = refund."accountId"
-    WHERE refund."paymentExecutionId" IN (${Prisma.join(ids)}) AND refund."receivedAt" <= ${cutoffAt} AND refund."createdAt" <= ${readAt}
+    WHERE refund."paymentExecutionId" IN (${Prisma.join(ids)}) AND refund."receivedAt" <= ${cutoffDate}::date AND refund."createdAt" <= ${readAt}
       ${refundAccountScopeSql(filters, readAt)}
     ORDER BY refund.id ASC LIMIT ${maxRows + 1}
   `) : [];
   if (refunds.length > maxRows) throw new PayloadTooLargeException("退款数量过多，请缩小项目范围后重试");
-  validateProjectionRefundFacts(refunds, originals, cutoffAt, readAt);
-  const corrections = await tx.paymentExecutionCorrection.findMany({
-    where: { paymentExecutionId: { in: ids }, status: "confirmed", confirmedAt: { lte: readAt } },
-    select: { id: true, paymentExecutionId: true, originalAmountCents: true, correctedAmountCents: true, originalPaidAt: true, correctedPaidAt: true, confirmedAt: true },
-    orderBy: { id: "asc" }, take: maxRows + 1
-  });
-  if (corrections.length > maxRows) throw new PayloadTooLargeException("付款更正数量过多，请缩小项目范围后重试");
-  if (corrections.length) {
-    // DATE-only ordering is safe only when all three immutable business-date
-    // snapshots agree with their columns. Verified legacy recovery must also
-    // feed the SQL keyset; until then never silently sort an offset row.
-    const mismatch = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT correction.id FROM "PaymentExecutionCorrection" correction
-      WHERE correction.id IN (${Prisma.join(corrections.map((row) => row.id))}) AND (
-        correction."originalSnapshot" ->> 'paidAt' IS DISTINCT FROM to_char(correction."originalPaidAt", 'YYYY-MM-DD') OR
-        correction."reversalSnapshot" ->> 'paidAt' IS DISTINCT FROM to_char(correction."originalPaidAt", 'YYYY-MM-DD') OR
-        correction."correctionSnapshot" ->> 'paidAt' IS DISTINCT FROM to_char(correction."correctedPaidAt", 'YYYY-MM-DD'))
-      LIMIT 1
-    `);
-    if (mismatch.length) throw new ConflictException("历史实付更正日期与快照不一致，请先核对历史账务");
-  }
+  const corrections = await readAuthorisedProjectionCorrections(tx, originals, readAt, maxRows);
   const correctionsByExecution = new Map<string, ProjectionCorrectionFact[]>();
   for (const row of corrections) {
     if (!row.confirmedAt || !originals.has(row.paymentExecutionId)) throw new ConflictException("付款更正确认时间或原付款无法核对");
@@ -493,19 +575,23 @@ export async function loadProjectionRefundSnapshot(
     refundsByExecution.set(id, rows);
   }
   const corrected = new Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>();
+  const effective = new Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>();
   for (const [id, execution] of originals) {
     const snapshot = resolveProjectionExecutionSnapshot(execution, correctionsByExecution.get(id) ?? [], readAt);
+    const total = totalsByExecution.get(id);
+    if (total && (!snapshot || BigInt(total.totalCents) > snapshot.amountCents)) throw new ConflictException("累计退款超过有效实付，请核对付款记录");
+    if (snapshot) effective.set(id, snapshot);
     assertRefundCorrectedDateConsistency(refundsByExecution.get(id) ?? [], snapshot);
     if (!includeRefundOwners) {
-      const total = totalsByExecution.get(id);
       if (total && snapshot && chinaDateOnly(total.firstReceivedAt) < chinaDateOnly(snapshot.paidAt)) {
         throw new ConflictException("退款到账日期与更正后的付款日期不一致，请核对原付款记录");
       }
     }
-    if (snapshot && snapshot.paidAt <= cutoffAt) corrected.set(id, snapshot);
+    if (snapshot && chinaDateOnly(snapshot.paidAt) <= chinaDateOnly(cutoffAt)) corrected.set(id, snapshot);
   }
+  validateProjectionRefundFacts(refunds, originals, cutoffAt, readAt, new Map([...effective].map(([id, row]) => [id, row.amountCents])));
   const owned = includeRefundOwners ? await loadProjectionRefundOwners(tx, refunds, memberships, authorisedProjectIds, readAt) : [];
-  return { refunds: owned, corrections: [...correctionsByExecution.values()].flat(), corrected };
+  return { refunds: owned, corrections: [...correctionsByExecution.values()].flat(), corrected, effective };
 }
 
 /** Read-side cash impact only; the immutable refund remains the sole source fact. */
@@ -539,7 +625,7 @@ export function companyRefundCashFact(
 
 /** Assemble payment and refund sources inside the caller's authorised transaction. */
 export async function buildProjectionRefundSnapshot(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "operatingFact" | "operatingImpactEntry" | "paymentExecution" | "paymentRequest" | "paymentExecutionRefund" | "paymentExecutionCorrection" | "registeredFundAccount">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "operatingFact" | "operatingImpactEntry" | "paymentExecution" | "paymentRequest" | "paymentExecutionRefund" | "registeredFundAccount">,
   input: {
     projectIds: string[];
     readAt: Date;
@@ -552,11 +638,11 @@ export async function buildProjectionRefundSnapshot(
     maxImpacts: number;
     mapFact: (row: Prisma.OperatingFactGetPayload<Record<string, never>>, impacts: Prisma.OperatingImpactEntryGetPayload<Record<string, never>>[]) => ProjectionFactInput;
   }
-): Promise<{ originals: Map<string, ProjectionFactInput>; refunds: OwnedProjectionRefund[]; corrections: ProjectionCorrectionFact[]; corrected: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }> }> {
+): Promise<{ originals: Map<string, ProjectionFactInput>; refunds: OwnedProjectionRefund[]; corrections: ProjectionCorrectionFact[]; corrected: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }>; effective: Map<string, { amountCents: bigint; paidAt: Date; createdAt: Date }> }> {
   if (input.filters?.sourceType && !["payment_execution", "payment_execution_refund", "payment_execution_correction"].includes(input.filters.sourceType)) {
-    return { originals: new Map(), refunds: [], corrections: [], corrected: new Map() };
+    return { originals: new Map(), refunds: [], corrections: [], corrected: new Map(), effective: new Map() };
   }
-  if (!input.projectIds.length) return { originals: new Map(), refunds: [], corrections: [], corrected: new Map() };
+  if (!input.projectIds.length) return { originals: new Map(), refunds: [], corrections: [], corrected: new Map(), effective: new Map() };
   const refundSubjectSql = refundAccountScopeSql(input.filters, input.readAt);
   const subjectPredicates: Prisma.Sql[] = [];
   if (input.filters?.companyEntityId) {
@@ -590,7 +676,7 @@ export async function buildProjectionRefundSnapshot(
       AND fact."factKind" = 'downstream_payment' AND fact."createdAt" <= ${input.readAt} AND fact."confirmedAt" <= ${input.readAt}
     WHERE request."projectId" IN (${Prisma.join(input.projectIds)})
       AND refund."executionType" = 'payment_execution'
-      AND refund."receivedAt" <= ${input.cutoffAt} AND refund."createdAt" <= ${input.readAt}
+      AND refund."receivedAt" <= ${chinaDateOnly(input.cutoffAt)}::date AND refund."createdAt" <= ${input.readAt}
       ${refundSubjectSql}
       ${originalFilterSql}
     ORDER BY refund.id ASC LIMIT ${input.maxFacts + 1}
@@ -598,18 +684,25 @@ export async function buildProjectionRefundSnapshot(
   if (refundCandidates.length > input.maxFacts) throw new PayloadTooLargeException("退款数量过多，请缩小项目范围后重试");
   if (refundCandidates.some((row) => !row.paymentExecutionId)) throw new ConflictException("退款缺少原付款，请核对原付款记录");
   const includePaymentBasis = input.filters?.sourceType !== "payment_execution_refund";
-  const correctionCandidates = includePaymentBasis ? await tx.$queryRaw<Array<{ paymentExecutionId: string }>>(Prisma.sql`
-    SELECT correction."paymentExecutionId" FROM "PaymentExecutionCorrection" correction
+  const filterCorrectionPage = async (projectId: string, ids: readonly string[]): Promise<string[]> => {
+    const rows = await tx.$queryRaw<Array<{ paymentExecutionId: string }>>(Prisma.sql`
+    SELECT execution.id AS "paymentExecutionId" FROM "PaymentExecution" execution
+    JOIN "PaymentRequest" request ON request.id = execution."paymentRequestId"
     LEFT JOIN "OperatingFact" fact ON fact."sourceType" = 'payment_execution'
-      AND fact."sourceBusinessId" = correction."paymentExecutionId" AND fact."projectId" = correction."projectId"
+      AND fact."sourceBusinessId" = execution.id AND fact."projectId" = request."projectId"
       AND fact.status = 'confirmed' AND fact."entryKind" = 'original' AND fact."factKind" = 'downstream_payment'
       AND fact."createdAt" <= ${input.readAt} AND fact."confirmedAt" <= ${input.readAt}
-    WHERE correction."projectId" IN (${Prisma.join(input.projectIds)})
-      AND correction.status = 'confirmed' AND correction."confirmedAt" <= ${input.readAt}
+    WHERE request."projectId" = ${projectId} AND execution.id IN (${Prisma.join([...ids])})
       ${payerSubjectSql}
       ${originalFilterSql}
-    ORDER BY correction.id ASC LIMIT ${input.maxFacts + 1}
-  `) : [];
+    ORDER BY execution.id ASC LIMIT ${ids.length + 1}
+    `);
+    if (rows.length > ids.length) throw new ConflictException("付款更正筛选范围无法核对");
+    return rows.map((row) => row.paymentExecutionId);
+  };
+  const discoveredCorrectionIds = includePaymentBasis
+    ? await discoverProjectionCorrectionExecutions(tx, input.projectIds, input.readAt, input.maxFacts, filterCorrectionPage) : [];
+  const correctionCandidates = discoveredCorrectionIds.map((paymentExecutionId) => ({ paymentExecutionId }));
   if (correctionCandidates.length > input.maxFacts) throw new PayloadTooLargeException("付款更正数量过多，请缩小项目范围后重试");
   const includedCandidates = includePaymentBasis && input.filters?.sourceType !== "payment_execution_correction" ? await tx.$queryRaw<Array<{ sourceBusinessId: string }>>(Prisma.sql`
     SELECT fact."sourceBusinessId" FROM "OperatingFact" fact
@@ -629,7 +722,11 @@ export async function buildProjectionRefundSnapshot(
   ])];
   if (candidateIds.length > input.maxFacts) throw new PayloadTooLargeException("退款关联范围过大，请缩小项目范围后重试");
   const raw = await loadRefundPaymentOriginals(tx, input.projectIds, input.readAt, input.maxFacts, candidateIds);
-  if (!raw.length) return { originals: new Map(), refunds: [], corrections: [], corrected: new Map() };
+  const foundExecutionIds = new Set(raw.map((fact) => fact.sourceBusinessId));
+  if (candidateIds.some((id) => !foundExecutionIds.has(id))) {
+    throw new ConflictException("退款或付款更正缺少原付款经营事实，请先核对历史记录");
+  }
+  if (!raw.length) return { originals: new Map(), refunds: [], corrections: [], corrected: new Map(), effective: new Map() };
   const factIds = raw.map((row) => row.id);
   const usage = await tx.$queryRaw<Array<{ impactCount: bigint; snapshotBytes: bigint }>>(Prisma.sql`
     SELECT COUNT(*)::bigint AS "impactCount", COALESCE(SUM(COALESCE(octet_length("impactSnapshot"::text), 0)), 0)::bigint AS "snapshotBytes"
@@ -651,7 +748,7 @@ export async function buildProjectionRefundSnapshot(
   }
   const originals = selectRefundOriginals(raw.map((row) => input.mapFact(row, byFact.get(row.id) ?? [])), input.filters, input.maxFacts);
   const executionIds = [...originals.keys()];
-  if (!executionIds.length) return { originals, refunds: [], corrections: [], corrected: new Map() };
+  if (!executionIds.length) return { originals, refunds: [], corrections: [], corrected: new Map(), effective: new Map() };
   const executions = await tx.paymentExecution.findMany({
     where: { id: { in: executionIds }, createdAt: { lte: input.readAt } },
     select: { id: true, paymentRequestId: true, amountCents: true, paidAt: true, createdAt: true }
@@ -672,6 +769,10 @@ export async function buildProjectionRefundSnapshot(
   if (immutable.size !== originals.size) throw new ConflictException("付款来源缺少原付款，请核对原付款记录");
   const snapshot = await loadProjectionRefundSnapshot(tx, immutable, input.memberships, new Set(input.projectIds), input.cutoffAt, input.readAt, input.maxFacts,
     input.filters?.sourceType !== "payment_execution_correction", input.filters);
+  const returnedCorrectionExecutions = new Set(snapshot.corrections.map((row) => row.paymentExecutionId));
+  if (correctionCandidates.some((row) => originals.has(row.paymentExecutionId) && !returnedCorrectionExecutions.has(row.paymentExecutionId))) {
+    throw new ConflictException("付款更正发现与受控读取结果不一致，请刷新后核对");
+  }
   return { originals, ...snapshot };
 }
 

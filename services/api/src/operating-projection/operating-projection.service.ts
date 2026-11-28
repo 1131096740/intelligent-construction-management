@@ -20,6 +20,7 @@ import {
 import { Prisma } from "@prisma/client";
 import {
   canPerform,
+  chinaDateOnly,
   businessAmountFromLegacyCents,
   CONTRACT_RELATIONSHIP_LABELS,
   normalizeBusinessAmount,
@@ -33,7 +34,7 @@ import {
 
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
-import { preflightProjectionWork } from "./projection-work-budget";
+import { preflightProjectionWork, projectionPaymentDateCutoff } from "./projection-work-budget";
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
@@ -1235,7 +1236,7 @@ export class OperatingProjectionService {
       });
       for (const [executionId, original] of refundSnapshot.originals) {
         const corrected = refundSnapshot.corrected.get(executionId);
-        if (!corrected || Date.parse(original.occurredAt) <= cutoffAt.getTime()) continue;
+        if (!corrected || Date.parse(original.occurredAt) <= projectionPaymentDateCutoff(cutoffAt).getTime()) continue;
         const cashImpacts = original.impacts.filter((impact) => ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(impact.impactKind));
         if (!cashImpacts.length) continue;
         if (cashImpacts.length !== 1 || cashImpacts[0].amountCents !== original.amountCents || cashImpacts[0].direction !== "decrease") {
@@ -1311,8 +1312,8 @@ export class OperatingProjectionService {
       const correctionOnlyAdjustment = scope.filters?.sourceType === "payment_execution_correction" &&
         !scope.filters.companyEntityId && !scope.filters.constructionEnterpriseId
         ? refundSnapshot.corrections.reduce((sum, correction) => sum +
-            (correction.correctedPaidAt <= cutoffAt ? correction.correctedAmountCents : 0n) -
-            (correction.originalPaidAt <= cutoffAt ? correction.originalAmountCents : 0n), 0n)
+            (chinaDateOnly(correction.correctedPaidAt) <= chinaDateOnly(cutoffAt) ? correction.correctedAmountCents : 0n) -
+            (chinaDateOnly(correction.originalPaidAt) <= chinaDateOnly(cutoffAt) ? correction.originalAmountCents : 0n), 0n)
         : 0n;
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
@@ -1512,7 +1513,7 @@ export class OperatingProjectionService {
         aggregateSeed: streamed.aggregateSeed,
         paymentRefunds,
         refundOriginalExecutions: collectRefunds
-          ? [...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: fact.amountCents }])
+          ? [...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: refundSnapshot.effective.get(id)?.amountCents ?? fact.amountCents }])
           : undefined,
         publicCashRefundInflowCents: refundSummary.publicCashInflowCents,
         projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
@@ -1606,7 +1607,7 @@ export class OperatingProjectionService {
           if (!matchingImpact) continue;
           for (const leg of ["original", "corrected"] as const) {
             const occurredAt = leg === "original" ? correction.originalPaidAt : correction.correctedPaidAt;
-            if (occurredAt <= cutoffAt) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind: "opening_basis", leg });
+            if (chinaDateOnly(occurredAt) <= chinaDateOnly(cutoffAt)) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind: "opening_basis", leg });
           }
           continue;
         }
@@ -1626,12 +1627,13 @@ export class OperatingProjectionService {
         if (!subjectLabel) throw new ConflictException("付款更正的实际付款主体待核对");
         for (const leg of ["original", "corrected"] as const) {
           const occurredAt = leg === "original" ? correction.originalPaidAt : correction.correctedPaidAt;
-          if (occurredAt <= cutoffAt) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind, leg });
+          if (chinaDateOnly(occurredAt) <= chinaDateOnly(cutoffAt)) correctionRows.set(`${correction.id}:${leg}`, { correction, original, subjectLabel, cashKind, leg });
         }
       }
       const detailContextFingerprint = projectionContextFingerprint({ base: contextFingerprint,
         refunds: [...refundRows].map(([id, row]) => ({ id, owner: row.refund.owner, accountId: row.refund.accountId, subjectLabel: row.subjectLabel })),
-        corrections: [...correctionRows].map(([id, row]) => ({ id, subjectLabel: row.subjectLabel })) });
+        corrections: [...correctionRows].map(([id, row]) => ({ id, subjectLabel: row.subjectLabel,
+          originalPaidAt: row.correction.originalPaidAt.toISOString(), correctedPaidAt: row.correction.correctedPaidAt.toISOString(), chainDigest: row.correction.chainDigest ?? null })) });
       const additional = readAdditional
         ? await readAdditional(tx, projectIds, {
             readAt,
@@ -1803,7 +1805,7 @@ export class OperatingProjectionService {
         JOIN "PaymentRequest" request ON request.id = execution."paymentRequestId"
         WHERE account.kind = 'company' AND account."companyEntityId" = ${companyEntityId}
           AND account."createdAt" <= ${readAt} AND account."createdAt" <= refund."createdAt"
-          AND refund."executionType" = 'payment_execution' AND refund."receivedAt" <= ${cutoffAt}
+          AND refund."executionType" = 'payment_execution' AND refund."receivedAt" <= ${chinaDateOnly(cutoffAt)}::date
           AND refund."createdAt" <= ${readAt} AND execution."createdAt" <= ${readAt} AND request."createdAt" <= ${readAt}
       ) candidate
       INNER JOIN "Project" project
@@ -2206,7 +2208,7 @@ async function preflightDetailSnapshotPageResources(
       WHERE impact."createdAt" <= ${context.readAt}
         AND fact."projectId" IN (${Prisma.join(context.scope.projectIds)})
         AND fact.status = 'confirmed'
-        AND fact."occurredAt" <= ${context.cutoffAt}
+        AND (fact."occurredAt" <= ${context.cutoffAt} OR (fact."sourceType" = 'payment_execution' AND fact."occurredAt" <= ${projectionPaymentDateCutoff(context.cutoffAt)}))
         AND fact."confirmedAt" <= ${context.readAt}
         AND fact."createdAt" <= ${context.readAt}
         ${afterSql}
@@ -2245,7 +2247,9 @@ async function readFactDetailPageInTransaction(
         fact: {
           projectId: { in: context.scope.projectIds },
           status: "confirmed",
-          occurredAt: { lte: context.cutoffAt },
+          ...(projectionPaymentDateCutoff(context.cutoffAt) > context.cutoffAt
+            ? { OR: [{ occurredAt: { lte: context.cutoffAt } }, { sourceType: "payment_execution", occurredAt: { lte: projectionPaymentDateCutoff(context.cutoffAt) } }] }
+            : { occurredAt: { lte: context.cutoffAt } }),
           confirmedAt: { lte: context.readAt },
           createdAt: { lte: context.readAt }
         },
@@ -2405,12 +2409,14 @@ async function readMergedDetailPageInTransaction(
     return { source: "fact" as const, occurredAt: cursor.occurredAt, id: cursor.impactId, item };
   });
   const refundIds = [...context.refundRows.keys()];
-  const originalCorrectionIds = [...context.correctionRows.values()].filter((row) => row.leg === "original").map((row) => row.correction.id);
-  const correctedCorrectionIds = [...context.correctionRows.values()].filter((row) => row.leg === "corrected").map((row) => row.correction.id);
+  const correctionDates = [...context.correctionRows].map(([id, row]) => ({ id,
+    occurredAt: (row.leg === "original" ? row.correction.originalPaidAt : row.correction.correctedPaidAt).toISOString() }));
+  const correctionJson = JSON.stringify(correctionDates);
+  if (Buffer.byteLength(correctionJson, "utf8") > MAX_DETAIL_SCAN_SNAPSHOT_BYTES) throw new ProjectionResourceBudgetExceededError();
   const branches: Prisma.Sql[] = [];
-  if (refundIds.length) branches.push(Prisma.sql`SELECT 'refund'::text AS source, id::text AS id, "receivedAt" AS "occurredAt" FROM "PaymentExecutionRefund" WHERE id IN (${Prisma.join(refundIds)})`);
-  if (originalCorrectionIds.length) branches.push(Prisma.sql`SELECT 'correction'::text AS source, id::text || ':original' AS id, "originalPaidAt" AS "occurredAt" FROM "PaymentExecutionCorrection" WHERE id IN (${Prisma.join(originalCorrectionIds)})`);
-  if (correctedCorrectionIds.length) branches.push(Prisma.sql`SELECT 'correction'::text AS source, id::text || ':corrected' AS id, "correctedPaidAt" AS "occurredAt" FROM "PaymentExecutionCorrection" WHERE id IN (${Prisma.join(correctedCorrectionIds)})`);
+  if (refundIds.length) branches.push(Prisma.sql`SELECT 'refund'::text AS source, id::text AS id, "receivedAt"::timestamp AT TIME ZONE 'UTC' AS "occurredAt" FROM "PaymentExecutionRefund" WHERE id IN (${Prisma.join(refundIds)})`);
+  if (correctionDates.length) branches.push(Prisma.sql`SELECT 'correction'::text AS source, id, "occurredAt"
+    FROM jsonb_to_recordset(${correctionJson}::jsonb) AS verified(id text, "occurredAt" timestamptz)`);
   const afterSource = position?.source ?? "fact";
   const afterSql = position ? Prisma.sql`WHERE ("occurredAt" < ${new Date(position.occurredAt)} OR
     ("occurredAt" = ${new Date(position.occurredAt)} AND (source COLLATE "C" > ${afterSource} OR
@@ -2565,7 +2571,9 @@ async function* operatingFactPages<Fact extends { id: string }>(
         where: {
           projectId: { in: projectBatch },
           status: "confirmed",
-          occurredAt: { lte: cutoffAt },
+          ...(projectionPaymentDateCutoff(cutoffAt) > cutoffAt
+            ? { OR: [{ occurredAt: { lte: cutoffAt } }, { sourceType: "payment_execution", occurredAt: { lte: projectionPaymentDateCutoff(cutoffAt) } }] }
+            : { occurredAt: { lte: cutoffAt } }),
           confirmedAt: { lte: readAt },
           createdAt: { lte: readAt }
         },

@@ -1,4 +1,51 @@
-import { resolveProjectionRefundAccount, validateProjectionRefundFacts, projectionExecutionAtSnapshot, loadProjectionRefundOwners, selectRefundOriginals, loadRefundPaymentOriginals, resolveProjectionExecutionSnapshot, assertRefundCorrectedDateConsistency, mergeProjectionTimeline, summarizeProjectionRefunds, projectionRefundDetail, loadProjectionRefundSnapshot, companyRefundCashFact, buildProjectionRefundSnapshot, projectionCorrectionDetail } from "./payment-refund-projection";
+import { resolveProjectionRefundAccount, validateProjectionRefundFacts, projectionExecutionAtSnapshot, loadProjectionRefundOwners, selectRefundOriginals, loadRefundPaymentOriginals, resolveProjectionExecutionSnapshot, assertRefundCorrectedDateConsistency, mergeProjectionTimeline, summarizeProjectionRefunds, projectionRefundDetail, loadProjectionRefundSnapshot, companyRefundCashFact, buildProjectionRefundSnapshot, projectionCorrectionDetail, readAuthorisedProjectionCorrections, discoverProjectionCorrectionExecutions } from "./payment-refund-projection";
+import { projectionPaymentDateCutoff } from "./projection-work-budget";
+
+it("北京时间凌晨读取按当天业务日期纳入付款，同时仍受确认时刻约束", () => {
+  const readAt = new Date("2026-11-27T17:00:00Z"), businessDay = new Date("2026-11-28T00:00:00Z");
+  expect(projectionPaymentDateCutoff(readAt)).toEqual(businessDay);
+  const execution = { amountCents: 10000n, paidAt: businessDay, createdAt: new Date("2026-11-27T16:30:00Z") };
+  const correction = { id: "same-day", originalAmountCents: 10000n, correctedAmountCents: 15000n, originalPaidAt: businessDay, correctedPaidAt: businessDay, confirmedAt: readAt };
+  expect(projectionExecutionAtSnapshot(execution, [correction], readAt, readAt)).toMatchObject({ amountCents: 15000n });
+  expect(projectionExecutionAtSnapshot(execution, [{ ...correction, confirmedAt: new Date("2026-11-27T17:01:00Z") }], readAt, readAt)).toMatchObject({ amountCents: 10000n });
+});
+
+it("受控更正读取按项目及500笔分批，拒绝越界和不可信链摘要", async () => {
+  const date = new Date("2026-11-20T00:00:00Z");
+  const originals = new Map(Array.from({ length: 501 }, (_, index) => [`execution-${index}`, { projectId: "authorised-project" }]));
+  const tx = { $queryRaw: jest.fn().mockResolvedValue([]) };
+  await expect(readAuthorisedProjectionCorrections(tx as never, originals, date, 1000)).resolves.toEqual([]);
+  expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+  for (const [query] of tx.$queryRaw.mock.calls as Array<[{ values: unknown[] }]>) expect(query.values).toContain("authorised-project");
+  tx.$queryRaw.mockResolvedValueOnce([{ id: "row", paymentExecutionId: "other", originalAmountCents: 100n, correctedAmountCents: 150n,
+    originalPaidAt: date, correctedPaidAt: date, confirmedAt: date, chainDigest: "a".repeat(64) }]);
+  await expect(readAuthorisedProjectionCorrections(tx as never, new Map([["execution-1", { projectId: "authorised-project" }]]), date, 10)).rejects.toThrow("受控读取结果无法核对");
+});
+
+it("受控更正发现按项目和 C 字节序分页，超过预算或倒序均拒绝", async () => {
+  const first = Array.from({ length: 500 }, (_, index) => ({ execution_id: `id-${String(index).padStart(4, "0")}` }));
+  const tx = { $queryRaw: jest.fn().mockResolvedValueOnce(first).mockResolvedValueOnce([{ execution_id: "id-0500" }]) };
+  const readAt = new Date("2026-11-20T00:00:00Z");
+  expect(await discoverProjectionCorrectionExecutions(tx as never, ["project"], readAt, 501)).toHaveLength(501);
+  expect(tx.$queryRaw.mock.calls[1][0].values).toContain("id-0499");
+  tx.$queryRaw.mockResolvedValueOnce(first).mockResolvedValueOnce([{ execution_id: "id-0500" }]);
+  await expect(discoverProjectionCorrectionExecutions(tx as never, ["project"], readAt, 500)).rejects.toThrow("候选数量过多");
+  tx.$queryRaw.mockResolvedValueOnce([{ execution_id: "z" }, { execution_id: "a" }]);
+  await expect(discoverProjectionCorrectionExecutions(tx as never, ["project"], readAt, 500)).rejects.toThrow("顺序或项目归属");
+});
+
+it("窄供应商筛选先过滤每批无关更正，再按相关候选计预算", async () => {
+  const all = Array.from({ length: 21_001 }, (_, index) => `id-${String(index).padStart(5, "0")}`);
+  const supplier = (id: string) => id === "id-21000" ? "supplier-a" : "supplier-b";
+  const tx = { $queryRaw: jest.fn().mockImplementation(async (query: { values: unknown[] }) => {
+    const after = query.values[2] as string | null;
+    return all.filter((id) => after === null || id > after).slice(0, 500).map((execution_id) => ({ execution_id }));
+  }) };
+  const selected = await discoverProjectionCorrectionExecutions(tx as never, ["authorised-project"], new Date("2026-11-20T00:00:00Z"), 1,
+    async (_projectId, page) => page.filter((id) => supplier(id) === "supplier-a"));
+  expect(selected).toEqual(["id-21000"]);
+  expect(tx.$queryRaw).toHaveBeenCalledTimes(43);
+});
 
 describe("退款实际账户解析", () => {
   const date = new Date("2026-11-20T00:00:00Z");
@@ -189,7 +236,7 @@ describe("退款统一读取快照", () => {
   it("从原实付、退款账户和项目关系组成同一读取集合", async () => {
     const date = new Date("2026-11-20T00:00:00Z"), readAt = new Date("2026-11-21T00:00:00Z");
     const refund = { id: "refund", projectId: "project", paymentExecutionId: "execution", accountId: "account-b", amountCents: 2000n, receivedAt: date, createdAt: date };
-    const tx = { $queryRaw: jest.fn().mockImplementation(async (query: { sql: string }) => query.sql.includes('correction."originalSnapshot" ->>') ? [] : query.sql.includes('SUM("amountCents")')
+    const tx = { $queryRaw: jest.fn().mockImplementation(async (query: { sql: string }) => query.sql.includes("jg_read_payment_projection_corrections_v1") ? (await tx.paymentExecutionCorrection.findMany()).map((row: object) => ({ ...row, chainDigest: "a".repeat(64) })) : query.sql.includes('SUM("amountCents")')
         ? [{ paymentExecutionId: "execution", totalCents: "2000", minimumCents: 2000n, firstReceivedAt: date }] : [refund]),
       paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([refund]) },
       paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
@@ -204,8 +251,8 @@ describe("退款统一读取快照", () => {
     await expect(loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), readAt, readAt, 20)).rejects.toThrow("退款到账日期");
     tx.paymentExecutionCorrection.findMany.mockResolvedValueOnce([{ id: "legacy-offset", paymentExecutionId: "execution", originalAmountCents: 12000n, correctedAmountCents: 12000n, originalPaidAt: date, correctedPaidAt: date, confirmedAt: readAt }]);
     const raw = tx.$queryRaw.getMockImplementation()!;
-    tx.$queryRaw.mockImplementation(async (query: { sql: string }) => query.sql.includes('correction."originalSnapshot" ->>') ? [{ id: "legacy-offset" }] : raw(query));
-    await expect(loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), readAt, readAt, 20)).rejects.toThrow("历史实付更正日期与快照不一致");
+    tx.$queryRaw.mockImplementation(async (query: { sql: string }) => { if (query.sql.includes("jg_read_payment_projection_corrections_v1")) throw new Error("payment_correction_history_requires_review"); return raw(query); });
+    await expect(loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), readAt, readAt, 20)).rejects.toThrow("历史付款或更正日期待核对");
   });
 });
 
@@ -230,15 +277,15 @@ describe("退款主体读取预算与总额", () => {
   it("只物化已选乙退款，但所有公司退款共同参与原实付上限", async () => {
     const date = new Date("2026-11-20T00:00:00Z");
     const refund = { id: "refund-b", projectId: "project", paymentExecutionId: "execution", accountId: "account-b", amountCents: 2000n, receivedAt: date, createdAt: date };
-    const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "5000", minimumCents: 2000n, firstReceivedAt: date }]).mockResolvedValueOnce([refund]),
+    const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "5000", minimumCents: 2000n, firstReceivedAt: date }]).mockResolvedValueOnce([refund]).mockResolvedValueOnce([]),
       paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) }, registeredFundAccount: { findMany: jest.fn().mockResolvedValue([{ id: "account-b", kind: "company", companyEntityId: "company-b", createdAt: date }]) } };
     const originals = new Map([["execution", { projectId: "project", amountCents: 12000n, paidAt: date, createdAt: date }]]);
     const members = [{ projectId: "project", companyEntityId: "company-b", effectiveFrom: date, endedAt: null, createdAt: date }];
     const result = await loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), date, date, 1, true, { companyEntityId: "company-b" });
     expect(result.refunds).toHaveLength(1);
     expect(tx.registeredFundAccount.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["account-b"] } } }));
-    tx.$queryRaw.mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "12001", minimumCents: 2000n, firstReceivedAt: date }]);
-    await expect(loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), date, date, 1, true, { companyEntityId: "company-b" })).rejects.toThrow("累计退款超过原付款");
+    tx.$queryRaw.mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "12001", minimumCents: 2000n, firstReceivedAt: date }]).mockResolvedValueOnce([refund]).mockResolvedValueOnce([]);
+    await expect(loadProjectionRefundSnapshot(tx as never, originals, members, new Set(["project"]), date, date, 1, true, { companyEntityId: "company-b" })).rejects.toThrow("累计退款超过有效实付");
   });
 });
 
@@ -252,11 +299,23 @@ describe("退款候选范围", () => {
 });
 
 describe("退款读取集合构造", () => {
+  it("候选原付款经营事实全缺或部分缺失时明确核对，不得当作零", async () => {
+    const readAt = new Date("2026-11-21T00:00:00Z");
+    for (const partial of [false, true]) {
+      const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([{ paymentExecutionId: "execution-1" }, { paymentExecutionId: "execution-2" }])
+          .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ factCount: partial ? 1n : 0n, snapshotBytes: 0n }]),
+        operatingFact: { findMany: jest.fn().mockResolvedValue(partial ? [{ id: "fact-1", sourceBusinessId: "execution-1" }] : []) },
+        operatingImpactEntry: { findMany: jest.fn() }, paymentExecution: { findMany: jest.fn() }, paymentRequest: { findMany: jest.fn() },
+        paymentExecutionRefund: { findMany: jest.fn() }, paymentExecutionCorrection: { findMany: jest.fn() }, registeredFundAccount: { findMany: jest.fn() } };
+      await expect(buildProjectionRefundSnapshot(tx as never, { projectIds: ["project"], readAt, cutoffAt: readAt, memberships: [], maxFacts: 20, maxImpacts: 20, mapFact: jest.fn() }))
+        .rejects.toThrow("缺少原付款经营事实");
+    }
+  });
   it("验证真实原实付和项目，再绑定乙公司的账户事实", async () => {
     const date = new Date("2026-11-20T00:00:00Z"), readAt = new Date("2026-11-21T00:00:00Z");
     const refund = { id: "refund", projectId: "project", paymentExecutionId: "execution", accountId: "account-b", amountCents: 2000n, receivedAt: date, createdAt: date };
-    const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([{ paymentExecutionId: "execution" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ factCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ impactCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "2000", minimumCents: 2000n, firstReceivedAt: date }]).mockResolvedValueOnce([refund]),
-      operatingFact: { findMany: jest.fn().mockImplementation(async (query: { where: { sourceSnapshot?: unknown } }) => query.where.sourceSnapshot ? [] : [{ id: "fact" }]) }, operatingImpactEntry: { findMany: jest.fn().mockResolvedValue([{ id: "impact", factId: "fact" }]) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValueOnce([{ paymentExecutionId: "execution" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ factCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ impactCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ paymentExecutionId: "execution", totalCents: "2000", minimumCents: 2000n, firstReceivedAt: date }]).mockResolvedValueOnce([refund]).mockResolvedValueOnce([]),
+      operatingFact: { findMany: jest.fn().mockImplementation(async (query: { where: { sourceSnapshot?: unknown } }) => query.where.sourceSnapshot ? [] : [{ id: "fact", sourceBusinessId: "execution" }]) }, operatingImpactEntry: { findMany: jest.fn().mockResolvedValue([{ id: "impact", factId: "fact" }]) },
       paymentExecution: { findMany: jest.fn().mockResolvedValue([{ id: "execution", paymentRequestId: "request", amountCents: 12000n, paidAt: date, createdAt: date }]) },
       paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "request", projectId: "project" }]) },
       paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([refund]) }, paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
@@ -268,11 +327,11 @@ describe("退款读取集合构造", () => {
     expect(snapshot.refunds[0]?.owner).toEqual({ kind: "company", companyEntityId: "company-b", participates: true });
     expect(snapshot.corrected.get("execution")?.amountCents).toBe(12000n);
     const correctedReadAt = new Date("2026-11-22T00:00:00Z");
-    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ paymentExecutionId: "execution" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ factCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ impactCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ execution_id: "execution" }]).mockResolvedValueOnce([{ paymentExecutionId: "execution" }]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ factCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([{ impactCount: 1n, snapshotBytes: 0n }]).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     tx.paymentExecution.findMany.mockResolvedValueOnce([{ id: "execution", paymentRequestId: "request", amountCents: 12000n, paidAt: readAt, createdAt: date }]);
     tx.paymentExecutionRefund.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     const correction = { id: "correction", paymentExecutionId: "execution", originalAmountCents: 12000n, correctedAmountCents: 10000n, originalPaidAt: readAt, correctedPaidAt: date, confirmedAt: correctedReadAt };
-    tx.paymentExecutionCorrection.findMany.mockResolvedValueOnce([correction]).mockResolvedValueOnce([correction]);
+    tx.$queryRaw.mockResolvedValueOnce([{ ...correction, chainDigest: "a".repeat(64) }]);
     const moved = await buildProjectionRefundSnapshot(tx as never, { ...input, readAt: correctedReadAt, cutoffAt: date, mapFact: () => ({ ...fact, occurredAt: readAt.toISOString() }) });
     expect(moved.corrected.get("execution")).toMatchObject({ amountCents: 10000n, paidAt: date });
   });

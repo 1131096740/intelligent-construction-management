@@ -8,6 +8,7 @@ import {
 import type {CompanyTransferBalance} from "../company-transfer/company-transfer-summary";
 import {
   CONTRACT_RELATIONSHIP_LABELS,
+  chinaDateOnly,
   normalizeBusinessAmount, businessAmountFromLegacyCents, businessAmountToLegacyCents, sumBusinessAmounts,
   operatingContractRelationship,
   type ContractRelationship,
@@ -3224,7 +3225,7 @@ function reduceLegacyOperatingProjection(
   for (const refund of input.paymentRefunds ?? []) {
     const receivedAt = refund.receivedAt.getTime(), createdAt = refund.createdAt.getTime();
     const cutoffAt = Date.parse(input.cutoffAt), readAt = Date.parse(input.readAt);
-    if (!Number.isFinite(receivedAt) || !Number.isFinite(createdAt) || !Number.isFinite(cutoffAt) || !Number.isFinite(readAt) || receivedAt > cutoffAt || createdAt > readAt) {
+    if (!Number.isFinite(receivedAt) || !Number.isFinite(createdAt) || !Number.isFinite(cutoffAt) || !Number.isFinite(readAt) || chinaDateOnly(refund.receivedAt) > chinaDateOnly(new Date(cutoffAt)) || createdAt > readAt) {
       throw new Error("退款超出投影读取时间");
     }
     const original = refund.paymentExecutionId && executionOutflows.get(refund.paymentExecutionId);
