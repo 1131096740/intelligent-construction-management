@@ -5,6 +5,7 @@ const readColumns = {
   "ProjectCloseImpact": ["id", "projectId", "sourceFingerprint", "sourceId", "sourceType"],
   "ProjectCloseStageVersion": ["amountSnapshot", "id", "projectId", "projectionCutoffAt", "projectionFingerprint", "projectionReadAt", "revision", "stageKey", "stateSnapshot", "status"],
   "OperatingFact": [
+    "idempotencyKey", "status",
     "id",
     "projectId",
     "occurredAt",
@@ -51,6 +52,7 @@ const readColumns = {
     "sourceBusinessId"
   ],
   "OperatingImpactEntry": [
+    "idempotencyKey",
     "id",
     "factId",
     "projectId",
