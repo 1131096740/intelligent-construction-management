@@ -207,8 +207,8 @@ BEGIN
   IF NEW."executionType" <> 'payment_execution' AND NEW."receivedAt" < execution_paid_at THEN
     RAISE EXCEPTION 'payment_execution_refund_before_payment' USING ERRCODE = '23514';
   END IF;
-  IF NEW."receivedAt" > CASE WHEN NEW."executionType" = 'payment_execution'
-    THEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date ELSE CURRENT_DATE END THEN
+  IF NEW."receivedAt" > (CASE WHEN NEW."executionType" = 'payment_execution'
+    THEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date ELSE CURRENT_DATE END) THEN
     RAISE EXCEPTION 'payment_execution_refund_future_date' USING ERRCODE = '23514';
   END IF;
 
