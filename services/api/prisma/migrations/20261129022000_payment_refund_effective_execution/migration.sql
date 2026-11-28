@@ -1,19 +1,57 @@
 -- Authoritative state is derived from every confirmed immutable edge.  Until a
 -- database-verifiable legacy evidence contract exists, mismatched DATE/snapshot
 -- facts are rejected rather than guessed.
-CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text)
-RETURNS TABLE (effective_amount bigint, effective_day date)
+CREATE FUNCTION public.jg_payment_effective_state_v1(execution_id text, read_at timestamptz DEFAULT statement_timestamp())
+RETURNS TABLE (effective_amount bigint, effective_day date, chain_digest text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE original_amount bigint; original_day date; start_node text; bad boolean;
 BEGIN
+  IF read_at IS NULL OR NOT isfinite(read_at) OR read_at > clock_timestamp() THEN
+    RAISE EXCEPTION 'payment_projection_read_time_invalid' USING ERRCODE='22023';
+  END IF;
   SELECT e."amountCents", ((e."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai')::date
-    INTO original_amount, original_day FROM public."PaymentExecution" e WHERE e.id = execution_id;
+    INTO original_amount, original_day FROM public."PaymentExecution" e
+    WHERE e.id = execution_id AND e."createdAt" <= (read_at AT TIME ZONE 'UTC');
   IF NOT FOUND THEN RAISE EXCEPTION 'payment_execution_not_found' USING ERRCODE='23503'; END IF;
-  IF EXISTS (SELECT 1 FROM public."PaymentExecutionCorrection" c WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
-    AND (c."amountDeltaCents" <> c."correctedAmountCents" - c."originalAmountCents"
+  IF EXISTS (SELECT 1 FROM public."PaymentExecutionCorrection" c
+    JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
+    JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+    LEFT JOIN public."RegisteredPaymentFunding" f ON f."executionId"=e.id
+    WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
+    AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+    AND (c."paymentRequestId" IS DISTINCT FROM e."paymentRequestId" OR c."projectId" IS DISTINCT FROM p."projectId"
+      OR c."amountDeltaCents" <> c."correctedAmountCents" - c."originalAmountCents"
       OR c."originalSnapshot"->>'paidAt' IS DISTINCT FROM c."originalPaidAt"::text
       OR c."reversalSnapshot"->>'paidAt' IS DISTINCT FROM c."originalPaidAt"::text
-      OR c."correctionSnapshot"->>'paidAt' IS DISTINCT FROM c."correctedPaidAt"::text)) THEN
+      OR c."correctionSnapshot"->>'paidAt' IS DISTINCT FROM c."correctedPaidAt"::text
+      OR c."originalSnapshot"->>'entryKind' IS DISTINCT FROM 'original'
+      OR c."reversalSnapshot"->>'entryKind' IS DISTINCT FROM 'reversal'
+      OR c."correctionSnapshot"->>'entryKind' IS DISTINCT FROM 'correction'
+      OR c."originalSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."reversalSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."correctionSnapshot"->>'executionId' IS DISTINCT FROM e.id
+      OR c."originalSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
+      OR c."reversalSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
+      OR c."correctionSnapshot"->>'paymentRequestId' IS DISTINCT FROM p.id
+      OR c."originalSnapshot"->>'projectId' IS DISTINCT FROM p."projectId"
+      OR c."originalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
+      OR c."reversalSnapshot"->>'amountCents' IS DISTINCT FROM c."originalAmountCents"::text
+      OR c."correctionSnapshot"->>'amountCents' IS DISTINCT FROM c."correctedAmountCents"::text
+      OR c."originalSnapshot"->>'executedByUserId' IS DISTINCT FROM e."executedByUserId"
+      OR c."originalSnapshot"->>'companyEntityIdSnapshot' IS DISTINCT FROM e."companyEntityIdSnapshot"
+      OR c."originalSnapshot"->>'fundingAccountId' IS DISTINCT FROM f."accountId"
+      OR c."originalSnapshot"->'correctionOf' IS DISTINCT FROM 'null'::jsonb
+      OR c."reversalSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
+      OR c."correctionSnapshot"->>'reason' IS DISTINCT FROM c."correctionReason"
+      OR c."reversalSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
+      OR c."correctionSnapshot"->>'adjusts' IS DISTINCT FROM 'original'
+      OR c."payloadFingerprint" IS DISTINCT FROM encode(public.digest(convert_to(
+        '{"kind":"correction-request","paymentId":' || to_json(c."paymentRequestId")::text ||
+        ',"executionId":' || to_json(c."paymentExecutionId")::text ||
+        ',"actorUserId":' || to_json(c."requestedByUserId")::text ||
+        ',"correctedAmountCents":' || to_json(c."correctedAmountCents"::text)::text ||
+        ',"correctedPaidAt":' || to_json(c."correctedPaidAt"::text)::text ||
+        ',"correctionReason":' || to_json(c."correctionReason")::text || '}', 'UTF8'), 'sha256'), 'hex'))) THEN
     RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514';
   END IF;
   start_node := original_amount::text || ':' || original_day::text;
@@ -22,6 +60,7 @@ BEGIN
            c."correctedAmountCents"::text || ':' || c."correctedPaidAt"::text AS b,
            c."amountDeltaCents" AS delta
     FROM public."PaymentExecutionCorrection" c WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed'
+      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
   ), nodes AS (
     SELECT start_node AS node UNION SELECT a FROM edges UNION SELECT b FROM edges
   ), reach(node) AS (
@@ -39,10 +78,17 @@ BEGIN
     COALESCE((SELECT split_part(node, ':', 2)::date FROM degrees WHERE degree=-1 LIMIT 1), original_day)
     INTO bad, effective_amount, effective_day;
   IF bad OR effective_amount <= 0 THEN RAISE EXCEPTION 'payment_correction_history_requires_review' USING ERRCODE='23514'; END IF;
+  SELECT encode(public.digest(convert_to(jsonb_build_array(execution_id, original_amount::text, original_day::text,
+    COALESCE(jsonb_agg(jsonb_build_array(c.id, c."originalAmountCents"::text, c."correctedAmountCents"::text,
+      c."originalPaidAt"::text, c."correctedPaidAt"::text, c."confirmedAt"::text) ORDER BY c.id)
+      FILTER (WHERE c.id IS NOT NULL), '[]'::jsonb))::text, 'UTF8'), 'sha256'), 'hex') INTO chain_digest
+  FROM public."PaymentExecutionCorrection" c
+  WHERE c."paymentExecutionId"=execution_id AND c.status='confirmed' AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC')
+    AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
   RETURN NEXT;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.jg_payment_effective_state_v1(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jg_payment_effective_state_v1(text,timestamptz) FROM PUBLIC;
 
 -- Old DATE writes may have lost a day. Require the immutable refund audit to
 -- agree with each stored day instead of guessing a correction for old data.
@@ -161,7 +207,8 @@ BEGIN
   IF NEW."executionType" <> 'payment_execution' AND NEW."receivedAt" < execution_paid_at THEN
     RAISE EXCEPTION 'payment_execution_refund_before_payment' USING ERRCODE = '23514';
   END IF;
-  IF NEW."receivedAt" > CURRENT_DATE THEN
+  IF NEW."receivedAt" > CASE WHEN NEW."executionType" = 'payment_execution'
+    THEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date ELSE CURRENT_DATE END THEN
     RAISE EXCEPTION 'payment_execution_refund_future_date' USING ERRCODE = '23514';
   END IF;
 
@@ -237,4 +284,81 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text) FROM PUBLIC;
+
+-- Caller must already have authorized the project and payment details.  This
+-- routine checks database role and native project/payment/execution binding;
+-- a shared database login does not establish an individual user's identity.
+CREATE FUNCTION public.jg_read_payment_projection_corrections_v1(project_id text, execution_ids text[], read_at timestamptz)
+RETURNS TABLE (execution_id text, correction_id text, original_amount bigint, corrected_amount bigint,
+  original_day date, corrected_day date, confirmed_at timestamp, chain_digest text)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE requested_id text; state record; returned_count bigint;
+BEGIN
+  IF NOT (pg_catalog.has_column_privilege(session_user, 'public."PaymentRequest"', 'id', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentRequest"', 'projectId', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentExecution"', 'id', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentExecution"', 'paymentRequestId', 'SELECT')) THEN
+    RAISE EXCEPTION 'payment_projection_read_denied' USING ERRCODE='42501';
+  END IF;
+  IF project_id IS NULL OR project_id = '' OR octet_length(project_id) > 128 OR execution_ids IS NULL OR cardinality(execution_ids) > 500
+      OR octet_length(array_to_string(execution_ids, ',')) > 32768
+      OR read_at IS NULL OR NOT isfinite(read_at) OR read_at > clock_timestamp()
+      OR EXISTS (SELECT 1 FROM unnest(execution_ids) x WHERE x IS NULL OR x = '' OR octet_length(x) > 128)
+      OR (SELECT count(DISTINCT x) FROM unnest(execution_ids) x) <> cardinality(execution_ids) THEN
+    RAISE EXCEPTION 'payment_projection_input_invalid' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(execution_ids) x
+    LEFT JOIN public."PaymentExecution" e ON e.id=x
+    LEFT JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+    WHERE e.id IS NULL OR p.id IS NULL OR p."projectId" IS DISTINCT FROM project_id
+      OR e."createdAt" > (read_at AT TIME ZONE 'UTC') OR p."createdAt" > (read_at AT TIME ZONE 'UTC')) THEN
+    RAISE EXCEPTION 'payment_projection_scope_invalid' USING ERRCODE='23514';
+  END IF;
+  SELECT count(*) INTO returned_count FROM public."PaymentExecutionCorrection" c
+    WHERE c."paymentExecutionId"=ANY(execution_ids) AND c.status='confirmed'
+      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC');
+  IF returned_count > 20000 THEN RAISE EXCEPTION 'payment_projection_limit_exceeded' USING ERRCODE='54000'; END IF;
+  FOREACH requested_id IN ARRAY execution_ids LOOP
+    SELECT * INTO state FROM public.jg_payment_effective_state_v1(requested_id, read_at);
+    RETURN QUERY SELECT c."paymentExecutionId", c.id, c."originalAmountCents", c."correctedAmountCents",
+      c."originalPaidAt", c."correctedPaidAt", c."confirmedAt", state.chain_digest
+      FROM public."PaymentExecutionCorrection" c WHERE c."paymentExecutionId"=requested_id AND c.status='confirmed'
+        AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      ORDER BY c.id;
+  END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz) FROM PUBLIC;
+
+-- Discover only executions that have a confirmed correction, including those
+-- missing an OperatingFact so the authorized caller can report the gap.
+CREATE FUNCTION public.jg_find_payment_projection_correction_executions_v1(
+  project_id text, read_at timestamptz, after_execution_id text, page_limit integer
+) RETURNS TABLE (execution_id text)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT (pg_catalog.has_column_privilege(session_user, 'public."PaymentRequest"', 'id', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentRequest"', 'projectId', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentExecution"', 'id', 'SELECT')
+      AND pg_catalog.has_column_privilege(session_user, 'public."PaymentExecution"', 'paymentRequestId', 'SELECT')) THEN
+    RAISE EXCEPTION 'payment_projection_read_denied' USING ERRCODE='42501';
+  END IF;
+  IF project_id IS NULL OR project_id = '' OR octet_length(project_id) > 128 OR
+      read_at IS NULL OR NOT isfinite(read_at) OR read_at > clock_timestamp() OR
+      page_limit IS NULL OR page_limit < 1 OR page_limit > 500 OR
+      (after_execution_id IS NOT NULL AND (after_execution_id = '' OR octet_length(after_execution_id) > 128)) THEN
+    RAISE EXCEPTION 'payment_projection_input_invalid' USING ERRCODE='22023';
+  END IF;
+  RETURN QUERY SELECT candidate.id FROM (
+    SELECT DISTINCT c."paymentExecutionId" AS id FROM public."PaymentExecutionCorrection" c
+    JOIN public."PaymentExecution" e ON e.id=c."paymentExecutionId"
+    JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
+    WHERE p."projectId"=project_id AND c.status='confirmed'
+      AND c."confirmedAt" <= (read_at AT TIME ZONE 'UTC') AND c."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND e."createdAt" <= (read_at AT TIME ZONE 'UTC') AND p."createdAt" <= (read_at AT TIME ZONE 'UTC')
+      AND (after_execution_id IS NULL OR c."paymentExecutionId" COLLATE "C" > after_execution_id COLLATE "C")
+  ) candidate ORDER BY candidate.id COLLATE "C" LIMIT page_limit;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.jg_payment_correction_refund_capacity() FROM PUBLIC;
