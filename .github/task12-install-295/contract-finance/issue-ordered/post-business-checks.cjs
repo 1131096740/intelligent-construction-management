@@ -19,6 +19,11 @@ function readJestReport(file, fs) {
   }
 }
 
+function classifyRaceDiagnostic(text) {
+  const match = /\bJG400_RACE_(RC|SER)_(REFUND|CORRECTION)_(P2034|P2010|P2003|P2004|P2028|OTHER)_(23514|40001|40P01|OTHER)\b/u.exec(text);
+  return match ? { isolation: match[1], first: match[2], prismaCode: match[3], sqlstate: match[4] } : undefined;
+}
+
 function classifySuiteFailure(report, child, testFile) {
   if (child.error?.code === 'ETIMEDOUT') return { kind: 'JEST_TIMEOUT' };
   if (child.signal) return { kind: 'JEST_TERMINATED' };
@@ -70,4 +75,4 @@ async function runGuardedConsumer(receipt, business, cleanup) {
     catch { receipt.consumerCleanupFailure = { kind: 'CONSUMER_CLEANUP_FAILURE' }; }
   }
 }
-module.exports = { readJestReport, classifySuiteFailure, runPostBusinessChecks, runGuardedConsumer };
+module.exports = { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer };

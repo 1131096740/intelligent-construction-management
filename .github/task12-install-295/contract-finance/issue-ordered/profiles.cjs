@@ -526,7 +526,7 @@ profiles.issue400_352 = { ...profiles.issue400_352,
 };
 profiles.issue400_353 = { ...profiles.issue400_352, requiredMigrationCount: 353,
   sourceDigest: '304d41b2eb076c0cc39914c085ab94ce41411dd56b36705484682b832745f62e',
-  fixtureDigest: '29de6815faa2732c006a5ea9f63d9a53ba5cfc77fcefa425613594b4f2473465',
+  fixtureDigest: 'd1de8f5ecdcaf028d0fff814047ac24f662e22911efab63c1196aaa80e026f8e',
   fixturePatch: 'issue400-353.fixture.patch',
   requiredTerminalMigration: '20261129022000_payment_refund_effective_execution',
   requiredTerminalMigrationSha256: 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a' };

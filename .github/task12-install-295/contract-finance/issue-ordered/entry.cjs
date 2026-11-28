@@ -16,7 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
-const { readJestReport, classifySuiteFailure, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -50,6 +50,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
   const postgres = diagnostic.match(/PostgresError \{ code: "([A-Z0-9]{5})", message: ("(?:[^"\\\n]|\\.){1,600}"), severity:/u);
   const serverMessageSha256 = postgres && sha256(postgres[2]);
   const timeout = detailed && diagnostic.match(/^Error: thrown: "Exceeded timeout of (\d{1,6}) ms for a test\./u)?.[1];
+  const raceDiagnostic = scope === 'issue400_353' ? classifyRaceDiagnostic(diagnostic) : undefined;
   const dateDiagnostic = scope === 'issue400_352' && diagnostic.match(/\b(JG400_DATE_COLUMN_PREVIOUS_DAY|JG400_DATE_COLUMN_OTHER_MISMATCH|JG400_DATE_VIEW_MISMATCH)\b/u)?.[1];
   if (detailed && !kind) {
     kind = timeout ? 'JEST_TIMEOUT' :
@@ -61,7 +62,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
       'UNCLASSIFIED';
   }
   return { codes: [...new Set(codes)].slice(0, 6),
-    ...(dateDiagnostic && { dateDiagnostic }),
+    ...(dateDiagnostic && { dateDiagnostic }), ...(raceDiagnostic && { raceDiagnostic }),
     ...(kind && { kind }), ...(line && { line: Number(line) }),
     ...(timeout && { timeoutMilliseconds: Number(timeout) }),
     ...(detailed && Number.isSafeInteger(test.duration) && test.duration >= 0 && { durationMilliseconds: test.duration }),

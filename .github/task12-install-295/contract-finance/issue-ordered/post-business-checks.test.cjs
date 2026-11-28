@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { readJestReport, classifySuiteFailure, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 
 test('preserves business and post-check failures while continuing to installer postchecks', async () => {
   const receipt = { suite: { complete: false } };
@@ -96,4 +96,11 @@ test('full restricted grant precheck has balanced SQL parentheses', () => {
   };
   assert.equal(balanced(sql), true);
   assert.equal(balanced(sql.replace("AND a.privilege_type='EXECUTE')))\n    FROM pg_roles", "AND a.privilege_type='EXECUTE'))\n    FROM pg_roles")), false);
+});
+
+test('race diagnostics admit only fixed classifications', () => {
+  assert.deepEqual(classifyRaceDiagnostic('JG400_RACE_SER_REFUND_P2034_OTHER private SQL'),
+    { isolation: 'SER', first: 'REFUND', prismaCode: 'P2034', sqlstate: 'OTHER' });
+  assert.equal(classifyRaceDiagnostic('JG400_RACE_SER_REFUND_SECRET_OTHER'), undefined);
+  assert.doesNotMatch(JSON.stringify(classifyRaceDiagnostic('JG400_RACE_RC_CORRECTION_P2010_23514 private SQL')), /private|SQL/);
 });
