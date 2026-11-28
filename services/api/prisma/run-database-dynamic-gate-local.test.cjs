@@ -179,10 +179,12 @@ test("CI classification cannot move an old group out or make the manual operator
     manifest => { manifest.coveredGroups[0].ciExecution = "manual-only"; },
     manifest => { manifest.coveredGroups[0].ciExecution = "unknown"; },
     manifest => { manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").ciExecution = "automatic"; },
-    manifest => { delete manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").ciExecution; }
+    manifest => { delete manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").ciExecution; },
+    manifest => { manifest.coveredGroups.find(group => group.id === "task426_sealed_project_chain").ciExecution = "automatic"; },
+    manifest => { manifest.coveredGroups.find(group => group.id === "task426_sealed_project_chain").runner.path = ".github/task12-install-295/contract-finance/run.sh"; }
   ]) {
     const manifest = loadManifest(); mutate(manifest);
-    assert.throws(() => validateManifest(manifest), /CI执行分类|任务01必须显式登记manual-only/u);
+    assert.throws(() => validateManifest(manifest), /CI执行分类|任务01必须显式登记manual-only|sealed 必须显式登记manual-only|sealed 只允许固定的本机原生入口/u);
   }
 });
 
@@ -426,8 +428,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 45, files: 111, tests: 638 }, manualOnly: { groups: 1, files: 1, tests: 1 } });
-  assert.equal(report.coveredTests, 639);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 46, files: 112, tests: 639 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 641);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -447,7 +449,7 @@ test("automatic-only lists the complete CI-eligible denominator and defers the m
     manualOnly: { groups: 0, files: 0, tests: 0 }
   });
   assert.deepEqual(report.deferredManualOnly, {
-    groups: 1, files: 1, tests: 1, groupIds: ["enterprise_task01_entry"], executionStatus: "NOT_EXECUTED"
+    groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
   assert.doesNotMatch(result.stdout, /must-not-use/u);
 });
@@ -518,11 +520,11 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 44, files: 110, tests: 630 });
-  assert.equal(receipt.coveredFiles, 110);
-  assert.equal(receipt.coveredTests, 630);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 45, files: 111, tests: 631 });
+  assert.equal(receipt.coveredFiles, 111);
+  assert.equal(receipt.coveredTests, 631);
   assert.deepEqual(receipt.deferredManualOnly, {
-    groups: 1, files: 1, tests: 1, groupIds: ["enterprise_task01_entry"], executionStatus: "NOT_EXECUTED"
+    groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
 });
 
@@ -792,19 +794,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 112,
-    fullyPendingSuites: 92,
+    pendingFiles: 114,
+    fullyPendingSuites: 94,
     partiallyPendingSuites: 20,
-    pendingTests: 639,
-    coveredFiles: 112,
-    coveredTests: 639,
+    pendingTests: 641,
+    coveredFiles: 114,
+    coveredTests: 641,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.id !== "enterprise_task01_entry").reduce((n, group) => n + group.pendingTests, 0), 638);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 639);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1240,7 +1242,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=639/u
+    /inventory\.coveredTests=26，派生值=641/u
   );
 });
 

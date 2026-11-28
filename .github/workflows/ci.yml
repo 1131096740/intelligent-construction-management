@@ -656,4 +656,4 @@ jobs:
           test "$TEST_RESULT" = success
           test "$BUILD_RESULT" = success
           test "$DYNAMIC_RESULT" = success
-          node -e 'const m=require("./services/api/prisma/database-dynamic-gate-manifest.json"); if(m.inventory.remainingTests!==0 || m.inventory.remainingFiles!==0) { console.error("Unorchestrated PostgreSQL tests remain"); process.exit(1); }'
+          node -e 'const m=require("./services/api/prisma/database-dynamic-gate-manifest.json"); if(m.inventory.remainingTests!==0 || m.inventory.remainingFiles!==0) { console.error("Unorchestrated PostgreSQL tests remain"); process.exit(1); } console.log("Manual-only groups not executed by CI:", m.coveredGroups.filter(g=>g.ciExecution==="manual-only").map(g=>g.id).join(", "));'

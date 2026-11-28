@@ -54,6 +54,8 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/iu;
 const SUITE_STATUSES = new Set(["fully_pending", "partial_pending"]);
 const RUNNER_KINDS = new Set(["workspaceScript", "apiScript", "node", "exactLedgerShell"]);
 const TASK01_GROUP = "enterprise_task01_entry";
+const SEALED_GROUP = "task426_sealed_project_chain";
+const SEALED_DRIVER = ".github/task12-install-295/contract-finance/run-sealed-project-chain-353-native.sh";
 const TASK01_DRIVER = "services/api/prisma/run-enterprise-task01-local.cjs";
 const TASK01_HELPER = "services/api/prisma/enterprise-task01-resources.cjs";
 const TASK01_IMAGE = "sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d";
@@ -61,10 +63,11 @@ const TASK01_FLAGS = ["--task01-packet", "--task01-inputs", "--task01-inputs-sha
 
 function ciExecutionFor(group) {
   const category = group.ciExecution === undefined ? "automatic" : group.ciExecution;
-  if (!["automatic", "manual-only"].includes(category) || (group.id !== TASK01_GROUP && category !== "automatic")) {
+  if (!["automatic", "manual-only"].includes(category) || (![TASK01_GROUP, SEALED_GROUP].includes(group.id) && category !== "automatic")) {
     fail("CI执行分类无效；旧组必须继续全部进入CI");
   }
   if (group.id === TASK01_GROUP && category !== "manual-only") fail("任务01必须显式登记manual-only");
+  if (group.id === SEALED_GROUP && category !== "manual-only") fail("sealed 必须显式登记manual-only");
   return category;
 }
 
@@ -153,6 +156,14 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
         Object.keys(runner).sort().join(",") !== "kind,path" ||
         !statSync(resolveRepositoryPath(expected, `${migrationCount} PostgreSQL 隔离入口`), { throwIfNoEntry: false })?.isFile()) {
       fail(`#418 只允许固定的 ${migrationCount} PostgreSQL 隔离入口`);
+    }
+    return;
+  }
+  if (groupId === SEALED_GROUP) {
+    if (runner.kind !== "exactLedgerShell" || runner.path !== SEALED_DRIVER || runner.invocation !== "explicit_native_inputs" ||
+        Object.keys(runner).sort().join(",") !== "invocation,kind,path" ||
+        !statSync(resolveRepositoryPath(SEALED_DRIVER, "sealed 原生入口"), { throwIfNoEntry: false })?.isFile()) {
+      fail("sealed 只允许固定的本机原生入口");
     }
     return;
   }
@@ -517,6 +528,12 @@ function assertExecutionArguments(options, manifest) {
     fail("完整动态门存在未编排测试：" + manifest.remainingFiles.map(file => file.path).join(", "));
   }
   const selected = groupsForInvocation(manifest, options);
+  if (selected.some(group => group.id === SEALED_GROUP) && options.groups.length > 0) {
+    if (options.groups.length !== 1 || options.groups[0] !== SEALED_GROUP || selected.length !== 1) {
+      fail("sealed 必须单独执行，不能与其他组混跑");
+    }
+    fail("sealed 请使用 run-sealed-project-chain-353-native.sh 原生入口并提供独立材料");
+  }
   if (selected.some(group => group.id === TASK01_GROUP)) {
     if (options.groups.length !== 1 || options.groups[0] !== TASK01_GROUP || selected.length !== 1) {
       fail("任务01必须显式单独选择，不能默认all或与旧组混跑");

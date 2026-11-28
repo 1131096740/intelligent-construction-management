@@ -30,10 +30,10 @@
     "fullyPendingSuites": 94,
     "partiallyPendingSuites": 20,
     "pendingTests": 641,
-    "coveredFiles": 113,
-    "coveredTests": 640,
-    "remainingFiles": 1,
-    "remainingTests": 1
+    "coveredFiles": 114,
+    "coveredTests": 641,
+    "remainingFiles": 0,
+    "remainingTests": 0
   },
   "coveredGroups": [
     {
@@ -1172,21 +1172,29 @@
         "path": ".github/task12-install-295/contract-finance/run-funded-353-ci.sh"
       },
       "state": "executable_local_runner"
-    }
-  ],
-  "remainingFiles": [
+    },
     {
-      "path": "services/api/src/database/task426-sealed-text-direct.http.pg.spec.ts",
+      "id": "task426_sealed_project_chain",
       "pendingTests": 1,
-      "suiteStatus": "fully_pending",
-      "runFlag": "RUN_TASK425_TEXT_FINANCE",
-      "databaseEnv": [
-        "DATABASE_URL",
-        "TASK398_OWNER_URL"
+      "testFiles": [
+        {
+          "path": "services/api/src/database/task426-sealed-text-direct.http.pg.spec.ts",
+          "pendingTests": 1,
+          "suiteStatus": "fully_pending"
+        }
       ],
-      "reason": "missing_disposable_pg16_orchestration"
+      "runner": {
+        "kind": "exactLedgerShell",
+        "path": ".github/task12-install-295/contract-finance/run-sealed-project-chain-353-native.sh",
+        "invocation": "explicit_native_inputs"
+      },
+      "state": "executable_local_runner",
+      "ciExecution": "manual-only",
+      "executionStatus": "NOT_EXECUTED",
+      "scope": "isolated macOS arm64 project chain; exact SHA and explicit materials; separate acceptance required"
     }
   ],
+  "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
       "groups": 46,
@@ -1194,9 +1202,9 @@
       "tests": 639
     },
     "manualOnly": {
-      "groups": 1,
-      "files": 1,
-      "tests": 1
+      "groups": 2,
+      "files": 2,
+      "tests": 2
     }
   }
 }

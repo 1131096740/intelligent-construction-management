@@ -37,10 +37,13 @@ test('local dynamic runner admits exact 353 refund scope and rejects an unported
   assert.throws(()=>resolveGroupCommand(group,{migrationCount:353}),/完整候选 SHA/);
 });
 
-test('full gate refuses registered tests that lack a 353 orchestration',()=>{
+test('manual sealed case is excluded from automatic and cannot be mixed',()=>{
   const {assertExecutionArguments}=require('./run-database-dynamic-gate-local.cjs');
   const options={candidateSha:'a'.repeat(40),confirmation:manifest.executionPolicy.confirmation,groups:[],automaticOnly:true};
-  assert.throws(()=>assertExecutionArguments(options,manifest),/完整动态门存在未编排测试/);
+  assert.doesNotThrow(()=>assertExecutionArguments(options,manifest));
+  assert.throws(()=>assertExecutionArguments({...options,automaticOnly:false,groups:['task426_sealed_project_chain']},manifest),/原生入口/);
+  assert.throws(()=>assertExecutionArguments({...options,automaticOnly:false,groups:['task426_sealed_project_chain','issue400_funded_correction']},manifest),/不能与其他组混跑/);
+  assert.throws(()=>assertExecutionArguments({...options,automaticOnly:false},manifest),/任务01必须显式单独选择/);
   assert.doesNotThrow(()=>assertExecutionArguments({...options,automaticOnly:false,groups:['issue400_financial_correction_refund']},manifest));
 });
 
@@ -72,7 +75,7 @@ test('funded case is registered, selected by CI, and dispatches its exact 353 ru
   const workflow=fs.readFileSync(path.resolve(__dirname,'../../../.github/workflows/ci.yml'),'utf8');
   assert.match(workflow,/^          - issue400_funded_correction$/m);
   assert.match(workflow,/m.inventory.remainingTests!==0 \|\| m.inventory.remainingFiles!==0/);
-  assert.ok(manifest.remainingFiles.some(file=>file.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
+  assert.equal(manifest.coveredGroups.find(g=>g.id==='task426_sealed_project_chain').ciExecution,'manual-only');
 });
 
 test('A28 maps to its original continuation lane and A29 is not invented as an inventory group',()=>{
@@ -125,5 +128,5 @@ test('remaining 353 retains the complete original 352 inventory and dispatch',()
  assert.deepEqual(gate.commandFor353(group.id,'a'.repeat(40)),[
    '.github/task12-install-295/contract-finance/run-remaining.sh','a'.repeat(40),'--payment-refund-353']);
  assert.deepEqual(gate.commandFor353('contract_finance_acceptance','a'.repeat(40)),['.github/task12-install-295/contract-finance/run.sh','a'.repeat(40),'--payment-refund-353','a187dc73a133114e1cfbbc891a4aec923abe2545']);
- assert.ok(manifest.remainingFiles.some(row=>row.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
+ assert.equal(manifest.coveredGroups.find(g=>g.id==='task426_sealed_project_chain').ciExecution,'manual-only');
 });
