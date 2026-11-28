@@ -224,7 +224,7 @@ export async function discoverProjectionCorrectionExecutions(
     let after: string | null = null;
     for (;;) {
       const rows: Array<{ execution_id: string }> = await tx.$queryRaw(Prisma.sql`
-        SELECT execution_id FROM public.jg_find_payment_projection_correction_executions_v1(${projectId}, ${readAt}, ${after}, ${500})
+        SELECT execution_id FROM public.jg_find_payment_projection_correction_executions_v1(${projectId}, ${readAt}, ${after}, ${500}::integer)
       `);
       if (rows.length > 500) throw new ConflictException("付款更正发现范围无法核对");
       const page: string[] = [];

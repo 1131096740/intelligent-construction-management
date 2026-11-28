@@ -32,6 +32,7 @@ it("受控更正发现按项目和 C 字节序分页，超过预算或倒序均�
   const tx = { $queryRaw: jest.fn().mockResolvedValueOnce(first).mockResolvedValueOnce([{ execution_id: "id-0500" }]) };
   const readAt = new Date("2026-11-20T00:00:00Z");
   expect(await discoverProjectionCorrectionExecutions(tx as never, ["project"], readAt, 501)).toHaveLength(501);
+  expect(tx.$queryRaw.mock.calls[0][0].sql).toContain("?::integer");
   expect(tx.$queryRaw.mock.calls[1][0].values).toContain("id-0499");
   tx.$queryRaw.mockResolvedValueOnce(first).mockResolvedValueOnce([{ execution_id: "id-0500" }]);
   await expect(discoverProjectionCorrectionExecutions(tx as never, ["project"], readAt, 500)).rejects.toThrow("候选数量过多");
