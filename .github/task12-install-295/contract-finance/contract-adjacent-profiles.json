@@ -41,5 +41,6 @@
     "contract-bill-transition-confirm-concurrency.spec.ts": "a7ba4396881dbbf7cedd5c6adcafaa6e9570c013ab895b63c598d16fe1dd3b93",
     "contract-template-scenario-concurrency.spec.ts": "1237f6557bc1505625d0368c23cb68ca41f869afe0b8b61103af20bd9ba9d08a",
     "settlement-draft-lifecycle-concurrency.spec.ts": "b61fe7baf4ed3459c710b9634585f1f611367256137010bf79dadad5e6ce7685"
-  }
+  },
+  "draft353FixtureSha256": "1adee09ba599db2673178b55d7ce15ac28f3fb91eb4bf61bbeac7a37016f8a3f"
 }
