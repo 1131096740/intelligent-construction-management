@@ -174,6 +174,29 @@ test("repository POL-21 resolves all 15 mainlines against the admitted current m
   assert.equal(report.status, "ready");
   assert.equal(report.mainlineCount, 15);
   assert.deepEqual(report.blockers, []);
+  assert.deepEqual(report.manualOnlyNotExecuted, ["enterprise_task01_entry", "task426_sealed_project_chain"]);
+});
+
+test("353 admits only its exact baseline and automatic inventory, keeping manual evidence separate", async () => {
+  const actual = JSON.parse(await readFile(join(root, "services/api/prisma/database-dynamic-gate-manifest.json"), "utf8"));
+  const check = (mutate) => {
+    const fixture = readyFixture();
+    fixture.dynamicGateManifest = structuredClone(actual);
+    mutate(fixture.dynamicGateManifest);
+    return inspectPol21CrossDomainAcceptance(fixture);
+  };
+  assert.ok(!check(() => {}).blockers.includes("POL21_DYNAMIC_FORWARD_ADMISSION_INCOMPLETE"));
+  for (const mutate of [
+    m => { m.migrationBaseline.terminalMigrationChecksum = "0".repeat(64); },
+    m => { m.coveredGroups.push({ id: "unknown_automatic" }); },
+    m => { m.coveredGroups = m.coveredGroups.filter(g => g.id !== "payment_execution"); },
+    m => { m.coveredGroups.find(g => g.id === "payment_execution").ciExecution = "manual-only"; },
+    m => { m.coveredGroups.find(g => g.id === "task426_sealed_project_chain").ciExecution = "automatic"; },
+    m => { m.coveredGroups.find(g => g.id === "task426_sealed_project_chain").executionStatus = "PASSED"; }
+  ]) assert.ok(check(mutate).blockers.includes("POL21_DYNAMIC_FORWARD_ADMISSION_INCOMPLETE"));
+  const fixture = readyFixture();
+  fixture.dynamicGateManifest.coveredGroups[0].ciExecution = "manual-only";
+  assert.ok(inspectPol21CrossDomainAcceptance(fixture).blockers.includes("POL21_DYNAMIC_GROUP_INVALID:POL21-MAINLINE-01:group_01"));
 });
 
 test("POL-21 blocks an unadmitted forward baseline even with complete evidence inventory", () => {
