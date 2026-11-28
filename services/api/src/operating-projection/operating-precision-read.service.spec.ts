@@ -38,7 +38,10 @@ function precisionReadDatabase(empty = false, amounts: ReadonlyArray<string | nu
         if (kind === "Fact") { facts.push(row); return [{ id: row.id, projectId: row.projectId, sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId }]; }
         impacts.push(row); return [{ id: row.id }];
       }
-      if (query.strings.join("").includes('SELECT DISTINCT membership."projectId"')) return [{ projectId: "project-1" }];
+      if (query.strings.join("").includes('SELECT DISTINCT candidate."projectId"')) return [{ projectId: "project-1" }];
+      if (query.strings.join("").includes('FROM "PaymentExecutionRefund" refund') ||
+          query.strings.join("").includes('jg_find_payment_projection_correction_executions_v1') ||
+          query.strings.join("").trimStart().startsWith('SELECT fact."sourceBusinessId" FROM "OperatingFact" fact')) return [];
       return [{ readAt: now, workFactCount: BigInt(facts.length), workImpactCount: BigInt(impacts.length), workBytes: 1000n, targetCount: 0n, maxSnapshotBytes: 0n, rowCount: 0n }];
     }),
     userPosition: { findMany: jest.fn(async () => []) },

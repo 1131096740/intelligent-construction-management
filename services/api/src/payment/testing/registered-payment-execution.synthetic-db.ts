@@ -198,10 +198,10 @@ export function createRegisteredPaymentSyntheticDb() {
     }
     return originalQuery(query, ...values);
   }) as typeof originalQuery;
-  const operating = database.prisma as unknown as {operatingFact:{findUnique(args:{where:Record<string,unknown>;include?:{impacts?:boolean}}):Promise<unknown>};operatingImpactEntry:{findUnique(args:{where:Record<string,unknown>}):Promise<unknown>}};
-  operating.operatingFact.findUnique = async ({where,include}) => {
+  const operating = database.prisma as unknown as {operatingFact:{findUnique(args:{where:Record<string,unknown>;include?:{impacts?:boolean};select?:{impacts?:unknown}}):Promise<unknown>};operatingImpactEntry:{findUnique(args:{where:Record<string,unknown>}):Promise<unknown>}};
+  operating.operatingFact.findUnique = async ({where,include,select}) => {
     const fact=await rows.operatingFact.findFirst({where:(where.sourceType_sourceBusinessId as Record<string,unknown>)??where});
-    return fact && include?.impacts ? {...fact,impacts:await rows.operatingImpactEntry.findMany({where:{factId:fact.id}})} : fact;
+    return fact && (include?.impacts || select?.impacts) ? {...fact,impacts:await rows.operatingImpactEntry.findMany({where:{factId:fact.id}})} : fact;
   };
   operating.operatingImpactEntry.findUnique = async ({where}) => rows.operatingImpactEntry.findFirst({where:(where.sourceType_sourceBusinessId_sourceImpactKey as Record<string,unknown>)??where});
   const execution = database.prisma as unknown as {paymentExecution:{aggregate(args:{where:Record<string,unknown>}):Promise<unknown>}};

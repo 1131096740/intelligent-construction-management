@@ -33,6 +33,7 @@ function completionFixture() {
       if(sql.includes("candidate_ids"))return [{replacementCount:0n,snapshotBytes:0n,maxSnapshotBytes:0}];
       if(sql.includes('FROM "Project"')||sql.includes('FROM "ProjectCloseAggregate"'))return [{id:"p1",projectId:"p1"}];
       if(sql.includes("pg_advisory"))return [];
+      if(sql.trimStart().startsWith('SELECT refund."paymentExecutionId"') || sql.includes('jg_find_payment_projection_correction_executions_v1') || sql.trimStart().startsWith('SELECT fact."sourceBusinessId" FROM "OperatingFact" fact'))return [];
       // No confirmed ordinary-contract tax revision is modeled in this synthetic
       // store, so the freeze reader reports none and the version facts stand.
       if(sql.includes("jg_read_ordinary_contract_tax_fact_v1"))return [];
