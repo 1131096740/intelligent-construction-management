@@ -15,7 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
-import { safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -193,6 +193,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
       const observedBalance = await accountBalance();
       if (observedBalance !== expectedBalance) {
         const diagnostic = await safeFundedDiagnostic(async () => {
+          const stage = fundedDiagnosticStage(amount);
           const facts = await owner.$transaction(async tx => {
             await tx.$executeRaw`SET TRANSACTION READ ONLY`;
             const latest = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
@@ -216,6 +217,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
             };
           }, { isolationLevel: "RepeatableRead" });
           const { latest, returned, funding, available } = facts;
+          // Runtime is read after the owner snapshot, not within the same snapshot.
           const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
             where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
           });
@@ -223,14 +225,15 @@ run("corrects an actually funded payment and preserves account facts", async () 
             expectedDelta: result.amountDeltaCents === (amount === "8000" ? "2000" : "-4000"),
             registrationPresent: Boolean(result.fundRegistrationId), registrationIsLatest: result.fundRegistrationId === latest.id,
             returnedExists: Boolean(returned), returnedAccountMatches: returned?.accountId === account.id,
-            returnedConfirmed: returned?.status === "confirmed", returnedBalanceIsExpected: returned?.balanceYuan?.toFixed(4) === "120.0000",
+            returnedConfirmed: returned?.status === "confirmed", returnedBalanceIsExpected: returned?.balanceYuan?.toFixed(4) === stage.expectedLedger,
             returnedVersionRelation: !returned ? "missing" : returned.version < latest.version ? "older" : returned.version > latest.version ? "newer" : "equal",
             latestIsCorrection: latest.kind === "payment_correction", firstConfirmed: facts.firstConfirmed,
-            currentConfirmed: facts.currentConfirmed, currentLinksReturned: facts.currentLinksReturned, previousLinksFirst: facts.previousLinksFirst,
+            currentConfirmed: facts.currentConfirmed, currentLinksReturned: facts.currentLinksReturned,
+            previousLinksFirst: stage.comparePrevious ? facts.previousLinksFirst : "notApplicable",
             fundingAccountMatches: funding?.accountId === account.id,
-            ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === (amount === "8000" ? "120.0000" : "140.0000"),
+            ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === stage.expectedLedger,
             ownerAvailableIsExpected: available.balanceYuan?.toFixed(4) === expectedBalance,
-            runtimeVersionMatchesOwner: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
+            runtimeMatchesEarlierOwnerSnapshot: runtimeLatest.id === latest.id && runtimeLatest.version === latest.version,
             ownerSourceCount: latest.sources.length,
             unresolvedAllocations: available.pendingAllocations.length
           };

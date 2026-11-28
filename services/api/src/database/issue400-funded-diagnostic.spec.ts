@@ -1,4 +1,10 @@
-import { safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+
+it("uses the correct synthetic ledger expectation and predecessor applicability for each correction", () => {
+  expect(fundedDiagnosticStage("6000")).toEqual({ expectedLedger: "140.0000", comparePrevious: false });
+  expect(fundedDiagnosticStage("8000")).toEqual({ expectedLedger: "120.0000", comparePrevious: true });
+  expect(() => fundedDiagnosticStage("7000")).toThrow();
+});
 
 it("reports a diagnostic query failure without replacing the balance assertion", async () => {
   const result = await safeFundedDiagnostic(async () => { throw new Error("private database detail"); });
