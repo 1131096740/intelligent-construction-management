@@ -1,5 +1,5 @@
 diff --git a/fixture.ts b/fixture.ts
-index e76aecbfa..2ac237d66 100644
+index 3270acaa1..c33460d46 100644
 --- a/fixture.ts
 +++ b/fixture.ts
 @@ -37 +37 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
@@ -96,24 +96,9 @@ index e76aecbfa..2ac237d66 100644
 -      } });
 +      const repeatPaymentId = fixture.repeatPaymentId;
 +      const repeatExecutionId = fixture.repeatExecutionId;
-@@ -217,9 +219,7 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
--      // 旧版本的待确认快照没有新字段，但其前态仍可由已确认事实证明。
--      const legacy = await prisma.paymentExecutionCorrection.create({ data: {
--        idempotencyKey: randomUUID(), paymentExecutionId: repeatExecutionId, paymentRequestId: repeatPaymentId,
--        projectId: fixture.projectId, correctionReason: "历史待确认", originalAmountCents: 8000n,
--        correctedAmountCents: 7000n, amountDeltaCents: -1000n, originalPaidAt: new Date("2026-11-03"),
--        correctedPaidAt: new Date("2026-11-03"), originalSnapshot: { paidAt: "2026-11-03" }, reversalSnapshot: { paidAt: "2026-11-03" }, correctionSnapshot: { paidAt: "2026-11-03" },
--        requestedByUserId: fixture.staffUserId, payloadFingerprint: "a".repeat(64)
--      } });
--      expect((await corrections.confirm(legacy.id, fixture.directorUserId, {
-+      // 现有申请快照没有 stateVersion，使用真实申请路径构造完整不可变事实。
-+      const legacy = await corrections.request(repeatPaymentId, repeatExecutionId, fixture.staffUserId, {
-+        correctedAmountCents: "7000", correctedPaidAt: "2026-11-03", correctionReason: "历史待确认", idempotencyKey: randomUUID()
-+      });
-+      const legacyStored = await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: legacy.correctionId } });
-+      expect(legacyStored.originalSnapshot).not.toHaveProperty("stateVersion");
-+      expect((await corrections.confirm(legacy.correctionId, fixture.directorUserId, {
-@@ -506 +506,12 @@ function assertDedicatedDatabase() {
+@@ -232,0 +235 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
++      expect(legacy.originalSnapshot).not.toHaveProperty("stateVersion");
+@@ -538 +541,12 @@ function assertDedicatedDatabase() {
 -  assert.match(url, /^postgresql:\/\/[^/]+\/jiangkong_issue400_[a-z_]+(\?.*)?$/u);
 +  const target = new URL(url);
 +  const ordered = process.env.JG_ISSUE400_ORDERED_DATABASE;
@@ -127,24 +112,26 @@ index e76aecbfa..2ac237d66 100644
 +  assert.equal(target.searchParams.getAll("sslmode").join(","), "require");
 +  assert.equal(target.searchParams.getAll("sslaccept").join(","), "strict");
 +  assert.match(target.searchParams.get("sslcert") ?? "", /^\/tmp\/jg394-[A-Za-z0-9]+\/ca\.crt$/u);
-@@ -532,2 +542,0 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -564,2 +577,0 @@ async function seedFixture(prisma: PrismaClient) {
 -  const financeStaffPositionId = randomUUID();
 -  const financeDirectorPositionId = randomUUID();
-@@ -536,11 +545,2 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -568,5 +580,2 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.position.createMany({
 -    data: [
 -      { id: financeStaffPositionId, key: `finance_staff`, name: "财务人员" },
 -      { id: financeDirectorPositionId, key: `finance_director`, name: "财务主管" }
 -    ]
--  });
++  const staff = await prisma.position.upsert({
++    where: { key: "finance_staff" }, update: {}, create: { key: "finance_staff", name: "财务人员" }
+@@ -574,5 +583,2 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.userPosition.createMany({
 -    data: [
 -      { userId: staffUserId, positionId: financeStaffPositionId },
 -      { userId: directorUserId, positionId: financeDirectorPositionId }
 -    ]
-+  const staff = await prisma.position.upsert({
-+    where: { key: "finance_staff" }, update: {}, create: { key: "finance_staff", name: "财务人员" }
-@@ -548,11 +548,2 @@ async function seedFixture(prisma: PrismaClient) {
++  const director = await prisma.position.upsert({
++    where: { key: "finance_director" }, update: {}, create: { key: "finance_director", name: "财务主管" }
+@@ -580,15 +586,34 @@ async function seedFixture(prisma: PrismaClient) {
 -  await prisma.registeredFundAccount.create({
 -    data: { id: accountId, scopeKey: "public_cash", kind: "public_cash" }
 -  });
@@ -156,9 +143,7 @@ index e76aecbfa..2ac237d66 100644
 -      payloadFingerprint: "a".repeat(64), createdByUserId: staffUserId,
 -      confirmedByUserId: staffUserId, confirmedAt: new Date("2026-11-01T00:00:00.000Z")
 -    }
-+  const director = await prisma.position.upsert({
-+    where: { key: "finance_director" }, update: {}, create: { key: "finance_director", name: "财务主管" }
-@@ -560,3 +551,34 @@ async function seedFixture(prisma: PrismaClient) {
+-  });
 -  await prisma.fundAccountSourceBatch.create({
 -    data: {
 -      id: sourceBatchId, registrationId: openingId, lineNo: 1, amountYuan: 5000,
@@ -196,7 +181,7 @@ index e76aecbfa..2ac237d66 100644
 +    confirmedByUserId: staffUserId, confirmedAt: new Date("2026-11-19"),
 +    sources: { create: {
 +      id: sourceBatchId, lineNo: 1, amountYuan: 2000,
-@@ -564,53 +586,39 @@ async function seedFixture(prisma: PrismaClient) {
+@@ -596,53 +621,53 @@ async function seedFixture(prisma: PrismaClient) {
 -    }
 -  });
 -  const refundContractId = randomUUID();
@@ -289,8 +274,7 @@ index e76aecbfa..2ac237d66 100644
 +      signedSettlementOccupiedCents: 0n, signedSettlementBasisAt: new Date("2026-10-31T03:30:00.000Z")
 +    } });
 +    return { contractId: contract.id, paymentId: payment.id, confirmedSource };
-@@ -618 +626,37 @@ async function seedFixture(prisma: PrismaClient) {
--  return { prefix, projectId, staffUserId, directorUserId, accountId, refundContractId, correctionContractId, selfReviewContractId, refundPaymentId, correctionPaymentId, selfReviewPaymentId, refundExecutionId, correctionExecutionId, selfReviewExecutionId };
++  }
 +
 +  async function seedLegacyExecution(paymentRequestId: string, amountCents: bigint, paidOn: string) {
 +    const voucher = await prisma.fileObject.create({ data: {
@@ -304,7 +288,8 @@ index e76aecbfa..2ac237d66 100644
 +      companyEntityNameSnapshot: company.name, companyEntityCreditCodeSnapshot: company.unifiedSocialCreditCode!,
 +      executedByUserId: staffUserId, voucherFileId: voucher.id
 +    } });
-+  }
+@@ -650 +675,23 @@ async function seedFixture(prisma: PrismaClient) {
+-  return { prefix, projectId, staffUserId, directorUserId, accountId, refundContractId, correctionContractId, selfReviewContractId, refundPaymentId, correctionPaymentId, selfReviewPaymentId, refundExecutionId, correctionExecutionId, selfReviewExecutionId };
 +
 +  const refund = await seedPaidRequest("REFUND", 100000n, 1000);
 +  const refundExecution = await seedLegacyExecution(refund.paymentId, 100000n, "2026-11-01");
