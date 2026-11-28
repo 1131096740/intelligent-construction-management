@@ -15,7 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
-import { fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -207,16 +207,38 @@ run("corrects an actually funded payment and preserves account facts", async () 
             });
             const first = corrections.find(row => row.id === correctionIds[0]);
             const current = corrections.find(row => row.id === result.correctionId);
+            const byRequest = await tx.paymentExecutionCorrection.findUnique({
+              where: { id: request.correctionId }, select: { id: true, status: true, paymentExecutionId: true, confirmationKey: true, fundRegistrationId: true }
+            });
+            const byResult = await tx.paymentExecutionCorrection.findUnique({
+              where: { id: result.correctionId }, select: { id: true, status: true, paymentExecutionId: true, confirmationKey: true, fundRegistrationId: true }
+            });
+            const paid = await tx.paymentRequest.findUniqueOrThrow({ where: { id: payment.id }, select: { paidAmountCents: true } });
+            const identity = await tx.$queryRaw<Array<{ database: string; port: number }>>`SELECT current_database() AS database, inet_server_port()::int AS port`;
             const funding = await tx.registeredPaymentFunding.findUnique({ where: { executionId }, select: { accountId: true } });
             const available = await availableRegisteredBalance(tx, latest);
             return {
-              latest, returned, funding, available,
+              latest, returned, funding, available, byRequest, byResult, paid, identity,
               firstConfirmed: first?.status === "confirmed", currentConfirmed: current?.status === "confirmed",
               currentLinksReturned: current?.fundRegistrationId === result.fundRegistrationId,
               previousLinksFirst: Boolean(first?.fundRegistrationId && returned?.previousRegistrationId === first.fundRegistrationId)
             };
           }, { isolationLevel: "RepeatableRead" });
           const { latest, returned, funding, available } = facts;
+          const crossClient = new PrismaClient({ datasources: { db: { url: setup.href } } });
+          let cross: { state: ReturnType<typeof fundedCorrectionState>; sameIdentity: boolean; returnedExists: boolean };
+          try {
+            cross = await crossClient.$transaction(async tx => {
+              await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+              const row = await tx.paymentExecutionCorrection.findUnique({ where: { id: request.correctionId }, select: { status: true } });
+              const registration = result.fundRegistrationId ? await tx.fundAccountBalanceRegistration.findUnique({ where: { id: result.fundRegistrationId }, select: { id: true } }) : null;
+              const identity = await tx.$queryRaw<Array<{ database: string; port: number }>>`SELECT current_database() AS database, inet_server_port()::int AS port`;
+              return { state: fundedCorrectionState(row), returnedExists: Boolean(registration),
+                sameIdentity: Boolean(identity[0] && facts.identity[0] && identity[0].database === facts.identity[0].database && identity[0].port === facts.identity[0].port) };
+            }, { isolationLevel: "RepeatableRead" });
+          } finally {
+            await crossClient.$disconnect();
+          }
           // Runtime is read after the owner snapshot, not within the same snapshot.
           const runtimeLatest = await runtimeDb.fundAccountBalanceRegistration.findFirstOrThrow({
             where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, select: { id: true, version: true }
@@ -230,6 +252,14 @@ run("corrects an actually funded payment and preserves account facts", async () 
             latestIsCorrection: latest.kind === "payment_correction", firstConfirmed: facts.firstConfirmed,
             currentConfirmed: facts.currentConfirmed, currentLinksReturned: facts.currentLinksReturned,
             previousLinksFirst: stage.comparePrevious ? facts.previousLinksFirst : "notApplicable",
+            requestAndResultIdsMatch: request.correctionId === result.correctionId,
+            requestIdsDistinct: new Set(correctionIds).size === correctionIds.length,
+            requestIsReplay: request.idempotent, resultIsReplay: result.idempotent,
+            requestState: fundedCorrectionState(facts.byRequest), resultState: fundedCorrectionState(facts.byResult),
+            requestConfirmationKeyMatches: facts.byRequest?.confirmationKey === key,
+            requestExecutionMatches: facts.byRequest?.paymentExecutionId === executionId,
+            paidState: facts.paid.paidAmountCents === 6000n ? "first" : facts.paid.paidAmountCents === 8000n ? "second" : "other",
+            crossOwnerState: cross.state, crossOwnerReturnedExists: cross.returnedExists, crossOwnerSameIdentity: cross.sameIdentity,
             fundingAccountMatches: funding?.accountId === account.id,
             ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === stage.expectedLedger,
             ownerAvailableIsExpected: available.balanceYuan?.toFixed(4) === expectedBalance,

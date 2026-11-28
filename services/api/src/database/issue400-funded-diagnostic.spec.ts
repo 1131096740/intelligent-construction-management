@@ -1,4 +1,9 @@
-import { fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+
+it("classifies absent, pending and confirmed corrections without disclosing a record", () => {
+  expect([null, { status: "pending_confirm" }, { status: "confirmed" }, { status: "unknown" }].map(fundedCorrectionState))
+    .toEqual(["missing", "pending", "confirmed", "other"]);
+});
 
 it("uses the correct synthetic ledger expectation and predecessor applicability for each correction", () => {
   expect(fundedDiagnosticStage("6000")).toEqual({ expectedLedger: "140.0000", comparePrevious: false });

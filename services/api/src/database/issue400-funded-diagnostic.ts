@@ -12,3 +12,10 @@ export function fundedDiagnosticStage(amount: string): { expectedLedger: string;
   if (amount === "8000") return { expectedLedger: "120.0000", comparePrevious: true };
   throw new Error("未知的合成诊断阶段");
 }
+
+export function fundedCorrectionState(row: { status: string } | null): "missing" | "pending" | "confirmed" | "other" {
+  if (!row) return "missing";
+  if (row.status === "pending_confirm") return "pending";
+  if (row.status === "confirmed") return "confirmed";
+  return "other";
+}
