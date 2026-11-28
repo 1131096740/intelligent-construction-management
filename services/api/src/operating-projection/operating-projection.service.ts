@@ -1794,9 +1794,9 @@ export class OperatingProjectionService {
         SELECT membership."projectId"
         FROM "ProjectParticipatingCompany" AS membership
         WHERE membership."companyEntityId" = ${companyEntityId}
-          AND membership."effectiveFrom" <= ${cutoffAt}
+          AND membership."effectiveFrom" <= ${chinaDateOnly(cutoffAt)}::date
           AND membership."createdAt" <= ${readAt}
-          AND (membership."endedAt" IS NULL OR membership."endedAt" > ${cutoffAt})
+          AND (membership."endedAt" IS NULL OR membership."endedAt" > ${chinaDateOnly(cutoffAt)}::date)
         UNION
         SELECT request."projectId"
         FROM "PaymentExecutionRefund" refund

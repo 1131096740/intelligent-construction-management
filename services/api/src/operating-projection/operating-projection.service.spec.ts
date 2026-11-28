@@ -2198,6 +2198,20 @@ describe("退款经营投影按实际账户收付", () => {
     expect(data.tx.projectParticipatingCompany).not.toHaveProperty("create");
     expect(data.visibility.visibleRequestedProjectIdsInTransaction).toHaveBeenCalledWith(data.tx, "finance", [project.id]);
   });
+  it("公司范围按中国业务日判定参与任期，记录创建仍受读取时刻限制", async () => {
+    const clock = new Date("2026-11-27T17:00:00Z");
+    const data = fixture("account-b", { snapshotReadAt: clock, noRefund: true });
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => query.sql?.includes('SELECT DISTINCT candidate."projectId"')
+      ? [{ projectId: project.id }] : raw(query));
+    await data.service.getCompanyView("finance", { companyEntityId: "company-a" });
+    const scope = data.tx.$queryRaw.mock.calls.map(([query]) => query as { sql: string; values: unknown[] })
+      .find((query) => query.sql.includes('SELECT DISTINCT candidate."projectId"'))!;
+    expect(scope.sql).toMatch(/membership\."effectiveFrom" <= \?::date/);
+    expect(scope.sql).toMatch(/membership\."endedAt" > \?::date/);
+    expect(scope.sql).toContain('membership."createdAt" <=');
+    expect(scope.values).toEqual(expect.arrayContaining(["2026-11-28", clock]));
+  });
   it("非参与我方乙公司退款明细使用公司名称并保留项目及敏感明细权限", async () => {
     const data = fixture("account-b");
     data.tx.projectParticipatingCompany.findMany.mockResolvedValue(memberships.filter((member) => member.companyEntityId === "company-a"));
