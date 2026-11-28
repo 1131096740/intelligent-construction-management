@@ -82,9 +82,13 @@ test('A28 maps to its original continuation lane and A29 is not invented as an i
 });
 
 
-test('payment, onboarding and procurement retain their original top-level lanes',()=>{
- for(const id of ['payment_execution','employee_onboarding','general_procurement']) {
+test('payment retains its original top-level lane',()=>{
+ for(const id of ['payment_execution']) {
   const before=old.commandFor352(id,'candidate');
   assert.deepEqual(gate.commandFor353(id,'candidate'),before.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
  }
+});
+
+test('onboarding and procurement stay blocked until pinned materials match',()=>{
+ for(const id of ['employee_onboarding','general_procurement']) assert.equal(gate.commandFor353(id,'candidate'),undefined);
 });
