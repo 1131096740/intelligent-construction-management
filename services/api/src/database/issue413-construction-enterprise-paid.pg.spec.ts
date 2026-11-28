@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import * as assert from "node:assert/strict";
 
 import { PrismaClient } from "@prisma/client";
+import { Test } from "@nestjs/testing";
+import { AppModule } from "../app.module";
+import { JwtTokenService } from "../auth/jwt-token.service";
+import { createApiValidationPipe } from "../validation/api-validation";
 
 import { AuditService } from "../audit/audit.service";
 import { ProjectAffiliateBusinessService } from "../project/project-affiliate-business.service";
@@ -31,6 +35,23 @@ describe("issue 413 construction enterprise paid PostgreSQL", () => {
       try {
         await prisma.$connect();
         await seedFixture(prisma, fixture);
+        // A25: an authenticated finance user cannot register a normal payment without a settlement.
+        const app = (await Test.createTestingModule({ imports: [AppModule] }).compile()).createNestApplication({ logger: false });
+        try {
+          app.useGlobalPipes(createApiValidationPipe());
+          await app.listen(0, "127.0.0.1");
+          const actor = await prisma.user.findUniqueOrThrow({ where: { id: fixture.financeUserId } });
+          const token = app.get(JwtTokenService).signAccessToken(actor);
+          const before = await prisma.projectAffiliatePaymentFact.count({ where: { projectId: fixture.projectId } });
+          const response = await fetch(`${await app.getUrl()}/projects/${fixture.projectId}/affiliate-payment-facts`, {
+            method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+            body: JSON.stringify({ contractLedgerId: fixture.contractLedgerId, counterpartyName: fixture.counterpartyName,
+              paidAt: "2026-11-01", amountCents: "1000", paymentKind: "normal", basisType: "oral", idempotencyKey: randomUUID() })
+          });
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({ message: "正常施工企业付款必须关联已确认合同和已确认结算" });
+          expect(await prisma.projectAffiliatePaymentFact.count({ where: { projectId: fixture.projectId } })).toBe(before);
+        } finally { await app.close(); }
         const auth = {
           confirmPassword: async (_userId: string, password: string) => {
             if (password !== "current-password") throw new Error("密码错误");
