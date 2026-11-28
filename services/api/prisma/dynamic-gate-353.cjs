@@ -7,14 +7,18 @@ const admitted=new Set([
   'clearing_reconciliation_pol275','necessary_expense_reserve_pol279','project_fund_dispute_pol280',
   'operating_projection_pol108','operating_projection_pol108_facts','operating_projection_pol108_impacts',
   'project_close_profit_pol109','task407_public_cash_handover','task409_principal_return',
-  'task410_company_proxy_repayment','issue400_financial_correction_refund'
+  'task410_company_proxy_repayment','issue400_financial_correction_refund',
+  'issue403_actual_purchase_batch','issue404_reimbursement','issue405_other_project_payment',
+  'issue411_third_company_repayment','issue413_construction_paid','issue414_construction_deduction',
+  'issue416_his_gap','issue416_takeover_handover','issue418_operating_dedup',
+  'issue420_approval_center','issue421_signed_settlement_ledger','issue421b_four_ledger','issue422_archives'
 ]);
 function commandFor353(groupId,sha,shard) {
   if(!admitted.has(groupId)||shard) return undefined;
   const command=previous.commandFor352(groupId,sha,shard);
   if(!command) return undefined;
   return command.map(value=>value==='--company-history-352'?'--payment-refund-353':
-    value==='issue400_352'?'issue400_353':value);
+    typeof value==='string'&&/_352$/u.test(value)?value.replace(/_352$/u,'_353'):value);
 }
 function unadmittedGroups353(groups) {
   return groups.filter(group=>group.ciExecution!=='manual-only'&&
@@ -24,4 +28,9 @@ function matchesBaseline353(baseline) {
   return baseline?.expectedDirectoryCount===count&&baseline.terminalMigration===terminal.name&&
     baseline.terminalMigrationChecksum===terminal.sha256;
 }
-module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353:previous.issue418Tests352};
+function issue418Tests353() {
+  const gate346=require('./dynamic-gate-346.cjs');
+  const {issueOrderedScopes353}=require('../../../.github/task12-install-295/contract-finance/issue-ordered/profiles.cjs');
+  return gate346.issue418Tests346(issueOrderedScopes353.filter(scope=>scope.startsWith('issue418_')));
+}
+module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353};

@@ -43,3 +43,18 @@ test('full gate refuses registered tests that lack a 353 orchestration',()=>{
   assert.throws(()=>assertExecutionArguments(options,manifest),/完整动态门存在未编排测试/);
   assert.doesNotThrow(()=>assertExecutionArguments({...options,automaticOnly:false,groups:['issue400_financial_correction_refund']},manifest));
 });
+
+test('new issue mappings preserve source, fixture, role keys, stages and original titles',()=>{
+ const {issueOrderedScopes352,issueOrderedScopes353}=require('../../../.github/task12-install-295/contract-finance/issue-ordered/profiles.cjs');
+ const ignored=new Set(['requiredMigrationCount','requiredTerminalMigration','requiredTerminalMigrationSha256']);
+ for(const oldScope of issueOrderedScopes352.filter(name=>name!=='issue400_352')) {
+  const nextScope=oldScope.replace(/_352$/u,'_353');
+  assert.ok(issueOrderedScopes353.includes(nextScope),nextScope);
+  const oldProfile=profileFor(oldScope),newProfile=profileFor(nextScope);
+  for(const key of Object.keys(oldProfile).filter(key=>!ignored.has(key))) assert.deepEqual(newProfile[key],oldProfile[key],`${oldScope}:${key}`);
+ }
+ assert.deepEqual(gate.issue418Tests353(),old.issue418Tests352());
+ assert.equal(gate.commandFor353('issue404_reimbursement','candidate')[2],'issue404_matrix_353');
+ assert.equal(gate.commandFor353('issue418_operating_dedup','candidate')[2],'issue418-operating');
+ assert.equal(gate.commandFor353('issue417_history_expense','candidate'),undefined);
+});
