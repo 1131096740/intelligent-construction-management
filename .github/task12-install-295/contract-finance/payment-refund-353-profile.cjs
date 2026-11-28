@@ -29,7 +29,7 @@ function assertPrefix(size, digest) {
 function assertRuntimeBaseline({ loadManifest, deriveMigrationBaseline, DEFAULT_MANIFEST_PATH }) {
   const tuple = row => [row.expectedDirectoryCount, row.terminalMigration, row.terminalMigrationChecksum];
   assert.deepEqual(tuple(loadManifest(DEFAULT_MANIFEST_PATH).migrationBaseline),
-    [previous.count, previous.terminal.name, previous.terminal.sha256], 'PAYMENT_REFUND_353_MANIFEST_PREDECESSOR');
+    [count, terminal.name, terminal.sha256], 'PAYMENT_REFUND_353_MANIFEST');
   assert.deepEqual(tuple(deriveMigrationBaseline()), [count, terminal.name, terminal.sha256], 'PAYMENT_REFUND_353_RUNTIME');
 }
 function assertInstallation(receipt, source) {

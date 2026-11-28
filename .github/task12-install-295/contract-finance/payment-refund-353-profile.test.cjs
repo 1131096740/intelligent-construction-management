@@ -10,6 +10,15 @@ test('353 preserves the 352 prefix and rejects an altered terminal', () => {
   assert.throws(() => profile.assertPrefix(352, 'changed'));
   assert.throws(() => profile.assertPrefix(353, 'changed'));
 });
+test('353 runtime requires the current manifest and rejects the predecessor or an altered terminal', () => {
+  const expected = { expectedDirectoryCount: profile.count, terminalMigration: profile.terminal.name, terminalMigrationChecksum: profile.terminal.sha256 };
+  const baseline = { DEFAULT_MANIFEST_PATH: 'manifest', loadManifest: () => ({ migrationBaseline: expected }), deriveMigrationBaseline: () => expected };
+  profile.assertRuntimeBaseline(baseline);
+  profile.assertRuntimeBaseline(require('../../../services/api/prisma/migration-baseline.cjs'));
+  assert.throws(() => profile.assertRuntimeBaseline({ ...baseline, loadManifest: () => ({ migrationBaseline: {
+    expectedDirectoryCount: previous.count, terminalMigration: previous.terminal.name, terminalMigrationChecksum: previous.terminal.sha256 } }) }), /PAYMENT_REFUND_353_MANIFEST/u);
+  assert.throws(() => profile.assertRuntimeBaseline({ ...baseline, deriveMigrationBaseline: () => ({ ...expected, terminalMigrationChecksum: '0'.repeat(64) }) }), /PAYMENT_REFUND_353_RUNTIME/u);
+});
 test('353 receipt requires predecessor, grants, post-business guards and cleanup', () => {
   const source = { sourceSha: 'candidate', sourceTree: 'tree' };
   const receipt = { sourceSha: source.sourceSha,

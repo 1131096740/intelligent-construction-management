@@ -66,8 +66,7 @@ if(ledger.length===295) {
 const {migrationBaseline}=JSON.parse(blob('services/api/prisma/database-dynamic-gate-manifest.json'));
 const admittedCount=migrationBaseline.expectedDirectoryCount;
 assert.ok(admittedCount===ledger.length || (expenseWitness?.count===346 && admittedCount===334) ||
-  (signedSettlement350 && admittedCount===expenseWitness349.count) ||
-  (paymentRefund353 && admittedCount===companyHistory352.count),
+  (signedSettlement350 && admittedCount===expenseWitness349.count),
   'CONTRACT_FINANCE_RELEASE_SCOPE');
 const terminal=ledger[admittedCount-1];
 assert.equal(migrationBaseline.terminalMigration,terminal.name);

@@ -4,11 +4,14 @@ const assert = require('node:assert/strict');
 const manifest = require('./database-dynamic-gate-manifest.json');
 const gate = require('./dynamic-gate-352.cjs');
 const prior = require('./dynamic-gate-349.cjs');
+const historical = require('../../../.github/task12-install-295/contract-finance/company-history-352-profile.cjs');
 
 test('352 maps every existing automatic group without changing its scope', () => {
   const sha = 'a'.repeat(40);
-  assert.equal(gate.matchesBaseline352(manifest.migrationBaseline), true);
-  assert.equal(gate.matchesBaseline352({ ...manifest.migrationBaseline, terminalMigrationChecksum: '0'.repeat(64) }), false);
+  const baseline352 = { expectedDirectoryCount: historical.count, terminalMigration: historical.terminal.name, terminalMigrationChecksum: historical.terminal.sha256 };
+  assert.equal(gate.matchesBaseline352(baseline352), true);
+  assert.equal(gate.matchesBaseline352(manifest.migrationBaseline), false);
+  assert.equal(gate.matchesBaseline352({ ...baseline352, terminalMigrationChecksum: '0'.repeat(64) }), false);
   assert.deepEqual(gate.unadmittedGroups352(manifest.coveredGroups), []);
   for (const group of manifest.coveredGroups.filter(row => row.ciExecution !== 'manual-only')) {
     const shard = group.pol113Pol115Shard;
