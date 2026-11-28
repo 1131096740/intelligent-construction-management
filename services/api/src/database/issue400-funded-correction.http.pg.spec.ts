@@ -15,7 +15,7 @@ import { buildRegisteredPgFixturePlan } from "./registered-payment-postgres.fixt
 import { PrismaService } from "./prisma.service";
 import { projectTask16RegistrationError, Task16RegistrationErrorFilter } from "./task16-registration-error-diagnostic";
 import { seedSharedPaymentPredecessors } from "./task16-shared-standard-fixture";
-import { fundedCorrectionState, fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
 
 const run = process.env.RUN_TASK400_FUNDED_CORRECTION === "1" ? it : it.skip;
 
@@ -37,7 +37,13 @@ run("corrects an actually funded payment and preserves account facts", async () 
         url.searchParams.get("sslaccept") !== "strict")) {
     throw new Error("TASK425_TEXT_FINANCE_ISOLATED_DATABASE_REQUIRED");
   }
-  const owner = new PrismaClient({ datasources: { db: { url: setup.href } } });
+  const owner = new PrismaClient({ datasources: { db: { url: setup.href } }, log: [{ emit: "event", level: "query" }] });
+  let transactionWindow: Array<"BEGIN" | "COMMIT" | "ROLLBACK"> | undefined;
+  owner.$on("query", event => {
+    if (!transactionWindow) return;
+    const command = fundedTransactionCommand(event.query);
+    if (command && transactionWindow.length < 10) transactionWindow.push(command);
+  });
   let app: INestApplication | undefined;
   try {
     const [identity] = await owner.$queryRaw<Array<{ count: number; run: string }>>`
@@ -182,13 +188,25 @@ run("corrects an actually funded payment and preserves account facts", async () 
       return response.body.accounts.find((value: { scopeKey: string }) => value.scopeKey === scopeKey).balanceYuan;
     };
     const correctionIds: string[] = [];
+    const confirmationCommands: Array<Array<"BEGIN" | "COMMIT" | "ROLLBACK">> = [];
     for (const [amount, expectedBalance] of [["6000", "40.0000"], ["8000", "20.0000"]]) {
       const request = await corrections.request(payment.id, executionId, plan.ids.actor, {
         correctedAmountCents: amount, correctedPaidAt: plan.paidAt, correctionReason: "虚构核对", idempotencyKey: randomUUID()
       });
       const key = randomUUID();
       correctionIds.push(request.correctionId);
-      const result = await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key });
+      const commands: Array<"BEGIN" | "COMMIT" | "ROLLBACK"> = [];
+      transactionWindow = commands;
+      let result: Awaited<ReturnType<PaymentCorrectionService["confirm"]>>;
+      try {
+        result = await corrections.confirm(request.correctionId, actors.director, { confirmationPassword: password, idempotencyKey: key });
+      } catch (error) {
+        console.info("TASK400_CONFIRM_TRACE", JSON.stringify({ commands, exception: fundedExceptionCategory(error), transactionIdRelation: "notObserved" }));
+        throw error;
+      } finally {
+        transactionWindow = undefined;
+      }
+      confirmationCommands.push(commands);
       expect(result.netPaidCents).toBe(amount);
       const observedBalance = await accountBalance();
       if (observedBalance !== expectedBalance) {
@@ -260,6 +278,7 @@ run("corrects an actually funded payment and preserves account facts", async () 
             requestExecutionMatches: facts.byRequest?.paymentExecutionId === executionId,
             paidState: facts.paid.paidAmountCents === 6000n ? "first" : facts.paid.paidAmountCents === 8000n ? "second" : "other",
             crossOwnerState: cross.state, crossOwnerReturnedExists: cross.returnedExists, crossOwnerSameIdentity: cross.sameIdentity,
+            confirmationCommands, transactionIdRelation: "notObserved",
             fundingAccountMatches: funding?.accountId === account.id,
             ownerLedgerIsExpected: latest.balanceYuan?.toFixed(4) === stage.expectedLedger,
             ownerAvailableIsExpected: available.balanceYuan?.toFixed(4) === expectedBalance,

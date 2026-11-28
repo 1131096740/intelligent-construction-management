@@ -1,4 +1,12 @@
-import { fundedCorrectionState, fundedDiagnosticStage, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+import { fundedCorrectionState, fundedDiagnosticStage, fundedExceptionCategory, fundedTransactionCommand, safeFundedDiagnostic } from "./issue400-funded-diagnostic";
+
+it("retains only transaction command labels and never echoes SQL or error details", () => {
+  const inputs = ["BEGIN", "BEGIN ISOLATION LEVEL SERIALIZABLE", "COMMIT;", "ROLLBACK", "SELECT 'private value'", "BEGIN; SELECT 'private value'", "COMMIT -- private"];
+  const labels = inputs.map(fundedTransactionCommand);
+  expect(labels).toEqual(["BEGIN", "BEGIN", "COMMIT", "ROLLBACK", undefined, undefined, undefined]);
+  expect(JSON.stringify(labels)).not.toContain("private");
+  expect(fundedExceptionCategory(new Error("private value"))).toBe("OTHER");
+});
 
 it("classifies absent, pending and confirmed corrections without disclosing a record", () => {
   expect([null, { status: "pending_confirm" }, { status: "confirmed" }, { status: "unknown" }].map(fundedCorrectionState))

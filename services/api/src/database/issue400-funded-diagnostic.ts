@@ -19,3 +19,17 @@ export function fundedCorrectionState(row: { status: string } | null): "missing"
   if (row.status === "confirmed") return "confirmed";
   return "other";
 }
+
+export function fundedTransactionCommand(query: string): "BEGIN" | "COMMIT" | "ROLLBACK" | undefined {
+  const text = query.trim().toUpperCase();
+  if (/^BEGIN(?:\s+ISOLATION\s+LEVEL\s+(?:SERIALIZABLE|REPEATABLE\s+READ|READ\s+COMMITTED))?;?$/u.test(text)) return "BEGIN";
+  if (/^COMMIT;?$/u.test(text)) return "COMMIT";
+  if (/^ROLLBACK;?$/u.test(text)) return "ROLLBACK";
+  return undefined;
+}
+
+export function fundedExceptionCategory(error: unknown): "PRISMA_KNOWN" | "PRISMA_UNKNOWN" | "OTHER" {
+  if (error instanceof Error && error.name === "PrismaClientKnownRequestError") return "PRISMA_KNOWN";
+  if (error instanceof Error && error.name === "PrismaClientUnknownRequestError") return "PRISMA_UNKNOWN";
+  return "OTHER";
+}
