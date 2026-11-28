@@ -2067,7 +2067,7 @@ describe("退款原付款选择", () => {
       impacts: [{ id: "opening-cash", impactKind: "company_project_funds_decrease", amountCents: 3000n, direction: "decrease" }] });
     const context = { scope: { kind: "project" as const, projectId: "project-1", projectIds: ["project-1"] }, cutoffAt: "2026-11-30T00:00:00Z" };
     const read = (sourceType?: string) => {
-      const stream = new OperatingProjectionStreamAccumulator({ ...context, scope: { ...context.scope, filters: { sourceType } } });
+      const stream = new OperatingProjectionStreamAccumulator({ ...context, collectPaymentExecutionOutflows: true, scope: { ...context.scope, filters: { sourceType } } });
       for (const row of [opening, payment]) {
         stream.startFacts([{ ...row, impacts: [] }]);
         stream.addImpacts(row.impacts.map(impact => ({ ...impact, factId: row.id })));
@@ -2077,5 +2077,10 @@ describe("退款原付款选择", () => {
     };
     expect(read().paymentExecutionOutflows.get("exec-1")).toEqual({ projectId: "project-1", amountCents: 6000n });
     expect(read("historical_takeover").paymentExecutionOutflows.size).toBe(0);
+    const inactive = new OperatingProjectionStreamAccumulator({ ...context, maxSourceReferenceTotals: 0 });
+    inactive.startFacts([{ ...payment, impacts: [] }]);
+    inactive.addImpacts(payment.impacts.map(impact => ({ ...impact, factId: payment.id })));
+    inactive.finishFacts();
+    expect(inactive.result().paymentExecutionOutflows.size).toBe(0);
   });
 });

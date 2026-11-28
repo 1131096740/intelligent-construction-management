@@ -166,10 +166,22 @@ describe("OperatingProjectionService", () => {
     expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
     expect(tx.paymentExecutionRefund.findMany).toHaveBeenCalledTimes(2);
     expect(tx.paymentExecutionRefund.findMany.mock.calls[1][0]).toMatchObject({
-      where: { projectId: { in: [project.id] }, paymentExecutionId: { in: ["execution-1", "execution-2"] },
+      where: { paymentExecutionId: { in: ["execution-1", "execution-2"] },
         receivedAt: { lte: readAt }, createdAt: { lte: readAt } },
       select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }
     });
+    expect(view.integrity.notices).toContain("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
+    tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+    const projects = await service.getAsOfView("finance", { scopeKind: "projects", projectIds: [project.id] });
+    expect(projects.actualFunds.projectExternalPaidCents).toBe("10000");
+    for (const badProject of [null, "other-project"]) {
+      tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(paymentFacts);
+      tx.operatingImpactEntry.findMany.mockResolvedValueOnce(impacts);
+      tx.paymentExecutionRefund.findMany.mockResolvedValueOnce([{ id: "wrong-project", projectId: badProject,
+        paymentExecutionId: "execution-1", amountCents: 2000n, receivedAt: occurredAt, createdAt: occurredAt }]);
+      await expect(service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("退款关联的原付款不一致");
+    }
   });
 
   it("returns each exact reimbursement line and only the linked whole-cent cost in a company view", async () => {

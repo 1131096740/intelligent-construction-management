@@ -1161,6 +1161,8 @@ export class OperatingProjectionService {
       // Pairing may change when another row is found on a later fact page.
       // Read only settlement candidates before folding any impacts in this snapshot.
       const settlementDeduplication = await readSettlementDeduplication(tx, projectIds, cutoffAt, readAt);
+      const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
+        !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && !scope.filters?.counterpartyId;
       const accumulator = new OperatingProjectionStreamAccumulator({
         numericProtocolVersion: input.numericProtocolVersion ?? 1,
         scope,
@@ -1176,7 +1178,8 @@ export class OperatingProjectionService {
         maxIntegrityImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
         maxHolderAliases: MAX_HOLDER_ALIAS_COORDINATES,
         maxHolderCoordinates: MAX_HOLDER_BALANCE_COORDINATES,
-        maxSourceReferenceTotals: MAX_SOURCE_REFERENCE_TOTALS
+        maxSourceReferenceTotals: MAX_SOURCE_REFERENCE_TOTALS,
+        collectPaymentExecutionOutflows: collectRefunds
       });
       await readOperatingFactsInBatches(tx, projectIds, cutoffAt, readAt, {
         startFacts: (facts) => {
@@ -1205,11 +1208,11 @@ export class OperatingProjectionService {
       const streamed = accumulator.result();
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
-      if (scope.kind === "project" && !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && !scope.filters?.counterpartyId) {
+      if (collectRefunds) {
         const executions = streamed.paymentExecutionOutflows;
         const refunds = await collectInBatchesWithBudget([...executions.keys()], DATABASE_IN_BATCH_SIZE, MAX_RESTRICTION_INTEGRITY_FACTS,
           (ids, remaining) => tx.paymentExecutionRefund.findMany({
-            where: { projectId: { in: projectIds }, paymentExecutionId: { in: ids }, receivedAt: { lte: cutoffAt }, createdAt: { lte: readAt } },
+            where: { paymentExecutionId: { in: ids }, receivedAt: { lte: cutoffAt }, createdAt: { lte: readAt } },
             select: { id: true, projectId: true, paymentExecutionId: true, amountCents: true }, take: remaining + 1
           }));
         const seen = new Set<string>();
@@ -1223,6 +1226,7 @@ export class OperatingProjectionService {
           refunded.set(refund.paymentExecutionId!, total);
         }
         for (const amount of refunded.values()) streamed.aggregateSeed.projectExternalPaidCents -= amount;
+        if (refunded.size > 0) streamed.aggregateSeed.notices.push("项目对外支付已扣除关联退款；经营事实明细保留原付款，退款请查看付款记录。其它收支和资金余额指标按各自口径显示。");
       }
       const reserveEntryIds = new Set(
         streamed.integrityFacts

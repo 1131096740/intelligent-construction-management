@@ -1748,6 +1748,7 @@ export class OperatingProjectionStreamAccumulator {
     maxHolderAliases?: number;
     maxHolderCoordinates?: number;
     maxSourceReferenceTotals?: number;
+    collectPaymentExecutionOutflows?: boolean;
     constructionEnterpriseSubjectIds?: string[];
     companyEntityVersionIds?: string[];
     holderAliases?: ProjectionHolderAliasInput[];
@@ -1986,7 +1987,7 @@ export class OperatingProjectionStreamAccumulator {
         if (fact.factKind === "downstream_payment") {
           const outflow = nonNegative(-state.downstreamExternalCashNetCents);
           this.projectExternalPaidCents += outflow;
-          if (fact.sourceType === "payment_execution" && outflow > 0n) {
+          if (this.context.collectPaymentExecutionOutflows && fact.sourceType === "payment_execution" && outflow > 0n) {
             const previous = this.paymentExecutionOutflows.get(fact.sourceBusinessId);
             if (previous && previous.projectId !== fact.projectId) throw new Error("付款经营事实项目不一致");
             if (!previous && this.paymentExecutionOutflows.size >= (this.context.maxSourceReferenceTotals ?? Infinity)) throw new ProjectionResourceBudgetExceededError();
