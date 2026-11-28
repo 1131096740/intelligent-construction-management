@@ -1,0 +1,180 @@
+--- a/installer.cjs
++++ b/installer.cjs
+@@ -363,7 +363,7 @@
+       {metadataRows:4134, verifiedFiles:318, subsetManifestSha256:subsetManifestSha} : {})}};
+   const runId = randomUUID(), database = 'jg_task01_' + runId.replaceAll('-',''), started = Math.floor(Date.now()/1000);
+   const root = fs.mkdtempSync('/tmp/jg394-'), data = path.join(root,'data');
+-  const pfqMode=['ORIGINAL_PFQ_EXACT_295','ORIGINAL_PFQ_EXACT_329','ORIGINAL_PFQ_EXACT_330','ORIGINAL_PFQ_EXACT_331','ORIGINAL_PFQ_EXACT_332','ORIGINAL_PFQ_EXACT_334','ORIGINAL_PFQ_EXACT_346','ORIGINAL_PFQ_EXACT_349','ORIGINAL_PFQ_EXACT_350','ORIGINAL_PFQ_EXACT_352'].includes(receipt.purpose)?'--pfq-'+receipt.lane+'-289-local':undefined;
++  const pfqMode=['ORIGINAL_PFQ_EXACT_295','ORIGINAL_PFQ_EXACT_329','ORIGINAL_PFQ_EXACT_330','ORIGINAL_PFQ_EXACT_331','ORIGINAL_PFQ_EXACT_332','ORIGINAL_PFQ_EXACT_334','ORIGINAL_PFQ_EXACT_346','ORIGINAL_PFQ_EXACT_349','ORIGINAL_PFQ_EXACT_350','ORIGINAL_PFQ_EXACT_352','ORIGINAL_PFQ_EXACT_353'].includes(receipt.purpose)?'--pfq-'+receipt.lane+'-289-local':undefined;
+   const plan = {runId, database, historical, source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},
+     ...(pfqPositiveModes.includes(pfqMode)?{pfqPositive:require(pfqPositiveFixtures)[pfqMode]}:{}),
+     ...(Object.hasOwn(pfqConflicts,pfqMode)?{recoveryProfile:{module:pfqRecoveryModule,kind:pfqConflicts[pfqMode],prefix:114,terminal:115,
+@@ -907,6 +907,15 @@
+       const precision = forward320.expenseWitnessPrecision;
+       const signedPrecision = forward320.signedSettlementPrecision;
+       const companyHistory = forward320.companyHistory;
++      const paymentRefund = forward320.paymentRefund;
++      let companyReturnGuardBranch;
++      const returnBranch = async () => {
++        const body = await jsonSql(`SELECT to_json(pg_get_functiondef('public.jg_payment_execution_refund_guard()'::regprocedure));`);
++        const first=body.indexOf(`IF NEW."executionType" = 'company_transfer_repayment' THEN`);
++        const last=body.indexOf(`IF NEW."executionType" = 'payment_execution' THEN`,first);
++        need(first>=0 && last>first,'PAYMENT_REFUND_353_RETURN_BRANCH_MISSING');
++        return body.slice(first,last);
++      };
+       const expenseWitness = forward320.expenseWitness;
+       const precisionCatalog = {};
+       let priorExpenseCatalog;
+@@ -987,7 +996,7 @@
+         if (expenseWitness) {
+           const count=qualifiedLedger.length;
+           if (count===334) observed334LedgerSha256=hash(JSON.stringify(current.ledger));
+-          if (count>=334) (companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(qualifiedLedger)));
++          if (count>=334) (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(qualifiedLedger)));
+           if ([334,341,342,343,344,345,expenseWitness.count].includes(count)) {
+             const observed=await jsonSql(expenseWitness.catalogSql);
+             expenseWitness.assertCatalog(count,observed,priorExpenseCatalog);
+@@ -1024,9 +1033,17 @@
+             }
+           }
+           if (companyHistory && count===companyHistory.count) {
++            if(paymentRefund) companyReturnGuardBranch=await returnBranch();
+             receipt.companyHistoryForward={count,ledgerSha256:companyHistory.ledgerSha256,sameIdentity:true,sourceTree,
+-              tails:tails.slice(signedPrecision.count-295)};
++              tails:tails.slice(signedPrecision.count-295,companyHistory.count-295)};
+             receipt.pfqObserved352={rows:current.ledger.length,sha256:hash(JSON.stringify(current.ledger))};
++          }
++          if(paymentRefund && count===paymentRefund.count) {
++            need(companyReturnGuardBranch && await returnBranch()===companyReturnGuardBranch,'PAYMENT_REFUND_353_RETURN_BRANCH_CHANGED');
++            receipt.companyReturnBranchPreserved=true;
++            receipt.paymentRefundForward={count,ledgerSha256:paymentRefund.ledgerSha256,sameIdentity:true,sourceTree,
++              tails:tails.slice(companyHistory.count-295,paymentRefund.count-295)};
++            receipt.pfqObserved353={rows:current.ledger.length,sha256:hash(JSON.stringify(current.ledger))};
+           }
+           if (signedPrecision && count===signedPrecision.count) {
+             const after=await jsonSql(signedPrecision.catalogSql);
+@@ -1161,9 +1178,10 @@
+         const precision=forward320.expenseWitnessPrecision;
+         const signedPrecision=forward320.signedSettlementPrecision;
+         const companyHistory=forward320.companyHistory;
+-        need(hash(JSON.stringify(qualifiedLedger))===(companyHistory?.ledgerSha256 ?? signedPrecision?.ledgerSha256 ?? precision?.ledgerSha256 ?? forward320.expenseWitness?.ledgerSha256 ?? signed?.ledgerSha256 ?? a28.ledgerSha256),'A28_LEDGER_AFTER_CONSUMER');
++        const paymentRefund=forward320.paymentRefund;
++        need(hash(JSON.stringify(qualifiedLedger))===(paymentRefund?.ledgerSha256 ?? companyHistory?.ledgerSha256 ?? signedPrecision?.ledgerSha256 ?? precision?.ledgerSha256 ?? forward320.expenseWitness?.ledgerSha256 ?? signed?.ledgerSha256 ?? a28.ledgerSha256),'A28_LEDGER_AFTER_CONSUMER');
+         need(equal(await jsonSql(a28.catalogSql),receipt.historicalTakeover333Catalog),'A28_333_CATALOG_AFTER_CONSUMER');
+-        need(hash(JSON.stringify(afterConsumer.ledger))===(receipt.pfqObserved352?.sha256??receipt.pfqObserved350?.sha256??receipt.pfqObserved349?.sha256??receipt.pfqObserved346?.sha256??receipt.forward320.observedLedgerSha256),
++        need(hash(JSON.stringify(afterConsumer.ledger))===(receipt.pfqObserved353?.sha256??receipt.pfqObserved352?.sha256??receipt.pfqObserved350?.sha256??receipt.pfqObserved349?.sha256??receipt.pfqObserved346?.sha256??receipt.forward320.observedLedgerSha256),
+           signedPrecision?'PFQ_350_OBSERVED_LEDGER_AFTER_CONSUMER':precision?'PFQ_349_OBSERVED_LEDGER_AFTER_CONSUMER':
+             forward320.expenseWitness?'PFQ_346_OBSERVED_LEDGER_AFTER_CONSUMER':'PFQ_334_OBSERVED_LEDGER_AFTER_CONSUMER');
+         receipt.historicalTakeoverCatalogAfterBusiness=true;
+@@ -1602,10 +1620,11 @@
+   const upwardArchive=target>=332;
+   const historicalTakeover=target>=333;
+   const historicalSettlement=target>=334;
+-  const companyHistory=target===352?require('./company-history-352-profile.cjs'):null;
+-  const signedSettlementPrecision=[350,352].includes(target)?require('./signed-settlement-350-profile.cjs'):null;
+-  const expenseWitnessPrecision=[349,350,352].includes(target)?require('./expense-witness-349-profile.cjs'):null;
+-  const expenseWitness=[346,349,350,352].includes(target)?require('./expense-witness-346-profile.cjs'):null;
++  const paymentRefund=target===353?require('./payment-refund-353-profile.cjs'):null;
++  const companyHistory=[352,353].includes(target)?require('./company-history-352-profile.cjs'):null;
++  const signedSettlementPrecision=[350,352,353].includes(target)?require('./signed-settlement-350-profile.cjs'):null;
++  const expenseWitnessPrecision=[349,350,352,353].includes(target)?require('./expense-witness-349-profile.cjs'):null;
++  const expenseWitness=[346,349,350,352,353].includes(target)?require('./expense-witness-346-profile.cjs'):null;
+   need(typeof sourceTree==='string' && /^[0-9a-f]{40}$/u.test(sourceTree) &&
+     typeof migrations==='string' && path.isAbsolute(migrations) &&
+     Array.isArray(tails) && tails.length===target-295,'FORWARD_320_SOURCE');
+@@ -1644,7 +1663,7 @@
+     need(hash(bytes)===row.sha256,'FORWARD_320_TAIL_DIGEST');
+     return bytes;
+   });
+-  return {sourceTree,tails:rows,sql,textDirect,paymentRemainder,upwardArchive,historicalTakeover,historicalSettlement,expenseWitness,expenseWitnessPrecision,signedSettlementPrecision,companyHistory};
++  return {sourceTree,tails:rows,sql,textDirect,paymentRemainder,upwardArchive,historicalTakeover,historicalSettlement,expenseWitness,expenseWitnessPrecision,signedSettlementPrecision,companyHistory,paymentRefund};
+ }
+ 
+ module.exports.withCombined320ContractPayment = (receipt,consume,material) => {
+@@ -1773,9 +1792,16 @@
+   company.assertRuntimeBaseline(require('./workspace/services/api/prisma/migration-baseline.cjs'));
+   return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,company.count));
+ };
++module.exports.withCombinedPaymentRefund353=(receipt,consume,material)=>{
++  need(typeof consume==='function'&&material&&typeof material==='object','PAYMENT_REFUND_353_ARGUMENTS');
++  const profile=require('./payment-refund-353-profile.cjs');
++  profile.assertSource(material,require('./multi-witness.cjs').final);
++  profile.assertRuntimeBaseline(require('./workspace/services/api/prisma/migration-baseline.cjs'));
++  return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,profile.count));
++};
+ async function withPfq(receipt,mode,material) {
+   const current320=material!==undefined;
+-  const count={'current-320':329,'text-direct-330':330,'payment-remainder-331':331,'upward-archive-332':332,'historical-settlement-334':334,'expense-witness-346':346,'expense-witness-349':349,'signed-settlement-350':350,'company-history-352':352}[material?.mode]??295;
++  const count={'current-320':329,'text-direct-330':330,'payment-remainder-331':331,'upward-archive-332':332,'historical-settlement-334':334,'expense-witness-346':346,'expense-witness-349':349,'signed-settlement-350':350,'company-history-352':352,'payment-refund-353':353}[material?.mode]??295;
+   need(!current320||count>295,'PFQ_FORWARD_MODE');
+   need(receipt.purpose==='ORIGINAL_PFQ_EXACT_'+count && mode==='--pfq-'+receipt.lane+'-289-local','PFQ_295_SCOPE');
+   const pfqPositiveMode=pfqPositiveModes.includes(mode)?mode:undefined;
+@@ -1809,7 +1835,7 @@
+             /^[0-9a-f]{64}$/u.test(receipt.pfqObserved349.sha256)&&
+             (receipt.pfqObserved349.sha256===checkpoint.ledgerSha256)===!pfqConflict,'PFQ_349_OBSERVED_LEDGER');
+           if(count>=350) {
+-            const signedCheckpoint=count===352?source.predecessor350:source;
++            const signedCheckpoint=count>=352?source.predecessor350:source;
+             need(receipt.installOnly295.nonOwnerDenied===true,'PFQ_350_PREDECESSOR_NON_OWNER');
+             need(equal(receipt.signedSettlementForward,{
+               count:signedCheckpoint.migrationCount,ledgerSha256:signedCheckpoint.ledgerSha256,sameIdentity:true,sourceTree:source.sourceTree,
+@@ -1818,11 +1844,15 @@
+             need(receipt.pfqObserved350?.rows===signedCheckpoint.migrationCount+Number(Boolean(pfqConflict))&&
+               /^[0-9a-f]{64}$/u.test(receipt.pfqObserved350.sha256)&&
+               (receipt.pfqObserved350.sha256===signedCheckpoint.ledgerSha256)===!pfqConflict,'PFQ_350_OBSERVED_LEDGER');
+-            if(count===352) {
+-              need(receipt.pfqObserved352?.rows===count+Number(Boolean(pfqConflict)) &&
++            if(count>=352) {
++              const prior=count===353?source.predecessor352:source;
++              need(receipt.pfqObserved352?.rows===352+Number(Boolean(pfqConflict)) &&
+                 /^[0-9a-f]{64}$/u.test(receipt.pfqObserved352.sha256) &&
+-                (receipt.pfqObserved352.sha256===source.ledgerSha256)===!pfqConflict,'PFQ_352_OBSERVED_LEDGER');
++                (receipt.pfqObserved352.sha256===prior.ledgerSha256)===!pfqConflict,'PFQ_352_OBSERVED_LEDGER');
+             }
++            if(count===353) need(receipt.pfqObserved353?.rows===353+Number(Boolean(pfqConflict)) &&
++              /^[0-9a-f]{64}$/u.test(receipt.pfqObserved353.sha256) &&
++              (receipt.pfqObserved353.sha256===source.ledgerSha256)===!pfqConflict,'PFQ_353_OBSERVED_LEDGER');
+           }
+         }
+       }
+@@ -1855,6 +1885,7 @@
+     assertOutsideWitness(289,JSON.parse((await context.sql(outsideWitnessSql(289,current320,count>=332))).stdout.trim()));
+     receipt.pfqPostconsume={count,exactB7:true};
+   };
++  if(count===353) return module.exports.withCombinedPaymentRefund353(receipt,context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>consume(context)),material);
+   if(count===352) return module.exports.withCombinedCompanyHistory352(receipt,consume,material);
+   if(count===350) return module.exports.withCombinedSignedSettlement350(receipt,consume,material);
+   if(count===349) return module.exports.withCombinedExpenseWitness349(receipt,consume,material);
+--- a/entry.cjs
++++ b/entry.cjs
+@@ -3,13 +3,14 @@
+ const {withPfq295,withPfq320}=require('./installer.cjs');
+ const source=require('./contract-finance-source.json');
+ const requestedMode=process.argv[3];
+-const count={'--current-320':329,'--text-direct-330':330,'--payment-remainder-331':331,'--upward-archive-332':332,'--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352}[requestedMode]??295;
++const count={'--current-320':329,'--text-direct-330':330,'--payment-remainder-331':331,'--upward-archive-332':332,'--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352,'--payment-refund-353':353}[requestedMode]??295;
+ const current320=count>295;
+ const archiveProfile=count===332?require('./upward-archive-332-profile.cjs'):undefined;
++const paymentRefund=count===353?require('./payment-refund-353-profile.cjs'):undefined;
+ const company=count===352?require('./company-history-352-profile.cjs'):undefined;
+ const signed=count===350?require('./signed-settlement-350-profile.cjs'):undefined;
+ const precision=count>=349?require('./expense-witness-349-profile.cjs'):undefined;
+-const expenseWitness=company??signed??precision??(count===346?require('./expense-witness-346-profile.cjs'):undefined);
++const expenseWitness=paymentRefund??company??signed??precision??(count===346?require('./expense-witness-346-profile.cjs'):undefined);
+ const historicalProfile=count>=334?require('./historical-settlement-334-profile.cjs'):undefined;
+ const lane=process.argv[2];
+ const expected={
+@@ -58,7 +59,12 @@
+       if(expenseWitness) {
+         assert.equal(receipt.expenseWitnessCatalogAfterBusiness,true);
+         if(precision) assert.equal(receipt.expenseWitnessPrecisionCatalogAfterBusiness,true);
+-        if(company) company.assertInstallation(receipt,source);
++        if(paymentRefund) {
++          paymentRefund.assertInstallation(receipt,source);
++          assert.equal(receipt.consumerFailure,undefined);
++          assert.equal(receipt.consumerCleanupFailure,undefined);
++          assert.ok(receipt.postBusinessChecks.every(check=>check.status==='passed'));
++        } else if(company) company.assertInstallation(receipt,source);
+         else if(signed) signed.assertInstallation(receipt,source);
+       } else {
+         historicalProfile.assertFinanceInstallation(receipt,source);

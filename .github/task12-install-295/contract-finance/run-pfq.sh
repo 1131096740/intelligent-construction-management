@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
 if [[ ${5-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 count=295
 mode=()
@@ -17,6 +17,7 @@ case ${5-} in
   --expense-witness-349) mode=(--expense-witness-349); count=349 ;;
   --signed-settlement-350) mode=(--signed-settlement-350); count=350 ;;
   --company-history-352) mode=(--company-history-352); count=352 ;;
+  --payment-refund-353) mode=(--payment-refund-353); count=353 ;;
 esac
 repo=$(cd "$1" && pwd -P)
 prepared=$(cd "$2" && pwd -P)
@@ -50,7 +51,7 @@ if (( count >= 346 )); then
   node - "$expense_profile" "$prepared/prepared/context/workspace/services/api" "$prepared/source.json" "$plan" <<'JS'
 const [profileFile,api,sourceFile,plan]=process.argv.slice(2);
 const profile=require(profileFile);
-if(profile.count===350) require(plan+'/bank/migration-inputs-346.cjs')(api,require(sourceFile),profile);
+if(profile.count===350 || profile.count===353) require(plan+'/bank/migration-inputs-346.cjs')(api,require(sourceFile),profile);
 else profile.assertRuntimeBaseline(require(api+'/prisma/migration-baseline.cjs'));
 JS
 fi
@@ -109,8 +110,13 @@ fi
 if (( count >= 350 )); then
   args+=(--mount "type=bind,src=$plan/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
-if (( count == 352 )); then
-  args+=(--mount "type=bind,src=$expense_profile,dst=/qualification/company-history-352-profile.cjs,readonly")
+if (( count >= 352 )); then
+  args+=(--mount "type=bind,src=$plan/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+fi
+if (( count == 353 )); then
+  args+=(--mount "type=bind,src=$expense_profile,dst=/qualification/payment-refund-353-profile.cjs,readonly"
+    --mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
+    --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
