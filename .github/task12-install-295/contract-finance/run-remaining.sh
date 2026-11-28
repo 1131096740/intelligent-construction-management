@@ -4,7 +4,7 @@ umask 077
 
 signed_350=false
 case $#:${2-}:${3-} in
-  2:--signed-settlement-350:|3:--signed-settlement-350:--host-only|2:--company-history-352:|3:--company-history-352:--host-only)
+  2:--signed-settlement-350:|3:--signed-settlement-350:--host-only|2:--company-history-352:|3:--company-history-352:--host-only|2:--payment-refund-353:|3:--payment-refund-353:--host-only)
     [[ ${2-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
     signed_350=true ;;
   *)
@@ -26,6 +26,12 @@ fi
 mode_args=()
 if (( $# >= 2 )); then mode_args=("$2"); fi
 bash "$plan/prepare.sh" "$root" "$sha" "$work/source" ${mode_args[@]+"${mode_args[@]}"}
+if [[ ${2-} == --payment-refund-353 ]]; then
+  if ! bash "$plan/run-bank-restore.sh" "$work/source" "$sha" --host-only bank "$2" --host-only; then
+    printf '%s\n' 'REMAINING_353_BANK_HOST_PRECHECK_FAILED' >&2
+    exit 65
+  fi
+fi
 build="$work/browser"
 host_args=()
 if [[ ${3-} == --host-only ]]; then
@@ -44,7 +50,9 @@ bash "$plan/run-remaining-cleanup.sh" "${args[@]}" ${expense_args[@]+"${expense_
 for lane in project-funding takeover-task1; do
   bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
 done
-bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$build" bank "${@:2}"
+if [[ ${2-} != --payment-refund-353 || ${3-} != --host-only ]]; then
+  bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$build" bank "${@:2}"
+fi
 bash "$plan/run-remaining-owner.sh" "${args[@]}" spot-material "${@:2}"
 bash "$plan/run-remaining-direct-capacity.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
 for lane in takeover-correction file-binding-manifest; do
