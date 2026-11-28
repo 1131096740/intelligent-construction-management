@@ -38,7 +38,11 @@ function classifyCoreFailure(error) {
   return {
     ...(typeof error?.failedTest==='string' && /^[a-f0-9]{64}$/u.test(error.failedTest) ? {failedTest:error.failedTest} : {}),
     ...(Number.isSafeInteger(error?.passed) && error.passed>=0 ? {passed:error.passed} : {}),
+    ...(typeof error?.prismaCode==='string' && /^P[0-9]{4}$/u.test(error.prismaCode) ? {prismaCode:error.prismaCode} : {}),
+    ...(typeof error?.sqlstate==='string' && /^[0-9A-Z]{5}$/u.test(error.sqlstate) ? {sqlstate:error.sqlstate} : {}),
     diagnostic:{kind:kinds.includes(diagnostic?.kind)?diagnostic.kind:'UNAVAILABLE',
+      ...(Array.isArray(diagnostic?.frames) ? {frames:diagnostic.frames.filter(row=>Array.isArray(row) && row.length===2 && row.every(n=>Number.isSafeInteger(n) && n>0 && n<=100000)).slice(0,4)} : {}),
+      ...(Number.isSafeInteger(diagnostic?.contractChainLine) && diagnostic.contractChainLine>0 && diagnostic.contractChainLine<=100000 ? {contractChainLine:diagnostic.contractChainLine} : {}),
       ...Object.fromEntries(['status','expected','received'].filter(key=>Number.isInteger(diagnostic?.[key]) && diagnostic[key]>=100 && diagnostic[key]<=599).map(key=>[key,diagnostic[key]]))},
     completedSuites:Array.isArray(error?.completedSuites)?error.completedSuites.filter(row=>names.includes(row?.file) && Number.isSafeInteger(row.passed) && row.passed>=0 && Number.isSafeInteger(row.skipped) && row.skipped>=0).map(({file,passed,skipped})=>({file,passed,skipped})):[],
   };
