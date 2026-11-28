@@ -67,6 +67,7 @@ const readColumns = {
     "fundExecutionId",
     "fundExecutionCaseId",
     "executionAllocationLineId",
+    "createdAt",
     "sourceType",
     "sourceBusinessId",
     "sourceImpactKey"

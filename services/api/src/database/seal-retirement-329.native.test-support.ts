@@ -104,6 +104,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
   let stage = "IDENTITY";
   let databaseFailure: { model?: string; action: string; kind: string; code?: string; sqlState?: string; relation?: string; routine?: string; queryShape?: string } | undefined;
   let generatedFacts: { engine: string; docxSha256: string; pdfSha256: string } | undefined;
+  let generationObservation: Record<string, unknown> | undefined;
   let loginFacts: { rateLimitRows?: number; lastLoginRecorded?: boolean; auditRows?: number; refreshRows?: number } | undefined;
   let authFailure: ReturnType<typeof takeTask12AuthError>;
   let loggedAuthFailure: ReturnType<typeof projectTask16RegistrationError> | undefined;
@@ -368,9 +369,25 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     stage = "GENERATED";
     const current = await workbench();
     const version = current.version;
+    const generatedPort = port(0);
+    let observedGenerationId: string | undefined;
+    const observeGeneration: (body: unknown, id: string, expected: unknown) => Record<string, unknown> =
+      require("../../test-support/task426-generated-document-observer.cjs").observeGeneration;
     const generated = await runTask12GeneratedDocument({ template: published, versionId, sourceRevision: version.draftRevision,
       documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
-      lease: { token: lease.token, leaseRevision: lease.leaseRevision, expiresAt: current.lease.expiresAt } }, port(0));
+      lease: { token: lease.token, leaseRevision: lease.leaseRevision, expiresAt: current.lease.expiresAt } }, {
+      ...generatedPort,
+      onQueued: ({ generationId }) => { observedGenerationId = generationId; },
+      send: async request => {
+        const response = await generatedPort.send(request);
+        if (observedGenerationId && request.method === "GET" && request.path.endsWith("/workbench")) {
+          try { generationObservation = observeGeneration(response.body, observedGenerationId, { sourceRevision: version.draftRevision,
+            documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint }); }
+          catch { generationObservation = { observation: "UNAVAILABLE" }; }
+        }
+        return response;
+      }
+    });
     const download = async (id: string, mimeType: string) => {
       const ticket = await post(0, "/files/" + id + "/download-ticket", { confirmationPassword: passwords[0], downloadReason: "隔离验收证据核对" });
       expect(ticket).toMatchObject({ fileId: id, mimeType });
@@ -610,7 +627,7 @@ it("generates a V2 document on native docx4j, approves it, confirms the automati
     const expected = typeof detail?.expected === "number" ? detail.expected : undefined;
     const seedFailure = stage.startsWith("CHAIN_SEED_") ? projectTask16RegistrationError(error) : undefined;
     const diagnostic = JSON.stringify({ stage, code, marker, status, expected, chainFrame, databaseFailure, authFailure, loggedAuthFailure,
-      loginBoundary, loginError, loginFacts, generatedFacts, seedFailure });
+      loginBoundary, loginError, loginFacts, generatedFacts, generationObservation, seedFailure });
     process.stdout.write("SEAL_329_NATIVE_FAILURE " + diagnostic + "\n");
     throw new Error(diagnostic);
   } finally {
