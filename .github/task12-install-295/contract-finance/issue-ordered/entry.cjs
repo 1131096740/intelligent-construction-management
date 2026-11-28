@@ -16,6 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
+const { runPostBusinessChecks } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -192,47 +193,67 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       report?.testResults?.length === 1 && report.testResults[0].name === path.join(api, file) &&
       counts.registered === titles.length && counts.passed === titles.length && counts.skipped === 0 &&
       rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
+  const captureFailure = () => {
+    const firstFailed = rows.find(row => row.status === 'failed');
+    if (firstFailed) {
+      receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
+        scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));
+      if ((scope === 'issue434_349' || scope === 'issue434_352')) {
+        const { failureMessages = [] } = firstFailed;
+        const review = failureMessages.join('\n').match(
+          /\bISSUE434_APPROVAL_DUTY_([0-3])_HTTP_([1-5]\d{2})_(LEDGER_NOT_ACTIVE|COMPANY_NOT_PARTICIPATING|OTHER)\b/u);
+        if (review) Object.assign(receipt.suite.firstFailure, {
+          approvalDutyIndex: Number(review[1]), expectedStatus: 201, receivedStatus: Number(review[2]), reason: review[3]
+        });
+      }
+    }
+    if (scope === 'issue404' || scope === 'issue404_349' || scope === 'issue404_350') {
+      const failedCases = rows.slice(0, titles.length).flatMap((row, index) =>
+        row.status === 'failed' ? [{ index, ...summarizeFirstFailure(file, row, true) }] : []);
+      if (failedCases.length) receipt.suite.failedCases = failedCases;
+    }
+  };
   if (payment353) {
+    const checks = [];
     if (projectionRuntime) {
+      checks.push(['runtime_revoke', async () => {
+        await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
+          public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
+          public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`);
+      }]);
+      checks.push(['runtime_restored', async () => {
+        const runtimeSql = paymentGrantsSql.replaceAll('jg_payment_refund_353_runtime', 'jg_task01_runtime');
+        assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), projectionRuntimeBefore, 'ISSUE426_RUNTIME_RESTORED');
+        receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
+      }]);
+    }
+    checks.push(['restricted_grants', async () => {
+      assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()), paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
+    }]);
+    checks.push(['guards', async () => {
+      assert.deepEqual(JSON.parse((await sql(paymentGuardsSql)).stdout.trim()), paymentGuardsBefore, 'PAYMENT_REFUND_353_GUARDS_AFTER');
+      receipt.paymentRefundGuardsAfterBusiness = true;
+    }]);
+    checks.push(['restricted_revoke', async () => {
       await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
         public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
-        public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`);
-      const runtimeSql = paymentGrantsSql.replaceAll('jg_payment_refund_353_runtime', 'jg_task01_runtime');
-      assert.deepEqual(JSON.parse((await sql(runtimeSql)).stdout.trim()), projectionRuntimeBefore, 'ISSUE426_RUNTIME_RESTORED');
-      receipt.companyRefundRuntime = { role: 'jg_task01_runtime', snapshotColumnsDenied: true, temporaryGrantsRestored: true };
-    }
-    const after = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
-    assert.deepEqual(after, paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
-    assert.deepEqual(JSON.parse((await sql(paymentGuardsSql)).stdout.trim()), paymentGuardsBefore, 'PAYMENT_REFUND_353_GUARDS_AFTER');
-    receipt.paymentRefundGuardsAfterBusiness = true;
-    await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
-      public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
-      public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)
-      FROM jg_payment_refund_353_runtime;`);
-    const revoked = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
-    assert.deepEqual(revoked, { restricted: true, functionCount: 0 }, 'PAYMENT_REFUND_353_GRANTS_REVOKED');
-    await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
-    receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
-    receipt.paymentRefundRoleRemoved = true;
+        public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)
+        FROM jg_payment_refund_353_runtime;`);
+    }]);
+    checks.push(['restricted_revoked', async () => {
+      assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()),
+        { restricted: true, functionCount: 0 }, 'PAYMENT_REFUND_353_GRANTS_REVOKED');
+      receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
+    }]);
+    checks.push(['role_cleanup', async () => {
+      await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
+      receipt.paymentRefundRoleRemoved = true;
+    }]);
+    await runPostBusinessChecks(receipt, checks, captureFailure);
+  } else {
+    captureFailure();
   }
-  const firstFailed = rows.find(row => row.status === 'failed');
-  if (firstFailed) {
-    receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
-      scope === 'issue418_recognized_dedup_349' || scope === 'issue418_recognized_dedup_350' || (scope === 'issue434_349' || scope === 'issue434_352'));
-    if ((scope === 'issue434_349' || scope === 'issue434_352')) {
-      const { failureMessages = [] } = firstFailed;
-      const review = failureMessages.join('\n').match(
-        /\bISSUE434_APPROVAL_DUTY_([0-3])_HTTP_([1-5]\d{2})_(LEDGER_NOT_ACTIVE|COMPANY_NOT_PARTICIPATING|OTHER)\b/u);
-      if (review) Object.assign(receipt.suite.firstFailure, {
-        approvalDutyIndex: Number(review[1]), expectedStatus: 201, receivedStatus: Number(review[2]), reason: review[3]
-      });
-    }
-  }
-  if (scope === 'issue404' || scope === 'issue404_349' || scope === 'issue404_350') {
-    const failedCases = rows.slice(0, titles.length).flatMap((row, index) =>
-      row.status === 'failed' ? [{ index, ...summarizeFirstFailure(file, row, true) }] : []);
-    if (failedCases.length) receipt.suite.failedCases = failedCases;
-  }
+
 }
 
 async function main() {

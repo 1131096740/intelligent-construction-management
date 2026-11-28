@@ -128,7 +128,8 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$work/installer.cjs,dst=/qualification/installer.cjs,readonly"
   --mount "type=bind,src=$plan/entry.cjs,dst=/qualification/issue-ordered-entry.cjs,readonly"
-  --mount "type=bind,src=$plan/profiles.cjs,dst=/qualification/issue-ordered-profiles.cjs,readonly")
+  --mount "type=bind,src=$plan/profiles.cjs,dst=/qualification/issue-ordered-profiles.cjs,readonly"
+  --mount "type=bind,src=$plan/post-business-checks.cjs,dst=/qualification/post-business-checks.cjs,readonly")
 if [[ -n $fixture_digest ]]; then
   args+=(--mount "type=bind,src=$work/fixture.ts,dst=/qualification/workspace/$spec,readonly")
 fi
