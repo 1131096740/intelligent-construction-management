@@ -156,6 +156,15 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
     }
     return;
   }
+  if (groupId === "issue400_funded_correction") {
+    const expected = ".github/task12-install-295/contract-finance/run-funded-353-ci.sh";
+    if (runner.kind !== "exactLedgerShell" || runner.path !== expected ||
+        Object.keys(runner).sort().join(",") !== "kind,path" ||
+        !statSync(resolveRepositoryPath(expected, "353 funded PostgreSQL 入口"), { throwIfNoEntry: false })?.isFile()) {
+      fail("funded 只允许固定的 353 PostgreSQL 隔离入口");
+    }
+    return;
+  }
   if (groupId === gate334.historicalTakeoverGroup || runner.kind === "exactLedgerShell") {
     if (groupId !== gate334.historicalTakeoverGroup || runner.kind !== "exactLedgerShell" ||
         runner.path !== gate334.runner || Object.keys(runner).sort().join(",") !== "kind,path" ||

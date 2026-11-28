@@ -14,7 +14,9 @@ const admitted=new Set([
   'issue420_approval_center','issue421_signed_settlement_ledger','issue421b_four_ledger','issue422_archives'
 ]);
 function commandFor353(groupId,sha,shard) {
-  if(!admitted.has(groupId)||shard) return undefined;
+  if(shard) return undefined;
+  if(groupId==='issue400_funded_correction') return ['.github/task12-install-295/contract-finance/run-funded-353-ci.sh',sha];
+  if(!admitted.has(groupId)) return undefined;
   const command=previous.commandFor352(groupId,sha,shard);
   if(!command) return undefined;
   return command.map(value=>value==='--company-history-352'?'--payment-refund-353':

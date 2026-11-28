@@ -59,3 +59,18 @@ test('new issue mappings preserve source, fixture, role keys, stages and origina
  assert.deepEqual(gate.commandFor353('issue417_history_expense','candidate'),[
   '.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh','candidate','issue417','--payment-refund-353']);
 });
+
+test('funded case is registered, selected by CI, and dispatches its exact 353 runner',()=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const sha='c'.repeat(40),group=manifest.coveredGroups.find(row=>row.id==='issue400_funded_correction');
+  assert.equal(group.testFiles[0].path,'services/api/src/database/issue400-funded-correction.http.pg.spec.ts');
+  assert.deepEqual(gate.commandFor353(group.id,sha),['.github/task12-install-295/contract-finance/run-funded-353-ci.sh',sha]);
+  assert.equal(gate.commandFor353(group.id,sha,'unexpected'),undefined);
+  const {resolveGroupCommand}=require('./run-database-dynamic-gate-local.cjs');
+  const command=resolveGroupCommand(group,{candidateSha:sha,migrationCount:353});
+  assert.equal(command.command,'bash'); assert.equal(command.args.at(-1),sha);
+  const workflow=fs.readFileSync(path.resolve(__dirname,'../../../.github/workflows/ci.yml'),'utf8');
+  assert.match(workflow,/^          - issue400_funded_correction$/m);
+  assert.match(workflow,/m.inventory.remainingTests!==0 \|\| m.inventory.remainingFiles!==0/);
+  assert.ok(manifest.remainingFiles.some(file=>file.path.endsWith('/task426-sealed-text-direct.http.pg.spec.ts')));
+});
