@@ -47,7 +47,7 @@ describe("issue 413 construction enterprise paid PostgreSQL", () => {
           const response = await fetch(`${await app.getUrl()}/projects/${fixture.projectId}/affiliate-payment-facts`, {
             method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
             body: JSON.stringify({ contractLedgerId: fixture.contractLedgerId, counterpartyName: fixture.counterpartyName,
-              paidAt: "2026-11-01", amountCents: "1000", paymentKind: "normal", basisType: "oral", idempotencyKey: randomUUID() })
+              paidAt: "2026-11-01", amountCents: "1000", paymentKind: "normal", externalPaymentReference: `A25-${fixture.prefix}`, basisType: "oral", idempotencyKey: randomUUID() })
           });
           expect(response.status).toBe(400);
           expect(await response.json()).toMatchObject({ message: "正常施工企业付款必须关联已确认合同和已确认结算" });
