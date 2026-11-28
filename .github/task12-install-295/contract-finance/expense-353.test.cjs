@@ -20,9 +20,10 @@ test('353 stages all original expense lanes and retains historical negative and 
    execFileSync(process.execPath,['--check',path.join(next,file)]);
  const installer=fs.readFileSync(path.join(next,'installer.cjs'),'utf8');
  for(const text of ['PAYMENT_REFUND_353_RETURN_BRANCH_CHANGED','EXPENSE_353_GUARD_CHANGED','payment353CatalogPreserved','paymentRefundForward']) assert.ok(installer.includes(text),text);
+ fs.writeFileSync(path.join(dir,'source.json'),JSON.stringify({sourceSha:'b'.repeat(40),mode:'payment-refund-353',migrationCount:353}));
  for(const lane of ['execution','finance','receipt']) {
    const r=spawnSync('bash',[path.join(plan,'run-expense.sh'),root,dir,'a'.repeat(40),dir,lane,'--payment-refund-353']);
-   assert.equal(r.status,64,`${lane} live mode must remain closed`);
+   assert.equal(r.status,65,`${lane} must reject a source SHA mismatch before execution`);
  }
 });
 
