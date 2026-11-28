@@ -44,12 +44,34 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.jg_payment_effective_state_v1(text) FROM PUBLIC;
 
+-- Old DATE writes may have lost a day. Require the immutable refund audit to
+-- agree with each stored day instead of guessing a correction for old data.
+CREATE FUNCTION public.jg_verified_refund_earliest_v1(execution_id text)
+RETURNS date LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE earliest date;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public."PaymentExecutionRefund" r
+    WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id
+      AND (SELECT count(*) FROM public."AuditLog" a
+        WHERE a.action='payment.execution.refund' AND a."businessType"='payment_request'
+          AND a."businessId"=r."paymentRequestId" AND a.metadata->>'refundId'=r.id
+          AND a.metadata->>'executionId'=execution_id AND a.metadata->>'amountCents'=r."amountCents"::text
+          AND a.metadata->>'receivedAt'=r."receivedAt"::text) <> 1
+  ) THEN RAISE EXCEPTION 'payment_refund_date_requires_review' USING ERRCODE='23514'; END IF;
+  SELECT min(r."receivedAt") INTO earliest FROM public."PaymentExecutionRefund" r
+    WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id;
+  RETURN earliest;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.jg_verified_refund_earliest_v1(text) FROM PUBLIC;
+
 -- A confirmed correction cannot reduce a single execution below its refunds.
 -- The execution row is also locked by the refund path, so both transitions
 -- serialize before reading the existing facts.
 CREATE FUNCTION public.jg_payment_correction_refund_capacity()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE refunded NUMERIC; current_amount BIGINT; current_day DATE;
+DECLARE refunded NUMERIC; current_amount BIGINT; current_day DATE; first_refund_day DATE;
 BEGIN
   IF OLD.status = 'pending_confirm' AND NEW.status = 'confirmed' THEN
     PERFORM 1 FROM public."PaymentExecution" WHERE id = NEW."paymentExecutionId" FOR UPDATE;
@@ -65,6 +87,10 @@ BEGIN
     WHERE "executionType" = 'payment_execution' AND "paymentExecutionId" = NEW."paymentExecutionId";
     IF NEW."correctedAmountCents" < refunded THEN
       RAISE EXCEPTION 'payment_correction_below_refunded' USING ERRCODE = '23514';
+    END IF;
+    first_refund_day := public.jg_verified_refund_earliest_v1(NEW."paymentExecutionId");
+    IF first_refund_day IS NOT NULL AND NEW."correctedPaidAt" > first_refund_day THEN
+      RAISE EXCEPTION 'payment_correction_after_refund' USING ERRCODE = '23514';
     END IF;
   END IF;
   RETURN NEW;
@@ -132,7 +158,7 @@ BEGIN
   IF execution_amount IS NULL THEN
     RAISE EXCEPTION 'payment_execution_refund_original_missing' USING ERRCODE = '23503';
   END IF;
-  IF NEW."receivedAt" < execution_paid_at THEN
+  IF NEW."executionType" <> 'payment_execution' AND NEW."receivedAt" < execution_paid_at THEN
     RAISE EXCEPTION 'payment_execution_refund_before_payment' USING ERRCODE = '23514';
   END IF;
   IF NEW."receivedAt" > CURRENT_DATE THEN
@@ -167,11 +193,15 @@ $$;
 -- existing multi-kind guard remains SECURITY INVOKER with its other checks.
 CREATE FUNCTION public.jg_payment_refund_effective_capacity_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE maximum bigint; refunded numeric;
+DECLARE maximum bigint; current_day date; refunded numeric;
 BEGIN
   IF NEW."executionType" = 'payment_execution' THEN
     PERFORM 1 FROM public."PaymentExecution" WHERE id=NEW."paymentExecutionId" FOR UPDATE;
-    SELECT effective_amount INTO maximum FROM public.jg_payment_effective_state_v1(NEW."paymentExecutionId");
+    SELECT effective_amount, effective_day INTO maximum, current_day FROM public.jg_payment_effective_state_v1(NEW."paymentExecutionId");
+    PERFORM public.jg_verified_refund_earliest_v1(NEW."paymentExecutionId");
+    IF NEW."receivedAt" < current_day THEN
+      RAISE EXCEPTION 'payment_execution_refund_before_payment' USING ERRCODE='23514';
+    END IF;
     SELECT COALESCE(SUM("amountCents"),0) INTO refunded FROM public."PaymentExecutionRefund"
       WHERE "executionType"='payment_execution' AND "paymentExecutionId"=NEW."paymentExecutionId";
     IF refunded + NEW."amountCents" > maximum THEN
@@ -188,7 +218,7 @@ FOR EACH ROW EXECUTE FUNCTION public.jg_payment_refund_effective_capacity_v1();
 -- The backend authenticates and authorizes the user before this selector.
 -- It returns no snapshot, account, actor or audit information.
 CREATE FUNCTION public.jg_read_payment_refund_capacity_v1(payment_id text, execution_id text)
-RETURNS TABLE (effective_amount bigint, refunded_amount numeric)
+RETURNS TABLE (effective_amount bigint, effective_day date, refunded_amount numeric, first_refund_day date)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NOT (pg_catalog.has_column_privilege(session_user, 'public."PaymentRequest"', 'id', 'SELECT')
@@ -199,9 +229,10 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public."PaymentExecution" e JOIN public."PaymentRequest" p ON p.id=e."paymentRequestId"
                  WHERE p.id=payment_id AND e.id=execution_id) THEN RETURN; END IF;
-  RETURN QUERY SELECT s.effective_amount,
+  RETURN QUERY SELECT s.effective_amount, s.effective_day,
     (SELECT COALESCE(SUM(r."amountCents"),0) FROM public."PaymentExecutionRefund" r
-      WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id)
+      WHERE r."executionType"='payment_execution' AND r."paymentExecutionId"=execution_id),
+    public.jg_verified_refund_earliest_v1(execution_id)
   FROM public.jg_payment_effective_state_v1(execution_id) s;
 END;
 $$;

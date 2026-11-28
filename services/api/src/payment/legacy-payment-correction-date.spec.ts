@@ -54,7 +54,7 @@ it("retains old pending dates through read, request replay, confirmation and con
     user: { findUnique: async () => ({ isActive: true }) },
     userPosition: { findMany: async () => [{ positionId: "position" }] },
     position: { findMany: async () => [{ id: "position", key: "finance_director" }] },
-    $queryRaw: async () => [],
+    $queryRaw: async () => [{ first_refund_day: null }],
     paymentRequest: {
       findFirst: async () => ({ id: "payment" }),
       findUniqueOrThrow: async () => ({ id: "payment", code: "PAY", paidAmountCents, status: "paid",

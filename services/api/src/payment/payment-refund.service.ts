@@ -18,11 +18,19 @@ import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } fro
 const FINANCE_FACT_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 
 async function readRefundCapacity(tx: Prisma.TransactionClient, paymentId: string, executionId: string) {
-  const rows = await tx.$queryRaw<Array<{ effective_amount: bigint; refunded_amount: Prisma.Decimal }>>`
-    SELECT effective_amount, refunded_amount FROM public.jg_read_payment_refund_capacity_v1(${paymentId}, ${executionId})
-  `;
+  let rows: Array<{ effective_amount: bigint; effective_day: Date; refunded_amount: Prisma.Decimal }>;
+  try {
+    rows = await tx.$queryRaw`
+      SELECT effective_amount, effective_day, refunded_amount FROM public.jg_read_payment_refund_capacity_v1(${paymentId}, ${executionId})
+    `;
+  } catch (error) {
+    if (error instanceof Error && /payment_(?:refund_date|correction_history)_requires_review/.test(error.message)) {
+      throw new ConflictException("历史付款或退款日期待核对，请先核对原始记录");
+    }
+    throw error;
+  }
   if (rows.length !== 1) throw new ConflictException("付款退款额度无法核对，请刷新付款详情");
-  return { effective: rows[0].effective_amount, refunded: BigInt(rows[0].refunded_amount.toFixed(0)) };
+  return { effective: rows[0].effective_amount, effectiveDay: rows[0].effective_day, refunded: BigInt(rows[0].refunded_amount.toFixed(0)) };
 }
 
 function refundRejected(message: string) {
@@ -147,6 +155,9 @@ export class PaymentRefundService {
           throw new BadRequestException(`退款金额超过当前净已付，最多可退 ${this.formatYuan(payment.paidAmountCents)} 元`);
         }
         const capacity = await readRefundCapacity(tx, payment.id, execution.id);
+        if (chinaDateOnly(receivedAt) < chinaDateOnly(capacity.effectiveDay)) {
+          throw new BadRequestException("退款到账日期不能早于更正后的付款日期");
+        }
         const remaining = remainingRefundableCents(capacity.effective, capacity.refunded);
         if (amountCents > remaining) {
           throw new BadRequestException(`累计退款不得超过本笔有效实付 ${this.formatYuan(capacity.effective)} 元，当前最多可退 ${this.formatYuan(remaining > 0n ? remaining : 0n)} 元`);
@@ -196,7 +207,7 @@ export class PaymentRefundService {
             accountId,
             fundRegistrationId: fundingResult.registrationId,
             amountCents,
-            receivedAt,
+            receivedAt: new Date(`${chinaDateOnly(receivedAt)}T00:00:00.000Z`),
             reason,
             evidenceReference: input.evidenceReference?.trim() || null,
             recordedByUserId: actorUserId,

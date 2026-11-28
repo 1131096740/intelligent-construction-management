@@ -292,6 +292,21 @@ export class PaymentCorrectionService {
       if (correction.correctedAmountCents < (refunds._sum.amountCents ?? 0n)) {
         throw new ConflictException("更正后的实付金额不能低于本笔已退款金额");
       }
+      let capacity: Array<{ first_refund_day: Date | null }>;
+      try {
+        capacity = await tx.$queryRaw`
+          SELECT first_refund_day FROM public.jg_read_payment_refund_capacity_v1(${correction.paymentRequestId}, ${execution.id})
+        `;
+      } catch (error) {
+        if (error instanceof Error && /payment_(?:refund_date|correction_history)_requires_review/.test(error.message)) {
+          throw new ConflictException("历史付款或退款日期待核对，请先核对原始记录");
+        }
+        throw error;
+      }
+      if (capacity.length !== 1) throw new ConflictException("付款退款日期无法核对，请刷新付款详情");
+      if (capacity[0].first_refund_day && chinaDateOnly(effectiveCorrection.correctedPaidAt) > chinaDateOnly(capacity[0].first_refund_day)) {
+        throw new ConflictException("更正后的付款日期不能晚于已收到退款的日期");
+      }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${correction.paymentRequestId} FOR UPDATE`);
       const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId } });
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, correction.originalAmountCents, correction.correctedAmountCents);

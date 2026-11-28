@@ -282,6 +282,17 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       await expect(corrections.request(repeatPaymentId, confirmedExecution.id, fixture.staffUserId, {
         correctedAmountCents: "8000", correctedPaidAt: "2026-11-03", correctionReason: "核对历史日期", idempotencyKey: randomUUID()
       })).rejects.toThrow("日期与快照不一致");
+      // 旧退款 DATE 与审计输入日不一致时不得猜测或静默修改。
+      const oldRefund = await prisma.paymentExecutionRefund.create({ data: {
+        idempotencyKey: randomUUID(), paymentExecutionId: unclearExecutionId, paymentRequestId: repeatPaymentId,
+        projectId: fixture.projectId, amountCents: 100n, receivedAt: new Date("2026-11-19"),
+        reason: "历史退款日期偏移", recordedByUserId: fixture.staffUserId, payloadFingerprint: "e".repeat(64)
+      } });
+      await prisma.auditLog.create({ data: { actorUserId: fixture.staffUserId, action: "payment.execution.refund",
+        businessType: "payment_request", businessId: repeatPaymentId, metadata: {
+          refundId: oldRefund.id, executionId: unclearExecutionId, amountCents: "100", receivedAt: "2026-11-20"
+        } } });
+      await expect(refunds.capability(repeatPaymentId, fixture.staffUserId)).rejects.toThrow("日期待核对");
 
       // 同一申请的另一笔付款不能掩盖本笔有效实付的退款上限。
       const capPaymentId = randomUUID();
@@ -356,10 +367,23 @@ describe("issue 400 financial correction and refund PostgreSQL", () => {
       });
       expect((await refunds.capability(raisedPaymentId, fixture.staffUserId)).executions)
         .toContainEqual(expect.objectContaining({ executionId: raisedExecutionId, amountCents: "10000", refundableCents: "15000" }));
+      await expect(refunds.recordRefund(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
+        amountCents: "100", receivedAt: "2026-11-01", reason: "退款日期早于有效付款", accountId: fixture.accountId, idempotencyKey: randomUUID()
+      })).rejects.toThrow("退款到账日期不能早于更正后的付款日期");
+      expect(await prisma.paymentExecutionRefund.count({ where: { paymentExecutionId: raisedExecutionId } })).toBe(0);
       const raisedRefund = await refunds.recordRefund(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
         amountCents: "12000", receivedAt: "2026-11-20", reason: "上调后的退款", accountId: fixture.accountId, idempotencyKey: randomUUID()
       });
       expect(raisedRefund.netPaidCents).toBe("13000");
+      expect(raisedRefund.receivedAt).toBe("2026-11-20");
+      const laterDate = await corrections.request(raisedPaymentId, raisedExecutionId, fixture.staffUserId, {
+        correctedAmountCents: "15000", correctedPaidAt: "2026-11-21", correctionReason: "日期晚于退款", idempotencyKey: randomUUID()
+      });
+      await expect(corrections.confirm(laterDate.correctionId, fixture.directorUserId, {
+        confirmationPassword: "current-password", idempotencyKey: randomUUID()
+      })).rejects.toThrow("付款日期不能晚于已收到退款的日期");
+      expect((await prisma.paymentExecutionCorrection.findUniqueOrThrow({ where: { id: laterDate.correctionId } })).status).toBe("pending_confirm");
+      expect((await prisma.paymentRequest.findUniqueOrThrow({ where: { id: raisedPaymentId } })).paidAmountCents).toBe(13000n);
       await verifyDirectRefundCorrectionRace(prisma, databaseUrl, fixture, corrections);
 
       // 5) 财务主管本人发起、本人确认：必须填写自审原因。
@@ -432,8 +456,12 @@ async function verifyDirectRefundCorrectionRace(
     try {
       const primary = clients[0].$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM "PaymentExecution" WHERE id = ${executionId} FOR UPDATE`;
-        if (first === "refund") await tx.paymentExecutionRefund.create({ data: refundData });
-        else await tx.paymentExecutionCorrection.update({ where: { id: pending.correctionId }, data: confirmData });
+        if (first === "refund") {
+          const refund = await tx.paymentExecutionRefund.create({ data: refundData });
+          await tx.auditLog.create({ data: { actorUserId: fixture.staffUserId, action: "payment.execution.refund",
+            businessType: "payment_request", businessId: paymentId,
+            metadata: { refundId: refund.id, executionId, amountCents: "8000", receivedAt: "2026-11-20" } } });
+        } else await tx.paymentExecutionCorrection.update({ where: { id: pending.correctionId }, data: confirmData });
         ready();
         await proceed;
       }, { isolationLevel, timeout: 20000 }).catch(error => { failReady(error); throw error; });
