@@ -1,14 +1,15 @@
 #!/bin/bash
 set -euo pipefail
-[[ ( $# == 2 || ( $# == 3 && ( $3 == 346 || $3 == 349 || $3 == 350 || $3 == 352 ) ) ) && ( $2 == cold || $2 == warm ) ]] || exit 64
+[[ ( $# == 2 || ( $# == 3 && ( $3 == 346 || $3 == 349 || $3 == 350 || $3 == 352 || $3 == 353 ) ) ) && ( $2 == cold || $2 == warm ) ]] || exit 64
 work=$1
 lane=$2
 count=${3:-346}
 mode=expense-witness-$count
-if [[ $count == 350 || $count == 352 ]]; then
+if [[ $count == 350 || $count == 352 || $count == 353 ]]; then
   [[ $count != 350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   mode=signed-settlement-350
   if [[ $count == 352 ]]; then mode=company-history-352; fi
+  if [[ $count == 353 ]]; then mode=payment-refund-353; fi
 fi
 plan=$(cd "$(dirname "$0")" && pwd -P)
 base=$(cd "$plan/.." && pwd -P)
@@ -20,8 +21,11 @@ fi
 if (( count >= 350 )); then
   git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-350.patch"
 fi
-if (( count == 352 )); then
+if (( count >= 352 )); then
   git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-352.patch"
+fi
+if (( count == 353 )); then
+  git -C "$work" apply --unidiff-zero "$base/expense-witness/installer-353.patch"
 fi
 canonical=$(node -p 'require(process.argv[1]).installerSha256' "$base/$mode-profile.cjs")
 [[ $(shasum -a 256 "$work/installer.cjs" | cut -d ' ' -f1) == "$canonical" ]] || exit 65
@@ -34,8 +38,11 @@ if [[ $lane == warm ]]; then
   if (( count >= 350 )); then
     git -C "$work" apply -p0 --unidiff-zero "$plan/installer-pol275-350.patch"
   fi
-  if (( count == 352 )); then
+  if (( count >= 352 )); then
     git -C "$work" apply -p0 --unidiff-zero "$plan/installer-pol275-352.patch"
+  fi
+  if (( count == 353 )); then
+    git -C "$work" apply -p0 --unidiff-zero "$plan/installer-pol275-353.patch"
   fi
   expected=$(node -p 'require(process.argv[1]).warmInstallerSha256' "$plan/exact-$count.cjs")
   [[ $(shasum -a 256 "$work/installer.cjs" | cut -d ' ' -f1) == "$expected" ]] || exit 65

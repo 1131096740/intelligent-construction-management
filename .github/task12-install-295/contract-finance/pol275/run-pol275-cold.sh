@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
 if [[ ${5-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 count=295
 mode=()
@@ -16,6 +16,7 @@ case ${5-} in
   --expense-witness-346) count=346; mode=(--expense-witness-346) ;;
   --expense-witness-349) count=349; mode=(--expense-witness-349) ;;
   --signed-settlement-350) count=350; mode=(--signed-settlement-350) ;;
+  --payment-refund-353) count=353; mode=(--payment-refund-353) ;;
   --company-history-352) count=352; mode=(--company-history-352) ;;
 esac
 purpose="ORIGINAL_POL275_COLD_EXACT_$count"
@@ -82,7 +83,14 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$evidence,dst=/qualification/workspace/services/api/prisma/pol275-original-evidence.cjs,readonly"
   --mount "type=bind,src=$plan/pol275-cold-entry.cjs,dst=/qualification/pol275-cold-entry.cjs,readonly")
 args+=(--mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
-if (( count == 352 )); then
+if (( count == 353 )); then
+  for file in payment-refund-353-profile.cjs finance-adjacent-payment-353.cjs; do
+    args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
+  done
+  args+=(--mount "type=bind,src=$plan/exact-352.cjs,dst=/qualification/exact-352.cjs,readonly"
+    --mount "type=bind,src=$base/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
+fi
+if (( count >= 352 )); then
   args+=(--mount "type=bind,src=$base/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly"
     --mount "type=bind,src=$plan/exact-350.cjs,dst=/qualification/exact-350.cjs,readonly")
 fi
