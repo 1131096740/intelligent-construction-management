@@ -394,12 +394,12 @@ run("corrects an actually funded payment and preserves account facts", async () 
     expect(cashOpening.status).toBe(201);
     const available = await json(`/fund-accounts/${encodeURIComponent(scopeKey)}`, finance);
     expect(available.status).toBe(200);
-    const source = available.body.sources.find((value: { amountYuan: string }) => Number(value.amountYuan) >= 25);
+    const source = available.body.sources.find((value: { amountYuan: string }) => Number(value.amountYuan) >= 15);
     expect(source).toBeDefined();
     const transfer = await json("/fund-account-transfers", finance, {
       sourceScopeKey: scopeKey, destinationScopeKey: "public_cash", expectedRegistrationId: available.body.currentRegistrationId,
       transferredOn: plan.paidAt.slice(0, 10), idempotencyKey: randomUUID(), evidenceReference: "虚构资金占用",
-      lines: [{ sourceBatchId: source.id, amountYuan: "25" }]
+      lines: [{ sourceBatchId: source.id, amountYuan: "15" }]
     });
     expect(transfer.status).toBe(201);
     const insufficient = await corrections.request(payment.id, executionId, plan.ids.actor, {
