@@ -35,3 +35,10 @@ test('local dynamic runner admits exact 353 refund scope and rejects an unported
   assert.throws(()=>resolveGroupCommand({...group,id:'payment_execution'},{candidateSha:sha,migrationCount:353}),/353 PostgreSQL 动态组未接入/);
   assert.throws(()=>resolveGroupCommand(group,{migrationCount:353}),/完整候选 SHA/);
 });
+
+test('full gate refuses registered tests that lack a 353 orchestration',()=>{
+  const {assertExecutionArguments}=require('./run-database-dynamic-gate-local.cjs');
+  const options={candidateSha:'a'.repeat(40),confirmation:manifest.executionPolicy.confirmation,groups:[],automaticOnly:true};
+  assert.throws(()=>assertExecutionArguments(options,manifest),/完整动态门存在未编排测试/);
+  assert.doesNotThrow(()=>assertExecutionArguments({...options,automaticOnly:false,groups:['issue400_financial_correction_refund']},manifest));
+});

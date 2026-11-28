@@ -26,14 +26,14 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 112,
-    "fullyPendingSuites": 92,
+    "pendingFiles": 114,
+    "fullyPendingSuites": 94,
     "partiallyPendingSuites": 20,
-    "pendingTests": 639,
+    "pendingTests": 641,
     "coveredFiles": 112,
     "coveredTests": 639,
-    "remainingFiles": 0,
-    "remainingTests": 0
+    "remainingFiles": 2,
+    "remainingTests": 2
   },
   "coveredGroups": [
     {
@@ -1158,7 +1158,30 @@
       "state": "executable_local_runner"
     }
   ],
-  "remainingFiles": [],
+  "remainingFiles": [
+    {
+      "path": "services/api/src/database/issue400-funded-correction.http.pg.spec.ts",
+      "pendingTests": 1,
+      "suiteStatus": "fully_pending",
+      "runFlag": "RUN_TASK400_FUNDED_CORRECTION",
+      "databaseEnv": [
+        "DATABASE_URL",
+        "TASK398_OWNER_URL"
+      ],
+      "reason": "missing_disposable_pg16_orchestration"
+    },
+    {
+      "path": "services/api/src/database/task426-sealed-text-direct.http.pg.spec.ts",
+      "pendingTests": 1,
+      "suiteStatus": "fully_pending",
+      "runFlag": "RUN_TASK425_TEXT_FINANCE",
+      "databaseEnv": [
+        "DATABASE_URL",
+        "TASK398_OWNER_URL"
+      ],
+      "reason": "missing_disposable_pg16_orchestration"
+    }
+  ],
   "executionInventory": {
     "ciEligible": {
       "groups": 45,

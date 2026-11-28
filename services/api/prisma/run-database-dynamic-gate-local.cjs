@@ -504,6 +504,9 @@ function assertExecutionArguments(options, manifest) {
       `--execute 必须提供 --confirm ${manifest.executionPolicy.confirmation}`
     );
   }
+  if (options.groups.length === 0 && manifest.remainingFiles?.length > 0) {
+    fail("完整动态门存在未编排测试：" + manifest.remainingFiles.map(file => file.path).join(", "));
+  }
   const selected = groupsForInvocation(manifest, options);
   if (selected.some(group => group.id === TASK01_GROUP)) {
     if (options.groups.length !== 1 || options.groups[0] !== TASK01_GROUP || selected.length !== 1) {
