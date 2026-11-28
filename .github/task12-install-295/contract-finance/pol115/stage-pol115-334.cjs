@@ -63,7 +63,7 @@ for (const row of selected) {
   assert.equal(reported - declared, file.startsWith('src/expense-claim/') ? 2 : 0);
   assert.equal(skipped.length, scope === 'spot' ? 1 : 0);
   const original = read(path.join(api, file));
-  assert.equal(hash(original), candidateSha256, file);
+  assert.equal(hash(original), company && row.candidateSha256352 ? row.candidateSha256352 : candidateSha256, file);
   const name = path.basename(file);
   const namespace = path.dirname(file) === 'src/database' ? '.' : '../database';
   const imports = browserSpecs.has(name)

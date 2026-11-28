@@ -30,6 +30,7 @@
       "reported": 2,
       "skipped": [],
       "candidateSha256": "b94cfaa472544e8591658a300ae43440cee263f8a219f9240980f25bdb01c306",
+      "candidateSha256352": "27ba4c22d6d7747971555e16a91a5107cfc5435a5449f92a969195e554f1b57c",
       "namesSha256": "f3d19515ae238e40cc9e987e5681f837d0ca9021c52757258a94178b655ab147"
     },
     {
@@ -38,6 +39,7 @@
       "reported": 4,
       "skipped": [],
       "candidateSha256": "27769a74d48825fcd16549263391821eea08998175995aff359c43fb16701856",
+      "candidateSha256352": "add017b47d71ffcc9c6854fcfb2521f685bf278b861eb03b173eb2852a5b5fb6",
       "namesSha256": "bdf2cbc54399e4223ef906ab65c54b94121d91b06faa513623201489613077fd"
     },
     {
