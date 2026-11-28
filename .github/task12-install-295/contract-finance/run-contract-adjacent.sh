@@ -157,7 +157,6 @@ if [[ ${7-} == --host-only ]]; then
   printf 'CONTRACT_ADJACENT_%s_HOST_READY sha=%s lane=%s material=%s\n' "${6##*-}" "$sha" "$lane" "$work"
   exit 0
 fi
-if [[ ${6-} == --payment-refund-353 ]]; then exit 64; fi
 build=$(cd "$4" && pwd -P)
 image=$(cat "$build/image.id")
 fingerprint=$(cat "$build/context.sha256")

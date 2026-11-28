@@ -103,3 +103,10 @@ test('POL113/POL114 and POL115/workbench remain a complete matrix',()=>{
  }
  assert.equal(gate.commandFor353('pol113_pol115_business_entries','candidate','unknown'),undefined);
 });
+
+test('contract lanes keep their original 352 scope at the 353 terminal',()=>{
+ for(const id of ['contract_template_scenario','contract_settlement_v2','settlement_draft_lifecycle']) {
+  const original=old.commandFor352(id,'candidate');
+  assert.deepEqual(gate.commandFor353(id,'candidate'),original.map(x=>x==='--company-history-352'?'--payment-refund-353':x));
+ }
+});
