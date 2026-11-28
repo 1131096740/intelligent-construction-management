@@ -227,11 +227,13 @@
     ],
     "ProjectNecessaryExpenseReserveReplacement": [
       "id",
-      "reserveEntryId"
+      "reserveEntryId",
+      "operatingImpactEntryId"
     ],
     "ProjectFundDisputeReplacement": [
       "id",
-      "disputeEntryId"
+      "disputeEntryId",
+      "operatingImpactEntryId"
     ]
   },
   "insert": {
