@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { stripVTControlCharacters } = require('node:util');
 const { admitSource } = require('./install-only292.cjs');
 const { withCombined334HistoricalSettlement, withCombinedExpenseWitness, withCombinedExpenseWitness349,
-  withCombinedSignedSettlement350, withCombinedCompanyHistory352 } = require('./installer.cjs');
+  withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353 } = require('./installer.cjs');
 const { final } = require('./multi-witness.cjs');
 const historical = require('./historical-settlement-334-profile.cjs');
 const source = require('./contract-finance-source.json');
@@ -19,13 +19,14 @@ const { profileFor } = require('./issue-ordered-profiles.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
+const payment353 = source.mode === 'payment-refund-353';
 const company = source.mode === 'company-history-352';
 const signed = source.mode === 'signed-settlement-350';
 const precision = source.mode === 'expense-witness-349';
-const combined = company || signed || precision || source.mode === 'expense-witness-346';
+const combined = payment353 || company || signed || precision || source.mode === 'expense-witness-346';
 const expenseWitness = combined ? require('./expense-witness-346-profile.cjs') : null;
-const precisionProfile = company || signed || precision ? require('./expense-witness-349-profile.cjs') : null;
-const ledgerProfile = company ? require('./company-history-352-profile.cjs') : signed ? require('./signed-settlement-350-profile.cjs') : precisionProfile ?? expenseWitness ?? historical;
+const precisionProfile = payment353 || company || signed || precision ? require('./expense-witness-349-profile.cjs') : null;
+const ledgerProfile = payment353 ? require('./payment-refund-353-profile.cjs') : company ? require('./company-history-352-profile.cjs') : signed ? require('./signed-settlement-350-profile.cjs') : precisionProfile ?? expenseWitness ?? historical;
 const purpose = scope.toUpperCase() + '_ORIGINAL_' + source.migrationCount;
 const receipt = { schemaVersion: 1, purpose, sourceSha: source.sourceSha,
   stages: ['INPUTS'], status: 'STOPPED' };
@@ -99,6 +100,30 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
   )::text;`);
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
+  let paymentGrantsBefore;
+  const paymentGrantsSql = `SELECT json_build_object(
+    'restricted', NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls,
+    'functionCount', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.oid IN (to_regprocedure('public.jg_read_payment_refund_capacity_v1(text,text)'),
+        to_regprocedure('public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)'),
+        to_regprocedure('public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)'))
+      AND has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE')
+      AND NOT has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE WITH GRANT OPTION')
+      AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
+    FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime';`;
+  if (payment353) {
+    const grantBytes = fs.readFileSync(path.join(api, 'prisma/payment-financial-runtime-grants.sql'));
+    assert.equal(sha256(grantBytes), ledgerProfile.grantsSha256, 'PAYMENT_REFUND_353_GRANTS_SOURCE');
+    const grantScript = grantBytes.toString('utf8').replace('\\getenv runtime_role OPERATING_LEDGER_RUNTIME_ROLE', '\\set runtime_role jg_payment_refund_353_runtime');
+    assert.notEqual(grantScript, grantBytes.toString('utf8'), 'PAYMENT_REFUND_353_GRANTS_BINDING');
+    await sql(`CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
+      GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
+      GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`);
+    await sql(grantScript);
+    paymentGrantsBefore = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
+    assert.deepEqual(paymentGrantsBefore, { restricted: true, functionCount: 3 }, 'PAYMENT_REFUND_353_GRANTS_BEFORE');
+  }
   const work = fs.mkdtempSync(path.join(workDir, scope + '-'));
   const reportFile = path.join(work, 'jest.json');
   const secret = () => randomBytes(32).toString('hex');
@@ -131,6 +156,11 @@ async function consume({ ownerUrl, database, runId, workDir, candidateTree, sql 
       report?.testResults?.length === 1 && report.testResults[0].name === path.join(api, file) &&
       counts.registered === titles.length && counts.passed === titles.length && counts.skipped === 0 &&
       rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
+  if (payment353) {
+    const after = JSON.parse((await sql(paymentGrantsSql)).stdout.trim());
+    assert.deepEqual(after, paymentGrantsBefore, 'PAYMENT_REFUND_353_GRANTS_AFTER');
+    receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
+  }
   const firstFailed = rows.find(row => row.status === 'failed');
   if (firstFailed) {
     receipt.suite.firstFailure = summarizeFirstFailure(file, firstFailed,
@@ -159,6 +189,7 @@ async function main() {
   assert.equal(precision, profile.requiredMigrationCount === 349, 'ISSUE_ORDERED_PRECISION_SCOPE');
   assert.equal(signed, profile.requiredMigrationCount === 350, 'ISSUE_ORDERED_SIGNED_SCOPE');
   assert.equal(company, profile.requiredMigrationCount === 352, 'ISSUE_ORDERED_COMPANY_SCOPE');
+  assert.equal(payment353, profile.requiredMigrationCount === 353, 'ISSUE_ORDERED_PAYMENT_SCOPE');
   ledgerProfile.assertSource(source, final);
   if (combined) {
     const required = source.tails[profile.requiredMigrationCount - 296];
@@ -178,7 +209,10 @@ async function main() {
   }
   receipt.input = admitSource(root, root + '/source/services/api/prisma', root + '/source-seal.txt');
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
-  if (company) {
+  if (payment353) {
+    await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });
+    ledgerProfile.assertInstallation(receipt, source);
+  } else if (company) {
     await withCombinedCompanyHistory352(receipt, consume, { ...source, ...material });
     ledgerProfile.assertInstallation(receipt, source);
   } else if (signed) {

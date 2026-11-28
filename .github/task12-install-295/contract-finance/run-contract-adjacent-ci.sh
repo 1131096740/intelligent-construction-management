@@ -7,6 +7,14 @@ issue_lane=false
 signed_350=false
 company_352=false
 signed_issue_ordered=false
+payment_353=false
+if [[ ${3-} == --payment-refund-353 ]]; then
+  [[ $2 == issue400_353 && ( $# == 3 || ( $# == 4 && $4 == --host-only ) ) ]] || exit 64
+  payment_353=true
+  issue_lane=true
+  signed_issue_ordered=true
+  signed_issue_scopes=(issue400_353)
+fi
 if [[ ${3-} == --signed-settlement-350 ]]; then
   [[ ${GITHUB_ACTIONS:-} != true ]] || exit 64
   if [[ $2 == pol275 ]]; then
@@ -86,7 +94,7 @@ if [[ $issue_lane == false && ${2:-} == issue* ]]; then
   issue_lane=true
 fi
 
-[[ $signed_350 == true || $company_352 == true || $# == 2 || ( $# == 3 && ( $3 == --current-320 || $3 == --text-direct-330 ) && $2 != pol275 ) ||
+[[ $signed_350 == true || $company_352 == true || $payment_353 == true || $# == 2 || ( $# == 3 && ( $3 == --current-320 || $3 == --text-direct-330 ) && $2 != pol275 ) ||
   ( $# == 3 && $3 == --payment-remainder-331 && $2 != pol275 ) ||
   ( $# == 3 && $3 == --historical-settlement-334 && ( $2 == settlement || $2 == template || $2 == draft ||
     $2 == task398-standard || $2 == cash-handover || $2 == principal-return ||
