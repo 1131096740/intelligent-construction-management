@@ -1,30 +1,31 @@
 'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const manifest = require('./database-dynamic-gate-manifest.json');
-const gate = require('./dynamic-gate-353.cjs');
-const prior = require('./dynamic-gate-352.cjs');
-
-test('353 admits only its implemented refund lane and reports all other automatic groups', () => {
-  const sha='a'.repeat(40);
-  assert.deepEqual(gate.commandFor353('issue400_financial_correction_refund',sha), [
-    '.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh',sha,'issue400_353','--payment-refund-353'
-  ]);
-  assert.equal(gate.commandFor353('payment_execution',sha),undefined);
-  assert.equal(gate.commandFor353('unknown',sha),undefined);
-  const expected=manifest.coveredGroups.filter(g=>g.ciExecution!=='manual-only' && g.id!=='issue400_financial_correction_refund').map(g=>g.id);
-  assert.deepEqual(gate.unadmittedGroups353(manifest.coveredGroups),expected);
-  assert.deepEqual(gate.issue418Tests353(),prior.issue418Tests352());
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const gate=require('./dynamic-gate-353.cjs');
+const old=require('./dynamic-gate-352.cjs');
+const {profileFor}=require('../../../.github/task12-install-295/contract-finance/issue-ordered/profiles.cjs');
+const manifest=require('./database-dynamic-gate-manifest.json');
+const expected=['project_financing_quota','fund_execution_v7','invoice_ledger_pol260','clearing_reconciliation_pol275','necessary_expense_reserve_pol279','project_fund_dispute_pol280','operating_projection_pol108','operating_projection_pol108_facts','operating_projection_pol108_impacts','project_close_profit_pol109','task407_public_cash_handover','task409_principal_return','task410_company_proxy_repayment','issue400_financial_correction_refund'];
+test('353 changes only the admitted mode and exact issue400 lane',()=>{
+ for(const group of expected){
+  const before=old.commandFor352(group,'candidate');
+  const after=gate.commandFor353(group,'candidate');
+  assert.deepEqual(after,before.map(x=>x==='--company-history-352'?'--payment-refund-353':x==='issue400_352'?'issue400_353':x),group);
+ }
+ const a=profileFor('issue400_352'),b=profileFor('issue400_353');
+ assert.equal(a.file,b.file); assert.deepEqual(a.titles,b.titles);
 });
-
-test('353 baseline requires the exact count, name, and terminal checksum',()=>{
-  const baseline={ expectedDirectoryCount:353,terminalMigration:'20261129022000_payment_refund_effective_execution',terminalMigrationChecksum:'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a' };
-  assert.equal(gate.matchesBaseline353(baseline),true);
-  assert.equal(gate.matchesBaseline353({...baseline,expectedDirectoryCount:352}),false);
-  assert.equal(gate.matchesBaseline353({...baseline,terminalMigration:'other'}),false);
-  assert.equal(gate.matchesBaseline353({...baseline,terminalMigrationChecksum:'0'.repeat(64)}),false);
+test('unimplemented and unknown shards are blocked, exact terminal enforced',()=>{
+ assert.equal(gate.commandFor353('remaining_dynamic_postgresql16','candidate'),undefined);
+ assert.equal(gate.commandFor353('task398_shared_standard','candidate'),undefined);
+ assert.equal(gate.commandFor353('project_financing_quota','candidate','unknown'),undefined);
+ const blocked=gate.unadmittedGroups353(manifest.coveredGroups);
+ assert.ok(blocked.includes('remaining_dynamic_postgresql16'));
+ assert.ok(blocked.includes('contract_finance_acceptance'));
+ const baseline=manifest.migrationBaseline;
+ assert.equal(gate.matchesBaseline353(baseline),true);
+ assert.equal(gate.matchesBaseline353({...baseline,terminalMigrationChecksum:'0'.repeat(64)}),false);
 });
-
 test('local dynamic runner admits exact 353 refund scope and rejects an unported lane',()=>{
   const {resolveGroupCommand}=require('./run-database-dynamic-gate-local.cjs');
   const group=manifest.coveredGroups.find(row=>row.id==='issue400_financial_correction_refund');

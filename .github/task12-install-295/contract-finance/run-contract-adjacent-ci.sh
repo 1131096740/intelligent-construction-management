@@ -9,6 +9,13 @@ company_352=false
 signed_issue_ordered=false
 payment_353=false
 if [[ ${3-} == --payment-refund-353 ]]; then
+  payment_353=true
+  case "${2-}" in
+    pol275)
+      [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64 ;;
+    v7|invoice|pol279|pol280|pol108-core|pol108-facts|pol108-impacts|pol109|cash-handover|principal-return|company-proxy|pfq|core-payment)
+      [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64 ;;
+    *)
   [[ $# == 3 || ( $# == 4 && $4 == --host-only ) ]] || exit 64
   scopes=$(node - "$plan/issue-ordered/profiles.cjs" "$2" <<'JS'
 const [file,lane]=process.argv.slice(2);
@@ -25,10 +32,12 @@ if(selected.length===0 || selected.some(scope=>!allowed.includes(scope))) proces
 process.stdout.write(selected.join(' '));
 JS
   ) || exit 64
-  payment_353=true
   issue_lane=true
   signed_issue_ordered=true
   read -r -a signed_issue_scopes <<< "$scopes"
+      ;;
+  esac
+
 fi
 if [[ ${3-} == --signed-settlement-350 ]]; then
   [[ ${GITHUB_ACTIONS:-} != true ]] || exit 64
@@ -162,12 +171,32 @@ if [[ $lane == task398-ledger-loss && ${3:-} != --text-direct-330 && ${3:-} != -
 if [[ $lane == task398-competition && ${3:-} != --expense-witness-346 && $company_352 != true ]]; then exit 64; fi
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-contract-adjacent.XXXXXXXX")
-if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true ) && $lane == pol275 && ${5-} == --host-only ) ]]; then
+if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true || $payment_353 == true ) && $lane == pol275 && ${5-} == --host-only ) ]]; then
   bash "$plan/prepare.sh" "$root" "$sha" "$work/source" "$3"
   if [[ $signed_issue_ordered == true ]]; then
     for scope in "${signed_issue_scopes[@]}"; do
       bash "$plan/issue-ordered/run.sh" "$root" "$work/source" "$sha" "$work" "$scope" --host-only
     done
+  elif [[ $payment_353 == true ]]; then
+    case "$lane" in
+      v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
+      pol108-core|pol108-facts|pol108-impacts) bash "$plan/run-pol108.sh" "$root" "$work/source" "$sha" "$work" "${lane#pol108-}" "$3" --host-only ;;
+      pol109) bash "$plan/run-pol109.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      cash-handover|principal-return) bash "$plan/run-task398-cash-principal.sh" "$root" "$work/source" "$sha" "$work" "$lane" --host-only ;;
+      company-proxy) bash "$plan/run-task410-company-proxy.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
+      pfq) bash "$plan/run-pfq.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      core-payment) bash "$plan/run-core-payment.sh" "$work/source" "$sha" --host-only core "$3" ;;
+      pol275)
+        bash "$plan/pol275/run-pol275-cold.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only
+        git -C "$root" merge-base --is-ancestor "$4" "$sha"
+        git -C "$root" worktree add --detach "$work/predecessor" "$4"
+        trap 'git -C "$root" worktree remove "$work/predecessor"' EXIT
+        bash "$plan/prepare.sh" "$work/predecessor" "$4" "$work/predecessor-source"
+        bash "$plan/pol275/run-pol275.sh" "$work/predecessor" "$work/predecessor-source" "$4" "$work" collision --host-only
+        bash "$plan/pol275/prepare-warm-image.sh" "$root" "$work/source" "$sha" "$work/warm" "$3"
+        bash "$plan/pol275/run-pol275.sh" "$root" "$work/source" "$sha" "$work/warm" warm "$3" --host-only ;;
+      *) exit 64 ;;
+    esac
   elif [[ $company_352 == true ]]; then
     case "$lane" in
       historical-takeover-a28) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" --a28-continuation --host-only ;;
