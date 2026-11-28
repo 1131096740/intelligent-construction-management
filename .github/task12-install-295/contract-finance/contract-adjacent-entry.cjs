@@ -92,7 +92,10 @@ async function main(){
     const installCurrent=expenseWitness?withCombinedExpenseWitness:historical?withCombined334HistoricalSettlement:upwardArchive?withCombined332UpwardArchive:
       paymentRemainder?withCombined331PaymentRemainder:textDirect?withCombined330TextAgreement:withCombined320ContractPayment;
     const material={sourceTree:source.sourceTree,migrations:root+'/workspace/services/api/prisma/migrations',tails:source.tails};
-    if(signed) await signed.install(receipt,consume,source);
+    if(signed) {
+      await signed.install(receipt,consume,source);
+      if(count===353) require('./contract-adjacent-consumer-check.cjs').assertConsumerFinished(receipt);
+    }
     else if(precision) await withCombinedExpenseWitness349(receipt,consume,{...source,...material});
     else if(expenseWitness) await installCurrent(receipt,consume,material,count);
     else await installCurrent(receipt,consume,material);
@@ -134,7 +137,7 @@ async function main(){
 }
 
 main().catch(error=>{
-  const code=error.code??error.message;
+  const code=receipt.consumerFailure?.code??error.code??error.message;
   receipt.failure={stage:receipt.stages.at(-1),
     code:typeof code==='string'&&/^[A-Z0-9_]+$/u.test(code)?code:'ORIGINAL_CONTRACT_ADJACENT_295_FAILED',
     sqlstate:error.sqlstate,prismaCode:error.prismaCode,migrationCause:error.migrationCause,

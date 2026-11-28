@@ -11,3 +11,13 @@ test('353 draft retains the original 352 fixture apart from its exact migration 
  assert.equal(current,old.replace('Draft 352 runner','Draft 353 runner').replace('EXPECTED_MIGRATION_COUNT !== 352','EXPECTED_MIGRATION_COUNT !== 353').replace('完整 352 个迁移','完整 353 个迁移'));
  assert.equal(createHash('sha256').update(current).digest('hex'),require('./contract-adjacent-profiles.json').draft353FixtureSha256);
 });
+
+test('consumer failure stops before settlement results and preserves the recorded first error',()=>{
+ const {assertConsumerFinished}=require('./contract-adjacent-consumer-check.cjs');
+ const receipt={consumerFailure:{kind:'CONSUMER_SETUP_OR_PROCESS_FAILURE',code:'FIRST_BUSINESS_FAILURE'},postBusinessChecks:[{label:'guards',status:'failed'}],cleanup:'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT'};
+ assert.throws(()=>assertConsumerFinished(receipt),/CONTRACT_ADJACENT_353_CONSUMER_FAILED/);
+ assert.equal(receipt.consumerFailure.code,'FIRST_BUSINESS_FAILURE');
+ assert.equal(receipt.postBusinessChecks[0].status,'failed');
+ assert.equal(receipt.cleanup,'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT');
+ assert.doesNotThrow(()=>assertConsumerFinished({}));
+});

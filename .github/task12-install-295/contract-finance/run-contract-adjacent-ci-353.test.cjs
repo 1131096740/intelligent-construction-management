@@ -22,7 +22,7 @@ test('353 matrices preserve all original titles through ordered profile scope li
  assert.deepEqual(scopes(dispatch('issue404_matrix_353','--host-only')),['issue404_353','issue426_a01_353']);
 });
 test('unadapted ordinary, unknown, historical and invalid argument lanes are rejected',()=>{
- for(const lane of ['payment-execution','issue417','issue404_matrix_352','issue400_352','issue999_353','toString']) assert.equal(dispatch(lane).status,64,lane);
+ for(const lane of ['template','settlement','draft','issue404_matrix_352','issue400_352','issue999_353','toString']) assert.equal(dispatch(lane).status,64,lane);
  assert.equal(dispatch('issue400_353','--unexpected').status,64);
  assert.equal(dispatch('issue400_353','--host-only','extra').status,64);
 });

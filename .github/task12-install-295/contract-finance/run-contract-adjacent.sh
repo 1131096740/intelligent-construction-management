@@ -204,7 +204,7 @@ if [[ ${6-} == --signed-settlement-350 || ${6-} == --company-history-352 || ${6-
   fi
 fi
 if [[ ${6-} == --payment-refund-353 ]]; then
-  for file in payment-refund-353-profile.cjs payment-execution-353.cjs; do
+  for file in payment-refund-353-profile.cjs payment-execution-353.cjs contract-adjacent-consumer-check.cjs; do
     args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
   done
   args+=(--mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
