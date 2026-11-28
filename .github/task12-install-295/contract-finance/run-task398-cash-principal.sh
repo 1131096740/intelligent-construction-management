@@ -14,21 +14,23 @@ case "$scope" in cash-handover|principal-return|cash-transfer|project-advance|pr
 
 count=$(node -e '
   const source=require(process.argv[1]);
-  const count=source.mode==="company-history-352"?352:source.mode==="signed-settlement-350"?350:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
+  const count=source.mode==="payment-refund-353"?353:source.mode==="company-history-352"?352:source.mode==="signed-settlement-350"?350:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
   if(source.sourceSha!==process.argv[2]||source.migrationCount!==count)process.exit(1);
   if(count===332) require(process.argv[3]).assertSource(source,process.argv[2],require(process.argv[4]).final);
   if(count===334) require(process.argv[5]).assertSource(source,require(process.argv[4]).final);
   if(count===346) require(process.argv[6]).assertSource(source,require(process.argv[4]).final);
   if(count===349) require(process.argv[7]).assertSource(source,require(process.argv[4]).final);
   if(count===350) require(process.argv[8]).assertSource(source,require(process.argv[4]).final);
+  if(count===353) require(process.argv[10]).assertSource(source,require(process.argv[4]).final);
   if(count===352) require(process.argv[9]).assertSource(source,require(process.argv[4]).final);
   console.log(count);
-' "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan/expense-witness-346-profile.cjs" "$plan/expense-witness-349-profile.cjs" "$plan/signed-settlement-350-profile.cjs" "$plan/company-history-352-profile.cjs")
-if [[ $count == 350 || $count == 352 ]]; then
+' "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan/expense-witness-346-profile.cjs" "$plan/expense-witness-349-profile.cjs" "$plan/signed-settlement-350-profile.cjs" "$plan/company-history-352-profile.cjs" "$plan/payment-refund-353-profile.cjs")
+if [[ $count == 350 || $count == 352 || $count == 353 ]]; then
   [[ ( $count != 350 || ${GITHUB_ACTIONS:-} != true ) && ( $scope == cash-handover || $scope == principal-return ) ]] || exit 64
   [[ $plan == "$repo/.github/task12-install-295/contract-finance" ]] || exit 65
   selected=signed-settlement-350
   if [[ $count == 352 ]]; then selected=company-history-352; fi
+  if [[ $count == 353 ]]; then selected=payment-refund-353; fi
   cmp -s "$prepared/source.json" <(node "$plan/check-ledger.cjs" "$repo" "$sha" "--$selected") || exit 65
   node - "$plan" "$prepared" "$selected" <<'JS'
 const [plan,prepared,selected]=process.argv.slice(2);
@@ -52,7 +54,7 @@ if (( count >= 346 )); then
   node -e 'require("node:assert/strict").equal(require(process.argv[1]).sourceTree, process.argv[2])' \
     "$prepared/source.json" "$(git -C "$repo" rev-parse "$sha^{tree}")"
 fi
-if [[ ${6-} == --host-only && $count != 334 && $count != 346 && $count != 349 && $count != 350 && $count != 352 ]]; then exit 64; fi
+if [[ ${6-} == --host-only && $count != 334 && $count != 346 && $count != 349 && $count != 350 && $count != 352 && $count != 353 ]]; then exit 64; fi
 
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-finance-$scope.XXXXXXXX")
 python3 "$plan/stage-task398-cash-principal.py" \
@@ -101,9 +103,13 @@ if (( count >= 346 )); then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-cash-principal-350.patch"
       [[ $(runner_sha) == e9983aa3ada8414818293654ed74c0e73eceb31df1c6af2629a8a24ce9d6712c ]] || exit 65
     fi
-    if (( count == 352 )); then
+    if (( count >= 352 )); then
       patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-cash-principal-352.patch"
       [[ $(runner_sha) == 749d46cfe488a12e57990095d7372368901278e839ef728e54b0508ccf779ee0 ]] || exit 65
+    fi
+    if (( count == 353 )); then
+      patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-cash-principal-353.patch"
+      [[ $(runner_sha) == 04302728e969fba06627f735122ac0b413752df1d3aba4479cc6908ff2139842 ]] || exit 65
     fi
     node --check "$runner"
   fi
@@ -137,9 +143,13 @@ if (( count >= 346 )); then
     expected=$(node -p 'require(process.argv[1]).installerSha256' "$plan/signed-settlement-350-profile.cjs")
     [[ $(sha256sum "$installer" | cut -d' ' -f1) == "$expected" ]] || exit 65
   fi
-  if (( count == 352 )); then
+  if (( count >= 352 )); then
     git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-352.patch"
     [[ $(sha256sum "$installer" | cut -d' ' -f1) == ff94f00f81a0610558e405d0c7dbf17536c4db663276f12fe31fd336777ee98c ]] || exit 65
+  fi
+  if (( count == 353 )); then
+    git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-353.patch"
+    [[ $(sha256sum "$installer" | cut -d' ' -f1) == $(node -p 'require(process.argv[1]).installerSha256' "$plan/payment-refund-353-profile.cjs") ]] || exit 65
   fi
   chmod 0644 "$installer"
 fi
@@ -186,10 +196,16 @@ if (( count >= 350 )); then
     args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
   done
 fi
-if (( count == 352 )); then
+if (( count >= 352 )); then
   for file in company-history-352-profile.cjs payment-execution-352.cjs; do
     args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
   done
+fi
+if (( count == 353 )); then
+  for file in payment-refund-353-profile.cjs payment-execution-353.cjs finance-adjacent-payment-353.cjs; do
+    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+  done
+  args+=(--mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
