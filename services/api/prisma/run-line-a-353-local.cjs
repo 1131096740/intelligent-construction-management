@@ -11,7 +11,9 @@ function fail(code){process.stderr.write(code+'\n');process.exitCode=1;}
 function run(bin,argv,options={}){return spawnSync(bin,argv,{cwd:root,env:process.env,encoding:'utf8',...options});}
 function main(){
  if(args.some(arg=>!['--migrate-only','--diagnose-archive-gate'].includes(arg))) return fail('LINE_A_UNSUPPORTED_ARGUMENT');
- if(args.length || process.env.LINE_A_SKIP_CANDIDATE || process.env.LINE_A_KEEP === '1'){
+ const legacyMode=Boolean(args.length || process.env.LINE_A_SKIP_CANDIDATE || process.env.LINE_A_KEEP === '1');
+ if(legacyMode && process.env.LINE_A_REQUIRE_FULL_LEDGER === '1')return fail('LINE_A_FULL_LEDGER_INCOMPATIBLE_WITH_LEGACY');
+ if(legacyMode){
   process.stdout.write('LINE_A_EXPLICIT_LEGACY_CANDIDATE_MODE\n');
   const env={...process.env,LINE_A_SKIP_CANDIDATE:process.env.LINE_A_SKIP_CANDIDATE||'20261119004200'};
   const result=run(process.execPath,[legacy,...args],{env,stdio:'inherit'});

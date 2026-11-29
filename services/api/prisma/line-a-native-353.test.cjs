@@ -23,9 +23,20 @@ test('default dispatches exact candidate to full 353 original line A',()=>{
 test('rejects production, remote Docker, host-only and propagates failure',()=>{
  for(const x of [run([],{NODE_ENV:'production'}),run([],{DOCKER_HOST:'tcp://example.invalid:2375'}),run([],{JG432_DIRTY:'1'}),run(['--host-only'])]){assert.notEqual(x.status,0);assert.deepEqual(x.args,[]);}
  assert.equal(run([],{JG432_TEST_STATUS:'7'}).status,7);
+ assert.equal(run([],{LINE_A_REQUIRE_FULL_LEDGER:'1'}).status,0);
 });
 test('candidate and diagnose commands retain their legacy entry',()=>{
  const s=require('../../../package.json').scripts;
  assert.match(s['verify:line-a-real-db:candidate:local'],/run-line-a-real-db-local\.cjs/);
  assert.match(s['verify:line-a-real-db:diagnose-gate:local'],/run-line-a-real-db-local\.cjs --diagnose-archive-gate/);
+});
+
+test('full-ledger request cannot silently enter any legacy mode',()=>{
+ for(const [args,extra] of [
+  [['--migrate-only'],{}], [['--diagnose-archive-gate'],{}],
+  [[],{LINE_A_SKIP_CANDIDATE:'20261119004200'}], [[],{LINE_A_KEEP:'1'}],
+ ]){
+  const result=run(args,{LINE_A_REQUIRE_FULL_LEDGER:'1',...extra});
+  assert.notEqual(result.status,0);assert.match(result.stderr,/LINE_A_FULL_LEDGER_INCOMPATIBLE_WITH_LEGACY/);assert.deepEqual(result.args,[]);
+ }
 });
