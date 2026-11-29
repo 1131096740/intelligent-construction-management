@@ -1,0 +1,4 @@
+phase=SETUP
+exit_code=1
+container=removed
+final_exit_code=1

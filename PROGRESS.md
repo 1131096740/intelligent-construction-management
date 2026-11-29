@@ -2,7 +2,7 @@
 
 ## 2026-11-29 #427 切换准备
 
-#426 已关闭：开发验收候选 `fb89d50f89dbe5c0ce609deb94fd2327676dc075` 的证据与复用范围见 [#426 关闭回执](https://github.com/1131096740/intelligent-construction-management/issues/426#issuecomment-7247453534)。#427 尚未完成：[切换包](docs/progress/2026-11-29-issue-427-cutover-packet.md)已记录职责、同点备份、对账与回退草案；现网实际基线至最终目标的写后增量保存及幂等重放尚无已验全域方案，放写阻断。两表合成 PostgreSQL PITR、匿名卷清理及未启动容器挂载负控见[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/receipt.md)，不代表真实业务、对象或旧系统降级验证。 另有 fb89 原 core owner 业务后的合成 F 物理恢复：受限只读角色核对选定 26 表，原组保留 7 项跳过，运行回执未绑定 helper 摘要；[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/core353-f-first-failure.md)不覆盖文件、外部操作或旧系统降级。生产写入、恢复、迁移和部署仍须独立授权。
+#426 已关闭：开发验收候选 `fb89d50f89dbe5c0ce609deb94fd2327676dc075` 的证据与复用范围见 [#426 关闭回执](https://github.com/1131096740/intelligent-construction-management/issues/426#issuecomment-7247453534)。#427 尚未完成：[切换包](docs/progress/2026-11-29-issue-427-cutover-packet.md)已记录职责、同点备份、对账与回退草案；现网实际基线至最终目标的写后增量保存及幂等重放尚无已验全域方案，放写阻断。两表合成 PostgreSQL PITR、匿名卷清理及未启动容器挂载负控见[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/receipt.md)，不代表真实业务、对象或旧系统降级验证。 另有 fb89 原 core owner 业务后的合成 F 物理恢复：受限只读角色核对选定 26 表，原组保留 7 项跳过，运行回执未绑定 helper 摘要；[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/core353-f-first-failure.md)不覆盖文件、外部操作或旧系统降级。原生逻辑捕获另在两张合成表验证跨表提交、回滚与 slot 重复读取；[回执](docs/progress/evidence/2026-11-29-issue-427-logical/receipt.md)保留首败、第二批主体及挂载证据限制；第三批启动 ID/镜像 inspect 未单独绑定、宿主 PostgreSQL 复查输出未留存，不证明消费端幂等重放、文件或生产状态。生产写入、恢复、迁移和部署仍须独立授权。
 
 ## 2026-11-29 353 最终候选准备
 
