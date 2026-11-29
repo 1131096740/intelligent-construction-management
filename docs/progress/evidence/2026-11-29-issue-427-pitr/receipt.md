@@ -1,6 +1,6 @@
 # #427 PostgreSQL 原生时间点恢复：合成可行性回执
 
-- 使用本地隔离镜像 `lnl-pg16-local:16` 的 linux/amd64 内容 `sha256:75adc2a65806c96bc0e59030230bfe3f1c1b0d6d8f8181a8913e2b8b53bdc166`；容器无网络，数据库和归档在容器独占 tmpfs，未访问生产。
+- 使用本地隔离镜像 `lnl-pg16-local:16` 的 linux/amd64 内容 `sha256:75adc2a65806c96bc0e59030230bfe3f1c1b0d6d8f8181a8913e2b8b53bdc166`；容器无网络；源 PGDATA 位于该容器专属匿名卷，归档和恢复目录位于父目录 tmpfs；演练后卷按事件核对归属并删除，未访问生产。
 - 入口：[run-synthetic-sixth.sh](run-synthetic-sixth.sh)，SHA-256 `26326a2ae1628551660c08fa4cea9e4bf2646f298dd3c278e519091efc9285e4`；最终执行为该脚本，退出码 0，完整输出 [passed.log](passed.log)，SHA-256 `1b0a853a28e60973b44c361ca4cc13f323519395aa69209a9414ee68e27ebf14`。
 - 输入为两张合成表及两条初始数据。`pg_basebackup -X stream` 后，一笔事务跨表更新、删除和插入并提交；另一笔插入事务回滚；随后创建命名恢复点 `jg427_target`（本次 `0/4000380`），再提交一笔目标点后的跨表变更并 `pg_switch_wal()`。从 base backup 以归档 WAL、命名点和 promote 恢复独立数据目录，结果精确为 `1:committed-before-target|1:update-and-delete`：已提交的跨表事实和删除保留，回滚事务和目标点后事务不在结果中。输出保留归档段 001–004、backup history 文件的 SHA-256；该次连续恢复成功不证明其他窗口 WAL 连续。
 - 容器已退出删除；原先声称所有临时数据随容器消失不正确：镜像声明 PGDATA 匿名卷。Docker 事件将六个容器名/ID 与各自卷关联（[容器](container-events.txt)、[卷](volume-events.jsonl)），确认未被容器使用后仅删除六个对应卷并逐个复查不存在（[清理记录](volume-cleanup.txt)）；其他卷未动。`bash -n` 通过。未清理或改动其他资源。
