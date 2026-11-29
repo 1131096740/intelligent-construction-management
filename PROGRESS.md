@@ -6,6 +6,8 @@
 
 [#431 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/431#issuecomment-7248569049)、[#434 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/434#issuecomment-7248517135)、[#435 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/435#issuecomment-7248536743)及 [#436 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/436#issuecomment-7248555125)均已按各票原范围与用户批准的差异、证据复用边界关闭。#432 仍开放，票面指定的 `pnpm verify:line-a-real-db:local` 6/6 尚未完成；#427 仍未完成，放写阻断不变。
 
+[#430 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/430#issuecomment-7248634596)的四类审批自动短信验收为模拟外发（`externalSends=0`），不代表正式供应商启用或真实送达。[#433 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/433#issuecomment-7248659331)的受保护成本来源比较使用独立受限读取会话；应用业务及 owner 断言仍使用隔离 owner，不代表全链均由受限身份执行。
+
 ## 2026-11-29 353 最终候选准备
 
 353 动态清单已登记全部 46 个原自动组（112 文件、639 项），并将新增同项目 sealed 规格明确列为独立本机验收；本机组登记不代表已执行，托管 CI 只覆盖自动组。原 295 恢复和核心付款已有不同候选的阶段通过回执，复用边界及跳过项见 A38；最终候选同项目 1/1、临时权限恢复和清理仍须核验。固定候选后执行规定完整托管 CI 及真库验收；#426 未关单，生产操作仍需独立授权。
