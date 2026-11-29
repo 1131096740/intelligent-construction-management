@@ -28,3 +28,15 @@
 原始运行回执 [core353-f-fast-original.log](core353-f-fast-original.log)（亦保留于 `/private/tmp/jg427-f353-fast.log`）SHA-256 `e1700c64bb8c627a865c9d1026dff350cc8c0d02e91293b4262cff92282ecbfb`，退出码 `/private/tmp/jg427-f353-fast-exit`。本次是同版本合成 F 全量终态恢复，owner 仍能连接 postgres 管理库；仅覆盖所选表，不证明全域数据、文件、外发、旧系统降级或生产性能，也不能解除 #427 写后回退及放写阻断。
 
 原运行回执绑定应用 `sourceSha=fb89`，但**未在回执中绑定 helper 字节摘要**；上述 helper SHA 来自启动前独立宿主校验，不应表述为运行时自证绑定。原 core 业务连接使用 owner；受限角色用于原退款 guard / 授权资格核验，26 张表由专用只读角色对照。第一组原业务保留 7 项跳过，不能记作全量通过。
+
+## 实际隔离材料归档
+
+以下三份为运行前留存 staged 文件的逐字节副本，归档后 SHA-256 与上文记录一致：
+
+| 材料 | 归档文件 | SHA-256 |
+| --- | --- | --- |
+| F 备份 helper | [core353-f-fast-helper.original.cjs](core353-f-fast-helper.original.cjs) | `9b010959bdb2fe5f423608d1a387adfa6021b5c4a4e2bca24d09c090a77bee3e` |
+| 业务入口 | [core353-f-fast-entry.original.cjs](core353-f-fast-entry.original.cjs) | `4ebd75a70c976974494b3c748467370c42ac2ea08ae1ed5a63969692b8600c2c` |
+| 宿主 launcher | [core353-f-fast-launcher.original.sh](core353-f-fast-launcher.original.sh) | `39f0f96df451f137e8ab019c68b0691fbc59ba5dfc82889d1ee1d7aa2fe53f99` |
+
+launcher 保留当时 `/private/tmp` 绝对路径，仅作原始材料查阅，不是可直接执行的发布脚本。其依赖 fb89 的原 `run-core-payment.sh` 和 333→353 staged installer（原 installer 摘要 `af76866f5f357431e87c306efa7ddc5914e1b6e7dabd691467e8e7f17fdea0fb`）、完整备料和上述同源镜像；不是独立可运行包。launcher 保留原 installer 与镜像/上下文检查，entry 和 helper 使用运行前核对的只读挂载。运行回执没有自行记录 entry/helper 文件摘要，归档文件与启动前校验一致不等于运行时哈希绑定证明。材料仅限合成隔离演练，不构成生产操作授权或通过结论。
