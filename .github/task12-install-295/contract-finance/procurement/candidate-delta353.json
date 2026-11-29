@@ -1,23 +1,18 @@
 [
   {
-    "path": "apps/web-admin/e2e/signature-handoff.e2e.ts",
-    "expected": "cba4ed334fc03a59302998667b97c9c2b5db7cce438588f6326655c2678b087c",
-    "candidate": "bc3a64d1d6c26f26a749a1a0b21e073c32f964515893ebaa4803c6dea00053bb"
-  },
-  {
     "path": "apps/web-admin/e2e/handwritten-signature-responsive.e2e.ts",
     "expected": "a62e27ce5a8d516dd00ffe5e495cc5acbb7067ef3fef9126568c6bda5097ec6c",
     "candidate": "ca5b5e8c242818a17cb6a673bf361907e08ac754e10e9fe6e2c962db8975e01e"
   },
   {
-    "path": "services/api/scripts/check-business-errors.cjs",
-    "expected": "35a9a218cf4f411f22417cb5970a483e2723de303fc59d4133c9562780ca0339",
-    "candidate": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3"
+    "path": "apps/web-admin/e2e/signature-handoff.e2e.ts",
+    "expected": "cba4ed334fc03a59302998667b97c9c2b5db7cce438588f6326655c2678b087c",
+    "candidate": "bc3a64d1d6c26f26a749a1a0b21e073c32f964515893ebaa4803c6dea00053bb"
   },
   {
-    "path": "services/api/.eslintrc.cjs",
-    "expected": "98d87569e504d2c0852697f74cb52c3dc1e08bb97bd85eb83f015aa6aab4f9ef",
-    "candidate": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757"
+    "path": "package.json",
+    "expected": "2f4cfb8c1ca43f6ce236873a22baa84c1dfb8ca1c580648ac5c632649de8b088",
+    "candidate": "452e25f65a6245f6c1df738a3eb6813c630ce74247b005c6789cf317b3e25c93"
   },
   {
     "path": "packages/shared-domain/src/operating-projection-export.test.ts",
@@ -28,6 +23,11 @@
     "path": "packages/shared-domain/src/operating-projection-export.ts",
     "expected": "c1154de32481863ebf25b32feeb8475f65be662fae7dc0cc73f677c0361e95a6",
     "candidate": "c0124519907843c57ab729aa4e6a6c6f4cccc3a95b166c68faa380178b1d37c1"
+  },
+  {
+    "path": "services/api/.eslintrc.cjs",
+    "expected": "98d87569e504d2c0852697f74cb52c3dc1e08bb97bd85eb83f015aa6aab4f9ef",
+    "candidate": "5dba5f4e6348639158af707e184d3faa58ec0f0a1d0064f6cb751cc8d050c757"
   },
   {
     "path": "services/api/prisma/database-dynamic-gate-manifest.json",
@@ -43,6 +43,11 @@
     "path": "services/api/prisma/run-database-dynamic-gate-local.test.cjs",
     "expected": "78a8d474a9bef166001372b1e096b4f9b190d1d6fce3988bee01ad7f9b6eb09d",
     "candidate": "a308373a800af358664615f954c2c071015c84d2b490ac68554dce8996a86ec7"
+  },
+  {
+    "path": "services/api/scripts/check-business-errors.cjs",
+    "expected": "35a9a218cf4f411f22417cb5970a483e2723de303fc59d4133c9562780ca0339",
+    "candidate": "785819cc113a30c83f2fe5dce2b83c6acc0cb291ff3a72b05c94c177ba8632b3"
   },
   {
     "path": "services/api/src/company-transfer/company-transfer-legacy-balances.ts",

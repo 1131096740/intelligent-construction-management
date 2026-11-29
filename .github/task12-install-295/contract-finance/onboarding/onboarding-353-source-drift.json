@@ -31,5 +31,6 @@
   "services/api/src/contract-template/template-management.test-support.ts": "0e435c00bc10e0ad7b17598983db4fe8b2184146f8c815c42355e396a87f6b7f",
   "services/api/src/operating-projection/operating-precision-read.service.spec.ts": "0d6ddfe85244d2a62ca978af159057b9d550ac9070b1d1c9f7ee46a81ad1e3ae",
   "services/api/src/payment/testing/registered-payment-execution.synthetic-db.ts": "f87617a1c863a2f50665ac7974335f5bd5c98459c88fe7a7980a44086b8216e7",
-  "services/api/src/project/project-completion-public.spec.ts": "131fdc1f637991b6dd4c047fbd46ad8a654a06e1d9d635dc2e026d544218f2e2"
+  "services/api/src/project/project-completion-public.spec.ts": "131fdc1f637991b6dd4c047fbd46ad8a654a06e1d9d635dc2e026d544218f2e2",
+  "package.json": "452e25f65a6245f6c1df738a3eb6813c630ce74247b005c6789cf317b3e25c93"
 }
