@@ -7,6 +7,7 @@
 | 项目 | 当前可审阅材料 | 切换前须补齐 |
 | --- | --- | --- |
 | 开发验收候选 | `fb89d50f89dbe5c0ce609deb94fd2327676dc075`；[#426 关闭回执](https://github.com/1131096740/intelligent-construction-management/issues/426#issuecomment-7247453534)，[CI 46197624236](https://github.com/1131096740/intelligent-construction-management/actions/runs/46197624236) 自动作业 56/56。 | 确认实际待发布 commit、构建制品、依赖、迁移账、运行配置和供应商配置的指纹；任何后续变化均记录差异并重验受影响范围。不要把 fb89 开发验收称为线上运行版本。 |
+| 当前集成与 #432 | 集成基线 `60765e4d42dac4502c3ac67d5ab2a8ca11c81c2f` 相对 `ac5d28af4264ff73c1292f2d7548321cdd030ebe` 仅有 #427 文档与演练材料差异；产品代码、Schema、CI、依赖和 pin 相同。ac5d 指定 `pnpm verify:line-a-real-db:local` 隔离 353 回执 19/19、零跳过，受限角色授权恢复、guard 和清理通过；[原回执](/private/tmp/jg432-ac5-real/run.log) SHA-256 `4eff506ce8892910f8356f913415bc380663b0d7e88983448752e11799c8eecb`，环境变量未由留存回执单独绑定。#432 尚未关单。 | 本次文档更新后的实际集成提交不同于 fb89；固定最终候选后执行完整最终 CI，不把 fb89 的 CI 结果写成新提交通过。 |
 | 最终证据 | 本地 [A38 汇总](/Users/leoyang/.codex/visualizations/2026/11/23/01a20973-84d2-7502-8d88-8773a7739fb4/issue-426-a38-5341b1011/a38-final-fb89.md)及同目录 SHA256 校验清单，逐项记录原 SHA、角色、跳过与复用。 | 发版负责人核对证据可访问、校验值、例外与剩余项，并将最终制品绑定同一决策记录。 |
 | 手动及复用证据 | `task426_sealed_project_chain` 托管未执行，引用 beae 同项目 1/1 和 1ca 材料核验；A15 预付引用 `0e626f014f6f8ce8949a0faa5d149aa11ba13f0e` 353 隔离回执及差异复用。`enterprise_task01_entry` 在清单中为 `NOT_EXECUTED`。 | 不把旧 SHA、模拟接口或手动项记成 fb89 托管实测；判定待发布改动是否影响各项，并登记保留跳过项及解决责任。 |
 | 现网基线 | 本包未核实现网应用 SHA、实际数据库迁移/校验值、账号权限、文件版本或当前业务数据。 | 在对应只读授权下核明目标环境、运行版本、连接身份、迁移前缀及文件引用，输出有时间戳的基线；不一致先停核。 |
