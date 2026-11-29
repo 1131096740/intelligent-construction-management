@@ -4,6 +4,8 @@
 
 #426 已关闭：开发验收候选 `fb89d50f89dbe5c0ce609deb94fd2327676dc075` 的证据与复用范围见 [#426 关闭回执](https://github.com/1131096740/intelligent-construction-management/issues/426#issuecomment-7247453534)。#427 尚未完成：[切换包](docs/progress/2026-11-29-issue-427-cutover-packet.md)已记录职责、同点备份、对账与回退草案；现网实际基线至最终目标的写后增量保存及幂等重放尚无已验全域方案，放写阻断。两表合成 PostgreSQL PITR、匿名卷清理及未启动容器挂载负控见[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/receipt.md)，不代表真实业务、对象或旧系统降级验证。 另有 fb89 原 core owner 业务后的合成 F 物理恢复：受限只读角色核对选定 26 表，原组保留 7 项跳过，运行回执未绑定 helper 摘要；[回执](docs/progress/evidence/2026-11-29-issue-427-pitr/core353-f-first-failure.md)不覆盖文件、外部操作或旧系统降级。原生逻辑捕获另在两张合成表验证跨表提交、回滚与 slot 重复读取；[回执](docs/progress/evidence/2026-11-29-issue-427-logical/receipt.md)保留首败、第二批主体及挂载证据限制；第三批启动 ID/镜像 inspect 未单独绑定、宿主 PostgreSQL 复查输出未留存，不证明消费端幂等重放、文件或生产状态。生产写入、恢复、迁移和部署仍须独立授权。
 
+[#431 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/431#issuecomment-7248569049)、[#434 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/434#issuecomment-7248517135)、[#435 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/435#issuecomment-7248536743)及 [#436 关单回执](https://github.com/1131096740/intelligent-construction-management/issues/436#issuecomment-7248555125)均已按各票原范围与用户批准的差异、证据复用边界关闭。#432 仍开放，票面指定的 `pnpm verify:line-a-real-db:local` 6/6 尚未完成；#427 仍未完成，放写阻断不变。
+
 ## 2026-11-29 353 最终候选准备
 
 353 动态清单已登记全部 46 个原自动组（112 文件、639 项），并将新增同项目 sealed 规格明确列为独立本机验收；本机组登记不代表已执行，托管 CI 只覆盖自动组。原 295 恢复和核心付款已有不同候选的阶段通过回执，复用边界及跳过项见 A38；最终候选同项目 1/1、临时权限恢复和清理仍须核验。固定候选后执行规定完整托管 CI 及真库验收；#426 未关单，生产操作仍需独立授权。
