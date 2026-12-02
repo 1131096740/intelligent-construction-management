@@ -136,7 +136,7 @@ inventory=out/'workspace-inputs.json'
 inventory.write_text(json.dumps({'sourceSha':source_record['sourceSha'],
     'rows':[{'path':name,'sha256':value} for name,value in sorted(rows.items())]},indent=2)+'\n')
 proof=(prev/'pol109-workspace-proof.cjs').read_text()
-proof=exactly(proof,'d53929cd291c5e77a9e1d5b01258d6215c5abc2efcf3b0218465ff2c6890aae7',sha(inventory))
+proof=exactly(proof,'3458984da0537f18d69fefd18b64493227beb8116e4325de322bcea5b5a76f1d',sha(inventory))
 proof=exactly(proof,'  for(const row of JSON.parse(bytes)) {',"""  const material=JSON.parse(bytes);
   if(material.sourceSha!==require('./contract-finance-source.json').sourceSha) throw new Error('POL109_SOURCE_SHA');
   for(const row of material.rows) {""")

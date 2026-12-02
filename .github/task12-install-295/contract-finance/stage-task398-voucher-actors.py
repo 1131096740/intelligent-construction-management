@@ -85,7 +85,66 @@ if lane != 'browser-partial':
                    'AND '+restricted+' AND inet_client_addr()')
     text = replace(text, 'WHERE datname=current_database() AND datdba=10)',
                    'WHERE datname=current_database() AND datdba=current_user::regrole::oid AND '+restricted+')')
+    if lane in {'standard', 'browser-completion'}:
+        # 354 installs persistent runtime grants. The original fixture's
+        # row and ACL checks are observations in this lane.
+        insert = '''    const installed = await tx.$executeRaw`
+      INSERT INTO public.jg_registered_payment_voucher_check_binding_v1 (
+        database_oid, system_identifier, server_port, runtime_role_oid,
+        execution_id, payment_id, project_id, actor_id, file_id, content_sha256, size_bytes, mime_type
+      )
+      SELECT d.oid, (SELECT system_identifier::text FROM pg_catalog.pg_control_system()), inet_server_port(),
+        runtime.oid, execution.id, payment.id, payment."projectId", actor.id, file.id,
+        file."contentSha256", file."sizeBytes", file."mimeType"
+'''
+        text = replace(text, insert, '    const [installed] = await tx.$queryRaw<Array<{ verified:boolean }>>`\n      SELECT EXISTS (SELECT 1\n')
+        ledger = '257ea44623aee810067756893d93ba84769f1fce1581375e64457812fcd42ee2'
+        text = replace(text, ledger, '886246f88c22ee6aca2a25c675f6f2e620d0b90725692aa7d56d1c2b895a7083')
+        text = replace(text, '''        AND NOT has_function_privilege(runtime.oid,${signature},'EXECUTE');
+    `;
+    if (installed !== 1) throw new Error("TASK398_VOUCHER281_ACTIVATION");
+    await tx.$executeRawUnsafe(
+      "GRANT EXECUTE ON FUNCTION public.jg_check_registered_payment_voucher_binding_v1(text,text,text) TO jg_task01_runtime"
+    );''', '''        AND has_function_privilege(runtime.oid,${signature},'EXECUTE')
+        AND NOT EXISTS (SELECT FROM public.jg_registered_payment_voucher_check_binding_v1)
+      ) AS verified;
+    `;
+    if (installed?.verified !== true) throw new Error("TASK398_VOUCHER354_UPLOAD_WITNESS");''')
+        text = text[:text.index('export async function releaseOwned281VoucherCheck')] + '''export async function assertVoucherAcl354(owner: PrismaClient) {
+  const [checks] = await owner.$queryRaw<Array<{ verified:boolean }>>`
+    SELECT has_function_privilege('jg_task01_runtime',${signature},'EXECUTE')
+      AND has_function_privilege('jg_task01_runtime','public.jg_read_registered_payment_voucher_binding_v1(text,text,text)','EXECUTE')
+      AND NOT has_function_privilege('jg_task01_runtime','public.jg_project_owner_settlement_voucher_bound(text)','EXECUTE')
+      AND NOT EXISTS (SELECT FROM public.jg_registered_payment_voucher_check_binding_v1) AS verified
+  `;
+  if (checks?.verified !== true) throw new Error("TASK398_VOUCHER354_ACL");
+}
+
+export async function assertOwnedVoucherRead354(owner: PrismaClient, executionId: string, fileId: string, actorId: string) {
+  await assertVoucherAcl354(owner);
+  const voucher = await owner.registeredPaymentVoucher.findUnique({where:{executionId}});
+  if (voucher?.fileId !== fileId || voucher.uploadedByUserId !== actorId) throw new Error("TASK398_VOUCHER354_ATTACHMENT_WITNESS");
+}
+'''
+        text = replace(text, 'activateOwned281VoucherCheck', 'assertOwnedVoucherUpload354')
     witness.write_text(text)
+
+if lane in {'standard', 'browser-completion'}:
+    voucher_spec = cases / ('task16-shared-standard.http.pg.spec.ts' if lane == 'standard' else 'task16-real-browser-completion.pg.spec.ts')
+    text = voucher_spec.read_text()
+    text = replace(text, 'activateOwned281VoucherCheck', 'assertOwnedVoucherUpload354', 2)
+    text = replace(text, 'activateOwned282VoucherRead', 'assertOwnedVoucherRead354', 2)
+    text = replace(text, 'releaseOwned281VoucherCheck', 'assertVoucherAcl354', 2)
+    if lane == 'standard':
+        text = replace(text, 'assertVoucherAcl354(owner,final.id,file.id)', 'assertVoucherAcl354(owner)')
+        text = replace(text, '${file.id},${seeded.keeper})`).rejects.toMatchObject({meta:{code:"42501"}});\n     await expect(runtime.$queryRaw',
+                       '${file.id},${seeded.keeper})`).rejects.toMatchObject({meta:{code:"55000"}});\n     await expect(runtime.$queryRaw')
+        text = replace(text, '${file.id},${seeded.director})`).rejects.toMatchObject({meta:{code:"55000"}});',
+                       '${file.id},${"missing-"+seeded.director})`).rejects.toMatchObject({meta:{code:"55000"}});')
+        text = replace(text, '    await expect(runtime.$queryRaw`SELECT public.jg_read_registered_payment_voucher_binding_v1(${final.id},${file.id},${seeded.keeper})`).rejects.toMatchObject({meta:{code:"42501"}});\n', '')
+    else:
+        text = replace(text, 'assertVoucherAcl354(owner,voucherBinding.executionId,voucherBinding.fileId)', 'assertVoucherAcl354(owner)')
+    voucher_spec.write_text(text)
 
 # The fixed users share the same database. Only the owner may own it.
 observations = """, (SELECT datdba=current_user::regrole::oid FROM pg_catalog.pg_database

@@ -42,7 +42,13 @@ if count == '354':
                   AND r.rolname = 'jg_task01_owner' AND r.rolcanlogin
                   AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))"""
         if text.count(old_owner) != 1: raise SystemExit('POL108_354_CORE_OWNER_ANCHOR')
-        cases.write_text(text.replace(old_owner,owner,1))
+        text=text.replace(old_owner,owner,1)
+        replacements=json.loads((candidate/'candidate-ledger-replacements.json').read_text())
+        for before in ('90c194e51d72760db01145dca0678fdf4ff427c017074d1728c76e6dc876c0e4',
+                       '8ea8b2a9c78210a7c4e42f4ddf7224fada84b2c4692dfbecc41477d3a8704f60'):
+            if text.count(before) != 1: raise SystemExit('POL108_354_CORE_LEDGER_ANCHOR')
+            text=text.replace(before,replacements[before],1)
+        cases.write_text(text)
     runner=output/'pol108-289.cjs'
     text=runner.read_text()
     launch="""    await exec(process.execPath, [path.join(apiRoot, 'node_modules/jest/bin/jest.js'),

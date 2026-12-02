@@ -284,7 +284,7 @@ function openVoucherShard({root,database,source,password,adminPassword,expenseRe
       verifyLedger(354);
       const api='/qualification/workspace/services/api',config='jest.runtime.config.cjs';
       const [suiteName,suiteSha]=suites[shard],suite='src/database/'+suiteName+'.spec.ts';
-      const casesSha=shard==='core'?'f041de49e1c6e76df350f1818016b2866bcccf78cd4a5db7e5c5065519b32467':'0404a99ee7fc417d6bbe03c32f412bed5cfdf202164bdc5e8ea2dfd0af4e9560';
+      const casesSha=shard==='core'?'67b9d47e9efccd163f27b5817a0c8a55386f295e8496423c2d032170e7bab118':'0404a99ee7fc417d6bbe03c32f412bed5cfdf202164bdc5e8ea2dfd0af4e9560';
       for(const [relative,digest] of [
         [suite,suiteSha],
         ['src/database/operating-projection-postgresql.cases.ts',casesSha],

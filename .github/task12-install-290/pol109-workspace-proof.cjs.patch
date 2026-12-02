@@ -1,5 +1,5 @@
 --- workspace-proof.cjs
 +++ workspace-proof.cjs
 @@ -10 +10 @@
--  if(sha(bytes)!=='d53929cd291c5e77a9e1d5b01258d6215c5abc2efcf3b0218465ff2c6890aae7') throw new Error('POL109_WORKSPACE_MANIFEST');
-+  if(sha(bytes)!=='125d9d41e44d82643c47cc36e7ed5531d4e19aba536ebb9b012c10e2211dace1') throw new Error('POL109_WORKSPACE_MANIFEST');
+-  if(sha(bytes)!=='3458984da0537f18d69fefd18b64493227beb8116e4325de322bcea5b5a76f1d') throw new Error('POL109_WORKSPACE_MANIFEST');
++  if(sha(bytes)!=='2964db112b0fb25433dc1ed1dfd9ab52eb1e779bdc718e981c1752fa84de9180') throw new Error('POL109_WORKSPACE_MANIFEST');
