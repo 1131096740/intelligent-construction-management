@@ -69,8 +69,8 @@ function setupSql(plan) {
   plan = checkPlan(plan);
   need(Array.isArray(plan.migrations) && plan.migrations.length === 205 &&
     plan.migrations.every(row => row && /^[0-9]{14}_[a-z0-9_]+$/u.test(row.name) && hash.test(row.sha256)) &&
-    plan.migrations[203].sha256 === "296c6e2f502bc782bd83ab59190505e27b80623d1da1a3b6dddb72c414eb686f" &&
-    plan.migrations[204].sha256 === "2ca118b29e8e75745a1ac7d6f8de3fbfa70fa5774b3d95c48c6119caff8b316a");
+    plan.migrations[203].sha256 === "6fe40b6d7777ad362c94e24f1681371e7581ec23106cb63058c800191c03baf7" &&
+    plan.migrations[204].sha256 === "6f93cf2d1f5516d1867aae5dc4d08edf06e132b35fffe6ed8a71a3f4db5bbdf7");
   return technicalProfiles.projectTechnicalSql(plan, fs.readFileSync(path.join(__dirname, "local-staged-migration-acl.sql"), "utf8"), "setup").sql
     .replaceAll("__SCHEMA__", plan.schemaName).replaceAll("__APP__", plan.appName)
     .replaceAll("__PLAN__", literal(plan)).replaceAll("__MATRIX__", literal(matrix))

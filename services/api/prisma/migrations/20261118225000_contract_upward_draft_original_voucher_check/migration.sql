@@ -17,6 +17,34 @@ CREATE TABLE public.jg_a08_direct_original_voucher_binding_v1 (
 );
 REVOKE ALL ON TABLE public.jg_a08_direct_original_voucher_binding_v1 FROM PUBLIC;
 
+-- A pre-existing owner default may grant the bound application SELECT on new
+-- tables. This private binding must retain the original owner-only ACL.
+DO $binding_inherited_acl$
+DECLARE app_oid oid; app_name name; owner_oid oid := current_user::regrole::oid;
+BEGIN
+  SELECT u."applicationRoleOid",r.rolname INTO STRICT app_oid,app_name
+  FROM public.jg_contract_direct_upward_closure_v2 u
+  JOIN public.jg_contract_direct_pending_binding_v1 p ON p."applicationRoleOid"=u."applicationRoleOid"
+    AND p."anchorOwnerOid"=u."anchorOwnerOid" AND p."databaseOid"=u."databaseOid" AND p."protocolVersion"=1
+  JOIN pg_catalog.pg_roles r ON r.oid=u."applicationRoleOid"
+  JOIN pg_catalog.pg_database d ON d.oid=u."databaseOid" AND d.datname=current_database() AND d.datdba=owner_oid
+  WHERE u."protocolVersion"=2 AND u."anchorOwnerOid"=owner_oid AND u."namespaceOid"=to_regnamespace('public')
+    AND r.oid<>owner_oid AND r.rolcanlogin AND NOT(r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls);
+  IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+    WHERE c.oid='public.jg_a08_direct_original_voucher_binding_v1'::regclass
+      AND (c.relowner<>owner_oid OR a.grantor<>owner_oid OR a.is_grantable OR (a.grantee<>owner_oid AND NOT(a.grantee=app_oid AND a.privilege_type='SELECT'))))
+    OR (pg_catalog.has_table_privilege(app_oid,'public.jg_a08_direct_original_voucher_binding_v1','SELECT') AND NOT EXISTS(
+      SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+      WHERE d.defaclrole=owner_oid AND d.defaclobjtype='r' AND d.defaclnamespace IN (0,to_regnamespace('public'))
+        AND a.grantor=owner_oid AND a.grantee=app_oid AND a.privilege_type='SELECT' AND NOT a.is_grantable)) THEN
+    RAISE EXCEPTION 'A08_DRAFT_VOUCHER_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+  EXECUTE pg_catalog.format('REVOKE SELECT ON TABLE public.jg_a08_direct_original_voucher_binding_v1 FROM %I',app_name);
+  IF pg_catalog.has_table_privilege(app_oid,'public.jg_a08_direct_original_voucher_binding_v1','SELECT') THEN
+    RAISE EXCEPTION 'A08_DRAFT_VOUCHER_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+END $binding_inherited_acl$;
+
 CREATE FUNCTION public.jg_check_a08_direct_original_voucher_v1(p_version text, p_file text)
 RETURNS boolean LANGUAGE plpgsql VOLATILE STRICT SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $voucher$
 DECLARE
@@ -126,7 +154,7 @@ BEGIN
   END IF;
 
   FOR expected IN SELECT * FROM (VALUES
-    ('public.jg_require_contract_direct_upward_source_v2()','453e894e00209ce18445de091601b9f58c5644e7b85a48476a49e338e564df29','a7ab89578c9a81cddf4f2642e66e12fd629994e7b4ff9888dca1f5e41bcdd7fb',
+    ('public.jg_require_contract_direct_upward_source_v2()','365c0a7b5cdd8777a92e70ef88ac1a456493d4413334aa47ca30f25a8bbc3a5a','cdd49a7b46669d13f388659650f682eff503f90c8e244cfbc4357b1db3a1f49a',
       $old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2743ad737af5f75986dd94508e6e0d8a998c8a78b3ce08f023db56b2e7324505'$old$,$new$(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2743ad737af5f75986dd94508e6e0d8a998c8a78b3ce08f023db56b2e7324505' AND to_regprocedure('public.jg_check_a08_direct_original_voucher_v1(text,text)') IS NULL
               OR encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c8b62d1c944bfbcdb541713bd366e2e148e530ea9fd5ea13200feb4372e3d915'
                 AND EXISTS(SELECT FROM pg_proc h JOIN pg_language l ON l.oid=h.prolang
@@ -149,10 +177,10 @@ BEGIN
                         AND (a.grantee=h.proowner OR EXISTS(SELECT FROM public.jg_a08_direct_original_voucher_binding_v1 b
                           WHERE b.singleton AND b.ordinary_role_oid=a.grantee AND a.grantee=binding."applicationRoleOid")))
                       FROM aclexplode(h.proacl) a)))$new$,2),
-    ('public.jg_upward_archive_catalog_projection_v2()','70e7e6bafbbbade094822d721ab9422f8bb38ef82c4352d29a0ebcdf5c210df7','53661a5ad39cb85840a66cc2fa12df81005ed663d8ae2fdaeba4e97d448f9bca',
-      '453e894e00209ce18445de091601b9f58c5644e7b85a48476a49e338e564df29','a7ab89578c9a81cddf4f2642e66e12fd629994e7b4ff9888dca1f5e41bcdd7fb',1),
-    ('public.jg_upward_direct_archive_admission_v1()','eec718b28421b4aef7dfa96a3c2c4d5ec96d2224d7ce34eda0d09a2b77440b14','836f71dca78f01bc2b1de12a2812a264364b67cc237c04147fb7536116b9db49',
-      '70e7e6bafbbbade094822d721ab9422f8bb38ef82c4352d29a0ebcdf5c210df7','53661a5ad39cb85840a66cc2fa12df81005ed663d8ae2fdaeba4e97d448f9bca',1)
+    ('public.jg_upward_archive_catalog_projection_v2()','b1cbe4060e1dc0df6db9f9d5c98e0d1a94e624ddf46ee9f3f0cd21a9c0fb2edc','d1352ffee50bdb99eb08c14ba6e1dae3fd63d0ab7a5c8a8631640cc2685cd830',
+      '365c0a7b5cdd8777a92e70ef88ac1a456493d4413334aa47ca30f25a8bbc3a5a','cdd49a7b46669d13f388659650f682eff503f90c8e244cfbc4357b1db3a1f49a',1),
+    ('public.jg_upward_direct_archive_admission_v1()','b723bacc5d6cdf9fe4bd3500151dcc6a3f3e83132dca7d16dccc280b7353fea7','ef1950b95ae1b48e1d6d820ec73079520677b0a21fe261fbac12fe45c808ea7e',
+      'b1cbe4060e1dc0df6db9f9d5c98e0d1a94e624ddf46ee9f3f0cd21a9c0fb2edc','d1352ffee50bdb99eb08c14ba6e1dae3fd63d0ab7a5c8a8631640cc2685cd830',1)
   ) AS pins(signature,prior_sha,next_sha,anchor,replacement,occurrences)
   LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual

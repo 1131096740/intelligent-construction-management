@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 case $#:${6-}:${7-} in
-  6:--signed-settlement-350:|7:--signed-settlement-350:--host-only|6:--company-history-352:|7:--company-history-352:--host-only|6:--payment-refund-353:|7:--payment-refund-353:--host-only)
+  6:--signed-settlement-350:|7:--signed-settlement-350:--host-only|6:--company-history-352:|7:--company-history-352:--host-only|6:--payment-refund-353:|7:--payment-refund-353:--host-only|6:--voucher-354:|7:--voucher-354:--host-only)
     [[ ${6-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64 ;;
   *)
     [[ $# == 5 || ( $# == 6 && ( $6 == --current-320 || $6 == --text-direct-330 || $6 == --payment-remainder-331 || $6 == --upward-archive-332 || $6 == --historical-settlement-334 || $6 == --expense-witness-34[69] ) ) ||
@@ -28,6 +28,7 @@ if [[ $# -ge 6 ]]; then
     --signed-settlement-350) count=350 ;;
     --company-history-352) count=352 ;;
     --payment-refund-353) count=353 ;;
+    --voucher-354) count=354 ;;
   esac
 fi
 [[ $sha =~ ^[a-f0-9]{40}$ && $(git -C "$root" rev-parse HEAD) == "$sha" ]] || exit 65
@@ -43,9 +44,9 @@ const source=require(sourceFile),terminal=require(terminalFile);
 if(source.sourceSha!==sha||!Object.hasOwn(require(profilesFile),lane))process.exit(65);
 if(mode!==undefined) {
   const count={'--current-320':329,'--text-direct-330':330,'--payment-remainder-331':331,'--upward-archive-332':332,
-    '--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352,'--payment-refund-353':353}[mode];
+    '--historical-settlement-334':334,'--expense-witness-346':346,'--expense-witness-349':349,'--signed-settlement-350':350,'--company-history-352':352,'--payment-refund-353':353,'--voucher-354':354}[mode];
   if(source.mode!==mode.slice(2)||source.migrationCount!==count||source.predecessor?.migrationCount!==295||
-     source.predecessor.ledgerSha256!==terminal.final||source.tails.length!==count-295) process.exit(65);
+     source.predecessor.ledgerSha256!==(count===354?require(require('node:path').join(require('node:path').dirname(upwardProfile),'voucher-354-profile.cjs')).prefixes[295]:terminal.final)||source.tails.length!==count-295) process.exit(65);
   if(count===332) require(upwardProfile).assertSource(source,sha,terminal.final);
   if(count===334) require(historicalProfile).assertSource(source,terminal.final);
 } else if(source.migrationCount!==295||source.ledgerSha256!==terminal.final) process.exit(65);
@@ -59,7 +60,7 @@ if (( count >= 346 )); then
   node - "$plan" "$api" "$prepared/source.json" <<'JS'
 const [plan,api,sourceFile]=process.argv.slice(2);
 const source=require(sourceFile),profile=require(plan+'/'+source.mode+'-profile.cjs');
-profile.assertSource(source,require(plan+'/common/multi-witness.cjs').final);
+if(source.mode==='voucher-354')profile.assertSource(source,source.sourceSha);else profile.assertSource(source,require(plan+'/common/multi-witness.cjs').final);
 require(plan+'/bank/migration-inputs-346.cjs')(api,source,profile);
 JS
 fi
@@ -85,6 +86,9 @@ elif [[ $count != 295 && $lane == takeover-task1 ]]; then
   spec=src/database/contract-takeover-confirmation-concurrency.spec.ts
   fixture="$work/contract-takeover-confirmation-concurrency.spec.ts"
   expected=$(git -C "$root" show "$sha:services/api/$spec" | shasum -a 256 | cut -d' ' -f1)
+  if [[ $count == 354 ]]; then
+    [[ $expected == "$(git -C "$root" show "37da07d23d38f55ab7395d0ca7667cba4fa7524d:services/api/$spec" | shasum -a 256 | cut -d' ' -f1)" ]] || exit 65
+  fi
   cp "$workspace/services/api/$spec" "$fixture"
 elif [[ $count != 295 && $lane == payable-settlement ]]; then
   spec=src/database/payable-settlement-concurrency.spec.ts
@@ -127,11 +131,13 @@ if [[ $count != 295 ]]; then
   chmod 0644 "$owner"
 fi
 
+product="$prepared/prepared/product/intermediate"
+if [[ $count == 354 ]]; then product="$workspace"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/product/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -144,6 +150,7 @@ if [[ $count == 332 || $count == 334 ]]; then
   args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ $count == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 source "$plan/remaining-installer-mounts.sh"
@@ -177,7 +184,7 @@ if(source.migrationCount>=349) receipt.predecessor346=source.predecessor346;
 if(source.migrationCount>=350) {
   receipt.predecessor349=source.predecessor349;
   receipt.terminal=source.tails.at(-1);
-  if(source.migrationCount===353) receipt.predecessor352=source.predecessor352;
+  if(source.migrationCount>=353) receipt.predecessor352=source.predecessor352;
 }
 fs.writeFileSync(out+'/host-receipt.json',JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
 console.log(out+'/host-receipt.json');

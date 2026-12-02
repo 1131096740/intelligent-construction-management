@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing";
 import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { AppModule } from "../app.module";
+import { ContractDirectArchiveRuntime, ContractUpwardDirectArchiveRuntime } from "./contract-direct-archive-runtime";
 import { PrismaService } from "../database/prisma.service";
 import { PrivateFileStorage } from "../file/file.service";
 import { DIRECT_ARCHIVE_EXECUTOR, type DirectArchiveExecution, type DirectArchiveExecutor } from "./contract-direct-archive-executor";
@@ -23,7 +24,7 @@ jest.mock("@prisma/client", () => ({
   }
 }));
 
-const keys = ["DATABASE_URL", "DIRECT_ARCHIVE_ISSUER_DATABASE_URL", "DIRECT_ARCHIVE_RUNTIME_DATABASE_URL", "UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL", "UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL"] as const;
+const keys = ["DATABASE_URL", "DIRECT_ARCHIVE_ISSUER_DATABASE_URL", "DIRECT_ARCHIVE_RUNTIME_DATABASE_URL", "UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL", "UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL", "JG_VERIFY_ARCHIVE_AUTH_ON_START"] as const;
 const database = "postgresql://ordinary:synthetic-app@db.invalid:5432/jg_isolated";
 const dedicated = (role: string, name = "jg_isolated") =>
   `postgresql://${role}:synthetic-${role}@db.invalid:5432/${name}?schema=public&connection_limit=1&sslmode=require&sslaccept=strict&sslcert=%2Ffixture%2Fca.crt`;
@@ -55,7 +56,7 @@ async function compile() {
 
 describe("表外直签原生连接在正常模块中的接线", () => {
   const savedEnv = new Map(keys.map(key => [key, process.env[key]]));
-  beforeEach(() => { mockPrisma.mockReset(); delete process.env.UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL; delete process.env.UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL; });
+  beforeEach(() => { delete process.env.JG_VERIFY_ARCHIVE_AUTH_ON_START; mockPrisma.mockReset(); delete process.env.UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL; delete process.env.UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL; });
   afterEach(() => {
     for (const [key, value] of savedEnv) {
       if (value === undefined) delete process.env[key];
@@ -185,6 +186,66 @@ describe("表外直签原生连接在正常模块中的接线", () => {
       expect(mockPrisma.mock.calls.map(([options]) => options.datasources?.db?.url)).toEqual([dedicated("upward_issuer"), dedicated("upward_executor")]);
     } finally { await module.close(); }
     expect(issuer.$disconnect).toHaveBeenCalledTimes(1); expect(runtime.$disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("只读验证四个专用连接的登录身份与 TLS，失败时不暴露异常", async () => {
+    configuration(dedicated("outside_issuer"), dedicated("outside_executor"));
+    process.env.UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL = dedicated("upward_issuer");
+    process.env.UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL = dedicated("upward_executor");
+    const clients = Array.from({ length: 4 }, () => disconnectedClient());
+    clients.forEach(client => { client.$queryRaw.mockResolvedValue([{ verified: true }]); mockPrisma.mockReturnValueOnce(client); });
+    const outside = new ContractDirectArchiveRuntime();
+    const upward = new ContractUpwardDirectArchiveRuntime();
+    expect(await outside.authenticationResults()).toEqual({ issuer: true, executor: true });
+    expect(await upward.authenticationResults()).toEqual({ issuer: true, executor: true });
+    for (const client of clients) {
+      const query = client.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+      expect(query.sql).toContain("current_user");
+      expect(query.sql).toContain("session_user");
+      expect(query.sql).toContain("pg_stat_ssl");
+    }
+    clients[2].$queryRaw.mockRejectedValueOnce(new Error("private"));
+    expect(await upward.verifyAuthentication()).toBe(false);
+    clients[0].$queryRaw.mockResolvedValueOnce([{ verified: false }]);
+    expect(await outside.verifyAuthentication()).toBe(false);
+    await outside.onApplicationShutdown();
+    await upward.onApplicationShutdown();
+  });
+
+  it("仅受控标志启用时在启动阶段验证，失败则拒绝启动", async () => {
+    configuration(dedicated("outside_issuer"), dedicated("outside_executor"));
+    const clients = [disconnectedClient(), disconnectedClient()];
+    clients.forEach(client => { client.$queryRaw.mockResolvedValue([{ verified: true }]); mockPrisma.mockReturnValueOnce(client); });
+    const runtime = new ContractDirectArchiveRuntime();
+    await runtime.onApplicationBootstrap();
+    expect(clients[0].$queryRaw).not.toHaveBeenCalled();
+    process.env.JG_VERIFY_ARCHIVE_AUTH_ON_START = "1";
+    await expect(runtime.onApplicationBootstrap()).resolves.toBeUndefined();
+    clients[1].$queryRaw.mockRejectedValueOnce(new Error("private-secret"));
+    await expect(runtime.onApplicationBootstrap()).rejects.toThrow("归档连接核验失败");
+    await runtime.onApplicationShutdown();
+  });
+
+  it("回环证书域名在启动时核验全部解析地址", async () => {
+    const lookup = jest.spyOn(require("node:dns/promises"), "lookup");
+    try {
+      configuration(dedicated("outside_issuer").replace("db.invalid", "db.local"), dedicated("outside_executor").replace("db.invalid", "db.local"));
+      process.env.DATABASE_URL = database.replace("db.invalid", "127.0.0.1");
+      process.env.UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL = dedicated("upward_issuer").replace("db.invalid", "db.local");
+      process.env.UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL = dedicated("upward_executor").replace("db.invalid", "db.local");
+      mockPrisma.mockImplementation(() => disconnectedClient());
+      lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }]);
+      const direct = new ContractDirectArchiveRuntime(), upward = new ContractUpwardDirectArchiveRuntime();
+      await expect(direct.onApplicationBootstrap()).resolves.toBeUndefined();
+      await expect(upward.onApplicationBootstrap()).resolves.toBeUndefined();
+      lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }, { address: "192.0.2.1", family: 4 }]);
+      await expect(direct.onApplicationBootstrap()).rejects.toThrow("归档连接主机核验失败");
+      lookup.mockResolvedValue([]);
+      await expect(upward.onApplicationBootstrap()).rejects.toThrow("归档连接主机核验失败");
+      lookup.mockRejectedValue(new Error("private diagnostic"));
+      await expect(direct.onApplicationBootstrap()).rejects.toThrow("归档连接主机核验失败");
+      await direct.onApplicationShutdown(); await upward.onApplicationShutdown();
+    } finally { lookup.mockRestore(); }
   });
 
 });

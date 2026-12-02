@@ -54,4 +54,40 @@ function assertRestoredRefundGuards(source,restored){
   for(const name of readers) assert.equal(source.readers.filter(row=>row.name===name&&row.definer===true&&row.publicExecute===false&&Array.isArray(row.acl)&&row.acl.every(a=>Array.isArray(a)&&a.length===4&&a[0]!=='PUBLIC')).length,1,'BACKUP353_SOURCE_READER_ACL');
   assert.deepEqual(restored,source,'BACKUP353_RESTORED_GUARDS');
 }
-module.exports={fixtureSha,fixtureSourceSha256,installerSha256,hash,assertLedger,assertMigrationBytes,forward,portableCatalog,assertRestoredCatalog,assertRestoredSignedCatalog,refundGuardCatalogSql,assertRestoredRefundGuards};
+// Candidate 354 keeps the historical fixture and validates the complete
+// candidate ledger, including its fixed 353 predecessor and terminal entry.
+function candidate354(profile){
+  assert.equal(profile.count,354,'BACKUP354_PROFILE');
+  function ledger354(ledger,source){
+    profile.assertSource(source,source.sourceSha);
+    profile.assertPrefix(354,ledger);
+    assert.deepEqual(ledger,source.ledger,'BACKUP354_LEDGER_BYTES');
+    assert.equal(hash(JSON.stringify(ledger.slice(0,353))),source.predecessor353.ledgerSha256,'BACKUP354_PREDECESSOR');
+  }
+  function migrationBytes354(root,source){
+    const ledger=fs.readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>entry.name).sort().map(name=>{
+      const file=path.join(root,name,'migration.sql');assert.ok(fs.lstatSync(file).isFile(),'BACKUP354_MIGRATION_FILE');
+      return {name,sha256:hash(fs.readFileSync(file)),finished:true,rolledBack:false};
+    });
+    ledger354(ledger,source);
+  }
+  function forward354(receipt,source,historical){
+    profile.assertSource(source,source.sourceSha);
+    assert.ok(historical && typeof historical.assertFinanceInstallation==='function','BACKUP354_HISTORICAL_PROFILE');
+    historical.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)});
+    for(const [field,end,start] of [['expenseWitnessForward',346,334],['expenseWitnessPrecisionForward',349,346],['signedSettlementForward',350,349],['companyHistoryForward',352,350]]) {
+      assert.deepEqual(receipt[field],{count:end,ledgerSha256:source['predecessor'+end].ledgerSha256,sameIdentity:true,
+        sourceTree:source.sourceTree,tails:source.ledger.slice(start,end).map(({name,sha256})=>({name,sha256}))},'BACKUP354_FORWARD_'+end);
+    }
+    assert.deepEqual(receipt.paymentRefundForward,{count:353,ledgerSha256:source.predecessor353.ledgerSha256,sameIdentity:true,
+      sourceTree:source.sourceTree,tails:source.ledger.slice(352,353).map(({name,sha256})=>({name,sha256}))},'BACKUP354_PRIOR_FORWARD');
+    assert.deepEqual(receipt.voucher354Forward,{count:354,ledgerSha256:source.ledgerSha256,sameIdentity:true,
+      sourceTree:source.sourceTree,tails:source.tails.slice(-1).map(({name,sha256})=>({name,sha256}))},'BACKUP354_FORWARD_LEDGER');
+    assert.equal(receipt.forward320?.sameBaseB7,true,'BACKUP354_BASE_B7');
+    return {...receipt.voucher354Forward,sameBaseB7:true};
+  }
+  const upwardPostimages={jg_upward_archive_catalog_projection_v2:'76fce2bd6539726d814729fb1f573ea636cfd083e82a720ba474ad2c8f66c7f5',jg_upward_direct_archive_admission_v1:'890eef9a48268108be97ae86791d1e46ac28c6d1667622df20e02b302bf20b90'};
+  return {upwardPostimages,fixtureSha,fixtureSourceSha256,installerSha256:'fc441a780acb886cf318e3dc46a099bd1869563ffcbf4c75d2b1f74321a94643',hash,assertLedger:ledger354,assertMigrationBytes:migrationBytes354,forward:forward354,
+    portableCatalog,assertRestoredCatalog,assertRestoredSignedCatalog,refundGuardCatalogSql,assertRestoredRefundGuards};
+}
+module.exports={fixtureSha,fixtureSourceSha256,installerSha256,hash,assertLedger,assertMigrationBytes,forward,portableCatalog,assertRestoredCatalog,assertRestoredSignedCatalog,refundGuardCatalogSql,assertRestoredRefundGuards,candidate354};

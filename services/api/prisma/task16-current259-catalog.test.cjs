@@ -248,7 +248,7 @@ test('versioned reader bytes are checked in an independent copied source closure
   const manifest=JSON.parse(fs.readFileSync(path.join(__dirname,'task16-current259-access.json'),'utf8'));
   const files=[...manifest.files.map(x=>x.path),'services/api/prisma/task16-current259-catalog.cjs',
    'services/api/prisma/task16-current259-access.json','services/api/prisma/task16-current261-competition-profile.cjs','services/api/prisma/task16-current262-native-fault-profile.cjs','services/api/prisma/schema.prisma',...migrations.map(x=>x.path)];
-  for(const relative of files){const to=path.join(temporary,relative);fs.mkdirSync(path.dirname(to),{recursive:true});if(relative==="services/api/prisma/schema.prisma")fs.writeFileSync(to,historicalQualificationSchema());else fs.copyFileSync(path.join(root,relative),to);}
+  for(const relative of files){const to=path.join(temporary,relative);fs.mkdirSync(path.dirname(to),{recursive:true});if(relative==="services/api/prisma/schema.prisma")fs.writeFileSync(to,historicalQualificationSchema());else fs.writeFileSync(to,fs.readFileSync(path.join(root,relative)));}
   const isolated=require(path.join(temporary,'services/api/prisma/task16-current259-catalog.cjs'));
   assert.equal(isolated.loadCurrent259CatalogMaterial(source).nativeAdmission,false);
   fs.appendFileSync(path.join(temporary,'services/api/prisma/prepared/task16-current259/registered-impact-reader.sql'),'\n-- changed material\n');
@@ -694,4 +694,10 @@ test('262 fault catalog retains ordinary payment access and attests both rewritt
  assert.match(read,/jg_upward_direct_archive_admission_v1\(\).*c95e8553897ff36853c9503fee242087c23a28479e02b3225f5fc24bfc3259c2/u);
  const legacyRead=api.renderCurrent259CatalogRead({...request,source:{...source,migrations:currentMigrations},identity:{...identity,paymentProfile:PAYMENT261_RUNTIME_PROFILE}});
  assert.doesNotMatch(legacyRead,/ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b/u);
+});
+test('historical schema adapter rejects forged and non-synthetic target proofs',()=>{
+ const base={scope:'SYNTHETIC_TEST_ONLY',syntheticSourceSha:source.candidateSha};
+ assert.throws(()=>api.loadCurrent259CatalogMaterial(source,undefined,{baseline:base,identity:{}}));
+ assert.throws(()=>api.loadCurrent259CatalogMaterial(source,undefined,{baseline:{...base,scope:'ONLINE_REHEARSAL_ONLY'},identity:{}}));
+ assert.throws(()=>api.loadCurrent259CatalogMaterial(source,undefined,{baseline:{...base,syntheticSourceSha:'0'.repeat(40)},identity:{}}));
 });

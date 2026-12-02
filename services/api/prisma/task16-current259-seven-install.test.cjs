@@ -337,7 +337,7 @@ test('native contract archive material binds the exact 262 ledger without admitt
  const id={...identity,tls:true,clientAddress:'127.0.0.1',serverAddress:'127.0.0.1',serverPort,actorOid:'10',actor:'jg_task01_owner',sessionActor:'jg_task01_owner'};
  const archiveRoles=['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login',
   'jg_c259_outside_executor_owner','jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login']
-  .map((name,index)=>({name,oid:String(220+index),login:name.endsWith('_login')}));
+  .map((name,index)=>({name,oid:String(220+index),login:name.endsWith('_login'),xmin:String(BigInt(roleCompletion.commitXid)%4294967296n)}));
  const completion={...roleCompletion,databaseIdentity:id,roles:[...roles,...archiveRoles]};
  const input={source:witness,completion,serverPort};
  assert.equal(witness.profile.profile,'TASK12_ARCHIVE262_SOURCE_V1');
@@ -351,6 +351,38 @@ test('native contract archive material binds the exact 262 ledger without admitt
  assert.ok(faultBefore.includes(terminal.name)&&faultBefore.includes(terminal.sha256));
  assert.match(faultBefore,/inet_server_port\(\) IS DISTINCT FROM 54204/u);
  assert.throws(()=>api.renderNativeTask16Fault262Seven(JSON.stringify({...payment,source:payment261Source}),0,nonce,null),/CURRENT259_SEVEN_INSTALL_QUALIFICATION/u);
+});
+
+test('production archive renderer binds owner and administrator witnesses without weakening fixture entry', () => {
+ const api=require('./task16-current259-seven-install.cjs'),witness=sourceFor(migrations),serverPort=5432;
+ const id={...identity,database:'prod_db',ownerOid:'16384',ownerName:'prod_owner',adminOid:'10',tls:true,clientAddress:'127.0.0.1',serverAddress:'127.0.0.1',serverPort,actorOid:'16384',actor:'prod_owner',sessionActor:'prod_owner'};
+ const archiveRoles=['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login',
+  'jg_c259_outside_executor_owner','jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login']
+  .map((name,index)=>({name,oid:String(220+index),login:name.endsWith('_login'),xmin:String(BigInt(roleCompletion.commitXid)%4294967296n)}));
+ const completion={...roleCompletion,databaseIdentity:id,roles:[...roles,...archiveRoles],runtimeRoleName:'jg_task01_runtime',observerRoleName:'jg_task01_observer',executorRoleName:'jg_c259_outside_executor_owner',outsideIssuerOwnerRoleName:'jg_c259_outside_issuer_owner',upwardIssuerOwnerRoleName:'jg_c259_upward_issuer_owner',upwardIssuerLoginRoleName:'jg_c259_upward_issuer_login',channelNonce:'11111111-1111-4111-8111-111111111111'};
+ const input={source:witness,completion,serverPort};
+ const material=api.createProductionArchiveSevenMaterial(JSON.stringify(input),nonce);
+ assert.match(material.identityWitnessSql,/datdba=16384::oid/u);
+ assert.match(material.upwardTransferSql,/jg_transfer_upward_issuer_owner/u);
+ assert.match(material.cleanupUpwardTransferSql,/DROP FUNCTION pg_temp\.jg_transfer_upward_issuer_owner/u);
+ for(const role of archiveRoles) assert.ok(material.identityWitnessSql.includes(role.name));
+ assert.match(material.beforeSql,/CURRENT259_SEVEN_SCOPE_WITNESS_IDENTITY/u);
+ assert.match(material.beforeSql,/aclexplode\(coalesce\(p\.proacl,acldefault\('f',p\.proowner\)\)\).*a\.grantee=0\) AND NOT/u);
+ assert.match(material.beforeSql,/CURRENT259_SEVEN_SCOPE_REGISTRY_DEFAULT_PROVENANCE/u);
+ const roleChecks=[...material.beforeSql.matchAll(/pg_temp\.jg_roles_mismatch\('([^']+)'::jsonb\)/gu)].map(match=>JSON.parse(match[1]));
+ assert.equal(roleChecks.length,3);
+ for(const [row] of roleChecks)assert.deepEqual(Object.keys(row).sort(),['limit','login','name','oid','password','xmin']);
+ const expectedRole=roleChecks[0][0];
+ assert.equal(expectedRole.name,completion.ordinary.name);
+ assert.equal(expectedRole.xmin,null);
+ assert.notDeepEqual({...expectedRole,unlimitedValidity:true},expectedRole);
+
+ assert.match(material.beforeSql,/p\.proowner=16384/u);
+ assert.match(material.beforeSql,/p\.proowner=10::oid AND r\.rolsuper/u);
+ assert.match(material.beforeSql,/inet_server_port\(\) IS DISTINCT FROM 5432/u);
+ assert.throws(()=>api.createProductionArchiveSevenMaterial(JSON.stringify({...input,completion:{...completion,roles:completion.roles.map((role,index)=>index===2?{...role,oid:completion.roles[0].oid}:role)}}),nonce),/CURRENT259_SEVEN_INSTALL_PRODUCTION_INPUT/u);
+ assert.throws(()=>api.createProductionArchiveSevenMaterial(JSON.stringify({...input,completion:{...completion,databaseIdentity:{...id,actorOid:'10'}}}),nonce),/CURRENT259_SEVEN_INSTALL_PRODUCTION_INPUT/u);
+ assert.throws(()=>api.createNativeTask12ArchiveSevenMaterial(JSON.stringify(input),nonce),/CURRENT259_SEVEN_INSTALL_NATIVE_INPUT/u);
 });
 
 test('native pure seven protocol retains the original qualified before SQL and rejects a different source',async()=>{
@@ -491,4 +523,17 @@ test('native revocation261 seven protocol preserves all three original SQL stage
  assert.throws(()=>api.renderNativeTask16RevocationSeven(JSON.stringify({...input,source:{...witness,candidateSha:'0'.repeat(40)}}),0,nonce,null));
  assert.throws(()=>api.parseNativeTask16RevocationSeven(JSON.stringify(input),1,nonce,raw(1).replace(nonce,'e'.repeat(64))));
  assert.throws(()=>api.renderNativeTask16RevocationSeven(JSON.stringify({...input,arbitraryProfile:paymentProfile}),0,nonce,null));
+});
+test('production registry accepts only exact default ACL after SQL provenance checks',()=>{
+ const {runInThisContext}=require('node:vm'),filename=path.join(__dirname,'task16-current259-seven-install.cjs'),module={exports:{}};
+ const fake=name=>name==='./task16-registered-object-witness.cjs'?{...require(name),schema205RegistryValid:()=>true}:name==='./task16-current259-seven-preimage.cjs'?{...require(name),parseCurrent259SevenPreimage:()=>({})}:require(name);
+ runInThisContext(`(function(require,module,__dirname){${readFileSync(filename,'utf8')}\nmodule.exports={...module.exports,readResult};})`,{filename})(fake,module,__dirname);
+ const input={production:true,id:{ownerOid:'10',namespaceOid:'2200'},ordinary:{oid:'100'},runtime:{oid:'110'},observer:{oid:'111'}};
+ const row={nonce,phase:'current259-seven-before',backendPid:12,backendStart:'2026-11-11T04:00:00.000000Z',pre:{},registry:{namespaceOid:'2200',publicDefault:null,globalDefault:null,publicRoutine:{acl:[['10','0','EXECUTE',false],['10','10','EXECUTE',false]]}},fileRoles:['10','100'],catalogSha256:'a'.repeat(64),installXid:null,commitStatus:null};
+ const parse=(r,ctx=input)=>module.exports.readResult({stdout:JSON.stringify(r)},ctx,0,nonce);
+ assert.doesNotThrow(()=>parse(row));
+ for(const acl of [[...row.registry.publicRoutine.acl,['10','120','EXECUTE',false]],[['10','0','EXECUTE',true],['10','10','EXECUTE',false]],[['11','0','EXECUTE',false],['10','10','EXECUTE',false]]]){
+  assert.throws(()=>parse({...row,registry:{...row.registry,publicRoutine:{acl}}}),/REGISTRY/u);
+ }
+ assert.throws(()=>parse(row,{...input,production:false}),/REGISTRY/u);
 });

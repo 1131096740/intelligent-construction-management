@@ -4,7 +4,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-archive, workspace, work = map(Path, sys.argv[1:])
+if len(sys.argv) not in (4,5) or (len(sys.argv)==5 and sys.argv[4]!='--voucher-354'):
+    raise SystemExit('TASK398_STANDARD_STAGE_MODE')
+archive, workspace, work = map(Path, sys.argv[1:4])
+candidate354 = len(sys.argv)==5
 pins = json.loads((archive / 'fixed-overlay-pins.json').read_text())
 names = [
     'services/api/src/database/task16-shared-standard.http.pg.spec.ts',
@@ -34,6 +37,14 @@ for name in names:
         result.write_bytes(data)
         continue
     data = source.read_bytes()
+    if candidate354 and name == 'services/api/src/database/task16-shared-standard.http.pg.spec.ts':
+        delta=Path(__file__).with_name('task398-standard-354.fixture.patch')
+        verify(data,'72e00a1f8dacede7206337759df459b895e2b416824dd17575178e9baa3035e4',name)
+        verify(delta.read_bytes(),'2de2ff2f3593ff3bfe6e4526931f0c11642a2b8b5df4302c53368fb54d2e4ff0',delta.name)
+        result.write_bytes(data)
+        subprocess.run(['patch','--batch','--forward','--fuzz=0','--silent',str(result),str(delta)],check=True)
+        verify(result.read_bytes(),'bff71e655901f704fd531b7d8e6ff68813bb0578d733aeb1e7f0015bb580dab2',name)
+        continue
     delta = archive / (source.name + '.patch')
     verify(data, pin['base'], name)
     verify(delta.read_bytes(), pin['patch'], delta.name)

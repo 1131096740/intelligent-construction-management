@@ -13,8 +13,10 @@ const {loadCurrent259CatalogMaterial,current259Schema205WitnessSql,current259Acl
 const {isExactCurrentArchiveProfile}=require('./task16-current259-profile.cjs');
 const {PAYMENT262_FAULT_RUNTIME_PROFILE}=require('./task16-current262-native-fault-profile.cjs');
 const {isExactCurrentPaymentRuntimeSource,isCurrentPaymentRuntimeMode,isCurrentPaymentVoucherMode}=require('./task16-current261-competition-profile.cjs');
-const {renderCurrent259SevenPreimage,parseCurrent259SevenPreimage,describeCurrent259SevenPreimageFailure}=require('./task16-current259-seven-preimage.cjs');
+const {renderCurrent259SevenPreimage,renderProduction259SevenPreimage,parseCurrent259SevenPreimage,describeCurrent259SevenPreimageFailure}=require('./task16-current259-seven-preimage.cjs');
 const {functionProofSql}=require('./task16-registered-access-check.cjs');
+const {renderProductionIdentityWitness,productionWitnessMismatchSql,productionWitnessCleanupSql}=require('./task16-production-identity-witness.cjs');
+const {renderProductionUpwardTransfer,renderProductionUpwardTransferCleanup}=require('./task16-production-upward-transfer.cjs');
 const {registeredObjectWitnessSql,schema205RegistrySql,schema205RegistryValid,schema205EnforceConfigSql,SCHEMA205_DEPARSE_LOCAL}=require('./task16-registered-object-witness.cjs');
 const {schema205ScopeSql,schema205SevenDeltaSql}=require('./task16-schema205-scope.cjs');
 
@@ -89,12 +91,21 @@ const currentRewriteProofs={
   after:'e54970be19b1d3d8a9dd58e4ed6d7f92777300a6b8fef6f8714ddd085f89ea7e',archiveAfter:'78d1efbfb923ee5417b580e51e87dee29d33277fe510136c7f562e61007ae1da',
   standalone:[['decl',1],['lookup',1],['interval',1]],archive:[['decl',1],['lookup',1],['day',1],['instant',2]]},
 };
-function currentRewriteBodies(ledger,changedRoutines){
- const [assignmentSql,referenceSql]=currentRewriteMigrations.map(([name,digest])=>{
-  need(ledger.some(row=>row.name===name&&row.sha256===digest),'ROUTINE_SOURCE');
+function currentRewriteBodies(ledger,changedRoutines,candidateProfile){
+ const [assignmentSql,referenceSql]=currentRewriteMigrations.map(([name,digest],index)=>{
+  const candidate=index===1&&candidateProfile;
+  const candidateDigest='a56a1f0f95956023890b6731b81def7b236a16f079705fa3965f4dd03c1dfdc6';
+  const expected=candidate?candidateDigest:digest;
+  need(ledger.some(row=>row.name===name&&row.sha256===expected),'ROUTINE_SOURCE');
   const bytes=readFileSync(path.join(__dirname,'migrations',name,'migration.sql'));
-  need(hash(bytes)===digest,'ROUTINE_SOURCE');
-  return bytes.toString('utf8');
+  need(hash(bytes)===expected,'ROUTINE_SOURCE');
+  if(!candidate)return bytes.toString('utf8');
+  // Only the old splice material is historical; the candidate migration and
+  // ledger above remain independently pinned to the current candidate bytes.
+  const relative=`services/api/prisma/migrations/${name}/migration.sql`;
+  const result=require('node:child_process').spawnSync('/usr/bin/git',['--no-replace-objects','-C',ROOT,'show',`37da07d23d38f55ab7395d0ca7667cba4fa7524d:${relative}`],{timeout:30000,maxBuffer:2*1024*1024});
+  need(!result.error&&result.status===0&&Buffer.isBuffer(result.stdout)&&hash(result.stdout)===digest,'ROUTINE_SOURCE');
+  return result.stdout.toString('utf8');
  });
  const legacyBodies=new Map(priorRewriteBodies(changedRoutines));
  const splice=(body,sql,kind,steps,labels)=>steps.reduce((text,[key,count])=>{
@@ -132,13 +143,13 @@ function currentRewriteBodies(ledger,changedRoutines){
   archiveChangedRoutines:changedRoutines.map(row=>archiveAfterProofs.get(row.signature)??row),
  };
 }
-function material(witness,archive,paymentProfile){
+function material(witness,archive,paymentProfile,isolation){
  const profile=witness.profile;
  const qualified=archive?paymentProfile===undefined&&isExactCurrentArchiveProfile(profile):isExactCurrentPaymentRuntimeSource(profile,paymentProfile);
  need(qualified&&
   profile.candidateSha===witness.candidateSha&&profile.sealSha256===witness.sourceSealSha256);
  const catalog=loadCurrent259CatalogMaterial({candidateSha:witness.candidateSha,sealSha256:witness.sourceSealSha256,schemaSha256:profile.schemaSha256,
-  migrations:profile.ledger.map(row=>({path:`services/api/prisma/migrations/${row.name}/migration.sql`,sha256:row.sha256}))},paymentProfile);
+  migrations:profile.ledger.map(row=>({path:`services/api/prisma/migrations/${row.name}/migration.sql`,sha256:row.sha256}))},paymentProfile,isolation);
  const files=new Map(catalog.sevenFragments.map(({path:relative,sha256})=>{
   const name=fragmentNames.find(name=>relative===`services/api/prisma/prepared/task16/registered-${name}.sql`);
   const bytes=readFileSync(path.join(ROOT,relative));need(name&&hash(bytes)===sha256);
@@ -155,7 +166,7 @@ function material(witness,archive,paymentProfile){
  const constraintEdit=intercompany.match(/ALTER TABLE public\."InterEntityRelationshipEntry" ALTER COLUMN "evidenceFileId" DROP NOT NULL;\nDO \$\$\nDECLARE constraint_name[\s\S]+?\nEND \$\$;/u)?.[0];
  need(constraintEdit&&constraintEdit.split(RELATION).length===4);
  return {ledger:catalog.ledger,fragments:fragmentNames.map(name=>files.get(name)),newRoutines,
-  ...currentRewriteBodies(catalog.ledger,changedRoutines),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
+  ...currentRewriteBodies(catalog.ledger,changedRoutines,profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
 }
 function inputOf(lease,view,archive=false,authOnly=false){
  const {completion:roleCompletion,source,paymentProfile}=lease;
@@ -180,9 +191,24 @@ function inputOf(lease,view,archive=false,authOnly=false){
  return {source,id,ordinary,runtime,observer,roleCompletion,competition,paymentProfile,material:material(source,archive,paymentProfile)};
 }
 
+function productionRegistryDefaultProvenance(input){
+ const signatures=['public.jg_file_business_binding_columns()','public.jg_file_business_binding_columns_before_contract_archive_v2()'];
+ return `(SELECT count(*)=2 AND coalesce(bool_and(p.proowner=${input.id.ownerOid}::oid AND p.pronamespace=${input.id.namespaceOid}::oid
+  AND p.oid::text=h.value->>'oid' AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=h.value->>'bodySha256'
+  AND COALESCE(to_jsonb(p.proacl),'null'::jsonb)=h.value->'acl'
+  AND NOT EXISTS((SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a)
+   EXCEPT (SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM aclexplode(acldefault('f',p.proowner)) a))
+  AND NOT EXISTS((SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM aclexplode(acldefault('f',p.proowner)) a)
+   EXCEPT (SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a))),false)
+  FROM ${PENDING} b CROSS JOIN (VALUES ${signatures.map(sig=>`(${quote(sig)})`).join(',')}) fixed(signature)
+  JOIN pg_proc p ON p.oid=to_regprocedure(fixed.signature)
+  CROSS JOIN LATERAL (SELECT b."bindings"->'routines'->fixed.signature AS value) h
+  WHERE b."protocolVersion"=1 AND b."recipeVersion"='contract-direct-pending-input-v1/1')`;
+}
 function scopeGuards(input,phase,archiveXid){
  const {roleCompletion,id,runtime,observer,ordinary}=input;
- const checkedRoles=[{...ordinary,xmin:null},runtime,observer];
+ const checkedRoles=[{...ordinary,xmin:null},runtime,observer].map(role=>input.production?
+  ({name:role.name,oid:role.oid,login:role.login,limit:role.limit,password:role.password,xmin:role.xmin}):role);
  const databaseAcl=`(SELECT jsonb_agg(jsonb_build_object('oid',d.oid::text,'name',d.datname,'owner',d.datdba::text,
    'acl',coalesce((SELECT jsonb_agg(jsonb_build_array(a.grantor::text,a.grantee::text,a.privilege_type,a.is_grantable)
     ORDER BY a.grantor,a.grantee,a.privilege_type COLLATE "C",a.is_grantable) FROM aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) a),'[]'::jsonb))
@@ -190,7 +216,7 @@ function scopeGuards(input,phase,archiveXid){
  const archivePredicates=archiveBindings.map((table,index)=>archiveXid&&index<2
     ?`(SELECT count(*)=1 AND bool_and(xmin::text::numeric=mod((${archiveXid})::text::numeric,4294967296)) FROM public.${table}) IS DISTINCT FROM true`
     :`EXISTS(SELECT 1 FROM public.${table})`);
- const roleMismatch=roles=>`EXISTS(SELECT 1 FROM jsonb_to_recordset(${json(roles)}) e(name text,oid text,login boolean,"limit" integer,password text,xmin text)
+ const roleMismatch=roles=>input.production?`pg_temp.jg_roles_mismatch(${json(roles)})`:`EXISTS(SELECT 1 FROM jsonb_to_recordset(${json(roles)}) e(name text,oid text,login boolean,"limit" integer,password text,xmin text)
     WHERE NOT EXISTS(SELECT 1 FROM pg_authid r WHERE r.oid=e.oid::oid AND r.rolname::text=e.name AND r.rolcanlogin=e.login AND r.rolconnlimit=e."limit"
        AND NOT (r.rolsuper OR r.rolinherit OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
        AND r.rolvaliduntil IS NULL AND (e.xmin IS NULL OR r.xmin::text=e.xmin)
@@ -198,16 +224,20 @@ function scopeGuards(input,phase,archiveXid){
        AND NOT EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid)
        AND NOT EXISTS(SELECT 1 FROM pg_stat_activity a WHERE a.usesysid=r.oid)))`;
  const priorBodyMismatch=routines=>`EXISTS(SELECT 1 FROM (VALUES ${routines.map(([signature,digest])=>`(${quote(signature)},${quote(digest)})`).join(',')}) e(signature,body_sha)
-     WHERE NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(e.signature) AND p.proowner=10 AND p.pronamespace=to_regnamespace('public')
+     WHERE NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=to_regprocedure(e.signature) AND p.proowner=${id.ownerOid} AND p.pronamespace=to_regnamespace('public')
        AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=e.body_sha))`;
  const priorRoutines=archiveXid?input.material.archivePriorRoutines:input.material.priorRoutines;
  const scopeGroups=[
-  ['OWNER_SESSION',`current_user IS DISTINCT FROM '${OWNER}' OR session_user IS DISTINCT FROM current_user OR current_user::regrole::oid<>10`],
+  ['OWNER_SESSION',`current_user IS DISTINCT FROM ${quote(id.ownerName??OWNER)} OR session_user IS DISTINCT FROM current_user OR current_user::regrole::oid<>${id.ownerOid}`],
   ['DATABASE_IDENTITY',`current_database() IS DISTINCT FROM ${quote(id.database)} OR to_regnamespace('public')::oid IS DISTINCT FROM ${id.namespaceOid}::oid
-  OR NOT EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND oid=${id.databaseOid}::oid AND datdba=10)`],
-  ['CLUSTER_IDENTITY',`(SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM ${quote(id.systemIdentifier)}`],
-  ['TLS_ENDPOINT',`host(inet_client_addr()) IS DISTINCT FROM '127.0.0.1' OR host(inet_server_addr()) IS DISTINCT FROM '127.0.0.1' OR inet_server_port() IS DISTINCT FROM 5432`],
-  ['TLS_SESSION',`NOT EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)`],
+  OR NOT EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND oid=${id.databaseOid}::oid AND datdba=${id.ownerOid})`],
+  ...(input.production?[['WITNESS_IDENTITY',productionWitnessMismatchSql(id.adminOid,id.ownerOid)]]:[]),
+  ['CLUSTER_IDENTITY',input.production?`pg_temp.jg_cluster_mismatch(${quote(id.systemIdentifier)})`:`(SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM ${quote(id.systemIdentifier)}`],
+  ['TLS_ENDPOINT',input.production?`((host(inet_client_addr()) IS DISTINCT FROM '127.0.0.1' OR host(inet_server_addr()) IS DISTINCT FROM '127.0.0.1' OR inet_server_port() IS DISTINCT FROM 5432)
+    AND NOT COALESCE((${id.adminOid}::oid=10::oid AND inet_client_addr() IS NULL AND inet_server_addr() IS NULL
+      AND current_setting('port')::int=${id.serverPort} AND system_user='peer:'||(SELECT rolname FROM pg_roles WHERE oid=${id.adminOid}::oid)),false))`:
+    `host(inet_client_addr()) IS DISTINCT FROM '127.0.0.1' OR host(inet_server_addr()) IS DISTINCT FROM '127.0.0.1' OR inet_server_port() IS DISTINCT FROM 5432`],
+  ['TLS_SESSION',input.production?`NOT pg_temp.jg_session_tls_ok()`:`NOT EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)`],
   ['SERVER_REPLICATION',`current_setting('server_version_num')::integer NOT BETWEEN 160000 AND 169999 OR current_setting('session_replication_role')<>'origin'`],
   ['TRANSACTION_MODE',`current_setting('transaction_isolation')<>'${phase===2?'repeatable read':'serializable'}' OR current_setting('transaction_read_only')<>'${phase===2?'on':'off'}'`],
   ['ROLE_XID',`pg_xact_status(${quote(roleCompletion.commitXid)}::xid8) IS DISTINCT FROM 'committed'`],
@@ -216,9 +246,10 @@ function scopeGuards(input,phase,archiveXid){
        FROM pg_db_role_setting s WHERE s.setrole IN (${runtime.oid}::oid,${observer.oid}::oid)) IS DISTINCT FROM ${json([[observer.oid,'0',['default_transaction_read_only=on']]])}`],
   ['DATABASE_ACL',`${databaseAcl} IS DISTINCT FROM ${json(roleCompletion.databaseAcl.after)}`],
   ['MIGRATION_LEDGER',`(SELECT jsonb_agg(jsonb_build_object('name',migration_name,'sha256',checksum,'finished',finished_at IS NOT NULL,'rolledBack',rolled_back_at IS NOT NULL)
-    ORDER BY migration_name COLLATE "C") FROM public._prisma_migrations) IS DISTINCT FROM ${json(input.material.ledger)}`],
+    ORDER BY migration_name COLLATE "C"${input.recoveryLedger?',started_at,id':''}) FROM public._prisma_migrations) IS DISTINCT FROM ${json(input.material.ledger)}`],
+  ...(input.production&&phase===0?[['REGISTRY_DEFAULT_PROVENANCE',`EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure('public.jg_file_business_binding_columns()') AND a.grantee=0) AND NOT ${productionRegistryDefaultProvenance(input)}`]]:[]),
   ['PENDING_BINDING',`(SELECT count(*) FROM ${PENDING} b WHERE b."protocolVersion"=1 AND b."applicationRoleOid"=${ordinary.oid}::oid
-    AND b."databaseOid"=${id.databaseOid}::oid AND b."anchorNamespaceOid"=${id.namespaceOid}::oid AND b."anchorOwnerOid"=10)<>1`],
+    AND b."databaseOid"=${id.databaseOid}::oid AND b."anchorNamespaceOid"=${id.namespaceOid}::oid AND b."anchorOwnerOid"=${id.ownerOid})<>1`],
   ['ARCHIVE_BINDINGS',archivePredicates.join('\n  OR ')],
   ...(phase===2?[]:[['SCHEMA205_ROUTINE',`NOT (${schema205EnforceConfigSql(false)})`],
    ['PRIOR_ROUTINE_BODIES',priorBodyMismatch(priorRoutines)]]),
@@ -266,7 +297,7 @@ END $current259_seven_fresh$;`;
 }
 const fileRolesSql=input=>`(SELECT jsonb_agg(allowed::text ORDER BY allowed) FROM (
  SELECT unnest(b."fileCallerOids") AS allowed FROM ${PENDING} b WHERE b."protocolVersion"=1
- UNION SELECT ${input.ordinary.oid}::oid UNION SELECT 10::oid) role_ids)`;
+ UNION SELECT ${input.ordinary.oid}::oid UNION SELECT ${input.id.ownerOid}::oid) role_ids)`;
 function stableSql(input,registry=schema205RegistrySql(),schemaWitness=current259Schema205WitnessSql(),archiveMiddle=false){
  const routines=[...input.material.newRoutines,...input.material.changedRoutines].map(row=>`to_regprocedure(${quote(row.signature)})`).join(',');
  // Scope already proves the exact archive middle bodies. Reconstruct only
@@ -288,7 +319,7 @@ function readbackSql(input,phase,nonce,prior,reference){
  const writeXid=before?'NULL::text':committed?quote(prior.installXid):'pg_current_xact_id()::text';
  const pre=before?`(SELECT * FROM (${reference}) w)`:'NULL::jsonb';
  return `SELECT jsonb_build_object('nonce',${quote(nonce)},'phase',${quote(phases[phase])},
- 'backendPid',pg_backend_pid(),'backendStart',to_char(a.backend_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+ 'backendPid',pg_backend_pid(),'backendStart',${input.production ? 'pg_temp.jg_session_backend_start()' : `to_char(a.backend_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`},
  'pre',${pre},'registry',${before?schema205RegistrySql():'NULL::jsonb'},'fileRoles',${before?fileRolesSql(input):'NULL::jsonb'},
  'catalogSha256',${stableSql(input)},'installXid',${writeXid},'commitStatus',${committed?`pg_xact_status(${quote(prior.installXid)}::xid8)`:'NULL::text'})
  FROM pg_stat_activity a WHERE a.pid=pg_backend_pid();`;
@@ -310,11 +341,11 @@ END $current259_seven_preimage$;`;
 function bridgeSql(input,prior,executorOid){
  const {registry}=prior;
  const fileRoles=executorOid?[...prior.fileRoles,executorOid].sort((a,b)=>Number(a)-Number(b)):prior.fileRoles;
- const expectedOwner=[['10','10','EXECUTE',false]];
- const expectedAcl=fileRoles.map(id=>['10',id,'EXECUTE',false]);
+ const expectedOwner=[[input.id.ownerOid,input.id.ownerOid,'EXECUTE',false]];
+ const expectedAcl=fileRoles.map(id=>[input.id.ownerOid,id,'EXECUTE',false]);
  const alias=executorOid?`((SELECT registry->'publicRoutine' FROM pg_temp.jg_current259_seven_archive_registry)||${json({name:'jg_file_business_binding_columns_before_registered_payment',config})})`
   :json({...registry.publicRoutine,name:'jg_file_business_binding_columns_before_registered_payment',config});
- const grantRoles=fileRoles.filter(id=>id!=='10');
+ const grantRoles=fileRoles.filter(id=>id!==input.id.ownerOid);
  return `DO $current259_seven_bridge$
 DECLARE witness jsonb; role_name text; item text;
 BEGIN
@@ -335,12 +366,12 @@ BEGIN
  witness := ${schema205RegistrySql()};
  IF witness->'alias' IS DISTINCT FROM ${alias} OR witness->'publicRoutine'->'acl' IS DISTINCT FROM ${json(expectedAcl)}
   OR EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-    WHERE p.oid=${quote(VOUCHER_GUARD)}::regprocedure AND (a.grantee<>10 OR a.grantor<>10 OR a.is_grantable))
-  OR NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=${quote(VOUCHER)}::regclass AND c.relowner=10 AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
-    AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>10 OR a.grantor<>10 OR a.is_grantable))
+    WHERE p.oid=${quote(VOUCHER_GUARD)}::regprocedure AND (a.grantee<>${input.id.ownerOid} OR a.grantor<>${input.id.ownerOid} OR a.is_grantable))
+  OR NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=${quote(VOUCHER)}::regclass AND c.relowner=${input.id.ownerOid} AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
+    AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>${input.id.ownerOid} OR a.grantor<>${input.id.ownerOid} OR a.is_grantable))
   OR (SELECT coalesce(jsonb_agg(jsonb_build_array(a.grantor::text,a.grantee::text,a.privilege_type,a.is_grantable) ORDER BY a.grantee),'[]'::jsonb)
    FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a
-   WHERE c.attrelid=${quote(VOUCHER)}::regclass AND c.attnum>0 AND NOT c.attisdropped AND c.attname='fileId') IS DISTINCT FROM ${json(grantRoles.map(id=>['10',id,'SELECT',false]))}
+   WHERE c.attrelid=${quote(VOUCHER)}::regclass AND c.attnum>0 AND NOT c.attisdropped AND c.attname='fileId') IS DISTINCT FROM ${json(grantRoles.map(id=>[input.id.ownerOid,id,'SELECT',false]))}
   OR EXISTS(SELECT 1 FROM pg_attribute c CROSS JOIN LATERAL aclexplode(c.attacl) a WHERE c.attrelid=${quote(VOUCHER)}::regclass AND c.attnum>0 AND NOT c.attisdropped AND c.attname<>'fileId')
   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(${json(grantRoles)}) x(id)
    WHERE NOT has_function_privilege(x.id::oid,to_regprocedure(${quote(ALIAS)}),'EXECUTE') OR NOT has_function_privilege(x.id::oid,to_regprocedure(${quote(REGISTRY)}),'EXECUTE')
@@ -353,13 +384,14 @@ function checkTransition(input,prior,reference,archiveMiddle){
  const priorActual=prior.pre.actual;
  const columns=priorActual.columns.map(column=>column.name==='evidenceFileId'?{...column,notNull:false}:column);
  const changedRoutines=archiveMiddle?input.material.archiveChangedRoutines:input.material.changedRoutines;
- const postBodies=functionProofSql({functionProofs:[...input.material.newRoutines,...changedRoutines]});
+ const proofs=[...input.material.newRoutines,...changedRoutines];
+ const postBodies=functionProofSql({functionProofs:input.production?proofs.map(row=>{need(row.owner===OWNER,'PROOF_OWNER_SOURCE');return {...row,owner:input.id.ownerName};}):proofs});
  return `DO $current259_seven_postimage$
 DECLARE observation jsonb; item jsonb; original jsonb; compiled jsonb; actual_scope jsonb; prior_scope jsonb; delta jsonb;
 BEGIN
  SELECT value INTO STRICT observation FROM (${reference}) w(value);
  SELECT payload INTO STRICT prior_scope FROM pg_temp.jg_current259_seven_scope;
- actual_scope := ${schema205ScopeSql()}; delta := ${schema205SevenDeltaSql()};
+ actual_scope := ${schema205ScopeSql()}; delta := ${input.production?schema205SevenDeltaSql(input.id.ownerOid):schema205SevenDeltaSql()};
  IF observation->'actual'->'relation' IS DISTINCT FROM ${json(priorActual.relation)}
    OR observation->'actual'->'columns' IS DISTINCT FROM ${json(columns)} OR observation->'actual'->'triggers' IS DISTINCT FROM ${json(priorActual.triggers)}
    OR jsonb_array_length(observation->'actual'->'checks')<>5 OR jsonb_array_length(observation->'expected'->'checks')<>5
@@ -422,9 +454,9 @@ function newConstraintSql(){
   UNION ALL (SELECT row FROM expected EXCEPT ALL SELECT row FROM actual))`;
 }
 function installObjectsSql(input){
- return `(SELECT count(*)=${newTables.length} AND bool_and(c.relowner=10 AND c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
+ return `(SELECT count(*)=${newTables.length} AND bool_and(c.relowner=${input.id.ownerOid} AND c.relkind='r' AND c.relpersistence='p' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
    AND c.xmin::text::numeric=mod(__INSTALL_XID__::text::numeric,4294967296)) FROM pg_class c WHERE c.relnamespace=to_regnamespace('public') AND c.relname IN (${newTables.map(quote).join(',')}))
- AND (SELECT count(*)=${input.material.newRoutines.length+1} AND bool_and(p.proowner=10 AND p.pronamespace=to_regnamespace('public')
+ AND (SELECT count(*)=${input.material.newRoutines.length+1} AND bool_and(p.proowner=${input.id.ownerOid} AND p.pronamespace=to_regnamespace('public')
    AND p.xmin::text::numeric=mod(__INSTALL_XID__::text::numeric,4294967296)) FROM pg_proc p WHERE p.oid IN
    (${[REGISTRY,...input.material.newRoutines.map(row=>row.signature)].map(signature=>`to_regprocedure(${quote(signature)})`).join(',')}))
  AND (${newConstraintSql()})`;
@@ -433,12 +465,22 @@ function installedCheckSql(input,xidSql){
  const predicate=installObjectsSql(input).replaceAll('__INSTALL_XID__',`(${xidSql})`);
  return `DO $current259_seven_objects$ BEGIN IF (${predicate}) IS DISTINCT FROM true THEN RAISE EXCEPTION '${CODE}_XMIN'; END IF; END $current259_seven_objects$;`;
 }
+function syntheticVoucherAclSql(input){
+ return input.syntheticVoucherSelect?`DO $voucher_inherited_select$
+ BEGIN
+  IF NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=${quote(VOUCHER)}::regclass AND c.relowner=${input.id.ownerOid}
+   AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+    WHERE a.grantor<>c.relowner OR a.is_grantable OR (a.grantee<>c.relowner AND NOT (a.grantee=${input.ordinary.oid}::oid AND a.privilege_type='SELECT'))))
+  THEN RAISE EXCEPTION '${CODE}_VOUCHER_ACL'; END IF;
+  EXECUTE format('REVOKE SELECT ON TABLE ${VOUCHER} FROM %I',${quote(input.ordinary.name)});
+ END $voucher_inherited_select$;`:'';
+}
 function applyFragments(input,prior,reference,executorOid){
  return [
   `CREATE TEMP TABLE jg_current259_seven_scope ON COMMIT DROP AS SELECT ${schema205ScopeSql()} AS payload,${current259Schema205WitnessSql()} AS witness;`,
-  'ALTER DEFAULT PRIVILEGES FOR ROLE jg_task01_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;',
+  input.production?`DO $owner_default$ BEGIN EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC',${quote(input.id.ownerName)}); END $owner_default$;`:'ALTER DEFAULT PRIVILEGES FOR ROLE jg_task01_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;',
   `DO $current259_seven_runtime$ BEGIN PERFORM pg_catalog.set_config('jg.task16_runtime_role',${quote(input.runtime.name)},true); END $current259_seven_runtime$;`,
-  ...input.material.fragments,input.material.referenceEdit,checkTransition(input,prior,reference,Boolean(executorOid)),bridgeSql(input,prior,executorOid),
+  ...input.material.fragments,input.material.referenceEdit,checkTransition(input,prior,reference,Boolean(executorOid)),syntheticVoucherAclSql(input),bridgeSql(input,prior,executorOid),
   installedCheckSql(input,'pg_current_xact_id()'),
  ];
 }
@@ -447,7 +489,7 @@ function render(input,phase,nonce,prior){
  const start=phase===2?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;':'BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE;';
  const common=[start,SCHEMA205_DEPARSE_LOCAL,'SET LOCAL standard_conforming_strings=on;',
   ...(phase===2?[]:[`LOCK TABLE public._prisma_migrations, ${PENDING}, ${archiveBindings.map(table=>`public.${table}`).join(', ')} IN SHARE MODE NOWAIT;`]),scopeGuards(input,phase)];
- const pre=before||write?renderCurrent259SevenPreimage(nonce):null;
+ const pre=before||write?(input.production?renderProduction259SevenPreimage(nonce,input.id.ownerOid):renderCurrent259SevenPreimage(nonce)):null;
  const ref=pre?.witnessSql.trim().slice(0,-1);
  if(before)return [...common,newObjects(input),pre.setupSql,readbackSql(input,phase,nonce,prior,ref),pre.cleanupSql,'ROLLBACK;'].join('\n');
  const xidSql=write?'pg_current_xact_id()':`${quote(prior.installXid)}::xid8`;
@@ -466,12 +508,15 @@ function readResult(result,input,phase,nonce){
   return row;
  }
  const {registry,fileRoles}=row;
- need(row.installXid===null&&row.commitStatus===null&&schema205RegistryValid(registry,'10','first')&&registry.namespaceOid===input.id.namespaceOid,'BEFORE');
- need(registry.publicDefault===null&&(!registry.globalDefault||registry.globalDefault.acl.every(a=>a[0]==='10'&&['10','0'].includes(a[1])&&!a[3]))&&
-  !registry.publicRoutine.acl.some(a=>['0',input.runtime.oid,input.observer.oid].includes(a[1])),'REGISTRY');
+ need(row.installXid===null&&row.commitStatus===null&&schema205RegistryValid(registry,input.id.ownerOid,'first')&&registry.namespaceOid===input.id.namespaceOid,'BEFORE');
+ const publicAcl=registry.publicRoutine.acl,defaultAcl=[[input.id.ownerOid,'0','EXECUTE',false],[input.id.ownerOid,input.id.ownerOid,'EXECUTE',false]];
+ const sameAcl=(a,b)=>equal(a.map(JSON.stringify).sort(),b.map(JSON.stringify).sort());
+ const publicDefault=input.production&&sameAcl(publicAcl,defaultAcl);
+ need(registry.publicDefault===null&&(!registry.globalDefault||registry.globalDefault.acl.every(a=>a[0]===input.id.ownerOid&&[input.id.ownerOid,'0'].includes(a[1])&&!a[3]))&&
+  !publicAcl.some(a=>[input.runtime.oid,input.observer.oid].includes(a[1]))&&(!publicAcl.some(a=>a[1]==='0')||publicDefault),'REGISTRY');
  need(Array.isArray(fileRoles)&&fileRoles.length>=2&&fileRoles.every((id,i)=>oid(id)&&(!i||Number(id)>Number(fileRoles[i-1])))&&
-  ['10',input.ordinary.oid].every(id=>fileRoles.includes(id))&&![input.runtime.oid,input.observer.oid].some(id=>fileRoles.includes(id)),'FILE_CALLERS');
- return {...row,pre:parseCurrent259SevenPreimage(JSON.stringify(row.pre),'10',nonce)};
+  [input.id.ownerOid,input.ordinary.oid].every(id=>fileRoles.includes(id))&&![input.runtime.oid,input.observer.oid].some(id=>fileRoles.includes(id)),'FILE_CALLERS');
+ return {...row,pre:parseCurrent259SevenPreimage(JSON.stringify(row.pre),input.id.ownerOid,nonce)};
 }
 function archiveSevenMaterial(lease,view,nonce){need(arguments.length===3);return archiveMaterial(lease,view,nonce,false);}
 function archiveSevenAuthOnlyDiagnosticMaterial(lease,view,nonce){need(arguments.length===3&&lease&&!types.isProxy(lease)&&Object.getOwnPropertyDescriptor(lease,'executionPurpose')?.value==='AUTH_ONLY_DIAGNOSTIC');return archiveMaterial(lease,view,nonce,true);}
@@ -481,9 +526,9 @@ function archiveMaterial(lease,view,nonce,authOnly){
 }
 function archiveInputMaterial(input,nonce){
  need(!input.competition,'ARCHIVE_EXECUTOR');
- const executor=input.roleCompletion.roles.find(role=>role.name==='jg_c259_outside_executor_owner');
- need(hex(nonce,64)&&executor?.login===false&&oid(executor.oid)&&![input.ordinary.oid,input.runtime.oid,input.observer.oid,'10'].includes(executor.oid));
- const pre=renderCurrent259SevenPreimage(nonce),reference=pre.witnessSql.trim().slice(0,-1);
+ const executor=input.roleCompletion.roles.find(role=>role.name===(input.production?input.roleCompletion.executorRoleName:'jg_c259_outside_executor_owner'));
+ need(hex(nonce,64)&&executor?.login===false&&oid(executor.oid)&&![input.ordinary.oid,input.runtime.oid,input.observer.oid,input.id.ownerOid].includes(executor.oid));
+ const pre=input.production?renderProduction259SevenPreimage(nonce,input.id.ownerOid):renderCurrent259SevenPreimage(nonce),reference=pre.witnessSql.trim().slice(0,-1);
  return Object.freeze({
   beforeSql:render(input,0,nonce),
   readBefore(result){
@@ -499,7 +544,7 @@ function archiveInputMaterial(input,nonce){
    const executorAcl=`a.grantee=${executor.oid}::oid`;
    const ownerExecute="a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable";
    const exactExecutorAcl=`(SELECT count(*)=${archiveAclRoutines.length} FROM pg_catalog.pg_proc p
-    WHERE ${routineFilter} AND p.proowner=10
+    WHERE ${routineFilter} AND p.proowner=${input.id.ownerOid}
      AND (SELECT count(*)=1 AND bool_and(${ownerExecute})
       FROM ${current259AclRowsSql('p.proacl')} a WHERE ${executorAcl}) IS TRUE)`;
    const witness=current259Schema205WitnessSql(),acl="coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))";
@@ -513,7 +558,7 @@ function archiveInputMaterial(input,nonce){
      WHERE ${executorAcl} AND ${ownerExecute}))
     ELSE ${acl} END`;
    const historicWitness=witness.replace(acl,()=>historicArchiveAcl);
-   const overlay=[...oldRegistry.acl,['10',executor.oid,'EXECUTE',false]].sort((a,b)=>Number(a[0])-Number(b[0])||Number(a[1])-Number(b[1])||a[2].localeCompare(b[2])||Number(a[3])-Number(b[3]));
+   const overlay=[...oldRegistry.acl,[input.id.ownerOid,executor.oid,'EXECUTE',false]].sort((a,b)=>Number(a[0])-Number(b[0])||Number(a[1])-Number(b[1])||a[2].localeCompare(b[2])||Number(a[3])-Number(b[3]));
    const expectedMiddle={...prior.registry,publicRoutine:{...oldRegistry,acl:overlay}};
    const midGuard=`CREATE TEMP TABLE jg_current259_seven_archive_registry ON COMMIT DROP AS SELECT ${schema205RegistrySql()} AS registry;
 DO $current259_seven_archive_mid$
@@ -702,6 +747,64 @@ function createNativeTask12ArchiveSevenMaterial(text,nonce){
    committedCheck:installXid=>bindNativeTask12ArchiveEndpointSql(found.committedCheck(installXid),serverPort,false)});
  }});
 }
+// This renders SQL only. The supervisor must establish the pinned temporary
+// administrator witnesses in the same transaction before switching to owner.
+function createProductionArchiveSevenMaterial(text,nonce,isolation){
+ need((arguments.length===2||(arguments.length===3&&isolation))&&typeof text==='string'&&Buffer.byteLength(text)<=1024*1024&&hex(nonce,64),'PRODUCTION_INPUT');
+ const value=JSON.parse(text);
+ need(value&&Object.getPrototypeOf(value)===Object.prototype&&equal(Object.keys(value).sort(),['completion','serverPort','source'].sort()),'PRODUCTION_INPUT');
+ const {source,completion,serverPort}=value,id=completion?.databaseIdentity;
+ const roleName=name=>typeof name==='string'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(name);
+ need(id&&oid(id.ownerOid)&&oid(id.actorOid)&&oid(id.adminOid)&&id.ownerOid===id.actorOid&&id.adminOid!==id.ownerOid&&
+  roleName(id.ownerName)&&id.actor===id.ownerName&&id.sessionActor===id.actor&&oid(id.databaseOid)&&oid(id.namespaceOid)&&xid(id.systemIdentifier)&&
+  roleName(id.database)&&id.tls===true&&id.clientAddress==='127.0.0.1'&&id.serverAddress==='127.0.0.1'&&
+  Number.isInteger(serverPort)&&serverPort>1024&&serverPort<=65535&&id.serverPort===serverPort,'PRODUCTION_INPUT');
+ need(Array.isArray(completion.roles)&&completion.roles.length===9&&xid(completion.commitXid)&&Array.isArray(completion.databaseAcl?.after)&&
+  completion.databaseAcl.after.length>0&&completion.databaseAcl.after.length<=4,'PRODUCTION_INPUT');
+ const role=name=>{need(roleName(name),'PRODUCTION_INPUT');const matches=completion.roles.filter(row=>row.name===name);need(matches.length===1&&oid(matches[0].oid),'PRODUCTION_INPUT');return matches[0];};
+ const ordinary=completion.ordinary,runtime=role(completion.runtimeRoleName),observer=role(completion.observerRoleName),executor=role(completion.executorRoleName);
+ const upwardIssuerOwner=role(completion.upwardIssuerOwnerRoleName),upwardIssuerLogin=role(completion.upwardIssuerLoginRoleName),outsideIssuerOwner=role(completion.outsideIssuerOwnerRoleName);
+ need(ordinary&&roleName(ordinary.name)&&oid(ordinary.oid)&&ordinary.login===true&&Number.isInteger(ordinary.limit)&&['absent','scram'].includes(ordinary.password)&&
+  runtime.login===true&&observer.login===true&&executor.login===false&&outsideIssuerOwner.login===false&&upwardIssuerOwner.login===false&&upwardIssuerLogin.login===true&&
+  typeof completion.channelNonce==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(completion.channelNonce)&&
+  [runtime,observer].every(row=>row.limit===1&&row.password==='scram'&&xid(row.xmin))&&
+  new Set([id.ownerOid,id.adminOid,ordinary.oid,runtime.oid,observer.oid,executor.oid,outsideIssuerOwner.oid,upwardIssuerOwner.oid,upwardIssuerLogin.oid]).size===9,'PRODUCTION_INPUT');
+ const roleXmin=String(BigInt(completion.commitXid)%4294967296n);
+ need(runtime.xmin===roleXmin&&observer.xmin===roleXmin,'PRODUCTION_INPUT');
+ need(completion.roles.every(row=>row&&roleName(row.name)&&oid(row.oid)&&typeof row.login==='boolean'&&row.xmin===roleXmin)&&
+  new Set(completion.roles.map(row=>row.name)).size===completion.roles.length&&
+  new Set(completion.roles.map(row=>row.oid)).size===completion.roles.length&&
+  !completion.roles.some(row=>[id.ownerOid,id.adminOid,ordinary.oid].includes(row.oid)),'PRODUCTION_INPUT');
+ const witnessRoles=[{name:ordinary.name,oid:ordinary.oid,login:ordinary.login,limit:ordinary.limit,password:ordinary.password,xmin:null},
+  ...completion.roles.map(row=>({name:row.name,oid:row.oid,login:row.login,limit:row.login?1:0,
+   password:[runtime.name,observer.name].includes(row.name)?'scram':'absent',xmin:row.xmin}))];
+ const roleCompletion={commitXid:completion.commitXid,databaseAcl:{after:completion.databaseAcl.after},roles:completion.roles,executorRoleName:completion.executorRoleName};
+ let qualifiedMaterial=material(source,true,undefined,isolation);
+ if(isolation?.baseline?.syntheticExpenseMode==='recovery'){
+  need(isolation.baseline.scope==='SYNTHETIC_TEST_ONLY'&&isolation.syntheticRecoverySource&&equal(isolation.syntheticRecoverySource,source),'PRODUCTION_INPUT');
+  const ledger=require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(isolation.baseline,isolation.identity,isolation.syntheticRecoverySource,262);
+  qualifiedMaterial={...qualifiedMaterial,ledger};
+ }
+ const input={source,id,ordinary,runtime,observer,roleCompletion,competition:false,production:true,material:qualifiedMaterial,
+  recoveryLedger:isolation?.baseline?.syntheticExpenseMode==='recovery'};
+ if(isolation?.syntheticWindow){
+  const w=isolation.syntheticWindow;
+  need(isolation.baseline?.scope==='SYNTHETIC_TEST_ONLY'&&equal(w.identity,isolation.identity)&&
+   equal(w.source,source)&&isolation.baseline.runtimeName===ordinary.name&&w.identity.ownerOid===id.ownerOid&&
+   w.identity.databaseOid===id.databaseOid&&w.identity.systemIdentifier===id.systemIdentifier,'PRODUCTION_INPUT');
+  const proven=require('./task16-frozen-prefix203.cjs').assertSyntheticWindowProof(w.proof,{...w,baseline:isolation.baseline});
+  input.syntheticVoucherSelect=proven.defaultSelect===true;
+ }
+ const temporaryRoleOids=[outsideIssuerOwner.oid,executor.oid,upwardIssuerOwner.oid];
+ const identityWitnessSql=renderProductionIdentityWitness({ownerName:id.ownerName,ownerOid:id.ownerOid,databaseOid:id.databaseOid,systemIdentifier:id.systemIdentifier,adminOid:id.adminOid,roles:witnessRoles,temporaryRoleOids});
+ const readbackWitnessSql=renderProductionIdentityWitness({ownerName:id.ownerName,ownerOid:id.ownerOid,databaseOid:id.databaseOid,systemIdentifier:id.systemIdentifier,adminOid:id.adminOid,roles:witnessRoles,temporaryRoleOids,readback:true});
+ const upwardTransferSql=renderProductionUpwardTransfer({adminOid:id.adminOid,ownerOid:id.ownerOid,ownerName:id.ownerName,databaseOid:id.databaseOid,databaseName:id.database,systemIdentifier:id.systemIdentifier,issuerOwnerOid:upwardIssuerOwner.oid,issuerLoginOid:upwardIssuerLogin.oid,channelNonce:completion.channelNonce});
+ const result=archiveInputMaterial(input,nonce);
+ const bind=(sql,required=true)=>serverPort===5432?sql:bindNativeTask12ArchiveEndpointSql(sql,serverPort,required);
+ return Object.freeze({identityWitnessSql,readbackWitnessSql,cleanupWitnessSql:productionWitnessCleanupSql(id.adminOid,id.ownerOid),upwardTransferSql,cleanupUpwardTransferSql:renderProductionUpwardTransferCleanup(id.adminOid),beforeSql:bind(result.beforeSql),readBefore(observation){
+  const found=result.readBefore(observation);return Object.freeze({...found,writerBefore:bind(found.writerBefore),writerMiddle:bind(found.writerMiddle),committedCheck:installXid=>bind(found.committedCheck(installXid),false)});
+ }});
+}
 function parseNativeTask16Seven(inputJson,phase,nonce,stdout){
  need(arguments.length===4&&[0,1,2].includes(phase)&&hex(nonce,64),'NATIVE_INPUT');return readResult({stdout},nativeSevenInput(inputJson),phase,nonce);
 }
@@ -793,5 +896,5 @@ function renderNativeTask16RevocationSevenPreimage(inputJson,nonce,committedStdo
  const committed=readResult({stdout:committedStdout},input,2,nonce);
  return voucherSevenPreimageSql(input,committed.catalogSha256);
 }
-module.exports=Object.freeze({renderNativeTask16Fault262Seven,parseNativeTask16Fault262Seven,renderNativeTask16RevocationSeven,parseNativeTask16RevocationSeven,renderNativeTask16RevocationSevenPreimage,renderNativeTask16CashSeven,parseNativeTask16CashSeven,renderNativeTask16VoucherSeven,parseNativeTask16VoucherSeven,renderNativeTask16VoucherSevenPreimage,bindNativeTask12ArchiveEndpointSql,createNativeTask12ArchiveSevenMaterial,renderNativeTask16GapSeven,parseNativeTask16GapSeven,renderNativeTask16CompetitionSeven,parseNativeTask16CompetitionSeven,renderNativeTask16Seven,parseNativeTask16Seven,installCurrent259SevenFragments,claimCurrent259SevenInstallation,archiveSevenMaterial,archiveSevenAuthOnlyDiagnosticMaterial,
+module.exports=Object.freeze({createProductionArchiveSevenMaterial,renderNativeTask16Fault262Seven,parseNativeTask16Fault262Seven,renderNativeTask16RevocationSeven,parseNativeTask16RevocationSeven,renderNativeTask16RevocationSevenPreimage,renderNativeTask16CashSeven,parseNativeTask16CashSeven,renderNativeTask16VoucherSeven,parseNativeTask16VoucherSeven,renderNativeTask16VoucherSevenPreimage,bindNativeTask12ArchiveEndpointSql,createNativeTask12ArchiveSevenMaterial,renderNativeTask16GapSeven,parseNativeTask16GapSeven,renderNativeTask16CompetitionSeven,parseNativeTask16CompetitionSeven,renderNativeTask16Seven,parseNativeTask16Seven,installCurrent259SevenFragments,claimCurrent259SevenInstallation,archiveSevenMaterial,archiveSevenAuthOnlyDiagnosticMaterial,
  claimCurrent259VoucherSevenInstallation,describeCurrent259SevenFailure,describeCurrent259SevenPrestateCommandFailure,describeCurrent259SevenPrestateReadbackFailure});

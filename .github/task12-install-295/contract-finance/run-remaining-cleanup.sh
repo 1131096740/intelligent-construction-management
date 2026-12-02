@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 case $#:${5-}:${6-} in
-  5:--signed-settlement-350:|6:--signed-settlement-350:--host-only|5:--company-history-352:|6:--company-history-352:--host-only|5:--payment-refund-353:|6:--payment-refund-353:--host-only)
+  5:--signed-settlement-350:|6:--signed-settlement-350:--host-only|5:--company-history-352:|6:--company-history-352:--host-only|5:--payment-refund-353:|6:--payment-refund-353:--host-only|5:--voucher-354:|6:--voucher-354:--host-only)
     [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64 ;;
   *)
     [[ $# == 4 || ( $# == 5 && $5 == --expense-witness-34[69] ) ||
@@ -20,7 +20,7 @@ archive="$repo/.github/task12-install-289"
 scope=cleanup
 mode=${5-}
 expense=false
-if [[ $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+if [[ $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
   expense=true
   if [[ $mode != --expense-witness-346 ]]; then
     [[ $plan == "$repo/.github/task12-install-295/contract-finance" ]] || exit 65
@@ -32,14 +32,14 @@ fi
 
 node -e '
   const source=require(process.argv[1]);
-  const count=source.mode==="payment-refund-353"?353:source.mode==="company-history-352"?352:source.mode==="signed-settlement-350"?350:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
+  const count=source.mode==="voucher-354"?354:source.mode==="payment-refund-353"?353:source.mode==="company-history-352"?352:source.mode==="signed-settlement-350"?350:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
   if(source.sourceSha!==process.argv[2]||source.migrationCount!==count||
     (count>=346?process.argv[7]!=="--"+source.mode:Boolean(process.argv[7])))process.exit(1);
   if(count>=346) {
     const plan=process.argv[6];
     const api=process.argv[8];
     const profile=require(plan+"/"+source.mode+"-profile.cjs");
-    profile.assertSource(source,require(process.argv[4]).final);
+    profile.assertSource(source,count===354?source.sourceSha:require(process.argv[4]).final);
     require(plan+"/bank/migration-inputs-346.cjs")(api,source,profile);
   }
   if(count===332) require(process.argv[3]).assertSource(source,process.argv[2],require(process.argv[4]).final);
@@ -58,11 +58,13 @@ upward_mount=()
 if [[ $expense == false ]]; then
   upward_mount=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
+product="$prepared/prepared/product/intermediate"
+[[ ${5-} != --voucher-354 ]] || product="$prepared/prepared/context/workspace"
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -71,6 +73,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$plan/remaining-cleanup-entry.cjs,dst=/qualification/remaining-cleanup-entry.cjs,readonly"
   ${upward_mount[@]+"${upward_mount[@]}"})
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ ${5-} == --voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 source "$plan/remaining-installer-mounts.sh"
@@ -84,7 +87,7 @@ node - "$archive" "$prepared/source.json" "$work" "$plan" > "$work/cleanup-mount
 const fs=require('node:fs'), path=require('node:path'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process'),{gunzipSync}=require('node:zlib');
 const [archive,sourceFile,work,plan]=process.argv.slice(2);
-const current=['current-320','text-direct-330','payment-remainder-331','upward-archive-332','historical-settlement-334','expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(require(sourceFile).mode);
+const current=['current-320','text-direct-330','payment-remainder-331','upward-archive-332','historical-settlement-334','expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353','voucher-354'].includes(require(sourceFile).mode);
 const lifecycle='fixtures/contract-lifecycle-route.spec.ts';
 const aggregate='fixtures/contract-draft-aggregate-concurrency.spec.ts';
 const oldLifecycle='32b015b36b9093f8354281d4807edb4f304eb657902eeb22faa43a3e952f9d1f';

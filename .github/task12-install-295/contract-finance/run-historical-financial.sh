@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) && $6 == --host-only ) ]] || exit 64
 if [[ ${5-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 root=$(cd "$1" && pwd -P)
 prepared=$(cd "$2" && pwd -P)
@@ -26,13 +26,14 @@ count=$(node -e '
   else if(source.mode==="expense-witness-346"&&source.migrationCount===346)console.log(346);
   else if(source.mode==="expense-witness-349"&&source.migrationCount===349)console.log(349);
   else if(source.mode==="signed-settlement-350"&&source.migrationCount===350)console.log(350);
+  else if(source.mode==="voucher-354"&&source.migrationCount===354)console.log(354);
   else if(source.mode==="payment-refund-353"&&source.migrationCount===353)console.log(353);
   else if(source.mode==="company-history-352"&&source.migrationCount===352)console.log(352);
   else if(source.mode===undefined&&source.migrationCount===295)console.log(295);
   else process.exit(65);
 ' "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$plan/common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs")
 mode_args=()
-case "$count" in 329) mode_args=(--current-320);; 330) mode_args=(--text-direct-330);; 331) mode_args=(--payment-remainder-331);; 332) mode_args=(--upward-archive-332);; 334) mode_args=(--historical-settlement-334);; 346|349) mode_args=("--expense-witness-$count");; 350) mode_args=(--signed-settlement-350);; 352) mode_args=(--company-history-352);; 353) mode_args=(--payment-refund-353);; esac
+case "$count" in 329) mode_args=(--current-320);; 330) mode_args=(--text-direct-330);; 331) mode_args=(--payment-remainder-331);; 332) mode_args=(--upward-archive-332);; 334) mode_args=(--historical-settlement-334);; 346|349) mode_args=("--expense-witness-$count");; 350) mode_args=(--signed-settlement-350);; 352) mode_args=(--company-history-352);; 353) mode_args=(--payment-refund-353);; 354) mode_args=(--voucher-354);; esac
 if [[ $# -ge 5 && ${mode_args[0]:-} != "$5" ]]; then exit 65; fi
 lane=historical-financial
 [[ $sha =~ ^[a-f0-9]{40}$ && $(git -C "$root" rev-parse HEAD) == "$sha" ]] || exit 65
@@ -44,8 +45,8 @@ const [sourceFile,sha,terminalFile,profileFile,workspace,count]=process.argv.sli
 const source=require(sourceFile),terminal=require(terminalFile);
 if(source.sourceSha!==sha||source.migrationCount!==Number(count))process.exit(65);
 if(count!=='295'){
-  const mode={329:'current-320',330:'text-direct-330',331:'payment-remainder-331',332:'upward-archive-332',334:'historical-settlement-334',346:'expense-witness-346',349:'expense-witness-349',350:'signed-settlement-350',352:'company-history-352',353:'payment-refund-353'}[count];
-  if(source.mode!==mode||source.predecessor.ledgerSha256!==terminal.final)process.exit(65);
+  const mode={329:'current-320',330:'text-direct-330',331:'payment-remainder-331',332:'upward-archive-332',334:'historical-settlement-334',346:'expense-witness-346',349:'expense-witness-349',350:'signed-settlement-350',352:'company-history-352',353:'payment-refund-353',354:'voucher-354'}[count];
+  if(source.mode!==mode||source.predecessor.ledgerSha256!==(count==='354'?require(require('node:path').join(require('node:path').dirname(terminalFile),'../voucher-354-profile.cjs')).prefixes[295]:terminal.final))process.exit(65);
 } else if(source.ledgerSha256!==terminal.final)process.exit(65);
 const {spec,sha:digest}=require(profileFile).financial;
 const bytes=require('node:fs').readFileSync(workspace+'/services/api/'+spec);
@@ -70,11 +71,13 @@ git_tree=$(git -C "$root" rev-parse "$sha^{tree}")
 printf '{"commit":"%s","tree":"%s"}\n' "$sha" "$git_tree" > "$work/candidate.json"
 chmod 0644 "$work/candidate.json"
 
+product="$prepared/prepared/product/intermediate"
+[[ $count != 354 ]] || product="$workspace"
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/product/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -85,6 +88,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$plan/historical-financial-profile.json,dst=/qualification/historical-financial-profile.json,readonly"
   --mount "type=bind,src=$work/candidate.json,dst=/qualification/historical-financial-candidate.json,readonly")
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ $count == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 source "$plan/remaining-installer-mounts.sh"

@@ -14,7 +14,7 @@ base="$plan/.."
 common="$base/common"
 [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$common/installer.cjs"   "$base/stage-historical-takeover-333.cjs" "$base/historical-takeover-333-profile.cjs"   "$base/historical-settlement-334-profile.cjs" "$base/upward-archive-332-profile.cjs"   "$base/historical-takeover-333-installer.patch" "$base/historical-settlement-334-installer.patch"   "$base/task12-pol109-stage-browser.cjs" "$base/expense-witness/installer.patch" "$base/expense-witness/installer-349.patch" "$base/expense-witness-349-profile.cjs" "$base/expense-witness-345-profile.cjs" "$base/expense-witness-346-profile.cjs" "$base/expense-witness-prefixes.json") ]] || exit 65
 source_mode=$(node -p 'require(process.argv[1]).mode' "$prepared/source.json")
-if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
+if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 || $source_mode == voucher-354 ]]; then
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$base") ]] || exit 65
   node "$base/check-ledger.cjs" "$repo" "$sha" "--$source_mode" | cmp -s "$prepared/source.json" - || exit 65
 fi
@@ -83,7 +83,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --security-opt no-new-privileges --user postgres --init --pids-limit "$pids" --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$(if [[ $source_mode == voucher-354 ]]; then printf %s "$prepared/prepared/context/workspace"; else printf %s "$prepared/prepared/product/intermediate"; fi),dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -96,21 +96,33 @@ for file in pol115-334-entry.cjs verify-pol115-jest.cjs browser-witness.cjs; do
   args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
 done
 for file in task12-pol109-stage-browser.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
-  args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
+  source_file="$base/$file"; if [[ $source_mode == voucher-354 && -f $work/candidate354/$file ]]; then source_file="$work/candidate354/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
-if [[ $source_mode == expense-witness-349 || $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$base/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
+if [[ $source_mode == expense-witness-349 || $source_mode == company-history-352 || $source_mode == payment-refund-353 || $source_mode == voucher-354 ]]; then
+  args+=(--mount "type=bind,src=$(if [[ $source_mode == voucher-354 ]]; then printf %s "$work/candidate354/expense-witness-349-profile.cjs"; else printf %s "$base/expense-witness-349-profile.cjs"; fi),dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
+if [[ $source_mode == company-history-352 || $source_mode == payment-refund-353 || $source_mode == voucher-354 ]]; then
   for file in signed-settlement-350-profile.cjs company-history-352-profile.cjs; do
-    args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
+    source_file="$base/$file"; if [[ $source_mode == voucher-354 && -f $work/candidate354/$file ]]; then source_file="$work/candidate354/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
 fi
-if [[ $source_mode == payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$base/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly" --mount "type=bind,src=$plan/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly")
+if [[ $source_mode == payment-refund-353 || $source_mode == voucher-354 ]]; then
+  args+=(--mount "type=bind,src=$(if [[ $source_mode == voucher-354 ]]; then printf %s "$work/candidate354/payment-refund-353-profile.cjs"; else printf %s "$base/payment-refund-353-profile.cjs"; fi),dst=/qualification/payment-refund-353-profile.cjs,readonly" --mount "type=bind,src=$plan/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly")
+fi
+if [[ $source_mode == voucher-354 ]]; then
+  args+=(--mount "type=bind,src=$work/installer-historical-353.cjs,dst=/qualification/installer-historical-353.cjs,readonly"
+    --mount "type=bind,src=$work/historical292,dst=/qualification/historical292,readonly"
+    --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/historical-successor.sql,readonly"
+    --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product291,readonly")
+  args+=(--mount "type=bind,src=$work/candidate354/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly"
+    --mount "type=bind,src=$base/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
+    --mount "type=bind,src=$base/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"; if [[ $source_mode == voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$work/candidate354/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 while IFS= read -r -d '' file; do
   args+=(--mount "type=bind,src=$file,dst=/qualification/workspace/services/api/${file#"$work/fixtures/"},readonly")

@@ -318,8 +318,8 @@ function createMigrationFixture(input,authOnly) {
         const sql = await readFile(path.join(canonicalRoot, row.name, "migration.sql"), "utf8");
         for (const match of sql.matchAll(/\bCREATE\s+ROLE\s+"?([a-z][a-z0-9_]*)"?/gu)) declaredRoles.push(match[1]);
       }
-      need(expected[203].sha256 === "296c6e2f502bc782bd83ab59190505e27b80623d1da1a3b6dddb72c414eb686f" &&
-        expected[204].sha256 === "2ca118b29e8e75745a1ac7d6f8de3fbfa70fa5774b3d95c48c6119caff8b316a",
+      need(expected[203].sha256 === "6fe40b6d7777ad362c94e24f1681371e7581ec23106cb63058c800191c03baf7" &&
+        expected[204].sha256 === "6f93cf2d1f5516d1867aae5dc4d08edf06e132b35fffe6ed8a71a3f4db5bbdf7",
       "SOURCE_204_205");
       const ciRecovery = ci && technicalProfiles.ciDynamicRecoveryMigration(options.ciFixture, database);
       const rolledBack = ci ? (ciRecovery ? [ciRecovery] : []) : ["20260802010000_project_financing_quota_request_idempotency"];

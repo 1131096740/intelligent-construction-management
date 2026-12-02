@@ -9,6 +9,7 @@ verify_history_346() {
     350) mode=signed-settlement-350 ;;
     352) mode=company-history-352 ;;
     353) mode=payment-refund-353 ;;
+    354) mode=voucher-354 ;;
     *) return 64 ;;
   esac
   [[ "$plan" == "$repo/.github/task12-install-295/contract-finance" ]] || return 65
@@ -43,7 +44,7 @@ const receipt={status:'REMAINING_HISTORY_'+source.migrationCount+'_HOST_READY',l
 if(source.migrationCount>=349) receipt.predecessor346=source.predecessor346;
 if(source.migrationCount>=350) receipt.predecessor349=source.predecessor349;
 if(source.migrationCount>=352) receipt.predecessor350=source.predecessor350;
-if(source.migrationCount===353) receipt.predecessor352=source.predecessor352;
+if(source.migrationCount>=353) receipt.predecessor352=source.predecessor352;
 fs.writeFileSync(work+'/host-receipt.json',JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
 console.log(work+'/host-receipt.json');
 JS

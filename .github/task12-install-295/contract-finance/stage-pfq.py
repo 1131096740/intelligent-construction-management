@@ -7,6 +7,26 @@ import subprocess
 import sys
 
 mode = sys.argv[5] if len(sys.argv) == 6 else None
+if mode == '--voucher-354':
+    historical, archive, common, output = sys.argv[1:5]
+    subprocess.run([sys.executable, __file__, historical, archive, common, output, '--payment-refund-353'], check=True)
+    out=Path(output)
+    subprocess.run([sys.executable, str(Path(__file__).parent/'stage-payment-execution.py'),
+                    str(Path(archive)/'payment'), common, str(out/'candidate'), '--voucher-354'], check=True)
+    subprocess.run(['git','apply','--unidiff-zero',str((Path(__file__).parent/'pfq-354.patch').resolve())],cwd=out,check=True)
+    if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '3637379e6a57cda0934e80ce19e726ed0aa2502cdd5a84ab10328cc4d65912d1':
+        raise SystemExit('PFQ_354_INSTALLER_POSTIMAGE')
+    entry=out/'entry.cjs'; text=entry.read_text()
+    for before,after in [
+      ("'--payment-refund-353':353}[requestedMode]", "'--payment-refund-353':353,'--voucher-354':354}[requestedMode]"),
+      ("const paymentRefund=count===353?require('./payment-refund-353-profile.cjs'):undefined;", "const paymentRefund=count===354?require('./voucher-354-profile.cjs'):count===353?require('./payment-refund-353-profile.cjs'):undefined;"),
+      ("if(expenseWitness) expenseWitness.assertSource(source,require('./multi-witness.cjs').final);", "if(expenseWitness) expenseWitness.assertSource(source,count===354?source.sourceSha:require('./multi-witness.cjs').final);")]:
+        if text.count(before)!=1: raise SystemExit('PFQ_354_ENTRY_PREIMAGE')
+        text=text.replace(before,after,1)
+    entry.write_text(text)
+    for file in out.rglob('*'):
+        if file.is_file(): file.chmod(0o644)
+    raise SystemExit(0)
 if len(sys.argv) not in (5, 6) or mode not in (None, '--historical-settlement-334', '--expense-witness-346', '--expense-witness-349', '--signed-settlement-350', '--company-history-352', '--payment-refund-353'):
     raise SystemExit('PFQ_STAGING_MODE')
 if mode == '--signed-settlement-350' and os.getenv('GITHUB_ACTIONS') == 'true':

@@ -9,7 +9,7 @@ const textDirect330=source?.mode==='text-direct-330';
 const paymentRemainder331=source?.mode==='payment-remainder-331';
 const upwardArchive332=source?.mode==='upward-archive-332';
 const historical=source?.mode==='historical-settlement-334'?require('../historical-settlement-334-profile.cjs'):undefined;
-const expenseWitness=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(source?.mode)
+const expenseWitness=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353','voucher-354'].includes(source?.mode)
   ?require('../'+source.mode+'-profile.cjs'):undefined;
 const forward=expenseWitness||current320||textDirect330||paymentRemainder331||upwardArchive332||historical;
 const profile=upwardArchive332?require('../upward-archive-332-profile.cjs'):
@@ -37,12 +37,12 @@ function verifyLane(lane,receipt) {
   assert.equal(receipt.applicationSource.fixtureMounts,Object.keys(expected.fixturePins).length);
   assert.equal(receipt.releaseTree,scope.tree);
   assert.equal(receipt.installOnly295.count,295);
-  assert.equal(receipt.installOnly295.ledgerSha256,scope.expectedLedgerSha256);
+  assert.equal(receipt.installOnly295.ledgerSha256,count===354?expenseWitness.prefixes[295]:scope.expectedLedgerSha256);
   if(expenseWitness) {
     assert.equal(source.sourceSha,process.argv[5]);
-    expenseWitness.assertSource(source,scope.expectedLedgerSha256);
-    if(count===353) {
-      const history=require('../historical-settlement-334-profile.cjs');
+    if(count===354)expenseWitness.assertSource(source,source.sourceSha);else expenseWitness.assertSource(source,scope.expectedLedgerSha256);
+    if(count===353||count===354) {
+      const history=count===354?require(path.join(process.argv[7],'historical-settlement-334-profile.cjs')):require('../historical-settlement-334-profile.cjs');
       const base=source.predecessor.migrationCount, historical=source.predecessor334.migrationCount;
       const {migrationCount:count346,ledgerSha256}=source.predecessor346;
       history.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,historical-base)});

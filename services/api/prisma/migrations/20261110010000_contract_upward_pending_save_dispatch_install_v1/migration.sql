@@ -269,6 +269,8 @@ BEGIN
         OR pg_catalog.has_schema_privilege(r.oid,ns,'CREATE'))) THEN
     RAISE EXCEPTION '对上草稿保存接线的既有安装身份不匹配';
   END IF;
+  -- This new witness must be owner-only before the later explicit grants.
+  EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.jg_contract_upward_pending_save_binding_v1 FROM %I',app_name);
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c WHERE c.oid=binding_table AND c.relowner=owner_id
       AND c.relnamespace=ns AND c.relkind='r' AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity)
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a

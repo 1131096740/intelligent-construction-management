@@ -100,6 +100,20 @@ JS
     signed_issue_ordered=true
   fi
 fi
+if [[ ${3:-} == --voucher-354 && ${2:-} == pol275 ]]; then
+  [[ ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) && $4 == a187dc73a133114e1cfbbc891a4aec923abe2545 ]] || exit 64
+fi
+if [[ ${3:-} == --voucher-354 && $issue_lane == false ]]; then
+  case "${2:-}" in
+    issue417) issue_lane=true ;;
+    issue400_353|issue403_353|issue405_353|issue411_353|issue413_353|issue414_353|issue416_handover_353|issue416_his_353|issue420_353|issue421_353|issue421b_353|issue422_353)
+      issue_lane=true; signed_issue_ordered=true; signed_issue_scopes=("$2") ;;
+    issue404_matrix_353)
+      issue_lane=true; signed_issue_ordered=true; signed_issue_scopes=(issue404_353 issue426_a01_353) ;;
+    issue418-operating)
+      issue_lane=true; signed_issue_ordered=true; signed_issue_scopes=(issue418_recognized_dedup_353 issue418_signed_operating_353 issue418_paired_funds_353 issue418_cash_attribution_353 issue418_source_unique_353 issue418_guard_353 issue418_contract_drilldown_353) ;;
+  esac
+fi
 if [[ $issue_lane == false && ${2:-} == issue* ]]; then
   [[ $# == 3 ]] || exit 64
   case "$2:$3" in
@@ -119,7 +133,7 @@ if [[ $issue_lane == false && ${2:-} == issue* ]]; then
   issue_lane=true
 fi
 
-[[ $signed_350 == true || $company_352 == true || $payment_353 == true || $# == 2 || ( $# == 3 && ( $3 == --current-320 || $3 == --text-direct-330 ) && $2 != pol275 ) ||
+[[ ( ${2:-} == pol275 && ${3:-} == --voucher-354 && ( $# == 4 || ( $# == 5 && $5 == --host-only ) ) ) || ( ( $# == 3 || ( $# == 4 && $4 == --host-only ) ) && ( $issue_lane == true || $2 == payment-execution || $2 == v7 || $2 == invoice || $2 == pol279 || $2 == pol280 || $2 == pol108-core || $2 == pol108-facts || $2 == pol108-impacts || $2 == pol109 || $2 == pfq || $2 == template || $2 == settlement || $2 == draft || $2 == expense-execution || $2 == expense-finance || $2 == expense-receipt || $2 == cash-handover || $2 == principal-return || $2 == company-proxy || $2 == issue417 || $2 == line-a || $2 == historical-takeover-a28 || $2 == task398-standard || $2 == browser-partial || $2 == browser-completion || $2 == onboarding || $2 == procurement || $2 == pol115-full ) && $3 == --voucher-354 ) || ( $# == 3 && ( $2 == expense-receipt || $2 == expense-execution || $2 == expense-finance ) && $3 == --historical-negative-prefix-354 ) || $signed_350 == true || $company_352 == true || $payment_353 == true || $# == 2 || ( $# == 3 && ( $3 == --current-320 || $3 == --text-direct-330 ) && $2 != pol275 ) ||
   ( $# == 3 && $3 == --payment-remainder-331 && $2 != pol275 ) ||
   ( $# == 3 && $3 == --historical-settlement-334 && ( $2 == settlement || $2 == template || $2 == draft ||
     $2 == task398-standard || $2 == cash-handover || $2 == principal-return ||
@@ -166,18 +180,50 @@ if [[ ${3:-} == --payment-remainder-331 ]]; then
 fi
 if [[ $lane == historical-takeover-a28 && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-34[69] && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
 if [[ $lane == historical-takeover-a29 && ${3:-} != --expense-witness-346 && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
-if [[ $lane == pol115-full && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-346 && ${3:-} != --expense-witness-349 && ${3:-} != --company-history-352 && ${3:-} != --payment-refund-353 ]]; then exit 64; fi
+if [[ $lane == pol115-full && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-346 && ${3:-} != --expense-witness-349 && ${3:-} != --company-history-352 && ${3:-} != --payment-refund-353 && ${3:-} != --voucher-354 ]]; then exit 64; fi
 if [[ ( $lane == cash-transfer || $lane == project-advance ) && ${3:-} != --upward-archive-332 && ${3:-} != --expense-witness-346 ]]; then exit 64; fi
 if [[ $lane == task398-ledger-loss && ${3:-} != --text-direct-330 && ${3:-} != --payment-remainder-331 && ${3:-} != --upward-archive-332 && ${3:-} != --expense-witness-346 && $company_352 != true ]]; then exit 64; fi
 if [[ $lane == task398-competition && ${3:-} != --expense-witness-346 && $company_352 != true ]]; then exit 64; fi
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-contract-adjacent.XXXXXXXX")
-if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true || $payment_353 == true ) && $lane == pol275 && ${5-} == --host-only ) ]]; then
+if [[ ${4-} == --host-only || ( ( $signed_350 == true || $company_352 == true || $payment_353 == true || ${3:-} == --voucher-354 ) && $lane == pol275 && ${5-} == --host-only ) ]]; then
   bash "$plan/prepare.sh" "$root" "$sha" "$work/source" "$3"
   if [[ $signed_issue_ordered == true ]]; then
     for scope in "${signed_issue_scopes[@]}"; do
       bash "$plan/issue-ordered/run.sh" "$root" "$work/source" "$sha" "$work" "$scope" --host-only
     done
+  elif [[ ${3:-} == --voucher-354 ]]; then
+    case "$lane" in
+      pol115-full)
+        for scope in pol115 spot; do bash "$plan/pol115/run-pol115-334.sh" "$root" "$work/source" "$sha" "$work" "$scope" --host-only; done
+        bash "$plan/workbench/run-workbench295.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      onboarding) bash "$plan/onboarding/run-onboarding295.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      procurement) for kind in general16 project11; do bash "$plan/procurement/run-procurement295.sh" "$root" "$work/source" "$sha" "$work" "$kind" "$3" --host-only; done ;;
+      pol275)
+        bash "$plan/pol275/run-pol275-cold.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only
+        git -C "$root" merge-base --is-ancestor "$4" "$sha"
+        git -C "$root" worktree add --detach "$work/predecessor" "$4"
+        trap 'git -C "$root" worktree remove "$work/predecessor"' EXIT
+        bash "$plan/prepare.sh" "$work/predecessor" "$4" "$work/predecessor-source"
+        bash "$plan/pol275/run-pol275.sh" "$work/predecessor" "$work/predecessor-source" "$4" "$work" collision --host-only
+        bash "$plan/pol275/prepare-warm-image.sh" "$root" "$work/source" "$sha" "$work/warm" "$3"
+        bash "$plan/pol275/run-pol275.sh" "$root" "$work/source" "$sha" "$work/warm" warm "$3" --host-only ;;
+      task398-standard) for variant in standard-354 text-direct-354; do bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work" "$variant" --host-only; done ;;
+      browser-partial|browser-completion) bash "$plan/$lane/run-$lane.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      issue417) bash "$plan/expense-witness/run.sh" "$root" "$work/source" "$sha" "$work" --issue417-history-expense --host-only ;;
+      line-a) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" original --host-only ;;
+      historical-takeover-a28) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" --a28-continuation --host-only ;;
+      payment-execution) bash "$plan/run-payment-execution.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
+      v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
+      pol108-core|pol108-facts|pol108-impacts) bash "$plan/run-pol108.sh" "$root" "$work/source" "$sha" "$work" "${lane#pol108-}" "$3" --host-only ;;
+      pol109) bash "$plan/run-pol109.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      pfq) bash "$plan/run-pfq.sh" "$root" "$work/source" "$sha" "$work" "$3" --host-only ;;
+      settlement|template|draft) bash "$plan/run-contract-adjacent.sh" "$root" "$work/source" "$sha" "$work" "$lane" "$3" --host-only ;;
+      expense-execution|expense-finance|expense-receipt) bash "$plan/run-expense.sh" "$root" "$work/source" "$sha" "$work" "${lane#expense-}" "$3" --host-only ;;
+      cash-handover|principal-return) bash "$plan/run-task398-cash-principal.sh" "$root" "$work/source" "$sha" "$work" "$lane" --host-only ;;
+      company-proxy) bash "$plan/run-task410-company-proxy.sh" "$root" "$work/source" "$sha" "$work" --host-only ;;
+      *) exit 64 ;;
+    esac
   elif [[ $payment_353 == true ]]; then
     case "$lane" in
       historical-takeover-a28) bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work" --a28-continuation --host-only ;;
@@ -373,11 +419,11 @@ fi
 case "$lane" in
   line-a)
     line_a_args=()
-    if [[ ${3:-} == --historical-settlement-334 || ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then line_a_args=(original); fi
+    if [[ ${3:-} == --historical-settlement-334 || ${3:-} == --expense-witness-34[69] || ${3:-} == --voucher-354 || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then line_a_args=(original); fi
     bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser" ${line_a_args[@]+"${line_a_args[@]}"}
     ;;
   historical-takeover-a28)
-    if [[ $3 == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then
+    if [[ $3 == --expense-witness-34[69] || ${3:-} == --voucher-354 || $company_352 == true || $payment_353 == true ]]; then
       bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser" --a28-continuation
     else
       bash "$plan/run-line-a.sh" "$work/source" "$sha" "$work/browser"
@@ -395,7 +441,7 @@ case "$lane" in
   task398-competition)
     bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work/browser" "$(if [[ $company_352 == true ]]; then printf %s competition-352; else printf %s competition-346; fi)" ;;
   task398-standard)
-    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then
+    if [[ ${3:-} == --expense-witness-34[69] || ${3:-} == --voucher-354 || $company_352 == true || $payment_353 == true ]]; then
       count=${3##*-}
       for variant in "standard-$count" "text-direct-$count"; do
         bash "$plan/run-task398-standard.sh" "$root" "$work/source" "$sha" "$work/browser" "$variant"
@@ -416,7 +462,7 @@ case "$lane" in
   cash-handover|principal-return|cash-transfer|project-advance) bash "$plan/run-task398-cash-principal.sh" "$root" "$work/source" "$sha" "$work/browser" "$lane" ;;
   expense-execution|expense-finance|expense-receipt)
     expense_args=()
-    if [[ ${3:-} == --expense-witness-34[69] || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then expense_args=("$3"); fi
+    if [[ ${3:-} == --expense-witness-34[69] || ${3:-} == --historical-negative-prefix-354 || ${3:-} == --voucher-354 || $signed_350 == true || $company_352 == true || $payment_353 == true ]]; then expense_args=("$3"); fi
     bash "$plan/run-expense.sh" "$root" "$work/source" "$sha" "$work/browser" "${lane#expense-}" ${expense_args[@]+"${expense_args[@]}"}
     ;;
   bank) bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$work/browser" bank "$3" ;;
@@ -425,7 +471,7 @@ case "$lane" in
   company-proxy) bash "$plan/run-task410-company-proxy.sh" "$root" "$work/source" "$sha" "$work/browser" ;;
   browser-partial|browser-completion)
     browser_args=()
-    if [[ ${3:-} == --expense-witness-34[69] || $company_352 == true || $payment_353 == true ]]; then browser_args=("$3"); fi
+    if [[ ${3:-} == --expense-witness-34[69] || ${3:-} == --voucher-354 || $company_352 == true || $payment_353 == true ]]; then browser_args=("$3"); fi
     bash "$plan/$lane/run-$lane.sh" "$root" "$work/source" "$sha" "$work/browser" ${browser_args[@]+"${browser_args[@]}"}
     ;;
   v7|invoice|pol279|pol280) bash "$plan/run-finance-adjacent.sh" "$root" "$work/source" "$sha" "$work/browser" "$lane" ${mode_args[@]+"${mode_args[@]}"} ;;

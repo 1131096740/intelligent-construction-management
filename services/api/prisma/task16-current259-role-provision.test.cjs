@@ -337,3 +337,84 @@ test('native competition role protocol validates all original commit phases with
  assert.throws(()=>api.parseNativeTask16CompetitionRoleRead(scope,JSON.stringify(wrong),'committed',raw[0],raw[1]));
  assert.throws(()=>api.parseNativeTask16RoleRead(scope,raw[2],'committed',raw[0],raw[1]));
 });
+
+test('production provision binds administrator to owner and requires independent committed readback',()=>{
+ const api=require('./task16-current259-role-provision.cjs'),resourcePath=require.resolve('./task16-backup-acl-baseline.cjs');require(resourcePath);const original=require.cache[resourcePath].exports;
+ const id={adminOid:'10',adminName:'admin',ownerOid:'200',ownerName:'owner',databaseOid:'90',database,namespaceOid:'2200',systemIdentifier:'1234567890123456789',serverPort:55432};
+ const rows=[0,1,2].map(index=>{
+  const row=structuredClone(modelRow(index));Object.assign(row.identity,{ownerOid:'200',actor:'admin',sessionActor:'admin',serverPort:55432});
+  for(const binding of row.state.bindings){binding.owner='200';for(const value of binding.rows)value.ownerOid='200';}
+  row.state.databases[0].owner='200';
+  if(index)for(const acl of row.state.databases[0].acl)if(roleRows.some(role=>role.oid===acl[1]))acl[0]='200';
+  return row;
+ });
+ const env={PGHOST:'127.0.0.1',PGDATABASE:database,PGUSER:'admin',PGPORT:'55432',PGSSLMODE:'require'};
+ let calls=0;const isolation={baseline:{},identity:id};
+ try {
+  require.cache[resourcePath].exports={assertBackupAclTarget:()=>true,runBackupAclTargetSql(_b,_i,_a,sql){const index=calls++;if(index===1){assert.match(sql,/PRODUCTION_ROLE_IDENTITY/u);assert.match(sql,/CREATE ROLE jg_task01_runtime/u);}return JSON.stringify(rows[index]);}};
+  assert.throws(()=>api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app},env),/PRODUCTION_INPUT/u);
+  const result=api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,isolation},env);
+  assert.equal(calls,3);assert.equal(result.databaseIdentity.ownerOid,'200');assert.equal(result.commitXid,'314');
+  assert.equal(JSON.stringify(result).includes('credentials'),false);
+  const credentials=api.takeProductionRoleCredentials(result);
+  assert.match(credentials.runtime,/^[a-f0-9]{96}$/u);assert.notEqual(credentials.runtime,credentials.observer);
+  assert.throws(()=>api.takeProductionRoleCredentials(result),/PRODUCTION_CREDENTIALS/u);
+  assert.throws(()=>api.claimProductionRoleReceipt({...result}),/PRODUCTION_RECEIPT/u);
+  assert.equal(api.claimProductionRoleReceipt(result),result);
+  assert.throws(()=>api.claimProductionRoleReceipt(result),/PRODUCTION_RECEIPT/u);
+  calls=0;rows[2].commitStatus='aborted';
+  assert.throws(()=>api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,isolation},env),/PRODUCTION_READBACK_UNCONFIRMED/u);
+ } finally {require.cache[resourcePath].exports=original;}
+});
+
+test('production provision binds the early receipt to unchanged roles and the complete 262 closure',()=>{
+ const api=require('./task16-current259-role-provision.cjs'),resourcePath=require.resolve('./task16-backup-acl-baseline.cjs');require(resourcePath);const original=require.cache[resourcePath].exports;
+ const earlyPath=require.resolve('./task16-early-roles.cjs');require(earlyPath);const originalEarly=require.cache[earlyPath].exports;
+ const id={adminOid:'10',adminName:'admin',ownerOid:'200',ownerName:'owner',databaseOid:'90',database,namespaceOid:'2200',systemIdentifier:'1234567890123456789',serverPort:55432};
+ const rows=[0,1].map(index=>{const row=structuredClone(modelRow(index?2:1));row.readOnly=true;row.isolation='repeatable read';row.writeXid=null;row.commitStatus=index?'committed':null;
+  Object.assign(row.identity,{ownerOid:'200',actor:'admin',sessionActor:'admin',serverPort:55432});for(const binding of row.state.bindings){binding.owner='200';for(const value of binding.rows)value.ownerOid='200';}
+  row.state.databases[0].owner='200';for(const acl of row.state.databases[0].acl)if(roleRows.some(role=>role.oid===acl[1]))acl[0]='200';return row;});
+ const early={sourceSha:candidateSha,identity:id,writeXid:'314',roles:structuredClone(rows[0].state.roles),databaseAcl:structuredClone(rows[0].state.databases[0].acl)};
+ const env={PGHOST:'127.0.0.1',PGDATABASE:database,PGUSER:'admin',PGPORT:'55432',PGSSLMODE:'require'},isolation={baseline:{},identity:id};let calls=0;
+ try{
+  require.cache[earlyPath].exports={claimEarlyRoles:value=>{assert.equal(value,early);return {secrets:{runtime:'a'.repeat(96),observer:'b'.repeat(96)}};}};
+  require.cache[resourcePath].exports={assertBackupAclTarget:()=>true,runBackupAclTargetSql:()=>JSON.stringify(rows[calls++])};
+  const receipt=api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,earlyReceipt:early,isolation},env);
+  assert.equal(receipt.commitXid,'314');assert.equal(calls,2);assert.equal(api.takeProductionRoleCredentials(receipt).runtime,'a'.repeat(96));
+  calls=0;early.roles[0].xmin='999';
+  assert.throws(()=>api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,earlyReceipt:early,isolation},env),/PRODUCTION_EARLY_ROLES/u);
+ }finally{require.cache[resourcePath].exports=original;require.cache[earlyPath].exports=originalEarly;}
+});
+
+test('archive runtime configuration is built in memory with four isolated strict TLS clients',()=>{
+ const {prepareArchiveRuntimeConfiguration}=require(modulePath);
+ const passwords=['1','2','3','4'].map(x=>x.repeat(96));
+ const result=prepareArchiveRuntimeConfiguration('postgresql://ordinary:fixture@db.invalid:5432/rehearsal?schema=other',passwords,'/fixture/ca.crt');
+ const entries=Object.entries(result);assert.equal(entries.length,4);
+ const seen=new Set();
+ for(const [,value] of entries){const u=new URL(value);assert.equal(u.hostname,'db.invalid');assert.equal(u.port,'5432');assert.equal(u.pathname,'/rehearsal');assert.equal(u.searchParams.get('schema'),'public');assert.equal(u.searchParams.get('connection_limit'),'1');assert.equal(u.searchParams.get('sslmode'),'require');assert.equal(u.searchParams.get('sslaccept'),'strict');assert.equal(u.searchParams.get('sslcert'),'/fixture/ca.crt');seen.add(u.username);}
+ assert.equal(seen.size,4);assert.ok(Object.isFrozen(result));
+ assert.throws(()=>prepareArchiveRuntimeConfiguration('postgresql://ordinary@db.invalid/rehearsal',[passwords[0],passwords[0],passwords[2],passwords[3]],'/fixture/ca.crt'));
+ assert.throws(()=>prepareArchiveRuntimeConfiguration('postgresql://ordinary@db.invalid/rehearsal',passwords,'relative'));
+ assert.throws(()=>prepareArchiveRuntimeConfiguration('postgresql://ordinary@db.invalid/a/b',passwords,'/fixture/ca.crt'));
+});
+
+test('frozen peer provision retains the observed peer identity and rejects a TCP projection',()=>{
+ const api=require(modulePath),supervisorPath=require.resolve('./task16-production-archive-supervisor.cjs');require(supervisorPath);const saved=require.cache[supervisorPath].exports;
+ const earlyPath=require.resolve('./task16-early-roles.cjs');require(earlyPath);const savedEarly=require.cache[earlyPath].exports;
+ const id={adminOid:'10',adminName:'admin',ownerOid:'200',ownerName:'owner',databaseOid:'90',database,namespaceOid:'2200',systemIdentifier:'1234567890123456789',serverPort:55432};
+ const rows=[0,1].map(index=>{const row=structuredClone(modelRow(index?2:1));row.readOnly=true;row.isolation='repeatable read';row.writeXid=null;row.commitStatus=index?'committed':null;
+  Object.assign(row.identity,{ownerOid:'200',actor:'admin',sessionActor:'admin',tls:false,clientAddress:null,serverAddress:null,serverPort:null});
+  for(const binding of row.state.bindings){binding.owner='200';for(const value of binding.rows)value.ownerOid='200';}
+  row.state.databases[0].owner='200';for(const acl of row.state.databases[0].acl)if(roleRows.some(role=>role.oid===acl[1]))acl[0]='200';return row;});
+ const early={sourceSha:candidateSha,identity:id,writeXid:'314',roles:structuredClone(rows[0].state.roles),databaseAcl:structuredClone(rows[0].state.databases[0].acl)};
+ const baseline={scope:'FROZEN_PEER_PREFIX_NOT_ADMISSION'},isolation={baseline,identity:id};let calls=0,bound=0;
+ try{
+  require.cache[earlyPath].exports={claimEarlyRoles:()=>({secrets:{runtime:'a'.repeat(96),observer:'b'.repeat(96)}})};
+  require.cache[supervisorPath].exports={frozenPeerPrefixResource:(b,i,s)=>{assert.equal(b,baseline);assert.equal(i,id);assert.equal(s.profile.ledger.length,262);return {assertBackupAclTarget(){},bindPrefixLedger(_b,_i,ledger){assert.equal(ledger.length,262);bound++;},runBackupAclTargetSql(){return JSON.stringify(rows[calls++]);}};}};
+  const result=api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,earlyReceipt:early,isolation});
+  assert.equal(bound,1);assert.equal(result.databaseIdentity.tls,false);assert.equal(result.databaseIdentity.actor,'admin');assert.equal(result.databaseIdentity.serverPort,null);
+  calls=0;rows[0].identity.tls=true;
+  assert.throws(()=>api.provisionProductionArchiveRoles({source:{...source,tree:'c'.repeat(40)},identity:id,app,earlyReceipt:early,isolation}),/ROLE_PROVISION_BEFORE/u);
+ }finally{require.cache[supervisorPath].exports=saved;require.cache[earlyPath].exports=savedEarly;}
+});

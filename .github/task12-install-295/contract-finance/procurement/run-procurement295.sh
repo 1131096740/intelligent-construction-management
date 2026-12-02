@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-if [[ ${6-} == --signed-settlement-350 || ${6-} == --company-history-352 || ${6-} == --payment-refund-353 ]]; then
+if [[ ${6-} == --signed-settlement-350 || ${6-} == --company-history-352 || ${6-} == --payment-refund-353 || ${6-} == --voucher-354 ]]; then
   [[ ${6-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   case $# in
     6) ;;
@@ -33,6 +33,7 @@ case ${6-} in
   --signed-settlement-350) mode_args=(--signed-settlement-350); stage_args=("${mode_args[@]}" "$prepared/source.json"); count=350 ;;
   --company-history-352) mode_args=(--company-history-352); stage_args=("${mode_args[@]}" "$prepared/source.json"); count=352 ;;
   --payment-refund-353) mode_args=(--payment-refund-353); stage_args=("${mode_args[@]}" "$prepared/source.json"); count=353 ;;
+  --voucher-354) mode_args=(--voucher-354); stage_args=("${mode_args[@]}" "$prepared/source.json"); count=354 ;;
 esac
 [[ $sha =~ ^[a-f0-9]{40}$ && $(git -C "$root" rev-parse HEAD) == "$sha" ]] || exit 65
 plan=$(cd "$(dirname "$0")" && pwd -P)
@@ -49,6 +50,7 @@ case $count in
   350) profile="$finance/signed-settlement-350-profile.cjs" ;;
   352) profile="$finance/company-history-352-profile.cjs" ;;
   353) profile="$finance/payment-refund-353-profile.cjs" ;;
+  354) profile="$finance/voucher-354-profile.cjs" ;;
 esac
 node - "$prepared/source.json" "$sha" "$lane" "$finance" "$count" "$profile" "$workspace" <<'JS'
 const [sourceFile,sha,lane,finance,count,profile,workspace]=process.argv.slice(2);
@@ -56,7 +58,7 @@ const source=require(sourceFile),terminal=require(finance+'/common/multi-witness
 if(source.sourceSha!==sha||source.migrationCount!==Number(count)||!['general16','project11'].includes(lane))process.exit(65);
 if(Number(count)>=346) {
   const exact=require(profile);
-  exact.assertSource(source,terminal.final);
+  if(count==='354')exact.assertSource(source,sha);else exact.assertSource(source,terminal.final);
   exact.assertRuntimeBaseline(require(workspace+'/services/api/prisma/migration-baseline.cjs'));
 } else if(count==='334') {
   require(profile).assertSource(source,terminal.final);
@@ -131,46 +133,52 @@ memory=4g
 if [[ ${GITHUB_ACTIONS-} == true && $count -ge 331 && -z ${7-} ]]; then
   memory=6g
 fi
+product="$prepared/prepared/product/intermediate"
+if [[ $count == 354 ]]; then product="$prepared/prepared/context/workspace"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory "$memory"
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/product/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$plan/procurement-entry.cjs,dst=/qualification/procurement-entry.cjs,readonly")
-if [[ -n $profile ]]; then
+if [[ -n $profile && $count != 354 ]]; then
   args+=(--mount "type=bind,src=$profile,dst=/qualification/${profile##*/},readonly")
 fi
-if [[ $count -ge 334 ]]; then
+if [[ $count -ge 334 && $count != 354 ]]; then
   for profile_file in historical-takeover-333-profile.cjs upward-archive-332-profile.cjs; do
     args+=(--mount "type=bind,src=$finance/$profile_file,dst=/qualification/$profile_file,readonly")
   done
 fi
-if (( count >= 346 )); then
+if (( count >= 346 && count != 354 )); then
   for profile_file in "${profiles346[@]}"; do
     args+=(--mount "type=bind,src=$finance/$profile_file,dst=/qualification/$profile_file,readonly")
   done
 fi
-if (( count >= 349 )); then
+if (( count >= 349 && count != 354 )); then
   args+=(--mount "type=bind,src=$finance/expense-witness-346-profile.cjs,dst=/qualification/expense-witness-346-profile.cjs,readonly")
 fi
-if (( count >= 350 )); then
+if (( count >= 350 && count != 354 )); then
   args+=(--mount "type=bind,src=$finance/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if (( count >= 352 )); then
+if (( count >= 352 && count != 354 )); then
   args+=(--mount "type=bind,src=$finance/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
 if (( count == 353 )); then
-  args+=(--mount "type=bind,src=$finance/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly" --mount "type=bind,src=$finance/pol115/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly")
+  args+=(--mount "type=bind,src=$finance/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+fi
+if (( count == 353 || count == 354 )); then
+  args+=(--mount "type=bind,src=$finance/pol115/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly")
 fi
 if [[ ${7-} == --a05 ]]; then
   args+=(--env JG_PROCUREMENT_A05=1)
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ $count == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 for file in "$work"/runtime/*; do
@@ -197,7 +205,7 @@ const a05=option==='--a05';
 const expected=a05?'PROCUREMENT_A05_331_PASSED':
   lane==='general16'?'GENERAL_PROCUREMENT_ORIGINAL_15_PLUS_1_'+count+'_PASSED':'PROJECT_SCOPE_ORIGINAL_11_'+count+'_PASSED';
 if(r.status!==expected||r.sourceSha!==sha||(a05&&r.approvalA05?.passed!==1))process.exit(1);
-if(count==='350'||count==='352'||count==='353') {
+if(count==='350'||count==='352'||count==='353'||count==='354') {
   require(profile).assertInstallation(r,require(source));
   if(!['multiWitnessCatalogAfterBusiness','historicalTakeoverCatalogAfterBusiness','historicalSettlementCatalogAfterBusiness',
     'expenseWitnessCatalogAfterBusiness','expenseWitnessPrecisionCatalogAfterBusiness'].every(key=>r[key]===true))process.exit(1);

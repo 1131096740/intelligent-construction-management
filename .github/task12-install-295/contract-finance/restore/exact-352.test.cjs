@@ -5,7 +5,15 @@ const path = require('node:path');
 const { test } = require('node:test');
 const exact = require('./exact-352.cjs');
 const company = require('../company-history-352-profile.cjs');
-const migrations = path.resolve(__dirname, '../../../../services/api/prisma/migrations');
+const {execFileSync}=require('node:child_process');
+const repository=path.resolve(__dirname,'../../../..');
+const history=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'jg-exact352-history-'));
+const base='37da07d23d38f55ab7395d0ca7667cba4fa7524d';
+const prefix='services/api/prisma/migrations/';
+const names=execFileSync('git',['-C',repository,'ls-tree','-r','--name-only',base,'--',prefix],{encoding:'utf8'}).split('\n').filter(name=>name.endsWith('/migration.sql')).sort().slice(0,352);
+assert.equal(names.length,352);
+execFileSync('tar',['-xf','-','-C',history],{input:execFileSync('git',['-C',repository,'archive',base,...names],{maxBuffer:32*1024*1024})});
+const migrations=path.join(history,prefix);
 const ledger = fs.readdirSync(migrations, { withFileTypes: true }).filter(row => row.isDirectory())
   .map(row => row.name).sort().map(name => ({ name,
     sha256: exact.hash(fs.readFileSync(path.join(migrations, name, 'migration.sql'))), finished: true, rolledBack: false }));

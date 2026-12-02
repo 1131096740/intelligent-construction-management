@@ -39,3 +39,33 @@ test('353 consumers ship both guarded lifecycle dependencies',()=>{
  assert.match(patch,/if\(failure\) throw failure/);
  assert.match(patch,/payment-execution-353[.]cjs'\)[.]assertInstallation/);
 });
+
+test('354 stages original expense negative and recovery inputs with separate physical ledger checks',()=>{
+ const plan=__dirname,root=path.resolve(plan,'../../..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'jg-expense354-stage-'));
+ const archive=path.join(root,'.github/task12-install-290/expense'),common=path.join(plan,'common');
+ for(const [name,mode] of [['old','--payment-refund-353'],['new','--voucher-354']])
+   execFileSync('python3',[path.join(plan,'stage-expense.py'),archive,common,path.join(dir,name),mode]);
+ for(const lane of ['negative','recovery']) for(const name of fs.readdirSync(path.join(dir,'old',lane))) {
+   if(name==='entry.cjs') continue;
+   assert.deepEqual(fs.readFileSync(path.join(dir,'new',lane,name)),fs.readFileSync(path.join(dir,'old',lane,name)),`${lane}/${name}`);
+ }
+ const installer=fs.readFileSync(path.join(dir,'new/installer.cjs'),'utf8');
+ assert.match(installer,/voucher354Forward=\{count:354,ledgerSha256:hash\(JSON\.stringify\(qualifiedLedger\)/u);
+ assert.match(installer,/migrationLedgerMatches\(afterConsumer\.ledger,combined \? qualifiedLedger : ledger\)/u);
+ for(const name of ['installer.cjs','app/entry.cjs','valid/entry.cjs','negative/entry.cjs','recovery/entry.cjs'])
+   execFileSync(process.execPath,['--check',path.join(dir,'new',name)]);
+});
+
+test('354 replaces only exact candidate mounts with slash-containing paths',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'run-expense.sh'),'utf8');
+ const start=source.indexOf('    for i in "${!lane_args[@]}"; do');
+ const end=source.indexOf('    lane_args+=(--mount',start);
+ assert.ok(start>=0&&end>start);
+ const script=`set -eu\nplan=/tmp/plan/nested\ncommon=/tmp/common/nested\ncandidate=/tmp/candidate/nested\nlane_args=('type=bind,src=/tmp/plan/nested/historical-takeover-333-profile.cjs,dst=/qualification/historical-takeover-333-profile.cjs,readonly' 'type=bind,src=/tmp/common/nested/terminal.cjs,dst=/qualification/terminal.cjs,readonly' 'type=bind,src=/tmp/plan/nested/historical-takeover-333-profile.cjs,dst=/other,readonly')\n${source.slice(start,end)}\nprintf '%s\\n' "\${lane_args[@]}"`;
+ const result=execFileSync('bash',['-c',script],{encoding:'utf8'}).trim().split('\n');
+ assert.deepEqual(result,[
+  'type=bind,src=/tmp/candidate/nested/historical-takeover-333-profile.cjs,dst=/qualification/historical-takeover-333-profile.cjs,readonly',
+  'type=bind,src=/tmp/candidate/nested/terminal.cjs,dst=/qualification/terminal.cjs,readonly',
+  'type=bind,src=/tmp/plan/nested/historical-takeover-333-profile.cjs,dst=/other,readonly',
+ ]);
+});

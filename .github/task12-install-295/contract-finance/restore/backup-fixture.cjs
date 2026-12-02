@@ -9,7 +9,7 @@ const {finishAsync}=require('./cleanup-failures.cjs');
 const {ledgerSha256: ledger294} = require('./combined294-source.json');
 const {final:finalLedger}=require('./multi-witness.cjs');
 const notice = require('./terminal.cjs');
-const {legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353}=require('./restore-profile.cjs');
+const {legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353,voucher354}=require('./restore-profile.cjs');
 const {paymentRowsSql,paymentRows}=require('./text-direct-330.cjs');
 const forwardInventory=require('./forward-320-inventory.json');
 
@@ -39,7 +39,7 @@ async function verifyLease(context,forward320,textDirectSource) {
     const digest=textDirectSource?.ledgerSha256??forwardInventory.ledgerSha256;
     assert.equal(sha(JSON.stringify(ledger.slice(0,329))),forwardInventory.ledgerSha256,'BACKUP320_LIVE_LEDGER');
     assert.equal(sha(JSON.stringify(ledger)),digest,'BACKUP_FORWARD_LIVE_LEDGER');
-    if([346,349,350,352,353].includes(count)) require('./exact-'+count+'.cjs').assertLedger(ledger,textDirectSource);
+    if([346,349,350,352,353,354].includes(count)) (count===354?require('./exact-353.cjs').candidate354(require('./voucher-354-profile.cjs')):require('./exact-'+count+'.cjs')).assertLedger(ledger,textDirectSource);
     assert.equal(forward320.ledgerSha256,digest,'BACKUP320_FORWARD_LEDGER');
     assert.equal(forward320.count,count,'BACKUP320_FORWARD_COUNT');
     assert.equal(forward320.sameIdentity,true,'BACKUP320_FORWARD_INSTANCE');
@@ -83,12 +83,13 @@ async function runNamedBackup(context,receipt,namedRoles,forward320,textDirectSo
   assert.ok(receipt.settlementFixture,'BACKUP_ORIGINAL_FIXTURE_REQUIRED');
   assert.deepEqual(receipt.businessOracle,expectedCorrection);
   const expenseCount=textDirectSource?.migrationCount;
-  const refund=expenseCount===353;
+  const voucher=expenseCount===354;
+  const refund=voucher||expenseCount===353;
   const company=refund||expenseCount===352;
   const signed=company||expenseCount===350;
   const precision=signed||expenseCount===349;
   const expense=precision||expenseCount===346;
-  const profile=refund?refund353:company?company352:signed?signed350:precision?expense349:expense?expense346:textDirectSource?textDirect:forward320?successor:legacy;
+  const profile=voucher?voucher354:refund?refund353:company?company352:signed?signed350:precision?expense349:expense?expense346:textDirectSource?textDirect:forward320?successor:legacy;
   const enter=stage=>receipt.stages.push(stage);
   await verifyLease(context,forward320,textDirectSource);
   enter(textDirectSource?'BACKUP'+textDirectSource.migrationCount+'_NAMED_EXPORT_IMPORT':

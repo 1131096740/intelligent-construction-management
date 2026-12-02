@@ -7,6 +7,44 @@ from pathlib import Path
 
 archive, common, stage = map(Path, sys.argv[1:4])
 mode_args = sys.argv[4:]
+if mode_args == ['--voucher-354']:
+    subprocess.run([sys.executable,__file__,str(archive),str(common),str(stage),'--payment-refund-353'],check=True)
+    plan=Path(__file__).parent
+    subprocess.run([sys.executable,str(plan/'stage-payment-execution.py'),str(archive.parent/'payment'),str(common),str(stage/'candidate'),'--voucher-354'],check=True)
+    subprocess.run(['git','apply','--unidiff-zero',str((plan/'expense-354.patch').resolve())],cwd=stage,check=True)
+    if hashlib.sha256((stage/'installer.cjs').read_bytes()).hexdigest() != '89977441af391a0fd8a6d68e2151fcf97b6af30c73d1bce7841a1023b062c81a':
+        raise SystemExit('EXPENSE_354_INSTALLER_POSTIMAGE')
+    pins354={'app/entry.cjs':'49d1cc4d8cce33ea47936fc11afff2439079182fabff6b718c7ba470594ce0c4',
+      'valid/entry.cjs':'f46bfa301521bc1b2889ba9b784e6d52ca07f88e240c42e8e273e1d4dc2e8f67',
+      'recovery/entry.cjs':'cd3208659b6ec817587b0a6ee21966d4607caa4fdf2e60a16d0fa0d24b099af8',
+      'app/expense-app.cjs':'e80023b4b0cf62c7cd1b725253985bb3311dc003b836d680345515abf2814bd7',
+      'app/receipt/project-expense-receipt-concurrency.spec.ts':'d39af0d3a112f29218727c43a0fad2fbd2394b89b502427521405f4aa7322b81'}
+    for name,digest in pins354.items():
+        file=stage/name
+        if hashlib.sha256(file.read_bytes()).hexdigest()!=digest: raise SystemExit('EXPENSE_354_PREIMAGE '+name)
+        text=file.read_text()
+        if name.endswith('entry.cjs'):
+            anchor="source.mode==='payment-refund-353'?353:"
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_COUNT_ANCHOR')
+            text=text.replace(anchor,"source.mode==='voucher-354'?354:"+anchor,1)
+            anchor='const material=forward?{mode:source.mode,sourceTree:source.sourceTree,'
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_SOURCE_ANCHOR')
+            text=text.replace(anchor,"const material=forward?{...(count===354?source:{}),mode:source.mode,sourceTree:source.sourceTree,",1)
+        if name.endswith('.cjs'):
+            anchor='receipt.paymentRefundForward??receipt.companyHistoryForward'
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_FORWARD_ANCHOR')
+            text=text.replace(anchor,'receipt.voucher354Forward??'+anchor,1)
+        if name.endswith('.spec.ts'):
+            anchor='329, 330, 331, 332, 334, 346, 349, 350, 352, 353'
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_FIXTURE_ANCHOR')
+            text=text.replace(anchor,anchor+', 354',1)
+        file.write_text(text)
+    profile_path=stage/'app/profiles.json';profiles=json.loads(profile_path.read_text())
+    profiles['receipt']['sha256']=hashlib.sha256((stage/'app/receipt/project-expense-receipt-concurrency.spec.ts').read_bytes()).hexdigest()
+    profile_path.write_text(json.dumps(profiles,indent=2)+'\n')
+    for file in stage.rglob('*'):
+        if file.is_file(): file.chmod(0o644)
+    raise SystemExit(0)
 assert mode_args in ([], ['--historical-settlement-334'], ['--expense-witness-346'],
                      ['--expense-witness-349'], ['--signed-settlement-350'], ['--company-history-352'], ['--payment-refund-353'])
 plan = Path(__file__).parent

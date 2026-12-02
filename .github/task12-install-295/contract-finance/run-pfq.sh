@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) && $6 == --host-only ) ]] || exit 64
 if [[ ${5-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 count=295
 mode=()
@@ -18,6 +18,7 @@ case ${5-} in
   --signed-settlement-350) mode=(--signed-settlement-350); count=350 ;;
   --company-history-352) mode=(--company-history-352); count=352 ;;
   --payment-refund-353) mode=(--payment-refund-353); count=353 ;;
+  --voucher-354) mode=(--voucher-354); count=354 ;;
 esac
 repo=$(cd "$1" && pwd -P)
 prepared=$(cd "$2" && pwd -P)
@@ -42,7 +43,7 @@ node -e '
     require(archiveProfile).assertSource(source,sha,require(terminal).final);
   }
   if(count==="334") require(historicalProfile).assertSource(source,require(terminal).final);
-  if(expenseProfile) require(expenseProfile).assertSource(source,require(terminal).final);
+  if(expenseProfile) require(expenseProfile).assertSource(source,count==="354"?sha:require(terminal).final);
 ' "$prepared/source.json" "$sha" "$count" "$source_tree" "$archive_profile" "$historical_profile" "$common/multi-witness.cjs" "$expense_profile"
 if (( count >= 346 )); then
   [[ $plan == "$repo/.github/task12-install-295/contract-finance" ]] || exit 65
@@ -51,7 +52,7 @@ if (( count >= 346 )); then
   node - "$expense_profile" "$prepared/prepared/context/workspace/services/api" "$prepared/source.json" "$plan" <<'JS'
 const [profileFile,api,sourceFile,plan]=process.argv.slice(2);
 const profile=require(profileFile);
-if(profile.count===350 || profile.count===353) require(plan+'/bank/migration-inputs-346.cjs')(api,require(sourceFile),profile);
+if(profile.count===350 || profile.count===353 || profile.count===354) require(plan+'/bank/migration-inputs-346.cjs')(api,require(sourceFile),profile);
 else profile.assertRuntimeBaseline(require(api+'/prisma/migration-baseline.cjs'));
 JS
 fi
@@ -80,11 +81,14 @@ fingerprint=$(cat "$build/context.sha256")
 [[ $(node "$plan/context-sha.cjs" "$prepared/prepared/context" "$build/Dockerfile" "$prepared/source.json") == "$fingerprint" ]] || exit 65
 [[ $(docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.jiangkong.contract-finance.source-sha"}} {{index .Config.Labels "org.jiangkong.contract-finance.context-sha256"}}') == "$image linux/amd64 $sha $fingerprint" ]] || exit 65
 
+candidate="$material/candidate"
+product="$prepared/prepared/product/intermediate"
+if (( count == 354 )); then product="$prepared/prepared/context/workspace"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -96,31 +100,40 @@ if (( count >= 332 )); then
 fi
 if (( count >= 334 )); then
   for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do
-    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+    source_file="$plan/$file"; if (( count == 354 )); then source_file="$candidate/$file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
 fi
 if (( count >= 346 )); then
   for file in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
-    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+    source_file="$plan/$file"; if (( count == 354 )); then source_file="$candidate/$file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
 fi
 if (( count >= 349 )); then
-  args+=(--mount "type=bind,src=$plan/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
+  source_file="$plan/expense-witness-349-profile.cjs"; if (( count == 354 )); then source_file="$candidate/expense-witness-349-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
 if (( count >= 350 )); then
-  args+=(--mount "type=bind,src=$plan/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
+  source_file="$plan/signed-settlement-350-profile.cjs"; if (( count == 354 )); then source_file="$candidate/signed-settlement-350-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
 if (( count >= 352 )); then
-  args+=(--mount "type=bind,src=$plan/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+  source_file="$plan/company-history-352-profile.cjs"; if (( count == 354 )); then source_file="$candidate/company-history-352-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/company-history-352-profile.cjs,readonly")
 fi
-if (( count == 353 )); then
-  args+=(--mount "type=bind,src=$expense_profile,dst=/qualification/payment-refund-353-profile.cjs,readonly"
+if (( count == 353 || count == 354 )); then
+  refund_profile="$expense_profile"; if (( count == 354 )); then refund_profile="$candidate/payment-refund-353-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$refund_profile,dst=/qualification/payment-refund-353-profile.cjs,readonly"
     --mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
     --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if (( count == 354 )) && [[ $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ]]; then source_file="$candidate/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
+if (( count == 354 )); then args+=(--mount "type=bind,src=$candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly"); fi
 [[ -z $(docker ps -q) ]] || exit 65
 if pgrep -x postgres >/dev/null; then exit 65; fi
 

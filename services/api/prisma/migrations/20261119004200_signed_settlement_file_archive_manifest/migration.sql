@@ -19,7 +19,7 @@ BEGIN
   LOCK TABLE public."FileObject" IN ACCESS EXCLUSIVE MODE NOWAIT;
 
   FOR expected IN SELECT * FROM (VALUES
-    ('public.jg_require_contract_direct_upward_source_v2()','d005d2656d61326258b6fd353c504731d4042e3081d5911e5bd9a7681c970552','607cc42deccbb17f6de375976b5ed0ef0cbb30805c24ab6d3fb7cf6be74fc5fe',
+    ('public.jg_require_contract_direct_upward_source_v2()','a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977','c23b785882a1260124226e2fd334304ce875773353985a68cc02d0b18e4b623f',
       $prior$  IF jsonb_array_length(binding."triggers")+4<>(SELECT count(*) FROM pg_catalog.pg_trigger t$prior$,$next$  -- Admit only the two fixed signed-settlement hooks in addition to the sealed set.
   IF (SELECT count(*) FROM (VALUES
       ('FileObject_signed_settlement_retention', 19, '',
@@ -57,10 +57,10 @@ BEGIN
     RAISE EXCEPTION 'SIGNED_SETTLEMENT_FILE_TRIGGER_MANIFEST' USING ERRCODE='55000';
   END IF;
   IF jsonb_array_length(binding."triggers")+6<>(SELECT count(*) FROM pg_catalog.pg_trigger t$next$),
-    ('public.jg_upward_archive_catalog_projection_v2()','105281430d2bd723a93626bc129ca497486787d6f8476b95f324a8b1d0324c9e','5fc49d0c0d0982b14dad70f9498c003dcffb4dfa9d1b7ae58155a93069f220b3',
-      $prior$d005d2656d61326258b6fd353c504731d4042e3081d5911e5bd9a7681c970552$prior$,$next$607cc42deccbb17f6de375976b5ed0ef0cbb30805c24ab6d3fb7cf6be74fc5fe$next$),
-    ('public.jg_upward_direct_archive_admission_v1()','bfbe61100be1d1705095a03e11c9ef6db48ca05d282aeff03c2d21ea137cb411','0ae95bf1a1b3551b5a123869077432a74578cb5c49ca63e7a4be4320eecef462',
-      $prior$105281430d2bd723a93626bc129ca497486787d6f8476b95f324a8b1d0324c9e$prior$,$next$5fc49d0c0d0982b14dad70f9498c003dcffb4dfa9d1b7ae58155a93069f220b3$next$)
+    ('public.jg_upward_archive_catalog_projection_v2()','8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959','27a265f819ef142b4c9847e397b8753225548b70ee15b5be38f0990aca716b33',
+      $prior$a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977$prior$,$next$c23b785882a1260124226e2fd334304ce875773353985a68cc02d0b18e4b623f$next$),
+    ('public.jg_upward_direct_archive_admission_v1()','deee5013edcc1d652faa1d1051cfc36a5fca3f975b993fae52a069c5486e4c06','7de4386edfbfb395f41e6c948bddd2383ba9c9107519bf43ed8737cc212040a0',
+      $prior$8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959$prior$,$next$27a265f819ef142b4c9847e397b8753225548b70ee15b5be38f0990aca716b33$next$)
   ) pins(signature,prior_sha,next_sha,anchor,replacement)
   LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual

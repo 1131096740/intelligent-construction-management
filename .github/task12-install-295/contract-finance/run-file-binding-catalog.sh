@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 [[ ( $# == 5 || ( $# == 6 && $6 == --host-only ) ) &&
-  ( $5 == --expense-witness-34[69] || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ]] || exit 64
+  ( $5 == --expense-witness-34[69] || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) ]] || exit 64
 if [[ $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ]]; then
   [[ $5 != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
 fi
@@ -24,25 +24,31 @@ node "$plan/check-ledger.cjs" "$repo" "$sha" "$5" | cmp -s "$prepared/source.jso
 node - "$plan" "$prepared/source.json" "$workspace/services/api" <<'JS'
 const [plan,file,api] = process.argv.slice(2);
 const source = require(file), profile = require(plan+'/'+source.mode+'-profile.cjs');
-profile.assertSource(source,require(plan+'/common/multi-witness.cjs').final);
+if(source.mode==='voucher-354') profile.assertSource(source,source.sourceSha);
+else profile.assertSource(source,require(plan+'/common/multi-witness.cjs').final);
 require(plan+'/bank/migration-inputs-346.cjs')(api,source,profile);
 require(plan+'/file-binding-catalog-entry.cjs').assertFixture(api);
 JS
 
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-file-binding-catalog.XXXXXXXX")
+product="$prepared/prepared/product/intermediate"
+[[ $mode != voucher-354 ]] || product="$workspace"
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
-  --mount "type=bind,src=$plan/file-binding-catalog-entry.cjs,dst=/qualification/file-binding-catalog-entry.cjs,readonly"
-  --mount "type=bind,src=$plan/$witness,dst=/qualification/$witness,readonly")
+  --mount "type=bind,src=$plan/file-binding-catalog-entry.cjs,dst=/qualification/file-binding-catalog-entry.cjs,readonly")
+if [[ $mode != voucher-354 ]]; then
+  args+=(--mount "type=bind,src=$plan/$witness,dst=/qualification/$witness,readonly")
+fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ $mode == voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 source "$plan/remaining-installer-mounts.sh"

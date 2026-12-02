@@ -18,6 +18,20 @@ test("seven-fragment preimage renders independent v7 reference predicates withou
   assert.equal(cleanupSql, 'DROP TABLE pg_temp."jg_current259_seven_reference";');
 });
 
+test("production preimage binds the observed owner and requires it to own the current database", () => {
+  const { renderCurrent259SevenPreimage, renderProduction259SevenPreimage } = require("./task16-current259-seven-preimage.cjs");
+  const nonce = "d".repeat(64);
+  const original = renderCurrent259SevenPreimage(nonce);
+  const production = renderProduction259SevenPreimage(nonce, "16384");
+  assert.match(original.setupSql, /current_user <> 'jg_task01_owner'/u);
+  assert.match(production.setupSql, /current_user::pg_catalog\.regrole::oid <> 16384::oid/u);
+  assert.match(production.setupSql, /datname = pg_catalog\.current_database\(\) AND datdba = 16384::oid/u);
+  assert.match(production.setupSql, /current_user <> session_user/u);
+  assert.equal(production.witnessSql, original.witnessSql);
+  assert.equal(production.cleanupSql, original.cleanupSql);
+  assert.throws(() => renderProduction259SevenPreimage(nonce, "10; SELECT 1"), /TASK16_CURRENT259_SEVEN_PREIMAGE/u);
+});
+
 const NONCE = "d".repeat(64);
 const OWNER = "10";
 const TABLE = "InterEntityRelationshipEntry";

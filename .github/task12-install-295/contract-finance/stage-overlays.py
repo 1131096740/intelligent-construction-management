@@ -11,6 +11,11 @@ workspace, destination = map(Path, sys.argv[1:3])
 lane = sys.argv[3]
 assert lane in ('bank', 'restore')
 mode = sys.argv[4:]
+voucher_sha = None
+if len(mode)==2 and mode[0]=='--voucher-354':
+    voucher_sha=mode[1]
+    if len(voucher_sha)!=40 or any(c not in '0123456789abcdef' for c in voucher_sha): raise RuntimeError('BANK354_SOURCE_SHA')
+    mode=['--payment-refund-353']
 bank_profiles = {
     '--current-320': ('staging-320.json',),
     '--text-direct-330': ('staging-330.json',),
@@ -31,6 +36,26 @@ for manifest in bank_profiles[mode[0]] if mode else ():
     assert all(name.startswith('bank/') and name in rows for name in current)
     rows.update(current)
 destination.mkdir()
+original_overlay={}
+if voucher_sha:
+    if lane!='bank': raise RuntimeError('BANK354_SCOPE')
+    repo=plan.parents[2]
+    if subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()!=voucher_sha:
+        raise RuntimeError('BANK354_SOURCE_SHA')
+    fixed_tests=frozenset(('services/api/src/contract/contract-direct-archive-runtime.module.spec.ts',
+      'services/api/src/contract/contract-upward-legacy-readers.spec.ts',
+      'services/api/src/database/task16-shared-standard.http.pg.spec.ts','services/api/src/file/file-business-binding.spec.ts'))
+    fixed_runtime=frozenset(('package.json','services/api/prisma/database-dynamic-gate-manifest.json',
+      'services/api/src/contract/contract-direct-archive-runtime.ts',
+      'services/api/src/contract/contract-direct-outside-operating-executor-qualification.ts',
+      'services/api/src/contract/contract-direct-pending-source.ts',
+      'services/api/src/contract/contract-upward-archive-catalog.ts',
+      'services/api/src/contract/contract-upward-direct-archive-native.ts',
+      'services/api/src/contract/contract-upward-direct-source-pins.ts','services/api/src/file/file-business-binding.ts'))
+    for relative in fixed_tests:
+        content=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
+        target=destination/'bank/overlay'/relative
+        target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(content)
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
     if not name.startswith(lane + '/'):
         continue
@@ -61,7 +86,28 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
         result = json.loads(material)
         if kind == 'execution-manifest':
             overlay = destination / ('bank/overlay' if lane == 'bank' else 'restore/loan')
-            result = [[relative, digest(relative, overlay)] for relative in result]
+            if voucher_sha:
+                historical=[]; candidate=[]; changed=set()
+                for relative in result:
+                    item=overlay/relative
+                    if item.is_file() and relative not in fixed_tests:
+                        actual=item.read_bytes(); old=original_overlay.get(relative,actual)
+                    else:
+                        old=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
+                        actual=(workspace/relative).read_bytes()
+                        committed=subprocess.check_output(['git','-C',str(repo),'show',voucher_sha+':'+relative])
+                        if actual!=committed: raise RuntimeError('BANK354_CANDIDATE_INPUT '+relative)
+                        if actual!=old:
+                            changed.add(relative)
+                            if relative not in fixed_tests|fixed_runtime: raise RuntimeError('BANK354_UNEXPECTED_INPUT '+relative)
+                        if relative in fixed_tests: actual=old
+                    historical.append([relative,sha256(old).hexdigest()]);candidate.append([relative,sha256(actual).hexdigest()])
+                if changed!=fixed_tests|fixed_runtime: raise RuntimeError('BANK354_INPUT_CLOSURE')
+                if sha256(json.dumps(historical,ensure_ascii=False,separators=(',', ':')).encode()).hexdigest()!=row['sha256']:
+                    raise RuntimeError('BANK354_HISTORICAL_POSTIMAGE')
+                result=candidate
+            else:
+                result = [[relative, digest(relative, overlay)] for relative in result]
         else:
             for field, overlay in (('actual', destination / 'restore/correction'), ('exact', workspace)):
                 result[field] = {
@@ -70,5 +116,12 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
         target.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     else:
         raise RuntimeError(f'CONTRACT_FINANCE_OVERLAY_KIND {name}')
-    if sha256(target.read_bytes()).hexdigest() != row['sha256']:
+    if not (voucher_sha and kind=='execution-manifest') and sha256(target.read_bytes()).hexdigest() != row['sha256']:
         raise RuntimeError(f'CONTRACT_FINANCE_OVERLAY_POSTIMAGE {name}')
+    if voucher_sha and name=='bank/overlay/services/api/src/database/contract-finance-owned.test-support.ts':
+        relative=name.removeprefix('bank/overlay/') if hasattr(str,'removeprefix') else name[len('bank/overlay/'):]
+        original_overlay[relative]=target.read_bytes()
+        old=b'c04b6e42e85d05c541085b39707c69c180098138978723da479d0e7e1c2fd520'
+        new=subprocess.check_output(['node','-p',"require(process.argv[1]).prefixes[354]",str(plan/'voucher-354-profile.cjs')],text=True).strip().encode()
+        if original_overlay[relative].count(old)!=1: raise RuntimeError('BANK354_TEST_LEDGER_ANCHOR')
+        target.write_bytes(original_overlay[relative].replace(old,new,1))

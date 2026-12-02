@@ -220,6 +220,8 @@ BEGIN
   links:=jsonb_build_object('pendingOid',pending.relation_oid::text,'pendingSha',pending.sha,
     'prepareOid',prepared.relation_oid::text,'prepareSha',prepared.sha,'retentionOid',retained.relation_oid::text,'retentionSha',retained.sha);
 
+  -- Remove inherited application writes from this new technical binding.
+  EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON TABLE public.jg_contract_direct_archive_dispatch_binding_v1 FROM %I',app_name);
   -- Only the already bound application can read the new technical metadata.
   -- No DML, grant option or helper EXECUTE is supplied.
   EXECUTE format('GRANT SELECT ON TABLE public.jg_contract_direct_archive_dispatch_binding_v1 TO %I',app_name);

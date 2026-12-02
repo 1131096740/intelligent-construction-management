@@ -10,7 +10,7 @@ function assertInputs(source) {
   const expense=require('./'+source.mode+'-profile.cjs');
   const {count}=expense;
   assert.equal(source.sourceSha,process.env.JG_REMAINING_HISTORY_SOURCE_SHA,'REMAINING_HISTORY_'+count+'_SHA');
-  expense.assertSource(source,require('./multi-witness.cjs').final);
+  if(source.mode==='voucher-354')expense.assertSource(source,source.sourceSha);else expense.assertSource(source,require('./multi-witness.cjs').final);
   require('./migration-inputs-346.cjs')(api,source,expense);
   const hash=createHash('sha256').update(readFileSync(__dirname+'/installer.cjs')).digest('hex');
   assert.equal(hash,expense.installerSha256,'REMAINING_HISTORY_'+count+'_INSTALLER');
@@ -18,7 +18,7 @@ function assertInputs(source) {
 
 function assertForward(receipt,source) {
   historical.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)});
-  const paymentRefund=source.mode==='payment-refund-353';
+  const paymentRefund=['payment-refund-353','voucher-354'].includes(source.mode);
   const company=paymentRefund||source.mode==='company-history-352';
   const signed=company||source.mode==='signed-settlement-350';
   const precision=signed||source.mode==='expense-witness-349';
@@ -43,11 +43,12 @@ function assertForward(receipt,source) {
 }
 
 async function install(receipt,source,consume) {
-  const paymentRefund=source.mode==='payment-refund-353';
+  const voucher=source.mode==='voucher-354';
+  const paymentRefund=voucher||source.mode==='payment-refund-353';
   const company=paymentRefund||source.mode==='company-history-352';
   const signed=company||source.mode==='signed-settlement-350';
   const precision=signed||source.mode==='expense-witness-349';
-  const {withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
+  const {withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353,withCombinedVoucher354}=require('./installer.cjs');
   const consumeOwned=async context=>{
     assert.equal(context.candidateTree,source.sourceTree);
     assert.equal(receipt.installOnly295.nonOwnerDenied,true);
@@ -56,7 +57,8 @@ async function install(receipt,source,consume) {
     else await consume(context);
   };
   const material={sourceTree:source.sourceTree,migrations:api+'/prisma/migrations',tails:source.tails};
-  if(paymentRefund) await withCombinedPaymentRefund353(receipt,consumeOwned,{...source,...material});
+  if(voucher) await withCombinedVoucher354(receipt,consumeOwned,{...source,...material});
+  else if(paymentRefund) await withCombinedPaymentRefund353(receipt,consumeOwned,{...source,...material});
   else if(company) await withCombinedCompanyHistory352(receipt,consumeOwned,{...source,...material});
   else if(signed) await withCombinedSignedSettlement350(receipt,consumeOwned,{...source,...material});
   else if(precision) await withCombinedExpenseWitness349(receipt,consumeOwned,{...source,...material});
@@ -64,7 +66,7 @@ async function install(receipt,source,consume) {
   assertForward(receipt,source);
   assert.equal(receipt.combinedAfterBusiness.count,source.migrationCount);
   if(paymentRefund) {
-    require('./payment-refund-353-profile.cjs').assertInstallation(receipt,source);
+    require(voucher?'./voucher-354-profile.cjs':'./payment-refund-353-profile.cjs').assertInstallation(receipt,source);
     assert.equal(receipt.consumerFailure,undefined,'PAYMENT_REFUND_353_CONSUMER_FAILURE');
     assert.equal(receipt.consumerCleanupFailure,undefined,'PAYMENT_REFUND_353_CLEANUP_FAILURE');
     assert.ok(receipt.postBusinessChecks.every(check=>check.status==='passed'),'PAYMENT_REFUND_353_POST_CHECK_FAILURE');

@@ -19,7 +19,7 @@ esac
 plan=$(cd "$(dirname "$0")" && pwd -P)
 context="$prepared/prepared/context"
 [[ -f "$context/Dockerfile" && -f "$context/workspace/pnpm-lock.yaml" ]] || exit 65
-node -e 'if (require(process.argv[1]).sourceSha!==process.argv[2]) process.exit(1)' "$prepared/source.json" "$sha"
+node -e 'const source=require(process.argv[1]); if(source.sourceSha!==process.argv[2]) process.exit(1); if(source.mode==="voucher-354") require(process.argv[3]).assertSource(source,process.argv[2]);' "$prepared/source.json" "$sha" "$plan/voucher-354-profile.cjs"
 mkdir "$destination"
 destination=$(cd "$destination" && pwd -P)
 

@@ -9,19 +9,20 @@ const cases = require('../pol115/cases.json');
 const [prepared, sha, output, scope] = process.argv.slice(2);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const source = require(path.join(prepared, 'source.json'));
-const paymentRefund = source.mode === 'payment-refund-353';
+const voucher = source.mode === 'voucher-354';
+const paymentRefund = voucher || source.mode === 'payment-refund-353';
 const company = paymentRefund || source.mode === 'company-history-352';
 const signed = company || source.mode === 'signed-settlement-350';
 const precision = signed || source.mode === 'expense-witness-349';
 const witness = require('../expense-witness-346-profile.cjs');
 const history = require('../historical-expense-335-profile.cjs');
-const profile = paymentRefund ? require('../payment-refund-353-profile.cjs') : company ? require('../company-history-352-profile.cjs') : signed ? require('../signed-settlement-350-profile.cjs')
+const profile = voucher ? require('../voucher-354-profile.cjs') : paymentRefund ? require('../payment-refund-353-profile.cjs') : company ? require('../company-history-352-profile.cjs') : signed ? require('../signed-settlement-350-profile.cjs')
   : precision ? require('../expense-witness-349-profile.cjs')
   : source.mode === witness.mode ? witness : require('../expense-witness-345-profile.cjs');
 if (signed && !company) assert.notEqual(process.env.GITHUB_ACTIONS, 'true', 'EXPENSE_WITNESS_350_LOCAL_ONLY');
 if (precision) assert.equal(scope, '--issue417-history-expense', 'EXPENSE_WITNESS_' + profile.count + '_SCOPE');
 assert.equal(source.sourceSha, sha);
-profile.assertSource(source, final);
+profile.assertSource(source, voucher ? source.sourceSha : final);
 const api = path.join(prepared, 'prepared/context/workspace/services/api');
 if (signed) require('../bank/migration-inputs-346.cjs')(api, source, profile);
 else if (precision) profile.assertRuntimeBaseline(require(path.join(api, 'prisma/migration-baseline.cjs')));
@@ -75,13 +76,27 @@ if (precision) {
   }
   fs.chmodSync(staged, 0o644);
 }
+if (voucher) {
+  assert.equal(hash(fs.readFileSync(installer)),require('../payment-refund-353-profile.cjs').installerSha256);
+  const candidate=path.join(output,'candidate');
+  execFileSync('python3',[path.join(__dirname,'../stage-payment-execution.py'),
+    path.join(__dirname,'../../../task12-install-290/payment'),path.join(__dirname,'../common'),candidate,'--voucher-354']);
+  fs.copyFileSync(path.join(candidate,'installer.cjs'),installer);
+  const race=path.join(output,'historical-expense-335-race.cjs');
+  let text=fs.readFileSync(race,'utf8');
+  const before='[335, 346, 349, 350, 352, 353]';
+  assert.equal(text.split(before).length,2,'ISSUE417_354_RACE_ANCHOR');
+  text=text.replace(before,'[335, 346, 349, 350, 352, 353, 354]');
+  assert.equal(hash(text),'735304b49843fcd0b41e1ce5a8e15b037a7f5e20d1f07118b36946645bbcb2ae');
+  fs.writeFileSync(race,text);
+}
 const installerSha256 = hash(fs.readFileSync(installer));
 if (precision) assert.equal(installerSha256, profile.installerSha256);
 if (profile.count >= 346) fs.chmodSync(installer, 0o644);
 const input = { sourceSha: sha, sourceTree: source.sourceTree, ledgerSha256: source.ledgerSha256, installerSha256,
   fixtures: { [file]: hash(adapted), [helper]: hash(helperBytes) },
   recipe: { registered: recipe.reported, namesSha256: recipe.namesSha256 },
-  ...(signed ? { issue417: { specSha256: history.issue417SpecSha256, raceSha256: paymentRefund ? '134dda7757179187cc25c9c0a6cf51ecdcef38affbdb1b2377c4b6db7cee1d0d' : company ? '590937ecb3d37f7014507872470053b5b80c16dc4eb1e8be5d149565fb024a6b' : history.race350Sha256 } } : {}) };
+  ...(signed ? { issue417: { specSha256: history.issue417SpecSha256, raceSha256: voucher ? '735304b49843fcd0b41e1ce5a8e15b037a7f5e20d1f07118b36946645bbcb2ae' : paymentRefund ? '134dda7757179187cc25c9c0a6cf51ecdcef38affbdb1b2377c4b6db7cee1d0d' : company ? '590937ecb3d37f7014507872470053b5b80c16dc4eb1e8be5d149565fb024a6b' : history.race350Sha256 } } : {}) };
 const inputFile = path.join(output, 'expense-witness-inputs.json');
 fs.writeFileSync(inputFile, JSON.stringify(input) + '\n', { flag: 'wx' });
 if (profile.count >= 346) fs.chmodSync(inputFile, 0o644);

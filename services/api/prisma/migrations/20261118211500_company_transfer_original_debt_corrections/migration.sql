@@ -272,4 +272,7 @@ BEFORE INSERT OR UPDATE ON public."ContractProxyExecution"
 FOR EACH ROW WHEN (NEW."originalId" IS NOT NULL)
 EXECUTE FUNCTION public.jg_contract_proxy_adjustment_preserve_corrected_debt();
 
+-- The subsequent transfer check requires these new helpers to be owner-only,
+-- regardless of the database owner's default function privileges.
+REVOKE ALL ON FUNCTION public.jg_company_transfer_original_source(public."CompanyTransfer"), public.jg_company_transfer_correction_delta(text,timestamp without time zone,boolean,text), public.jg_company_transfer_original_used(text,timestamp without time zone,text), public.jg_company_transfer_original_checkpoints(text,timestamp without time zone) FROM PUBLIC;
 COMMIT;

@@ -158,7 +158,7 @@ BEGIN
   FOR expected IN SELECT * FROM (VALUES
     ('public."lockProjectConstructionEnterpriseFromFormalFact"()','a2e4f66deffb69215b3be3301b361b4850c78b45f779b16c34f796179e0a126f','437dbc3b138068a70740aa9216b77d54a90e13f3b2c442f29e62abef2fb5ee4f',
       anchor,branch||anchor,NULL::text,NULL::text),
-    ('public.jg_require_contract_direct_upward_source_v2()','1ae814013d8b88372a4d1a057f6507d9a2bfd1b06b64e7f3aacc6bfbc88596b6','bf9ba05391f12deedb29516366e75131bce00b3e1ef4ba030d40e7d9132639d6',
+    ('public.jg_require_contract_direct_upward_source_v2()','b60577fcdb571df906617e63fc0a19724d3783c708304ec9573c92be8bcccda7','8af6a3e3c146a3d3ff4129b9baf1c8b809faec312c01345d8d2c74fdf8015930',
       $before$'a2e4f66deffb69215b3be3301b361b4850c78b45f779b16c34f796179e0a126f')))$before$,$after$'a2e4f66deffb69215b3be3301b361b4850c78b45f779b16c34f796179e0a126f',
                       '437dbc3b138068a70740aa9216b77d54a90e13f3b2c442f29e62abef2fb5ee4f')))$after$,$before$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='a2e4f66deffb69215b3be3301b361b4850c78b45f779b16c34f796179e0a126f'$before$,$after$(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='a2e4f66deffb69215b3be3301b361b4850c78b45f779b16c34f796179e0a126f' OR (encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='437dbc3b138068a70740aa9216b77d54a90e13f3b2c442f29e62abef2fb5ee4f'
                     AND EXISTS(SELECT 1 FROM pg_proc normal_lock
@@ -175,10 +175,10 @@ BEGIN
                           WHERE acl.grantor<>normal_lock.proowner OR acl.privilege_type<>'EXECUTE'
                             OR acl.grantee NOT IN(normal_lock.proowner,binding."applicationRoleOid")
                             OR acl.grantee<>normal_lock.proowner AND acl.is_grantable))))$after$),
-    ('public.jg_upward_archive_catalog_projection_v2()','f4254d80288f89f9ab18e5bc74cb30800234424616b7633643d5bbece2674ad5','da70dd04b24f47b535b0123d465ca92b67b87185f846fca89a938a4f455654ed',
-      '1ae814013d8b88372a4d1a057f6507d9a2bfd1b06b64e7f3aacc6bfbc88596b6','bf9ba05391f12deedb29516366e75131bce00b3e1ef4ba030d40e7d9132639d6',NULL::text,NULL::text),
-    ('public.jg_upward_direct_archive_admission_v1()','bc891187984689e844362dce318c574a67ec16e582bfdf446481562c0641078b','9fab3226f5baba20aa24f790eb1df477e45f062c57ca6175a22b13bda61f790c',
-      'f4254d80288f89f9ab18e5bc74cb30800234424616b7633643d5bbece2674ad5','da70dd04b24f47b535b0123d465ca92b67b87185f846fca89a938a4f455654ed',NULL::text,NULL::text)
+    ('public.jg_upward_archive_catalog_projection_v2()','a1f6998ebe0b1da08964e2acb910d8b5feb37ad982ae9ca78bf0ee7dee1fda13','f1199a1bac7f14d3fc28a5b1ec13ce8dff896707a866624c3153dc0914b23e2d',
+      'b60577fcdb571df906617e63fc0a19724d3783c708304ec9573c92be8bcccda7','8af6a3e3c146a3d3ff4129b9baf1c8b809faec312c01345d8d2c74fdf8015930',NULL::text,NULL::text),
+    ('public.jg_upward_direct_archive_admission_v1()','e8dc4b121d92b8c881c5cc5bedc4637b465585c6ef43fee351efbbb0ad2c42f4','7b7020d43b71b1b8519c91548c66d4d3532217702b963581641758bec297a6ff',
+      'a1f6998ebe0b1da08964e2acb910d8b5feb37ad982ae9ca78bf0ee7dee1fda13','f1199a1bac7f14d3fc28a5b1ec13ce8dff896707a866624c3153dc0914b23e2d',NULL::text,NULL::text)
   ) AS p(signature, prior_sha, next_sha, first_anchor, first_replacement, second_anchor, second_replacement)
   LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual

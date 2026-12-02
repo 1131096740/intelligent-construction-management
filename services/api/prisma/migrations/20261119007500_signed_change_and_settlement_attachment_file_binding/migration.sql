@@ -117,7 +117,7 @@ BEGIN
   FROM pg_catalog.pg_proc p
   WHERE p.oid=function_oid AND p.proowner=owner_oid AND p.pronamespace=pg_catalog.to_regnamespace('public');
   IF pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(old_body,'UTF8')),'hex')
-      <>'607cc42deccbb17f6de375976b5ed0ef0cbb30805c24ab6d3fb7cf6be74fc5fe' THEN
+      <>'c23b785882a1260124226e2fd334304ce875773353985a68cc02d0b18e4b623f' THEN
     RAISE EXCEPTION 'SIGNED_SETTLEMENT_FILE_BINDING_CLOSURE_PREIMAGE' USING ERRCODE='55000';
   END IF;
   IF pg_catalog.cardinality(pg_catalog.string_to_array(old_body,
@@ -132,7 +132,7 @@ BEGIN
   new_body := pg_catalog.replace(new_body,E'  RETURN result;\nEND;',
     registration || E'  RETURN result;\nEND;');
   IF pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(new_body,'UTF8')),'hex')
-      <>'c86b37cc155cb5cf424dd682f9767363da264eed8630a0dee9f02acde0dc3f49' THEN
+      <>'cba2d8861a71bc7052083220abf2b99324873b76c4dccd6f0e5e06fccd66bdd4' THEN
     RAISE EXCEPTION 'SIGNED_SETTLEMENT_FILE_BINDING_CLOSURE_DIGEST' USING ERRCODE='55000';
   END IF;
 

@@ -1,0 +1,262 @@
+--- installer.cjs
++++ installer.cjs
+@@ -24,52 +24,52 @@
+ const fullMode = 'FULL_SOURCE_REHASH';
+ const installedDependencyRoots = new Set(['node_modules', 'services/api/node_modules', 'packages/shared-domain/node_modules']);
+ 
+-const expectedLedger = '7f168217e13a6ab96a188c390ee0ac13d682b17c3744b9527e36a235253a5979';
++const expectedLedger = '0bcb8afb4753c7b12fd929b9d527d418d9381475719b98f3f5f45f5a66379c4f';
+ const stableRelease = Object.freeze({
+   count:280, sha:releaseSha, tree:releaseTree, ledgerSha256:expectedLedger,
+ });
+ const successorRelease = Object.freeze({
+   count:281,
+   tree:'7daa4bf81a4f141fe5476a99c61eb4d3bbc451eb',
+-  terminalSha256:'257ea44623aee810067756893d93ba84769f1fce1581375e64457812fcd42ee2',
+-  ledgerSha256:'f9e47d57c3c032a2a9b1b1c1201f12a2837a3af3a54358c50f4b1bb78ecbf93b',
++  terminalSha256:'886246f88c22ee6aca2a25c675f6f2e620d0b90725692aa7d56d1c2b895a7083',
++  ledgerSha256:'18d7547c95ac868ef8c67bb30e2e8124f4734389b49d8f158450b986afa4eab4',
+ });
+ const readSuccessorRelease = Object.freeze({
+   count:282,
+   tree:'8d3e50a0c525a68e717b74fbecbcceabc80840f7',
+   terminalSha256:'e1ff36a191e8173a2cf06db3c20aa386db58360bfceba39eed010f9444da196e',
+-  ledgerSha256:'be6d9aed22658af5e273010a2e1e839544fa27e74e998701fb3d9e9248f88cfc',
++  ledgerSha256:'1b46492acd3d2f2d2e69ee193c69232b217e33b4b57c8fe23de0adc8d571df8b',
+   readBodySha256:'57d394ea66ab184740cb085f24cba133111c1f853ab07a168c108cba5445db82',
+ });
+ const procurementArchiveRelease=Object.freeze({
+-  ...readSuccessorRelease,count:283,tree:'201f32c7326b7bc2378915139435b4d657be68e1',terminalSha256:'89f7b2275cdfb0a1feb75869f2ee28f1f4b5c407c2eccc01eddd3f33a871c7ca',ledgerSha256:'8e41884d7efd1b1aaa2130eaf9355a02416dd9d0a68ea3244bee5e44e17c97c8',procurementScope:true,
++  ...readSuccessorRelease,count:283,tree:'201f32c7326b7bc2378915139435b4d657be68e1',terminalSha256:'25708858e825bcbe7ed6c73ffe278b25e94300396d9cffff3426bd71ab8bb1bf',ledgerSha256:'8d5bc68179552ed2181fec98d2cdfa23bf2108a2fa4d5a5ca9bb5278242616f9',procurementScope:true,
+ });
+ const legacyExpenseRelease=Object.freeze({
+-  ...procurementArchiveRelease,count:284,tree:'04ff55b3d781c6f8f33da031eead8ee314c98d62',terminalSha256:'a3680d47de75bf17dc60a44b952969420a267af76410d5ddb0955a44556654c4',ledgerSha256:'2cb0438ab2de01662ffcc238b6290343c3de3214e1d3bebd25ac74d5331e494b'
++  ...procurementArchiveRelease,count:284,tree:'04ff55b3d781c6f8f33da031eead8ee314c98d62',terminalSha256:'cdbf2917d26fe4a2f8d3542b95d7da7371a6e21b32c67203506edb76fc591c66',ledgerSha256:'f733d46768f6c62a5cfab96f510b7861215a1de05e60e90fe4f327b13b0a1e8a'
+ });
+ const projectArchiveRelease=Object.freeze({
+-  ...legacyExpenseRelease,count:285,tree:'7e7c60e7743adffbe7db5a0b906a88349e1d07e4',terminalSha256:'10acf25324d27a533811e7899d39373362c8f8e4b5de7d9da6a6dbf2757076c5',ledgerSha256:'e3c69b4d5637d541ea000255dc20da735ac576320b59e4a2149deda3a4ceb6c5',
++  ...legacyExpenseRelease,count:285,tree:'7e7c60e7743adffbe7db5a0b906a88349e1d07e4',terminalSha256:'10acf25324d27a533811e7899d39373362c8f8e4b5de7d9da6a6dbf2757076c5',ledgerSha256:'e65ea4b8a9eadbe054eb9cbf63c7bb897e97bcb29d1ef6b56d86eef93de264d8',
+   procurementScope:false,projectBusinessScope:true
+ });
+ const projectDraftRelease=Object.freeze({
+-  ...projectArchiveRelease,count:286,tree:'2b376dd1b3db51c4216471344288bd1765018a9b',terminalSha256:'294c8edb350ce6a40c52c027eb31ef37f56bc2f49601ebdd882b506448534e71',ledgerSha256:'95a3bcc75def5f6f81e4d51a92c24e6e8a93766125d5f2bf5b544ad0f3ce087c'
++  ...projectArchiveRelease,count:286,tree:'2b376dd1b3db51c4216471344288bd1765018a9b',terminalSha256:'f5d084548fe38948b205cb41b7dc1796df13540f6ef2f07f94b54f7975a63bd8',ledgerSha256:'bf816fa0b0a0025226a287503bbf1ccf4e9e4d4634838e74e0965e27e119971e'
+ });
+ const projectLegacyReviewRelease=Object.freeze({
+-  ...projectDraftRelease,count:287,tree:'45e36af8cf7adf495e484d8196404f970fc9541c',terminalSha256:'dd5cce3d76dc155d75ff11dc40dfec949672353f06874c1144e2cf86249392a4',ledgerSha256:'059563979fd033f0be299fb8af3f603083ac3f877abaa48ff38b1ea5791bf5f3'
++  ...projectDraftRelease,count:287,tree:'45e36af8cf7adf495e484d8196404f970fc9541c',terminalSha256:'600079c685c09b2828c4fc885e5bef177ac70988616928b09d1be5ee9d7ecf4b',ledgerSha256:'c84826a2fb1887973dbd6e6955bcbe1451536ccdf35333017807c5e0d569a4a3'
+ });
+ const owner = 'jg_task01_owner';
+ const outsideRelease = Object.freeze({
+   readBodySha256:readSuccessorRelease.readBodySha256,
+-  count:289, tree:'a1be083076018686dd8afba68c44ff9c75502014', ledgerSha256:'5c5e77dc94502b706c6e52c5761f52573e27cca46efb812f9b8b22216ec52f67',
++  count:289, tree:'a1be083076018686dd8afba68c44ff9c75502014', ledgerSha256:'986eae3e29f134a880d06308373802e25607ab7ed414d8541dd338551511a36c',
+ });
+ const ordinaryApprovalRelease = Object.freeze({
+-  ...outsideRelease,count:291,tree:'66ca097e2b5e50d0c0276124262351a5f2b7df6a',ledgerSha256:'95a67fca88067c689dd59d13d0b7d0eea7c7375fffe7ba91868a7cf6bfdcbd1f',
++  ...outsideRelease,count:291,tree:'66ca097e2b5e50d0c0276124262351a5f2b7df6a',ledgerSha256:'29d6983ca6b620fa645985735b8e3594504836e3e31b54573af016b05e859eb6',
+ });
+-const ordinaryApprovalMilestones = Object.freeze([{"count":290,"migration":{"name":"20261119000600_company_transfer_ordinary_loan_repayment_check","sha256":"c9f590d5ce2d57ba44a371461e58e1dd6d65cc631e97a77fc382e2fb749aa22c","finished":true,"rolledBack":false},"ledgerSha256":"97f0ae1cfaee70060c4204b7c2cb3400fa95971b0ef6fada6204b76ea06a0ed0"},{"count":291,"migration":{"name":"20261119000700_company_transfer_ordinary_loan_repayment_approval","sha256":"341990cbd21419631b0751031fda54e57579e35a0d84d0c0cc1f790718cd1af0","finished":true,"rolledBack":false},"ledgerSha256":"95a67fca88067c689dd59d13d0b7d0eea7c7375fffe7ba91868a7cf6bfdcbd1f"}]);
++const ordinaryApprovalMilestones = Object.freeze([{"count":290,"migration":{"name":"20261119000600_company_transfer_ordinary_loan_repayment_check","sha256":"b1259752480a229ef3c898d9b953759de0da23475d00a43a8416f2563ecba8bd","finished":true,"rolledBack":false},"ledgerSha256":"7bd13f174b8197685a0783800cdb1676e3d589b43252e005228f572dfbada8eb"},{"count":291,"migration":{"name":"20261119000700_company_transfer_ordinary_loan_repayment_approval","sha256":"341990cbd21419631b0751031fda54e57579e35a0d84d0c0cc1f790718cd1af0","finished":true,"rolledBack":false},"ledgerSha256":"29d6983ca6b620fa645985735b8e3594504836e3e31b54573af016b05e859eb6"}]);
+ const isOutsideFamily = release => release === outsideRelease || release === ordinaryApprovalRelease;
+ const outsideMilestones = Object.freeze([
+-  {count:288, migration:{"name":"20261118235900_contract_outside_original_pair_voucher_check","sha256":"8f9b15f73ef8234aecc35a16517f4351fa883ebf5d98b31e1483502012a31253","finished":true,"rolledBack":false}, ledgerSha256:'9e30b3f68e4909bbd1a7aa6beb2eb0345a49c350070062e86757da11d5cc0c44'},
+-  {count:289, migration:{"name":"20261119000500_contract_outside_archive_evidence_voucher_check","sha256":"90c194e51d72760db01145dca0678fdf4ff427c017074d1728c76e6dc876c0e4","finished":true,"rolledBack":false}, ledgerSha256:'5c5e77dc94502b706c6e52c5761f52573e27cca46efb812f9b8b22216ec52f67'},
++  {count:288, migration:{"name":"20261118235900_contract_outside_original_pair_voucher_check","sha256":"e0aa13a5bcea1ef541bbed39ca45d93d723287dcec69c71939294a85dad6a91d","finished":true,"rolledBack":false}, ledgerSha256:'fdad1ecbec218d0e8b5bea50c319a78e85ed60f9fecc40d87cc02ead0038968c'},
++  {count:289, migration:{"name":"20261119000500_contract_outside_archive_evidence_voucher_check","sha256":"8c2ee753ff8b541f725ec99ef8b75fdb99b6e3d9cb10999ecc7ae66e0cd71378","finished":true,"rolledBack":false}, ledgerSha256:'986eae3e29f134a880d06308373802e25607ab7ed414d8541dd338551511a36c'},
+ ]);
+ const outsideBodies = Object.freeze({
+   'jg_enforce_exclusive_file_business_binding()': Object.freeze(['07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29', '30d0ba55bb974923629f652d55b12ddfe53735a6bebaa69132b1ae0044ad467c']),
+@@ -87,6 +87,9 @@
+   'jg_upward_direct_archive_admission_v1()':'0a647f271a6ff2ec4bdf776c7a4950b26c4885babe980e08dec0182b2c1bae30',
+ });
+ function outsideWitnessSql(count, signedSettlementInstalled = false, upwardArchiveInstalled = false) {
++  if (count===288 && !signedSettlementInstalled && !upwardArchiveInstalled) return "SELECT jsonb_build_object(\n    'upward',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL,\n    'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),\n    'exactPostimage', (SELECT count(*)=4 AND bool_and(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=e.sha)\n      FROM (VALUES (to_regprocedure('public.jg_enforce_exclusive_file_business_binding()')::oid, '07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29'), (to_regprocedure('public.jg_require_contract_direct_upward_source_v2()')::oid, '8a74f938325116c532b2a6763b2b26563605dbbd74723bee60c74e597149ca3c'), (to_regprocedure('public.jg_upward_archive_catalog_projection_v2()')::oid, 'ebf786dd48b05ab47c62b283d702521ceb8edc00a0a8aa54f7194461560604b9'), (to_regprocedure('public.jg_upward_direct_archive_admission_v1()')::oid, 'eed377ea62bedf5b75e8d9b75afcb2ce132b8a1281d4fe0564525f836743c20e')) e(oid,sha) JOIN pg_proc p ON p.oid=e.oid),\n      'outsidePairScopeClosed', NOT EXISTS(SELECT FROM public.jg_a08_outside_original_pair_v1)\n      AND EXISTS(SELECT FROM pg_proc pair WHERE pair.oid=to_regprocedure('public.jg_check_a08_outside_original_pair_v1(text,text,text,integer)')\n        AND pair.proowner=current_user::regrole::oid\n        AND (SELECT count(*)=1 AND bool_and(a.grantor=pair.proowner AND a.grantee=pair.proowner\n          AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) FROM aclexplode(pair.proacl) a))\n\n  );";
++  if (count===289 && !signedSettlementInstalled && !upwardArchiveInstalled) return "SELECT jsonb_build_object(\n    'upward',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL,\n    'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),\n    'exactPostimage', (SELECT count(*)=4 AND bool_and(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=e.sha)\n      FROM (VALUES (to_regprocedure('public.jg_enforce_exclusive_file_business_binding()')::oid, '30d0ba55bb974923629f652d55b12ddfe53735a6bebaa69132b1ae0044ad467c'), (to_regprocedure('public.jg_require_contract_direct_upward_source_v2()')::oid, 'a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977'), (to_regprocedure('public.jg_upward_archive_catalog_projection_v2()')::oid, '8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959'), (to_regprocedure('public.jg_upward_direct_archive_admission_v1()')::oid, 'deee5013edcc1d652faa1d1051cfc36a5fca3f975b993fae52a069c5486e4c06')) e(oid,sha) JOIN pg_proc p ON p.oid=e.oid),\n      'outsidePairScopeClosed', NOT EXISTS(SELECT FROM public.jg_a08_outside_original_pair_v1)\n      AND EXISTS(SELECT FROM pg_proc pair WHERE pair.oid=to_regprocedure('public.jg_check_a08_outside_original_pair_v1(text,text,text,integer)')\n        AND pair.proowner=current_user::regrole::oid\n        AND (SELECT count(*)=1 AND bool_and(a.grantor=pair.proowner AND a.grantee=pair.proowner\n          AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) FROM aclexplode(pair.proacl) a))\n,\n      'outsideArchiveEvidenceBound', EXISTS(SELECT FROM pg_proc f\n        JOIN public.jg_contract_direct_archive_intent_binding_v1 b ON b.\"protocolVersion\"=1\n        WHERE f.oid=to_regprocedure('public.jg_check_outside_archive_evidence_v1(text,text,text,integer,text,integer,text)')\n          AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n          AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='a750acd0ed0f370d90bb0106146185678c5eb60fa94e5cfdfa0794bf96ca1081'\n          AND (SELECT count(*)=2 AND count(*) FILTER(WHERE acl.grantee=b.\"executorOwnerOid\")=1\n            AND bool_and(acl.grantor=f.proowner AND acl.privilege_type='EXECUTE' AND NOT acl.is_grantable\n              AND acl.grantee IN (f.proowner,b.\"executorOwnerOid\")) FROM aclexplode(f.proacl) acl)\n          AND NOT has_function_privilege(b.\"ordinaryApplicationRoleOid\",f.oid,'EXECUTE')\n          AND NOT has_function_privilege(b.\"runtimeSessionOid\",f.oid,'EXECUTE')\n          AND NOT has_function_privilege(b.\"executorOwnerOid\",'public.jg_project_owner_settlement_voucher_bound(text)','EXECUTE'))\n  );";
++  if (count===289 && signedSettlementInstalled && upwardArchiveInstalled) return "SELECT jsonb_build_object(\n    'upward',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL,\n    'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),\n    'exactPostimage', (SELECT count(*)=4 AND bool_and(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=e.sha)\n      FROM (VALUES (to_regprocedure('public.jg_enforce_exclusive_file_business_binding()')::oid, '71cb4c01de9329c7ffbe5539b748e361cd2ecece656d8a0d5175a7bb5bb7c829'), (to_regprocedure('public.jg_require_contract_direct_upward_source_v2()')::oid, '97cee702ca64976fc3f44485a2d2849d90d5e5a1d47388fb14603df3c35980af'), (to_regprocedure('public.jg_upward_archive_catalog_projection_v2()')::oid, '76fce2bd6539726d814729fb1f573ea636cfd083e82a720ba474ad2c8f66c7f5'), (to_regprocedure('public.jg_upward_direct_archive_admission_v1()')::oid, '890eef9a48268108be97ae86791d1e46ac28c6d1667622df20e02b302bf20b90')) e(oid,sha) JOIN pg_proc p ON p.oid=e.oid),\n      'outsidePairScopeClosed', NOT EXISTS(SELECT FROM public.jg_a08_outside_original_pair_v1)\n      AND EXISTS(SELECT FROM pg_proc pair WHERE pair.oid=to_regprocedure('public.jg_check_a08_outside_original_pair_v1(text,text,text,integer)')\n        AND pair.proowner=current_user::regrole::oid\n        AND (SELECT count(*)=1 AND bool_and(a.grantor=pair.proowner AND a.grantee=pair.proowner\n          AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) FROM aclexplode(pair.proacl) a))\n,\n      'outsideArchiveEvidenceBound', EXISTS(SELECT FROM pg_proc f\n        JOIN public.jg_contract_direct_archive_intent_binding_v1 b ON b.\"protocolVersion\"=1\n        WHERE f.oid=to_regprocedure('public.jg_check_outside_archive_evidence_v1(text,text,text,integer,text,integer,text)')\n          AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n          AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='a750acd0ed0f370d90bb0106146185678c5eb60fa94e5cfdfa0794bf96ca1081'\n          AND (SELECT count(*)=2 AND count(*) FILTER(WHERE acl.grantee=b.\"executorOwnerOid\")=1\n            AND bool_and(acl.grantor=f.proowner AND acl.privilege_type='EXECUTE' AND NOT acl.is_grantable\n              AND acl.grantee IN (f.proowner,b.\"executorOwnerOid\")) FROM aclexplode(f.proacl) acl)\n          AND NOT has_function_privilege(b.\"ordinaryApplicationRoleOid\",f.oid,'EXECUTE')\n          AND NOT has_function_privilege(b.\"runtimeSessionOid\",f.oid,'EXECUTE')\n          AND NOT has_function_privilege(b.\"executorOwnerOid\",'public.jg_project_owner_settlement_voucher_bound(text)','EXECUTE'))\n  );";
+   need(count===288 || count===289,'UNKNOWN_OUTSIDE_CATALOG_MILESTONE');
+   need(!signedSettlementInstalled || count===289,'FORWARD_320_OUTSIDE_MILESTONE');
+   need(!upwardArchiveInstalled || signedSettlementInstalled,'UPWARD_ARCHIVE_332_OUTSIDE_MILESTONE');
+@@ -142,7 +145,19 @@
+   });
+ }
+ 
++function voucher354CashMatches(cash,previous,proof) {
++  return Boolean(cash?.writer && previous?.writer && proof?.valid===true && Array.isArray(proof.priorAcl)
++    && equal(cash.writer.acl,proof.currentAcl) && equal({...cash,writer:{...cash.writer,acl:proof.priorAcl}},previous));
++}
+ function verifyPinnedInputs(historical, product, seal, release) {
++  const candidate = require('/qualification/contract-finance-source.json');
++  if (candidate.mode === 'voucher-354') {
++    const verified = require('./voucher-354-profile.cjs').assertInstallerInputs(historical,product,seal,candidate,candidate.sourceSha);
++    const runtimePrisma='/qualification/workspace/services/api/prisma';
++    need(capture(path.join(runtimePrisma,'task16-current259-profile.cjs')).sha256===capture(path.join(product,'task16-current259-profile.cjs')).sha256,'VOUCHER_354_RUNTIME_SOURCE');
++    return {ledger:candidate.ledger,profile:verified.candidateProfile,schema:capture(path.join(product,'schema.prisma')),
++      fromHistory:createRequire(path.join(runtimePrisma,'schema.prisma')),candidate354:true};
++  }
+   const historicalLedger = readLedger(historical);
+   const ledger = readLedger(product);
+   need(ledger.length === release.count && historicalLedger.length === 263 &&
+@@ -196,6 +211,8 @@
+  const {cli,engine}=plan.prismaTools;
+  const schema=capture(path.join(plan.historical,'schema.prisma')).bytes;
+  const roots=new Map();
++ const historicalNegative=['PAYMENT_EXECUTION_ORIGINAL_REMAINING_13_NEGATIVES','PAYMENT_EXECUTION_ORIGINAL_PAID_MISMATCH_DIAGNOSTIC'].includes(receipt?.purpose);
++ const historicalValid=/^PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353|354)$/u.test(receipt?.purpose??"");
+  for(const size of [...new Set(plan.stopAt205 ? [203,205] : [
+    ...(plan.pol275Warm?[165,166]:[]),...(plan.profileUpgrade?[125,126]:[]),203,205,213,215,218,221,ledger.length
+  ])]){
+@@ -203,7 +220,7 @@
+   fs.writeFileSync(path.join(dir,'schema.prisma'),size<=166&&plan.pol275Warm?plan.pol275Warm.schema:size<=126&&plan.profileUpgrade?plan.profileSchema:schema,{flag:'wx',mode:0o600});
+   fs.writeFileSync(path.join(dir,'migrations/migration_lock.toml'),'provider = "postgresql"\n',{flag:'wx',mode:0o600});
+   for(const row of ledger.slice(0,size)){
+-   const bytes=capture(path.join(plan.historical,'migrations',row.name,'migration.sql')).bytes;need(hash(bytes)===row.sha256,'NATIVE_DIRECT_MIGRATION_SOURCE');
++   const bytes=capture(path.join(plan.migrationSource || plan.historical,'migrations',row.name,'migration.sql')).bytes;need(hash(bytes)===row.sha256,'NATIVE_DIRECT_MIGRATION_SOURCE');
+    const target=path.join(dir,'migrations',row.name);fs.mkdirSync(target,{mode:0o700});fs.writeFileSync(path.join(target,'migration.sql'),bytes,{flag:'wx',mode:0o600});
+   }
+   roots.set(size,dir);
+@@ -340,7 +357,7 @@
+   if (sourceAdmission.mode === sealedMode) {
+     verifyClosedFiles('/qualification/source', sourceAdmission.selected, installedDependencyRoots);
+   }
+-  const {ledger, profile, schema, fromHistory} = verifyPinnedInputs(historical, product, seal, release);
++  const {ledger, profile, schema, fromHistory, candidate354} = verifyPinnedInputs(historical, product, seal, release);
+   const native = fromHistory('./run-task12-native-con18-once.cjs');
+   const control = fromHistory('./local-staged-migration-controls.cjs');
+   const cli = fs.realpathSync(fromHistory.resolve('prisma/build/index.js'));
+@@ -361,8 +378,8 @@
+       {metadataRows:4134, verifiedFiles:318, subsetManifestSha256:subsetManifestSha} : {})}};
+   const runId = randomUUID(), database = 'jg_task01_' + runId.replaceAll('-',''), started = Math.floor(Date.now()/1000);
+   const root = fs.mkdtempSync('/tmp/jg394-'), data = path.join(root,'data');
+-  const plan = {runId, database, historical, source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},
+-    ...(pol275Mode ? {pol275Warm:{schema:schema.bytes,receipt,collision:pol275Mode==='collision'}} : {}),
++  const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}},
++    ...(pol275Mode ? {pol275Warm:{schema:schema.bytes,receipt,collision:pol275Mode==='collision'}} : {}), prismaTools:{cli, engine}, limits:{migrationMs:180000},
+     ...(profileUpgrade?{profileUpgrade:receipt,profileSchema:schema.bytes}:{})};
+   receipt.runId = runId;
+   const credentials = Object.fromEntries(['owner','runtime','observer'].map(k => [k,randomBytes(48).toString('hex')]));
+@@ -660,6 +677,8 @@
+       ` : ''}
+     );`;
+     const final = await jsonSql(finalSql);
++    const voucher354B7Sql = "SELECT jsonb_build_object(\n      'upward',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL,\n      'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),\n      'a08VoucherOwnerOnly', EXISTS (SELECT FROM pg_class c WHERE c.oid='public.jg_a08_direct_original_voucher_binding_v1'::regclass AND c.relowner=current_user::regrole::oid AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner) AND NOT EXISTS (SELECT FROM pg_attribute col CROSS JOIN LATERAL aclexplode(col.attacl) a WHERE col.attrelid=c.oid AND col.attnum>0 AND NOT col.attisdropped AND (a.grantee<>c.relowner OR a.grantor<>c.relowner OR a.is_grantable))) AND EXISTS (\n        SELECT FROM pg_proc f\n        WHERE f.oid=to_regprocedure('public.jg_check_a08_direct_original_voucher_v1(text,text)')\n          AND f.proowner=current_user::regrole::oid AND f.prosecdef\n          AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n                AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n               FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)\n      ),\n      'registeredVoucherScopeClosed', NOT EXISTS (\n        SELECT FROM public.jg_registered_payment_voucher_check_binding_v1\n      ) AND EXISTS (SELECT FROM pg_class c WHERE c.oid='public.jg_registered_payment_voucher_check_binding_v1'::regclass AND c.relowner=current_user::regrole::oid AND NOT EXISTS (SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner) AND NOT EXISTS (SELECT FROM pg_attribute col CROSS JOIN LATERAL aclexplode(col.attacl) a WHERE col.attrelid=c.oid AND col.attnum>0 AND NOT col.attisdropped AND (a.grantee<>c.relowner OR a.grantor<>c.relowner OR a.is_grantable))) AND (\n        SELECT count(*)=2 AND bool_and(\n          f.proowner=current_user::regrole::oid AND f.prosecdef\n          AND (SELECT count(*)=CASE WHEN f.oid=to_regprocedure('public.jg_check_registered_payment_voucher_binding_v1(text,text,text)') THEN 2 ELSE 1 END AND bool_and((a.grantee=f.proowner OR (f.oid=to_regprocedure('public.jg_check_registered_payment_voucher_binding_v1(text,text,text)') AND a.grantee=(SELECT \"applicationRoleOid\" FROM public.jg_contract_direct_upward_closure_v2 WHERE \"protocolVersion\"=2))) AND a.grantor=f.proowner\n                  AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) AND (f.oid<>to_regprocedure('public.jg_check_registered_payment_voucher_binding_v1(text,text,text)') OR encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='b3e7b7a515ebc407feb5ed276c9b1ac29cd6a63b41f008fe238bebbe81828d52')\n                 FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)\n        ) FROM pg_proc f WHERE f.oid IN (\n          to_regprocedure('public.jg_check_registered_payment_voucher_binding_v1(text,text,text)'),\n          to_regprocedure('public.jg_project_owner_settlement_voucher_bound(text)')\n        )\n      ),\n      'registeredVoucherReadScopeClosed', EXISTS (\n        SELECT FROM pg_proc f\n        WHERE f.oid=to_regprocedure('public.jg_read_registered_payment_voucher_binding_v1(text,text,text)')\n          AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict AND f.provolatile='s'\n          AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='2404c9449ac05f0175f3d832681c846bdf935e07f2175001f30d2db57542a74d'\n          AND (SELECT count(*)=2 AND bool_and(a.grantee IN (f.proowner,(SELECT \"applicationRoleOid\" FROM public.jg_contract_direct_upward_closure_v2 WHERE \"protocolVersion\"=2)) AND a.grantor=f.proowner\n                AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n               FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)\n      ),\n      'procurementArchiveScopeClosed', NOT EXISTS(SELECT FROM public.jg_general_procurement_archive_binding_v1)\n      AND EXISTS(SELECT FROM pg_class c\n        WHERE c.oid='public.jg_general_procurement_archive_binding_v1'::regclass\n        AND c.relowner=current_user::regrole::oid\n        AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a\n          WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner))\n      AND EXISTS(SELECT FROM pg_proc f\n        WHERE f.oid=to_regprocedure('public.jg_check_general_procurement_archive_voucher_v1(text,text,text,text,integer)')\n        AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n        AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n           AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n         FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)),\n      'procurementDedicatedGuard', EXISTS(SELECT FROM pg_trigger t\n        JOIN pg_proc dedicated ON dedicated.oid=t.tgfoid\n        JOIN pg_proc central ON central.oid=to_regprocedure('public.jg_enforce_exclusive_file_business_binding()')\n        WHERE t.tgrelid='public.\"GeneralProcurement\"'::regclass AND t.tgname='jg_efb_general_procurement_archive'\n          AND t.tgenabled='O' AND t.tgtype=23 AND NOT t.tgisinternal\n          AND dedicated.oid=to_regprocedure('public.jg_general_procurement_archive_exclusive_guard_v1()')\n          AND dedicated.oid<>central.oid AND dedicated.proowner=central.proowner AND NOT dedicated.prosecdef\n          AND encode(sha256(convert_to(central.prosrc,'UTF8')),'hex')='71cb4c01de9329c7ffbe5539b748e361cd2ecece656d8a0d5175a7bb5bb7c829')\n      ,\n      'legacyExpenseScopeClosed', NOT EXISTS(SELECT FROM public.jg_legacy_procurement_expense_voucher_binding_v1)\n      AND EXISTS(SELECT FROM pg_class c\n        WHERE c.oid='public.jg_legacy_procurement_expense_voucher_binding_v1'::regclass AND c.relowner=current_user::regrole::oid\n        AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a\n          WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner))\n      AND EXISTS(SELECT FROM pg_proc f\n        WHERE f.oid=to_regprocedure('public.jg_check_legacy_procurement_expense_voucher_v1(text,text,text,text)')\n        AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n        AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n              AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n             FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)),\n      'legacyExpenseDedicatedGuard', EXISTS(SELECT FROM pg_trigger t\n        JOIN pg_proc dedicated ON dedicated.oid=t.tgfoid\n        JOIN pg_proc central ON central.oid=to_regprocedure('public.jg_enforce_exclusive_file_business_binding()')\n        WHERE t.tgrelid='public.\"ExpenseClaimPaymentExecution\"'::regclass\n          AND t.tgname='jg_efb_expense_claim_payment_execution_voucher'\n          AND t.tgenabled='O' AND t.tgtype=23 AND NOT t.tgisinternal\n          AND dedicated.oid=to_regprocedure('public.jg_legacy_procurement_expense_voucher_guard_v1()')\n          AND dedicated.oid<>central.oid AND dedicated.proowner=central.proowner AND NOT dedicated.prosecdef\n          AND encode(sha256(convert_to(central.prosrc,'UTF8')),'hex')='71cb4c01de9329c7ffbe5539b748e361cd2ecece656d8a0d5175a7bb5bb7c829')\n      ,\n      'projectArchiveExactSuccessor', EXISTS(SELECT FROM pg_proc p\n        WHERE p.oid=to_regprocedure('public.jg_check_general_procurement_archive_voucher_v1(text,text,text,text,integer)')\n          AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='fe997197590944906f20617401ab9a50dfc9db6799785a900929ded7ad6a3da8')\n      ,\n      'projectDraftScopeClosed', NOT EXISTS(SELECT FROM public.jg_project_scope_initial_contract_binding_v1)\n      AND EXISTS(SELECT FROM pg_class c WHERE c.oid='public.jg_project_scope_initial_contract_binding_v1'::regclass\n        AND c.relowner=current_user::regrole::oid AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a\n          WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner))\n      AND EXISTS(SELECT FROM pg_proc f WHERE f.oid=to_regprocedure('public.jg_create_project_scope_initial_contract_version_v1(text,text,text)')\n        AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n        AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n              AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n         FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a))\n      ,\n      'projectDraftDeferredCompletion', EXISTS(SELECT FROM pg_trigger t JOIN pg_proc f ON f.oid=t.tgfoid\n        WHERE t.tgrelid='public.jg_project_scope_initial_contract_binding_v1'::regclass\n          AND t.tgname='jg_project_scope_initial_contract_completion'\n          AND t.tgenabled='O' AND t.tgdeferrable AND t.tginitdeferred AND t.tgconstraint<>0\n          AND f.oid=to_regprocedure('public.jg_require_project_scope_initial_contract_completion_v1()')\n          AND f.prosecdef AND f.proowner=current_user::regrole::oid\n          AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='af7d01ddcf8b2c29afac641506bf477800b889ae65968a92894532d784108d26'\n          AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n              AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n            FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a))\n, 'projectDraftFootprint', EXISTS(SELECT FROM pg_proc f\n        WHERE f.oid=to_regprocedure('public.jg_guard_project_scope_initial_contract_footprint_v1()')\n          AND f.proowner=current_user::regrole::oid AND f.prosecdef\n          AND f.proconfig=ARRAY['search_path=pg_catalog, pg_temp']\n          AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='d2acc77ff836ab4e6b3573273d64c3191da92cd05a352549614e3d2d25c4d7a1'\n          AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n                AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n            FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a)\n          AND (SELECT count(*)=5 FROM pg_trigger t WHERE t.tgfoid=f.oid)\n          AND NOT EXISTS(SELECT FROM (VALUES\n            ('public.\"Contract\"'::regclass,'jg_project_scope_initial_contract_stable',27),\n            ('public.\"ContractVersion\"'::regclass,'jg_project_scope_initial_contract_version_stable',31),\n            ('public.\"PaymentTermsVersion\"'::regclass,'jg_project_scope_initial_contract_terms_stable',31),\n            ('public.\"PaymentTermsStage\"'::regclass,'jg_project_scope_initial_contract_terms_stage_empty',31),\n            ('public.\"AuditLog\"'::regclass,'jg_project_scope_initial_contract_audit_stable',31)\n          ) AS e(relation_id,trigger_name,trigger_type)\n          WHERE NOT EXISTS(SELECT FROM pg_trigger t\n            WHERE t.tgrelid=e.relation_id AND t.tgname=e.trigger_name AND t.tgtype=e.trigger_type\n              AND t.tgfoid=f.oid AND t.tgenabled='O' AND NOT t.tgisinternal AND t.tgconstraint=0\n              AND t.tgnargs=0 AND t.tgattr=''::int2vector\n              AND substring(pg_get_triggerdef(t.oid,true) FROM ' WHEN [(](.*)[)] EXECUTE FUNCTION ') IN (\n                'SESSION_USER = ''project_business_scope_runtime''::name',\n                'SESSION_USER = ''project_business_scope_runtime''::text',\n                'SESSION_USER = ''project_business_scope_runtime'''\n              ))))\n      ,\n      'projectLegacyReviewClosed', NOT EXISTS(SELECT FROM public.jg_project_scope_legacy_review_binding_v1)\n      AND EXISTS(SELECT FROM pg_class c WHERE c.oid='public.jg_project_scope_legacy_review_binding_v1'::regclass\n        AND c.relowner=current_user::regrole::oid AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a\n          WHERE a.grantee<>c.relowner OR a.grantor<>c.relowner))\n      AND EXISTS(SELECT FROM pg_proc f WHERE f.oid=to_regprocedure('public.jg_touch_project_scope_legacy_review_v1(text,text,text,timestamptz)')\n        AND f.proowner=current_user::regrole::oid AND f.prosecdef AND f.proisstrict\n        AND f.proconfig=ARRAY['search_path=pg_catalog, pg_temp']\n        AND encode(sha256(convert_to(f.prosrc,'UTF8')),'hex')='d319197373a0eed2f41840c6db60dbca9c64647fd3e0f7baaa77aa17adecda3c'\n        AND (SELECT count(*)=1 AND bool_and(a.grantee=f.proowner AND a.grantor=f.proowner\n          AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)\n          FROM aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a))\n      \n    );";
++    let voucher354B7;
+     const expectedFinal = {upward:true,tls:true,a08VoucherOwnerOnly:true,
+       ...(release.count >= 281 ? {registeredVoucherScopeClosed:true} : {}),
+       ...(release.count >= 282 ? {registeredVoucherReadScopeClosed:true} : {}),
+@@ -929,21 +948,22 @@
+         current=await jsonSql(control.inspectSql());
+         need(equal(current.ledger,qualifiedLedger)&&['database','databaseOid','namespaceOid','systemIdentifier','ownerOid','actorOid','sessionActor']
+           .every(key=>current[key]===roleIdentity[key]),'FORWARD_320_LEDGER_IDENTITY');
++        if(candidate354 && current.ledger.length===354) receipt.voucher354Forward={count:354,ledgerSha256:hash(JSON.stringify(current.ledger)),sameIdentity:true,sourceTree,tails:tails.slice(353-295,354-295)};
+         if (forward320.textDirect && current.ledger.length===329) {
+           const digest=hash(JSON.stringify(current.ledger));
+-          need(digest==='3e88a4a2ad3ebb128572fafd29f08a816bada6d61795ce35c6c8a4b73ba08bd2' &&
++          need(digest==='877ddd2a879920423ea6e6208316d8a64e8d5ccef8d6512bbf7f1dcf64c300b3' &&
+             equal(await jsonSql(finalSql),final),'TEXT_DIRECT_329_PREDECESSOR_CONTINUITY');
+           receipt.textDirectPredecessor={count:329,ledgerSha256:digest,sameIdentity:true,sameBaseB7:true};
+         }
+         if (forward320.paymentRemainder && current.ledger.length===330) {
+           const digest=hash(JSON.stringify(current.ledger));
+-          need(digest==='12a3ffa7cae1b9a54294ebaf38f71788ff4ccb2670a8d539148c84597b5aa99f' &&
++          need(digest==='4d145dcec37df3eec13b953dc4056249ad3077f11f550b5fd14b5c476db2b7d3' &&
+             equal(await jsonSql(finalSql),final),'PAYMENT_REMAINDER_330_PREDECESSOR_CONTINUITY');
+           receipt.paymentRemainderPredecessor={count:330,ledgerSha256:digest,sameIdentity:true,sameBaseB7:true};
+         }
+         if (forward320.upwardArchive && current.ledger.length===331) {
+           const digest=hash(JSON.stringify(current.ledger));
+-          need(digest==='0ad8b165cbf5c974596c4da840ab327e438ef84fd1beb3788ef980c8f28dd014' &&
++          need(digest==='1390c14bb5f819324ea4555ad0aea7e2afd41b850a7800c2f305ea29325e9f7c' &&
+             equal(await jsonSql(finalSql),final),'UPWARD_ARCHIVE_331_PREDECESSOR_CONTINUITY');
+           receipt.upwardArchivePredecessor={count:331,ledgerSha256:digest,sameIdentity:true,sameBaseB7:true};
+         }
+@@ -974,7 +994,7 @@
+         }
+         if (expenseWitness) {
+           const count=current.ledger.length;
+-          if (count>=334) (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(current.ledger)));
++          if (count>=334) { if(candidate354 && count===354) require('./voucher-354-profile.cjs').assertDigest(count,hash(JSON.stringify(current.ledger))); else (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(current.ledger))); }
+           if ([334,341,342,343,344,345,expenseWitness.count].includes(count)) {
+             const observed=await jsonSql(expenseWitness.catalogSql);
+             expenseWitness.assertCatalog(count,observed,priorExpenseCatalog);
+@@ -986,7 +1006,24 @@
+             const cash=await jsonSql(expenseWitness.cashSql);
+             expenseWitness.assertCash(cash);
+             if (count===344) receipt.expenseWitnessVoucher344=cash;
+-            else need(equal(cash,receipt.expenseWitnessVoucher344),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');
++            else if(candidate354 && count===354 && !equal(cash,receipt.expenseWitnessVoucher344)) {
++              need(capture(path.join(product,'general-procurement-runtime-grants.sql')).sha256==='1160b6af200aeda110c7c82d13f37658721d888d39f3edbf8d1305a44b5d9680','VOUCHER_354_CASH_GRANT_SOURCE');
++              const proof=await jsonSql(`SELECT jsonb_build_object('valid',
++                p.proowner=${roleIdentity.ownerOid}::oid AND b."applicationRoleOid"<>p.proowner
++                AND b."anchorOwnerOid"=p.proowner AND b."databaseOid"=${roleIdentity.databaseOid}::oid
++                AND (SELECT count(*)=2 AND count(*) FILTER(WHERE a.grantee=p.proowner)=1
++                  AND count(*) FILTER(WHERE a.grantee=b."applicationRoleOid")=1
++                  AND bool_and(a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) FROM aclexplode(p.proacl) a),
++                'currentAcl',to_jsonb(p.proacl),
++                'priorAcl',to_jsonb(ARRAY(SELECT u.entry FROM unnest(p.proacl) WITH ORDINALITY u(entry,ord)
++                  WHERE NOT EXISTS(SELECT 1 FROM aclexplode(ARRAY[u.entry]) a WHERE a.grantee=b."applicationRoleOid"
++                    AND a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) ORDER BY u.ord)))
++                FROM pg_proc p CROSS JOIN public.jg_contract_direct_pending_binding_v1 b
++                WHERE p.oid=to_regprocedure('public.jg_record_expense_public_cash_voucher(text,text,bigint,timestamp,text,text,text,text,text)')
++                  AND b."protocolVersion"=1;`);
++              need(voucher354CashMatches(cash,receipt.expenseWitnessVoucher344,proof),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');
++            } else need(equal(cash,receipt.expenseWitnessVoucher344),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');
++            if(candidate354 && count===354) receipt.voucher354CashPreserved=true;
+           }
+           if (precision && count>=expenseWitness.count && count<=precision.count) {
+             const observed=await jsonSql(precision.catalogSql);
+@@ -1039,7 +1076,7 @@
+       ) ORDER BY t.tgname),'[]'::jsonb) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+       WHERE t.tgrelid='public."FileObject"'::regclass AND t.tgname IN (
+         'FileObject_signed_settlement_replacement_target','FileObject_signed_settlement_retention');`);
+-      need(equal(await jsonSql(finalSql),final),'FORWARD_320_BASE_B7');
++      if(candidate354 && qualifiedLedger.length===354){voucher354B7=await jsonSql(voucher354B7Sql);need(equal(voucher354B7,expectedFinal),'FORWARD_320_BASE_B7');} else need(equal(await jsonSql(finalSql),final),'FORWARD_320_BASE_B7');
+       receipt.forward320.sameBaseB7=true;
+     }
+     if (forward320 && !restore) await installForward320();
+@@ -1129,7 +1166,7 @@
+       }
+       const afterConsumer = await jsonSql(control.inspectSql());
+       need(equal(afterConsumer.ledger,combined ? qualifiedLedger : ledger) && ['database','databaseOid','namespaceOid','systemIdentifier','ownerOid','actorOid','sessionActor'].every(key => afterConsumer[key] === roleIdentity[key]), 'CONSUMER_DATABASE_CONTINUITY');
+-      need(equal(await jsonSql(finalSql), final), 'CONSUMER_PROTECTED_CATALOG_CONTINUITY');
++      if(candidate354 && qualifiedLedger.length===354) { need(equal(await jsonSql(voucher354B7Sql),voucher354B7) && equal(voucher354B7,expectedFinal),'CONSUMER_PROTECTED_CATALOG_CONTINUITY'); receipt.voucher354B7AfterBusiness=true; } else need(equal(await jsonSql(finalSql), final), 'CONSUMER_PROTECTED_CATALOG_CONTINUITY');
+       if (forward320?.historicalTakeover) {
+         const a28=require('./historical-takeover-333-profile.cjs');
+         const signed=forward320.historicalSettlement ? require('./historical-settlement-334-profile.cjs') : null;
+@@ -1567,11 +1604,11 @@
+   const upwardArchive=target>=332;
+   const historicalTakeover=target>=333;
+   const historicalSettlement=target>=334;
+-  const paymentRefund=target===353 ? require('./payment-refund-353-profile.cjs') : null;
+-  const companyHistory=[352,353].includes(target) ? require('./company-history-352-profile.cjs') : null;
+-  const signedSettlementPrecision=[350,352,353].includes(target) ? require('./signed-settlement-350-profile.cjs') : null;
+-  const expenseWitnessPrecision=[349,350,352,353].includes(target) ? require('./expense-witness-349-profile.cjs') : null;
+-  const expenseWitness=[346,349,350,352,353].includes(target) ? require('./expense-witness-346-profile.cjs')
++  const paymentRefund=[353,354].includes(target) ? require('./payment-refund-353-profile.cjs') : null;
++  const companyHistory=[352,353,354].includes(target) ? require('./company-history-352-profile.cjs') : null;
++  const signedSettlementPrecision=[350,352,353,354].includes(target) ? require('./signed-settlement-350-profile.cjs') : null;
++  const expenseWitnessPrecision=[349,350,352,353,354].includes(target) ? require('./expense-witness-349-profile.cjs') : null;
++  const expenseWitness=[346,349,350,352,353,354].includes(target) ? require('./expense-witness-346-profile.cjs')
+     : target===345 ? require('./expense-witness-345-profile.cjs') : null;
+   need(typeof sourceTree==='string' && /^[0-9a-f]{40}$/u.test(sourceTree) &&
+     typeof migrations==='string' && path.isAbsolute(migrations) &&
+@@ -1588,7 +1625,7 @@
+   }
+   if(upwardArchive) {
+     need(tails[36]?.name==='20261129001000_contract_upward_archive_verifier_pin_forward' &&
+-      tails[36]?.sha256==='4e8e6e23267f525ca2bff68719e2989126fff82e5bd0d0ba344abc2c4c8d4da3',
++      tails[36]?.sha256==='c5f2799cbacb6c7d424e5e7ef98014196899d64e6f4ea00999dd7d6efd30d753',
+       'UPWARD_ARCHIVE_332_TERMINAL');
+   }
+   if(historicalTakeover) {
+@@ -1764,3 +1801,10 @@
+   selected.assertSource(material,require('./multi-witness.cjs').final);
+   return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,selected.count));
+ };
++
++module.exports.voucher354CashMatches = voucher354CashMatches;
++module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
++  need(typeof consume==='function' && material && typeof material==='object','VOUCHER_354_ARGUMENTS');
++  require('./voucher-354-profile.cjs').assertSource(material,material.sourceSha);
++  return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,354));
++};

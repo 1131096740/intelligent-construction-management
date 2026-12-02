@@ -4,11 +4,12 @@ const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {verifyInputs}=require('./workbench-inputs.cjs');
 const {admitSource}=require('./install-only292.cjs');
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedCompanyHistory352,withCombinedPaymentRefund353,withCombinedVoucher354}=require('./installer.cjs');
 const terminal=require('./multi-witness.cjs');
 const source=require('./contract-finance-source.json');
 const mode=process.argv[2];
-const paymentRefund=mode==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;
+const voucher=mode==='--voucher-354';
+const paymentRefund=voucher?require('./voucher-354-profile.cjs'):mode==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;
 const company=paymentRefund??(mode==='--company-history-352'?require('./company-history-352-profile.cjs'):undefined);
 const precision=company||mode==='--expense-witness-349'?require('./expense-witness-349-profile.cjs'):undefined;
 const expenseWitness=precision||mode==='--expense-witness-346'?require('./expense-witness-346-profile.cjs'):undefined;
@@ -33,12 +34,12 @@ Promise.resolve().then(()=>{
   } else assert.equal(source.ledgerSha256,terminal.final);
   assert.match(source.sourceSha,/^[a-f0-9]{40}$/u);
   if(expenseWitness){
-    ledgerProfile.assertSource(source,terminal.final);
+    ledgerProfile.assertSource(source,voucher?source.sourceSha:terminal.final);
     ledgerProfile.assertRuntimeBaseline(require('/qualification/workspace/services/api/prisma/migration-baseline.cjs'));
-    assert.equal(createHash('sha256').update(readFileSync('/qualification/installer.cjs')).digest('hex'),ledgerProfile.installerSha256);
+    assert.equal(createHash('sha256').update(readFileSync('/qualification/installer.cjs')).digest('hex'),voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':ledgerProfile.installerSha256);
   } else historical?.assertSource(source,terminal.final);
   verifyInputs();
-  admitSource('/qualification','/qualification/source/services/api/prisma','/qualification/source-seal.txt');
+  (voucher?require('./historical292/install-only292.cjs').admitSource:admitSource)('/qualification','/qualification/source/services/api/prisma','/qualification/source-seal.txt');
   const {runWorkbench}=require('./task12-pol115-workbench-ci.cjs');
   const consume=async context=>{
     historical?.assertFinanceInstallation(receipt,expenseWitness?{...source,tails:source.tails.slice(0,39)}:source);
@@ -55,7 +56,7 @@ Promise.resolve().then(()=>{
     await runWorkbench(context,receipt,current320?source:undefined);
     if(paymentRemainder) await require('./issue430-approval-sms-ci.cjs').runIssue430ApprovalSms(context,receipt,source);
   };
-  if(paymentRefund) return withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
+  if(paymentRefund) return (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
     consume:()=>consume(context),grantBytes:readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:paymentRefund.grantsSha256}),
     {...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});
   if(company) return withCombinedCompanyHistory352(receipt,consume,{...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});

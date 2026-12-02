@@ -1,11 +1,552 @@
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 archive_arg, common_arg, stage_arg, *options = sys.argv[1:]
+if options == ['--voucher-354']:
+    # Preserve the exact 353 material; only the staged candidate copy changes.
+    subprocess.run([sys.executable, __file__, archive_arg, common_arg, stage_arg, '--payment-refund-353'], check=True)
+    installer = Path(stage_arg) / 'installer.cjs'
+    contents = installer.read_text()
+    root = Path(__file__).resolve().parents[3]
+    base = '37da07d23d38f55ab7395d0ca7667cba4fa7524d'
+    manifest = json.loads((root / 'services/api/prisma/production-migration-source.json').read_text())
+    entries = manifest['migrations']
+    if len(entries) != 354:
+        raise SystemExit('PAYMENT_354_LEDGER_COUNT')
+    candidate = []
+    historical = []
+    changes = json.loads((root / 'services/api/prisma/production-install-changes.json').read_text())
+    if changes['baseCommit'] != base:
+        raise SystemExit('PAYMENT_354_HISTORY_SOURCE')
+    allowed = {row['migration']: row for row in changes['migrations']}
+    if len(allowed) != len(changes['migrations']):
+        raise SystemExit('PAYMENT_354_HISTORY_CHANGES')
+    seen = set()
+    changed_sources = []
+    for index, entry in enumerate(entries):
+        name, digest = entry['name'], entry['sha256']
+        file = f'services/api/prisma/migrations/{name}/migration.sql'
+        if hashlib.sha256((root / file).read_bytes()).hexdigest() != digest:
+            raise SystemExit('PAYMENT_354_CANDIDATE_SOURCE')
+        candidate.append(dict(name=name, sha256=digest, finished=True, rolledBack=False))
+        if index < 353:
+            original = subprocess.check_output(['git', '-C', str(root), 'show', base + ':' + file])
+            old = hashlib.sha256(original).hexdigest()
+            historical.append(dict(name=name, sha256=old, finished=True, rolledBack=False))
+            if old != digest:
+                row = allowed.get(name)
+                if index < 203 or not row or row['baseSha256'] != old or row['candidateSha256'] != digest:
+                    raise SystemExit('PAYMENT_354_HISTORY_CHANGES')
+                seen.add(name)
+                if index < 334:
+                    changed_sources.append((name, original.decode(), (root / file).read_text()))
+    if seen != set(allowed):
+        raise SystemExit('PAYMENT_354_HISTORY_CHANGES')
+    subprocess.run(['node', '-e',
+        "const p=require(process.argv[1]),r=JSON.parse(require('fs').readFileSync(0,'utf8'));for(let n=292;n<=354;n++)p.assertPrefix(n,r.slice(0,n));",
+        str((Path(__file__).parent / 'voucher-354-profile.cjs').resolve())],
+        input=json.dumps(candidate), text=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    def ledger_hash(rows):
+        return hashlib.sha256(json.dumps(rows, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+    old_final = subprocess.check_output(['node', '-p',
+        "require(process.argv[1]).ledgerSha256", str((Path(__file__).parent / 'payment-refund-353-profile.cjs').resolve())], text=True).strip()
+    if ledger_hash(historical) != old_final:
+        raise SystemExit('PAYMENT_354_HISTORY_LEDGER')
+    # The 291 predecessor and 292 successor are candidate facts.  Keep the
+    # historical scope untouched; the caller separately binds the candidate tree.
+    candidate_292 = candidate[:292]
+    candidate_scope = {
+        'prefixCount': 291,
+        'prefixLedgerSha256': ledger_hash(candidate_292[:291]),
+        'terminal': candidate_292[291],
+        'expectedLedgerSha256': ledger_hash(candidate_292),
+    }
+    candidate_sql = root / 'services/api/prisma/migrations' / candidate_292[291]['name'] / 'migration.sql'
+    if hashlib.sha256(candidate_sql.read_bytes()).hexdigest() != candidate_scope['terminal']['sha256']:
+        raise SystemExit('PAYMENT_354_292_SQL')
+    (Path(stage_arg) / 'candidate-292-scope.json').write_text(json.dumps(candidate_scope, sort_keys=True) + '\n')
+    shutil.copyfile(candidate_sql, Path(stage_arg) / 'candidate-292.sql')
+    replacements = {historical[i]['sha256']: candidate[i]['sha256'] for i in range(203, 353)
+                    if historical[i]['sha256'] != candidate[i]['sha256']}
+    replacements.update({ledger_hash(historical[:n]): ledger_hash(candidate[:n]) for n in range(263, 354)
+                         if ledger_hash(historical[:n]) != ledger_hash(candidate[:n])})
+    (Path(stage_arg)/'candidate-ledger-replacements.json').write_text(json.dumps(replacements,sort_keys=True)+'\n')
+    cash_entry=(Path(__file__).parent/'task398-cash-principal-entry.cjs').read_bytes()
+    if hashlib.sha256(cash_entry).hexdigest()!='1f5450350b6367ce9ec1bfdcf03b411b5ec890fc4743a6a853ba12ff44524992':
+        raise SystemExit('CASH_PRINCIPAL_354_ENTRY_SOURCE')
+    cash=cash_entry.decode()
+    for before,after in [
+        ("const paymentRefund=source.mode==='payment-refund-353';", "const voucher=source.mode==='voucher-354';\nconst paymentRefund=voucher||source.mode==='payment-refund-353';"),
+        ("const profile=paymentRefund?require('./payment-refund-353-profile.cjs'):", "const profile=voucher?require('./voucher-354-profile.cjs'):paymentRefund?require('./payment-refund-353-profile.cjs'):"),
+        ("profile.assertSource(source,require('./multi-witness.cjs').final);", "profile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);")]:
+        if cash.count(before)!=1: raise SystemExit('CASH_PRINCIPAL_354_ENTRY_ANCHOR')
+        cash=cash.replace(before,after,1)
+    (Path(stage_arg)/'task398-cash-principal-entry-354.cjs').write_text(cash)
+    proxy_entry=(Path(__file__).parent/'task410-entry.cjs').read_bytes()
+    if hashlib.sha256(proxy_entry).hexdigest()!='4b8363fc375aa9753f04628f96dd59a0d1fe8cb1c08386c0039cda66df33a761':
+        raise SystemExit('TASK410_354_ENTRY_SOURCE')
+    proxy=proxy_entry.decode()
+    for before,after in [
+        ("const paymentRefund=source.mode==='payment-refund-353';", "const voucher=source.mode==='voucher-354';\nconst paymentRefund=voucher||source.mode==='payment-refund-353';"),
+        ("const profile=paymentRefund?require('./payment-refund-353-profile.cjs'):", "const profile=voucher?require('./voucher-354-profile.cjs'):paymentRefund?require('./payment-refund-353-profile.cjs'):"),
+        ("profile.assertSource(source,require('./multi-witness.cjs').final);", "profile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);")]:
+        if proxy.count(before)!=1: raise SystemExit('TASK410_354_ENTRY_ANCHOR')
+        proxy=proxy.replace(before,after,1)
+    (Path(stage_arg)/'task410-entry-354.cjs').write_text(proxy)
+    standard_bytes=(Path(__file__).parent/'task398-standard-entry.cjs').read_bytes()
+    if hashlib.sha256(standard_bytes).hexdigest()!='398a60c6ca4e87ec2fe611e3578fd22d26f0ee7997b49b694068ba8f47763f51':
+        raise SystemExit('TASK398_354_ENTRY_SOURCE')
+    standard=standard_bytes.decode()
+    for before,after in [
+        ('const refund=source.mode==="payment-refund-353"?require("./payment-refund-353-profile.cjs"):null;', 'const voucher=source.mode==="voucher-354";\nconst refund=voucher?require("./voucher-354-profile.cjs"):source.mode==="payment-refund-353"?require("./payment-refund-353-profile.cjs"):null;'),
+        ('withCombinedExpenseWitness,withCombinedPaymentRefund353} = require', 'withCombinedExpenseWitness,withCombinedPaymentRefund353,withCombinedVoucher354} = require'),
+        ("profile.assertSource(source,require('./multi-witness.cjs').final);", "profile.assertSource(source,voucher?sourceSha:require('./multi-witness.cjs').final);"),
+        ('const installed=refund?receipt.paymentRefundForward:', 'const installed=voucher?receipt.voucher354Forward:refund?receipt.paymentRefundForward:'),
+        ('const prefixCount=refund?source.predecessor352.migrationCount', 'const prefixCount=voucher?source.predecessor353.migrationCount-source.predecessor.migrationCount:refund?source.predecessor352.migrationCount'),
+        ('await withCombinedPaymentRefund353(receipt,consume,{...source,migrations:', "await (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt,voucher?context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>consume(context)):consume,{...source,migrations:"),
+        ("  receipt.status = receipt.purpose+'_PASSED';", "  if(voucher) require('./voucher-354-profile.cjs').assertInstallation(receipt,source);\n  receipt.status = receipt.purpose+'_PASSED';")]:
+        if standard.count(before)!=1: raise SystemExit('TASK398_354_ENTRY_ANCHOR')
+        standard=standard.replace(before,after,1)
+    (Path(stage_arg)/'task398-standard-entry-354.cjs').write_text(standard)
+    history_entry=(Path(__file__).parent/'historical-expense-335-entry.cjs').read_bytes()
+    if hashlib.sha256(history_entry).hexdigest()!='8e5df906f8e5be2e887c23bb8d51264572d54066283778ed1c6b329b2e045e61':
+        raise SystemExit('ISSUE417_354_ENTRY_SOURCE')
+    history=history_entry.decode()
+    for before,after in [
+        ('withCombinedCompanyHistory352, withCombinedPaymentRefund353 }', 'withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354 }'),
+        ("const paymentRefund = source.mode === 'payment-refund-353';", "const voucher = source.mode === 'voucher-354';\nconst paymentRefund = voucher || source.mode === 'payment-refund-353';"),
+        ("const profile = paymentRefund ? require('./payment-refund-353-profile.cjs') :", "const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs') :"),
+        ('profile.assertSource(source, final);', 'profile.assertSource(source, voucher ? source.sourceSha : final);'),
+        ("paymentRefund ? '134dda7757179187cc25c9c0a6cf51ecdcef38affbdb1b2377c4b6db7cee1d0d'", "voucher ? '735304b49843fcd0b41e1ce5a8e15b037a7f5e20d1f07118b36946645bbcb2ae' : paymentRefund ? '134dda7757179187cc25c9c0a6cf51ecdcef38affbdb1b2377c4b6db7cee1d0d'"),
+        ("await withCombinedPaymentRefund353(receipt, context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,profile,()=>consume(context)), {...source,...material});", "await (voucher ? withCombinedVoucher354 : withCombinedPaymentRefund353)(receipt, context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):profile,()=>consume(context)), {...source,...material});"),
+        ('const forward = paymentRefund ? receipt.paymentRefundForward', 'const forward = voucher ? receipt.voucher354Forward : paymentRefund ? receipt.paymentRefundForward'),
+        ('profile.ledgerSha256', '(voucher ? source.ledgerSha256 : profile.ledgerSha256)')]:
+        expected_count=2 if before=='profile.ledgerSha256' else 1
+        if history.count(before)!=expected_count: raise SystemExit('ISSUE417_354_ENTRY_ANCHOR')
+        history=history.replace(before,after)
+    (Path(stage_arg)/'historical-expense-335-entry-354.cjs').write_text(history)
+    for name,digest in [('line-a-entry.cjs','d8c52f3e0613b4b90d38fe33fdeab977dda8abba5507c91c7b94debd79e79f45'),
+                        ('historical-takeover-333-entry.cjs','8601e6d26aaf28633e1ecb0d42d4829ae0feabb5c71c6dd0e7cd314d48049606')]:
+        raw=(Path(__file__).parent/name).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=digest: raise SystemExit('LINE_A_354_ENTRY_SOURCE')
+        value=raw.decode()
+        changes=[
+          ('withCombinedPaymentRefund353', 'withCombinedPaymentRefund353'),
+          ("const paymentRefund = source.mode === 'payment-refund-353';", "const voucher = source.mode === 'voucher-354';\nconst paymentRefund = voucher || source.mode === 'payment-refund-353';"),
+          ("profile.assertSource(source, final);", "profile.assertSource(source, voucher ? source.sourceSha : final);"),
+          ('withCombinedPaymentRefund353(receipt,', '(voucher ? withCombinedVoucher354 : withCombinedPaymentRefund353)(receipt,')]
+        if name=='line-a-entry.cjs':
+            changes += [
+              ('withCombinedCompanyHistory352, withCombinedPaymentRefund353\n', 'withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354\n'),
+              ("require(paymentRefund ? './payment-refund-353-profile.cjs'", "require(voucher ? './voucher-354-profile.cjs' : paymentRefund ? './payment-refund-353-profile.cjs'"),
+              ("const signedSubcentFixture = paymentRefund ?", "const signedSubcentFixture = voucher ? 'd9d5b84a7ac9f341cf855185faee77df1ed6eef4cb5f917f91a4feaa9ec55ae8' : paymentRefund ?")]
+        else:
+            changes += [
+              ("const profile = paymentRefund ? require('./payment-refund-353-profile.cjs')", "const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs')"),
+              ('installer.withCombinedPaymentRefund353(receipt,', '(voucher ? installer.withCombinedVoucher354 : installer.withCombinedPaymentRefund353)(receipt,'),
+              ('paymentRefund ? -1 : undefined', 'paymentRefund ? (voucher ? -2 : -1) : undefined'),
+              ('profile.ledgerSha256', '(voucher ? source.ledgerSha256 : profile.ledgerSha256)')]
+            changes=[item for item in changes if item[0]!='withCombinedPaymentRefund353(receipt,']
+        for before,after in changes:
+            if before==after: continue
+            expected=3 if before=='profile.ledgerSha256' else 1
+            if value.count(before)!=expected: raise SystemExit('LINE_A_354_ENTRY_ANCHOR '+before)
+            value=value.replace(before,after)
+        for old,new in replacements.items(): value=value.replace(old,new)
+        (Path(stage_arg)/(name.replace('.cjs','-354.cjs'))).write_text(value)
+    def rebind_section(begin, end):
+        global contents
+        if contents.count(begin) != 1 or contents.count(end) != 1:
+            raise SystemExit('PAYMENT_354_LEDGER_PREIMAGE')
+        left, tail = contents.split(begin)
+        section, right = tail.split(end)
+        for old, new in replacements.items():
+            section = section.replace(old, new)
+        contents = left + begin + section + end + right
+    # These sections compare only the candidate's forward milestones. Historical
+    # 109/110 fixtures and the original 353 material are never rewritten.
+    rebind_section('const expectedLedger = ', 'const outsideBodies = Object.freeze({')
+    rebind_section('const batches = forward320.textDirect ?', 'receipt.forward320=expenseWitness')
+    rebind_section('function readForward320({sourceTree,migrations,tails},target=329) {', 'module.exports.withCombinedExpenseWitness =')
+    # Keep the original SQL/ACL assertions; only rebind their fixed ledger and
+    # migration bytes to the independently verified candidate at each stage.
+    common = Path(common_arg)
+    witness_sources = {
+        'terminal.cjs': 'e223f3c296bf002fce4d01546af910ae77b4ba4d019d71871e0080a3080d0b57',
+        'payout-terminal.cjs': '0502d28c4a88f0d7cb3075c344a75d9a2ca64fe6c36c53890e78ad8cf2a31a71',
+        'multi-witness.cjs': '0907280df7519ccbb5b54104ef098209588cd96696dcff6b2184ef151b0b5f68',
+    }
+    for name, expected in witness_sources.items():
+        value = (common / name).read_bytes()
+        if hashlib.sha256(value).hexdigest() != expected:
+            raise SystemExit('PAYMENT_354_WITNESS_SOURCE')
+        text = value.decode()
+        for old, new in replacements.items():
+            text = text.replace(old, new)
+        (Path(stage_arg) / name).write_text(text)
+    # These 333/334 checks concern fixed constraint definitions and six fixed
+    # routine bodies. Verify those bodies did not change in any revised input
+    # before retaining the original SQL and metadata/ACL assertions.
+    constraints = ['ContractTakeover_level_check', 'ContractTakeoverConfirmationEvent_side_check',
+                   'ContractTakeoverConfirmationEvent_action_check', 'ContractTakeoverConfirmationEvent_withdraw_reason_check']
+    routines = ['jg_save_signed_settlement_draft_v1', 'jg_submit_signed_settlement_draft_v1',
+                'jg_review_signed_settlement_draft_v1', 'jg_signed_settlement_confirmed_projection_v1',
+                'jg_signed_settlement_contract_read_v1', 'jg_historical_signed_settlement_source_v1']
+    for _, old_source, new_source in changed_sources:
+        if any(name in old_source or name in new_source for name in constraints):
+            raise SystemExit('PAYMENT_354_333_CONSTRAINT_SOURCE')
+        for name in routines:
+            pattern = re.compile(r'CREATE(?: OR REPLACE)? FUNCTION public\.' + re.escape(name) +
+                r'\s*\([\s\S]*?\bAS\s+(\$[\w]*\$)([\s\S]*?)\1', re.IGNORECASE)
+            if [body for _, body in pattern.findall(old_source)] != [body for _, body in pattern.findall(new_source)]:
+                raise SystemExit('PAYMENT_354_334_ROUTINE_SOURCE')
+    profile_sources = {
+        'upward-archive-332-profile.cjs': '2a92976c637ed65304246d0658da9b60f6c6f8ac7ad6ed5edba89ccddf96c2bf',
+        'historical-takeover-333-profile.cjs': 'afab58acca2a8cf730bf9e24419fe79c01aa55b1f182acfc845bd563fbe7b908',
+        'historical-settlement-334-profile.cjs': '7648c3cc6d969c00fbc3ddc2c75aaaaaa44d37c5404a5c2c990d7adb809cd0d4',
+    }
+    for name, expected in profile_sources.items():
+        value = (Path(__file__).parent / name).read_bytes()
+        if hashlib.sha256(value).hexdigest() != expected:
+            raise SystemExit('PAYMENT_354_HISTORICAL_PROFILE_SOURCE')
+        text = value.decode()
+        for old, new in replacements.items():
+            text = text.replace(old, new)
+        (Path(stage_arg) / name).write_text(text)
+    # Retain the original expense validator/trigger checks only when the two
+    # touched installer recipes and every direct validator body are unchanged.
+    validators = ['validateOperatingFactReferences', 'validateOperatingImpactEntryReferences']
+    for name, old_source, new_source in changed_sources:
+        for validator in validators:
+            pattern = re.compile(r'CREATE(?: OR REPLACE)? FUNCTION public\."?' + re.escape(validator) +
+                r'"?\s*\([\s\S]*?\bAS\s+(\$[\w]*\$)([\s\S]*?)\1', re.IGNORECASE)
+            if [body for _, body in pattern.findall(old_source)] != [body for _, body in pattern.findall(new_source)]:
+                raise SystemExit('PAYMENT_354_EXPENSE_VALIDATOR_SOURCE')
+        if name == '20261111082000_contract_direct_outside_operating_reference_clock_v2':
+            def recipe(value):
+                start='  FOR recipe IN SELECT * FROM (VALUES\n'
+                end=') expected(kind,signature,relation,hook,pre,post) LOOP'
+                if value.count(start) != 1 or value.count(end) != 1:
+                    raise SystemExit('PAYMENT_354_EXPENSE_RECIPE_SOURCE')
+                return value.split(start)[1].split(end)[0]
+            if recipe(old_source) != recipe(new_source):
+                raise SystemExit('PAYMENT_354_EXPENSE_RECIPE_SOURCE')
+        if name == '20261118233000_legacy_procurement_expense_voucher_fixed_binding':
+            start='-- A pre-existing owner default may grant the bound application SELECT on new\n'
+            end='END $binding_inherited_acl$;\n\n'
+            if new_source.count(start) != 1 or new_source.count(end) != 1:
+                raise SystemExit('PAYMENT_354_EXPENSE_VOUCHER_SOURCE')
+            left, tail = new_source.split(start)
+            _, right = tail.split(end)
+            if left + right != old_source:
+                raise SystemExit('PAYMENT_354_EXPENSE_VOUCHER_SOURCE')
+    # The original 335–353 migrations create the later catalog bodies and
+    # constraints. Do not reuse their checks if any such migration changed.
+    if historical[334:353] != candidate[334:353]:
+        raise SystemExit('PAYMENT_354_LATE_CATALOG_SOURCE')
+    expense_sources = {
+        'expense-witness-345-profile.cjs': '78ebdd4746b599ec9a9dcba13bffb7dada1ee53cce6444024d16bdc5dc617108',
+        'expense-witness-346-profile.cjs': '97ff2ef28f6e391511b667b42aa60c779d3f68118e9203178da7e1e92e4c7f94',
+        'expense-witness-349-profile.cjs': '85770028fffad317bf8e09d88d6ae8954bf24d822ab2766ef1bf40b1d7b1de98',
+        'signed-settlement-350-profile.cjs': '836e8a95bce4f2b4e00674b8503fe10f4c3f33b120ae6d043dfe724ad1e10db9',
+        'company-history-352-profile.cjs': '51f642ffc119fc3577b62682f4648290c285b31dd5f312f606ed3d54c6533154',
+        'payment-refund-353-profile.cjs': '590abfaf374456cab39556e1a0a2f6544c2d0e542bb07ef40ffbadaf78c61c4f',
+    }
+    for name, expected in expense_sources.items():
+        value = (Path(__file__).parent / name).read_bytes()
+        if hashlib.sha256(value).hexdigest() != expected:
+            raise SystemExit('PAYMENT_354_EXPENSE_PROFILE_SOURCE')
+        text = value.decode()
+        for old, new in replacements.items():
+            text = text.replace(old, new)
+        (Path(stage_arg) / name).write_text(text)
+    voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
+    if hashlib.sha256(voucher_profile).hexdigest() != '16d257aeaf7dd0a9b8f6038f12e9c510ccbd5c43afc5e5e00422871ed21ce748':
+        raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
+    (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
+    adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
+    if hashlib.sha256(adapter_bytes).hexdigest() != '396e874a349860c44ef1845d84e5397cec6979258107adf25ed7e5f9a344a2bb':
+        raise SystemExit('PAYMENT_354_ADAPTER_SOURCE')
+    adapter=adapter_bytes.decode()
+    for before, after in [
+        ("const profile = require('./payment-refund-353-profile.cjs');", "const profile = require('./payment-refund-353-profile.cjs');\nconst voucher = require('./voucher-354-profile.cjs');"),
+        ("profile.assertSource(source, require('./multi-witness.cjs').final);", "voucher.assertSource(source, source.sourceSha);"),
+        ("profile.assertRuntimeBaseline(require(path.join(api, 'prisma/migration-baseline.cjs')));", "voucher.assertRuntimeBaseline(require(path.join(api, 'prisma/migration-baseline.cjs')));"),
+        ('withCombinedPaymentRefund353', 'withCombinedVoucher354'),
+        ('profile.assertInstallation(receipt, source);', 'voucher.assertInstallation(receipt, source);')]:
+        expected_count = 2 if before == 'withCombinedPaymentRefund353' else 1
+        if adapter.count(before) != expected_count:
+            raise SystemExit('PAYMENT_354_ADAPTER_PREIMAGE')
+        adapter = adapter.replace(before, after)
+    (Path(stage_arg) / 'payment-execution-354.cjs').write_text(adapter)
+    finance_bytes=(Path(__file__).parent / 'finance-adjacent-entry.cjs').read_bytes()
+    if hashlib.sha256(finance_bytes).hexdigest() != '88f4dfd0fa817005cfccf591943de887efde35f2d047ff4cae35b24b55eeb9ab':
+        raise SystemExit('FINANCE_354_ENTRY_SOURCE')
+    finance=finance_bytes.decode()
+    for before,after in [
+        ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
+        ("const paymentRefund=mode==='--payment-refund-353';", "const voucher=mode==='--voucher-354';\nconst paymentRefund=voucher||mode==='--payment-refund-353';"),
+        ('const count=paymentRefund?353:', 'const count=voucher?354:paymentRefund?353:'),
+        ("const expenseProfile=paymentRefund?require('./payment-refund-353-profile.cjs'):", "const expenseProfile=voucher?require('./voucher-354-profile.cjs'):paymentRefund?require('./payment-refund-353-profile.cjs'):"),
+        ('expenseProfile.assertSource(source,final);', 'if(voucher) expenseProfile.assertSource(source,source.sourceSha); else expenseProfile.assertSource(source,final);'),
+        ('if(paymentRefund) await withCombinedPaymentRefund353(receipt,consume,{...source,...material});', 'if(voucher) await withCombinedVoucher354(receipt,consume,{...source,...material});\n      else if(paymentRefund) await withCombinedPaymentRefund353(receipt,consume,{...source,...material});')]:
+        if finance.count(before)!=1:
+            raise SystemExit('FINANCE_354_ENTRY_PREIMAGE')
+        finance=finance.replace(before,after,1)
+    (Path(stage_arg) / 'finance-adjacent-entry-354.cjs').write_text(finance)
+    contract_bytes=(Path(__file__).parent/'contract-adjacent-entry.cjs').read_bytes()
+    if hashlib.sha256(contract_bytes).hexdigest() != 'f1400e6223cc627837a5deb608ccc7d523d08b23bc5895318cbc5187f9fd2757':
+        raise SystemExit('CONTRACT_354_ENTRY_SOURCE')
+    contract=contract_bytes.decode()
+    for before,after in [
+      ("const signed=mode==='--payment-refund-353'?", "const signed=mode==='--voucher-354'?require('./payment-execution-354.cjs'):\n  mode==='--payment-refund-353'?"),
+      ("const expenseProfile=mode==='--payment-refund-353'?", "const expenseProfile=mode==='--voucher-354'?require('./voucher-354-profile.cjs'):\n  mode==='--payment-refund-353'?"),
+      ('expenseProfile.assertSource(source,final);', "expenseProfile.assertSource(source,count===354?source.sourceSha:final);"),
+      ("plan[`draft${count}FixtureSha256`]", "(count===354?'d6365909b89e7f8c759a232b3eb8e1c15c5cf1a001cec1eeaf5d3f4567d00079':plan[`draft${count}FixtureSha256`])"),
+      ("if(count===353) require('./contract-adjacent-consumer-check.cjs')", "if(count===353 || count===354) require('./contract-adjacent-consumer-check.cjs')")]:
+        if contract.count(before)!=1: raise SystemExit('CONTRACT_354_ENTRY_ANCHOR')
+        contract=contract.replace(before,after,1)
+    (Path(stage_arg)/'contract-adjacent-entry-354.cjs').write_text(contract)
+    pol109_bytes=(Path(__file__).parent / 'pol109-295-entry.cjs').read_bytes()
+    if hashlib.sha256(pol109_bytes).hexdigest() != '6fe2c46f046a182cb38b8e2f94a46cdada4579912f8470507c5d886d91906e49':
+        raise SystemExit('POL109_354_ENTRY_SOURCE')
+    pol109=pol109_bytes.decode()
+    for before,after in [
+        ("const paymentRefund=mode==='--payment-refund-353'?", "const voucher=mode==='--voucher-354'?require('./voucher-354-profile.cjs'):undefined;\nconst paymentRefund=voucher??(mode==='--payment-refund-353'?"),
+        ("require('./payment-refund-353-profile.cjs'):undefined;", "require('./payment-refund-353-profile.cjs'):undefined);"),
+        ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
+        ('expenseWitness.assertSource(source,final);', 'if(voucher) expenseWitness.assertSource(source,sourceSha); else expenseWitness.assertSource(source,final);'),
+        ('if(paymentRefund) return withCombinedPaymentRefund353(receipt,consume,{...source,...material});', 'if(voucher) return withCombinedVoucher354(receipt,consume,{...source,...material});\n  if(paymentRefund) return withCombinedPaymentRefund353(receipt,consume,{...source,...material});')]:
+        if pol109.count(before)!=1: raise SystemExit('POL109_354_ENTRY_ANCHOR')
+        pol109=pol109.replace(before,after,1)
+    (Path(stage_arg) / 'pol109-354-entry.cjs').write_text(pol109)
+    issue_bytes=(Path(__file__).parent / 'issue-ordered/entry.cjs').read_bytes()
+    if hashlib.sha256(issue_bytes).hexdigest() != 'a0b253ded977b481774b262e353c07194eb9885376713e72c02d8fc9e5678609':
+        raise SystemExit('ISSUE_354_ENTRY_SOURCE')
+    issue=issue_bytes.decode()
+    for before,after in [
+        ('withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353 }',
+         'withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354 }'),
+        ("const payment353 = source.mode === 'payment-refund-353';", "const voucher = source.mode === 'voucher-354';\nconst payment353 = voucher || source.mode === 'payment-refund-353';"),
+        ("const ledgerProfile = payment353 ? require('./payment-refund-353-profile.cjs') :", "const ledgerProfile = voucher ? require('./voucher-354-profile.cjs') : payment353 ? require('./payment-refund-353-profile.cjs') :"),
+        ('ledgerProfile.assertSource(source, final);', 'if (voucher) ledgerProfile.assertSource(source,source.sourceSha); else ledgerProfile.assertSource(source, final);'),
+        ('await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });',
+         'if (voucher) await withCombinedVoucher354(receipt, consume, { ...source, ...material });\n    else await withCombinedPaymentRefund353(receipt, consume, { ...source, ...material });')]:
+        if issue.count(before)!=1:
+            raise SystemExit('ISSUE_354_ENTRY_PREIMAGE')
+        issue=issue.replace(before,after,1)
+    (Path(stage_arg) / 'issue-ordered-entry-354.cjs').write_text(issue)
+    for name in ['fresh.cjs','valid.cjs']:
+        file=Path(stage_arg) / name
+        text=file.read_text()
+        changes354=[
+            ("const expenseWitness=source.mode==='payment-refund-353' ?", "const expenseWitness=source.mode==='voucher-354' ? require('./payment-execution-354.cjs') : source.mode==='payment-refund-353' ?"),
+            ("const count=expenseWitness?(source.mode==='payment-refund-353'?353:", "const count=expenseWitness?(source.mode==='voucher-354'?354:source.mode==='payment-refund-353'?353:")]
+        for before,after in changes354:
+            if text.count(before)!=1:
+                raise SystemExit('PAYMENT_354_FIXTURE_PREIMAGE')
+            text=text.replace(before,after,1)
+        file.write_text(text)
+    spec=Path(stage_arg) / 'payment-execution-concurrency.spec.ts'
+    text=spec.read_text()
+    before='["332", "334", "346", "349", "350", "352", "353"].includes'
+    if text.count(before)!=1:
+        raise SystemExit('PAYMENT_354_SPEC_PREIMAGE')
+    spec.write_text(text.replace(before,'["332", "334", "346", "349", "350", "352", "353", "354"].includes',1))
+    support=Path(stage_arg) / 'contract-finance-owned.test-support.ts'
+    text=support.read_text()
+    for old,new in replacements.items():
+        text=text.replace(old,new)
+    before='configured !== "353")'
+    if text.count(before)!=1:
+        raise SystemExit('PAYMENT_354_LEDGER_SUPPORT_PREIMAGE')
+    text=text.replace(before,'configured !== "353" && configured !== "354")',1)
+    before='(count === 353 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==\n        "'+ledger_hash(candidate[:353])+'")'
+    if text.count(before)!=1:
+        raise SystemExit('PAYMENT_354_LEDGER_SUPPORT_PREIMAGE')
+    text=text.replace(before,'(count >= 353 && createHash("sha256").update(JSON.stringify(ledger.slice(0,353))).digest("hex") !==\n        "'+ledger_hash(candidate[:353])+'") ||\n      (count === 354 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==\n        "'+ledger_hash(candidate)+'")',1)
+    support.write_text(text)
+    prefixes_file = Path(__file__).parent / 'expense-witness-prefixes.json'
+    if hashlib.sha256(prefixes_file.read_bytes()).hexdigest() != '08a45e786dbee9bd10be52eee54b8a955a9f5c7ea8b766e338ce13857320baf1':
+        raise SystemExit('PAYMENT_354_EXPENSE_PREFIX_SOURCE')
+    old_prefixes = json.loads(prefixes_file.read_text())
+    if [row['count'] for row in old_prefixes] != list(range(334,346)):
+        raise SystemExit('PAYMENT_354_EXPENSE_PREFIX_SOURCE')
+    candidate_prefixes = []
+    for row in old_prefixes:
+        n = row['count']
+        if row['ledgerSha256'] != ledger_hash(historical[:n]) or row['terminal'] != historical[n-1]:
+            raise SystemExit('PAYMENT_354_EXPENSE_PREFIX_SOURCE')
+        candidate_prefixes.append({'count':n,'ledgerSha256':ledger_hash(candidate[:n]),'terminal':candidate[n-1]})
+    (Path(stage_arg) / 'expense-witness-prefixes.json').write_text(json.dumps(candidate_prefixes, separators=(',', ':')) + '\n')
+    terminal_path = common / 'terminal.json'
+    terminal = json.loads(terminal_path.read_text())
+    if terminal != {'name': historical[292]['name'], 'sha256': historical[292]['sha256'],
+                    'ledgerSha256': ledger_hash(historical[:293])}:
+        raise SystemExit('PAYMENT_354_NOTICE_SOURCE')
+    (Path(stage_arg) / 'terminal.json').write_text(json.dumps({
+        'name': candidate[292]['name'], 'sha256': candidate[292]['sha256'],
+        'ledgerSha256': ledger_hash(candidate[:293])}, separators=(',', ':')) + '\n')
+    def replace_once(before, after):
+        global contents
+        if contents.count(before) != 1:
+            raise SystemExit('PAYMENT_354_INSTALLER_PREIMAGE')
+        contents = contents.replace(before, after, 1)
+    replace_once('function verifyPinnedInputs(historical, product, seal, release) {', '''function voucher354CashMatches(cash,previous,proof) {
+  return Boolean(cash?.writer && previous?.writer && proof?.valid===true && Array.isArray(proof.priorAcl)
+    && equal(cash.writer.acl,proof.currentAcl) && equal({...cash,writer:{...cash.writer,acl:proof.priorAcl}},previous));
+}
+function verifyPinnedInputs(historical, product, seal, release) {
+  const candidate = require('/qualification/contract-finance-source.json');
+  if (candidate.mode === 'voucher-354') {
+    const verified = require('./voucher-354-profile.cjs').assertInstallerInputs(historical,product,seal,candidate,candidate.sourceSha);
+    const runtimePrisma='/qualification/workspace/services/api/prisma';
+    need(capture(path.join(runtimePrisma,'task16-current259-profile.cjs')).sha256===capture(path.join(product,'task16-current259-profile.cjs')).sha256,'VOUCHER_354_RUNTIME_SOURCE');
+    return {ledger:candidate.ledger,profile:verified.candidateProfile,schema:capture(path.join(product,'schema.prisma')),
+      fromHistory:createRequire(path.join(runtimePrisma,'schema.prisma')),candidate354:true};
+  }''')
+    replace_once('const {ledger, profile, schema, fromHistory} = verifyPinnedInputs(historical, product, seal, release);',
+                 'const {ledger, profile, schema, fromHistory, candidate354} = verifyPinnedInputs(historical, product, seal, release);')
+    replace_once('PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353)',
+                 'PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353|354)')
+    replace_once("capture(path.join(plan.historical,'migrations',row.name,'migration.sql')).bytes",
+                 "capture(path.join(plan.migrationSource || plan.historical,'migrations',row.name,'migration.sql')).bytes")
+    replace_once('const plan = {runId, database, historical, source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},',
+                 'const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},')
+    checks = json.loads(subprocess.check_output(['node', '-e',
+        "const p=require(process.argv[1]);process.stdout.write(JSON.stringify({...Object.fromEntries(['prefix288','prefix289','final354'].map(x=>[x,p.orderedOutsideWitness289(x).sql])),b7:p.orderedB7Sql354()}));",
+        str((Path(__file__).parent / 'issue-ordered/post-business-checks.cjs').resolve())], text=True))
+    outside = 'function outsideWitnessSql(count, signedSettlementInstalled = false, upwardArchiveInstalled = false) {'
+    staged_checks = ''.join(
+        f'\n  if ({condition}) return {json.dumps(checks[name], ensure_ascii=True)};'
+        for name, condition in [
+            ('prefix288', 'count===288 && !signedSettlementInstalled && !upwardArchiveInstalled'),
+            ('prefix289', 'count===289 && !signedSettlementInstalled && !upwardArchiveInstalled'),
+            ('final354', 'count===289 && signedSettlementInstalled && upwardArchiveInstalled')
+        ])
+    replace_once(outside, outside + staged_checks)
+    replace_once('const final = await jsonSql(finalSql);',
+        'const final = await jsonSql(finalSql);\n    const voucher354B7Sql = '+json.dumps(checks['b7'], ensure_ascii=True)+';\n    let voucher354B7;')
+    replace_once("need(equal(await jsonSql(finalSql),final),'FORWARD_320_BASE_B7');",
+        "if(candidate354 && qualifiedLedger.length===354){voucher354B7=await jsonSql(voucher354B7Sql);need(equal(voucher354B7,expectedFinal),'FORWARD_320_BASE_B7');} else need(equal(await jsonSql(finalSql),final),'FORWARD_320_BASE_B7');")
+    replace_once("need(equal(await jsonSql(finalSql), final), 'CONSUMER_PROTECTED_CATALOG_CONTINUITY');",
+        "if(candidate354 && qualifiedLedger.length===354) { need(equal(await jsonSql(voucher354B7Sql),voucher354B7) && equal(voucher354B7,expectedFinal),'CONSUMER_PROTECTED_CATALOG_CONTINUITY'); receipt.voucher354B7AfterBusiness=true; } else need(equal(await jsonSql(finalSql), final), 'CONSUMER_PROTECTED_CATALOG_CONTINUITY');")
+    replace_once("if (count>=334) (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(current.ledger)));",
+        "if (count>=334) { if(candidate354 && count===354) require('./voucher-354-profile.cjs').assertDigest(count,hash(JSON.stringify(current.ledger))); else (paymentRefund ?? companyHistory ?? signedPrecision ?? precision ?? expenseWitness).assertPrefix(count,hash(JSON.stringify(current.ledger))); }")
+    replace_once("else need(equal(cash,receipt.expenseWitnessVoucher344),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');", '''else if(candidate354 && count===354 && !equal(cash,receipt.expenseWitnessVoucher344)) {
+              need(capture(path.join(product,'general-procurement-runtime-grants.sql')).sha256==='1160b6af200aeda110c7c82d13f37658721d888d39f3edbf8d1305a44b5d9680','VOUCHER_354_CASH_GRANT_SOURCE');
+              const proof=await jsonSql(`SELECT jsonb_build_object('valid',
+                p.proowner=${roleIdentity.ownerOid}::oid AND b."applicationRoleOid"<>p.proowner
+                AND b."anchorOwnerOid"=p.proowner AND b."databaseOid"=${roleIdentity.databaseOid}::oid
+                AND (SELECT count(*)=2 AND count(*) FILTER(WHERE a.grantee=p.proowner)=1
+                  AND count(*) FILTER(WHERE a.grantee=b."applicationRoleOid")=1
+                  AND bool_and(a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) FROM aclexplode(p.proacl) a),
+                'currentAcl',to_jsonb(p.proacl),
+                'priorAcl',to_jsonb(ARRAY(SELECT u.entry FROM unnest(p.proacl) WITH ORDINALITY u(entry,ord)
+                  WHERE NOT EXISTS(SELECT 1 FROM aclexplode(ARRAY[u.entry]) a WHERE a.grantee=b."applicationRoleOid"
+                    AND a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable) ORDER BY u.ord)))
+                FROM pg_proc p CROSS JOIN public.jg_contract_direct_pending_binding_v1 b
+                WHERE p.oid=to_regprocedure('public.jg_record_expense_public_cash_voucher(text,text,bigint,timestamp,text,text,text,text,text)')
+                  AND b."protocolVersion"=1;`);
+              need(voucher354CashMatches(cash,receipt.expenseWitnessVoucher344,proof),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');
+            } else need(equal(cash,receipt.expenseWitnessVoucher344),'EXPENSE_WITNESS_344_VOUCHER_PRESERVED');
+            if(candidate354 && count===354) receipt.voucher354CashPreserved=true;''')
+    replace_once("'FORWARD_320_LEDGER_IDENTITY');", "'FORWARD_320_LEDGER_IDENTITY');\n        if(candidate354 && current.ledger.length===354) receipt.voucher354Forward={count:354,ledgerSha256:hash(JSON.stringify(current.ledger)),sameIdentity:true,sourceTree,tails:tails.slice(353-295,354-295)};")
+    replace_once("const paymentRefund=target===353 ? require('./payment-refund-353-profile.cjs') : null;",
+                 "const paymentRefund=[353,354].includes(target) ? require('./payment-refund-353-profile.cjs') : null;")
+    for before, after in [
+        ('[352,353].includes(target)', '[352,353,354].includes(target)'),
+        ('[350,352,353].includes(target)', '[350,352,353,354].includes(target)'),
+        ('[349,350,352,353].includes(target)', '[349,350,352,353,354].includes(target)'),
+        ('[346,349,350,352,353].includes(target)', '[346,349,350,352,353,354].includes(target)')]:
+        replace_once(before, after)
+    contents += '''
+module.exports.voucher354CashMatches = voucher354CashMatches;
+module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
+  need(typeof consume==='function' && material && typeof material==='object','VOUCHER_354_ARGUMENTS');
+  require('./voucher-354-profile.cjs').assertSource(material,material.sourceSha);
+  return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,354));
+};
+'''
+    installer.write_text(contents)
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '27f642999ad359653110f9a8ab4d4574bdabab05774aff1a459a026898407a3f':
+        raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
+    # The restore lane must keep the 295 preparation lease within the same
+    # installation transaction.  Keep the normal candidate installer immutable.
+    restore_tail = """
+module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,material) => {
+  need(typeof prepare295==='function' && typeof consume==='function' && material && typeof material==='object',
+    'BACKUP354_INSTALLER_ARGUMENTS');
+  require('./voucher-354-profile.cjs').assertSource(material,material.sourceSha);
+  return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,true,{...readForward320(material,354),prepare295});
+};
+"""
+    core_runner=(Path(__file__).parent / 'core-payment-runner.cjs').read_bytes()
+    if hashlib.sha256(core_runner).hexdigest()!='32487096440c9f954e8c260c95673d10844255731d491c9cd10a547689d3ede8': raise SystemExit('CORE354_RUNNER_SOURCE')
+    core_runner=core_runner.decode()
+    for before,after in [('[295, 329, 330, 331, 332, 334, 346, 349, 350, 352, 353].includes(ledgerCount)', '[295, 329, 330, 331, 332, 334, 346, 349, 350, 352, 353, 354].includes(ledgerCount)'),('[346, 349, 350, 352, 353].includes(ledgerCount)', '[346, 349, 350, 352, 353, 354].includes(ledgerCount)')]:
+        if core_runner.count(before)!=1: raise SystemExit('CORE354_RUNNER_ANCHOR')
+        core_runner=core_runner.replace(before,after,1)
+    (Path(stage_arg)/'core-payment-runner-354.cjs').write_text(core_runner)
+    core_entry=(Path(__file__).parent / 'core-payment-entry.cjs').read_bytes()
+    if hashlib.sha256(core_entry).hexdigest()!='567f6063d373d8c8c01d0a624816979cf5205d0f0bfc71db8b6c2d2279a2a3c7':
+        raise SystemExit('CORE354_ENTRY_SOURCE')
+    core_entry=core_entry.decode()
+    for before,after in [
+        ('withCombinedPaymentRefund353} = require', 'withCombinedPaymentRefund353,withCombinedVoucher354} = require'),
+        ("const paymentRefund=source.mode==='payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;", "const voucher=source.mode==='voucher-354';\nconst paymentRefund=voucher?require('./voucher-354-profile.cjs'):source.mode==='payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;"),
+        ('expenseProfile.assertSource(source,final);', 'expenseProfile.assertSource(source,voucher?source.sourceSha:final);'),
+        ('withPaymentRefund353(context,receipt,paymentRefund,business)', "withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):paymentRefund,business)"),
+        ('await withCombinedPaymentRefund353(receipt,consume,', 'await (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt,consume,')]:
+        if core_entry.count(before)!=1: raise SystemExit('CORE354_ENTRY_ANCHOR')
+        core_entry=core_entry.replace(before,after,1)
+    (Path(stage_arg)/'core-payment-entry-354.cjs').write_text(core_entry)
+    bank_entry=(Path(__file__).parent / 'bank/named-bank-ci.cjs').read_bytes()
+    if hashlib.sha256(bank_entry).hexdigest()!='556416d9616fa4386bfc5436bf3368a827a93eaf543dfacea25ba614d0615975':
+        raise SystemExit('BANK354_ENTRY_SOURCE')
+    bank_entry=bank_entry.decode()
+    for before,after in [
+        ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
+        ("const refund=args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;", "const voucher=args[0]==='--voucher-354';\nconst refund=voucher?require('./voucher-354-profile.cjs'):args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;"),
+        ("activeProfile.assertSource(source,require('./multi-witness.cjs').final);", "activeProfile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);"),
+        ("const exact=require('./exact-353.cjs');", "const exact=voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs');"),
+        ('await withCombinedPaymentRefund353(receipt,consume,', "await (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt,voucher?context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>consume(context)):consume,"),
+        ("    require('./exact-353.cjs').forward(receipt,source,historical);", "    (voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs')).forward(receipt,source,historical);"),
+        ("  receipt.status='BANK_'+count+'_ORIGINAL_FULL_12_PASSED';", "  if(voucher) refund.assertInstallation(receipt,source);\n  receipt.status='BANK_'+count+'_ORIGINAL_FULL_12_PASSED';")]:
+        if bank_entry.count(before)!=1: raise SystemExit('BANK354_ENTRY_ANCHOR')
+        bank_entry=bank_entry.replace(before,after,1)
+    (Path(stage_arg)/'named-bank354.cjs').write_text(bank_entry)
+    restore_entry = (Path(__file__).parent / 'restore/run.cjs').read_bytes()
+    if hashlib.sha256(restore_entry).hexdigest() != '3bda72147746200ccef3426b27adde9508e9fa1fe680b7dd88d6074da552435b':
+        raise SystemExit('BACKUP354_ENTRY_SOURCE')
+    restore_entry = restore_entry.decode()
+    for before,after in [
+        ('withCombinedPaymentRefund353ForRestore} = require', 'withCombinedPaymentRefund353ForRestore,withCombinedVoucher354ForRestore} = require'),
+        ("const paymentRefund353=args[0]==='--payment-refund-353';", "const voucher354=args[0]==='--voucher-354';\nconst paymentRefund353=voucher354||args[0]==='--payment-refund-353';"),
+        ('const expenseCount=paymentRefund353?353:', 'const expenseCount=voucher354?354:paymentRefund353?353:'),
+        ("const exact=signedSettlement350||expenseWitness349||expenseWitness346?require('./exact-'+expenseCount+'.cjs'):undefined;", "const exact=voucher354?require('./exact-353.cjs').candidate354(require('./voucher-354-profile.cjs')):signedSettlement350||expenseWitness349||expenseWitness346?require('./exact-'+expenseCount+'.cjs'):undefined;"),
+        ("const signedProfile=paymentRefund353?require('./payment-refund-353-profile.cjs'):", "const signedProfile=voucher354?require('./voucher-354-profile.cjs'):paymentRefund353?require('./payment-refund-353-profile.cjs'):"),
+        ("(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,base);", "(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,voucher354?source.sourceSha:base);"),
+        ('const install=paymentRefund353?withCombinedPaymentRefund353ForRestore:', 'const install=voucher354?withCombinedVoucher354ForRestore:paymentRefund353?withCombinedPaymentRefund353ForRestore:'),
+        ('receipt.restore?.expense353?.refundGuardCatalogMatched', "receipt.restore?.[voucher354?'expense354':'expense353']?.refundGuardCatalogMatched"),
+        ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", "const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});\n        return voucher354?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),run):run();"),
+        ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';")]:
+        if restore_entry.count(before)!=1:
+            raise SystemExit('BACKUP354_ENTRY_ANCHOR')
+        restore_entry=restore_entry.replace(before,after,1)
+    (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
+    restore_installer = Path(stage_arg) / 'restore-installer.cjs'
+    restore_installer.write_text(contents + restore_tail)
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'fc441a780acb886cf318e3dc46a099bd1869563ffcbf4c75d2b1f74321a94643':
+        raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
+    for file in Path(stage_arg).rglob('*'):
+        if file.is_file(): file.chmod(0o644)
+    raise SystemExit(0)
 if options == ['--payment-refund-353']:
     subprocess.run([sys.executable, __file__, archive_arg, common_arg, stage_arg, '--company-history-352'], check=True)
     stage = Path(stage_arg)

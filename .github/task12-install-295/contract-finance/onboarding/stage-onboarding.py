@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 archive, common, workspace, out, source = map(Path,sys.argv[1:])
 plan=Path(__file__).parent
@@ -16,7 +17,8 @@ source_record=json.loads(source.read_text())
 count=source_record['migrationCount']
 mode=source_record.get('mode')
 text_direct=mode=='text-direct-330'
-payment_refund=mode=='payment-refund-353'
+voucher=mode=='voucher-354'
+payment_refund=mode=='payment-refund-353' or voucher
 company=payment_refund or mode=='company-history-352'
 signed_settlement=company or mode=='signed-settlement-350'
 precision=signed_settlement or mode=='expense-witness-349'
@@ -25,7 +27,7 @@ historical_settlement=mode=='historical-settlement-334' or expense_witness
 upward_archive=mode=='upward-archive-332' or historical_settlement
 payment_remainder=mode=='payment-remainder-331' or upward_archive
 forward=mode=='current-320' or text_direct or payment_remainder
-if count!={'payment-refund-353':353,'company-history-352':352,'signed-settlement-350':350,'expense-witness-349':349,'expense-witness-346':346,'historical-settlement-334':334,'upward-archive-332':332,'payment-remainder-331':331,'text-direct-330':330,'current-320':329}.get(mode,295):
+if count!={'voucher-354':354,'payment-refund-353':353,'company-history-352':352,'signed-settlement-350':350,'expense-witness-349':349,'expense-witness-346':346,'historical-settlement-334':334,'upward-archive-332':332,'payment-remainder-331':331,'text-direct-330':330,'current-320':329}.get(mode,295):
     raise SystemExit('ONBOARDING_SOURCE_LEDGER')
 application_tree=source_record['sourceTree'] if forward else '67644d9465a0ab4ee80ede099139d9c129d66f14'
 if forward:
@@ -37,6 +39,7 @@ expected_drift=json.loads((plan/f'onboarding-{329 if forward else 295}-source-dr
 if text_direct or payment_remainder:
     expected_drift.update(json.loads((plan/'onboarding-330-source-drift.json').read_text()))
 additional={}
+test_overrides={}
 if payment_remainder:
     candidate_drift=json.loads((plan/'onboarding-331-source-drift.json').read_text())
     if upward_archive:
@@ -56,6 +59,65 @@ if payment_remainder:
     expected_drift.update({name:digest for name,digest in candidate_drift.items() if name in old['files']})
     # Also pin reviewed files absent from the sealed inventory.
     additional={name:digest for name,digest in candidate_drift.items() if name not in old['files']}
+if voucher:
+    import re
+    if not re.fullmatch('[0-9a-f]{40}',source_record.get('sourceSha','')):
+        raise SystemExit('ONBOARDING_SOURCE_LEDGER')
+    root=Path(__file__).resolve().parents[4]
+    tree=subprocess.check_output(['git','-C',str(root),'rev-parse',source_record['sourceSha']+'^{tree}'],text=True).strip()
+    if tree!=application_tree:
+        raise SystemExit('ONBOARDING_SOURCE_LEDGER')
+    raw=subprocess.check_output(['git','-C',str(root),'ls-tree','-r','-z',source_record['sourceSha']])
+    blobs={}
+    for row in raw.split(b'\0'):
+        if not row: continue
+        metadata,name=row.split(b'\t',1);mode_value,kind,oid=metadata.decode().split(' ')
+        if kind=='blob' and mode_value in ('100644','100755'):blobs[name.decode()]=oid
+    def candidate_digest(name):
+        file=workspace/name
+        if name not in blobs:
+            if file.exists() or file.is_symlink():raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
+            return None
+        if not file.is_file() or file.is_symlink():raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
+        data=file.read_bytes()
+        if hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()!=blobs[name]:raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
+        return hashlib.sha256(data).hexdigest()
+    original_353_drift=dict(expected_drift)
+    candidate_values={name:candidate_digest(name) for name in old['files']}
+    changes=json.loads((root/'services/api/prisma/production-install-changes.json').read_bytes())
+    if changes.get('baseCommit')!='37da07d23d38f55ab7395d0ca7667cba4fa7524d':raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
+    migrations={f"services/api/prisma/migrations/{row['migration']}/migration.sql":row['candidateSha256'] for row in changes['migrations']}
+    if len(migrations)!=len(changes['migrations']):raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
+    runtime_files=frozenset(('services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
+        'services/api/prisma/local-staged-tail-qualification.cjs','services/api/prisma/task16-current259-access.json',
+        'services/api/prisma/task16-current259-archive-install.cjs','services/api/prisma/task16-current259-catalog.cjs',
+        'services/api/prisma/task16-current259-profile.cjs','services/api/prisma/task16-current259-role-provision.cjs',
+        'services/api/prisma/task16-current259-seven-install.cjs','services/api/prisma/task16-current259-seven-preimage.cjs',
+        'services/api/prisma/task16-schema205-scope.cjs','services/api/prisma/testdata/historical-qualification-schema.cjs',
+        'services/api/src/contract/contract-direct-archive-runtime.ts'))
+    for name,value in candidate_values.items():
+        if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=original_353_drift.get(name,old['files'][name]):
+            preserved=subprocess.check_output(['git','-C',str(root),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+name])
+            expected=original_353_drift.get(name,old['files'][name])
+            if hashlib.sha256(preserved).hexdigest()!=expected:
+                raise SystemExit('ONBOARDING_354_ORIGINAL_TEST_UNCONFIRMED '+name)
+            test_overrides[name]=preserved
+            candidate_values[name]=expected
+            value=expected
+        if value!=old['files'][name] and name not in original_353_drift and name not in runtime_files and migrations.get(name)!=value:
+            raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
+    expected_drift={name:value for name,previous in old['files'].items() if (value:=candidate_values[name])!=previous}
+    for name,expected in list(additional.items()):
+        value=candidate_digest(name)
+        if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=expected:
+            preserved=subprocess.check_output(['git','-C',str(root),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+name])
+            if hashlib.sha256(preserved).hexdigest()!=expected:
+                raise SystemExit('ONBOARDING_354_ORIGINAL_TEST_UNCONFIRMED '+name)
+            test_overrides[name]=preserved
+            value=expected
+        elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and migrations.get(name)!=value:
+            raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
+        additional[name]=value
 actual={}
 changes={}
 absent=[]
@@ -65,15 +127,19 @@ for name, previous in old['files'].items():
         changes[name]=None
         absent.append(name)
         continue
-    digest=hashlib.sha256(file.read_bytes()).hexdigest()
+    digest=hashlib.sha256(test_overrides[name] if name in test_overrides else file.read_bytes()).hexdigest()
     actual[name]=digest
     if digest!=previous:
         changes[name]=digest
 if changes!=expected_drift:
     raise SystemExit('ONBOARDING_295_SOURCE_INPUT_DELTA '+str(sorted(changes.keys()^expected_drift.keys() | {k for k in changes.keys()&expected_drift.keys() if changes[k]!=expected_drift[k]})))
+for name,content in test_overrides.items():
+    target=out/'workspace-overrides'/name
+    target.parent.mkdir(parents=True,exist_ok=True)
+    target.write_bytes(content);target.chmod(0o644)
 for name,want in additional.items():
     file=workspace/name
-    if not file.is_file() or file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest()!=want:
+    if name not in test_overrides and (not file.is_file() or file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest()!=want):
         raise SystemExit(f'ONBOARDING_{count}_ADDITIONAL_SOURCE_PIN '+name)
     actual[name]=want
 with tarfile.open(archive/'lanes.tar.gz') as sealed:
@@ -87,6 +153,8 @@ with tarfile.open(archive/'lanes.tar.gz') as sealed:
             target.write(sealed.extractfile(row).read())
         file.chmod(0o644)
 profiles=json.loads((archive/'lanes.json').read_text())
+if any(name in profile['fixturePins'] for profile in profiles.values() for name in test_overrides):
+    raise SystemExit('ONBOARDING_354_ORIGINAL_TEST_FIXTURE_COLLISION')
 for lane in pins['lanes']:
     for name,sha in profiles[lane]['fixturePins'].items():
         file=out/'lanes'/lane/'fixtures'/name
@@ -129,7 +197,7 @@ for lane in pins['lanes']:
             raise SystemExit('ONBOARDING_329_ROSTER_FAILURE_FRAME_ANCHOR')
         text=text.replace(anchor, frame+'\n'+anchor+'\n            ...(frame&&{frame:[Number(frame[1]),Number(frame[2])]}),',1)
     runner.write_text(text)
-    if count in (331, 332, 334, 346, 349, 350, 352, 353) and lane in ('reset-case12', 'lifecycle-mobile'):
+    if count in (331, 332, 334, 346, 349, 350, 352, 353, 354) and lane in ('reset-case12', 'lifecycle-mobile'):
         subprocess.run(['patch','--batch','--forward','--fuzz=0','--no-backup-if-mismatch','--silent',
                         str(runner),str(plan/'reset-case12-memory-observation.patch')],check=True)
     if lane=='roster':
@@ -150,6 +218,7 @@ for lane in pins['lanes']:
     for file in staged_scripts:
         subprocess.run(['node','--check',str(file)],check=True)
 manifest={'tree':application_tree,'sourceSha':source_record['sourceSha'],'files':actual}
+if voucher:manifest['originalTestOverrides']={name:hashlib.sha256(data).hexdigest() for name,data in sorted(test_overrides.items())}
 if forward:
     manifest['absent']=sorted(absent)
 (out/'workspace-inputs.json').write_text(json.dumps(manifest,ensure_ascii=False)+'\n')
@@ -196,12 +265,24 @@ if historical_settlement:
             expected=subprocess.check_output(['node','-p','require(process.argv[1]).installerSha256',str((plan/'../payment-refund-353-profile.cjs').resolve())],text=True).strip()
             if hashlib.sha256(installer.read_bytes()).hexdigest()!=expected:
                 raise SystemExit('ONBOARDING_353_INSTALLER_PREIMAGE')
+        if voucher:
+            with tempfile.TemporaryDirectory(prefix='jg-onboarding-354-') as tmp:
+                candidate=Path(tmp)/'material'
+                subprocess.run([sys.executable,str(plan/'../stage-payment-execution.py'),str(root/'.github/task12-install-290/payment'),str(common),str(candidate),'--voucher-354'],check=True)
+                for name in ('installer.cjs','terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs','upward-archive-332-profile.cjs','historical-takeover-333-profile.cjs','historical-settlement-334-profile.cjs','expense-witness-345-profile.cjs','expense-witness-346-profile.cjs','expense-witness-349-profile.cjs','expense-witness-prefixes.json','signed-settlement-350-profile.cjs','company-history-352-profile.cjs','payment-refund-353-profile.cjs','voucher-354-profile.cjs','candidate-ledger-replacements.json'):
+                    (out/name).write_bytes((candidate/name).read_bytes())
 else:
     installer.write_bytes((common/'installer.cjs').read_bytes())
 if text_direct or payment_remainder:
     role_patch, marker, old_entry = (plan/'installer-onboarding.patch').read_bytes().rpartition(b'\n@@ -1388,3 ')
     if not marker or old_entry.count(b'module.exports.withInstalled295Onboarding')!=1:
         raise SystemExit('ONBOARDING_330_INSTALLER_ENTRY_ANCHOR')
+    if voucher:
+        for before,after in [
+            (b'const plan = {runId, database, historical, source:{witness:{profile}},', b'const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}},'),
+            (b'migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory)', b'migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt)')]:
+            if role_patch.count(before)!=1:raise SystemExit('ONBOARDING_354_PATCH_ANCHOR')
+            role_patch=role_patch.replace(before,after)
     subprocess.run(['patch','--batch','--forward','--fuzz=0','--silent',str(installer)],
                     input=role_patch+b'\n',check=True)
     if expense_witness:
@@ -221,7 +302,7 @@ module.exports.withInstalled295Onboarding = receipt => {
   };
 SOURCE_RECEIPT  return require('./payment-execution-EXPENSE_COUNT.cjs').install(receipt,consume,source);
 };
-""".replace('EXPENSE_COUNT',str(count))
+""".replace('EXPENSE_COUNT',str(353 if voucher else count))
                      .replace('SOURCE_RECEIPT','  receipt.sourceSha=source.sourceSha;\n' if signed_settlement else ''))
     else:
         profile_name,installer_method={
@@ -264,7 +345,7 @@ expense_installer_pins = {
     352: '3cce2c252194bba5842bc1a5fce254022b383d9a7bc6f4da42d73d5682516730',
     353: '3aa161b5423d371d7602bc8c92612b35211326a6377c43ab24e9e40088d4b172',
 }
-if expense_witness and hashlib.sha256(installer.read_bytes()).hexdigest() != expense_installer_pins[count]:
+if expense_witness and not voucher and hashlib.sha256(installer.read_bytes()).hexdigest() != expense_installer_pins[count]:
     raise SystemExit(f'ONBOARDING_{count}_INSTALLER_POSTIMAGE')
 subprocess.run(['node','--check',str(installer)],check=True)
 for file in [out/'workspace-inputs.json',out/'verify-application-source.cjs',out/'lanes.json',installer]:

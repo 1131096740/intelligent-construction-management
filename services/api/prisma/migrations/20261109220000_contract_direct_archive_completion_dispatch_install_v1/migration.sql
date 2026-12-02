@@ -197,6 +197,8 @@ BEGIN
     RAISE EXCEPTION '归档完成接线技术绑定身份不正确';
   END IF;
 
+  -- Preserve the explicit read grant while removing inherited application writes.
+  EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON TABLE public.jg_contract_direct_archive_completion_binding_v1 FROM %I',app_name);
   EXECUTE format('GRANT SELECT ON TABLE public.jg_contract_direct_archive_completion_binding_v1 TO %I',app_name);
   IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(c.relacl,pg_catalog.acldefault('r',c.relowner))) acl
     WHERE c.oid=binding_oid AND acl.grantee<>c.relowner AND

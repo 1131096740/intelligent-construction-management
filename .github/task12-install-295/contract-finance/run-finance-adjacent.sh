@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 5 || ( $# == 6 && ( $6 == --current-320 || $6 == --text-direct-330 || $6 == --payment-remainder-331 || $6 == --upward-archive-332 || $6 == --historical-settlement-334 || $6 == --expense-witness-346 || $6 == --expense-witness-349 || $6 == --signed-settlement-350 || $6 == --company-history-352 || $6 == --payment-refund-353 ) ) ||
-  ( $# == 7 && ( $6 == --historical-settlement-334 || $6 == --expense-witness-346 || $6 == --expense-witness-349 || $6 == --signed-settlement-350 || $6 == --company-history-352 || $6 == --payment-refund-353 ) && $7 == --host-only ) ]] || exit 64
+[[ $# == 5 || ( $# == 6 && ( $6 == --current-320 || $6 == --text-direct-330 || $6 == --payment-remainder-331 || $6 == --upward-archive-332 || $6 == --historical-settlement-334 || $6 == --expense-witness-346 || $6 == --expense-witness-349 || $6 == --signed-settlement-350 || $6 == --company-history-352 || $6 == --payment-refund-353 || $6 == --voucher-354 ) ) ||
+  ( $# == 7 && ( $6 == --historical-settlement-334 || $6 == --expense-witness-346 || $6 == --expense-witness-349 || $6 == --signed-settlement-350 || $6 == --company-history-352 || $6 == --payment-refund-353 || $6 == --voucher-354 ) && $7 == --host-only ) ]] || exit 64
 if [[ ${6-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 root=$(cd "$1" && pwd -P)
 prepared=$(cd "$2" && pwd -P)
@@ -19,13 +19,13 @@ common="$finance/common"
 workspace="$prepared/prepared/context/workspace"
 source_tree=
 expense_profile=
-if [[ ${6:-} == --expense-witness-* || ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 ]]; then
+if [[ ${6:-} == --expense-witness-* || ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
   expense_profile="$plan/${6#--}-profile.cjs"
   dirty=$(git -C "$root" status --porcelain --untracked-files=all -- "$plan" "$prior")
   [[ -z $dirty ]] || exit 65
   source_tree=$(git -C "$root" rev-parse "$sha^{tree}")
 fi
-if [[ ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 ]]; then
+if [[ ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
   node "$plan/check-ledger.cjs" "$root" "$sha" "$6" | cmp -s "$prepared/source.json" - || exit 65
   node - "$plan" "$workspace/services/api" "$prepared/source.json" "$expense_profile" <<'JS'
 const [plan,api,sourceFile,profile]=process.argv.slice(2);
@@ -38,7 +38,8 @@ const source=require(sourceFile),terminal=require(terminalFile);
 if(source.sourceSha!==sha||!Object.hasOwn(require(profilesFile),lane))process.exit(65);
 if(expenseProfile) {
   require('node:assert/strict').equal(source.sourceTree,tree);
-  require(expenseProfile).assertSource(source,terminal.final);
+  if(mode==='--voucher-354') require(expenseProfile).assertSource(source,sha);
+  else require(expenseProfile).assertSource(source,terminal.final);
 } else if(mode==='--historical-settlement-334') {
   require(historicalProfile).assertSource(source,terminal.final);
 } else if(mode==='--upward-archive-332') {
@@ -79,6 +80,12 @@ if (mode!==undefined && profile.legacySeed) {
 JS
 
 installer="$common/installer.cjs"
+if [[ ${6:-} == --voucher-354 ]]; then
+  mkdir "$work/candidate"
+  python3 "$plan/stage-payment-execution.py" "$root/.github/task12-install-290/payment" "$common" "$work/candidate" --voucher-354
+  installer="$work/candidate/installer.cjs"
+  node --check "$work/candidate/finance-adjacent-entry-354.cjs"
+else
 if [[ ${6:-} == --historical-settlement-334 || -n $expense_profile ]]; then
   node "$plan/stage-historical-takeover-333.cjs" "$work" historical-settlement-334
   installer="$work/installer.cjs"
@@ -109,6 +116,7 @@ if [[ -n $expense_profile ]]; then
   fi
   chmod 0644 "$installer"
 fi
+fi
 if [[ ${7-} == --host-only ]]; then
   printf '%s\n' "$work"
   exit 0
@@ -120,48 +128,60 @@ fingerprint=$(cat "$build/context.sha256")
 [[ $image =~ ^sha256:[a-f0-9]{64}$ && $fingerprint =~ ^[a-f0-9]{64}$ ]] || exit 65
 [[ $(node "$finance/context-sha.cjs" "$prepared/prepared/context" "$build/Dockerfile" "$prepared/source.json") == "$fingerprint" ]] || exit 65
 
+product="$prepared/prepared/product/intermediate"; finance_entry="$plan/finance-adjacent-entry.cjs"
+if [[ ${6:-} == --voucher-354 ]]; then product="$workspace"; finance_entry="$work/candidate/finance-adjacent-entry-354.cjs"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/product/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly"
-  --mount "type=bind,src=$plan/finance-adjacent-entry.cjs,dst=/qualification/finance-adjacent-entry.cjs,readonly"
+  --mount "type=bind,src=$finance_entry,dst=/qualification/finance-adjacent-entry.cjs,readonly"
   --mount "type=bind,src=$plan/finance-adjacent-profiles.json,dst=/qualification/finance-adjacent-profiles.json,readonly")
 if [[ ${6:-} == --upward-archive-332 || ${6:-} == --historical-settlement-334 || -n $expense_profile ]]; then
-  args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
+  source_file="$plan/upward-archive-332-profile.cjs"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/upward-archive-332-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
 if [[ ${6:-} == --historical-settlement-334 || -n $expense_profile ]]; then
   for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do
-    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+    source_file="$plan/$file"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/$file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
 fi
 if [[ -n $expense_profile ]]; then
   for file in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
-    args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+    source_file="$plan/$file"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/$file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
 fi
-if [[ ${6:-} == --expense-witness-349 || ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$plan/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
+if [[ ${6:-} == --expense-witness-349 || ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
+  source_file="$plan/expense-witness-349-profile.cjs"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/expense-witness-349-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if [[ ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$plan/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
+if [[ ${6:-} == --signed-settlement-350 || ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
+  source_file="$plan/signed-settlement-350-profile.cjs"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/signed-settlement-350-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
-if [[ ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$plan/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+if [[ ${6:-} == --company-history-352 || ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
+  source_file="$plan/company-history-352-profile.cjs"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/company-history-352-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/company-history-352-profile.cjs,readonly")
 fi
-if [[ ${6:-} == --payment-refund-353 ]]; then
-  args+=(--mount "type=bind,src=$expense_profile,dst=/qualification/payment-refund-353-profile.cjs,readonly")
+if [[ ${6:-} == --payment-refund-353 || ${6:-} == --voucher-354 ]]; then
+  source_file="$expense_profile"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/payment-refund-353-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/payment-refund-353-profile.cjs,readonly")
   args+=(--mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
     --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
+if [[ ${6:-} == --voucher-354 ]]; then args+=(--mount "type=bind,src=$work/candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly"); fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if [[ ${6:-} == --voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$work/candidate/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 while IFS=$'\t' read -r source relative; do
   args+=(--mount "type=bind,src=$source,dst=$relative,readonly")
@@ -171,7 +191,7 @@ done < "$work/mounts.tsv"
 [[ -z $(docker ps -q) ]] || exit 65
 if pgrep -x postgres >/dev/null; then exit 65; fi
 count=295
-case "${6:-}" in --current-320) count=329;; --text-direct-330) count=330;; --payment-remainder-331) count=331;; --upward-archive-332) count=332;; --historical-settlement-334) count=334;; --expense-witness-346) count=346;; --expense-witness-349) count=349;; --signed-settlement-350) count=350;; --company-history-352) count=352;; --payment-refund-353) count=353;; esac
+case "${6:-}" in --current-320) count=329;; --text-direct-330) count=330;; --payment-remainder-331) count=331;; --upward-archive-332) count=332;; --historical-settlement-334) count=334;; --expense-witness-346) count=346;; --expense-witness-349) count=349;; --signed-settlement-350) count=350;; --company-history-352) count=352;; --payment-refund-353) count=353;; --voucher-354) count=354;; esac
 printf '%s\n' "假设原 $lane 业务断言、角色及并发行为可在同一 $count 隔离库保持。观察原用例统计、combinedAfterBusiness 和 cleanup。" > "$work/hypothesis.txt"
 printf '%s\n' "$work"
 status=0

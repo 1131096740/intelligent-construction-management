@@ -26,6 +26,34 @@ CREATE TABLE public.jg_contract_work_completion_witness (
 );
 REVOKE ALL ON TABLE public.jg_contract_work_completion_witness, public."ContractWorkCompletion" FROM PUBLIC;
 
+-- A pre-existing owner default may grant the bound application SELECT on new
+-- tables. This private binding must retain the original owner-only ACL.
+DO $binding_inherited_acl$
+DECLARE app_oid oid; app_name name; owner_oid oid := current_user::regrole::oid;
+BEGIN
+  SELECT u."applicationRoleOid",r.rolname INTO STRICT app_oid,app_name
+  FROM public.jg_contract_direct_upward_closure_v2 u
+  JOIN public.jg_contract_direct_pending_binding_v1 p ON p."applicationRoleOid"=u."applicationRoleOid"
+    AND p."anchorOwnerOid"=u."anchorOwnerOid" AND p."databaseOid"=u."databaseOid" AND p."protocolVersion"=1
+  JOIN pg_catalog.pg_roles r ON r.oid=u."applicationRoleOid"
+  JOIN pg_catalog.pg_database d ON d.oid=u."databaseOid" AND d.datname=current_database() AND d.datdba=owner_oid
+  WHERE u."protocolVersion"=2 AND u."anchorOwnerOid"=owner_oid AND u."namespaceOid"=to_regnamespace('public')
+    AND r.oid<>owner_oid AND r.rolcanlogin AND NOT(r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls);
+  IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+    WHERE c.oid='public.jg_contract_work_completion_witness'::regclass
+      AND (c.relowner<>owner_oid OR a.grantor<>owner_oid OR a.is_grantable OR (a.grantee<>owner_oid AND NOT(a.grantee=app_oid AND a.privilege_type='SELECT'))))
+    OR (pg_catalog.has_table_privilege(app_oid,'public.jg_contract_work_completion_witness','SELECT') AND NOT EXISTS(
+      SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+      WHERE d.defaclrole=owner_oid AND d.defaclobjtype='r' AND d.defaclnamespace IN (0,to_regnamespace('public'))
+        AND a.grantor=owner_oid AND a.grantee=app_oid AND a.privilege_type='SELECT' AND NOT a.is_grantable)) THEN
+    RAISE EXCEPTION 'WORK_COMPLETION_KEY_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+  EXECUTE pg_catalog.format('REVOKE SELECT ON TABLE public.jg_contract_work_completion_witness FROM %I',app_name);
+  IF pg_catalog.has_table_privilege(app_oid,'public.jg_contract_work_completion_witness','SELECT') THEN
+    RAISE EXCEPTION 'WORK_COMPLETION_KEY_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+END $binding_inherited_acl$;
+
 CREATE FUNCTION public.jg_create_contract_work_completion_draft_v1(
   version_id text, actor_id text, request_key text, work_text text, amount_text text, expiry text, proof text
 ) RETURNS TABLE(id text, status text, work text, "amountYuan" numeric, "exceedsContractAmount" boolean)

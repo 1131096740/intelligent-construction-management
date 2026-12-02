@@ -16,12 +16,13 @@ const selected = pol115Scope(cases, scope);
 assert.match(candidateSha, /^[a-f0-9]{40}$/u);
 const source = require(path.join(prepared, 'source.json'));
 assert.equal(source.sourceSha, candidateSha);
-const paymentRefund = source.mode === 'payment-refund-353';
+const voucher=source.mode === 'voucher-354';
+const paymentRefund = voucher || source.mode === 'payment-refund-353';
 const company = paymentRefund || source.mode === 'company-history-352';
 const precision = company || source.mode === 'expense-witness-349';
 const expenseWitness = precision || source.mode === 'expense-witness-346' ? require('../expense-witness-346-profile.cjs') : null;
-const profile = paymentRefund ? require('../payment-refund-353-profile.cjs') : company ? require('../company-history-352-profile.cjs') : precision ? require('../expense-witness-349-profile.cjs') : expenseWitness ?? historical;
-profile.assertSource(source, final);
+const profile = voucher ? require('../voucher-354-profile.cjs') : paymentRefund ? require('../payment-refund-353-profile.cjs') : company ? require('../company-history-352-profile.cjs') : precision ? require('../expense-witness-349-profile.cjs') : expenseWitness ?? historical;
+profile.assertSource(source, voucher ? candidateSha : final);
 
 const workspace = path.join(prepared, 'prepared/context/workspace');
 const api = path.join(workspace, 'services/api');
@@ -145,10 +146,63 @@ if (company) {
   for (const patch of ['installer-350.patch','installer-352.patch',...(paymentRefund ? ['installer-353.patch'] : [])])
     execFileSync('git', ['apply', '--unidiff-zero', path.join(__dirname, '../expense-witness', patch)], { cwd: output });
 }
-assert.equal(hash(read(installer)), profile.installerSha256);
+if(voucher) {
+  assert.equal(hash(read(installer)), require('../payment-refund-353-profile.cjs').installerSha256);
+  fs.copyFileSync(installer, path.join(output, 'installer-historical-353.cjs'), fs.constants.COPYFILE_EXCL);
+  const historicalDir=path.join(output,'historical292');
+  fs.mkdirSync(historicalDir);
+  const originals={
+    'install-only292.cjs':'9e344b9bba5ae58ade70802c6efcca06a74adda6cc5823e8218bfa5b8b88bf47',
+    'checkout.cjs':'f2d0a14b13be0ba829c31f342b493f934ffae483f92ac77a8c47b42d10c8362e',
+    'successor.cjs':'939c2fdc239dc50cf8a64dd79c6d64a84f767df9c9ce9edeb2928d4a88da9b5e',
+    'scope.json':'db3dded107e3c454c9fc2bda5ff3acaf6ff90a15bddfa5c475ef1d2484b7df0a',
+    'tree-proof.json':'7bf3d26c2c5c8f20256e8d1482376ef83db81d20df2523bcb9a9949ff352f8f8'
+  };
+  for(const [name,digest] of Object.entries(originals)) {
+    const bytes=read(path.join(__dirname,'../common',name));
+    assert.equal(hash(bytes),digest);
+    const value=name==='install-only292.cjs'
+      ? once(once(bytes.toString('utf8'),"const predecessor = path.join(prefix,'product');","const predecessor = path.join(prefix,'product291');"),"verifySql(path.join(prefix,'successor.sql'));","verifySql(path.join(prefix,'historical-successor.sql'));")
+      : bytes;
+    fs.writeFileSync(path.join(historicalDir,name),value,{flag:'wx',mode:0o644});
+  }
+  fs.copyFileSync(installer,path.join(historicalDir,'installer.cjs'),fs.constants.COPYFILE_EXCL);
+  const candidate=path.join(output,'candidate354');
+  execFileSync('python3',[path.join(__dirname,'../stage-payment-execution.py'),path.join(__dirname,'../../../task12-install-290/payment'),path.join(__dirname,'../common'),candidate,'--voucher-354']);
+  const scope292=JSON.parse(read(path.join(candidate,'candidate-292-scope.json')));
+  const candidate292=source.ledger.slice(0,292);
+  profile.assertPrefix(292,candidate292);
+  assert.equal(scope292.prefixCount,291);
+  assert.equal(scope292.prefixLedgerSha256,hash(JSON.stringify(candidate292.slice(0,291))));
+  assert.deepEqual(scope292.terminal,candidate292[291]);
+  assert.equal(scope292.expectedLedgerSha256,hash(JSON.stringify(candidate292)));
+  assert.equal(hash(read(path.join(candidate,'candidate-292.sql'))),candidate292[291].sha256);
+  const originalInstaller=read(path.join(candidate,'installer.cjs'));
+  assert.equal(hash(originalInstaller),profile.installerSha256);
+  let laneInstaller=originalInstaller.toString('utf8');
+  laneInstaller=once(laneInstaller,
+    "    && scope.prefixLedgerSha256===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');",
+    "    && hash(JSON.stringify(require('/qualification/contract-finance-source.json').ledger.slice(0,291)))===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');");
+  laneInstaller=once(laneInstaller,
+    "      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
+    "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));");
+  const named=read(path.join(__dirname,'../../named-pol113-pol114/named295-tail.cjs'));
+  assert.equal(hash(named),'f64aca03bb804428c959bdaa93210f983aa3f3536aac0f64a5ed0d7683575c55');
+  const namedText=named.toString('utf8');
+  const start='    checkPrivateAcl=async()=>{', end='    await checkPrivateAcl();';
+  assert.equal(namedText.split(start).length,2);
+  assert.equal(namedText.split(end).length,2);
+  const acl=namedText.slice(namedText.indexOf(start),namedText.indexOf(end));
+  const aclCheck=acl.replace(start,'    const checkPrivateAcl=async()=>{')+'    await checkPrivateAcl();\n';
+  laneInstaller=once(laneInstaller,"      const balance=await jsonSql(successor.catalogSql);\n      need(successor.exactCatalog(balance)",aclCheck+"      const balance=await jsonSql(successor.catalogSql);\n      need(successor.exactCatalog(balance)");
+  laneInstaller=once(laneInstaller,"        const balance=await jsonSql(successor.catalogSql);\n        if(restore)",aclCheck+"        const balance=await jsonSql(successor.catalogSql);\n        if(restore)");
+  fs.writeFileSync(installer,laneInstaller);
+}
+const installerPin=voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':profile.installerSha256;
+assert.equal(hash(read(installer)),installerPin);
 if (expenseWitness) fs.chmodSync(installer, 0o644);
 const receipt = { sourceSha: candidateSha, sourceTree: source.sourceTree, scope, ledgerSha256: source.ledgerSha256,
-  installerSha256: profile.installerSha256, fixtureSha256: fixtureHashes,
+  installerSha256: installerPin, fixtureSha256: fixtureHashes,
   declared: selected.reduce((sum, row) => sum + row.declared, 0),
   currentCases: selected.reduce((sum, row) => sum + row.reported, 0) };
 const inputFile = path.join(output, 'pol115-334-inputs.json');

@@ -20,6 +20,28 @@ const migrationCounts=[295,329,330,331,332,334,346,349,350];
 const lanes=['pre115-clean','pre116-legacy','duplicate','cross-business','replacement-child','replacement-parent','app'];
 const predecessor=(count,ledgerSha256)=>({count,ledgerSha256,sameIdentity:true,sameBaseB7:true});
 
+test('354 PFQ retains exactly the original physical rollback record',()=>{
+  const directory=join(work,'staged354');
+  const result=spawnSync('python3',[join(__dirname,'stage-pfq.py'),join(repo,'.github/task12-install-289'),
+    join(repo,'.github/task12-install-290'),common,directory,'--voucher-354'],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  const recovery=require(join(directory,'task12-pfq-recovery.cjs'));
+  const installer=readFileSync(join(directory,'installer.cjs'),'utf8');
+  assert.match(installer,/retained \? retained\.expectedLedger\(expected,size\) : expected\.slice\(0,size\)/u);
+  assert.match(installer,/voucher354Forward=\{count:354,ledgerSha256:hash\(JSON\.stringify\(qualifiedLedger\)\)/u);
+  assert.match(installer,/pfqObserved354=\{rows:current\.ledger\.length,sha256:hash\(JSON\.stringify\(current\.ledger\)\)/u);
+  const ledger=Array.from({length:354},(_,i)=>({name:`migration_${i}`,sha256:'a'.repeat(64),finished:true,rolledBack:false}));
+  ledger[114]={name:'20260802010000_project_financing_quota_request_idempotency',
+    sha256:'d3d0d07a6cc9a49da1cca1478822a873fad7c7324b9d189e2a55a4d3f57bfe61',finished:true,rolledBack:false};
+  const physical=recovery.expectedLedger(ledger,354);
+  assert.equal(physical.length,355);
+  assert.equal(physical[114].rolledBack,true);
+  assert.doesNotThrow(()=>recovery.assertLedger(physical,ledger,354));
+  assert.throws(()=>recovery.assertLedger(ledger,ledger,354));
+  assert.throws(()=>recovery.assertLedger([...physical,physical[114]],ledger,354));
+  assert.throws(()=>recovery.assertLedger(physical.map((row,i)=>i===114?{...row,sha256:'0'.repeat(64)}:row),ledger,354));
+});
+
 before(()=>{
   for(const [directory,mode] of [[staged,[]],[staged334,['--historical-settlement-334']],[staged346,['--expense-witness-346']],[staged349,['--expense-witness-349']],[staged350,['--signed-settlement-350']]]){
     const result=spawnSync('python3',[

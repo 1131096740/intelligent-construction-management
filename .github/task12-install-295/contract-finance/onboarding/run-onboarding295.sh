@@ -14,7 +14,7 @@ for option in "${@:5}"; do
     --upward-archive-332) [[ $mode == 295 ]] || exit 64; mode=332 ;;
     --historical-settlement-334) [[ $mode == 295 ]] || exit 64; mode=334 ;;
     --expense-witness-346|--expense-witness-349) [[ $mode == 295 ]] || exit 64; mode=${option##*-} ;;
-    --signed-settlement-350|--company-history-352|--payment-refund-353) [[ $mode == 295 && ( $option != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ) ]] || exit 64; mode=${option##*-} ;;
+    --signed-settlement-350|--company-history-352|--payment-refund-353|--voucher-354) [[ $mode == 295 && ( $option != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ) ]] || exit 64; mode=${option##*-} ;;
     --host-only) [[ -z $host_only ]] || exit 64; host_only=1 ;;
     --*) exit 64 ;;
     *) [[ -z $selected_lane ]] || exit 64; selected_lane=$option ;;
@@ -39,13 +39,14 @@ case $mode in
   350) profile="$plan/../signed-settlement-350-profile.cjs" ;;
   352) profile="$plan/../company-history-352-profile.cjs" ;;
   353) profile="$plan/../payment-refund-353-profile.cjs" ;;
+  354) profile="$plan/../voucher-354-profile.cjs" ;;
 esac
 node - "$prepared/source.json" "$sha" "$mode" "$plan" "$profile" <<'JS'
 const [file,sha,mode,plan,profile]=process.argv.slice(2);
 const source=require(file);
-if(mode==='334'||mode==='346'||mode==='349'||mode==='350'||mode==='352'||mode==='353') {
+if(mode==='334'||mode==='346'||mode==='349'||mode==='350'||mode==='352'||mode==='353'||mode==='354') {
   if(source.sourceSha!==sha) process.exit(65);
-  require(profile).assertSource(source,require(plan+'/../common/multi-witness.cjs').final);
+  if(mode==='354') require(profile).assertSource(source,sha); else require(profile).assertSource(source,require(plan+'/../common/multi-witness.cjs').final);
 } else if(profile) {
   require(profile).assertSource(source,sha,require(plan+'/../common/multi-witness.cjs').final);
 } else if(source.sourceSha!==sha||source.migrationCount!==Number(mode)||(mode==='329'&&source.mode!=='current-320')) {
@@ -56,14 +57,15 @@ if [[ -n $profile ]]; then
   [[ $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$common/installer.cjs" "$profile") ]] || exit 65
 fi
-if [[ $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
+if [[ $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan/.." "$repo/.github/task12-install-290/onboarding") ]] || exit 65
-  if [[ $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
+  if [[ $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
     [[ $plan == "$repo/.github/task12-install-295/contract-finance/onboarding" ]] || exit 65
     ledger_mode=--expense-witness-349
     if [[ $mode == 350 ]]; then ledger_mode=--signed-settlement-350; fi
     if [[ $mode == 352 ]]; then ledger_mode=--company-history-352; fi
     if [[ $mode == 353 ]]; then ledger_mode=--payment-refund-353; fi
+    if [[ $mode == 354 ]]; then ledger_mode=--voucher-354; fi
     cmp -s "$prepared/source.json" <(node "$plan/../check-ledger.cjs" "$repo" "$sha" "$ledger_mode") || exit 65
   fi
   node - "$prepared" "$(git -C "$repo" rev-parse "$sha^{tree}")" "$profile" <<'JS'
@@ -90,11 +92,12 @@ const receipt={status:'ONBOARDING_'+mode+'_HOST_INPUTS_VERIFIED',sourceSha,
   lanes:Object.fromEntries(lanes.map(name=>[name,profiles[name].caseCount])),
   workspaceInputsSha256:sha('workspace-inputs.json'),installerSha256:sha('installer.cjs'),
   laneProfilesSha256:sha('lanes.json'),database:'NOT_STARTED'};
-if(mode==='346'||mode==='349'||mode==='350'||mode==='352'||mode==='353') {
+if(mode==='354') receipt.originalTestOverrides=require(root+'/workspace-inputs.json').originalTestOverrides;
+if(mode==='346'||mode==='349'||mode==='350'||mode==='352'||mode==='353'||mode==='354') {
   const {sourceTree,migrationCount,ledgerSha256,predecessor334,predecessor346,tails}=require(sourceFile);
   Object.assign(receipt,{sourceTree,migrationCount,ledgerSha256,predecessor334,terminal:tails.at(-1)});
-  if(mode==='349'||mode==='350'||mode==='352'||mode==='353') receipt.predecessor346=predecessor346;
-  if(mode==='350'||mode==='352'||mode==='353') receipt.predecessor349=require(sourceFile).predecessor349;
+  if(mode==='349'||mode==='350'||mode==='352'||mode==='353'||mode==='354') receipt.predecessor346=predecessor346;
+  if(mode==='350'||mode==='352'||mode==='353'||mode==='354') receipt.predecessor349=require(sourceFile).predecessor349;
 } else if(mode==='334') {
   const {ledgerSha256,predecessor332,predecessor333}=require(sourceFile);
   Object.assign(receipt,{ledgerSha256,predecessor332,predecessor333});
@@ -114,11 +117,13 @@ fingerprint=$(cat "$build/context.sha256")
 [[ $(node "$plan/../context-sha.cjs" "$prepared/prepared/context" "$build/Dockerfile" "$prepared/source.json") == "$fingerprint" ]] || exit 65
 [[ $(docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.jiangkong.contract-finance.source-sha"}} {{index .Config.Labels "org.jiangkong.contract-finance.context-sha256"}}') == "$image linux/amd64 $sha $fingerprint" ]] || exit 65
 
+product="$prepared/prepared/product/intermediate"
+if [[ $mode == 354 ]]; then product="$prepared/prepared/context/workspace"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init
   --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -126,7 +131,9 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$material/installer.cjs,dst=/qualification/installer.cjs,readonly")
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if [[ $mode == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$material/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 [[ -z $(docker ps -q) ]] || exit 65
 if pgrep -x postgres >/dev/null; then exit 65; fi
@@ -145,32 +152,40 @@ for file in lanes.json verify-application-source.cjs workspace-inputs.json; do
 done
 args+=(--mount "type=bind,src=$plan/onboarding-preflight.cjs,dst=/qualification/onboarding-preflight.cjs,readonly")
 if [[ -n $profile ]]; then
+  if [[ $mode == 354 ]]; then profile="$material/voucher-354-profile.cjs"; fi
   args+=(--mount "type=bind,src=$profile,dst=/qualification/${profile##*/},readonly")
 fi
-if [[ $mode == 334 || $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
+if [[ $mode == 334 || $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
   for profile_file in historical-takeover-333-profile.cjs upward-archive-332-profile.cjs; do
-    args+=(--mount "type=bind,src=$plan/../$profile_file,dst=/qualification/$profile_file,readonly")
+    source_file="$plan/../$profile_file"; if [[ $mode == 354 ]]; then source_file="$material/$profile_file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$profile_file,readonly")
   done
 fi
-if [[ $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
+if [[ $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
   for profile_file in historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-prefixes.json; do
-    args+=(--mount "type=bind,src=$plan/../$profile_file,dst=/qualification/$profile_file,readonly")
+    source_file="$plan/../$profile_file"; if [[ $mode == 354 ]]; then source_file="$material/$profile_file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$profile_file,readonly")
   done
 fi
 if [[ $mode == 346 || $mode == 349 || $mode == 350 || $mode == 352 ]]; then
   args+=(--mount "type=bind,src=$plan/../payment-execution-$mode.cjs,dst=/qualification/payment-execution-$mode.cjs,readonly")
 fi
-if [[ $mode == 353 ]]; then
-  args+=(--mount "type=bind,src=$plan/payment-execution-353.cjs,dst=/qualification/payment-execution-353.cjs,readonly" --mount "type=bind,src=$plan/../pol115/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly" --mount "type=bind,src=$plan/../company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+if [[ $mode == 353 || $mode == 354 ]]; then
+  source_file="$plan/../company-history-352-profile.cjs"; if [[ $mode == 354 ]]; then source_file="$material/company-history-352-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$plan/payment-execution-353.cjs,dst=/qualification/payment-execution-353.cjs,readonly" --mount "type=bind,src=$plan/../pol115/payment353-qualification.cjs,dst=/qualification/payment353-qualification.cjs,readonly" --mount "type=bind,src=$source_file,dst=/qualification/company-history-352-profile.cjs,readonly")
+  if [[ $mode == 354 ]]; then args+=(--mount "type=bind,src=$material/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly"); fi
 fi
-if [[ $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
-  args+=(--mount "type=bind,src=$plan/../expense-witness-346-profile.cjs,dst=/qualification/expense-witness-346-profile.cjs,readonly")
+if [[ $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
+  source_file="$plan/../expense-witness-346-profile.cjs"; if [[ $mode == 354 ]]; then source_file="$material/expense-witness-346-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/expense-witness-346-profile.cjs,readonly")
 fi
-if [[ $mode == 350 || ( $mode == 352 || $mode == 353 ) ]]; then
-  args+=(--mount "type=bind,src=$plan/../expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
+if [[ $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
+  source_file="$plan/../expense-witness-349-profile.cjs"; if [[ $mode == 354 ]]; then source_file="$material/expense-witness-349-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if [[ ( $mode == 352 || $mode == 353 ) ]]; then
-  args+=(--mount "type=bind,src=$plan/../signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
+if [[ ( $mode == 352 || $mode == 353 || $mode == 354 ) ]]; then
+  source_file="$plan/../signed-settlement-350-profile.cjs"; if [[ $mode == 354 ]]; then source_file="$material/signed-settlement-350-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
 while IFS= read -r lane; do
   case "$lane" in
@@ -180,8 +195,8 @@ while IFS= read -r lane; do
     *) exit 65 ;;
   esac
   memory=4g
-  if [[ ( $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 ) ) && ( $lane == roster || $lane == reset-case12 ) ]] ||
-    [[ $lane == lifecycle-mobile && ( $mode == 352 || $mode == 353 ) ]] ||
+  if [[ ( $mode == 346 || $mode == 349 || $mode == 350 || ( $mode == 352 || $mode == 353 || $mode == 354 ) ) && ( $lane == roster || $lane == reset-case12 ) ]] ||
+    [[ $lane == lifecycle-mobile && ( $mode == 352 || $mode == 353 || $mode == 354 ) ]] ||
     [[ $lane == reset-case12 && ${GITHUB_ACTIONS-} == true && ( $mode == 331 || $mode == 332 || $mode == 334 ) ]]; then
     memory=6g
   fi
@@ -191,6 +206,11 @@ while IFS= read -r lane; do
     case "${file##*/}" in checkout.cjs|owner-observation.cjs) continue ;; esac
     lane_args+=(--mount "type=bind,src=$file,dst=/qualification/${file##*/},readonly")
   done
+  if [[ -d $material/workspace-overrides ]]; then
+    while IFS= read -r file; do
+      lane_args+=(--mount "type=bind,src=$file,dst=/qualification/workspace/${file#"$material/workspace-overrides/"},readonly")
+    done < <(find "$material/workspace-overrides" -type f | LC_ALL=C sort)
+  fi
   while IFS= read -r file; do
     lane_args+=(--mount "type=bind,src=$file,dst=/qualification/workspace/${file#"$dir/fixtures/"},readonly")
   done < <(find "$dir/fixtures" -type f | LC_ALL=C sort)
@@ -208,8 +228,8 @@ while IFS= read -r lane; do
   tail -n 1 "$work/$lane/private.stdout" > "$work/$lane/receipt.json"
   [[ ! -s "$work/$lane/receipt.json" ]] || cat "$work/$lane/receipt.json"
   (( code == 0 )) || exit "$code"
-  node "$plan/verify-onboarding-receipts.cjs" "$work" "$lane" "$old" "$sha" "$prepared/source.json"
+  node "$plan/verify-onboarding-receipts.cjs" "$work" "$lane" "$old" "$sha" "$prepared/source.json" "$material"
 done <<< "$lane_names"
 if [[ -z $selected_lane ]]; then
-  node "$plan/verify-onboarding-receipts.cjs" "$work" '' "$old" "$sha" "$prepared/source.json"
+  node "$plan/verify-onboarding-receipts.cjs" "$work" '' "$old" "$sha" "$prepared/source.json" "$material"
 fi

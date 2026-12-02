@@ -5,7 +5,7 @@ const {createHash}=require('node:crypto');
 const path=require('node:path');
 const {ledgerSha256: textDirectLedgerSha256}=require('./text-direct-330-profile.cjs');
 const [root,sha,mode]=process.argv.slice(2);
-assert.ok(process.argv.length===4||(process.argv.length===5&&['--current-320','--text-direct-330','--payment-remainder-331','--upward-archive-332','--historical-takeover-333','--historical-settlement-334','--expense-witness-345','--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353'].includes(mode)),
+assert.ok(process.argv.length===4||(process.argv.length===5&&['--current-320','--text-direct-330','--payment-remainder-331','--upward-archive-332','--historical-takeover-333','--historical-settlement-334','--expense-witness-345','--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353','--historical-negative-prefix-354','--voucher-354'].includes(mode)),
   'CONTRACT_FINANCE_HOSTED_LEDGER_MODE');
 const textDirect=mode==='--text-direct-330';
 const paymentRefund353=mode==='--payment-refund-353' ? require('./payment-refund-353-profile.cjs') : null;
@@ -35,6 +35,37 @@ const ledger=git('ls-tree','-r','--name-only','-z',sha,'--',migrationsPath).toSt
   .filter(file=>file.endsWith('/migration.sql'))
   .map(file=>({name:path.basename(path.dirname(file)),sha256:hash(blob(file)),finished:true,rolledBack:false}));
 const digest=ledgerHash(ledger);
+if(mode==='--historical-negative-prefix-354'||mode==='--voucher-354'){
+  const base='37da07d23d38f55ab7395d0ca7667cba4fa7524d';
+  git('merge-base','--is-ancestor',base,sha);
+  const reference=git('ls-tree','-r','--name-only','-z',base,'--',migrationsPath).toString().split('\0').filter(file=>file.endsWith('/migration.sql'))
+   .map(file=>({name:path.basename(path.dirname(file)),sha256:hash(git('show',base+':'+file)),finished:true,rolledBack:false}));
+  const original=require('./payment-refund-353-profile.cjs');assert.equal(reference.length,353,'HISTORICAL_PREFIX_BASE');
+  assert.equal(ledgerHash(reference),original.ledgerSha256,'HISTORICAL_PREFIX_BASE');
+  const candidate=require('./voucher-354-profile.cjs');
+  candidate.assertPrefix(354,ledger);
+  const manifest=JSON.parse(blob('services/api/prisma/database-dynamic-gate-manifest.json')).migrationBaseline;
+  assert.equal(manifest.expectedDirectoryCount,354,'HISTORICAL_PREFIX_CANDIDATE');
+  assert.equal(manifest.terminalMigration,ledger[353].name,'HISTORICAL_PREFIX_CANDIDATE');
+  assert.equal(manifest.terminalMigrationChecksum,ledger[353].sha256,'HISTORICAL_PREFIX_CANDIDATE');
+  const changes=JSON.parse(blob('services/api/prisma/production-install-changes.json'));
+  assert.equal(changes.baseCommit,base,'HISTORICAL_PREFIX_CHANGES');assert.ok(Array.isArray(changes.migrations),'HISTORICAL_PREFIX_CHANGES');
+  const records=new Map(changes.migrations.map(row=>[row.migration,row]));assert.equal(records.size,changes.migrations.length,'HISTORICAL_PREFIX_CHANGES');
+  const differences=[];for(let i=0;i<353;i++){
+   assert.equal(ledger[i].name,reference[i].name,'HISTORICAL_PREFIX_ORDER');
+   if(ledger[i].sha256!==reference[i].sha256){const entry=records.get(ledger[i].name);assert.ok(i>=203&&entry&&entry.baseSha256===reference[i].sha256&&entry.candidateSha256===ledger[i].sha256,'HISTORICAL_PREFIX_CHANGES');differences.push(ledger[i].name);}
+  }
+  assert.equal(differences.length,records.size,'HISTORICAL_PREFIX_CHANGES');assert.equal(ledgerHash(ledger.slice(0,203)),ledgerHash(reference.slice(0,203)),'HISTORICAL_PREFIX_203');
+  const result={mode:mode.slice(2),sourceSha:sha,sourceTree:git('rev-parse',sha+'^{tree}').toString().trim(),migrationCount:354,ledgerSha256:digest,
+   historicalBaseCommit:base,historicalBaseLedgerSha256:original.ledgerSha256,verifiedUnchangedPrefixCount:203,
+   ...(mode==='--historical-negative-prefix-354'?{scope:'HISTORICAL_NEGATIVE_PRE_203_ONLY'}:{}),
+   predecessor:mode==='--voucher-354'?{migrationCount:295,ledgerSha256:ledgerHash(ledger.slice(0,295)),tails:ledger.slice(292,295)}:{tails:ledger.slice(292,295)},
+   tails:ledger.slice(295,mode==='--voucher-354'?354:353),...(mode==='--voucher-354'?{ledger,
+    ...Object.fromEntries([330,331,332,333,334,346,349,350,352,353].map(n=>['predecessor'+n,{migrationCount:n,ledgerSha256:ledgerHash(ledger.slice(0,n))}]))}:{})};
+  if(mode==='--voucher-354') candidate.assertSource(result,sha);
+  console.log(JSON.stringify(result));
+  process.exit(0);
+}
 const predecessor295Sha256='b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d';
 if(current320) {
   assert.equal(ledger.length,paymentRefund353?.count ?? companyHistory352?.count ?? signedSettlement350?.count ?? (expenseWitness?expenseWitness.count:historicalSettlement?334:historicalTakeover?333:upwardArchive?332:paymentRemainder?331:textDirect?330:329),'CONTRACT_FINANCE_CURRENT_320_LEDGER_COUNT');

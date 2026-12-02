@@ -74,7 +74,7 @@ BEGIN
   SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT verifier
     FROM pg_proc p WHERE p.oid=to_regprocedure('public.jg_require_contract_direct_upward_source_v2()')
       AND p.proowner=owner_oid AND p.pronamespace=to_regnamespace('public')
-      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee';
+      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3';
   verifier_definition:=pg_get_functiondef(verifier.oid);
   IF cardinality(string_to_array(verifier_definition,verifier.prosrc))<>2
     OR cardinality(string_to_array(verifier.prosrc,$guard_before$        AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex')=item->>'routineBodySha256'$guard_before$))<>2 THEN
@@ -82,7 +82,7 @@ BEGIN
   END IF;
   qualified_source:=replace(verifier.prosrc,$guard_before$        AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex')=item->>'routineBodySha256'$guard_before$,
     $guard_after$        AND (encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex')=item->>'routineBodySha256'$guard_after$||voucher_successor||')'||voucher_coherence);
-  IF encode(sha256(convert_to(qualified_source,'UTF8')),'hex')<>'da949989b3b4d7b0740841f406747758a20a6e3a21fc3b21511f059d31163584' THEN
+  IF encode(sha256(convert_to(qualified_source,'UTF8')),'hex')<>'c0674f24535fd9e3b2ed738312d6d03dc9c0ee6815c4b4214d977f7d1cec4aed' THEN
     RAISE EXCEPTION 'OUTSIDE_ARCHIVE_CHECK_VOUCHER_SOURCE' USING ERRCODE='55000';
   END IF;
   EXECUTE replace(verifier_definition,verifier.prosrc,qualified_source);
@@ -116,7 +116,7 @@ BEGIN
   END IF;
 
   FOR expected IN SELECT * FROM (VALUES
-    ('public.jg_require_contract_direct_upward_source_v2()','c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee','1ae814013d8b88372a4d1a057f6507d9a2bfd1b06b64e7f3aacc6bfbc88596b6',
+    ('public.jg_require_contract_direct_upward_source_v2()','132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3','b60577fcdb571df906617e63fc0a19724d3783c708304ec9573c92be8bcccda7',
       $before$      AND has_function_privilege(binding."applicationRoleOid",predicate.oid,'EXECUTE')
       AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(predicate.proacl,acldefault('f',predicate.proowner))) acl
         WHERE acl.grantor<>predicate.proowner OR acl.grantee NOT IN(predicate.proowner,binding."applicationRoleOid")
@@ -130,10 +130,10 @@ BEGIN
       AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(predicate.proacl,acldefault('f',predicate.proowner))) acl
         WHERE acl.grantor<>predicate.proowner OR acl.grantee NOT IN(predicate.proowner,binding."applicationRoleOid",outside."executorOwnerOid")
           OR acl.privilege_type<>'EXECUTE' OR acl.grantee<>predicate.proowner AND acl.is_grantable))$after$),
-    ('public.jg_upward_archive_catalog_projection_v2()','ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b','f4254d80288f89f9ab18e5bc74cb30800234424616b7633643d5bbece2674ad5',
-      $before$c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee$before$,$after$1ae814013d8b88372a4d1a057f6507d9a2bfd1b06b64e7f3aacc6bfbc88596b6$after$),
-    ('public.jg_upward_direct_archive_admission_v1()','c95e8553897ff36853c9503fee242087c23a28479e02b3225f5fc24bfc3259c2','bc891187984689e844362dce318c574a67ec16e582bfdf446481562c0641078b',
-      $before$ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b$before$,$after$f4254d80288f89f9ab18e5bc74cb30800234424616b7633643d5bbece2674ad5$after$)
+    ('public.jg_upward_archive_catalog_projection_v2()','7589e3499c2d97bf5eaaaf3dabbb5be7850af094d4ea08d2a1a2707af9fd4f63','a1f6998ebe0b1da08964e2acb910d8b5feb37ad982ae9ca78bf0ee7dee1fda13',
+      $before$132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3$before$,$after$b60577fcdb571df906617e63fc0a19724d3783c708304ec9573c92be8bcccda7$after$),
+    ('public.jg_upward_direct_archive_admission_v1()','19ee3d793e976bfe2140afeed14e77696c0970bb6ea44e1a62d667023dffc501','e8dc4b121d92b8c881c5cc5bedc4637b465585c6ef43fee351efbbb0ad2c42f4',
+      $before$7589e3499c2d97bf5eaaaf3dabbb5be7850af094d4ea08d2a1a2707af9fd4f63$before$,$after$a1f6998ebe0b1da08964e2acb910d8b5feb37ad982ae9ca78bf0ee7dee1fda13$after$)
   ) recipe(signature,before_sha,after_sha,before_anchor,after_anchor) LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT original
       FROM pg_proc p

@@ -13,30 +13,32 @@ scope=payment-execution
 
 count=$(node -e '
   const source=require(process.argv[1]);
-  const counts=new Map([["payment-refund-353",353],["company-history-352",352],["signed-settlement-350",350],["expense-witness-349",349],["expense-witness-346",346],["historical-settlement-334",334],["upward-archive-332",332],
+  const counts=new Map([["voucher-354",354],["payment-refund-353",353],["company-history-352",352],["signed-settlement-350",350],["expense-witness-349",349],["expense-witness-346",346],["historical-settlement-334",334],["upward-archive-332",332],
     ["payment-remainder-331",331],["text-direct-330",330],["current-320",329],[undefined,295]]);
   const count=counts.get(source.mode);
   if(!count||source.sourceSha!==process.argv[2]||source.migrationCount!==count)process.exit(65);
   if(count===332) require(process.argv[3]).assertSource(source,process.argv[2],require(process.argv[4]).final);
   if(count===334) require(process.argv[5]).assertSource(source,require(process.argv[4]).final);
   if(count===346||count===349||count===350||count===352||count===353) require(process.argv[6]+"/"+source.mode+"-profile.cjs").assertSource(source,require(process.argv[4]).final);
+  if(count===354) require(process.argv[6]+"/voucher-354-profile.cjs").assertSource(source,process.argv[2]);
   console.log(count);
 '  "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan")
 if [[ $count == 350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 host_only=false
 if [[ ${5-} == --host-only ]]; then
-  [[ $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 ]] || exit 64
+  [[ $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]] || exit 64
   host_only=true
 fi
-if [[ $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 ]]; then
+if [[ $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
   [[ $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$repo/.github/task12-install-290/payment") ]] || exit 65
-  if [[ $count == 349 || $count == 350 || $count == 352 || $count == 353 ]]; then
+  if [[ $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
     [[ $plan == "$repo/.github/task12-install-295/contract-finance" ]] || exit 65
     mode=--expense-witness-349
     if [[ $count == 350 ]]; then mode=--signed-settlement-350; fi
     if [[ $count == 352 ]]; then mode=--company-history-352; fi
     if [[ $count == 353 ]]; then mode=--payment-refund-353; fi
+    if [[ $count == 354 ]]; then mode=--voucher-354; fi
     cmp -s "$prepared/source.json" <(node "$plan/check-ledger.cjs" "$repo" "$sha" "$mode") || exit 65
   fi
   node - "$prepared" "$(git -C "$repo" rev-parse "$sha^{tree}")" "$plan" <<'JS'
@@ -69,6 +71,7 @@ case "$count" in
   350) portable_args=(--signed-settlement-350) ;;
   352) portable_args=(--company-history-352) ;;
   353) portable_args=(--payment-refund-353) ;;
+  354) portable_args=(--voucher-354) ;;
 esac
 python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$common" "$material" ${portable_args[@]+"${portable_args[@]}"}
 
@@ -76,7 +79,11 @@ if [[ $host_only == true ]]; then
   for file in installer.cjs fresh.cjs valid.cjs paid/payment-retained-ci.cjs other/payment-retained-ci.cjs; do
     node --check "$material/$file"
   done
-  node --check "$plan/payment-execution-$count.cjs"
+  if [[ $count == 354 ]]; then
+    node --check "$material/payment-execution-354.cjs"
+  else
+    node --check "$plan/payment-execution-$count.cjs"
+  fi
   node - "$prepared/source.json" "$material" <<'JS'
 const [file, material] = process.argv.slice(2);
 const { sourceSha, sourceTree, migrationCount, ledgerSha256 } = require(file);
@@ -86,11 +93,13 @@ JS
   exit 0
 fi
 
+product="$prepared/prepared/product/intermediate"
+if [[ $count == 354 ]]; then product="$prepared/prepared/context/workspace"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -98,7 +107,9 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$material/installer.cjs,dst=/qualification/installer.cjs,readonly")
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if [[ $count == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$material/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 [[ -z $(docker ps -q) ]] || exit 65
 if pgrep -x postgres >/dev/null; then exit 65; fi
@@ -125,32 +136,38 @@ for lane in fresh valid paid other; do
   if [[ $count == 332 && ( $lane == fresh || $lane == valid ) ]]; then
     lane_args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
   fi
-  if [[ ( $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 ) && ( $lane == fresh || $lane == valid ) ]]; then
+  if [[ ( $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ) && ( $lane == fresh || $lane == valid ) ]]; then
     for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do
-      lane_args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+      source_file="$plan/$file"; if [[ $count == 354 ]]; then source_file="$material/$file"; fi
+      lane_args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
     done
   fi
-  if [[ ( $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 ) && ( $lane == fresh || $lane == valid ) ]]; then
+  if [[ ( $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ) && ( $lane == fresh || $lane == valid ) ]]; then
     for file in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json "payment-execution-$count.cjs"; do
-      lane_args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+      source_file="$plan/$file"; if [[ $count == 354 ]]; then source_file="$material/$file"; fi
+      lane_args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
     done
   fi
   if [[ $count == 349 && ( $lane == fresh || $lane == valid ) ]]; then
     lane_args+=(--mount "type=bind,src=$plan/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
   fi
-  if [[ ( $count == 350 || $count == 352 || $count == 353 ) && ( $lane == fresh || $lane == valid ) ]]; then
+  if [[ ( $count == 350 || $count == 352 || $count == 353 || $count == 354 ) && ( $lane == fresh || $lane == valid ) ]]; then
     for file in expense-witness-349-profile.cjs signed-settlement-350-profile.cjs; do
-      lane_args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
+      source_file="$plan/$file"; if [[ $count == 354 ]]; then source_file="$material/$file"; fi
+      lane_args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
     done
   fi
-  if [[ ( $count == 352 || $count == 353 ) && ( $lane == fresh || $lane == valid ) ]]; then
-    lane_args+=(--mount "type=bind,src=$plan/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
+  if [[ ( $count == 352 || $count == 353 || $count == 354 ) && ( $lane == fresh || $lane == valid ) ]]; then
+    source_file="$plan/company-history-352-profile.cjs"; if [[ $count == 354 ]]; then source_file="$material/company-history-352-profile.cjs"; fi
+    lane_args+=(--mount "type=bind,src=$source_file,dst=/qualification/company-history-352-profile.cjs,readonly")
   fi
-  if [[ $count == 353 && ( $lane == fresh || $lane == valid ) ]]; then
-    lane_args+=(--mount "type=bind,src=$plan/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly")
+  if [[ ( $count == 353 || $count == 354 ) && ( $lane == fresh || $lane == valid ) ]]; then
+    source_file="$plan/payment-refund-353-profile.cjs"; if [[ $count == 354 ]]; then source_file="$material/payment-refund-353-profile.cjs"; fi
+    lane_args+=(--mount "type=bind,src=$source_file,dst=/qualification/payment-refund-353-profile.cjs,readonly")
     lane_args+=(--mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
       --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
   fi
+  if [[ $count == 354 ]]; then lane_args+=(--mount "type=bind,src=$material/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly"); fi
   exit_code=0
   docker run "${lane_args[@]}" --entrypoint node "$image" "/qualification/$entry" \
     > "$work/$lane.stdout" 2> "$work/$lane.stderr" || exit_code=$?
@@ -188,9 +205,10 @@ JS
          row.historicalTakeoverCatalogAfterBusiness!==true||row.historicalSettlementCatalogAfterBusiness!==true)process.exit(1);
     }
     if(positive&&(count==="346"||count==="349"||count==="350"||count==="352"||count==="353")) require(process.argv[10]+"/payment-execution-"+count+".cjs").assertInstallation(row,require(process.argv[7]));
+    if(positive&&count==="354") require(process.argv[11]+"/payment-execution-354.cjs").assertInstallation(row,require(process.argv[7]));
     if(code!=="0"||row.status!==expected||row.cleanup!=="POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT"||
       (positive&&(row.sourceSha!==sha||row.installOnly295?.count!==295||row.combinedAfterBusiness?.count!==Number(count)||row.combinedAfterBusiness?.exactB7!==true))||
       (!positive&&(row.retainedPaymentNegatives?.length!==(lane==="paid"?1:13)||row.installOnly295!==undefined)))process.exit(1);
-  ' "$work/$lane.json" "$lane" "$sha" "$expected" "$exit_code" "$count" "$prepared/source.json" "$plan/upward-archive-332-profile.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan" ||
+  ' "$work/$lane.json" "$lane" "$sha" "$expected" "$exit_code" "$count" "$prepared/source.json" "$plan/upward-archive-332-profile.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan" "$material" ||
     { printf 'PAYMENT_EXECUTION_%s_STOPPED %s %s\n' "$count" "$lane" "$work" >&2; exit 1; }
 done

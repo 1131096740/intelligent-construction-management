@@ -8,7 +8,7 @@ DO $forward$
 DECLARE
   owner_oid OID:=current_user::regrole::oid;
   namespace_oid OID:=to_regnamespace('public');
-  core_sha CONSTANT TEXT:='c86b37cc155cb5cf424dd682f9767363da264eed8630a0dee9f02acde0dc3f49';
+  core_sha CONSTANT TEXT:='cba2d8861a71bc7052083220abf2b99324873b76c4dccd6f0e5e06fccd66bdd4';
   core_before JSONB;
   closure_before JSONB;
   closure_sha TEXT;
@@ -42,14 +42,14 @@ BEGIN
   -- Carry its identity through the two existing readers without changing their catalog or caller checks.
   FOR expected IN SELECT * FROM (VALUES
     ('public.jg_upward_archive_catalog_projection_v2()',true,
-      '5fc49d0c0d0982b14dad70f9498c003dcffb4dfa9d1b7ae58155a93069f220b3',
-      '486032556ec79adeaaf134eace64e6348cbf667abf3f9a7ba38e29176ebe2cc7',
-      '607cc42deccbb17f6de375976b5ed0ef0cbb30805c24ab6d3fb7cf6be74fc5fe',core_sha),
+      '27a265f819ef142b4c9847e397b8753225548b70ee15b5be38f0990aca716b33',
+      'cb1360f08667e0d3ea1b31ea300d1a89742151f937eb797853eadcd6ab0159a6',
+      'c23b785882a1260124226e2fd334304ce875773353985a68cc02d0b18e4b623f',core_sha),
     ('public.jg_upward_direct_archive_admission_v1()',false,
-      '0ae95bf1a1b3551b5a123869077432a74578cb5c49ca63e7a4be4320eecef462',
-      '0a647f271a6ff2ec4bdf776c7a4950b26c4885babe980e08dec0182b2c1bae30',
-      '5fc49d0c0d0982b14dad70f9498c003dcffb4dfa9d1b7ae58155a93069f220b3',
-      '486032556ec79adeaaf134eace64e6348cbf667abf3f9a7ba38e29176ebe2cc7')
+      '7de4386edfbfb395f41e6c948bddd2383ba9c9107519bf43ed8737cc212040a0',
+      '1f41c32ddd9e84f214e89db2fd216775c49721a04485b79675ea605e6aadd9e9',
+      '27a265f819ef142b4c9847e397b8753225548b70ee15b5be38f0990aca716b33',
+      'cb1360f08667e0d3ea1b31ea300d1a89742151f937eb797853eadcd6ab0159a6')
   ) AS pins(signature,definer,prior_sha,next_sha,anchor,replacement) LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual
       FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang

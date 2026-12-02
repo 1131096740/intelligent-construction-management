@@ -22,6 +22,34 @@ CREATE TABLE public.jg_a08_outside_original_pair_v1 (
 );
 REVOKE ALL ON public.jg_a08_outside_original_pair_v1 FROM PUBLIC;
 
+-- A pre-existing owner default may grant the bound application SELECT on new
+-- tables. This private binding must retain the original owner-only ACL.
+DO $binding_inherited_acl$
+DECLARE app_oid oid; app_name name; owner_oid oid := current_user::regrole::oid;
+BEGIN
+  SELECT u."applicationRoleOid",r.rolname INTO STRICT app_oid,app_name
+  FROM public.jg_contract_direct_upward_closure_v2 u
+  JOIN public.jg_contract_direct_pending_binding_v1 p ON p."applicationRoleOid"=u."applicationRoleOid"
+    AND p."anchorOwnerOid"=u."anchorOwnerOid" AND p."databaseOid"=u."databaseOid" AND p."protocolVersion"=1
+  JOIN pg_catalog.pg_roles r ON r.oid=u."applicationRoleOid"
+  JOIN pg_catalog.pg_database d ON d.oid=u."databaseOid" AND d.datname=current_database() AND d.datdba=owner_oid
+  WHERE u."protocolVersion"=2 AND u."anchorOwnerOid"=owner_oid AND u."namespaceOid"=to_regnamespace('public')
+    AND r.oid<>owner_oid AND r.rolcanlogin AND NOT(r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls);
+  IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+    WHERE c.oid='public.jg_a08_outside_original_pair_v1'::regclass
+      AND (c.relowner<>owner_oid OR a.grantor<>owner_oid OR a.is_grantable OR (a.grantee<>owner_oid AND NOT(a.grantee=app_oid AND a.privilege_type='SELECT'))))
+    OR (pg_catalog.has_table_privilege(app_oid,'public.jg_a08_outside_original_pair_v1','SELECT') AND NOT EXISTS(
+      SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+      WHERE d.defaclrole=owner_oid AND d.defaclobjtype='r' AND d.defaclnamespace IN (0,to_regnamespace('public'))
+        AND a.grantor=owner_oid AND a.grantee=app_oid AND a.privilege_type='SELECT' AND NOT a.is_grantable)) THEN
+    RAISE EXCEPTION 'A08_OUTSIDE_PAIR_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+  EXECUTE pg_catalog.format('REVOKE SELECT ON TABLE public.jg_a08_outside_original_pair_v1 FROM %I',app_name);
+  IF pg_catalog.has_table_privilege(app_oid,'public.jg_a08_outside_original_pair_v1','SELECT') THEN
+    RAISE EXCEPTION 'A08_OUTSIDE_PAIR_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+END $binding_inherited_acl$;
+
 CREATE FUNCTION public.jg_confirm_a08_outside_original_pair_v1() RETURNS trigger
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog, pg_temp AS $complete$
 DECLARE
@@ -187,7 +215,7 @@ EXECUTE FUNCTION public.jg_confirm_a08_outside_original_pair_v1();$attachment_ho
         ELSE
           binding_exists := public.jg_project_owner_settlement_voucher_bound(candidate_file_id);
         END IF;$new$,1),
-    ('public.jg_require_contract_direct_upward_source_v2()','a8b68184019a527e0ab2c11ff823788608974c16a3654336a31a1dec50a575fe','07b12ab3310ba1713a1287c8e80481afe2f54f8592d6f958f2bd35a56caddd09',$old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b'$old$,$new$(((encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b') AND to_regprocedure('public.jg_check_a08_outside_original_pair_v1(text,text,text,integer)') IS NULL)
+    ('public.jg_require_contract_direct_upward_source_v2()','db6b531399f3606ce393f5e0527e9900d5f9bf3837c79faaf24c7172c15c0f76','8e31d016fda598f50d8e42bc0eeb076517a7ab5766654390c1d112859a852c08',$old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b'$old$,$new$(((encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b') AND to_regprocedure('public.jg_check_a08_outside_original_pair_v1(text,text,text,integer)') IS NULL)
                 OR (encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29'
                   AND EXISTS(SELECT FROM pg_proc pair JOIN pg_class cap
                     ON cap.oid=to_regclass('public.jg_a08_outside_original_pair_v1')
@@ -226,7 +254,7 @@ EXECUTE FUNCTION public.jg_confirm_a08_outside_original_pair_v1();$attachment_ho
                           AND (a.grantee=pair.proowner OR EXISTS(SELECT FROM public.jg_a08_outside_original_pair_v1 s
                             WHERE s.singleton AND s.ordinary_role_oid=a.grantee AND a.grantee=binding."applicationRoleOid")))
                         FROM aclexplode(pair.proacl) a))))$new$,2),
-    ('public.jg_require_contract_direct_upward_source_v2()','07b12ab3310ba1713a1287c8e80481afe2f54f8592d6f958f2bd35a56caddd09','8a74f938325116c532b2a6763b2b26563605dbbd74723bee60c74e597149ca3c',$old$  IF jsonb_array_length(binding."triggers")+3<>(SELECT count(*) FROM pg_catalog.pg_trigger t$old$,$new$  IF NOT EXISTS(SELECT FROM pg_trigger t JOIN pg_proc f ON f.oid=t.tgfoid
+    ('public.jg_require_contract_direct_upward_source_v2()','8e31d016fda598f50d8e42bc0eeb076517a7ab5766654390c1d112859a852c08','a1a09bbaf5743ad47a9fe4e537fa8fbdf496edfda4c93790e59b7da75c3212be',$old$  IF jsonb_array_length(binding."triggers")+3<>(SELECT count(*) FROM pg_catalog.pg_trigger t$old$,$new$  IF NOT EXISTS(SELECT FROM pg_trigger t JOIN pg_proc f ON f.oid=t.tgfoid
     WHERE t.tgrelid='public."ContractDraftAttachment"'::regclass
       AND t.tgname='jg_a08_outside_original_pair_attachment_complete'
       AND t.tgtype=29 AND t.tgenabled='O' AND NOT t.tgisinternal
@@ -242,8 +270,8 @@ EXECUTE FUNCTION public.jg_confirm_a08_outside_original_pair_v1();$attachment_ho
     RAISE EXCEPTION 'A08_OUTSIDE_PAIR_ATTACHMENT_TRIGGER_MANIFEST' USING ERRCODE='55000';
   END IF;
   IF jsonb_array_length(binding."triggers")+4<>(SELECT count(*) FROM pg_catalog.pg_trigger t$new$,1),
-    ('public.jg_upward_archive_catalog_projection_v2()','2f544d1510a89f322cd747f2bc279a1c4cecd87ca5c06db336a8e00d0e472e36','ebf786dd48b05ab47c62b283d702521ceb8edc00a0a8aa54f7194461560604b9',$old$a8b68184019a527e0ab2c11ff823788608974c16a3654336a31a1dec50a575fe$old$,$new$8a74f938325116c532b2a6763b2b26563605dbbd74723bee60c74e597149ca3c$new$,1),
-    ('public.jg_upward_direct_archive_admission_v1()','5b7143aed3547bfd02a9ddf280139a4fc728c34e7cbacb3f6d8e420b91ea7f3d','eed377ea62bedf5b75e8d9b75afcb2ce132b8a1281d4fe0564525f836743c20e',$old$2f544d1510a89f322cd747f2bc279a1c4cecd87ca5c06db336a8e00d0e472e36$old$,$new$ebf786dd48b05ab47c62b283d702521ceb8edc00a0a8aa54f7194461560604b9$new$,1)
+    ('public.jg_upward_archive_catalog_projection_v2()','944dce2f038c55d48ba53ee642d79ba811af007b7ca89e5c44379e6201a25918','9a612e4b373ae69708ab87a624c2a71cf4607be5df4944ef5ef37e56a94049a5',$old$db6b531399f3606ce393f5e0527e9900d5f9bf3837c79faaf24c7172c15c0f76$old$,$new$a1a09bbaf5743ad47a9fe4e537fa8fbdf496edfda4c93790e59b7da75c3212be$new$,1),
+    ('public.jg_upward_direct_archive_admission_v1()','001da64db949ad95ffb966080fe04ac39809204b92998f5e787068dd31baea32','742ab1f04c0e9997972f76bff68c02b14092803460beeb06ff23e3e8e72419b7',$old$944dce2f038c55d48ba53ee642d79ba811af007b7ca89e5c44379e6201a25918$old$,$new$9a612e4b373ae69708ab87a624c2a71cf4607be5df4944ef5ef37e56a94049a5$new$,1)
   ) pins(signature,prior_sha,next_sha,anchor,replacement,occurrences) LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual FROM pg_proc p
     WHERE p.oid=to_regprocedure(expected.signature) AND p.proowner=owner_oid AND p.pronamespace=to_regnamespace('public')

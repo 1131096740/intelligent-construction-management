@@ -3,6 +3,7 @@ import { matchesDirectOutsideOperatingReader } from "./contract-direct-outside-o
 import { qualifiedUpwardConstraintOid, qualifiedUpwardConstraintSha, type UpwardLegacyProjection } from "./contract-upward-archive-catalog";
 import { observeTask12DirectSourceDiagnostic } from "./task12-direct-source-diagnostic";
 import { UPWARD_NORMAL_GENERATED_PROJECTION_SHA256, UPWARD_NORMAL_VOUCHER_PROJECTION_SHA256, UPWARD_OUTSIDE_CHECK_PROJECTION_SHA256, UPWARD_PROJECTION_SOURCE_SHA256, UPWARD_SIGNED_CHANGE_FILE_ADMISSION_SHA256, UPWARD_SIGNED_CHANGE_FILE_PROJECTION_SHA256, UPWARD_SOURCE_DEFINERS } from "./contract-upward-direct-source-pins";
+import { UPWARD_PAYMENT_VOUCHER_ADMISSION_SHA256, UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256 } from "./contract-upward-direct-source-pins";
 import { readUpwardArchiveAdmission } from "./contract-upward-direct-archive-native";
 import { assertUpwardPendingSaveContinuity, qualifyUpwardPendingSave } from "./contract-upward-pending-save-profile";
 
@@ -135,6 +136,14 @@ describe("已核后继来源在原保存入口的连续性", () => {
       backendPid: 71201, transactionId: "500003" };
     const client = { $queryRaw: async (query: Prisma.Sql) => query.values.includes(UPWARD_SIGNED_CHANGE_FILE_ADMISSION_SHA256)
       ? [admission] : [] } as unknown as Prisma.TransactionClient;
+    await expect(readUpwardArchiveAdmission(client)).resolves.toEqual(admission);
+  });
+  it("接受付款凭证候选的精确投影和准入正文", async () => {
+    const projection = syntheticProjection();
+    projection.definers.find(row => row.signature === "public.jg_upward_archive_catalog_projection_v2()")!.bodySha256 = UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256;
+    await expect(qualifyUpwardPendingSave(successorClient(() => projection, legacyProfile, UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256))).resolves.toMatchObject(legacyProfile);
+    const admission = { nonce: "10000000-0000-4000-8000-000000000001", databaseOid: "13000", roleOid: "7001", backendPid: 71201, transactionId: "500003" };
+    const client = { $queryRaw: async (query: Prisma.Sql) => query.values.includes(UPWARD_PAYMENT_VOUCHER_ADMISSION_SHA256) ? [admission] : [] } as unknown as Prisma.TransactionClient;
     await expect(readUpwardArchiveAdmission(client)).resolves.toEqual(admission);
   });
 });

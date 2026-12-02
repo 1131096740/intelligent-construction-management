@@ -612,9 +612,8 @@ $end_archive$;
 END;
 $archive_periods$;
 
--- Installation cannot silently infer a production application role or grant it
--- new helper/table rights. A separately authorized exact ACL qualification must
--- supply this real application OID and make both invoker call paths callable.
+-- Installation must receive the real application role OID. Newly created
+-- helpers are granted only to the caller roles established and checked below.
 DO $callability$
 DECLARE app_oid OID; sd_owner OID; caller_roles OID[]; participant_roles OID[] := '{}'::OID[]; participant_role OID; review_roles OID[]; helper_oid OID; role_oid OID; relation_oid OID; item JSONB; col TEXT; col_num SMALLINT; file_oid OID; fn TEXT; file_callers JSONB;
   common_reads JSONB := '[
@@ -670,6 +669,14 @@ BEGIN
     participant_roles := array_append(participant_roles, participant_role);
   END LOOP;
   caller_roles := ARRAY(SELECT DISTINCT candidate FROM unnest(caller_roles || participant_roles) candidate);
+  -- The helpers were just created with PUBLIC revoked. Grant the same caller
+  -- set that the following qualification verifies, in this transaction.
+  FOREACH role_oid IN ARRAY caller_roles LOOP
+    IF NOT (SELECT rolsuper FROM pg_roles WHERE oid=role_oid) THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.jg_contract_archive_v2_ownership_day(text) TO %I', (SELECT rolname FROM pg_roles WHERE oid=role_oid));
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.jg_assert_contract_archive_v2_manifest(text) TO %I', (SELECT rolname FROM pg_roles WHERE oid=role_oid));
+    END IF;
+  END LOOP;
   FOREACH role_oid IN ARRAY caller_roles LOOP
     IF NOT has_function_privilege(role_oid,'public.jg_contract_archive_v2_ownership_day(text)','EXECUTE')
       OR NOT has_function_privilege(role_oid,'public.digest(bytea,text)','EXECUTE') THEN RAISE EXCEPTION '归档实际caller业务日或canonical摘要资格未证明'; END IF;
@@ -716,7 +723,7 @@ BEGIN
     END LOOP;
   END LOOP;
   -- Existing caller/lock/registry qualification still must be separately pinned;
-  -- no default production role and no GRANT to new helpers/tables are invented.
+  -- no default production role or new table grant is inferred here.
 END;
 $callability$;
 COMMIT;

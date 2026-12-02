@@ -37,4 +37,39 @@ function issue418Tests353() {
   const {issueOrderedScopes353}=require('../../../.github/task12-install-295/contract-finance/issue-ordered/profiles.cjs');
   return gate346.issue418Tests346(issueOrderedScopes353.filter(scope=>scope.startsWith('issue418_')));
 }
-module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353};
+// A partial synthetic result is not an admission to an original complete group.
+function commandFor354(groupId,sha,shard) {
+  if(groupId==='pol113_pol115_business_entries') {
+    if(shard!==undefined && shard!=='pol113_pol114' && shard!=='pol115_workbench') return undefined;
+    return ['.github/task12-install-295/named-pol113-pol114/run-matrix346.sh',sha,shard??'all','--voucher-354'];
+  }
+  if(shard) return undefined;
+  if(groupId==='issue400_funded_correction') return ['.github/task12-install-295/contract-finance/run-funded-353-ci.sh',sha,'--voucher-354'];
+  if(groupId==='remaining_dynamic_postgresql16') return ['.github/task12-install-295/contract-finance/run-remaining.sh',sha,'--voucher-354'];
+  if(groupId==='contract_finance_acceptance') return ['.github/task12-install-295/contract-finance/run.sh',sha,'--voucher-354','a187dc73a133114e1cfbbc891a4aec923abe2545'];
+  if(groupId==='clearing_reconciliation_pol275') return ['.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh',sha,'pol275','--voucher-354','a187dc73a133114e1cfbbc891a4aec923abe2545'];
+  const lanes={task398_shared_standard:'task398-standard',task398_browser:'browser-partial',task398_browser_completion:'browser-completion',employee_onboarding:'onboarding',general_procurement:'procurement',line_a_real_db:'line-a',historical_takeover_a28:'historical-takeover-a28',issue417_history_expense:'issue417',task410_company_proxy_repayment:'company-proxy',task407_public_cash_handover:'cash-handover',task409_principal_return:'principal-return',project_expense_execution:'expense-execution',project_expense_finance:'expense-finance',project_expense_receipt:'expense-receipt',contract_template_scenario:'template',contract_settlement_v2:'settlement',settlement_draft_lifecycle:'draft',project_financing_quota:'pfq',payment_execution:'payment-execution',fund_execution_v7:'v7',invoice_ledger_pol260:'invoice',
+    necessary_expense_reserve_pol279:'pol279',project_fund_dispute_pol280:'pol280',
+    operating_projection_pol108:'pol108-core',operating_projection_pol108_facts:'pol108-facts',operating_projection_pol108_impacts:'pol108-impacts',project_close_profit_pol109:'pol109'};
+  if(Object.hasOwn(lanes,groupId)) return ['.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh',sha,lanes[groupId],'--voucher-354'];
+  const issueGroups=new Set(['issue400_financial_correction_refund','issue403_actual_purchase_batch','issue404_reimbursement','issue405_other_project_payment','issue411_third_company_repayment',
+    'issue413_construction_paid','issue414_construction_deduction','issue416_takeover_handover','issue416_his_gap','issue418_operating_dedup',
+    'issue420_approval_center','issue421_signed_settlement_ledger','issue421b_four_ledger','issue422_archives']);
+  if(issueGroups.has(groupId)) {
+    const original=commandFor353(groupId,sha,shard);
+    if(!original || original.at(-1)!=='--payment-refund-353') return undefined;
+    return [...original.slice(0,-1),'--voucher-354'];
+  }
+  return undefined;
+}
+function unadmittedGroups354(groups) {
+  return groups.filter(group=>group.ciExecution!=='manual-only'&&
+    !commandFor354(group.id,undefined,group.pol113Pol115Shard)).map(group=>group.id);
+}
+function matchesBaseline354(baseline) {
+  return baseline?.expectedDirectoryCount===354&&
+    baseline.terminalMigration==='20261130010000_registered_payment_voucher_runtime_v2'&&
+    baseline.terminalMigrationChecksum==='24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3';
+}
+module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
+  commandFor354,unadmittedGroups354,matchesBaseline354};

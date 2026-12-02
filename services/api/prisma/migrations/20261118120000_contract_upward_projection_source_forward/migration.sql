@@ -25,7 +25,7 @@ BEGIN
         AND l.lanname='plpgsql' AND NOT(p.prosecdef OR p.proisstrict OR p.proretset OR p.proleakproof)
         AND p.provolatile='v' AND p.proparallel='u' AND p.pronargs=0 AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
         AND p.prorettype='pg_catalog.text'::regtype AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
-        AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee') THEN
+        AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3') THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_SOURCE' USING ERRCODE='55000';
   END IF;
 
@@ -49,8 +49,8 @@ BEGIN
   END IF;
 
   FOR expected IN SELECT * FROM (VALUES
-    (projection_oid,true,'785c21ee595eb128fa0911d3f18c9718457615f1d6df1abf532bf4159659210c'),
-    (admission_oid,false,'1bba1794defdbf5dcff695f445e5d4f7dbcff2b34d2fcbe5e53a9decda6c5ff1')
+    (projection_oid,true,'0ef840224dc92f8d3c36b47ebbf9770a97f36109c9c7e8dbf2ff0e13b13827e0'),
+    (admission_oid,false,'96cc5f1851dde989acc2950fc7eb9ced13fbadb7dfe87b1dc64129a716d4c0e3')
   ) AS checks(oid,definer,body_sha) LOOP
     SELECT p.*,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual FROM pg_catalog.pg_proc p
       JOIN pg_catalog.pg_language l ON l.oid=p.prolang
@@ -69,12 +69,12 @@ BEGIN
   END LOOP;
 
   old_body:=old_projection.prosrc;
-  IF cardinality(string_to_array(old_body,'9af4c2c58ac1adabb2580d76f90130c856dd1743f608824859a44d1bb5b3c0c4'))<>2 THEN
+  IF cardinality(string_to_array(old_body,'f9737a169591da943a0d144fd03559ba5772d26af49e1868712e325308cd5d79'))<>2 THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_ANCHOR' USING ERRCODE='55000';
   END IF;
-  new_body:=replace(old_body,'9af4c2c58ac1adabb2580d76f90130c856dd1743f608824859a44d1bb5b3c0c4',
-    'c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee');
-  IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b' THEN
+  new_body:=replace(old_body,'f9737a169591da943a0d144fd03559ba5772d26af49e1868712e325308cd5d79',
+    '132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3');
+  IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'7589e3499c2d97bf5eaaaf3dabbb5be7850af094d4ea08d2a1a2707af9fd4f63' THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_BODY' USING ERRCODE='55000';
   END IF;
   definition:=pg_get_functiondef(projection_oid);
@@ -82,12 +82,12 @@ BEGIN
   EXECUTE replace(definition,old_body,new_body);
 
   old_body:=old_admission.prosrc;
-  IF cardinality(string_to_array(old_body,'785c21ee595eb128fa0911d3f18c9718457615f1d6df1abf532bf4159659210c'))<>2 THEN
+  IF cardinality(string_to_array(old_body,'0ef840224dc92f8d3c36b47ebbf9770a97f36109c9c7e8dbf2ff0e13b13827e0'))<>2 THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_ANCHOR' USING ERRCODE='55000';
   END IF;
-  new_body:=replace(old_body,'785c21ee595eb128fa0911d3f18c9718457615f1d6df1abf532bf4159659210c',
-    'ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b');
-  IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'c95e8553897ff36853c9503fee242087c23a28479e02b3225f5fc24bfc3259c2' THEN
+  new_body:=replace(old_body,'0ef840224dc92f8d3c36b47ebbf9770a97f36109c9c7e8dbf2ff0e13b13827e0',
+    '7589e3499c2d97bf5eaaaf3dabbb5be7850af094d4ea08d2a1a2707af9fd4f63');
+  IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'19ee3d793e976bfe2140afeed14e77696c0970bb6ea44e1a62d667023dffc501' THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_BODY' USING ERRCODE='55000';
   END IF;
   definition:=pg_get_functiondef(admission_oid);
@@ -96,10 +96,10 @@ BEGIN
 
   IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=projection_oid
       AND to_jsonb(p)-'prosrc'=old_projection.metadata
-      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='ab4df8e090da9da9c3750787fc262145d74554b04ea8e60dbaa98000d10be38b')
+      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7589e3499c2d97bf5eaaaf3dabbb5be7850af094d4ea08d2a1a2707af9fd4f63')
     OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=admission_oid
       AND to_jsonb(p)-'prosrc'=old_admission.metadata
-      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='c95e8553897ff36853c9503fee242087c23a28479e02b3225f5fc24bfc3259c2') THEN
+      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='19ee3d793e976bfe2140afeed14e77696c0970bb6ea44e1a62d667023dffc501') THEN
     RAISE EXCEPTION 'UPWARD_PROJECTION_FORWARD_POSTIMAGE' USING ERRCODE='55000';
   END IF;
   IF closure_count=1 AND (public.jg_require_contract_direct_upward_source_v2() IS DISTINCT FROM closure_sha

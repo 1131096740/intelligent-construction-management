@@ -18,6 +18,34 @@ CREATE TABLE public.jg_registered_payment_voucher_check_binding_v1 (
 );
 REVOKE ALL ON TABLE public.jg_registered_payment_voucher_check_binding_v1 FROM PUBLIC;
 
+-- A pre-existing owner default may grant the bound application SELECT on new
+-- tables. This private binding must retain the original owner-only ACL.
+DO $binding_inherited_acl$
+DECLARE app_oid oid; app_name name; owner_oid oid := current_user::regrole::oid;
+BEGIN
+  SELECT u."applicationRoleOid",r.rolname INTO STRICT app_oid,app_name
+  FROM public.jg_contract_direct_upward_closure_v2 u
+  JOIN public.jg_contract_direct_pending_binding_v1 p ON p."applicationRoleOid"=u."applicationRoleOid"
+    AND p."anchorOwnerOid"=u."anchorOwnerOid" AND p."databaseOid"=u."databaseOid" AND p."protocolVersion"=1
+  JOIN pg_catalog.pg_roles r ON r.oid=u."applicationRoleOid"
+  JOIN pg_catalog.pg_database d ON d.oid=u."databaseOid" AND d.datname=current_database() AND d.datdba=owner_oid
+  WHERE u."protocolVersion"=2 AND u."anchorOwnerOid"=owner_oid AND u."namespaceOid"=to_regnamespace('public')
+    AND r.oid<>owner_oid AND r.rolcanlogin AND NOT(r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls);
+  IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
+    WHERE c.oid='public.jg_registered_payment_voucher_check_binding_v1'::regclass
+      AND (c.relowner<>owner_oid OR a.grantor<>owner_oid OR a.is_grantable OR (a.grantee<>owner_oid AND NOT(a.grantee=app_oid AND a.privilege_type='SELECT'))))
+    OR (pg_catalog.has_table_privilege(app_oid,'public.jg_registered_payment_voucher_check_binding_v1','SELECT') AND NOT EXISTS(
+      SELECT 1 FROM pg_catalog.pg_default_acl d CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+      WHERE d.defaclrole=owner_oid AND d.defaclobjtype='r' AND d.defaclnamespace IN (0,to_regnamespace('public'))
+        AND a.grantor=owner_oid AND a.grantee=app_oid AND a.privilege_type='SELECT' AND NOT a.is_grantable)) THEN
+    RAISE EXCEPTION 'REGISTERED_PAYMENT_VOUCHER_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+  EXECUTE pg_catalog.format('REVOKE SELECT ON TABLE public.jg_registered_payment_voucher_check_binding_v1 FROM %I',app_name);
+  IF pg_catalog.has_table_privilege(app_oid,'public.jg_registered_payment_voucher_check_binding_v1','SELECT') THEN
+    RAISE EXCEPTION 'REGISTERED_PAYMENT_VOUCHER_INHERITED_ACL' USING ERRCODE='55000';
+  END IF;
+END $binding_inherited_acl$;
+
 CREATE FUNCTION public.jg_check_registered_payment_voucher_binding_v1(p_execution text, p_file text, p_actor text)
 RETURNS boolean LANGUAGE plpgsql VOLATILE STRICT SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp AS $voucher$
@@ -121,7 +149,7 @@ BEGIN
         ELSE
           binding_exists := public.jg_project_owner_settlement_voucher_bound(candidate_file_id);
         END IF;$new$,1),
-    ('public.jg_require_contract_direct_upward_source_v2()','a7ab89578c9a81cddf4f2642e66e12fd629994e7b4ff9888dca1f5e41bcdd7fb','554a64629d5c4131ce4be30bf09b253a948f2244e126d0146adaf376ce0aca58',$old$c8b62d1c944bfbcdb541713bd366e2e148e530ea9fd5ea13200feb4372e3d915'$old$,$new$c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b' AND EXISTS(SELECT FROM pg_proc h JOIN pg_language l ON l.oid=h.prolang
+    ('public.jg_require_contract_direct_upward_source_v2()','cdd49a7b46669d13f388659650f682eff503f90c8e244cfbc4357b1db3a1f49a','32d1cee998b64d59e894ffe1cd25e8efd65c7823b8d378d8c918587de0922f8d',$old$c8b62d1c944bfbcdb541713bd366e2e148e530ea9fd5ea13200feb4372e3d915'$old$,$new$c70ff547812539fabd41f9fb0dc65cbc79550992121cfd994a489895cb40fb8b' AND EXISTS(SELECT FROM pg_proc h JOIN pg_language l ON l.oid=h.prolang
                   JOIN pg_class c ON c.oid=to_regclass('public.jg_registered_payment_voucher_check_binding_v1')
                   WHERE h.oid=to_regprocedure('public.jg_check_registered_payment_voucher_binding_v1(text,text,text)')
                     AND h.pronamespace=binding."namespaceOid" AND h.proowner=binding."anchorOwnerOid"
@@ -142,8 +170,8 @@ BEGIN
                           JOIN pg_roles r ON r.oid=b.runtime_role_oid AND r.rolname='jg_task01_runtime'
                           WHERE b.singleton AND b.runtime_role_oid=a.grantee AND b.database_oid=binding."databaseOid")))
                       FROM aclexplode(h.proacl) a))$new$,2),
-    ('public.jg_upward_archive_catalog_projection_v2()','53661a5ad39cb85840a66cc2fa12df81005ed663d8ae2fdaeba4e97d448f9bca','f245e2713b56b32545b5f930247481da448a7a4278824a909b5326a71fa1b6d0',$old$a7ab89578c9a81cddf4f2642e66e12fd629994e7b4ff9888dca1f5e41bcdd7fb$old$,$new$554a64629d5c4131ce4be30bf09b253a948f2244e126d0146adaf376ce0aca58$new$,1),
-    ('public.jg_upward_direct_archive_admission_v1()','836f71dca78f01bc2b1de12a2812a264364b67cc237c04147fb7536116b9db49','c6003492b764e96398aeecfcff241fc4dd7978350d1a89a89a538bf8bd829df9',$old$53661a5ad39cb85840a66cc2fa12df81005ed663d8ae2fdaeba4e97d448f9bca$old$,$new$f245e2713b56b32545b5f930247481da448a7a4278824a909b5326a71fa1b6d0$new$,1)
+    ('public.jg_upward_archive_catalog_projection_v2()','d1352ffee50bdb99eb08c14ba6e1dae3fd63d0ab7a5c8a8631640cc2685cd830','377be54252ab002ca0b1b83368a259e765e1a15ded8eda631bfe91f9a14d44f1',$old$cdd49a7b46669d13f388659650f682eff503f90c8e244cfbc4357b1db3a1f49a$old$,$new$32d1cee998b64d59e894ffe1cd25e8efd65c7823b8d378d8c918587de0922f8d$new$,1),
+    ('public.jg_upward_direct_archive_admission_v1()','ef1950b95ae1b48e1d6d820ec73079520677b0a21fe261fbac12fe45c808ea7e','10c3f856b5ca3c899e3dd8066a01c30f7a6cad6a36292610d1d477034fbc38e0',$old$d1352ffee50bdb99eb08c14ba6e1dae3fd63d0ab7a5c8a8631640cc2685cd830$old$,$new$377be54252ab002ca0b1b83368a259e765e1a15ded8eda631bfe91f9a14d44f1$new$,1)
   ) pins(signature,prior_sha,next_sha,anchor,replacement,occurrences)
   LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual

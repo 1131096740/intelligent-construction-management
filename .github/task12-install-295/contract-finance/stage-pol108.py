@@ -6,6 +6,55 @@ import subprocess
 import sys
 
 historical, archive, common, out, shard, count = sys.argv[1:]
+if count == '354':
+    subprocess.run([sys.executable, __file__, historical, archive, common, out, shard, '353'], check=True)
+    output = Path(out)
+    plan = Path(__file__).parent
+    candidate = output/'candidate'
+    subprocess.run([sys.executable, str(plan/'stage-payment-execution.py'), str(Path(archive)/'payment'), common, str(candidate), '--voucher-354'], check=True)
+    prior = (output/'installer.cjs').read_text()
+    marker = 'module.exports.withPol108At353 = (receipt,shard,material) => {'
+    if prior.count(marker) != 1:
+        raise SystemExit('POL108_354_WRAPPER_PREIMAGE')
+    wrapper = prior[prior.index(marker):]
+    for before, after in [('withPol108At353','withPol108At354'), ('ORIGINAL_POL108_EXACT_353','ORIGINAL_POL108_EXACT_354'),
+                          ('withCombinedPaymentRefund353','withCombinedVoucher354')]:
+        if wrapper.count(before) != 1: raise SystemExit('POL108_354_WRAPPER_ANCHOR')
+        wrapper = wrapper.replace(before, after, 1)
+    installer = (candidate/'installer.cjs').read_text()
+    for before, after in [
+        ('multiWitnessDiagnostic} = {})', 'multiWitnessDiagnostic, cwd} = {})'),
+        ("cwd:process.env.JG_RUN_ROOT || '/tmp',", "cwd:cwd ?? (process.env.JG_RUN_ROOT || '/tmp'),"),
+        ("statement_timeout='60s'", "${receipt.purpose==='ORIGINAL_POL108_EXACT_354' ? \"track_functions='all'\\ntrack_io_timing=on\\n\" : ''}statement_timeout='60s'")]:
+        if installer.count(before) != 1: raise SystemExit('POL108_354_INSTALLER_ANCHOR')
+        installer = installer.replace(before, after, 1)
+    (output/'installer.cjs').write_text(installer+'\n'+wrapper)
+    if shard == 'core':
+        cases=output/'operating-projection-postgresql.cases.ts'
+        text=cases.read_text()
+        before='WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) = 353'
+        if text.count(before) != 1: raise SystemExit('POL108_354_CORE_ANCHOR')
+        cases.write_text(text.replace(before,before[:-3]+'354',1))
+    entry_bytes=(plan/'pol108-295-entry.cjs').read_bytes()
+    if hashlib.sha256(entry_bytes).hexdigest() != 'f51744f4d07caa27c9175cc4a994fd1afe5c4cc8b20387544cc0904833d1a099':
+        raise SystemExit('POL108_354_ENTRY_SOURCE')
+    entry=entry_bytes.decode()
+    changes=[
+      ("const paymentRefund=mode==='--payment-refund-353'?", "const voucher=mode==='--voucher-354'?require('./voucher-354-profile.cjs'):undefined;\nconst paymentRefund=mode==='--payment-refund-353'?"),
+      ('const company=paymentRefund||', 'const company=voucher||paymentRefund||'),
+      ('const expenseProfile=paymentRefund??', 'const expenseProfile=voucher??paymentRefund??'),
+      ('withPol108At353}=require', 'withPol108At353,withPol108At354}=require'),
+      ("expenseProfile.assertSource(source,require('./multi-witness.cjs').final);", "if(voucher) expenseProfile.assertSource(source,sourceSha); else expenseProfile.assertSource(source,require('./multi-witness.cjs').final);"),
+      ('const install=paymentRefund?', 'const install=voucher?withPol108At354:paymentRefund?'),
+      ('const forward=paymentRefund?', 'const forward=voucher?receipt.voucher354Forward:paymentRefund?'),
+      ('if(paymentRefund) {\n    paymentRefund.assertInstallation(receipt,source);', 'if(voucher || paymentRefund) {\n    (voucher??paymentRefund).assertInstallation(receipt,source);')]
+    for before,after in changes:
+        if entry.count(before)!=1: raise SystemExit('POL108_354_ENTRY_ANCHOR')
+        entry=entry.replace(before,after,1)
+    (output/'pol108-354-entry.cjs').write_text(entry)
+    for file in output.rglob('*'):
+        if file.is_file(): file.chmod(0o644)
+    raise SystemExit(0)
 if count not in {'295', '329', '330', '331', '332', '334', '346', '349', '350', '352', '353'}:
     raise SystemExit('POL108_MIGRATION_COUNT')
 historical,archive,common,out=map(Path,(historical,archive,common,out))

@@ -128,7 +128,7 @@ BEGIN
   END IF;
 
   FOR expected IN SELECT * FROM (VALUES
-    ('public.jg_require_contract_direct_upward_source_v2()','bf9ba05391f12deedb29516366e75131bce00b3e1ef4ba030d40e7d9132639d6','453e894e00209ce18445de091601b9f58c5644e7b85a48476a49e338e564df29',
+    ('public.jg_require_contract_direct_upward_source_v2()','8af6a3e3c146a3d3ff4129b9baf1c8b809faec312c01345d8d2c74fdf8015930','365c0a7b5cdd8777a92e70ef88ac1a456493d4413334aa47ca30f25a8bbc3a5a',
       $old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2525f5adb08dac1a782f8bb689c68fa2073f5b72c4cd13df26808fd4660e42b1'$old$,$new$(encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2525f5adb08dac1a782f8bb689c68fa2073f5b72c4cd13df26808fd4660e42b1' AND to_regprocedure('public.jg_check_normal_archive_voucher_v1(text,text,text)') IS NULL
               OR encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='2743ad737af5f75986dd94508e6e0d8a998c8a78b3ce08f023db56b2e7324505'
                 AND EXISTS(SELECT FROM pg_proc h JOIN pg_language language ON language.oid=h.prolang
@@ -144,10 +144,10 @@ BEGIN
                         AND (a.grantee=h.proowner OR EXISTS(SELECT FROM public.jg_normal_generated_archive_activation_binding_v1 b
                           WHERE b.singleton AND b.ordinary_role_oid=a.grantee AND a.grantee=binding."applicationRoleOid")))
                       FROM aclexplode(h.proacl) a)))$new$,2),
-    ('public.jg_upward_archive_catalog_projection_v2()','da70dd04b24f47b535b0123d465ca92b67b87185f846fca89a938a4f455654ed','70e7e6bafbbbade094822d721ab9422f8bb38ef82c4352d29a0ebcdf5c210df7',
-      'bf9ba05391f12deedb29516366e75131bce00b3e1ef4ba030d40e7d9132639d6','453e894e00209ce18445de091601b9f58c5644e7b85a48476a49e338e564df29',1),
-    ('public.jg_upward_direct_archive_admission_v1()','9fab3226f5baba20aa24f790eb1df477e45f062c57ca6175a22b13bda61f790c','eec718b28421b4aef7dfa96a3c2c4d5ec96d2224d7ce34eda0d09a2b77440b14',
-      'da70dd04b24f47b535b0123d465ca92b67b87185f846fca89a938a4f455654ed','70e7e6bafbbbade094822d721ab9422f8bb38ef82c4352d29a0ebcdf5c210df7',1)
+    ('public.jg_upward_archive_catalog_projection_v2()','f1199a1bac7f14d3fc28a5b1ec13ce8dff896707a866624c3153dc0914b23e2d','b1cbe4060e1dc0df6db9f9d5c98e0d1a94e624ddf46ee9f3f0cd21a9c0fb2edc',
+      '8af6a3e3c146a3d3ff4129b9baf1c8b809faec312c01345d8d2c74fdf8015930','365c0a7b5cdd8777a92e70ef88ac1a456493d4413334aa47ca30f25a8bbc3a5a',1),
+    ('public.jg_upward_direct_archive_admission_v1()','7b7020d43b71b1b8519c91548c66d4d3532217702b963581641758bec297a6ff','b723bacc5d6cdf9fe4bd3500151dcc6a3f3e83132dca7d16dccc280b7353fea7',
+      'f1199a1bac7f14d3fc28a5b1ec13ce8dff896707a866624c3153dc0914b23e2d','b1cbe4060e1dc0df6db9f9d5c98e0d1a94e624ddf46ee9f3f0cd21a9c0fb2edc',1)
   ) AS pins(signature,prior_sha,next_sha,anchor,replacement,occurrences)
   LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual

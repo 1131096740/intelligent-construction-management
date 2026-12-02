@@ -4,19 +4,44 @@ import gzip
 import json
 import subprocess
 import sys
+import tempfile
+import re
 
 plan = Path(__file__).resolve().parent
 lane, repo_name, workspace_name, out_name, *opts = sys.argv[1:]
 profile_count = {'--text-direct-330': 330, '--payment-remainder-331': 331, '--upward-archive-332': 332, '--historical-settlement-334': 334,
-                 '--expense-witness-346': 346, '--expense-witness-349': 349, '--signed-settlement-350': 350, '--company-history-352': 352, '--payment-refund-353': 353}
+                 '--expense-witness-346': 346, '--expense-witness-349': 349, '--signed-settlement-350': 350, '--company-history-352': 352, '--payment-refund-353': 353, '--voucher-354': 354}
 qualified_count = profile_count.get(opts[0]) if len(opts) == 2 else None
 if qualified_count is None and opts not in ([], ['--current-320']):
     sys.exit('PROCUREMENT_MODE')
 forward = bool(opts)
 count = qualified_count or (329 if forward else 295)
+voucher = count == 354
+source = json.loads(Path(opts[1]).read_bytes()) if voucher else None
+if voucher and (source.get('mode') != 'voucher-354' or source.get('migrationCount') != 354 or
+                not re.fullmatch(r'[a-f0-9]{40}', source.get('sourceSha', ''))):
+    raise ValueError('PROCUREMENT_SOURCE_COUNT')
 if lane not in ('general16', 'project11'):
     sys.exit('PROCUREMENT_295_MODE')
 repo, workspace, out = map(Path, (repo_name, workspace_name, out_name))
+voucher_runtime_files = frozenset(('services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
+    'services/api/prisma/local-staged-migrations.cjs','services/api/prisma/local-staged-tail-qualification.cjs',
+    'services/api/prisma/task16-current259-access.json','services/api/prisma/task16-current259-archive-install.cjs',
+    'services/api/prisma/task16-current259-catalog.cjs','services/api/prisma/task16-current259-profile.cjs',
+    'services/api/prisma/task16-current259-role-provision.cjs','services/api/prisma/task16-current259-seven-install.cjs',
+    'services/api/prisma/task16-current259-seven-preimage.cjs','services/api/prisma/task16-schema205-scope.cjs',
+    'services/api/prisma/testdata/historical-qualification-schema.cjs','services/api/src/contract/contract-direct-archive-runtime.ts'))
+voucher_changed_delta = frozenset(('package.json','services/api/prisma/database-dynamic-gate-manifest.json',
+    'services/api/prisma/run-database-dynamic-gate-local.cjs','services/api/src/contract/contract-direct-outside-operating-executor-qualification.ts',
+    'services/api/src/contract/contract-direct-pending-source.ts','services/api/src/contract/contract-upward-archive-catalog.ts',
+    'services/api/src/contract/contract-upward-direct-archive-native.ts','services/api/src/contract/contract-upward-direct-source-pins.ts',
+    'services/api/src/file/file-business-binding.ts'))
+voucher_migrations = {}
+if voucher:
+    changes=json.loads((repo/'services/api/prisma/production-install-changes.json').read_bytes())
+    if changes.get('baseCommit')!='37da07d23d38f55ab7395d0ca7667cba4fa7524d':raise ValueError('PROCUREMENT_354_MIGRATIONS')
+    voucher_migrations={f"services/api/prisma/migrations/{row['migration']}/migration.sql":row['candidateSha256'] for row in changes['migrations']}
+    if len(voucher_migrations)!=len(changes['migrations']):raise ValueError('PROCUREMENT_354_MIGRATIONS')
 prior = repo / '.github/task12-install-290/procurement'
 common = repo / '.github/task12-install-295/contract-finance/common'
 port = json.loads((plan / 'port-pins.json').read_bytes())
@@ -116,7 +141,14 @@ for row in json.loads(manifest)['files']:
         archived = proof['expected']
         if isinstance(archived, dict):
             archived = archived[lane]
-        if archived != expected or proof['candidate'] != tested:
+        if voucher and relative.endswith(('.test.cjs','.test.ts','.spec.ts')) and proof['candidate'] != tested:
+            preserved=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
+            if archived != expected or digest(preserved) != proof['candidate']:
+                raise ValueError(f'PROCUREMENT_354_ORIGINAL_TEST_PIN {relative}')
+            write(out / 'workspace' / relative,preserved);seen.add(relative)
+            continue
+        if archived != expected or (proof['candidate'] != tested and not (voucher and relative in voucher_changed_delta and current.is_file() and
+                subprocess.check_output(['git','-C',str(repo),'show',source['sourceSha']+':'+relative]) == read(current))):
             raise ValueError(f'PROCUREMENT_295_CANDIDATE_PIN {relative}')
         seen.add(relative)
         # 角色材料同时是候选增量时，仍须把候选字节送进容器；否则容器会用旧镜像副本，
@@ -126,6 +158,21 @@ for row in json.loads(manifest)['files']:
             staged_role.add(relative)
         elif relative in current_test_fixtures:
             stage_approval_fixture(relative, expected, current, current_test_fixtures[relative])
+        continue
+    if voucher and relative.endswith(('.test.cjs','.test.ts','.spec.ts')) and relative not in original['overlays']:
+        preserved=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
+        if digest(preserved)!=expected:raise ValueError(f'PROCUREMENT_354_ORIGINAL_TEST_PIN {relative}')
+        write(out / 'workspace' / relative,preserved)
+        continue
+    if voucher and (relative in voucher_runtime_files or (relative in voucher_migrations and voucher_migrations[relative]==tested)) and original['overlays'].get(relative) != {'candidate': tested, 'after': expected} and current.is_file() and subprocess.check_output(['git','-C',str(repo),'show',source['sourceSha']+':'+relative]) == read(current):
+        if relative in role_material:
+            write(out / 'workspace' / relative, read(current)); staged_role.add(relative)
+        elif relative in current_test_fixtures:
+            stage_approval_fixture(relative, expected, current, current_test_fixtures[relative])
+        elif relative in original['overlays']:
+            if original['overlays'][relative].get('after') != expected or digest(read(prior / 'overlays' / expected)) != expected:
+                raise ValueError(f'PROCUREMENT_295_ORIGINAL_OVERLAY_PIN {relative}')
+            write(out / 'workspace' / relative, read(prior / 'overlays' / expected))
         continue
     if original['overlays'].get(relative) != {'candidate': tested, 'after': expected}:
         raise ValueError(f'PROCUREMENT_295_ORIGINAL_OVERLAY_PIN {relative}')
@@ -145,7 +192,7 @@ if qualified_count:
     if source['migrationCount'] != count or source['mode'] != opts[0][2:]:
         raise ValueError('PROCUREMENT_SOURCE_COUNT')
     if count >= 332:
-        terminal_count = {332: 1, 334: 3, 346: 15, 349: 18, 350: 19, 352: 21, 353: 22}[count]
+        terminal_count = {332: 1, 334: 3, 346: 15, 349: 18, 350: 19, 352: 21, 353: 22, 354: 23}[count]
         for terminal in source['tails'][-terminal_count:]:
             migration = workspace / 'services/api/prisma/migrations' / terminal['name'] / 'migration.sql'
             if digest(read(migration)) != terminal['sha256']:
@@ -185,11 +232,17 @@ if qualified_count:
                 str(plan/'../company-history-352-profile.cjs')], text=True).strip()
             if digest(read(installer)) != expected:
                 raise ValueError('PROCUREMENT_352_COMPANY_HISTORY_INSTALLER_POSTIMAGE')
-        if count == 353:
+        if count >= 353:
             subprocess.run(['git','apply','--unidiff-zero',str(plan/'../expense-witness/installer-353.patch')],cwd=out,check=True)
             expected=subprocess.check_output(['node','-p','require(process.argv[1]).installerSha256',str(plan/'../payment-refund-353-profile.cjs')],text=True).strip()
             if digest(read(installer)) != expected:
                 raise ValueError('PROCUREMENT_353_INSTALLER_POSTIMAGE')
+        if voucher:
+            with tempfile.TemporaryDirectory(prefix='jg-procurement-354-') as tmp:
+                candidate=Path(tmp)/'material'
+                subprocess.run([sys.executable,str(plan/'../stage-payment-execution.py'),str(repo/'.github/task12-install-290/payment'),str(common),str(candidate),'--voucher-354'],check=True)
+                for name in ('installer.cjs','terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs','upward-archive-332-profile.cjs','historical-takeover-333-profile.cjs','historical-settlement-334-profile.cjs','expense-witness-345-profile.cjs','expense-witness-346-profile.cjs','expense-witness-349-profile.cjs','expense-witness-prefixes.json','signed-settlement-350-profile.cjs','company-history-352-profile.cjs','payment-refund-353-profile.cjs','voucher-354-profile.cjs','candidate-ledger-replacements.json'):
+                    write(out/name,read(candidate/name))
     else:
         write(installer, before)
     role_patch, marker, old_entry = read(plan / 'installer-procurement.patch').rpartition(b'\n@@ -1388,3 ')
@@ -203,7 +256,7 @@ if qualified_count:
 function withProcurement(receipt,consume,lane) {
   const source=require('./contract-finance-source.json');
   const profile=require('./PROFILE_NAME');
-  profile.assertSource(source,source.sourceSha,require('./multi-witness.cjs').final);
+  ASSERT_SOURCE;
   const material=readForward320({
     sourceTree:source.sourceTree,migrations:'/qualification/workspace/services/api/prisma/migrations',tails:source.tails
   },source.migrationCount);
@@ -215,7 +268,8 @@ function withProcurement(receipt,consume,lane) {
 module.exports.withCombined295GeneralProcurement=(receipt,consume)=>withProcurement(receipt,consume,'general16');
 module.exports.withCombined295ProjectProcurement=(receipt,consume)=>withProcurement(receipt,consume,'project11');
 """.replace('PROFILE_NAME',profile_name)
-                 .replace('CONSUME_BODY', "await require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),grantBytes:require('node:fs').readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256})" if count==353 else 'await consume(context)')
+                 .replace('ASSERT_SOURCE', "profile.assertSource(source,source.sourceSha)" if voucher else "profile.assertSource(source,source.sourceSha,require('./multi-witness.cjs').final)")
+                 .replace('CONSUME_BODY', "await require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),grantBytes:require('node:fs').readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256})" if count>=353 else 'await consume(context)')
                  .replace('profile.assertSource(source,source.sourceSha,', 'profile.assertSource(source,' if count >= 334 else 'profile.assertSource(source,source.sourceSha,')
                  .replace('ASSERT_INSTALLATION', {
                      334: 'profile.assertFinanceInstallation(receipt,source)',
@@ -224,6 +278,7 @@ module.exports.withCombined295ProjectProcurement=(receipt,consume)=>withProcurem
                      350: "require('./historical-settlement-334-profile.cjs').assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)})",
                      352: "require('./historical-settlement-334-profile.cjs').assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)})",
                      353: "require('./historical-settlement-334-profile.cjs').assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)})",
+                     354: "require('./historical-settlement-334-profile.cjs').assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)})",
                  }.get(count, 'profile.assertInstallation(receipt,source)')))
     installer_pin = {
         334: '56e3855710cb8d049a33f02421d85feedf5186a9130c9aa6a52b6cb29648cc16',

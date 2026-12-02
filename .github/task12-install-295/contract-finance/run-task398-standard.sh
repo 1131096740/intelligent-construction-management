@@ -2,12 +2,12 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == competition-353 || $5 == ledger-loss-353 || $5 == standard-353 || $5 == text-direct-353 || $5 == funded-352 || $5 == funded-353 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || $# == 5 || ( $# == 6 && ( $5 == standard-354 || $5 == funded-354 || $5 == text-direct-354 || $5 == competition-353 || $5 == ledger-loss-353 || $5 == standard-353 || $5 == text-direct-353 || $5 == funded-352 || $5 == funded-353 || $5 == ledger-loss-346 || $5 == competition-346 || $5 == ledger-loss-352 || $5 == competition-352 || $5 == standard-346 || $5 == text-direct-346 || $5 == standard-349 || $5 == text-direct-349 || $5 == standard-352 || $5 == text-direct-352 ) && $6 == --host-only ) ]] || exit 64
 variant=${5-}
 funded=false
-if [[ $variant == funded-352 || $variant == funded-353 ]]; then funded=true; variant=text-direct-${variant##*-}; fi
+if [[ $variant == funded-352 || $variant == funded-353 || $variant == funded-354 ]]; then funded=true; variant=text-direct-${variant##*-}; fi
 case "$variant" in
-  ''|competition-353|ledger-loss-353|standard-353|text-direct-353|standard-330|standard-331|standard-332|standard-334|standard-346|text-direct-346|standard-349|text-direct-349|standard-352|text-direct-352|ledger-loss-330|ledger-loss-331|ledger-loss-332|ledger-loss-346|ledger-loss-352|competition-331|competition-332|competition-346|competition-352) ;;
+  ''|standard-354|text-direct-354|competition-353|ledger-loss-353|standard-353|text-direct-353|standard-330|standard-331|standard-332|standard-334|standard-346|text-direct-346|standard-349|text-direct-349|standard-352|text-direct-352|ledger-loss-330|ledger-loss-331|ledger-loss-332|ledger-loss-346|ledger-loss-352|competition-331|competition-332|competition-346|competition-352) ;;
   *) exit 64 ;;
 esac
 [[ $# == 4 || -n $variant ]] || exit 64
@@ -22,13 +22,15 @@ scope=task398-standard
 
 count=$(node -e '
   const source=require(process.argv[1]);
-  const count=source.mode==="payment-refund-353"?353:source.mode==="company-history-352"?352:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
+  const count=source.mode==="voucher-354"?354:source.mode==="payment-refund-353"?353:source.mode==="company-history-352"?352:source.mode==="expense-witness-349"?349:source.mode==="expense-witness-346"?346:source.mode==="historical-settlement-334"?334:source.mode==="upward-archive-332"?332:source.mode==="payment-remainder-331"?331:source.mode==="text-direct-330"?330:source.mode==="current-320"?329:295;
   if(source.sourceSha!==process.argv[2]||source.migrationCount!==count)process.exit(1);
   if(count===332)require(process.argv[3]).assertSource(source,process.argv[2],require(process.argv[4]).final);
   if(count===334) require(process.argv[5]).assertSource(source,require(process.argv[4]).final);
-  if(count>=346) require(process.argv[6]+(count===353?"/payment-refund-353-profile.cjs":count===352?"/company-history-352-profile.cjs":"/expense-witness-"+count+"-profile.cjs")).assertSource(source,require(process.argv[4]).final);
+  if(count===354) require(process.argv[6]+"/voucher-354-profile.cjs").assertSource(source,process.argv[2]);
+  if(count>=346 && count!==354) require(process.argv[6]+(count===353?"/payment-refund-353-profile.cjs":count===352?"/company-history-352-profile.cjs":"/expense-witness-"+count+"-profile.cjs")).assertSource(source,require(process.argv[4]).final);
   console.log(count);
 ' "$prepared/source.json" "$sha" "$plan/upward-archive-332-profile.cjs" "$common/multi-witness.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan")
+if [[ $count == 354 && $variant != standard-354 && $variant != text-direct-354 ]]; then exit 64; fi
 if [[ $count == 346 && $variant != ledger-loss-346 && $variant != competition-346 && $variant != standard-346 && $variant != text-direct-346 ]]; then exit 64; fi
 if [[ $count == 353 && $variant != text-direct-353 && $variant != standard-353 && $variant != competition-353 && $variant != ledger-loss-353 ]]; then exit 64; fi
 if [[ $count == 352 && $variant != standard-352 && $variant != text-direct-352 && $variant != ledger-loss-352 && $variant != competition-352 ]]; then exit 64; fi
@@ -43,15 +45,15 @@ fi
 case "$variant" in
   ledger-loss-*) purpose=TASK398_LEDGER_LOSS_EXACT_$count ;;
   competition-*) purpose=TASK398_COMPETITION_EXACT_$count ;;
-  text-direct-346|text-direct-349|text-direct-352|text-direct-353) purpose=TASK425_TEXT_DIRECT_FINANCE_$count ;;
+  text-direct-346|text-direct-349|text-direct-352|text-direct-353|text-direct-354) purpose=TASK425_TEXT_DIRECT_FINANCE_$count ;;
   '') if (( count >= 330 )); then purpose=TASK425_TEXT_DIRECT_FINANCE_$count; fi ;;
 esac
 if [[ $funded == true ]]; then purpose=TASK400_FUNDED_OWNER_$count; fi
-if [[ $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
+if [[ $variant == standard-354 || $variant == text-direct-354 || $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
   [[ $plan == "$repo/.github/task12-install-295/contract-finance" && $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan" "$repo/.github/task12-install-290/standard/fixtures") ]] || exit 65
-  cmp -s "$prepared/source.json" <(node "$plan/check-ledger.cjs" "$repo" "$sha" "$(if [[ $count == 353 ]]; then printf %s --payment-refund-353; elif [[ $count == 352 ]]; then printf %s --company-history-352; else printf %s "--expense-witness-$count"; fi)") || exit 65
-  node - "$plan/$(if [[ $count == 353 ]]; then printf %s payment-refund-353; elif [[ $count == 352 ]]; then printf %s company-history-352; else printf %s "expense-witness-$count"; fi)-profile.cjs" "$prepared/prepared/context/workspace" <<'JS'
+  cmp -s "$prepared/source.json" <(node "$plan/check-ledger.cjs" "$repo" "$sha" "$(if [[ $count == 354 ]]; then printf %s --voucher-354; elif [[ $count == 353 ]]; then printf %s --payment-refund-353; elif [[ $count == 352 ]]; then printf %s --company-history-352; else printf %s "--expense-witness-$count"; fi)") || exit 65
+  node - "$plan/$(if [[ $count == 354 ]]; then printf %s voucher-354; elif [[ $count == 353 ]]; then printf %s payment-refund-353; elif [[ $count == 352 ]]; then printf %s company-history-352; else printf %s "expense-witness-$count"; fi)-profile.cjs" "$prepared/prepared/context/workspace" <<'JS'
 const [profile,workspace]=process.argv.slice(2);
 require(profile).assertRuntimeBaseline(
   require(workspace+'/services/api/prisma/migration-baseline.cjs'));
@@ -66,8 +68,14 @@ if [[ ${6:-} != --host-only ]]; then
 fi
 
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-finance-$scope.XXXXXXXX")
+candidate="$work/candidate"
+stage_args=()
+if (( count == 354 )); then
+  python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$common" "$candidate" --voucher-354
+  stage_args=(--voucher-354)
+fi
 python3 "$plan/stage-task398-standard.py" \
-  "$repo/.github/task12-install-290/standard/fixtures" "$prepared/prepared/context/workspace" "$work" > "$work/overlay-files.txt"
+  "$repo/.github/task12-install-290/standard/fixtures" "$prepared/prepared/context/workspace" "$work" ${stage_args[@]+"${stage_args[@]}"} > "$work/overlay-files.txt"
 overlay_files=()
 while IFS= read -r file; do overlay_files+=("$file"); done < "$work/overlay-files.txt"
 [[ ${#overlay_files[@]} == 6 ]] || exit 65
@@ -152,15 +160,23 @@ if (( count >= 330 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-352.patch"
         [[ $(runner_sha) == 90827d89e52a47c6a11ab90a2ebe18b3ca2612b2eed185594360f5ee15b823b3 ]] || exit 65
       fi
-      if (( count == 353 )); then
+      if (( count == 353 || count == 354 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-353.patch"
         [[ $(runner_sha) == d78b8c17acb67fff45cf9041029181f9d7b92cdca3b29b156235e763f5e655b9 ]] || exit 65
-        if [[ $variant == standard-353 || $funded == true ]]; then
+        if [[ $variant == standard-353 || $count == 354 || $funded == true ]]; then
           patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-mode-353.patch"
           [[ $(runner_sha) == d2bb4b7b0a216db108339622633fa5d897f38c8e62af5460f8560821a66c683c ]] || exit 65
         fi
       fi
-      if [[ -z $variant || $variant == text-direct-353 || $variant == text-direct-346 || $variant == text-direct-349 || $variant == text-direct-352 ]]; then
+      if (( count == 354 )); then
+        patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-354.patch"
+        node - "$runner" "$candidate/candidate-ledger-replacements.json" <<'JS'
+const fs=require('node:fs');const [file,map]=process.argv.slice(2);let text=fs.readFileSync(file,'utf8');
+for(const [before,after] of Object.entries(JSON.parse(fs.readFileSync(map,'utf8')))) text=text.split(before).join(after);
+fs.writeFileSync(file,text);
+JS
+      fi
+      if [[ -z $variant || $variant == text-direct-354 || $variant == text-direct-353 || $variant == text-direct-346 || $variant == text-direct-349 || $variant == text-direct-352 ]]; then
         relative=services/api/src/database/task16-text-agreement-payments.http.pg.spec.ts
         spec="$work/$relative"
         cp "$prepared/prepared/context/workspace/$relative" "$spec"
@@ -183,7 +199,7 @@ if (( count >= 330 )); then
           patch --batch --forward --fuzz=0 --silent "$spec" < "$plan/task398-text-direct-spec-352.patch"
           [[ $(sha256sum "$spec" | cut -d' ' -f1) == bae817eac5998e821488367c757e4897c16a26bdad57678ef8d6608ede5bce74 ]] || exit 65
         fi
-        if (( count == 353 )); then
+        if (( count == 353 || count == 354 )); then
           patch --batch --forward --fuzz=0 --silent "$spec" < "$plan/task398-text-direct-spec-353.patch"
           [[ $(sha256sum "$spec" | cut -d' ' -f1) == c238fc6996f42ab02dcc053e537e360c2dfa1e9993dd151c9fafd0b3443401e2 ]] || exit 65
         fi
@@ -195,21 +211,22 @@ if (( count >= 330 )); then
 fi
 
 entry="$plan/task398-standard-entry.cjs"
+if (( count == 354 )); then entry="$candidate/task398-standard-entry-354.cjs"; fi
 if [[ $funded == true ]]; then
   sample=services/api/src/database/issue400-funded-correction.http.pg.spec.ts
   cp "$prepared/prepared/context/workspace/$sample" "$work/$sample"
   chmod 0644 "$work/$sample"
-  if (( count == 353 )); then
-    node - "$work/$sample" <<'JS'
+  if (( count == 353 || count == 354 )); then
+    node - "$work/$sample" "$count" <<'JS'
 const fs=require('node:fs'), file=process.argv[2];
 const source=fs.readFileSync(file,'utf8');
 const before='const expectedCount = 352;';
 if(source.split(before).length!==2)throw Error('TASK400_353_CASE_BINDING');
-fs.writeFileSync(file,source.replace(before,'const expectedCount = 353;'));
+fs.writeFileSync(file,source.replace(before,'const expectedCount = '+process.argv[3]+';'));
 JS
   fi
   overlay_files+=("$sample")
-  node - "$runner" "$plan/task398-standard-entry.cjs" "$work/funded-entry.cjs" "$count" <<'JS'
+  node - "$runner" "$entry" "$work/funded-entry.cjs" "$count" <<'JS'
 const fs=require('node:fs');
 const [runner,entry,out,count]=process.argv.slice(2);
 let text=fs.readFileSync(runner,'utf8');
@@ -225,7 +242,7 @@ for (const [before,after] of [
 }
 fs.writeFileSync(runner,text);
 let source=fs.readFileSync(entry,'utf8');
-if(count==='353') {
+if(count==='353'||count==='354') {
  const anchor='    assert.deepEqual(receipt.finance,{passed:1,skipped:0});';
  if(source.split(anchor).length!==2)throw Error('TASK400_353_ENTRY_BINDING');
  source=source.replace(anchor,anchor+'\n    assert.equal(receipt.refund353GrantsRestored,true);\n    assert.equal(receipt.refund353GuardsPreserved,true);');
@@ -243,7 +260,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$(if (( count == 354 )); then printf %s "$prepared/prepared/context/workspace"; else printf %s "$prepared/prepared/product/intermediate"; fi),dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -273,7 +290,7 @@ if (( count >= 334 )); then
       git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-352.patch"
       expected_installer=$(node -p 'require(process.argv[1]).installerSha256' "$plan/company-history-352-profile.cjs")
       [[ $(sha256sum "$installer" | cut -d' ' -f1) == "$expected_installer" ]] || exit 65
-      if (( count == 353 )); then
+      if (( count == 353 || count == 354 )); then
         git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-353.patch"
         [[ $(sha256sum "$installer" | cut -d' ' -f1) == $(node -p 'require(process.argv[1]).installerSha256' "$plan/payment-refund-353-profile.cjs") ]] || exit 65
         args+=(--mount "type=bind,src=$plan/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly")
@@ -282,9 +299,10 @@ if (( count >= 334 )); then
         args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
       done
     fi
+    if (( count == 354 )); then installer="$candidate/installer.cjs"; fi
     chmod 0644 "$installer"
     if [[ ${6:-} == --host-only ]]; then
-      if [[ $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
+      if [[ $variant == standard-354 || $variant == text-direct-354 || $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
         node --check "$runner"
         node --check "$installer"
         node --check "$entry"
@@ -303,9 +321,26 @@ if (( count >= 334 )); then
     args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/$file,readonly")
   done
 fi
+if (( count == 354 )); then
+  for i in "${!args[@]}"; do
+    for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+      old_mount="type=bind,src=$plan/$file,dst=/qualification/$file,readonly"
+      if [[ ${args[$i]} == "$old_mount" && -f $candidate/$file ]]; then args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"; fi
+    done
+  done
+  for file in payment-execution-349.cjs payment-execution-350.cjs payment-execution-352.cjs payment-execution-353.cjs finance-adjacent-payment-353.cjs; do
+    source_file="$plan/$file"; if [[ -f $candidate/$file ]]; then source_file="$candidate/$file"; fi
+    args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
+  done
+  args+=(--mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
+  args+=(--mount "type=bind,src=$candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly"
+    --mount "type=bind,src=$candidate/payment-execution-354.cjs,dst=/qualification/payment-execution-354.cjs,readonly")
+fi
 args+=(--mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if (( count == 354 )) && [[ $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ]]; then source_file="$candidate/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 for file in "${overlay_files[@]}"; do
   args+=(--mount "type=bind,src=$work/$file,dst=/qualification/workspace/$file,readonly")

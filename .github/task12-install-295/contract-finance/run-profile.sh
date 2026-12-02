@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 case $#:${5-}:${6-} in
-  5:--signed-settlement-350:|6:--signed-settlement-350:--host-only|5:--company-history-352:|6:--company-history-352:--host-only|5:--payment-refund-353:|6:--payment-refund-353:--host-only)
+  5:--signed-settlement-350:|6:--signed-settlement-350:--host-only|5:--company-history-352:|6:--company-history-352:--host-only|5:--payment-refund-353:|6:--payment-refund-353:--host-only|5:--voucher-354:|6:--voucher-354:--host-only)
     [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64 ;;
   *)
     [[ $# == 4 || ( $# == 5 && $5 == --expense-witness-34[69] ) ||
@@ -22,25 +22,25 @@ finance="$root/.github/task12-install-295/contract-finance"
 common="$finance/common"
 workspace="$prepared/prepared/context/workspace"
 mode=${5-}
-if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
   [[ $plan == "$finance" ]] || exit 65
 fi
-if [[ $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+if [[ $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
   [[ -z $(git -C "$root" status --porcelain --untracked-files=all -- "$plan" "$historical") ]] || exit 65
   node "$plan/check-ledger.cjs" "$root" "$sha" "$5" | cmp -s "$prepared/source.json" - || exit 65
 fi
 node - "$prepared/source.json" "$sha" "$prior/remaining-special.json" "$historical" "$workspace" "$common/multi-witness.cjs" "$plan/upward-archive-332-profile.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan" "${5-}" <<'JS'
 const [sourceFile,sha,profilesFile,prior,workspace,terminalFile,upwardProfile,historicalProfile,plan,option]=process.argv.slice(2);
 const source=require(sourceFile),terminal=require(terminalFile);
-const count=source.mode==='payment-refund-353'?353:source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
+const count=source.mode==='voucher-354'?354:source.mode==='payment-refund-353'?353:source.mode==='company-history-352'?352:source.mode==='signed-settlement-350'?350:source.mode==='expense-witness-349'?349:source.mode==='expense-witness-346'?346:source.mode==='historical-settlement-334'?334:source.mode==='upward-archive-332'?332:source.mode==='payment-remainder-331'?331:source.mode==='text-direct-330'?330:source.mode==='current-320'?329:295;
 if(source.sourceSha!==sha||source.migrationCount!==count||
   (count>=346?option!=='--'+source.mode:option!=='')||
-  (count!==295?source.predecessor.ledgerSha256:source.ledgerSha256)!==terminal.final)process.exit(65);
+  (count!==295?source.predecessor.ledgerSha256:source.ledgerSha256)!==(count===354?require(plan+'/voucher-354-profile.cjs').prefixes[295]:terminal.final))process.exit(65);
 if(count===332) require(upwardProfile).assertSource(source,sha,terminal.final);
 if(count===334) require(historicalProfile).assertSource(source,terminal.final);
 if(count>=346){
   const profile=require(plan+'/'+source.mode+'-profile.cjs');
-  profile.assertSource(source,terminal.final);
+  profile.assertSource(source,count===354?source.sourceSha:terminal.final);
   require(plan+'/bank/migration-inputs-346.cjs')(workspace+'/services/api',source,profile);
 }
 const pins=require(profilesFile).profile.mounts;
@@ -64,14 +64,16 @@ git -C "$root" show "$sha:.github/task12-install-295/contract-finance/common/ins
   cmp -s - "$common/installer.cjs" || exit 65
 
 upward_mount=()
-if [[ $mode != --expense-witness-34[69] && $mode != --signed-settlement-350 && $mode != --company-history-352 && $mode != --payment-refund-353 ]]; then
+if [[ $mode != --expense-witness-34[69] && $mode != --signed-settlement-350 && $mode != --company-history-352 && $mode != --payment-refund-353 && $mode != --voucher-354 ]]; then
   upward_mount=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
+product="$prepared/prepared/product/intermediate"
+[[ ${5-} != --voucher-354 ]] || product="$prepared/prepared/context/workspace"
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$product,dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/product/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
@@ -84,6 +86,7 @@ for file in remaining-retained.cjs fixtures.json project-profile-original-seed.s
   args+=(--mount "type=bind,src=$historical/$file,dst=/qualification/$file,readonly")
 done
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
+  if [[ ${5-} == --voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then continue; fi
   args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
 done
 source "$plan/remaining-installer-mounts.sh"

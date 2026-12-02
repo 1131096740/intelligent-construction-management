@@ -190,7 +190,7 @@ function witnessSql(recipe, nonce) {
       'relation', ${relationRow(expected)}, 'columns', ${columns(expected)}, 'triggers', ${triggers(expected)}, 'checks', ${checks(expected)}));`;
 }
 
-function renderCurrent259SevenPreimage(nonce) {
+function renderPreimage(nonce, ownerGuard) {
   need(validNonce(nonce), "nonce");
   const recipe = sourceRecipe();
   const columnDefinitions = recipe.columns.map(({ name, sqlType }) =>
@@ -206,7 +206,7 @@ BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'serializable'
      OR pg_catalog.current_setting('transaction_read_only') <> 'off'
      OR pg_catalog.current_setting('server_version_num')::int / 10000 <> 16
-     OR current_user <> 'jg_task01_owner' OR current_user <> session_user THEN
+     OR ${ownerGuard} OR current_user <> session_user THEN
     RAISE EXCEPTION USING MESSAGE = 'TASK16_CURRENT259_SEVEN_PREIMAGE', ERRCODE = '55000';
   END IF;
 END
@@ -217,6 +217,17 @@ $jg_current259_seven$;`;
     witnessSql: witnessSql(recipe, nonce),
     cleanupSql: `DROP TABLE ${TEMP};`,
   });
+}
+
+function renderCurrent259SevenPreimage(nonce) {
+  return renderPreimage(nonce, "current_user <> 'jg_task01_owner'");
+}
+
+// The production caller supplies the owner OID observed for the frozen backup.
+// A matching session must still be the current database owner at execution.
+function renderProduction259SevenPreimage(nonce, ownerOid) {
+  need(validOid(ownerOid), 'owner');
+  return renderPreimage(nonce, `current_user::pg_catalog.regrole::oid <> ${ownerOid}::oid OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database() AND datdba = ${ownerOid}::oid)`);
 }
 
 
@@ -358,4 +369,4 @@ function parseCurrent259SevenPreimage(json, ownerOid, nonce) {
   return freezeJson({ nonce, version, publicOid, ownerOid, guards, actual });
 }
 
-module.exports = Object.freeze({ renderCurrent259SevenPreimage, parseCurrent259SevenPreimage, describeCurrent259SevenPreimageFailure });
+module.exports = Object.freeze({ renderCurrent259SevenPreimage, renderProduction259SevenPreimage, parseCurrent259SevenPreimage, describeCurrent259SevenPreimageFailure });

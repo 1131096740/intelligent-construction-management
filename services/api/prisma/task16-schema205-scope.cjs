@@ -34,13 +34,15 @@ function schema205BaselineDeltaSql(body){
  AND p.proconfig=ARRAY['search_path=pg_catalog']::text[] AND p.prosrc=${quote(body)})`;
 }
 
-function schema205SevenDeltaSql(){
+function schema205SevenDeltaSql(ownerOid){
+ if(ownerOid!==undefined&&(!oid(ownerOid)||BigInt(ownerOid)>0xffffffffn))throw new Error('TASK16_SCHEMA205_OWNER');
+ const routine=ownerOid===undefined?fixedRoutine:fixedRoutine.replace("p.proowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='jg_task01_owner')",`p.proowner=${ownerOid}::oid`);
  const action=(type,name)=>`(SELECT t.oid::text FROM pg_catalog.pg_trigger t
  WHERE t.tgrelid=k.confrelid AND t.tgconstraint=k.oid AND t.tgconstrrelid=k.conrelid AND t.tgconstrindid=k.conindid
  AND t.tgfoid=pg_catalog.to_regprocedure('pg_catalog."${name}"()') AND t.tgtype=${type} AND t.tgenabled='O' AND t.tgisinternal AND ${noFilters})`;
  const guard=`(SELECT t.oid::text FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
  WHERE t.tgrelid=k.confrelid AND t.tgname='${voucherGuard}' AND t.tgtype=27 AND t.tgenabled='O' AND ${ordinaryTrigger} AND ${noFilters}
- AND p.oid=pg_catalog.to_regprocedure('public.jg_registered_payment_voucher_file_immutable()') AND ${fixedRoutine}
+ AND p.oid=pg_catalog.to_regprocedure('public.jg_registered_payment_voucher_file_immutable()') AND ${routine}
  AND p.proconfig=ARRAY['search_path=pg_catalog, public, pg_temp']::text[]
  AND pg_catalog.encode(public.digest(pg_catalog.convert_to(p.prosrc,'UTF8'),'sha256'),'hex')='91b57f66e67bb1d888d1d0e8803cabbe08c289b01d2a6e810bfa69fe82a48d62')`;
  return `(SELECT pg_catalog.jsonb_build_object('foreignKey',k.oid::text,'voucherGuard',${guard},

@@ -37,7 +37,7 @@ BEGIN
       (guard_oid,'201e27822be844d1dd011af29bb724d74e54394ce44a80b94cc70ffc94f2e7dd','pg_catalog.trigger',false,false),
       (stage_oid,'469a0638a339626b8d2ca710c7b541e984063d1915c1267c4b0fba4826b6f555','pg_catalog.text',false,true),
       (helper_oid,'34bd477aa0de10f43a18ee80f9f9ec9c52ad381b52244a119c739a37d73db51a','pg_catalog.void',true,false),
-      (tls_install_oid,'523a4f2da1a121fb1ecbbcbcb05365e4990336c05c6f550ccac094b8162714a2','pg_catalog.void',false,false)
+      (tls_install_oid,'3d61e2fa27fc2047349d776d63a10705b3d42ac6feed49b86ae98e36684a49f6','pg_catalog.void',false,false)
     ) expected(routine_oid,body_sha,result_type,is_definer,is_strict)
       JOIN pg_catalog.pg_proc p ON p.oid=expected.routine_oid AND p.pronamespace=namespace_oid AND p.proowner=anchor
         AND p.prokind='f' AND p.prorettype=pg_catalog.to_regtype(expected.result_type)
@@ -77,7 +77,7 @@ BEGIN
   IF 3<>(SELECT count(*) FROM (VALUES
     (guard_oid,'d67e9870c2f11a8a2cfdb53360c1b93adeaf4bd2db653a7d0dd9f12004651f70'),
     (stage_oid,'3e0ef5c3c539a573c86cbf0a50d20cc2a88f8641b7825ca2ff91ee7b21a0bc36'),
-    (tls_install_oid,'a6d9ae6409482eb52cf6d611558436b8bdeeb580a06f56fd6b6f0e03afa8a54f')
+    (tls_install_oid,'e04d3e9edecf8d77ae25987b6f780c5bbf3aed0dfc905841bd3330578231e10e')
   ) expected(routine_oid,body_sha)
     JOIN pg_catalog.pg_proc p ON p.oid=expected.routine_oid AND p.proowner=anchor
       AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex')=expected.body_sha

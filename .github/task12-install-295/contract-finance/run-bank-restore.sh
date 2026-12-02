@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-if [[ ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 ]]; then
+if [[ ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 || ${5-} == --voucher-354 ]]; then
   [[ ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || exit 64
   case "$4:$#" in
     bank:5|restore:6) ;;
@@ -21,11 +21,11 @@ sha=$2
 lane=$4
 mode=${5-}
 precision_bank=false
-if [[ $lane == bank && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ) ]]; then
+if [[ $lane == bank && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ) ]]; then
   precision_bank=true
 fi
 precision_restore=false
-if [[ $lane == restore && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ) ]]; then
+if [[ $lane == restore && ( $mode == --expense-witness-34[69] || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ) ]]; then
   precision_restore=true
 fi
 bank_args=()
@@ -48,8 +48,8 @@ node - "$prepared/source.json" "$sha" "$plan" ${bank_args[@]+"${bank_args[@]}"} 
 const [source,sha,plan,mode]=process.argv.slice(2);
 const candidate=require(source),m=require(plan+'/common/multi-witness.cjs');
 if(candidate.sourceSha!==sha)process.exit(65);
-if(['--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353'].includes(mode)) {
-  require(plan+'/'+mode.slice(2)+'-profile.cjs').assertSource(candidate,m.final);
+if(['--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353','--voucher-354'].includes(mode)) {
+  require(plan+'/'+mode.slice(2)+'-profile.cjs').assertSource(candidate,mode==='--voucher-354'?sha:m.final);
 } else if(mode==='--historical-settlement-334') {
   require(plan+'/historical-settlement-334-profile.cjs').assertSource(candidate,m.final);
 } else if(mode==='--upward-archive-332') {
@@ -86,14 +86,14 @@ if [[ $precision_restore == true ]]; then
 const [plan,oldFile,prepared,mode]=process.argv.slice(2);
 const assert=require('node:assert/strict');
 const count=mode.split('-').at(-1);
-const exact=require(plan+'/restore/exact-'+count+'.cjs');
+const exact=count==='354'?require(plan+'/restore/exact-353.cjs').candidate354(require(plan+'/voucher-354-profile.cjs')):require(plan+'/restore/exact-'+count+'.cjs');
 const old=require(oldFile),current=require(prepared+'/source.json');
 assert.equal(old.sourceSha,exact.fixtureSha,'BACKUP'+count+'_PREDECESSOR_SHA');
 assert.equal(exact.hash(require('node:fs').readFileSync(oldFile)),exact.fixtureSourceSha256,'BACKUP'+count+'_PREDECESSOR_BYTES');
 const profile=require(plan+'/'+mode+'-profile.cjs');
-profile.assertSource(current,old.ledgerSha256);
+profile.assertSource(current,count==='354'?current.sourceSha:old.ledgerSha256);
 const prisma=prepared+'/prepared/context/workspace/services/api/prisma';
-if (count==='350'||count==='352'||count==='353') profile.assertRuntimeBaseline(require(prisma+'/migration-baseline.cjs'));
+if (count==='350'||count==='352'||count==='353'||count==='354') profile.assertRuntimeBaseline(require(prisma+'/migration-baseline.cjs'));
 exact.assertMigrationBytes(prisma+'/migrations',current);
 JS
 elif [[ $lane == restore && ( $mode == --text-direct-330 || $mode == --payment-remainder-331 || $mode == --upward-archive-332 || $mode == --historical-settlement-334 ) ]]; then
@@ -131,7 +131,28 @@ fi
 out=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-contract-finance-$lane.XXXXXXXX")
 printf '%s\n' "$out"
 overlay="$out/overlay"
-python3 "$plan/stage-overlays.py" "$prepared/prepared/context/workspace" "$overlay" "$lane" ${bank_args[@]+"${bank_args[@]}"}
+candidate="$out/candidate"
+if [[ $mode == --voucher-354 ]]; then
+  repo=$(git -C "$plan" rev-parse --show-toplevel)
+  python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$plan/common" "$candidate" --voucher-354
+fi
+stage_bank_args=("${bank_args[@]}")
+if [[ $lane == bank && $mode == --voucher-354 ]]; then stage_bank_args=(--voucher-354 "$sha"); fi
+python3 "$plan/stage-overlays.py" "$prepared/prepared/context/workspace" "$overlay" "$lane" ${stage_bank_args[@]+"${stage_bank_args[@]}"}
+if [[ $mode == --voucher-354 ]]; then
+  if [[ $lane == bank ]]; then
+    node - "$plan/bank/staging-353.json" "$overlay/bank/execution-files.json" "$out/bank-staging-354.json" <<'JS'
+const fs=require('node:fs'),crypto=require('node:crypto');const [base,file,out]=process.argv.slice(2),row=JSON.parse(fs.readFileSync(base));
+row['bank/execution-files.json'].sha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');fs.writeFileSync(out,JSON.stringify(row));
+JS
+  else
+    mkdir -p "$out/restore354"
+    node - "$plan/restore" "$out/restore354" "$candidate/candidate-ledger-replacements.json" <<'JS'
+const fs=require('node:fs'),path=require('node:path');const [src,dst,mapfile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapfile));
+for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.json']) {let text=fs.readFileSync(path.join(src,name),'utf8');for(const [a,b] of Object.entries(map))text=text.split(a).join(b);fs.writeFileSync(path.join(dst,name),text);}
+JS
+  fi
+fi
 installer="$plan/common/installer.cjs"
 if [[ $mode == --historical-settlement-334 || $precision_bank == true || $precision_restore == true ]]; then
   installer_mode=historical-settlement-334
@@ -141,19 +162,20 @@ if [[ $mode == --historical-settlement-334 || $precision_bank == true || $precis
 fi
 if [[ $precision_bank == true || $precision_restore == true ]]; then
   git -C "$out" apply --unidiff-zero "$plan/expense-witness/installer.patch"
-  if [[ $mode == --expense-witness-349 || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+  if [[ $mode == --expense-witness-349 || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
     git -C "$out" apply --unidiff-zero "$plan/expense-witness/installer-349.patch"
   fi
-  if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+  if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
     git -C "$out" apply --unidiff-zero "$plan/expense-witness/installer-350.patch"
   fi
-  if [[ $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+  if [[ $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
     git -C "$out" apply --unidiff-zero "$plan/expense-witness/installer-352.patch"
   fi
-  if [[ $mode == --payment-refund-353 ]]; then
+  if [[ $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
     git -C "$out" apply --unidiff-zero "$plan/expense-witness/installer-353.patch"
   fi
   chmod 0644 "$installer"
+  if [[ $mode == --voucher-354 ]]; then installer="$candidate/installer.cjs"; fi
   node - "$plan/${mode#--}-profile.cjs" "$installer" <<'JS'
 const [profile,installer]=process.argv.slice(2);
 const bytes=require('node:fs').readFileSync(installer);
@@ -163,10 +185,10 @@ JS
 fi
 if [[ $precision_restore == true ]]; then
   count=${mode##*-}
-  cat "$plan/restore/installer-$count-tail.cjs" >> "$installer"
-  node - "$plan/restore/exact-$count.cjs" "$installer" <<'JS'
-const [module,installer]=process.argv.slice(2);
-const {hash,installerSha256}=require(module);
+  if [[ $count == 354 ]]; then installer="$candidate/restore-installer.cjs"; else cat "$plan/restore/installer-$count-tail.cjs" >> "$installer"; fi
+  node - "$plan/restore/exact-$(if [[ $count == 354 ]]; then printf 353; else printf %s "$count"; fi).cjs" "$installer" "$count" "$plan/voucher-354-profile.cjs" <<'JS'
+const [module,installer,count,profile]=process.argv.slice(2);
+const exact=require(module);const {hash,installerSha256}=count==='354'?exact.candidate354(require(profile)):exact;
 require('node:assert/strict').equal(hash(require('node:fs').readFileSync(installer)),installerSha256,'BACKUP346_INSTALLER_SHA');
 JS
 fi
@@ -190,12 +212,12 @@ const receipt={status:'BACKUP'+current.migrationCount+'_HOST_INPUTS_VERIFIED',ca
   ...(current.mode==='historical-settlement-334'?{
     predecessor332:current.predecessor332,predecessor333:current.predecessor333,installerSha256:hash(installer)
   }:{}),
-  ...(['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'].includes(current.mode)?{
+  ...(['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353','voucher-354'].includes(current.mode)?{
     ...(current.predecessor346?{predecessor346:current.predecessor346}:{}),
     ...(current.predecessor349?{predecessor349:current.predecessor349}:{}),
     predecessor334:current.predecessor334,installerSha256:hash(installer),
     canonicalInstallerSha256:require(plan+'/'+profile).installerSha256,
-    exactRestoreSha256:hash(plan+'/restore/exact-'+current.migrationCount+'.cjs')
+    exactRestoreSha256:hash(plan+'/restore/exact-'+(current.migrationCount===354?353:current.migrationCount)+'.cjs')
   }:{}),
   fixturePredecessorSha:old.sourceSha,fixturePredecessorSourceSha256:hash(oldFile),candidateSourceSha256:hash(currentFile),
   appInputsSha256:hash(out+'/overlay/restore/app-inputs.json'),
@@ -223,12 +245,16 @@ mount_tree(){
     if [[ -n $replacement_installer && $file == "$directory/installer.cjs" ]]; then
       readonly_mount "$replacement_installer" "$target/installer.cjs"
     else
-      readonly_mount "$file" "$target/${file#"$directory/"}"
+      relative=${file#"$directory/"}
+      if [[ $mode == --voucher-354 && -f $candidate/$relative ]]; then file="$candidate/$relative"; fi
+      readonly_mount "$file" "$target/$relative"
     fi
   done < <(find "$directory" -type f -print0)
 }
 readonly_mount "$prepared/prepared/product/predecessor" /qualification/product289
-readonly_mount "$prepared/prepared/product/intermediate" /qualification/product
+product="$prepared/prepared/product/intermediate"
+if [[ $lane == bank && $mode == --voucher-354 ]]; then product="$prepared/prepared/context/workspace"; fi
+readonly_mount "$product" /qualification/product
 readonly_mount "$prepared/prepared/product/successor.sql" /qualification/successor.sql
 readonly_mount "$prepared/source.json" /qualification/hosted-source.json
 readonly_mount "$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql" /qualification/terminal.sql
@@ -237,33 +263,40 @@ readonly_mount "$prepared/tails/20261119003800_company_transfer_ordinary_loan_mu
 mount_tree "$plan/common" /qualification "$installer"
 if [[ $lane == bank ]]; then
   for file in named-bank-ci.cjs original-titles.json failure-projection.cjs; do
-    readonly_mount "$plan/bank/$file" "/qualification/$file"
+    source_file="$plan/bank/$file"; if [[ $mode == --voucher-354 && $file == named-bank-ci.cjs ]]; then source_file="$candidate/named-bank354.cjs"; fi
+    readonly_mount "$source_file" "/qualification/$file"
   done
   if [[ $precision_bank == true ]]; then
     for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
-      readonly_mount "$plan/$profile" "/qualification/$profile"
+      source_file="$plan/$profile"; if [[ $mode == --voucher-354 && -f $candidate/$profile ]]; then source_file="$candidate/$profile"; fi
+      readonly_mount "$source_file" "/qualification/$profile"
     done
     bank_env=(--env "JG_BANK_SOURCE_SHA=$sha")
     count="${mode##*-}"
-    if [[ $count == 349 || $count == 350 || $count == 352 || $count == 353 ]]; then
-      readonly_mount "$plan/expense-witness-349-profile.cjs" /qualification/expense-witness-349-profile.cjs
+    if [[ $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
+      source_file="$plan/expense-witness-349-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/expense-witness-349-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/expense-witness-349-profile.cjs
     fi
-    if [[ $count == 350 || $count == 352 || $count == 353 ]]; then
-      readonly_mount "$plan/signed-settlement-350-profile.cjs" /qualification/signed-settlement-350-profile.cjs
+    if [[ $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
+      source_file="$plan/signed-settlement-350-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/signed-settlement-350-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/signed-settlement-350-profile.cjs
     fi
-    if [[ $count == 352 || $count == 353 ]]; then
-      readonly_mount "$plan/company-history-352-profile.cjs" /qualification/company-history-352-profile.cjs
+    if [[ $count == 352 || $count == 353 || $count == 354 ]]; then
+      source_file="$plan/company-history-352-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/company-history-352-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/company-history-352-profile.cjs
     fi
-    if [[ $count == 353 ]]; then
-      readonly_mount "$plan/payment-refund-353-profile.cjs" /qualification/payment-refund-353-profile.cjs
+    if [[ $count == 353 || $count == 354 ]]; then
+      source_file="$plan/payment-refund-353-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/payment-refund-353-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/payment-refund-353-profile.cjs
       readonly_mount "$plan/bank/refund-353-guard.cjs" /qualification/refund-353-guard.cjs
       for exact in 346 349 350 352 353; do readonly_mount "$plan/restore/exact-$exact.cjs" "/qualification/exact-$exact.cjs"; done
     fi
-    readonly_mount "$plan/bank/staging-$count.json" "/qualification/bank-staging-$count.json"
+    if [[ $count == 354 ]]; then readonly_mount "$out/bank-staging-354.json" /qualification/bank-staging-354.json; else readonly_mount "$plan/bank/staging-$count.json" "/qualification/bank-staging-$count.json"; fi
     readonly_mount "$plan/bank/migration-inputs-346.cjs" /qualification/migration-inputs-346.cjs
   elif [[ $mode == --historical-settlement-334 ]]; then
     for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs; do
-      readonly_mount "$plan/$profile" "/qualification/$profile"
+      source_file="$plan/$profile"; if [[ $mode == --voucher-354 && -f $candidate/$profile ]]; then source_file="$candidate/$profile"; fi
+      readonly_mount "$source_file" "/qualification/$profile"
     done
     readonly_mount "$plan/bank/staging-334.json" /qualification/bank-staging-334.json
   elif [[ $mode == --upward-archive-332 ]]; then
@@ -276,58 +309,85 @@ if [[ $lane == bank ]]; then
     readonly_mount "$plan/text-direct-330-profile.cjs" /qualification/text-direct-330-profile.cjs
     readonly_mount "$plan/bank/staging-330.json" /qualification/bank-staging-330.json
   fi
+  if [[ $mode == --voucher-354 ]]; then
+    readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
+    readonly_mount "$plan/finance-adjacent-payment-353.cjs" /qualification/finance-adjacent-payment-353.cjs
+    readonly_mount "$plan/issue-ordered/post-business-checks.cjs" /qualification/issue-ordered/post-business-checks.cjs
+  fi
   readonly_mount "$overlay/bank/execution-files.json" /qualification/execution-files.json
   mount_tree "$overlay/bank/overlay" /qualification/workspace
 else
   for file in run.cjs backup-fixture.cjs settlement-history.cjs restore.cjs cleanup-failures.cjs archive-contract.cjs restore-profile.cjs forward-320-inventory.json restore-diagnostic.cjs named-data.cjs text-direct-330.cjs technical-relations.json backup-original.sql business-readback.cjs approval-round-catalog.cjs controlled-correction.cjs verify-behavior.cjs combined294-source.json; do
-    readonly_mount "$plan/restore/$file" "/qualification/$file"
+    source_file="$plan/restore/$file"
+    if [[ $mode == --voucher-354 ]]; then
+      if [[ $file == run.cjs ]]; then source_file="$candidate/restore-run354.cjs";
+      elif [[ -f $out/restore354/$file ]]; then source_file="$out/restore354/$file"; fi
+    fi
+    readonly_mount "$source_file" "/qualification/$file"
   done
   node - "$out/committed-admission.json" "$sha" "$plan/restore/combined294-source.json" "$mode" "$prepared/source.json" ${restore_source[@]+"${restore_source[@]}"} <<'JS'
 const [file,head,source,mode,predecessorSource,currentSource]=process.argv.slice(2);
 const {ledgerSha256:ledger294}=require(source);
 const fs=require('node:fs');
 const hash=file=>require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const predecessorSourceSha256=['--text-direct-330','--payment-remainder-331','--upward-archive-332','--historical-settlement-334','--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353'].includes(mode)
+const predecessorSourceSha256=['--text-direct-330','--payment-remainder-331','--upward-archive-332','--historical-settlement-334','--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353','--voucher-354'].includes(mode)
   ? hash(predecessorSource)
   : undefined;
-const current=['--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353'].includes(mode)?{currentSha:require(currentSource).sourceSha,currentSourceSha256:hash(currentSource)}:{};
+const current=['--expense-witness-346','--expense-witness-349','--signed-settlement-350','--company-history-352','--payment-refund-353','--voucher-354'].includes(mode)?{currentSha:require(currentSource).sourceSha,currentSourceSha256:hash(currentSource)}:{};
 fs.writeFileSync(file,JSON.stringify({status:'FINANCE294_COMMITTED_MIGRATION_INPUTS_ADMITTED_OFFLINE',head,ledger294,predecessorSourceSha256,...current}),
   {flag:'wx',mode:0o644});
 JS
   chmod 0644 "$out/committed-admission.json"
   readonly_mount "$out/committed-admission.json" /qualification/committed-admission.json
   case "$mode" in
-    --expense-witness-346|--expense-witness-349|--signed-settlement-350|--company-history-352|--payment-refund-353)
+    --expense-witness-346|--expense-witness-349|--signed-settlement-350|--company-history-352|--payment-refund-353|--voucher-354)
       for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
-        readonly_mount "$plan/$profile" "/qualification/$profile"
+        source_file="$plan/$profile"; if [[ $mode == --voucher-354 && -f $candidate/$profile ]]; then source_file="$candidate/$profile"; fi
+      readonly_mount "$source_file" "/qualification/$profile"
       done
       readonly_mount "$plan/restore/exact-346.cjs" /qualification/exact-346.cjs
-      if [[ $mode == --expense-witness-349 || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+      if [[ $mode == --expense-witness-349 || $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
         readonly_mount "$plan/restore/exact-349.cjs" /qualification/exact-349.cjs
-        readonly_mount "$plan/expense-witness-349-profile.cjs" /qualification/expense-witness-349-profile.cjs
+        source_file="$plan/expense-witness-349-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/expense-witness-349-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/expense-witness-349-profile.cjs
       fi
-      if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+      if [[ $mode == --signed-settlement-350 || $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
         readonly_mount "$plan/restore/exact-350.cjs" /qualification/exact-350.cjs
-        readonly_mount "$plan/signed-settlement-350-profile.cjs" /qualification/signed-settlement-350-profile.cjs
+        source_file="$plan/signed-settlement-350-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/signed-settlement-350-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/signed-settlement-350-profile.cjs
       fi
-      if [[ $mode == --company-history-352 || $mode == --payment-refund-353 ]]; then
+      if [[ $mode == --company-history-352 || $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
         readonly_mount "$plan/restore/exact-352.cjs" /qualification/exact-352.cjs
-        readonly_mount "$plan/company-history-352-profile.cjs" /qualification/company-history-352-profile.cjs
+        source_file="$plan/company-history-352-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/company-history-352-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/company-history-352-profile.cjs
       fi
-      if [[ $mode == --payment-refund-353 ]]; then
+      if [[ $mode == --payment-refund-353 || $mode == --voucher-354 ]]; then
         readonly_mount "$plan/restore/exact-353.cjs" /qualification/exact-353.cjs
-        readonly_mount "$plan/payment-refund-353-profile.cjs" /qualification/payment-refund-353-profile.cjs
+        source_file="$plan/payment-refund-353-profile.cjs"; if [[ $mode == --voucher-354 ]]; then source_file="$candidate/payment-refund-353-profile.cjs"; fi
+      readonly_mount "$source_file" /qualification/payment-refund-353-profile.cjs
       fi
       ;;
     --historical-settlement-334)
       for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs; do
-        readonly_mount "$plan/$profile" "/qualification/$profile"
+        source_file="$plan/$profile"; if [[ $mode == --voucher-354 && -f $candidate/$profile ]]; then source_file="$candidate/$profile"; fi
+      readonly_mount "$source_file" "/qualification/$profile"
       done
       ;;
     --text-direct-330) readonly_mount "$plan/text-direct-330-profile.cjs" /qualification/text-direct-330-profile.cjs ;;
     --payment-remainder-331) readonly_mount "$plan/payment-remainder-331-profile.cjs" /qualification/payment-remainder-331-profile.cjs ;;
     --upward-archive-332) readonly_mount "$plan/upward-archive-332-profile.cjs" /qualification/upward-archive-332-profile.cjs ;;
   esac
+  if [[ $mode == --voucher-354 ]]; then
+    readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
+    readonly_mount "$plan/finance-adjacent-payment-353.cjs" /qualification/finance-adjacent-payment-353.cjs
+    readonly_mount "$plan/issue-ordered/post-business-checks.cjs" /qualification/issue-ordered/post-business-checks.cjs
+    grants="$current_prepared/prepared/context/workspace/services/api/prisma/payment-financial-runtime-grants.sql"
+    node - "$grants" "$candidate/payment-refund-353-profile.cjs" <<'JS'
+const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict');const [file,profile]=process.argv.slice(2);
+assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),require(profile).grantsSha256,'BACKUP354_GRANT_SOURCE');
+JS
+    readonly_mount "$grants" /qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql
+  fi
   if [[ -n $mode ]]; then
     readonly_mount "$current_prepared/source.json" /qualification/current320-source.json
     readonly_mount "$current_prepared/prepared/context/workspace/services/api/prisma/migrations" /qualification/current320/migrations
@@ -350,12 +410,12 @@ capture(){
   shift
   run ${bank_args[@]+"${bank_args[@]}"} ${restore_args[@]+"${restore_args[@]}"} "$@" > "$out/$mode.stdout" 2> "$out/$mode.stderr" || status=$?
   if [[ $lane == restore ]]; then
-    node "$plan/restore/extract-receipt.cjs" "--$mode" "$out/$mode.stdout" "$out/$mode.json" "$status" "$out/committed-admission.json" ${restore_source[@]+"${restore_source[@]}"} || proof_status=$?
+    BANK354_MATERIAL="${candidate:-}" node "$plan/restore/extract-receipt.cjs" "--$mode" "$out/$mode.stdout" "$out/$mode.json" "$status" "$out/committed-admission.json" ${restore_source[@]+"${restore_source[@]}"} || proof_status=$?
   else
     node - "$out/$mode.stdout" "$out/$mode.json" "$mode" "$sha" ${bank_args[@]+"${bank_args[@]}"} <<'JS' || proof_status=$?
 const [file,receipt,mode,sha,sourceMode]=process.argv.slice(2);
 const r=JSON.parse(require('node:fs').readFileSync(file,'utf8').trimEnd().split('\n').at(-1));
-const count=sourceMode==='--payment-refund-353'?353:sourceMode==='--company-history-352'?352:sourceMode==='--signed-settlement-350'?350:sourceMode==='--expense-witness-349'?349:sourceMode==='--expense-witness-346'?346:sourceMode==='--historical-settlement-334'?334:sourceMode==='--upward-archive-332'?332:sourceMode==='--payment-remainder-331'?331:sourceMode==='--text-direct-330'?330:sourceMode==='--current-320'?329:295;
+const count=sourceMode==='--voucher-354'?354:sourceMode==='--payment-refund-353'?353:sourceMode==='--company-history-352'?352:sourceMode==='--signed-settlement-350'?350:sourceMode==='--expense-witness-349'?349:sourceMode==='--expense-witness-346'?346:sourceMode==='--historical-settlement-334'?334:sourceMode==='--upward-archive-332'?332:sourceMode==='--payment-remainder-331'?331:sourceMode==='--text-direct-330'?330:sourceMode==='--current-320'?329:295;
 const result=mode==='preflight'?'DIAGNOSTIC_NO_DATABASE_PREFLIGHT_PASSED':'ORIGINAL_FULL_12_PASSED';
 const expected='BANK_'+count+'_'+result;
 require('node:fs').writeFileSync(receipt,JSON.stringify(r,null,2)+'\n',{flag:'wx',mode:0o600});

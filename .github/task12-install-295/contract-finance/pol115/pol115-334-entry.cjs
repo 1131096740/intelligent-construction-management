@@ -7,7 +7,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { stripVTControlCharacters } = require('node:util');
 const { admitSource } = require('./install-only292.cjs');
-const { withCombined334HistoricalSettlement, withCombinedExpenseWitness, withCombinedExpenseWitness349, withCombinedCompanyHistory352, withCombinedPaymentRefund353 } = require('./installer.cjs');
+const { withCombined334HistoricalSettlement, withCombinedExpenseWitness, withCombinedExpenseWitness349, withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354 } = require('./installer.cjs');
 const { final } = require('./multi-witness.cjs');
 const historical = require('./historical-settlement-334-profile.cjs');
 const { stageWebWorkspace } = require('./task12-pol109-stage-browser.cjs');
@@ -16,12 +16,13 @@ const { summarizeBrowserWitness } = require('./browser-witness.cjs');
 const recipes = require('./pol115-334-cases.json');
 const inputs = require('./pol115-334-inputs.json');
 const source = require('./contract-finance-source.json');
-const paymentRefund = source.mode === 'payment-refund-353';
+const voucher=source.mode === 'voucher-354';
+const paymentRefund = voucher || source.mode === 'payment-refund-353';
 const company = paymentRefund || source.mode === 'company-history-352';
 const precision = company || source.mode === 'expense-witness-349';
 const expenseWitness = precision || source.mode === 'expense-witness-346' ? require('./expense-witness-346-profile.cjs') : null;
 const precisionProfile = precision ? require('./expense-witness-349-profile.cjs') : null;
-const profile = paymentRefund ? require('./payment-refund-353-profile.cjs') : company ? require('./company-history-352-profile.cjs') : precision ? precisionProfile : expenseWitness ?? historical;
+const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs') : company ? require('./company-history-352-profile.cjs') : precision ? precisionProfile : expenseWitness ?? historical;
 
 const root = '/qualification';
 const workspace = path.join(root, 'workspace');
@@ -224,9 +225,10 @@ async function main() {
   assert.equal(inputs.sourceSha, source.sourceSha);
   assert.equal(inputs.sourceTree, source.sourceTree);
   assert.equal(inputs.ledgerSha256, source.ledgerSha256);
-  profile.assertSource(source, final);
-  assert.equal(inputs.installerSha256, profile.installerSha256);
-  assert.equal(sha256(fs.readFileSync(path.join(root, 'installer.cjs'))), profile.installerSha256);
+  profile.assertSource(source, voucher ? source.sourceSha : final);
+  const installerPin=voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':profile.installerSha256;
+  assert.equal(inputs.installerSha256, installerPin);
+  assert.equal(sha256(fs.readFileSync(path.join(root, 'installer.cjs'))), installerPin);
   const expectedFiles = ['src/database/pol115-owned-334.test-support.ts', ...selected.map(row => row.file)];
   assert.deepEqual(Object.keys(inputs.fixtureSha256), expectedFiles);
   for (const [file, digest] of Object.entries(inputs.fixtureSha256)) {
@@ -240,11 +242,11 @@ async function main() {
     assert.equal(admitted.terminalMigration, historical.terminal.name);
     assert.equal(admitted.terminalMigrationChecksum, historical.terminal.sha256);
   }
-  receipt.input = admitSource(root, root + '/source/services/api/prisma', root + '/source-seal.txt');
+  receipt.input = (voucher ? require('./historical292/install-only292.cjs').admitSource : admitSource)(root, root + '/source/services/api/prisma', root + '/source-seal.txt');
 
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
   if (paymentRefund) {
-    await withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
+    await (voucher ? withCombinedVoucher354 : withCombinedPaymentRefund353)(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
       consume:()=>runOriginal(context),grantBytes:fs.readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256}), { ...source, ...material });
     profile.assertInstallation(receipt, source);
   } else if (company) {

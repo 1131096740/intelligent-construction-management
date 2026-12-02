@@ -77,6 +77,7 @@ REVOKE ALL ON FUNCTION public.jg_direct_outside_operating_reference_clock_v2(pub
 CREATE FUNCTION public.jg_install_direct_outside_operating_reference_clock_v2() RETURNS VOID
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog, pg_temp AS $install$
 DECLARE
+  jg_verified_install_tls BOOLEAN := FALSE;
   binding public.jg_contract_direct_archive_intent_binding_v1%ROWTYPE;
   recipe RECORD;
   prior RECORD;
@@ -122,6 +123,18 @@ DECLARE
   impact_instant_old TEXT:=$impact_instant_old$COALESCE(outside_original_instant,$impact_instant_old$;
   impact_instant_new TEXT:=$impact_instant_new$COALESCE(direct_original_instant,outside_original_instant,$impact_instant_new$;
 BEGIN
+  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_catalog.pg_backend_pid() AND ssl)
+ AND EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles r ON r.oid=p.proowner JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+  WHERE p.oid=pg_catalog.to_regprocedure('pg_temp.jg_session_tls_ok()') AND p.pronamespace=pg_catalog.pg_my_temp_schema()
+   AND r.rolsuper AND p.proowner<>current_user::regrole::oid AND p.prokind='f' AND p.prosecdef AND p.provolatile='s' AND p.proparallel='u'
+   AND NOT (p.proisstrict OR p.proretset OR p.proleakproof) AND p.pronargs=0 AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
+   AND p.prorettype='pg_catalog.bool'::regtype AND l.lanname='sql' AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+   AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')='c31db85efd0df812089dd0146d7ac4215494cf9efcef1a24888451cc91b27e45'
+   AND (SELECT count(*)=2 AND bool_and(a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)
+    AND count(*) FILTER(WHERE a.grantee=p.proowner)=1 AND count(*) FILTER(WHERE a.grantee=current_user::regrole::oid)=1
+    FROM pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a)) THEN
+ EXECUTE 'SELECT pg_temp.jg_session_tls_ok()' INTO jg_verified_install_tls;
+END IF;
   SELECT b.* INTO STRICT binding FROM public.jg_contract_direct_archive_intent_binding_v1 b
   JOIN pg_catalog.pg_database d ON d.oid=b."databaseOid" AND d.datname=current_database() AND d.datdba=b."anchorOwnerOid"
   JOIN public.jg_contract_direct_archive_native_nonce_v1 n ON n."protocolVersion"=1
@@ -129,7 +142,7 @@ BEGIN
   WHERE b."protocolVersion"=1 AND b."namespaceOid"=to_regnamespace('public');
   IF current_user IS DISTINCT FROM session_user OR current_user::regrole::oid IS DISTINCT FROM binding."anchorOwnerOid"
     OR current_setting('session_replication_role')<>'origin'
-    OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
+    OR (NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl) AND jg_verified_install_tls IS DISTINCT FROM TRUE)
     OR 2<>(SELECT count(*) FROM (VALUES
       ('public.jg_prepare_direct_outside_operating_commit_v2(text)','257724b87fbee386a585c0c97d67e6b343243cb7da1d538a170b42d0cbe64c5a','pg_catalog.jsonb'),
       ('public.jg_direct_outside_operating_reference_clock_v2(public."OperatingFact")','18ddadb0fb01ae5fa00e22d8abaef83c63c877bbafe672128544090e0d0566ff','pg_catalog.timestamp')

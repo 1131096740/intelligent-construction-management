@@ -8,6 +8,25 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInThisContext } = require('node:vm');
 
+test('production outside sequence restricts the administrator transition to the TLS installer', () => {
+ const {renderProductionOutsideSequence}=require('./task16-current259-archive-install.cjs');
+ const input={ownerName:'production_owner',ownerOid:'16384',adminOid:'10',outsideRoleNames:['issuer_login','issuer_owner','executor_login','executor_owner']};
+ const sql=renderProductionOutsideSequence(input);
+ const reset=sql.indexOf('RESET SESSION AUTHORIZATION;');
+ const tls=sql.indexOf('PERFORM public.jg_install_direct_outside_runtime_tls_v2();');
+ const restore=sql.indexOf('SET SESSION AUTHORIZATION "production_owner";');
+ assert.ok(reset>0 && tls>reset && restore>tls);
+ assert.equal((sql.match(/RESET SESSION AUTHORIZATION;/gu)||[]).length,1);
+ assert.match(sql,/pg_roles WHERE oid=10::oid AND rolsuper/u);
+ assert.match(sql,/pg_stat_ssl WHERE pid=pg_catalog\.pg_backend_pid\(\) AND ssl/u);
+ assert.match(sql,/current_setting\('transaction_isolation'\)<>'serializable'/u);
+ assert.match(sql,/current_setting\('transaction_read_only'\)<>'off'/u);
+ assert.doesNotMatch(sql,/\b(?:BEGIN TRANSACTION|COMMIT|ROLLBACK)\b/u);
+ for(const bad of [{...input,adminOid:input.ownerOid},{...input,ownerName:'bad"; SELECT 1'}, {...input,outsideRoleNames:['issuer_login','issuer_login','executor_login','executor_owner']}]) {
+  assert.throws(()=>renderProductionOutsideSequence(bad),/CURRENT259_ARCHIVE_INSTALL_QUALIFICATION/u);
+ }
+});
+
 const expectedInstallers = [
   'jg_install_contract_direct_archive_outside_v1',
   'jg_install_direct_outside_operating_archive_read_v2',
@@ -377,6 +396,19 @@ test('archive install verifies the historical collision set and grants its fixed
   assert.ok(!before.includes(grant) && !committed.includes(grant));
   assert.ok(write.includes('CURRENT259_ARCHIVE_INSTALL_COLLISION_PREIMAGE'));
   assert.ok(committed.includes('CURRENT259_ARCHIVE_INSTALL_COLLISION_POSTIMAGE'));
+  // NULL is the recorded PostgreSQL default, including its original PUBLIC
+  // execute; only the fixed 204 registry replacement may match that default.
+  assert.match(before,/COALESCE\(pg_catalog\.to_jsonb\(live\.proacl\),'null'::jsonb\) IS DISTINCT FROM historical->'acl'/u);
+  assert.match(before,/historical->'acl'='null'::jsonb THEN pg_catalog\.acldefault\('f'/u);
+  assert.match(before,/entry->>1='0' AND \(NOT default_acl_ok OR entry->>0<>/u);
+  assert.match(before,/entry->>3<>'false'/u);
+  assert.match(before,/NOT default_acl_ok AND pg_catalog\.has_function_privilege/u);
+  assert.match(before,/collision\.signature='public\.jg_file_business_binding_columns\(\)'/u);
+  assert.match(before,/pg_catalog\.to_regprocedure\('public\.jg_file_business_binding_columns_before_contract_archive_v2\(\)'\)/u);
+  assert.match(committed,/old_acl \|\| pg_catalog\.jsonb_build_array/u);
+  assert.match(before,/p\.oid::text=predecessor->>'oid' AND p\.proowner=/u);
+  assert.match(before,/pg_catalog\.jsonb_array_elements_text\(predecessor->'acl'\)/u);
+  assert.match(committed,/pg_catalog\.aclexplode\(p\.proacl\) a\) IS NOT DISTINCT FROM/u);
 });
 
 test('database ACL provenance crosses only the same-handle archive continuation', async () => {
@@ -436,7 +468,7 @@ test('the historical 259 and explicit 261 archive profiles render independent fr
     assert.equal(sql.includes('ed2db669d021e3840924545c450f5b345f3d61ee2372c3a57ebb1f74bae20e79'),count===261);
     assert.equal(sql.includes('ffe41b8fd0fabf65e106eff42c983fa15e6d2f11e123b48503f774805fa4ba88'),count===261);
     assert.equal(sql.includes('cbabcde24a8a4b272cf41ddc82705803776bc94d47c560e4dc731ef91cb19fb6'),count===259);
-    assert.match(sql,/53d691e74321049c33b9769f433e080540058b00fd5d2ef4045b92abae354ce1/u);
+    assert.match(sql,/b32d8a3fa5595422666426732e28902b7d63a2d80b6a831df6b841e860890dd2/u);
   }
   assert.throws(()=>model(undefined,undefined,260),/CURRENT259_SOURCE/u);
   let qualified;
@@ -477,4 +509,50 @@ test('native contract archive pure protocol retains the original registered atom
  for(const name of expectedInstallers)assert.ok(writer.sql.includes(name));assert.ok(writer.sql.includes('CREATE TABLE public."RegisteredPaymentFunding"'));
  assert.throws(()=>reader.acceptCommitted('{}'));assert.throws(()=>api.readNativeTask12ArchiveProjection({...result}));
  assert.throws(()=>api.beginNativeTask12ArchiveProtocol(JSON.stringify({source:f.source,completion,serverPort:55433})));
+});
+
+test('production archive protocol binds the admin witness and keeps readback separate',async()=>{
+ const f=model(),completion=JSON.parse(JSON.stringify(f.suppliedRoles));delete completion.containerId;
+ completion.databaseIdentity={...completion.databaseIdentity,database:'prod_db',ownerOid:'16999',ownerName:'prod_owner',adminOid:'10',actor:'prod_owner',sessionActor:'prod_owner',actorOid:'16999',tls:true,clientAddress:'127.0.0.1',serverAddress:'127.0.0.1',serverPort:55432};
+ completion.databaseAcl.after[0].owner='16999';completion.databaseAcl.after[0].name='prod_db';
+ completion.outsideRoleNames=['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login','jg_c259_outside_executor_owner'];
+ completion.upwardRoleNames=['jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login'];
+ completion.runtimeRoleName='jg_task01_runtime';completion.observerRoleName='jg_task01_observer';
+ const api=require('./task16-current259-archive-install.cjs');
+ const protocol=api.beginProductionTask12ArchiveProtocol(JSON.stringify({source:f.source,completion,serverPort:55432}));
+ assert.match(protocol.beforeSql,/ON COMMIT PRESERVE ROWS/u);
+ assert.match(protocol.beforeSql,/SET SESSION AUTHORIZATION "prod_owner"/u);
+ assert.match(protocol.beforeSql,/inet_server_port\(\) IS DISTINCT FROM 55432/u);
+ assert.match(protocol.beforeSql,/DROP FUNCTION pg_temp\.jg_roles_mismatch/u);
+ const seven=protocol.acceptBefore((await f.resource.execOwnerSql(protocol.beforeSql,'archive-install-before')).stdout);
+ assert.match(seven.beforeSql,/BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE/u);
+ assert.match(seven.beforeSql,/SET SESSION AUTHORIZATION "prod_owner"/u);
+ assert.throws(()=>protocol.acceptBefore('{}'));
+ assert.throws(()=>api.beginProductionTask12ArchiveProtocol(JSON.stringify({source:f.source,completion:{...completion,outsideRoleNames:['bad','bad','bad','bad']},serverPort:55432})));
+});
+
+test('production protocol composes all installation stages in one guarded write',async()=>{
+ const f=model(),completion=JSON.parse(JSON.stringify(f.suppliedRoles));delete completion.containerId;
+ completion.databaseIdentity={...completion.databaseIdentity,database:'prod_db',ownerOid:'16999',ownerName:'prod_owner',adminOid:'10',actor:'prod_owner',sessionActor:'prod_owner',actorOid:'16999',tls:true,clientAddress:'127.0.0.1',serverAddress:'127.0.0.1',serverPort:5432};
+ completion.databaseAcl.after[0].owner='16999';completion.databaseAcl.after[0].name='prod_db';
+ completion.outsideRoleNames=['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login','jg_c259_outside_executor_owner'];
+ completion.upwardRoleNames=['jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login'];
+ completion.runtimeRoleName='jg_task01_runtime';completion.observerRoleName='jg_task01_observer';
+ const fakeSeven={identityWitnessSql:'SELECT 1;',readbackWitnessSql:'SELECT 1;',upwardTransferSql:'SELECT 1;',cleanupUpwardTransferSql:'SELECT 1;',cleanupWitnessSql:'SELECT 1;',
+  beforeSql:'BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; ROLLBACK;',readBefore:()=>({backendPid:703,backendStart:'2026-11-11T00:00:00.000004Z',writerBefore:'SELECT 1;',writerMiddle:'SELECT 1;',finalCatalog:"'"+'7'.repeat(64)+"'",committedCheck:()=>''})};
+ const name='./task16-current259-seven-install.cjs',real=require(name),file=join(__dirname,'task16-current259-archive-install.cjs'),box={exports:{}};
+ runInThisContext(`(function(require,module,__dirname){${readFileSync(file,'utf8')}\n})`,{filename:file})(n=>n===name?{...real,createProductionArchiveSevenMaterial:()=>fakeSeven}:require(n),box,__dirname);
+ const protocol=box.exports.beginProductionTask12ArchiveProtocol(JSON.stringify({source:f.source,completion,serverPort:5432}));
+ const before=await f.resource.execOwnerSql(protocol.beforeSql,'archive-install-before'),seven=protocol.acceptBefore(before.stdout);
+ const writer=seven.acceptBefore('{}'),sql=writer.sql;
+ const grant=sql.indexOf('GRANT "jg_c259_outside_issuer_owner"'),tls=sql.indexOf('PERFORM public.jg_install_direct_outside_runtime_tls_v2();');
+ const upward=sql.indexOf('upward := public.jg_install_contract_direct_upward_v2'),revoke=sql.indexOf('REVOKE "jg_c259_outside_issuer_owner"');
+ assert.ok(grant>0&&tls>grant&&upward>tls&&revoke>upward);
+ assert.match(sql,/CURRENT259_ARCHIVE_DEFAULT_DRIFT/u);
+ assert.match(sql,/allow_temp_membership=true/u);
+ assert.match(sql,/allow_temp_membership=false/u);
+ const staged=await f.resource.execOwnerSql(sql,'archive-registered-write'),reader=writer.acceptWritten(staged.stdout);
+ const committed=await f.resource.execOwnerSql(reader.sql,'archive-registered-committed'),result=reader.acceptCommitted(committed.stdout);
+ assert.equal(result.status,'PRODUCTION_ARCHIVE_SOURCE_MATCHED_NOT_ADMISSION');assert.equal(result.executionAllowed,false);
+ assert.throws(()=>reader.acceptCommitted('{}'));
 });

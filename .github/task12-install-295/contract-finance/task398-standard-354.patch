@@ -1,0 +1,81 @@
+--- a/run-task398-shared-standard-local.cjs
++++ b/run-task398-shared-standard-local.cjs
+@@ -198,8 +198,8 @@
+  if(command("git",["rev-parse","HEAD"],{quiet:true})!==candidate||command("git",["status","--porcelain"],{quiet:true})!=="")throw new Error("TASK398_CANDIDATE_CHANGED");
+ }
+ async function runBusiness(options,{candidate,short,storage,url,sql,env,current280=false,readPostgresLog,ownedMigrationBaseline,correctionCatalog,standard290,textDirectReceipt}){
+- const standard353=standard290?.purpose==="TASK398_STANDARD_EXACT_353";
+- const textDirect353=textDirectReceipt?.purpose==="TASK425_TEXT_DIRECT_FINANCE_353";
++ const standard353=["TASK398_STANDARD_EXACT_353","TASK398_STANDARD_EXACT_354"].includes(standard290?.purpose);
++ const textDirect353=["TASK425_TEXT_DIRECT_FINANCE_353","TASK425_TEXT_DIRECT_FINANCE_354"].includes(textDirectReceipt?.purpose);
+  const textDirect352=textDirect353||textDirectReceipt?.purpose==="TASK425_TEXT_DIRECT_FINANCE_352";
+  const textDirect349=textDirectReceipt?.purpose==="TASK425_TEXT_DIRECT_FINANCE_349";
+  const textDirect346=textDirectReceipt?.purpose==="TASK425_TEXT_DIRECT_FINANCE_346";
+@@ -566,17 +566,18 @@
+  `);
+ }
+ async function runTask398Owned282Voucher(context, mode="standard", receipt){
+- const modes=new Map([["standard-353",[]],["text-direct-353",["--text-direct-finance"]],["text-direct-352",["--text-direct-finance"]],["standard-352",[]],["text-direct-349",["--text-direct-finance"]],["standard-349",[]],["text-direct-346",["--text-direct-finance"]],["standard-346",[]],["text-direct-334",["--text-direct-finance"]],["standard-334",[]],["text-direct-332",["--text-direct-finance"]],["standard-332",[]],["text-direct-331",["--text-direct-finance"]],["standard-331",[]],["text-direct-330",["--text-direct-finance"]],["standard-330",[]],["standard-329",[]],["standard-295",[]],["standard-290",[]],["standard",[]],["principal-return",["--principal-return-real"]],["cash-handover",["--cash-handover-real"]],["correction-catalog",["--cash-handover-real"]]]);
++ const modes=new Map([["standard-354",[]],["text-direct-354",["--text-direct-finance"]],["standard-353",[]],["text-direct-353",["--text-direct-finance"]],["text-direct-352",["--text-direct-finance"]],["standard-352",[]],["text-direct-349",["--text-direct-finance"]],["standard-349",[]],["text-direct-346",["--text-direct-finance"]],["standard-346",[]],["text-direct-334",["--text-direct-finance"]],["standard-334",[]],["text-direct-332",["--text-direct-finance"]],["standard-332",[]],["text-direct-331",["--text-direct-finance"]],["standard-331",[]],["text-direct-330",["--text-direct-finance"]],["standard-330",[]],["standard-329",[]],["standard-295",[]],["standard-290",[]],["standard",[]],["principal-return",["--principal-return-real"]],["cash-handover",["--cash-handover-real"]],["correction-catalog",["--cash-handover-real"]]]);
+  const standard295=mode==="standard-295";
+  const standard320=mode==="standard-329";
+- const company=(mode==="text-direct-353"||mode==="standard-353")?require("/qualification/payment-refund-353-profile.cjs"):mode==="text-direct-352"||mode==="standard-352"?require("/qualification/company-history-352-profile.cjs"):null;
++ const voucher354=mode==="text-direct-354"||mode==="standard-354";
++ const company=voucher354?{...require("/qualification/payment-refund-353-profile.cjs"),count:354,ledgerSha256:require("/qualification/voucher-354-profile.cjs").prefixes[354]}:(mode==="text-direct-353"||mode==="standard-353")?require("/qualification/payment-refund-353-profile.cjs"):mode==="text-direct-352"||mode==="standard-352"?require("/qualification/company-history-352-profile.cjs"):null;
+  const precision=mode==="text-direct-349"||mode==="standard-349"?require("/qualification/expense-witness-349-profile.cjs"):null;
+  const expenseWitness=company??precision??(mode==="text-direct-346"||mode==="standard-346"?require("/qualification/expense-witness-346-profile.cjs"):null);
+  const current334=mode==="text-direct-334"||mode==="standard-334";
+  const current332=current334||mode==="text-direct-332"||mode==="standard-332";
+  const current331=current332||mode==="text-direct-331"||mode==="standard-331";
+- const textDirect=mode==="text-direct-353"||mode==="text-direct-352"||mode==="text-direct-349"||mode==="text-direct-346"||mode==="text-direct-334"||mode==="text-direct-330"||mode==="text-direct-331"||mode==="text-direct-332";
+- const standard=mode==="standard-353"||mode==="standard-352"||mode==="standard-349"||mode==="standard-346"||mode==="standard-334"||mode==="standard-330"||mode==="standard-331"||mode==="standard-332";
++ const textDirect=mode==="text-direct-354"||mode==="text-direct-353"||mode==="text-direct-352"||mode==="text-direct-349"||mode==="text-direct-346"||mode==="text-direct-334"||mode==="text-direct-330"||mode==="text-direct-331"||mode==="text-direct-332";
++ const standard=mode==="standard-354"||mode==="standard-353"||mode==="standard-352"||mode==="standard-349"||mode==="standard-346"||mode==="standard-334"||mode==="standard-330"||mode==="standard-331"||mode==="standard-332";
+  const current330=textDirect||standard;
+  const paymentCount=expenseWitness?.count??(current334?334:current332?332:current331?331:330);
+  if(standard&&receipt?.purpose!=="TASK398_STANDARD_EXACT_"+paymentCount)throw Error("TASK398_STANDARD_SCOPE");
+@@ -590,7 +591,7 @@
+  const fences=ownedCashFenceProfile(options.principalScenario);
+  const {candidateTree,sourceBaseSha: candidate,runId,database,workDir,sql:ownerSql,readPostgresLog}=context;
+  const short=runId.replaceAll("-","");
+- if(candidateTree!==(expenseWitness?(company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward)?.sourceTree:standard320||current330?receipt.forward320?.sourceTree:standard295?"67644d9465a0ab4ee80ede099139d9c129d66f14":(mode==="correction-catalog"||mode==="standard-290")?"23b1c98bc15f36e986d17059579e6673315b9be8":"8d3e50a0c525a68e717b74fbecbcceabc80840f7")||candidate!=="0a5b607cf912ffbb50237af2608ac8b2a5360c16"||containerName(runId)===""||database!==`jg_task01_${short}`
++ if(candidateTree!==(expenseWitness?(voucher354?receipt.voucher354Forward:company?receipt.companyHistoryForward:precision?receipt.expenseWitnessPrecisionForward:receipt.expenseWitnessForward)?.sourceTree:standard320||current330?receipt.forward320?.sourceTree:standard295?"67644d9465a0ab4ee80ede099139d9c129d66f14":(mode==="correction-catalog"||mode==="standard-290")?"23b1c98bc15f36e986d17059579e6673315b9be8":"8d3e50a0c525a68e717b74fbecbcceabc80840f7")||candidate!=="0a5b607cf912ffbb50237af2608ac8b2a5360c16"||containerName(runId)===""||database!==`jg_task01_${short}`
+    ||!path.isAbsolute(workDir)||typeof ownerSql!=="function"||typeof readPostgresLog!=="function")throw new Error("TASK398_OWNED_280_IDENTITY");
+  const roleUrls={jg_task01_owner:context.ownerUrl,jg_task01_runtime:context.runtimeUrl,jg_task01_observer:context.observerUrl};
+  const urls=Object.entries(roleUrls).map(([role,value])=>{
+@@ -648,7 +649,7 @@
+  `);
+  const guard353Sql=`SELECT json_build_object('functions',(SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname IN ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')),'triggers',(SELECT json_agg(json_build_object('name',t.tgname,'function',p.proname,'enabled',t.tgenabled) ORDER BY t.tgname) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE NOT t.tgisinternal AND n.nspname='public' AND p.proname IN ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')));`;
+  let guards353Before;
+- if(mode==="text-direct-353"||mode==="standard-353") {
++ if(voucher354||mode==="text-direct-353"||mode==="standard-353") {
+   guards353Before=JSON.parse(await sql("jg_task01_owner",guard353Sql));
+   if(guards353Before.functions?.length!==3||!['jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity'].every(name=>guards353Before.triggers?.some(row=>row.function===name&&row.enabled==='O'))) throw Error("TASK398_REFUND353_GUARD_BASELINE");
+   const initial=await sql("jg_task01_owner",`SELECT (NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)','EXECUTE'))::text;`);
+@@ -656,7 +657,7 @@
+  }
+  let catalog;
+  let refundAmountGranted=false;
+- if(mode==="standard-353") {
++ if(mode==="standard-354"||mode==="standard-353") {
+   const present=await sql("jg_task01_owner",`SELECT has_column_privilege('jg_task01_runtime','public."PaymentExecutionRefund"','amountCents','SELECT')::text;`);
+   if(present!=="true"&&present!=="false") throw Error("TASK398_REFUND_COLUMN_PRECHECK");
+   if(present==="false") {
+@@ -677,7 +678,7 @@
+   throw error;
+  } finally {
+   try {
+-  if(mode==="text-direct-353"||mode==="standard-353") {
++  if(voucher354||mode==="text-direct-353"||mode==="standard-353") {
+    await sql("jg_task01_owner",`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text), public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz), public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`);
+    const restored=await sql("jg_task01_owner",`SELECT (NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_refund_capacity_v1(text,text)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)','EXECUTE') AND NOT has_function_privilege('jg_task01_runtime','public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)','EXECUTE'))::text;`);
+    if(restored!=="true") throw Error("TASK425_REFUND353_GRANTS_NOT_RESTORED");
+@@ -693,7 +694,7 @@
+    if(!businessFailed) throw error;
+   } finally {
+    try {
+-   if(mode==="standard-353") {
++   if(mode==="standard-354"||mode==="standard-353") {
+     if(refundAmountGranted) await sql("jg_task01_owner",`REVOKE SELECT ("amountCents") ON public."PaymentExecutionRefund" FROM jg_task01_runtime;`);
+     const restored=await sql("jg_task01_owner",`SELECT has_column_privilege('jg_task01_runtime','public."PaymentExecutionRefund"','amountCents','SELECT')::text;`);
+     if(restored!==(refundAmountGranted?"false":"true")) throw Error("TASK398_REFUND_COLUMN_NOT_RESTORED");

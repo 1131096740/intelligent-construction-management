@@ -110,6 +110,7 @@ REVOKE ALL ON FUNCTION public.jg_append_direct_outside_operating_pair_v2(TEXT) F
 CREATE FUNCTION public.jg_install_direct_outside_operating_pair_v2() RETURNS VOID
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog, pg_temp AS $install$
 DECLARE
+  jg_verified_install_tls BOOLEAN := FALSE;
   anchor OID:=current_user::regrole::oid;
   old_plan RECORD;
   plan_oid OID:='public.jg_prepare_direct_outside_operating_commit_v2(text)'::regprocedure;
@@ -134,9 +135,21 @@ DECLARE
   after_code CONSTANT TEXT:=$newcode$COALESCE(c."code",c."temporaryCode",c."name") AS contract_code$newcode$;
   next_plan TEXT;
 BEGIN
+  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl WHERE pid=pg_catalog.pg_backend_pid() AND ssl)
+ AND EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles r ON r.oid=p.proowner JOIN pg_catalog.pg_language l ON l.oid=p.prolang
+  WHERE p.oid=pg_catalog.to_regprocedure('pg_temp.jg_session_tls_ok()') AND p.pronamespace=pg_catalog.pg_my_temp_schema()
+   AND r.rolsuper AND p.proowner<>current_user::regrole::oid AND p.prokind='f' AND p.prosecdef AND p.provolatile='s' AND p.proparallel='u'
+   AND NOT (p.proisstrict OR p.proretset OR p.proleakproof) AND p.pronargs=0 AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
+   AND p.prorettype='pg_catalog.bool'::regtype AND l.lanname='sql' AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
+   AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')='c31db85efd0df812089dd0146d7ac4215494cf9efcef1a24888451cc91b27e45'
+   AND (SELECT count(*)=2 AND bool_and(a.grantor=p.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable)
+    AND count(*) FILTER(WHERE a.grantee=p.proowner)=1 AND count(*) FILTER(WHERE a.grantee=current_user::regrole::oid)=1
+    FROM pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a)) THEN
+ EXECUTE 'SELECT pg_temp.jg_session_tls_ok()' INTO jg_verified_install_tls;
+END IF;
   IF current_user IS DISTINCT FROM session_user
     OR pg_catalog.current_setting('session_replication_role')<>'origin'
-    OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl s WHERE s.pid=pg_catalog.pg_backend_pid() AND s.ssl IS TRUE)
+    OR (NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl s WHERE s.pid=pg_catalog.pg_backend_pid() AND s.ssl IS TRUE) AND jg_verified_install_tls IS DISTINCT FROM TRUE)
     OR NOT EXISTS(SELECT 1 FROM public.jg_contract_direct_archive_intent_binding_v1 b
       JOIN pg_catalog.pg_database d ON d.oid=b."databaseOid" AND d.datname=pg_catalog.current_database() AND d.datdba=anchor
       WHERE b."protocolVersion"=1 AND b."anchorOwnerOid"=anchor AND b."namespaceOid"=pg_catalog.to_regnamespace('public')) THEN

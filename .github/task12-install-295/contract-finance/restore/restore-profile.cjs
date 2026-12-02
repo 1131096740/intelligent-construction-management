@@ -28,4 +28,5 @@ const company352=profile(352,signed350.businessCount+3,
   [...signed350.addedBusiness,'CompanyHistoryExpenseBatch','CompanyHistoryExpenseRow','CompanyHistoryExpenseFact'],
   [...forward.ownerSchemaOnlyEmptyAdditions.map(([,name])=>name),'jg_expense_public_cash_voucher_witness']);
 const refund353=Object.freeze({...company352,count:353});
-module.exports={legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353};
+const voucher354=Object.freeze({...refund353,count:354});
+module.exports={legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353,voucher354};

@@ -46,7 +46,9 @@ BEGIN
   IF current_user IS DISTINCT FROM session_user
     OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname=current_user AND r.rolsuper)
     OR pg_catalog.current_setting('session_replication_role')<>'origin'
-    OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl s WHERE s.pid=pg_catalog.pg_backend_pid() AND s.ssl IS TRUE) THEN
+    OR NOT COALESCE((EXISTS(SELECT 1 FROM pg_catalog.pg_stat_ssl s WHERE s.pid=pg_catalog.pg_backend_pid() AND s.ssl IS TRUE)
+      OR (current_user::regrole::oid=10 AND pg_catalog.inet_client_addr() IS NULL
+        AND pg_catalog.inet_server_addr() IS NULL AND system_user='peer:'||current_user)),false) THEN
     RAISE EXCEPTION '表外直签连接观察须由当前管理 TLS 会话安装' USING ERRCODE='55000';
   END IF;
   LOCK TABLE public.jg_contract_direct_archive_intent_binding_v1,

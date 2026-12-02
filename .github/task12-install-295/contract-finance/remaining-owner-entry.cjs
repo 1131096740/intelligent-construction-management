@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {admitSource}=require('./install-only292.cjs');
-const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353}=require('./installer.cjs');
+const {withCombined295MultiWitness,withCombined320ContractPayment,withCombined330TextAgreement,withCombined331PaymentRemainder,withCombined332UpwardArchive,withCombined334HistoricalSettlement,withCombinedExpenseWitness,withCombinedExpenseWitness349,withCombinedSignedSettlement350,withCombinedCompanyHistory352,withCombinedPaymentRefund353,withCombinedVoucher354}=require('./installer.cjs');
 const {final,digest}=require('./multi-witness.cjs');
 const {mode,consume}=require('./remaining-owner.cjs');
 const source=require('./contract-finance-source.json');
@@ -12,12 +12,13 @@ const root='/qualification';
 const lane=process.argv[2];
 const requestedMode=process.argv[3];
 const historicalSettlement=requestedMode==='--historical-settlement-334';
-const paymentRefund=requestedMode==='--payment-refund-353';
+const voucher=requestedMode==='--voucher-354';
+const paymentRefund=voucher||requestedMode==='--payment-refund-353';
 const company=paymentRefund||requestedMode==='--company-history-352';
 const signed=company||requestedMode==='--signed-settlement-350';
 const precision=signed||requestedMode==='--expense-witness-349';
 const companyProfile=company?require('./company-history-352-profile.cjs'):undefined;
-const expense=paymentRefund?require('./payment-refund-353-profile.cjs'):company?companyProfile:signed?require('./signed-settlement-350-profile.cjs'):precision?require('./expense-witness-349-profile.cjs'):
+const expense=voucher?require('./voucher-354-profile.cjs'):paymentRefund?require('./payment-refund-353-profile.cjs'):company?companyProfile:signed?require('./signed-settlement-350-profile.cjs'):precision?require('./expense-witness-349-profile.cjs'):
   requestedMode==='--expense-witness-346'?require('./expense-witness-346-profile.cjs'):undefined;
 const historical=historicalSettlement||expense?require('./historical-settlement-334-profile.cjs'):undefined;
 const upwardArchive=requestedMode==='--upward-archive-332';
@@ -71,7 +72,7 @@ async function main(){
     assert.equal(source.tails.length,count-295);
     if(expense) {
       assert.equal(source.sourceSha,process.env.JG_REMAINING_OWNER_SOURCE_SHA,'REMAINING_OWNER_'+count+'_SHA');
-      expense.assertSource(source,final);
+      if(voucher)expense.assertSource(source,source.sourceSha);else expense.assertSource(source,final);
       require('./migration-inputs-346.cjs')(root+'/workspace/services/api',source,expense);
       const installerSha=createHash('sha256').update(readFileSync(__dirname+'/installer.cjs')).digest('hex');
       assert.equal(installerSha,expense.installerSha256,'REMAINING_OWNER_'+count+'_INSTALLER');
@@ -94,11 +95,12 @@ async function main(){
     const consumeCurrent=async context=>{
       assert.equal(context.candidateTree,source.sourceTree);
       if(expense) assertExpenseForward();
-      if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,expense,()=>consume(context,receipt,lane));
+      if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):expense,()=>consume(context,receipt,lane));
       else await consume(context,receipt,lane);
     };
     const material={sourceTree:source.sourceTree,migrations:root+'/workspace/services/api/prisma/migrations',tails:source.tails};
-    if(paymentRefund) await withCombinedPaymentRefund353(receipt,consumeCurrent,{...source,...material});
+    if(voucher) await withCombinedVoucher354(receipt,consumeCurrent,{...source,...material});
+    else if(paymentRefund) await withCombinedPaymentRefund353(receipt,consumeCurrent,{...source,...material});
     else if(company) await withCombinedCompanyHistory352(receipt,consumeCurrent,{...source,...material});
     else if(signed) await withCombinedSignedSettlement350(receipt,consumeCurrent,{...source,...material});
     else if(precision) await withCombinedExpenseWitness349(receipt,consumeCurrent,{...source,...material});

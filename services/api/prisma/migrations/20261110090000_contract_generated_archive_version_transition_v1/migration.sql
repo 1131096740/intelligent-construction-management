@@ -237,6 +237,8 @@ BEGIN
     RAISE EXCEPTION '生成合同归档生效新状态约束未安装' USING ERRCODE='55000';
   END IF;
 
+  -- Remove inherited application writes; keep the existing explicit read grant.
+  EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON TABLE public.jg_contract_generated_archive_version_transition_v1 FROM %I',app_name);
   EXECUTE format('GRANT SELECT ON TABLE public.jg_contract_generated_archive_version_transition_v1 TO %I',app_name);
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
     WHERE c.oid=binding_table AND a.grantee=seal."applicationRoleOid" AND a.grantor=owner_id

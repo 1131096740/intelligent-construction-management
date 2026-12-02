@@ -18,7 +18,8 @@ source = json.loads((prepared / 'source.json').read_bytes())
 ref = source['sourceSha']
 count = source['migrationCount']
 source_mode = source.get('mode')
-payment_refund = source_mode == 'payment-refund-353'
+voucher = source_mode == 'voucher-354'
+payment_refund = voucher or source_mode == 'payment-refund-353'
 company = payment_refund or source_mode == 'company-history-352'
 signed_settlement = company or source_mode == 'signed-settlement-350'
 if signed_settlement and not company and os.environ.get('GITHUB_ACTIONS') == 'true':
@@ -32,10 +33,12 @@ text_direct = payment_remainder or source_mode == 'text-direct-330'
 current320 = text_direct or source_mode == 'current-320'
 mode = [f'--{source_mode}'] if current320 else []
 ledger329 = '3e88a4a2ad3ebb128572fafd29f08a816bada6d61795ce35c6c8a4b73ba08bd2'
+if voucher:
+    ledger329 = sha256(json.dumps(source['ledger'][:329],separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 previous = source['predecessor'] if current320 else source
 assert previous['migrationCount'] == 295 and len(previous['tails']) == 3
 if current320:
-    expected_count = {'current-320': 329, 'text-direct-330': 330, 'payment-remainder-331': 331, 'upward-archive-332': 332, 'historical-settlement-334': 334, 'expense-witness-346': 346, 'expense-witness-349': 349, 'signed-settlement-350': 350, 'company-history-352': 352, 'payment-refund-353': 353}
+    expected_count = {'current-320': 329, 'text-direct-330': 330, 'payment-remainder-331': 331, 'upward-archive-332': 332, 'historical-settlement-334': 334, 'expense-witness-346': 346, 'expense-witness-349': 349, 'signed-settlement-350': 350, 'company-history-352': 352, 'payment-refund-353': 353, 'voucher-354': 354}
     assert count == expected_count[source_mode] and len(source['tails']) == count - 295
 assert subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip() == ref
 admission = subprocess.check_output(['node',str(common.parent/'check-ledger.cjs'),str(repo),ref,*mode])
@@ -75,6 +78,11 @@ def overlay(material, pin):
 
 
 out.mkdir()
+candidate_stage = out/'candidate354'
+if voucher:
+    assert repo.resolve() == Path(__file__).resolve().parents[3]
+    subprocess.run([sys.executable,str(common.parent/'stage-payment-execution.py'),
+        str(repo/'.github/task12-install-290/payment'),str(common),str(candidate_stage),'--voucher-354'],check=True)
 context = out/'context'
 context.mkdir()
 workspace = context/'workspace'
@@ -133,6 +141,9 @@ if company:
 if payment_refund:
     new_installer = patch(new_installer,read_pinned(plan/'installer-named353.patch','f93da20f8184c3cbe228afd23e8b6ddaaa5440e0b87ddfe154c186e340f49df6'))
     assert digest(new_installer) == '953f27e0665da2fc556c95d5cb476b568cf5ff2aa114a50a9464a34827464176'
+    if voucher:
+        new_installer = patch(new_installer,read_pinned(plan/'installer-named354.patch','f3e60824b9b2457dabdd0f4077dda07476be096531fd60d73ff31aede4d67a2d'))
+        assert digest(new_installer) == '82f30a633e101ae6d909e9133ca082458817e635d7f73db6404c9f3a95433fd7'
     profile = 'payment-refund-353-profile.cjs'
     write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
     write(context/'named353-qualification.cjs',read_pinned(plan/'named353-qualification.cjs','d09dce89437011311bc3abd40ebe630ad2615f2b89efabe8fbdad6bfd0fd3d3a'))
@@ -295,6 +306,9 @@ for name, pin in pins['runtime'].items():
                 if payment_refund:
                     material = patch(material,read_pinned(plan/'entry-named353.patch','05967b52cf12517416b9b95111f408037ffae94588e85063e9082cdb0b024726'))
                     assert digest(material) == '3a215386bd21793db239637cd312bff2fd8d15616eae6e1f345e7cd0a4c93427'
+                    if voucher:
+                        material = patch(material,read_pinned(plan/'entry-named354.patch','e8f5fe1100db0824d6ac4d75583f419718deae93c19f435c16d0bcebff835466'))
+                        assert digest(material) == 'd7f39e47e08ab68bd841cd28afc1a568923c4627538cbd116f98eec04396adba'
 
     if text_direct and name == 'browser-evidence.cjs':
         material = patch(material,(plan/'browser-330-diagnostics.patch').read_bytes())
@@ -302,13 +316,40 @@ for name, pin in pins['runtime'].items():
 if precision:
     write(context/'pol113-progress.cjs',read_pinned(plan/'pol113-progress.cjs','35bfc192bea1804be86ca7a9553f91aed31fb624da2dfa4ba709cb4bac9446f2'))
 for name, pin in pins['named'].items():
-    material = overlay((historical/'source/services/api/prisma'/name).read_bytes(),pin) if 'base' in pin else read_pinned(donor/pin['file'],pin['result'])
+    candidate_pins = {
+        'task16-current259-archive-install.cjs': ('644a43b2a18a85448ea745732b30dcf505f0ca5e2ef33971e17bb4d3b758fe3d', '0fdb4caed860c1f8a7b5105dfa7fd0c730d86a24c0d4efa803acc182885a9a1d', 'bfc6f78946d6f8b98c1810201f2264434a21fef32bd11f2f7283d64b8f00f947', 'archive-install'),
+        'task16-current259-role-provision.cjs': ('740dabcf9bd26a5f20931c5b49c576c8306835fee9ceab172fa346a41365a245', 'e1301652d31155c75434974a3135931cc11e5b9211c1104b5ec82e34808e7d8c', '927beaa062d51d389d873482ddb1021be469a789b387f71aad48a483d802aaa1', 'role-provision'),
+        'task16-current259-seven-install.cjs': ('e6e43dc28f04261899c4f428ca847bad431a27fa65aeb35d9bf506e21655f4f6', '778bb69fbf172a0a05fdf04e13b4dd91774650b1f28f4e211775514d0d9daca4', '41e5a0aa79d825bc9d9d44819926c662e67bb248d1a354fec586a11e4521b61a', 'seven-install'),
+    }
+    if voucher and name in candidate_pins:
+        base_hash, patch_hash, result_hash, suffix = candidate_pins[name]
+        candidate = subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:services/api/prisma/{name}'])
+        assert digest(candidate) == base_hash
+        material = patch(candidate,read_pinned(plan/'patches'/f'candidate354-{suffix}.patch',patch_hash))
+        assert digest(material) == result_hash
+    else:
+        material = overlay((historical/'source/services/api/prisma'/name).read_bytes(),pin) if 'base' in pin else read_pinned(donor/pin['file'],pin['result'])
     write(context/'named-authority-modules'/name,material)
 for name in ['scope.json','successor.cjs','successor.sql','tree-proof.json']:
     write(context/'named292'/name,(historical/name).read_bytes())
 for name in ['terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs']:
     write(context/name,(common/name).read_bytes())
 write(context/'named295-tail.cjs',(plan/'named295-tail.cjs').read_bytes())
+if voucher:
+    for name in ('terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs',
+                 'historical-takeover-333-profile.cjs','historical-settlement-334-profile.cjs',
+                 'expense-witness-345-profile.cjs','expense-witness-346-profile.cjs',
+                 'expense-witness-349-profile.cjs','expense-witness-prefixes.json',
+                 'signed-settlement-350-profile.cjs','company-history-352-profile.cjs',
+                 'payment-refund-353-profile.cjs'):
+        write(context/name,(candidate_stage/name).read_bytes())
+    profile_path=common.parent/'voucher-354-profile.cjs'
+    write(context/'voucher-354-profile.cjs',subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{profile_path.relative_to(repo)}']))
+    write(context/'contract-finance-source.json',(json.dumps(source,separators=(',',':'))+'\n').encode())
+    checks = subprocess.check_output(['node','-e',
+        "const p=require(process.argv[1]);process.stdout.write(JSON.stringify({b7:p.orderedB7Sql354(),outside288:p.orderedOutsideWitness289('prefix288').sql,outside289:p.orderedOutsideWitness289('prefix289').sql,outside354:p.orderedOutsideWitness289('final354').sql}));",
+        str((common.parent/'issue-ordered/post-business-checks.cjs').resolve())])
+    write(context/'named354-checks.json',checks)
 for candidate, alias in zip(previous['tails'],('terminal.sql','payout-terminal.sql','multi-witness.sql')):
     write(context/alias,read_pinned(prepared/'tails'/candidate['name']/'migration.sql',candidate['sha256']))
 subprocess.run(['node','-e',"""
@@ -379,6 +420,7 @@ write(context/'workspace.sha256',''.join(f'{digest(p.read_bytes())}  ./{p.relati
 write(context/'candidate-admission.json',(json.dumps({
     'tree':proof['tree'],'candidateSha':ref,'ledger292':proof['combined292'],'ledger295':previous['ledgerSha256'],
     'migrationCount':count,
+    **({'candidateLedger292':sha256(json.dumps(source['ledger'][:292],separators=(',',':'),ensure_ascii=False).encode()).hexdigest()} if voucher else {}),
     **({'ledger329':ledger329} if text_direct else {}),
     **({'ledger330':source['predecessor330']['ledgerSha256']} if payment_remainder else {}),
     **({'ledger331':source['predecessor331']['ledgerSha256'],
@@ -393,9 +435,14 @@ write(context/'candidate-admission.json',(json.dumps({
         if signed_settlement else source['ledgerSha256']} if precision else {}),
     **({'ledger350':source['predecessor350']['ledgerSha256'] if company else source['ledgerSha256']} if signed_settlement else {}),
     **({'ledger352':source['predecessor352']['ledgerSha256'] if payment_refund else source['ledgerSha256']} if company else {}),
-    **({'ledger353':source['ledgerSha256']} if payment_refund else {}),
+    **({'ledger353':source['predecessor353']['ledgerSha256'] if voucher else source['ledgerSha256']} if payment_refund else {}),
+    **({'ledger354':source['ledgerSha256']} if voucher else {}),
 })+'\n').encode())
 docker = read_pinned(donor/'Dockerfile.in','456025c143f993973d1947343c7636565406c74c5a0456addc1e1ff3dcffc24e').decode()
+if voucher:
+    anchor = 'COPY named-authority-modules/ /qualification/named-source/services/api/prisma/'
+    assert docker.count(anchor) == 1
+    docker = docker.replace(anchor, 'COPY workspace/services/api/prisma/ /qualification/named-source/services/api/prisma/\n' + anchor)
 copy = read_pinned(donor/'runtime-copy.txt','de9a7b69c406aa307423a7231ec086b8c6995bd435bfc1fae0bb0dab5d4b40e6').decode().strip()
 copy += '\nCOPY --chmod=0644 named295-tail.cjs terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs terminal.sql payout-terminal.sql multi-witness.sql /qualification/'
 # Keep profile changes out of the dependency and browser setup layers.
@@ -411,6 +458,8 @@ if company:
     copy += '\nCOPY --chmod=0644 company-history-352-profile.cjs /qualification/'
 if payment_refund:
     copy += '\nCOPY --chmod=0644 payment-refund-353-profile.cjs named353-qualification.cjs /qualification/'
+if voucher:
+    copy += '\nCOPY --chmod=0644 voucher-354-profile.cjs contract-finance-source.json named354-checks.json /qualification/'
 docker = docker.replace('@RUNTIME_COPY@',copy)
 write(context/'Dockerfile',docker.encode())
 for file in context.glob('*.cjs'):

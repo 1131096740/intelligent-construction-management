@@ -277,9 +277,9 @@
         "resultSha256": "20e604da53a40511bbab622a42a0cdbe0e54c6b5ebcb409b2f86b3d183f9c8d6"
       },
       "workspace-proof.cjs": {
-        "baseSha256": "6457ec04391fb23aac4b0346639720276e84eaecdb6ac7a7bd6706977f4ca3d3",
-        "patchSha256": "17baabe99b8abe1562eb5077e49d51476b348cdc238a8c7f0a8025ef643b53b2",
-        "resultSha256": "04281db7e90ebcfad232139c8c306b7ea6e0f5a8384800a8a7ca93e48bd30645"
+        "baseSha256": "9f1c01468bfcd5abd4d722451b9ce754c907af460cca84c5c1c7283f8e9d4627",
+        "patchSha256": "4aca8edfbfe14aab03de5a3fde6f9682f9c73f87b0c503fec39ae9f30685dd48",
+        "resultSha256": "eb6071c3d639cfd95d553ac73b63d6f94f4b5b12ad152af3e206764b75f502c5"
       },
       "task12-pol109-ci.cjs": {
         "baseSha256": "1e5872213ee91fc5e138df52e21860e2282c467485e6930e295049d7dd6b37ae",
@@ -308,8 +308,8 @@
       "services/api/src/organization/organization.service.ts": "6b598da14189654b843ef625ec40a1990e65ea7b489634338b5ad47b39395cc3",
       "services/api/src/project-close-profit/project-close-profit.owned282.http.pg.spec.ts": "75ae89bc3c6f850ae95fd07c90d63d3159a8e87220c1f2ce87314a3765c7636d"
     },
-    "workspaceBaseSha256": "d7b56dac143198fb6c303cf8bd4f21784bdce186e30a95fcfd581f84f3a6de34",
-    "workspaceSha256": "7e19cd9e3a1cce02c6c7560567626e5bac13b630eed82e45aa9e6166392ec960"
+    "workspaceBaseSha256": "6746b91fd4d004e2ba75df295de784e65813665e90e6d0c71bbadab30f869b7d",
+    "workspaceSha256": "3cb13f5d98218cc915e3d7faf68a8024d7383e3262585a8c04e7a8631829f706"
   },
   "pol275Assembly": {
     "cold-installer.cjs": {

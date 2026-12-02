@@ -41,8 +41,8 @@ BEGIN
 $prior$,$next$    'caller',CASE target.signature
       WHEN 'public.jg_require_contract_direct_archive_complete_v1()' THEN 'app'
 $next$),
-    ('public.jg_upward_archive_recipe_v2()','70cfbea26f01c95b0e4a7b5674829aae767718bad7513ba69a496b55fb4eb9c2','142d3ae6b930e932042990a9b31f5ab841beff1f2d84f1517e3c05a0ed28a17f',$prior$cbabcde24a8a4b272cf41ddc82705803776bc94d47c560e4dc731ef91cb19fb6$prior$,$next$ffe41b8fd0fabf65e106eff42c983fa15e6d2f11e123b48503f774805fa4ba88$next$),
-    ('public.jg_require_contract_direct_upward_source_v2()','9af4c2c58ac1adabb2580d76f90130c856dd1743f608824859a44d1bb5b3c0c4','c4ed2c5040daf5f51e372a045e06fab5aeb8f048b16146c46e96c178f2128cee',$prior$70cfbea26f01c95b0e4a7b5674829aae767718bad7513ba69a496b55fb4eb9c2$prior$,$next$142d3ae6b930e932042990a9b31f5ab841beff1f2d84f1517e3c05a0ed28a17f$next$)
+    ('public.jg_upward_archive_recipe_v2()','c93a8b4f187321350a33db13cf0fa2a04e2d3fe02c0600d5d64820f370f18bd2','d14997577ec68a22102580e5b6a7e442946189184f822105068d252893ab0500',$prior$cbabcde24a8a4b272cf41ddc82705803776bc94d47c560e4dc731ef91cb19fb6$prior$,$next$ffe41b8fd0fabf65e106eff42c983fa15e6d2f11e123b48503f774805fa4ba88$next$),
+    ('public.jg_require_contract_direct_upward_source_v2()','f9737a169591da943a0d144fd03559ba5772d26af49e1868712e325308cd5d79','132573c680f454cd594e2bd497db3c528e5429f969949cab635153ad3b4515c3',$prior$c93a8b4f187321350a33db13cf0fa2a04e2d3fe02c0600d5d64820f370f18bd2$prior$,$next$d14997577ec68a22102580e5b6a7e442946189184f822105068d252893ab0500$next$)
   ) recipe(signature,before_sha,after_sha,before_anchor,after_anchor) LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT original
     FROM pg_catalog.pg_proc p WHERE p.oid=to_regprocedure(expected.signature)

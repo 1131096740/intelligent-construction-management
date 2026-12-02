@@ -24,6 +24,18 @@ CREATE TABLE public.jg_contract_direct_upward_intent_receipt_v2 (
 );
 REVOKE ALL ON TABLE public.jg_contract_direct_upward_issuer_binding_v2,
   public.jg_contract_direct_upward_intent_receipt_v2 FROM PUBLIC;
+-- Remove inherited app privileges only from these new owner-only bindings.
+DO $jg_technical_app_acl$
+DECLARE target oid; app oid:=NULLIF(current_setting('app.contract_archive_v2_application_role_oid',true),'')::oid; app_name name;
+BEGIN
+  SELECT rolname INTO STRICT app_name FROM pg_catalog.pg_roles WHERE oid=app AND rolcanlogin AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls);
+  IF app=current_user::regrole::oid THEN RAISE EXCEPTION 'TECHNICAL_APP_ACL_IDENTITY'; END IF;
+  FOREACH target IN ARRAY ARRAY['public.jg_contract_direct_upward_issuer_binding_v2'::regclass,'public.jg_contract_direct_upward_intent_receipt_v2'::regclass] LOOP
+    IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=target AND relowner=current_user::regrole::oid AND relnamespace='public'::regnamespace AND relkind='r') THEN RAISE EXCEPTION 'TECHNICAL_APP_ACL_OWNER'; END IF;
+    EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %s FROM %I',target::regclass,app_name);
+  END LOOP;
+END $jg_technical_app_acl$;
+
 
 CREATE FUNCTION public.jg_check_contract_direct_upward_issuer_v2() RETURNS TEXT
 LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $role$

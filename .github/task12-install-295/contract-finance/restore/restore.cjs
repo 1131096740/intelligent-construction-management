@@ -7,7 +7,7 @@ const {spawnSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {pgDumpArgs,classifyArchive}=require('./archive-contract.cjs');
 const {key,operatingVerifier,operatingContext}=require('./technical-relations.json');
-const {legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353}=require('./restore-profile.cjs');
+const {legacy,successor,textDirect,expense346,expense349,signed350,company352,refund353,voucher354}=require('./restore-profile.cjs');
 const {paymentRowsSql,paymentRows,paymentCatalogChecks}=require('./text-direct-330.cjs');
 const {scope,exactCatalog,catalogSql}=require('./successor.cjs');
 const notice=require('./terminal.cjs');
@@ -297,13 +297,14 @@ function importAsNamedBackup(sql,invoke,tables,sequences,dataArchive,dataList,pr
 
 async function restoreBusinessDatabase(context,credentials,enter,forward320,textDirectInputs) {
   const expenseSource=textDirectInputs?.expenseSource;
-  const refund=expenseSource?.migrationCount===353;
+  const voucher=expenseSource?.migrationCount===354;
+  const refund=voucher||expenseSource?.migrationCount===353;
   const company=refund||expenseSource?.migrationCount===352;
   const signed=company||expenseSource?.migrationCount===350;
   const precision=signed||expenseSource?.migrationCount===349;
-  const profile=refund?refund353:company?company352:signed?signed350:precision?expense349:expenseSource?expense346:textDirectInputs?textDirect:forward320?successor:legacy;
-  assert.equal([330,331,332,334,346,349,350,352,353].includes(forward320?.count),Boolean(textDirectInputs),'BACKUP330_PAYMENT_PREIMAGE_REQUIRED');
-  assert.equal([346,349,350,352,353].includes(forward320?.count),Boolean(expenseSource),'BACKUP346_SOURCE_REQUIRED');
+  const profile=voucher?voucher354:refund?refund353:company?company352:signed?signed350:precision?expense349:expenseSource?expense346:textDirectInputs?textDirect:forward320?successor:legacy;
+  assert.equal([330,331,332,334,346,349,350,352,353,354].includes(forward320?.count),Boolean(textDirectInputs),'BACKUP330_PAYMENT_PREIMAGE_REQUIRED');
+  assert.equal([346,349,350,352,353,354].includes(forward320?.count),Boolean(expenseSource),'BACKUP346_SOURCE_REQUIRED');
   if(expenseSource) assert.equal(forward320.count,expenseSource.migrationCount,'BACKUP_EXPENSE_SOURCE_COUNT');
   const expectedTree=forward320?.sourceTree ?? scope.tree;
   assert.match(expectedTree,/^[a-f0-9]{40}$/u);
@@ -331,8 +332,8 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
   }
   const paymentProof=paymentChecks?readTextDirect330(source):undefined;
   const paymentRemainderProof=textDirectInputs?.paymentRemainder?readPaymentRemainder331(source):undefined;
-  const historical=[334,346,349,350,352,353].includes(forward320?.count)?require('./historical-settlement-334-profile.cjs'):undefined;
-  const exact=expenseSource?require('./exact-'+expenseSource.migrationCount+'.cjs'):undefined;
+  const historical=[334,346,349,350,352,353,354].includes(forward320?.count)?require('./historical-settlement-334-profile.cjs'):undefined;
+  const exact=expenseSource?(voucher?require('./exact-353.cjs').candidate354(require('./voucher-354-profile.cjs')):require('./exact-'+expenseSource.migrationCount+'.cjs')):undefined;
   const readRefundGuards=db=>JSON.parse(sql(owner,db,exact.refundGuardCatalogSql));
   const refundGuards=refund?readRefundGuards(source):undefined;
   if(refund) exact.assertRestoredRefundGuards(refundGuards,refundGuards);
@@ -357,13 +358,13 @@ async function restoreBusinessDatabase(context,credentials,enter,forward320,text
       FROM pg_proc p WHERE p.oid IN (
         to_regprocedure('public.jg_upward_archive_catalog_projection_v2()'),
         to_regprocedure('public.jg_upward_direct_archive_admission_v1()'));`));
-    assert.deepEqual(postimages,{
+    assert.deepEqual(postimages,voucher?exact.upwardPostimages:{
       jg_upward_archive_catalog_projection_v2:'486032556ec79adeaaf134eace64e6348cbf667abf3f9a7ba38e29176ebe2cc7',
       jg_upward_direct_archive_admission_v1:'0a647f271a6ff2ec4bdf776c7a4950b26c4885babe980e08dec0182b2c1bae30'
     },'BACKUP332_UPWARD_ARCHIVE_POSTIMAGES');
     return {ledgerSha256,postimages};
   }
-  const upwardArchiveProof=[332,334,346,349,350,352,353].includes(forward320?.count)?readUpwardArchive332(source):undefined;
+  const upwardArchiveProof=[332,334,346,349,350,352,353,354].includes(forward320?.count)?readUpwardArchive332(source):undefined;
   function readHistoricalSettlement334(db) {
     const previous=require('./historical-takeover-333-profile.cjs');
     const checks=JSON.parse(sql(owner,db,previous.catalogSql));

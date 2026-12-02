@@ -152,6 +152,11 @@ test("offline task01 validation rejects a one-byte helper comment change before 
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(path.join(repository, relative), destination);
   }
+  // The candidate terminal migration can be untracked until the final commit.
+  const terminal = loadManifest().migrationBaseline.terminalMigration;
+  const terminalPath = path.join("services/api/prisma/migrations", terminal, "migration.sql");
+  fs.mkdirSync(path.dirname(path.join(copy, terminalPath)), { recursive: true });
+  fs.copyFileSync(path.join(repository, terminalPath), path.join(copy, terminalPath));
   const cli = path.join(copy, "services/api/prisma/run-database-dynamic-gate-local.cjs");
   const helper = path.join(copy, "services/api/prisma/enterprise-task01-resources.cjs");
   const run = () => spawnSync(process.execPath, [cli, "--validate-manifest"], {

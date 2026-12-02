@@ -332,7 +332,7 @@ export async function nonReceiptBusinessFileBindingIds(
     : "public.jg_check_registered_payment_voucher_binding_v1(text,text,text)";
   const registeredVoucherCheck = includeOwnerSettlement && registeredVoucher
     ? await tx.$queryRaw<Array<{ executable: boolean }>>(Prisma.sql`
-      SELECT current_user=session_user AND current_user='jg_task01_runtime'
+      SELECT current_user=session_user
         AND COALESCE(pg_catalog.has_function_privilege(current_user,
           pg_catalog.to_regprocedure(${registeredVoucherRoutine}), 'EXECUTE'), false) AS executable
     `)

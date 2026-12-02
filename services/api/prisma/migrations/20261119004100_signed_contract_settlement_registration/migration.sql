@@ -164,3 +164,6 @@ BEFORE INSERT OR UPDATE OF "supersedesFileObjectId" ON "FileObject"
 FOR EACH ROW
 WHEN (NEW."supersedesFileObjectId" IS NOT NULL)
 EXECUTE FUNCTION public.jg_guard_signed_settlement_replacement_target();
+
+-- The archive manifest requires these newly created guards to be owner-only.
+REVOKE ALL ON FUNCTION public.jg_guard_signed_settlement_file_retention(), public.jg_guard_signed_settlement_replacement_target() FROM PUBLIC;

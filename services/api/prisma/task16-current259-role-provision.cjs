@@ -36,7 +36,7 @@ const commonRole=Object.freeze({superuser:false,createRole:false,createDb:false,
 const invariantKeys=['ledger','bindings','oldRoleSha256','membershipsSha256','protectedSha256'];
 const roleSpec=([name,login,secret],competition)=>({...commonRole,name,login,
  limit:competition&&name==='jg_task01_runtime'?2:login?1:0,password:secret?'scram':'absent'});
-const proofs=new WeakMap(),authRoleProofs=new WeakMap(),authRoleFailures=new WeakMap();
+const proofs=new WeakMap(),authRoleProofs=new WeakMap(),authRoleFailures=new WeakMap(),productionCredentials=new WeakMap(),productionReceipts=new WeakSet();
 const fault=code=>Object.assign(new Error(`CURRENT259_ROLE_PROVISION_${code}`),{code:`CURRENT259_ROLE_PROVISION_${code}`});
 const need=(test,code)=>{if(!test)throw fault(code);};
 const snapshotBytes=fs.readFileSync(path.join(__dirname,'task16-current259-role-provision.sql'));
@@ -98,12 +98,12 @@ function verifyBase(row,scope,phase){
  const bindingOids=new Set();
  for(let i=0;i<BINDINGS.length;i++){
   const entry=state.bindings[i],[name,owner,namespace]=BINDINGS[i];
-  need(keys(entry,['name','oid','owner','namespace','kind','persistence','rls','forceRls','rows'])&&entry.name===name&&oid(entry.oid)&&!bindingOids.has(entry.oid)&&entry.owner==='10'&&entry.namespace===identity.namespaceOid&&entry.kind==='r'&&entry.persistence==='p'&&entry.rls===false&&entry.forceRls===false&&Array.isArray(entry.rows)&&entry.rows.length===Number(Boolean(owner)),code);
+  need(keys(entry,['name','oid','owner','namespace','kind','persistence','rls','forceRls','rows'])&&entry.name===name&&oid(entry.oid)&&!bindingOids.has(entry.oid)&&entry.owner===identity.ownerOid&&entry.namespace===identity.namespaceOid&&entry.kind==='r'&&entry.persistence==='p'&&entry.rls===false&&entry.forceRls===false&&Array.isArray(entry.rows)&&entry.rows.length===Number(Boolean(owner)),code);
   bindingOids.add(entry.oid);
-  if(owner){const row=entry.rows[0];need(keys(row,['appOid','databaseOid','ownerOid','namespaceOid','protocol','sha256','xmin','links'])&&row.appOid===scope.app.oid&&row.databaseOid===identity.databaseOid&&row.ownerOid==='10'&&row.namespaceOid===(namespace?identity.namespaceOid:null)&&row.protocol===1&&sha(row.sha256)&&oid(row.xmin),code);}
+  if(owner){const row=entry.rows[0];need(keys(row,['appOid','databaseOid','ownerOid','namespaceOid','protocol','sha256','xmin','links'])&&row.appOid===scope.app.oid&&row.databaseOid===identity.databaseOid&&row.ownerOid===identity.ownerOid&&row.namespaceOid===(namespace?identity.namespaceOid:null)&&row.protocol===1&&sha(row.sha256)&&oid(row.xmin),code);}
  }
  verifyBindingLinks(state.bindings,code);
- need(equal(state.app,{...commonRole,name:scope.app.name,oid:scope.app.oid,login:true,limit:0,password:'absent'}),code);
+ need(equal(state.app,scope.production?scope.app:{...commonRole,name:scope.app.name,oid:scope.app.oid,login:true,limit:0,password:'absent'}),code);
  need(row.readOnly===(phase!=='install')&&row.isolation===(phase==='install'?'serializable':'repeatable read')&&(phase==='install'?xid(row.writeXid):row.writeXid===null)&&row.commitStatus===(phase==='committed'?'committed':null),code);
  return state;
 }
@@ -129,19 +129,20 @@ function verifyAccess(row,code){
 }
 function verifyBefore(row,scope){
  const state=verifyBase(row,scope,'before');
- need(equal(state.roles,[])&&equal(state.settings,[])&&Array.isArray(state.databases)&&state.databases.length===4,'BEFORE');
+ need(equal(state.roles,[])&&equal(state.settings,[])&&Array.isArray(state.databases)&&(scope.production?state.databases.length>0:state.databases.length===4),'BEFORE');
  const names=[scope.identity.database,'postgres','template0','template1'];
  const seen=new Set();
  for(const database of state.databases){
-  need(keys(database,['oid','name','owner','acl'])&&oid(database.oid)&&database.owner==='10'&&names.includes(database.name)&&!seen.has(database.name)&&Array.isArray(database.acl),'BEFORE');
+  need(keys(database,['oid','name','owner','acl'])&&oid(database.oid)&&oid(database.owner)&&(scope.production||database.owner==='10'&&names.includes(database.name))&&!seen.has(database.name)&&Array.isArray(database.acl),'BEFORE');
   seen.add(database.name);
   const entries=new Set();
   for(const acl of database.acl){
    need(Array.isArray(acl)&&acl.length===4&&oid(acl[0])&&(oid(acl[1])||acl[1]==='0')&&['CONNECT','TEMPORARY','CREATE'].includes(acl[2])&&typeof acl[3]==='boolean','BEFORE');
    const key=JSON.stringify(acl.slice(0,3));need(!entries.has(key),'BEFORE');entries.add(key);
   }
-  if(database.name===scope.identity.database)need(database.oid===scope.identity.databaseOid&&database.acl.some(a=>equal(a,['10',scope.app.oid,'CONNECT',false])),'BEFORE');
+  if(database.name===scope.identity.database)need(database.oid===scope.identity.databaseOid&&database.owner===scope.identity.ownerOid&&(scope.production||database.acl.some(a=>equal(a,['10',scope.app.oid,'CONNECT',false]))),'BEFORE');
  }
+ need(seen.has(scope.identity.database),'BEFORE');
  verifyAccess(row,'BEFORE');
  return state;
 }
@@ -149,14 +150,14 @@ function xid32(value){return String(BigInt(value)%0x100000000n);}
 function verifyInstall(row,before,scope){
  const state=verifyBase(row,scope,'install');
  need(row.backend.pid!==before.backend.pid&&row.backend.start!==before.backend.start&&invariantKeys.every(k=>equal(state[k],before.state[k]))&&Array.isArray(state.roles)&&state.roles.length===ROLE_SPECS.length,'INSTALL');
- const ids=new Set([scope.app.oid,'10']);
+ const ids=new Set([scope.app.oid,scope.identity.ownerOid,scope.identity.actorOid]);
  for(let i=0;i<ROLE_SPECS.length;i++){
   const role=state.roles[i];
   need(equal(omit(role,'oid','xmin'),roleSpec(ROLE_SPECS[i],scope.competition))&&oid(role.oid)&&!ids.has(role.oid)&&role.xmin===xid32(row.writeXid),'INSTALL');ids.add(role.oid);
  }
  const observer=state.roles.find(r=>r.name==='jg_task01_observer');
  need(equal(state.settings,[{oid:observer.oid,database:'0',config:['default_transaction_read_only=on']}]),'INSTALL');
- const expected=before.state.databases.map(d=>({...d,acl:d.name===scope.identity.database?[...d.acl,...state.roles.filter(r=>r.login).map(r=>['10',r.oid,'CONNECT',false])]:d.acl}));
+ const expected=before.state.databases.map(d=>({...d,acl:d.name===scope.identity.database?[...d.acl,...state.roles.filter(r=>r.login).map(r=>[scope.identity.ownerOid,r.oid,'CONNECT',false])]:d.acl}));
  const normalized=databases=>databases.map(d=>({...d,acl:d.acl.slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b),'en'))})).sort((a,b)=>a.name.localeCompare(b.name,'en'));
  need(Array.isArray(state.databases)&&equal(normalized(state.databases),normalized(expected)),'INSTALL');
  verifyAccess(row,'INSTALL');
@@ -183,6 +184,7 @@ SET LOCAL debug_print_parse=off;
 SET LOCAL debug_print_rewritten=off;
 SET LOCAL debug_print_plan=off;
 SET LOCAL password_encryption='scram-sha-256';
+${scope.production?require('./task16-production-role-identity.cjs').renderProductionRoleIdentityGuard(scope.productionIdentity):''}
 LOCK TABLE public._prisma_migrations,${BINDINGS.map(([name])=>`public.${name}`).join(',')} IN SHARE MODE NOWAIT;
 CREATE TEMP TABLE jg_c259_role_preimage ON COMMIT DROP AS ${read};
 DO $guard$
@@ -214,7 +216,7 @@ BEGIN
  END IF;
  SELECT jsonb_agg(jsonb_build_array(db,acl) ORDER BY db,acl) INTO expected_acl FROM (
    SELECT d->>'oid' AS db,a AS acl FROM jsonb_array_elements(old_state->'databases') q(d) CROSS JOIN LATERAL jsonb_array_elements(d->'acl') z(a)
-   UNION ALL SELECT ${quote(scope.identity.databaseOid)},jsonb_build_array('10',r->>'oid','CONNECT',false) FROM jsonb_array_elements(next_state->'roles') q(r) WHERE r->'login'='true'
+   UNION ALL SELECT ${quote(scope.identity.databaseOid)},jsonb_build_array(${quote(scope.identity.ownerOid)},r->>'oid','CONNECT',false) FROM jsonb_array_elements(next_state->'roles') q(r) WHERE r->'login'='true'
  ) expected;
  SELECT jsonb_agg(jsonb_build_array(d->>'oid',a) ORDER BY d->>'oid',a) INTO actual_acl
  FROM jsonb_array_elements(next_state->'databases') q(d) CROSS JOIN LATERAL jsonb_array_elements(d->'acl') z(a);
@@ -372,5 +374,112 @@ function parseNativeTask16CompetitionRoleRead(scopeJson,stdout,phase,beforeStdou
   need([before,staged].every(r=>r.backend.pid!==row.backend.pid&&r.backend.start!==row.backend.start)&&equal(row.identity,staged.identity)&&equal(row.state,state)&&equal(row.access,staged.access),'COMMITTED');}
  return row;
 }
+// Production-shaped provision in a single process. The returned receipt is
+// backed by actual independent psql observations, not caller-supplied JSON.
+// No production entry point calls this until its other gates are complete.
+function provisionProductionArchiveRoles({source,identity,app,earlyReceipt,isolation},env=process.env){
+ const {randomBytes}=require('node:crypto');
+ const guard=require('./task16-production-role-identity.cjs');
+ const id=identity;
+ need(id&&app&&source&&isExactCurrentArchiveProfile(source.profile)&&source.candidateSha===source.profile.candidateSha&&
+  source.sourceSealSha256===source.profile.sealSha256&&/^[a-f0-9]{40}$/u.test(source.candidateSha)&&
+  /^[a-f0-9]{40}$/u.test(source.tree)&&oid(id.namespaceOid)&&oid(app.oid)&&
+  typeof app.name==='string'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(app.name)&&app.login===true&&
+  Number.isInteger(app.limit)&&app.limit>=-1&&app.limit<=100&&['absent','scram'].includes(app.password)&&
+  equal(omit(app,'name','oid','login','limit','password'),commonRole),'PRODUCTION_INPUT');
+ guard.renderProductionRoleIdentityGuard(id);
+ need(isolation&&isolation.baseline&&isolation.identity===id,'PRODUCTION_INPUT');
+ const frozen=isolation.baseline.scope==='FROZEN_PEER_PREFIX_NOT_ADMISSION';
+ const resource=frozen?require('./task16-production-archive-supervisor.cjs').frozenPeerPrefixResource(isolation.baseline,id,source)
+  :require('./task16-backup-acl-baseline.cjs');
+ resource.assertBackupAclTarget(isolation.baseline,id);
+ const ledger=isolation.baseline.syntheticExpenseMode==='recovery'
+  ?require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(isolation.baseline,id,source,262)
+  :source.profile.ledger;
+ if(frozen){need(ledger.length===262,'PRODUCTION_INPUT');resource.bindPrefixLedger(isolation.baseline,id,ledger);}
+ const scope={production:true,productionIdentity:id,identity:{database:id.database,databaseOid:id.databaseOid,namespaceOid:id.namespaceOid,
+  ownerOid:id.ownerOid,actorOid:id.adminOid,actor:id.adminName,sessionActor:id.adminName,systemIdentifier:id.systemIdentifier,
+  tls:!frozen,clientAddress:frozen?null:'127.0.0.1',serverAddress:frozen?null:'127.0.0.1',serverPort:frozen?null:id.serverPort},app,ledger,competition:false};
+ const quiet=`SET log_transaction_sample_rate=0; SET log_statement='none'; SET log_min_error_statement='panic';
+ SET log_error_verbosity='terse'; SET log_parameter_max_length_on_error=0; SET log_duration=off;
+ SET log_min_duration_statement=-1; SET log_min_duration_sample=-1; SET debug_print_parse=off;
+ SET debug_print_rewritten=off; SET debug_print_plan=off;\n`;
+ function execute(sql,phase){
+  try{return observed(resource.runBackupAclTargetSql(isolation.baseline,id,'admin',quiet+sql));}catch{throw fault(phase);}
+ }
+ const before=execute(readSql(app.oid,null),'PRODUCTION_BEFORE');
+ if(earlyReceipt!==undefined){
+  need(earlyReceipt.sourceSha===source.candidateSha&&equal(earlyReceipt.identity,id),'PRODUCTION_EARLY_IDENTITY');
+  const proof=require('./task16-early-roles.cjs').claimEarlyRoles(earlyReceipt);
+  const state=verifyBase(before,scope,'before'),ids=new Set([app.oid,id.ownerOid,id.adminOid]);
+  need(Array.isArray(state.roles)&&state.roles.length===ROLE_SPECS.length&&Array.isArray(earlyReceipt.roles)&&earlyReceipt.roles.length===ROLE_SPECS.length,'PRODUCTION_EARLY_ROLES');
+  for(let i=0;i<ROLE_SPECS.length;i++){
+   const actual=state.roles[i],early=earlyReceipt.roles[i];
+   need(equal(omit(actual,'oid','xmin'),roleSpec(ROLE_SPECS[i],false))&&actual.oid===early.oid&&actual.xmin===early.xmin&&
+    actual.name===early.name&&actual.xmin===xid32(earlyReceipt.writeXid)&&oid(actual.oid)&&!ids.has(actual.oid),'PRODUCTION_EARLY_ROLES');ids.add(actual.oid);
+  }
+  const db=state.databases.find(d=>d.oid===id.databaseOid);
+  need(db&&db.owner===id.ownerOid&&equal(db.acl,earlyReceipt.databaseAcl)&&
+   equal(state.settings,[{oid:state.roles.find(r=>r.name==='jg_task01_observer').oid,database:'0',config:['default_transaction_read_only=on']}]),'PRODUCTION_EARLY_ACL');
+  verifyAccess(before,'PRODUCTION_EARLY_ACCESS');
+  const committed=execute(readSql(app.oid,earlyReceipt.writeXid),'PRODUCTION_EARLY_READBACK');verifyBase(committed,scope,'committed');
+  need(committed.backend.pid!==before.backend.pid&&committed.backend.start!==before.backend.start&&equal(committed.identity,before.identity)&&
+   equal(committed.state,state)&&equal(committed.access,before.access),'PRODUCTION_EARLY_READBACK');
+  const receipt=freeze({status:'CURRENT259_ROLES_PROVISIONED_NOT_ADMISSION',sourceSha:source.candidateSha,
+   databaseIdentity:frozen?{...scope.identity,ownerName:id.ownerName,adminOid:id.adminOid}:{...scope.identity,ownerName:id.ownerName,adminOid:id.adminOid,actor:id.ownerName,sessionActor:id.ownerName,actorOid:id.ownerOid},
+   ordinary:state.app,roles:state.roles,commitXid:earlyReceipt.writeXid,databaseAcl:{after:state.databases,effective:committed.access},
+   outsideRoleNames:['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login','jg_c259_outside_executor_owner'],
+   upwardRoleNames:['jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login'],
+   runtimeRoleName:'jg_task01_runtime',observerRoleName:'jg_task01_observer',executionAllowed:false,nativeAdmission:false});
+  productionCredentials.set(receipt,proof.secrets);productionReceipts.add(receipt);return receipt;
+ }
+ verifyBefore(before,scope);
+ const credentials={runtime:randomBytes(48).toString('hex'),observer:randomBytes(48).toString('hex')};
+ let staged,state;
+ try {staged=execute(installSql(scope,before,credentials),'PRODUCTION_WRITE_UNKNOWN');state=verifyInstall(staged,before,scope);}
+ catch {throw fault('PRODUCTION_WRITE_UNKNOWN');}
+ let committed;
+ try {
+  committed=execute(readSql(app.oid,staged.writeXid),'PRODUCTION_READBACK');verifyBase(committed,scope,'committed');
+  need([before,staged].every(r=>r.backend.pid!==committed.backend.pid&&r.backend.start!==committed.backend.start)&&
+   equal(committed.identity,staged.identity)&&equal(committed.state,state)&&equal(committed.access,staged.access),'PRODUCTION_READBACK');
+ } catch {throw fault('PRODUCTION_READBACK_UNCONFIRMED');}
+ const receipt=freeze({status:'CURRENT259_ROLES_PROVISIONED_NOT_ADMISSION',sourceSha:source.candidateSha,
+  databaseIdentity:frozen?{...scope.identity,ownerName:id.ownerName,adminOid:id.adminOid}:{...scope.identity,ownerName:id.ownerName,adminOid:id.adminOid,actor:id.ownerName,sessionActor:id.ownerName,actorOid:id.ownerOid},
+  ordinary:state.app,roles:state.roles,commitXid:staged.writeXid,databaseAcl:{before:before.state.databases,after:state.databases,effective:committed.access},
+  outsideRoleNames:['jg_c259_outside_issuer_login','jg_c259_outside_issuer_owner','jg_c259_outside_executor_login','jg_c259_outside_executor_owner'],
+  upwardRoleNames:['jg_c259_upward_issuer_login','jg_c259_upward_issuer_owner','jg_c259_upward_runtime_login'],
+  runtimeRoleName:'jg_task01_runtime',observerRoleName:'jg_task01_observer',executionAllowed:false,nativeAdmission:false});
+ productionCredentials.set(receipt,Object.freeze(credentials));
+ productionReceipts.add(receipt);
+ return receipt;
+}
+// Construct configuration in memory only. The frozen parent owns protected
+// file replacement, service restart and its rollback; this function performs
+// no IO and never logs its inputs or result.
+function prepareArchiveRuntimeConfiguration(databaseUrl, passwords, certificatePath) {
+ const names=['DIRECT_ARCHIVE_ISSUER_DATABASE_URL','DIRECT_ARCHIVE_RUNTIME_DATABASE_URL','UPWARD_DIRECT_ARCHIVE_ISSUER_DATABASE_URL','UPWARD_DIRECT_ARCHIVE_RUNTIME_DATABASE_URL'];
+ const roles=['jg_c259_outside_issuer_login','jg_c259_outside_executor_login','jg_c259_upward_issuer_login','jg_c259_upward_runtime_login'];
+ need(typeof databaseUrl==='string'&&!/\s/u.test(databaseUrl)&&Array.isArray(passwords)&&passwords.length===4&&
+  passwords.every(value=>typeof value==='string'&&/^[a-f0-9]{96}$/u.test(value))&&new Set(passwords).size===4&&
+  typeof certificatePath==='string'&&certificatePath.startsWith('/')&&!/[\u0000-\u001f\u007f]/u.test(certificatePath),'ARCHIVE_CONFIG');
+ let source;try{source=new URL(databaseUrl);}catch{throw fault('ARCHIVE_CONFIG');}
+ let ordinary,database;try{ordinary=decodeURIComponent(source.username);database=decodeURIComponent(source.pathname.slice(1));}catch{throw fault('ARCHIVE_CONFIG');}
+ need(source.protocol==='postgresql:'&&source.hostname&&ordinary&&!roles.includes(ordinary)&&database&&!database.includes('/')&&!source.hash&&!/[\u0000-\u001f\u007f]/u.test(ordinary+database),'ARCHIVE_CONFIG');
+ return Object.freeze(Object.fromEntries(names.map((name,i)=>{
+  const target=new URL('postgresql://localhost/');target.hostname=source.hostname;target.port=source.port;target.pathname=source.pathname;
+  target.username=roles[i];target.password=passwords[i];target.searchParams.set('schema','public');target.searchParams.set('connection_limit','1');
+  target.searchParams.set('sslmode','require');target.searchParams.set('sslaccept','strict');target.searchParams.set('sslcert',certificatePath);
+  return [name,target.toString()];
+ })));
+}
+function claimProductionRoleReceipt(receipt){
+ need(arguments.length===1&&receipt&&productionReceipts.has(receipt),'PRODUCTION_RECEIPT');
+ productionReceipts.delete(receipt);return receipt;
+}
+function takeProductionRoleCredentials(receipt){
+ need(arguments.length===1&&receipt&&productionCredentials.has(receipt),'PRODUCTION_CREDENTIALS');
+ const credentials=productionCredentials.get(receipt);productionCredentials.delete(receipt);return credentials;
+}
 module.exports=Object.freeze({renderNativeTask16CompetitionRoleRead,renderNativeTask16CompetitionRoleInstall,parseNativeTask16CompetitionRoleRead,renderNativeTask16RoleRead,renderNativeTask16RoleInstall,parseNativeTask16RoleRead,describeCurrent261AuthOnlyRoleFailure,provisionCurrent261AuthOnlyDiagnosticRoles,claimCurrent261AuthOnlyDiagnosticRoles,provisionCurrent259Roles,provisionCurrent259CompetitionRoles,provisionCurrent259Payment261Roles,provisionCurrent259Payment261CompetitionRoles,provisionCurrent259Payment261VoucherRoles,
- provisionCurrent259Payment261AttributionGapRoles,claimCurrent259ProvisionedRoles});
+ provisionCurrent259Payment261AttributionGapRoles,claimCurrent259ProvisionedRoles,prepareArchiveRuntimeConfiguration,provisionProductionArchiveRoles,takeProductionRoleCredentials,claimProductionRoleReceipt});

@@ -122,6 +122,8 @@ BEGIN
       AND p.prorettype=(SELECT reltype FROM pg_catalog.pg_class WHERE oid=version_relation)
       AND p.proconfig=ARRAY['search_path=pg_catalog, public']::text[] AND l.lanname='plpgsql'
       AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex')='367527eea9629755f1ef287c36a52a76f9b768ac86bbaa475aa0422a564944be';
+  -- The witness must be owner-only until the explicit read grant below.
+  EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.jg_contract_upward_pending_create_binding_v1 FROM %I',app_name);
   IF EXISTS (SELECT 1 FROM pg_catalog.aclexplode(coalesce(f.proacl,pg_catalog.acldefault('f',f.proowner))) acl
       WHERE acl.grantee<>f.proowner OR acl.grantor<>f.proowner)
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) acl

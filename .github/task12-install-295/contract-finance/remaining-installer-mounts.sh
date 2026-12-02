@@ -5,6 +5,34 @@ append_remaining_installer() {
   local source_mode=$1
   local retained=${2:-}
   local installer="$common/installer.cjs"
+  if [[ $source_mode == voucher-354 ]]; then
+    [[ $retained == owner || $retained == retained ]] || return 64
+    local material="$work/voucher-354-material" profile repo_root=${root:-${repo:-}}
+    [[ -n $repo_root ]] || return 65
+    python3 "$plan/stage-payment-execution.py" "$repo_root/.github/task12-install-290/payment" "$common" "$material" --voucher-354
+    cp "$material/installer.cjs" "$work/installer.cjs"
+    installer="$work/installer.cjs"
+    if [[ $retained == retained ]]; then
+      node - "$installer" "$plan/remaining-retained-353-installer.patch" <<'JS'
+const fs=require('node:fs'),assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const [file,patch]=process.argv.slice(2),bytes=fs.readFileSync(patch);
+assert.equal(createHash('sha256').update(bytes).digest('hex'),'24126ad40c01faca7242f47b8c1d3cc8175bff34aef2d5022fa27aad21a2541c');
+let block=bytes.toString('utf8').split('\n').filter(line=>line.startsWith('+')&&!line.startsWith('+++')).map(line=>line.slice(1)).join('\n');
+assert.equal(block.split("profile.assertSource(material,require('./multi-witness.cjs').final);").length,2);
+block=block.replaceAll('353Retained','354Retained').replaceAll('353MultiWitnessForProfile','354MultiWitnessForProfile')
+  .replace("require('./payment-refund-353-profile.cjs')","require('./voucher-354-profile.cjs')")
+  .replace("profile.assertSource(material,require('./multi-witness.cjs').final);","profile.assertSource(material,material.sourceSha);");
+fs.appendFileSync(file,'\n'+block+'\n');
+JS
+    fi
+    for profile in terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-349-profile.cjs expense-witness-prefixes.json signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs payment-execution-354.cjs voucher-354-profile.cjs candidate-ledger-replacements.json; do
+      args+=(--mount "type=bind,src=$material/$profile,dst=/qualification/$profile,readonly")
+    done
+    args+=(--mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
+      --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly"
+      --mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
+    return
+  fi
   if [[ $source_mode == signed-settlement-350 || $source_mode == company-history-352 || $source_mode == payment-refund-353 ]]; then
     [[ $source_mode != signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ]] || return 64
     case "$source_mode:$retained" in

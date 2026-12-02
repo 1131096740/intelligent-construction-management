@@ -328,6 +328,8 @@ BEGIN
     INTO STRICT new_constraint FROM pg_catalog.pg_constraint c WHERE c.conrelid=version_table
       AND c.contype='c' AND c.convalidated AND c.conislocal AND c.conname='ContractVersion_upward_draft_source_check';
 
+  -- Remove inherited application writes; keep the existing explicit read grant.
+  EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON TABLE public.jg_contract_generated_upward_seal_binding_v1 FROM %I',app_name);
   EXECUTE format('GRANT SELECT ON TABLE public.jg_contract_generated_upward_seal_binding_v1 TO %I',app_name);
   IF new_constraint.oid=before_binding."upwardConstraintOid" OR new_constraint.digest=before_binding."upwardConstraintSha256"
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a

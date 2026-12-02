@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node
 const {isDeepStrictEqual:equal,types}=require('node:util');
 const controls=require('./local-staged-migration-controls.cjs');
 const technicalProfiles=require('./local-staged-technical-profile-policy.cjs');
-const WINDOWS=[213,215,218,221],FULL='d3538d5a3cc3a74627d70cf0e445915ef8a84c07ae06851f9aa50292d90d2952';
+const WINDOWS=[213,215,218,221],FULL='a7bfb8e31e3fecbee311c69c4d00225d749c3966e7d8878cf76348509d4b45b5';
 const hash=x=>createHash('sha256').update(x).digest('hex'),quote=x=>"'"+x.replaceAll("'","''")+"'";
 const validationReasons=new WeakMap();
 const need=x=>{if(!x)throw new Error('LOCAL_MIGRATION_TAIL_QUALIFICATION');};
@@ -65,7 +65,7 @@ function targets(stage){
 }
 function config(c,stage,phase,xid=null){
  need(['before','staged','committed'].includes(phase)&&(WINDOWS.includes(stage)||stage===0&&c.authOnlyFutureColumns===true));
- return {stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:FULL,identity:Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,c.plan[k]])),
+ return {stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??FULL,identity:Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,c.plan[k]])),
   appOid:c.setup.appOid,appName:c.plan.appName,fileCallerOids:c.setup.fileCallerOids.map(String),ledger:c.ledger.slice(0,stage===0?213:stage),
   targets:targets(stage),routines:stage===213||stage===0?matrix.routines213:[],triggers:stage===213||stage===0?matrix.triggers213:[],required:stage===213?[]:window(stage).required,
   locks:stage===213?[]:window(stage).lockUpdateRequired,
@@ -77,7 +77,7 @@ function projection(c,stage,phase,xid=null){
  c.relkind::text AS kind,c.relpersistence::text AS persistence,c.relrowsecurity AS rls,c.relforcerowsecurity AS force_rls,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('sha256',encode(sha256(convert_to(to_jsonb(r)::text,'UTF8')),'hex'),'xmin',r.xmin::text) ORDER BY to_jsonb(r)::text),'[]'::jsonb) FROM public.${b.name} r) AS rows
  FROM pg_class c WHERE c.oid='public.${b.name}'::regclass`).join('\nUNION ALL\n');
- return `WITH cfg AS (SELECT ${quote(JSON.stringify(cfg))}::jsonb AS p),
+ const rendered=`WITH cfg AS (SELECT ${quote(JSON.stringify(cfg))}::jsonb AS p),
  target_specs AS (SELECT DISTINCT x.v->>'kind' AS kind,x.v->>'table' AS object,x.v->>'member' AS member,x.v->>'privilege' AS privilege,roles.value::oid AS role_oid
   FROM cfg CROSS JOIN LATERAL jsonb_array_elements(p->'targets') x(v)
   CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN x.v->>'recipients'='file' THEN (p->'fileCallerOids')||jsonb_build_array(p->>'appOid') ELSE jsonb_build_array(p->>'appOid') END) roles(value)
@@ -123,6 +123,24 @@ function projection(c,stage,phase,xid=null){
  'writeXid',pg_current_xact_id_if_assigned()::text,'commitStatus',CASE WHEN p->>'phase'='committed' THEN pg_xact_status((p->>'installXid')::xid8) END) AS result
  FROM cfg CROSS JOIN pg_database d JOIN pg_stat_activity a ON a.datid=d.oid WHERE d.datname=current_database() AND a.pid=pg_backend_pid()`
  .replace('__CATALOG__',catalogSql());
+ if(!c.production)return rendered;
+ const start=rendered.indexOf(" 'app',(SELECT jsonb_build_object"),middle=rendered.indexOf(" 'roleSha256',(SELECT",start),end=rendered.indexOf(" 'catalogSha256',",middle);
+ need(start>=0&&middle>start&&end>middle);
+ const backup=` 'backupAcl',(SELECT coalesce(jsonb_agg(jsonb_build_object('objectOid',c.oid::text,'name',c.relname,'kind',c.relkind::text,
+  'column',CASE WHEN g.kind='column' THEN a.attname::text ELSE NULL END,'ownerOid',c.relowner::text,'ownerName',owner.rolname,
+  'grantorOid',g.grantor::text,'grantorName',grantor.rolname,'privilege',g.privilege_type,'grantable',g.is_grantable)
+  ORDER BY c.oid,g.attnum,g.privilege_type COLLATE "C"),'[]'::jsonb)
+  FROM acl_rows g JOIN pg_class c ON c.oid=g.object_oid JOIN pg_roles owner ON owner.oid=c.relowner JOIN pg_roles grantor ON grantor.oid=g.grantor
+  LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=g.attnum
+  WHERE g.kind IN ('table','column') AND c.relnamespace=to_regnamespace('public') AND g.grantee=(p->>'appOid')::oid),
+ 'backupColumns',(SELECT coalesce(jsonb_agg(jsonb_build_object('object',c.relname::text,'column',a.attname::text,'oid',c.oid::text,'privilege',v.privilege,
+  'grantable',has_column_privilege((p->>'appOid')::oid,c.oid,a.attnum,v.privilege||' WITH GRANT OPTION')) ORDER BY c.relname COLLATE "C",a.attnum,v.privilege COLLATE "C"),'[]'::jsonb)
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+  CROSS JOIN (VALUES('SELECT'),('INSERT'),('UPDATE'),('REFERENCES')) v(privilege)
+  WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND has_column_privilege((p->>'appOid')::oid,c.oid,a.attnum,v.privilege)),\n`;
+ const projected=rendered.slice(0,start)+backup+" 'app',pg_temp.jg_tail_app(),\n 'roleSha256',pg_temp.jg_tail_role_digest(),\n"+rendered.slice(end);
+ const oldStart=`to_char(a.backend_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+ need(projected.split(oldStart).length===2);return projected.replace(oldStart,'pg_temp.jg_tail_backend_start()');
 }
 function catalogSql(){
  return `(SELECT encode(sha256(convert_to(jsonb_build_object(
@@ -133,16 +151,29 @@ function catalogSql(){
  'defaultAcls',(SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.oid),'[]'::jsonb) FROM pg_default_acl k)
  )::text,'UTF8')),'hex'))`;
 }
-function readSql(c,stage,phase,xid=null){return `-- local-tail ${stage} ${phase}\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET LOCAL search_path=pg_catalog,pg_temp;\n${projection(c,stage,phase,xid)};\nROLLBACK;\n`;}
+function tailWitness(c){
+ const w=require('./task16-production-identity-witness.cjs'),p=c.production;
+ return {setup:w.renderProductionTailWitness({...p.witness,readback:true},c.setup.appOid),
+  check:w.productionTailWitnessMismatchSql(p.witness.adminOid,p.witness.ownerOid,c.setup.appOid),
+  cleanup:w.productionTailWitnessCleanupSql(p.witness.adminOid,p.witness.ownerOid,c.setup.appOid)};
+}
+function readSql(c,stage,phase,xid=null){
+ const sql=`-- local-tail ${stage} ${phase}\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET LOCAL search_path=pg_catalog,pg_temp;\n${projection(c,stage,phase,xid)};\nROLLBACK;\n`;
+ if(!c.production)return sql;
+ const w=tailWitness(c),guard=`DO $tail_identity$ BEGIN IF (${w.check}) OR NOT pg_temp.jg_session_tls_ok() OR inet_server_port() IS DISTINCT FROM ${c.production.serverPort} THEN RAISE EXCEPTION 'TASK16_TAIL_WITNESS'; END IF; END $tail_identity$;`;
+ return `BEGIN; ${w.setup} COMMIT; SET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n`+
+  sql.replace('SET LOCAL search_path=pg_catalog,pg_temp;',`SET LOCAL search_path=pg_catalog,pg_temp;\n${guard}`)+
+  `RESET SESSION AUTHORIZATION;\n${w.cleanup}`;
+}
 function validateRow(input,c,stage,phase,prior){
  let reason='SHAPE';
  try{
- const row=frozen(input),cfg=config(c,stage,phase);keys(row,['scope','identity','ledger','pending','app','routines','triggers','appTablePrivileges','roleSha256','catalogSha256','protectedAclSha256','bindings','targets','required','locks','writeXid','commitStatus']);
- need(equal(row.scope,{stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:FULL}));
+ const row=frozen(input),cfg=config(c,stage,phase);keys(row,['scope','identity','ledger','pending','app','routines','triggers','appTablePrivileges','roleSha256','catalogSha256','protectedAclSha256','bindings','targets','required','locks','writeXid','commitStatus',...(c.production?['backupAcl','backupColumns']:[])]);
+ need(equal(row.scope,{stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??FULL}));
  reason='IDENTITY';
  const id=row.identity;keys(id,['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier','actor','sessionActor','version','encoding','replication','backendPid','backendStart','readOnly']);
  for(const key of ['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'])need(id[key]===c.plan[key]);
- need(id.actor===(technicalProfiles.planProfile(c.plan)?.owner??'jiangkong')&&id.sessionActor===id.actor&&id.version>=160000&&id.version<170000&&Number.isInteger(id.version)&&id.encoding==='UTF8'&&id.replication==='origin'&&id.readOnly===(phase!=='staged')&&Number.isInteger(id.backendPid)&&id.backendPid>0&&id.backendPid<=2147483647&&typeof id.backendStart==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/u.test(id.backendStart)&&Number.isFinite(Date.parse(id.backendStart))&&new Date(Date.parse(id.backendStart)).toISOString().slice(0,19)===id.backendStart.slice(0,19));
+ need(id.actor===(c.production?.witness.ownerName??technicalProfiles.planProfile(c.plan)?.owner??'jiangkong')&&id.sessionActor===id.actor&&id.version>=160000&&id.version<170000&&Number.isInteger(id.version)&&id.encoding==='UTF8'&&id.replication==='origin'&&id.readOnly===(phase!=='staged')&&Number.isInteger(id.backendPid)&&id.backendPid>0&&id.backendPid<=2147483647&&typeof id.backendStart==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/u.test(id.backendStart)&&Number.isFinite(Date.parse(id.backendStart))&&new Date(Date.parse(id.backendStart)).toISOString().slice(0,19)===id.backendStart.slice(0,19));
  reason='LEDGER';
  need(Array.isArray(row.ledger));const completed=[];let rollbackCount=0;
  for(const item of row.ledger){
@@ -154,11 +185,16 @@ function validateRow(input,c,stage,phase,prior){
   }
  }
  need(equal(completed,c.ledger.slice(0,stage===0&&c.authOnlyFutureColumns?213:stage))&&(!c.requireSingleRollback||rollbackCount===1));
+ if(c.production?.recovery){
+  const {baseline,identity,source}=c.production.recovery;
+  const expected=require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(baseline,identity,source,stage===0?213:stage);
+  need(equal(row.ledger,expected));
+ }
  reason='PENDING';
  const p=row.pending;keys(p,['appOid','fileCallerOids','databaseOid','namespaceOid','ownerOid','relationOid','sha256']);
  need(p.appOid===c.setup.appOid&&equal(p.fileCallerOids,c.setup.fileCallerOids.map(String))&&p.databaseOid===c.plan.databaseOid&&p.namespaceOid===c.plan.namespaceOid&&p.ownerOid===c.plan.actorOid&&oid(p.relationOid)&&digest(p.sha256));
  reason='APP';
- need(equal(row.app,{oid:c.setup.appOid,name:c.plan.appName,login:true,limit:0,passwordAbsent:true,superuser:false,inherit:false,createRole:false,createDb:false,replication:false,bypassRls:false,memberships:0,createSchema:false}));
+ need(equal(row.app,c.production?c.production.app:{oid:c.setup.appOid,name:c.plan.appName,login:true,limit:0,passwordAbsent:true,superuser:false,inherit:false,createRole:false,createDb:false,replication:false,bypassRls:false,memberships:0,createSchema:false}));
  reason='ROUTINES';
  need(Array.isArray(row.routines)&&row.routines.length===cfg.routines.length&&Array.isArray(row.triggers)&&row.triggers.length===cfg.triggers.length);
  const routineOids=new Map();
@@ -195,7 +231,15 @@ function validateRow(input,c,stage,phase,prior){
  need(p.relationOid===pendingBinding.oid&&p.sha256===pendingBinding.rows[0].sha256);
  reason='APP_TABLE_ACL';
  const tableReads=row.bindings.filter(b=>b.name!=='jg_contract_direct_pending_binding_v1'&&(b.rows.length===1||b.name==='jg_contract_direct_archive_generation_v1')).map(b=>({kind:'table',object:b.name,objectOid:b.oid,privilege:'SELECT',grantable:false}));
- need(equal(row.appTablePrivileges,tableReads));
+ if(c.production){
+  require('./task16-backup-acl-baseline.cjs').assertBackupAclBaseline(c.production.baseline,c.production.dumpSha256);
+  const asSnapshot=value=>({runtimeName:c.plan.appName,databaseOwnerName:c.production.witness.ownerName,runtimeOid:c.setup.appOid,databaseOwnerOid:c.plan.ownerOid,
+   entries:value.backupAcl,effectiveColumnPrivileges:value.backupColumns,effectiveTablePrivileges:value.appTablePrivileges.map(item=>({kind:item.kind,object:item.object,oid:item.objectOid,privilege:item.privilege,grantable:item.grantable}))});
+  const now=asSnapshot(row),old=prior?asSnapshot(prior):now,allowedWindow=window(stage).eligible.map(item=>{const [name,column,privilege]=item.split('/');return {name,kind:'r',column,privilege};});
+  require('./task16-window-acl-baseline.cjs').compareWindowAcl({baseline:c.production.baseline,before:old,after:now,stage,phase,
+   allowedBefore:c.production.allowedBefore[stage],allowedWindow,...(c.production.syntheticWindow?{syntheticWindow:c.production.syntheticWindow}: {})});
+  need(tableReads.every(item=>row.appTablePrivileges.some(actual=>equal(actual,item))));
+ }else need(equal(row.appTablePrivileges,tableReads));
  reason='TARGETS';
  const expectedTargets=[];for(const t of cfg.targets){const roles=t.recipients==='file'?[...cfg.fileCallerOids,c.setup.appOid]:[c.setup.appOid];for(const roleOid of new Set(roles))if(roleOid!==c.plan.actorOid)expectedTargets.push({kind:t.kind,object:t.table,member:t.member,privilege:t.privilege,roleOid});}
  const key=t=>JSON.stringify([t.kind,t.object,t.member,t.privilege,Number(t.roleOid)]);
@@ -239,6 +283,40 @@ function validateRow(input,c,stage,phase,prior){
  }catch(error){if(error&&typeof error==='object'&&!types.isProxy(error))validationReasons.set(error,reason);throw error;}
 }
 function normalizePreimage(value){return {...value,identity:Object.fromEntries(Object.entries(value.identity).filter(([key])=>!['backendPid','backendStart','readOnly'].includes(key))),writeXid:null};}
+function stagedWindowGuard(c,stage,before){
+ if(stage===213)return '';
+ const stable=['roleSha256','catalogSha256','protectedAclSha256','ledger','pending','app','routines','triggers','bindings','appTablePrivileges','locks'];
+ const tests=stable.map(key=>`a->${quote(key)} IS DISTINCT FROM b->${quote(key)}`).join(' OR\n');
+ const extra=c.production?`
+ OR EXISTS(SELECT value FROM jsonb_array_elements(b->'backupAcl') EXCEPT SELECT value FROM jsonb_array_elements(a->'backupAcl'))
+ OR EXISTS(SELECT 1 FROM (SELECT value FROM jsonb_array_elements(a->'backupAcl') EXCEPT SELECT value FROM jsonb_array_elements(b->'backupAcl')) changed
+  WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(b->'targets') t WHERE t->>'kind'='column' AND t->>'roleOid'=${quote(c.setup.appOid)} AND NOT (t->>'effective')::boolean
+   AND changed.value->>'objectOid'=t->>'objectOid' AND changed.value->>'name'=t->>'object' AND changed.value->>'kind'='r' AND changed.value->>'column'=t->>'member'
+   AND changed.value->>'privilege'=t->>'privilege' AND changed.value->>'ownerOid'=${quote(c.plan.actorOid)} AND changed.value->>'grantorOid'=${quote(c.plan.actorOid)}
+   AND changed.value->>'ownerName'=${quote(c.production.witness.ownerName)} AND changed.value->>'grantorName'=${quote(c.production.witness.ownerName)} AND changed.value->'grantable'='false'::jsonb))
+ OR EXISTS(SELECT value FROM jsonb_array_elements(b->'backupColumns') EXCEPT SELECT value FROM jsonb_array_elements(a->'backupColumns'))
+ OR EXISTS(SELECT 1 FROM (SELECT value FROM jsonb_array_elements(a->'backupColumns') EXCEPT SELECT value FROM jsonb_array_elements(b->'backupColumns')) changed
+  WHERE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(b->'targets') t WHERE t->>'kind'='column' AND NOT (t->>'effective')::boolean
+   AND changed.value->>'oid'=t->>'objectOid' AND changed.value->>'object'=t->>'object' AND changed.value->>'column'=t->>'member'
+   AND changed.value->>'privilege'=t->>'privilege' AND changed.value->'grantable'='false'::jsonb))`:'';
+ return `DO $tail_postimage$ DECLARE b jsonb:=${quote(JSON.stringify(before))}::jsonb; a jsonb; BEGIN
+ SELECT result INTO STRICT a FROM pg_temp.jg_tail_staged;
+ IF ${tests}
+ OR ((a->'identity')-ARRAY['backendPid','backendStart','readOnly']) IS DISTINCT FROM ((b->'identity')-ARRAY['backendPid','backendStart','readOnly'])
+ OR a->'scope' IS DISTINCT FROM jsonb_set(b->'scope','{phase}','"staged"'::jsonb)
+ OR a->>'writeXid' IS DISTINCT FROM pg_current_xact_id()::text OR a->'commitStatus' IS DISTINCT FROM 'null'::jsonb
+ OR jsonb_array_length(a->'targets')<>jsonb_array_length(b->'targets')
+ OR EXISTS(SELECT 1 FROM jsonb_array_elements(b->'targets') WITH ORDINALITY x(old,n) JOIN jsonb_array_elements(a->'targets') WITH ORDINALITY y(now,n) USING(n)
+  WHERE (x.old-ARRAY['effective','direct','catalogXmin']) IS DISTINCT FROM (y.now-ARRAY['effective','direct','catalogXmin'])
+   OR y.now->'effective' IS DISTINCT FROM 'true'::jsonb OR y.now->'grantable' IS DISTINCT FROM 'false'::jsonb
+   OR y.now->'direct' IS DISTINCT FROM CASE WHEN (x.old->>'effective')::boolean THEN x.old->'direct' ELSE jsonb_build_array(jsonb_build_array(${quote(c.plan.actorOid)},x.old->>'roleOid',x.old->>'privilege',false)) END
+   OR y.now->>'catalogXmin' IS DISTINCT FROM CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(b->'targets') t WHERE NOT (t->>'effective')::boolean AND t->>'kind'=x.old->>'kind' AND t->>'objectOid'=x.old->>'objectOid' AND t->>'attnum'=x.old->>'attnum') THEN (pg_current_xact_id()::text::numeric % 4294967296)::text ELSE x.old->>'catalogXmin' END)
+ OR jsonb_array_length(a->'required')<>jsonb_array_length(b->'required')
+ OR EXISTS(SELECT 1 FROM jsonb_array_elements(b->'required') WITH ORDINALITY x(old,n) JOIN jsonb_array_elements(a->'required') WITH ORDINALITY y(now,n) USING(n)
+  WHERE (x.old-'effective') IS DISTINCT FROM (y.now-'effective') OR y.now->'effective' IS DISTINCT FROM 'true'::jsonb)
+ ${extra}
+ THEN RAISE EXCEPTION 'TASK16_TAIL_POSTIMAGE'; END IF; END $tail_postimage$;`;
+}
 function renderSupply(c,stage,before){
  verifyMaterials();validateRow(before,c,stage,'before');const observed=projection(c,stage,'before');
  let body;
@@ -265,7 +343,7 @@ function renderSupply(c,stage,before){
  const shared=stage===213?['jg_contract_direct_pending_binding_v1','Contract','ContractVersion','Project','ContractEconomicReview','ContractEconomicReviewFileReference','FileObject','ContractArchiveFile','ContractArchiveEvidenceFile','ContractDraftAttachment','PaymentTermsVersion','PaymentTermsStage','ProjectAffiliateAssignment','OperatingFact','OperatingImpactEntry']: [...new Set([...window(stage).required.map(x=>x.split('/')[0]),...config(c,stage,'before').bindings.map(x=>x.name)])].filter(x=>!exclusive.includes(x));
  const relation=name=>'public."'+name.replaceAll('"','""')+'"';
  const locks=`LOCK TABLE ${exclusive.slice().sort().map(relation).join(',')} IN ACCESS EXCLUSIVE MODE;\nLOCK TABLE ${shared.slice().sort().map(relation).join(',')} IN SHARE MODE;`;
- const script=`-- local-tail ${stage} supply\nBEGIN ISOLATION LEVEL SERIALIZABLE;\nSET LOCAL search_path=pg_catalog,pg_temp;\nSET LOCAL lock_timeout='5s';\nSET LOCAL statement_timeout='20s';\nLOCK TABLE public._prisma_migrations IN SHARE MODE;\n${locks}
+ let script=`-- local-tail ${stage} supply\nBEGIN ISOLATION LEVEL SERIALIZABLE;\nSET LOCAL search_path=pg_catalog,pg_temp;\nSET LOCAL lock_timeout='5s';\nSET LOCAL statement_timeout='20s';\nLOCK TABLE public._prisma_migrations IN SHARE MODE;\n${locks}
  DO $tail_preimage$ DECLARE tail_observed jsonb; BEGIN
  SELECT q.result INTO STRICT tail_observed FROM (${observed}) q;
  tail_observed:=jsonb_set(tail_observed,'{identity}',(tail_observed->'identity')-'backendPid'-'backendStart'-'readOnly');
@@ -274,18 +352,26 @@ function renderSupply(c,stage,before){
  PERFORM pg_current_xact_id();
  END $tail_preimage$;
  ${body}
- ${projection(c,stage,'staged')};
+ ${stage===213?`${projection(c,stage,'staged')};`:`CREATE TEMP TABLE jg_tail_staged ON COMMIT DROP AS ${projection(c,stage,'staged')};\n${stagedWindowGuard(c,stage,before)}\nSELECT result FROM pg_temp.jg_tail_staged;`}
  COMMIT;\n`;
- need(Buffer.byteLength(script)<=2*1024*1024&&!script.includes('\0'));return script;
+ if(c.production){
+  const w=tailWitness(c),guard=`DO $tail_identity$ BEGIN IF (${w.check}) OR NOT pg_temp.jg_session_tls_ok() OR inet_server_port() IS DISTINCT FROM ${c.production.serverPort} THEN RAISE EXCEPTION 'TASK16_TAIL_WITNESS'; END IF; END $tail_identity$;`;
+  script=script.replace('BEGIN ISOLATION LEVEL SERIALIZABLE;',`BEGIN ISOLATION LEVEL SERIALIZABLE;\n${w.setup}\nSET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n${guard}`)+
+   `RESET SESSION AUTHORIZATION;\n${w.cleanup}`;
+ }
+ need(Buffer.byteLength(script)<=(c.production?16:2)*1024*1024&&!script.includes('\0'));return script;
 }
 const failures=new WeakMap();
 function localTailFailureDiagnostic(error){return failures.get(error)??null;}
 function createLocalTailQualification(input,ports){
- const c=context(input);need(ports&&!types.isProxy(ports)&&Object.getPrototypeOf(ports)===Object.prototype);
- const ds=Object.getOwnPropertyDescriptors(ports);need(equal(Reflect.ownKeys(ds).sort(),technicalProfiles.planProfile(c.plan)?['read','recordMaterial','write']:['read','write'])&&Object.values(ds).every(d=>Object.hasOwn(d,'value')&&typeof d.value==='function'&&!types.isProxy(d.value)));
+ return createTailQualification(context(input),ports,WINDOWS);
+}
+function createTailQualification(c,ports,stages){
+ need(ports&&!types.isProxy(ports)&&Object.getPrototypeOf(ports)===Object.prototype);
+ const ds=Object.getOwnPropertyDescriptors(ports);need(equal(Reflect.ownKeys(ds).sort(),!c.production&&technicalProfiles.planProfile(c.plan)?['read','recordMaterial','write']:['read','write'])&&Object.values(ds).every(d=>Object.hasOwn(d,'value')&&typeof d.value==='function'&&!types.isProxy(d.value)));
  const read=ds.read.value,write=ds.write.value;let next=0,stopped=false,busy=false;
  return Object.freeze({async qualify(stage){
-  if(stopped||busy||WINDOWS[next]!==stage){stopped=true;throw new Error('LOCAL_MIGRATION_TAIL_QUALIFICATION');}busy=true;
+  if(stopped||busy||stages[next]!==stage){stopped=true;throw new Error('LOCAL_MIGRATION_TAIL_QUALIFICATION');}busy=true;
   let phase='BEFORE',kind='NODE_PROOF',reason='READ_PREPARE';
   try{
    const beforeSql=readSql(c,stage,'before');reason='READ_RESULT';kind='RESOURCE_PORT';const beforeData=await read(`tail${stage}-before`,beforeSql);kind='NODE_PROOF';need(!stopped);
@@ -330,4 +416,43 @@ function createCurrent261AuthOnlyTailSupply(token,input,ports){
   return Object.freeze({status:'CURRENT261_AUTH_ONLY_RUNTIME_COLUMNS_NOT_ADMISSION',executionPurpose:'AUTH_ONLY_DIAGNOSTIC',ledgerPrefix:213,writeXid:staged.writeXid,readerPid:after.identity.backendPid,executionAllowed:false,nativeAdmission:false,financialAcceptance:false});
  }});
 }
-module.exports={createLocalTailQualification,createCurrent261AuthOnlyTailSupply,localTailFailureDiagnostic};
+function createProductionTailQualification(input,ports){
+ need(arguments.length===2&&input&&Object.getPrototypeOf(input)===Object.prototype&&!types.isProxy(input));
+ const {source,earlyReceipt,baseline,dumpSha256,app,appOid,fileCallerOids,namespaceOid,allowedBefore,syntheticWindow}=input;
+ require('./task16-early-roles.cjs').assertEarlyRoles(earlyReceipt);
+ require('./task16-backup-acl-baseline.cjs').assertBackupAclBaseline(baseline,dumpSha256);
+ const id=earlyReceipt.identity,{isExactCurrentArchiveProfile}=require('./task16-current259-profile.cjs');
+ need(source&&isExactCurrentArchiveProfile(source.profile)&&source.candidateSha===source.profile.candidateSha&&
+  source.sourceSealSha256===source.profile.sealSha256&&hash(JSON.stringify(source.profile.ledger))===source.profile.ledgerSha256&&
+  source.candidateSha===earlyReceipt.sourceSha&&baseline.runtimeName===app?.name&&baseline.databaseOwnerName===id.ownerName&&
+  ['ONLINE_REHEARSAL_ONLY','SYNTHETIC_TEST_ONLY','FROZEN_BACKUP'].includes(baseline.scope)&&(baseline.scope==='FROZEN_BACKUP'||(/^(?:rehearsal|jg_task01_[a-f0-9]{32})$/u).test(id.database)));
+ need(oid(id.ownerOid)&&oid(id.adminOid)&&id.ownerOid!==id.adminOid&&oid(id.databaseOid)&&oid(namespaceOid)&&oid(appOid)&&
+  typeof id.systemIdentifier==='string'&&/^[1-9][0-9]{0,19}$/u.test(id.systemIdentifier)&&Number.isInteger(id.serverPort)&&id.serverPort>1024&&id.serverPort<=65535&&
+  /^[a-z_][a-z0-9_]{0,62}$/u.test(id.ownerName)&&Array.isArray(fileCallerOids)&&fileCallerOids.length>0&&
+  fileCallerOids.every((v,i)=>Number.isInteger(v)&&v>0&&v<=0xffffffff&&(!i||fileCallerOids[i-1]<v)));
+ const expectedApp=frozen(app);keys(expectedApp,['oid','name','login','limit','passwordAbsent','superuser','inherit','createRole','createDb','replication','bypassRls','memberships','createSchema']);
+ need(expectedApp.oid===appOid&&/^[a-z_][a-z0-9_]{0,62}$/u.test(expectedApp.name)&&expectedApp.login===true&&Number.isInteger(expectedApp.limit)&&expectedApp.limit>=-1&&expectedApp.limit<=100&&
+  typeof expectedApp.passwordAbsent==='boolean'&&['superuser','inherit','createRole','createDb','replication','bypassRls','createSchema'].every(k=>expectedApp[k]===false)&&expectedApp.memberships===0);
+ const all=source.profile.ledger;need(all.length>=259&&Array.isArray(allowedBefore)&&allowedBefore.length===3);
+ for(const r of all.slice(0,259))need(hash(fs.readFileSync(path.join(__dirname,'migrations',r.name,'migration.sql')))===r.sha256);
+ const beforeByStage=Object.freeze(Object.fromEntries([215,218,221].map((stage,i)=>[stage,frozen(allowedBefore[i])])));
+ const {randomUUID,randomBytes}=require('node:crypto');
+ const plan=Object.freeze({database:id.database,databaseOid:id.databaseOid,namespaceOid,actorOid:id.ownerOid,ownerOid:id.ownerOid,
+  systemIdentifier:id.systemIdentifier,runId:randomUUID(),nonce:randomBytes(32).toString('hex'),appName:expectedApp.name});
+ const setup=Object.freeze({appOid,fileCallerOids:Object.freeze([...fileCallerOids])});
+ const witness=Object.freeze({ownerName:id.ownerName,ownerOid:id.ownerOid,databaseOid:id.databaseOid,systemIdentifier:id.systemIdentifier,
+  adminOid:id.adminOid,roles:[{name:expectedApp.name,oid:appOid,login:true,limit:expectedApp.limit,password:expectedApp.passwordAbsent?'absent':'scram',xmin:null}]});
+ if(syntheticWindow!==undefined){need(baseline.scope==='SYNTHETIC_TEST_ONLY'&&syntheticWindow.source===source&&syntheticWindow.earlyReceipt===earlyReceipt&&equal(syntheticWindow.identity,id));
+  require('./task16-frozen-prefix203.cjs').assertSyntheticWindowProof(syntheticWindow.proof,{source,baseline,identity:id,earlyReceipt});}
+ let recoveryRollback=null;
+ if(baseline.syntheticExpenseMode==='recovery'){
+  need(baseline.scope==='SYNTHETIC_TEST_ONLY'&&syntheticWindow!==undefined);
+  const expected=require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(baseline,id,source,213);
+  const rolled=expected.filter(row=>row.finished===false&&row.rolledBack===true);
+  need(rolled.length===1);recoveryRollback=rolled[0];
+ }
+ const production=Object.freeze({baseline,dumpSha256,app:expectedApp,allowedBefore:beforeByStage,witness,serverPort:id.serverPort,ledgerSha256:hash(JSON.stringify(all.slice(0,259))),...(syntheticWindow?{syntheticWindow}: {}),...(recoveryRollback?{recovery:Object.freeze({baseline,identity:id,source})}:{})});
+ const c=Object.freeze({plan,setup,migrations:all.slice(0,259).map(r=>({name:r.name,sha256:r.sha256})),ledger:all.slice(0,259),rollback:recoveryRollback,requireSingleRollback:Boolean(recoveryRollback),production});
+ return createTailQualification(c,ports,[215,218,221]);
+}
+module.exports={createLocalTailQualification,createCurrent261AuthOnlyTailSupply,createProductionTailQualification,localTailFailureDiagnostic};

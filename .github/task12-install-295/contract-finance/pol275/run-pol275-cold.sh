@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) ) ||
-  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 ) && $6 == --host-only ) ]] || exit 64
+[[ $# == 4 || ( $# == 5 && ( $5 == --current-320 || $5 == --text-direct-330 || $5 == --payment-remainder-331 || $5 == --upward-archive-332 || $5 == --historical-settlement-334 || $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) ) ||
+  ( $# == 6 && ( $5 == --expense-witness-346 || $5 == --expense-witness-349 || $5 == --signed-settlement-350 || $5 == --company-history-352 || $5 == --payment-refund-353 || $5 == --voucher-354 ) && $6 == --host-only ) ]] || exit 64
 if [[ ${5-} == --signed-settlement-350 && ${GITHUB_ACTIONS:-} == true ]]; then exit 64; fi
 count=295
 mode=()
@@ -17,6 +17,7 @@ case ${5-} in
   --expense-witness-349) count=349; mode=(--expense-witness-349) ;;
   --signed-settlement-350) count=350; mode=(--signed-settlement-350) ;;
   --payment-refund-353) count=353; mode=(--payment-refund-353) ;;
+  --voucher-354) count=354; mode=(--voucher-354) ;;
   --company-history-352) count=352; mode=(--company-history-352) ;;
 esac
 purpose="ORIGINAL_POL275_COLD_EXACT_$count"
@@ -62,7 +63,8 @@ if (( count >= 346 )); then
   installer="$work/installer.cjs"
   if [[ ${6-} == --host-only ]]; then
     node --check "$plan/pol275-cold-entry.cjs"
-    node --check "$plan/exact-$count.cjs"
+    exact_count=$count; if (( count == 354 )); then exact_count=353; fi
+    node --check "$plan/exact-$exact_count.cjs"
     printf '%s\nPOL275_COLD_%s_HOST_READY sha=%s\n' "$work" "$count" "$sha"
     exit 0
   fi
@@ -83,7 +85,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$evidence,dst=/qualification/workspace/services/api/prisma/pol275-original-evidence.cjs,readonly"
   --mount "type=bind,src=$plan/pol275-cold-entry.cjs,dst=/qualification/pol275-cold-entry.cjs,readonly")
 args+=(--mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
-if (( count == 353 )); then
+if (( count >= 353 )); then
   for file in payment-refund-353-profile.cjs finance-adjacent-payment-353.cjs; do
     args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
   done
@@ -111,9 +113,10 @@ if (( count >= 346 )); then
   for file in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
     args+=(--mount "type=bind,src=$base/$file,dst=/qualification/$file,readonly")
   done
+  exact_count=$count; if (( count == 354 )); then exact_count=353; fi
   args+=(--env "JG_POL275_SOURCE_SHA=$sha"
     --mount "type=bind,src=$base/bank/migration-inputs-346.cjs,dst=/qualification/migration-inputs-346.cjs,readonly"
-    --mount "type=bind,src=$plan/exact-$count.cjs,dst=/qualification/exact-$count.cjs,readonly")
+    --mount "type=bind,src=$plan/exact-$exact_count.cjs,dst=/qualification/exact-$exact_count.cjs,readonly")
 fi
 if (( count >= 349 )); then
   args+=(--mount "type=bind,src=$base/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
@@ -121,6 +124,27 @@ fi
 if (( count >= 350 )); then
   args+=(--mount "type=bind,src=$base/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly"
     --mount "type=bind,src=$plan/exact-349.cjs,dst=/qualification/exact-349.cjs,readonly")
+fi
+if (( count == 354 )); then
+  candidate="$work/candidate"
+  for i in "${!args[@]}"; do
+    for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+      [[ -f "$candidate/$file" ]] || exit 65
+      if [[ ${args[$i]} == "type=bind,src=$base/$file,dst=/qualification/$file,readonly" ]]; then
+        args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"
+      fi
+    done
+    for file in terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs; do
+      [[ -f "$candidate/$file" ]] || exit 65
+      if [[ ${args[$i]} == "type=bind,src=$common/$file,dst=/qualification/$file,readonly" ]]; then
+        args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"
+      fi
+    done
+    if [[ ${args[$i]} == "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly" ]]; then
+      args[$i]="type=bind,src=$prepared/prepared/context/workspace,dst=/qualification/product,readonly"
+    fi
+  done
+  args+=(--mount "type=bind,src=$candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly")
 fi
 [[ -z $(docker ps -q) ]] || exit 65
 if pgrep -x postgres >/dev/null; then exit 65; fi

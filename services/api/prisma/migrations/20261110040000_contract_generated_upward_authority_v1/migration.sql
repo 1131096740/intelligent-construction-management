@@ -191,6 +191,8 @@ BEGIN
       WHERE pg_catalog.has_column_privilege(app,version_table,a.name,'UPDATE') IS DISTINCT FROM TRUE) THEN
     RAISE EXCEPTION '应用角色缺少既有对上生成提交写入资格' USING ERRCODE='55000';
   END IF;
+  -- Remove inherited application writes; keep the existing explicit read grant.
+  EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON TABLE public.jg_contract_generated_upward_submission_binding_v1 FROM %I',app_name);
   EXECUTE format('GRANT SELECT ON TABLE public.jg_contract_generated_upward_submission_binding_v1 TO %I',app_name);
   IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
       WHERE c.oid=successor_table AND a.grantee=app AND a.grantor=owner_id AND a.privilege_type='SELECT' AND NOT a.is_grantable)

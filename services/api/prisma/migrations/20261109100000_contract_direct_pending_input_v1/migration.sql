@@ -353,6 +353,16 @@ BEGIN
   FOREACH sig IN ARRAY owned_signatures LOOP
     EXECUTE format('ALTER FUNCTION %s OWNER TO %I',sig,(SELECT rolname FROM pg_catalog.pg_roles WHERE oid=owner_oid));
   END LOOP;
+  -- Defaults may give the application write access to a new binding table.
+  -- Retain only the columns and routines required by the qualification below.
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.jg_contract_direct_pending_binding_v1 FROM %I', (SELECT rolname FROM pg_catalog.pg_roles WHERE oid=app_oid));
+  EXECUTE format('GRANT SELECT ("protocolVersion", "recipeVersion", "applicationRoleOid", "fileCallerOids", "databaseOid", "anchorNamespaceOid", "anchorOwnerOid", "bindings") ON TABLE public.jg_contract_direct_pending_binding_v1 TO %I', (SELECT rolname FROM pg_catalog.pg_roles WHERE oid=app_oid));
+  FOREACH sig IN ARRAY ARRAY['public.jg_contract_direct_pending_version_guard_v1()','public.jg_contract_direct_pending_input_v1(pg_catalog.text)','public.jg_contract_direct_pending_attachment_guard_v1()','public.jg_contract_direct_pending_file_guard_v1()'] LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', to_regprocedure(sig), (SELECT rolname FROM pg_catalog.pg_roles WHERE oid=app_oid));
+  END LOOP;
+  FOREACH role_oid IN ARRAY file_oids LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public.jg_contract_direct_pending_file_guard_v1() TO %I', (SELECT rolname FROM pg_catalog.pg_roles WHERE oid=role_oid));
+  END LOOP;
   FOREACH role_oid IN ARRAY ARRAY(SELECT DISTINCT x FROM unnest(ARRAY[app_oid]||file_oids) AS q(x)) LOOP
     IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE oid=role_oid) THEN RAISE EXCEPTION '文件调用者真实身份缺失'; END IF;
     IF role_oid=app_oid THEN

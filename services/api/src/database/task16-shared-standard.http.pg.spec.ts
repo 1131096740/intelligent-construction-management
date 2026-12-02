@@ -183,20 +183,31 @@ it("preserves the original approval HTTP status with the existing APP_FILTER",as
   const ownerUrl=new URL(process.env.TASK398_OWNER_URL??""),runtimeUrl=new URL(process.env.DATABASE_URL??""),observerUrl=new URL(process.env.TASK398_OBSERVER_URL??"");
   const db=ownerUrl.pathname;
   const runId=process.env.TASK398_RUN_ID??"";
-  if(process.env.NODE_ENV!=="test"||![ownerUrl,runtimeUrl,observerUrl].every(url=>url.hostname==="127.0.0.1"&&url.port===ownerUrl.port&&url.pathname===db)||db!=="/jiangkong_payment_execution_concurrency"||!/^[a-f0-9]{32}$/u.test(runId)||ownerUrl.username!=="jg_task01_owner"||runtimeUrl.username!=="jg_task01_runtime"||observerUrl.username!=="jg_task01_observer")throw new Error("TASK398_ISOLATED_DATABASE_REQUIRED");
+  const restoredCopy=process.env.TASK398_RESTORED_COPY==="1";
+  if(process.env.NODE_ENV!=="test"||![ownerUrl,runtimeUrl,observerUrl].every(url=>url.hostname==="127.0.0.1"&&url.port===ownerUrl.port&&url.pathname===db)||!/^[a-f0-9]{32}$/u.test(runId)||
+   (restoredCopy ? db!=="/rehearsal"||observerUrl.username!==ownerUrl.username : db!=="/jiangkong_payment_execution_concurrency"||ownerUrl.username!=="jg_task01_owner"||runtimeUrl.username!=="jg_task01_runtime"||observerUrl.username!=="jg_task01_observer"))throw new Error("TASK398_ISOLATED_DATABASE_REQUIRED");
+  if(restoredCopy){
+   for(const url of [ownerUrl,runtimeUrl,observerUrl])url.searchParams.set("sslaccept","accept_invalid_certs");
+   process.env.PRISMA_QUERY_ENGINE_LIBRARY="/qualification/source/node_modules/.pnpm/@prisma+engines@5.22.0/node_modules/@prisma/engines/libquery_engine-debian-openssl-3.0.x.so.node";
+   process.env.OPERATING_LEDGER_DB_WRITE_SECRET="synthetic-isolated-rehearsal-only";
+  }
   const owner=new PrismaClient({datasources:{db:{url:ownerUrl.href}}}),runtime=new PrismaClient({datasources:{db:{url:runtimeUrl.href}}}),observer=new PrismaClient({datasources:{db:{url:observerUrl.href}}});
   let app:INestApplication | undefined;
   try{
    const identity=async(client:PrismaClient)=>client.$queryRaw<Array<{database:string;role:string;superuser:boolean;runId:string;app:string}>>`SELECT current_database() AS database,current_user::text AS role,(SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser,current_setting('jg.task398_run_id',true) AS "runId",current_setting('application_name') AS app`;
    const [o,r,v]=await Promise.all([identity(owner),identity(runtime),identity(observer)]);
-   expect(o[0]).toMatchObject({database:db.slice(1),role:"jg_task01_owner",runId});expect(r[0]).toMatchObject({database:db.slice(1),role:"jg_task01_runtime",superuser:false,runId,app:"jg398_runtime"});expect(v[0]).toMatchObject({database:db.slice(1),role:"jg_task01_observer",superuser:false,runId});
+   expect(o[0]).toMatchObject({database:db.slice(1),role:decodeURIComponent(ownerUrl.username),runId});expect(r[0]).toMatchObject({database:db.slice(1),role:decodeURIComponent(runtimeUrl.username),superuser:false,runId,app:"jg398_runtime"});expect(v[0]).toMatchObject({database:db.slice(1),role:decodeURIComponent(observerUrl.username),superuser:false,runId});
+   if(restoredCopy){
+    const roles=await owner.$queryRaw<Array<{owner:boolean;runtime:boolean;tls:boolean}>>`SELECT current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()) AS owner, (SELECT "applicationRoleOid" FROM public.jg_contract_direct_upward_closure_v2 WHERE "protocolVersion"=2)=${decodeURIComponent(runtimeUrl.username)}::regrole::oid AS runtime, (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls`;
+    expect(roles[0]).toEqual({owner:true,runtime:true,tls:true});
+   }
    expect(await runtime.$transaction(tx=>registeredPaymentInstalled(tx))).toBe(true);
-   const plan=buildRegisteredPgFixturePlan(runId.slice(0,12),"2026-11-07","2026-11-01"),passwords=[randomUUID(),randomUUID(),randomUUID(),randomUUID()];
+   const plan=buildRegisteredPgFixturePlan(restoredCopy?randomUUID().replaceAll("-","").slice(0,12):runId.slice(0,12),"2026-11-07","2026-11-01"),passwords=[randomUUID(),randomUUID(),randomUUID(),randomUUID()];
    const hashes=await Promise.all(passwords.map(value=>hash(value,10)));
    const seeded=await seedSharedPaymentPredecessors(owner,plan,{financeHash:hashes[0],keeperHash:hashes[1],directorHash:hashes[2]},process.env.FILE_STORAGE_ROOT??"");
    const outsiderPhone=`196${plan.phone.slice(3)}`;
    await owner.user.create({data:{id:randomUUID(),phone:outsiderPhone,name:"合成无权账号",passwordHash:hashes[3],isActive:true,mustChangePassword:false}});
-   const module=await Test.createTestingModule({imports:[Task16SharedPaymentApplicationModule]}).overrideProvider(PrismaService).useValue(runtime).overrideProvider(REGISTERED_PAYMENT_IMPACT_READER).useValue(readTask16RegisteredPaymentImpacts).compile();
+   const module=await Test.createTestingModule({imports:[Task16SharedPaymentApplicationModule]}).overrideProvider(PrismaService).useValue(runtime).overrideProvider(REGISTERED_PAYMENT_IMPACT_READER).useValue(restoredCopy?null:readTask16RegisteredPaymentImpacts).compile();
    app=module.createNestApplication({logger:false});app.useGlobalFilters(new SignatureFailureCapture(app.get(HttpAdapterHost),detail=>console.error(`TASK398_SIGNATURE_FAILURE ${JSON.stringify(detail)}`),{path:`/payments/${plan.ids.payment}/approval`,report:detail=>console.error(`TASK398_APPROVAL_FAILURE ${JSON.stringify(detail)}`)},detail=>console.error(`TASK398_ME_FAILURE ${JSON.stringify(detail)}`)));app.getHttpAdapter().getInstance().set("json replacer",apiJsonReplacer);app.useGlobalPipes(createApiValidationPipe());
    if(transferMode){
     const capturePath=process.env.TASK406_PRIVATE_FAILURE_PATH??"";
@@ -252,7 +263,7 @@ it("preserves the original approval HTTP status with the existing APP_FILTER",as
    expect(actions).toEqual([{actorUserId:seeded.director,signatureFileIdSnapshot:signatureReceipt.signatureFileId,signatureVersionIdSnapshot:signatureReceipt.signatureVersionId,signatureSha256Snapshot:signatureHash}]);
    expect(await observer.handwrittenSignatureVersion.findUnique({where:{id:signatureReceipt.signatureVersionId},select:{userId:true,fileId:true,contentSha256:true,source:true}})).toEqual({userId:seeded.director,fileId:signatureReceipt.signatureFileId,contentSha256:signatureHash,source:"canvas"});
    let meWindowIndex=0;
-   for(const token of [finance,keeper]){const list=await json("/payment-executions/work-items","GET",undefined,token);expect(list.body.items).toContainEqual(expect.objectContaining({paymentId:plan.ids.payment,paidAmountCents:"0",remainingAmountCents:"10000"}));const me=await observedMeRequest(()=>json("/me/work-items","GET",undefined,token),++meWindowIndex);expect(me.status).toBe(200);expect(me.body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:plan.ids.payment}));const notifications=await json("/payment-executions/notifications","GET",undefined,token);expect(notifications.body.items).toContainEqual(expect.objectContaining({businessCode:payment.code,status:"queued"}));}
+   for(const token of [finance,keeper]){const list=await json("/payment-executions/work-items","GET",undefined,token);expect(list.body.items).toContainEqual(expect.objectContaining({paymentId:plan.ids.payment,paidAmountCents:"0",remainingAmountCents:"10000"}));if(!restoredCopy){const me=await observedMeRequest(()=>json("/me/work-items","GET",undefined,token),++meWindowIndex);expect(me.status).toBe(200);expect(me.body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:plan.ids.payment}));const notifications=await json("/payment-executions/notifications","GET",undefined,token);expect(notifications.body.items).toContainEqual(expect.objectContaining({businessCode:payment.code,status:"queued"}));}}
    await app.get(OperatingSourceReplayService).replaySource({projectId:plan.ids.project,sourceType:"settlement",sourceBusinessId:plan.ids.settlement},plan.ids.actor);
    const otherProjectId=randomUUID();
    await owner.project.create({data:{id:otherProjectId,code:`T16-${plan.runId}-OTHER`,name:"虚构其他项目",isActive:true}});
@@ -731,12 +742,26 @@ it("preserves the original approval HTTP status with the existing APP_FILTER",as
    const final=await pay(keeper,"public_cash",cash,"4000");
    const accountView=await json("/fund-accounts","GET",undefined,finance);expect(accountView.status).toBe(200);
    for(const [scopeKey,balanceYuan] of [[`company:${plan.ids.companyA}`,"70.0000"],[`company:${plan.ids.companyB}`,"70.0000"],["public_cash","60.0000"]])expect(accountView.body.accounts).toContainEqual(expect.objectContaining({scopeKey,balanceYuan}));
-   for(const token of [finance,keeper]){expect((await json("/payment-executions/work-items","GET",undefined,token)).body.items).not.toContainEqual(expect.objectContaining({paymentId:plan.ids.payment}));const me=await observedMeRequest(()=>json("/me/work-items","GET",undefined,token),++meWindowIndex);expect(me.status).toBe(200);expect(me.body.queues.pending).not.toContainEqual(expect.objectContaining({type:"payment_execution",businessId:plan.ids.payment}));}
+   for(const token of [finance,keeper]){expect((await json("/payment-executions/work-items","GET",undefined,token)).body.items).not.toContainEqual(expect.objectContaining({paymentId:plan.ids.payment}));if(!restoredCopy){const me=await observedMeRequest(()=>json("/me/work-items","GET",undefined,token),++meWindowIndex);expect(me.status).toBe(200);expect(me.body.queues.pending).not.toContainEqual(expect.objectContaining({type:"payment_execution",businessId:plan.ids.payment}));}}
    const before=await json(`/payment-executions/results/${final.key}`,"GET",undefined,keeper);expect(before.body.execution).toMatchObject({executionId:final.id,voucherPending:true});
    const voucher=new FormData();voucher.append("file",new Blob([png],{type:"image/png"}),"voucher.png");voucher.append("idempotencyKey",randomUUID());
    const uploaded=await fetch(`${origin}/payment-executions/${final.id}/voucher-file-uploads`,{method:"POST",headers:{authorization:`Bearer ${keeper}`},body:voucher});expect(uploaded.status).toBe(201);const file=await uploaded.json();
-   expect((await json(`/payment-executions/${final.id}/voucher`,"POST",{fileId:file.id},keeper)).status).toBe(201);
+   if(restoredCopy){
+    const anotherVoucher=new FormData();anotherVoucher.append("file",new Blob([png],{type:"image/png"}),"voucher-race.png");anotherVoucher.append("idempotencyKey",randomUUID());
+    const anotherUpload=await fetch(`${origin}/payment-executions/${final.id}/voucher-file-uploads`,{method:"POST",headers:{authorization:`Bearer ${keeper}`},body:anotherVoucher});expect(anotherUpload.status).toBe(201);
+    const anotherFile=await anotherUpload.json();
+    const attempts=await Promise.all([file.id,anotherFile.id].map(fileId=>json(`/payment-executions/${final.id}/voucher`,"POST",{fileId},keeper)));
+    expect(attempts.map(attempt=>attempt.status).sort()).toEqual([201,409]);
+    expect(await observer.registeredPaymentVoucher.count({where:{executionId:final.id}})).toBe(1);
+    const sharedVoucher=new FormData();sharedVoucher.append("file",new Blob([png],{type:"image/png"}),"voucher-cross-payment.png");sharedVoucher.append("idempotencyKey",randomUUID());
+    const sharedUpload=await fetch(`${origin}/payment-executions/${companyA.id}/voucher-file-uploads`,{method:"POST",headers:{authorization:`Bearer ${keeper}`},body:sharedVoucher});expect(sharedUpload.status).toBe(201);
+    const sharedFile=await sharedUpload.json();
+    const competingPayments=await Promise.all([companyA.id,companyB.id].map(executionId=>json(`/payment-executions/${executionId}/voucher`,"POST",{fileId:sharedFile.id},keeper)));
+    expect(competingPayments.map(attempt=>attempt.status).sort()).toEqual([201,409]);
+    expect(await observer.registeredPaymentVoucher.count({where:{fileId:sharedFile.id,executionId:{in:[companyA.id,companyB.id]}}})).toBe(1);
+   }else expect((await json(`/payment-executions/${final.id}/voucher`,"POST",{fileId:file.id},keeper)).status).toBe(201);
    const ticket=await json(`/payment-executions/${final.id}/voucher-ticket`,"GET",undefined,keeper);expect(ticket.status).toBe(200);const download=await fetch(new URL(ticket.body.downloadUrl,origin));expect(download.status).toBe(200);expect(Buffer.from(await download.arrayBuffer())).toEqual(png);
+   if(restoredCopy){const otherTicket=await json(`/payment-executions/${final.id}/voucher-ticket`,"GET",undefined,finance);expect(otherTicket.status).toBe(200);const otherDownload=await fetch(new URL(otherTicket.body.downloadUrl,origin));expect(otherDownload.status).toBe(200);expect(Buffer.from(await otherDownload.arrayBuffer())).toEqual(png);expect((await json(`/payment-executions/${final.id}/voucher-ticket`,"GET",undefined,outsider)).status).toBe(403);}
    const executions=await observer.paymentExecution.findMany({where:{paymentRequestId:plan.ids.payment}}),events=await observer.registeredPaymentEvent.findMany({where:{executionId:{in:executions.map(row=>row.id)}}});expect(executions).toHaveLength(3);expect(events).toHaveLength(3);expect(executions.reduce((sum,row)=>sum+row.amountCents,0n)).toBe(10000n);
    const executionIds=executions.map(row=>row.id),funding=await observer.registeredPaymentFunding.findMany({where:{executionId:{in:executionIds}}}),allocations=await observer.registeredFundPaymentAllocation.findMany({where:{executionId:{in:executionIds}}});
    expect(funding).toHaveLength(3);expect(allocations).toHaveLength(3);expect(allocations.reduce((sum,row)=>sum+row.amountCents,0n)).toBe(10000n);

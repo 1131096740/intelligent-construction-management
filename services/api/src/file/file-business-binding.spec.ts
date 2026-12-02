@@ -71,6 +71,22 @@ describe("non-receipt file binding registry", () => {
     expect(query).toHaveBeenCalledTimes(3);
   });
 
+  it.each([false, true])("uses the permitted registered voucher helper for the current database role (read=%s)", async read => {
+    const query = jest.fn(async (sql: Prisma.Sql) => {
+      if (sql.text.includes("registered_payment_voucher_catalog")) return [{ state: "installed", ownerSettlementVoucher: true, signedContractFileBindings: "absent" }];
+      if (sql.text.includes("has_function_privilege")) {
+        expect(sql.text).toContain("current_user=session_user");
+        expect(sql.text).not.toContain("jg_task01_runtime");
+        return [{ executable: true }];
+      }
+      expect(sql.text).toContain(read ? "jg_read_registered_payment_voucher_binding_v1" : "jg_check_registered_payment_voucher_binding_v1");
+      return [];
+    });
+    const tx = { $queryRaw: query } as unknown as Prisma.TransactionClient;
+    await expect(nonReceiptBusinessFileBindingIds(tx, ["file-a"], [], undefined,
+      { executionId: "execution-a", actorUserId: "actor-a", ...(read ? { read: true as const } : {}) })).resolves.toEqual([]);
+  });
+
   it("omits both modern relations when the legacy registry is qualified", async () => {
     const query = jest.fn(async (sql: Prisma.Sql) => {
       if (sql.text.includes("registered_payment_voucher_catalog")) {

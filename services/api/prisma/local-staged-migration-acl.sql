@@ -538,8 +538,8 @@ BEGIN
   OR current_setting('app.contract_archive_v2_file_caller_oids',true) IS DISTINCT FROM ctl.file_caller_setting
  THEN RAISE EXCEPTION 'local fixture migration startup rejected'; END IF;
  q:=encode(sha256(convert_to(current_query(),'UTF8')),'hex');
- IF q='296c6e2f502bc782bd83ab59190505e27b80623d1da1a3b6dddb72c414eb686f' THEN stage:=204;
- ELSIF q='2ca118b29e8e75745a1ac7d6f8de3fbfa70fa5774b3d95c48c6119caff8b316a' THEN stage:=205;
+ IF q='6fe40b6d7777ad362c94e24f1681371e7581ec23106cb63058c800191c03baf7' THEN stage:=204;
+ ELSIF q='6f93cf2d1f5516d1867aae5dc4d08edf06e132b35fffe6ed8a71a3f4db5bbdf7' THEN stage:=205;
  ELSE RAISE EXCEPTION 'local fixture exact migration query rejected'; END IF;
  SELECT coalesce(max(ordinal),0)+1 INTO next_order FROM __SCHEMA__.events;
  -- Remaining DDL in the same exact migration may follow the last grant anchor.

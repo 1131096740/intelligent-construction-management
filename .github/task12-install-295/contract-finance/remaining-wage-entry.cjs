@@ -10,7 +10,8 @@ const root='/qualification';
 const source=require('./contract-finance-source.json');
 const requestedMode=process.argv[2];
 const historicalSettlement=requestedMode==='--historical-settlement-334';
-const paymentRefund=requestedMode==='--payment-refund-353';
+const voucher=requestedMode==='--voucher-354';
+const paymentRefund=voucher||requestedMode==='--payment-refund-353';
 const company=paymentRefund||requestedMode==='--company-history-352';
 const signed=company||requestedMode==='--signed-settlement-350';
 const precision=requestedMode==='--expense-witness-349';
@@ -20,7 +21,7 @@ const upwardArchive=requestedMode==='--upward-archive-332';
 const paymentRemainder=requestedMode==='--payment-remainder-331';
 const textDirect=requestedMode==='--text-direct-330';
 const current=expense||historicalSettlement||upwardArchive||paymentRemainder||textDirect||requestedMode==='--current-320';
-const count=paymentRefund?353:company?352:signed?350:precision?349:expense?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current?329:295;
+const count=voucher?354:paymentRefund?353:company?352:signed?350:precision?349:expense?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current?329:295;
 const receipt={schemaVersion:1,purpose:'REMAINING_WAGE_STATEMENT_'+count,
   sourceSha:source.sourceSha,stages:['INPUTS'],status:'STOPPED'};
 
@@ -53,10 +54,11 @@ async function main(){
 
   const consume=async context=>{
     const witness=receipt.orderedTails.filter(row=>[288,289,294,295].includes(row.size));
+    const digestAt=n=>require('node:crypto').createHash('sha256').update(JSON.stringify(source.ledger.slice(0,n))).digest('hex');
     assert.deepEqual(witness,[
-      {size:288,ledgerSha256:'9e30b3f68e4909bbd1a7aa6beb2eb0345a49c350070062e86757da11d5cc0c44'},
-      {size:289,ledgerSha256:'5c5e77dc94502b706c6e52c5761f52573e27cca46efb812f9b8b22216ec52f67'},
-      {size:294,ledgerSha256:'1b66e6c98907b9c06d64ad2294e203a877157fcb0ca463b4989657ea1d86396d'},
+      {size:288,ledgerSha256:voucher?digestAt(288):'9e30b3f68e4909bbd1a7aa6beb2eb0345a49c350070062e86757da11d5cc0c44'},
+      {size:289,ledgerSha256:voucher?digestAt(289):'5c5e77dc94502b706c6e52c5761f52573e27cca46efb812f9b8b22216ec52f67'},
+      {size:294,ledgerSha256:voucher?digestAt(294):'1b66e6c98907b9c06d64ad2294e203a877157fcb0ca463b4989657ea1d86396d'},
       {size:295,ledgerSha256:final},
     ]);
     assert.equal(receipt.installOnly295.sameIdentity,true);

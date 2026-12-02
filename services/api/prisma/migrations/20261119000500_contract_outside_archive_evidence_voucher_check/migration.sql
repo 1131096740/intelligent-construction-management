@@ -149,7 +149,7 @@ BEGIN
         ELSE
           binding_exists := public.jg_project_owner_settlement_voucher_bound(candidate_file_id);
         END IF;$new$,1),
-    ('public.jg_require_contract_direct_upward_source_v2()','8a74f938325116c532b2a6763b2b26563605dbbd74723bee60c74e597149ca3c','d005d2656d61326258b6fd353c504731d4042e3081d5911e5bd9a7681c970552',$old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29'$old$,$new$((encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29' AND to_regprocedure('public.jg_check_outside_archive_evidence_v1(text,text,text,integer,text,integer,text)') IS NULL)
+    ('public.jg_require_contract_direct_upward_source_v2()','a1a09bbaf5743ad47a9fe4e537fa8fbdf496edfda4c93790e59b7da75c3212be','a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977',$old$encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29'$old$,$new$((encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='07f8e2f8755381eb12f7872828627d3a886afa8334d7ea40070f79d8acd9fd29' AND to_regprocedure('public.jg_check_outside_archive_evidence_v1(text,text,text,integer,text,integer,text)') IS NULL)
                   OR (encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='30d0ba55bb974923629f652d55b12ddfe53735a6bebaa69132b1ae0044ad467c'
                     AND EXISTS(SELECT FROM pg_proc check_evidence
                       WHERE check_evidence.oid=to_regprocedure('public.jg_check_outside_archive_evidence_v1(text,text,text,integer,text,integer,text)')
@@ -168,8 +168,8 @@ BEGIN
                           AND bool_and(a.grantor=check_evidence.proowner AND a.privilege_type='EXECUTE' AND NOT a.is_grantable
                             AND a.grantee IN(check_evidence.proowner,outside."executorOwnerOid"))
                           FROM aclexplode(check_evidence.proacl) a))))$new$,2),
-    ('public.jg_upward_archive_catalog_projection_v2()','ebf786dd48b05ab47c62b283d702521ceb8edc00a0a8aa54f7194461560604b9','105281430d2bd723a93626bc129ca497486787d6f8476b95f324a8b1d0324c9e',$old$8a74f938325116c532b2a6763b2b26563605dbbd74723bee60c74e597149ca3c$old$,$new$d005d2656d61326258b6fd353c504731d4042e3081d5911e5bd9a7681c970552$new$,1),
-    ('public.jg_upward_direct_archive_admission_v1()','eed377ea62bedf5b75e8d9b75afcb2ce132b8a1281d4fe0564525f836743c20e','bfbe61100be1d1705095a03e11c9ef6db48ca05d282aeff03c2d21ea137cb411',$old$ebf786dd48b05ab47c62b283d702521ceb8edc00a0a8aa54f7194461560604b9$old$,$new$105281430d2bd723a93626bc129ca497486787d6f8476b95f324a8b1d0324c9e$new$,1)
+    ('public.jg_upward_archive_catalog_projection_v2()','9a612e4b373ae69708ab87a624c2a71cf4607be5df4944ef5ef37e56a94049a5','8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959',$old$a1a09bbaf5743ad47a9fe4e537fa8fbdf496edfda4c93790e59b7da75c3212be$old$,$new$a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977$new$,1),
+    ('public.jg_upward_direct_archive_admission_v1()','742ab1f04c0e9997972f76bff68c02b14092803460beeb06ff23e3e8e72419b7','deee5013edcc1d652faa1d1051cfc36a5fca3f975b993fae52a069c5486e4c06',$old$9a612e4b373ae69708ab87a624c2a71cf4607be5df4944ef5ef37e56a94049a5$old$,$new$8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959$new$,1)
   ) pins(signature,prior_sha,next_sha,anchor,replacement,occurrences) LOOP
     SELECT p.oid,p.prosrc,to_jsonb(p)-'prosrc' AS metadata INTO STRICT actual FROM pg_proc p
     WHERE p.oid=to_regprocedure(expected.signature) AND p.proowner=owner_oid AND p.pronamespace=to_regnamespace('public')

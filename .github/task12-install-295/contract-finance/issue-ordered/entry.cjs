@@ -16,7 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
-const { readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { paymentRoleCreateSql, paymentRuntimeRevokeSql, paymentRoleRevokeSql, paymentRoleDropSql, paymentGuardsSql, paymentGrantsSql, assertOrderedInstallerPostchecks, orderedSuiteComplete, readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -72,7 +72,7 @@ function summarizeFirstFailure(file, test, detailed = false) {
     ...(statusPair && { expectedStatus: Number(statusPair[1]), receivedStatus: Number(statusPair[2]) }) };
 }
 
-async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql, readPostgresLog }) {
+async function assertOrdered353Installation({ ownerUrl, database, runId, workDir, candidateTree, sql }) {
   assert.equal(candidateTree, source.sourceTree);
   assert.equal(database, 'jg_task01_' + runId.replaceAll('-', ''));
   const url = new URL(ownerUrl);
@@ -103,6 +103,10 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   )::text;`);
   assert.equal(stdout.trim(), 'true', 'ISSUE_ORDERED_ISOLATED_OWNER_TLS');
   receipt.isolatedFixtureOwnerVerified = true;
+}
+
+async function consumeBusiness({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql, readPostgresLog }) {
+  const url = new URL(ownerUrl);
   let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore, companyAclBefore;
   let companyAcl, diagnosticAcl, diagnosticAclBefore, transferFunctionBefore;
   let transferFunctionGrantAttempted = false;
@@ -116,25 +120,6 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     'grantable',has_function_privilege('jg_task01_runtime',p.oid,'EXECUTE WITH GRANT OPTION'),
     'publicAllowed',EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
     FROM pg_proc p WHERE p.oid=to_regprocedure('${transferFunctionSignature}');`;
-  const paymentGuardsSql = `SELECT json_build_object(
-    'functions', (SELECT json_agg(json_build_object('name',p.proname,'definer',p.prosecdef,
-      'digest',encode(public.digest(convert_to(pg_get_functiondef(p.oid),'UTF8'),'sha256'),'hex')) ORDER BY p.proname)
-      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
-      AND p.proname IN ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')),
-    'triggers', (SELECT json_agg(json_build_object('name',t.tgname,'function',p.proname,'enabled',t.tgenabled) ORDER BY t.tgname)
-      FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE NOT t.tgisinternal AND n.nspname='public' AND p.proname IN
-        ('jg_payment_execution_refund_guard','jg_payment_refund_effective_capacity_v1','jg_payment_correction_refund_capacity')));`;
-  const paymentGrantsSql = `SELECT json_build_object(
-    'restricted', NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls,
-    'functionCount', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='public' AND p.oid IN (to_regprocedure('public.jg_read_payment_refund_capacity_v1(text,text)'),
-        to_regprocedure('public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz)'),
-        to_regprocedure('public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)'))
-      AND has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE')
-      AND NOT has_function_privilege('jg_payment_refund_353_runtime',p.oid,'EXECUTE WITH GRANT OPTION')
-      AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')))
-    FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime';`;
   const doBusiness = async () => {
   if (payment353) {
     const grantBytes = fs.readFileSync(path.join(api, 'prisma/payment-financial-runtime-grants.sql'));
@@ -145,10 +130,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     assert.equal((await sql("SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime');")).stdout.trim(), 't', 'PAYMENT_REFUND_353_ROLE_ABSENT');
     receipt.consumerPhase = 'RESTRICTED_ROLE_CREATE';
     restrictedRoleMayExist = true;
-    await sql(`CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-      GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
-      GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
-      GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`);
+    await sql(paymentRoleCreateSql);
     receipt.consumerPhase = 'RESTRICTED_ROLE_GRANTS';
     await sql(grantScript);
     if (projectionRuntime) {
@@ -270,10 +252,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   const counts = { registered: report?.numTotalTests, passed: report?.numPassedTests,
     skipped: report?.numPendingTests, processExit: child.status };
   receipt.suite = { ...counts, titles: rows.map(row => ({ title: row.title, status: row.status })),
-    complete: child.status === 0 && !child.error && !child.signal && report?.success === true &&
-      report?.testResults?.length === 1 && report.testResults[0].name === path.join(api, file) &&
-      counts.registered === titles.length && counts.passed === titles.length && counts.skipped === 0 &&
-      rows.length === titles.length && rows.every((row, index) => row.title === titles[index] && row.status === 'passed') };
+    complete: orderedSuiteComplete(report, child, path.join(api, file), titles) };
   captureFailure = () => {
     if (reportError) receipt.suite.reportError = reportError;
     if (postgresDenied) receipt.suite.postgresDeniedObject = postgresDenied;
@@ -308,9 +287,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
     }]);
     if (projectionRuntime && runtimeGrantAttempted) {
       checks.push(['runtime_revoke', async () => {
-        await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
-          public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
-          public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`);
+        await sql(paymentRuntimeRevokeSql);
       }]);
       checks.push(['runtime_restored', async () => {
         const runtimeSql = paymentGrantsSql.replaceAll('jg_payment_refund_353_runtime', 'jg_task01_runtime');
@@ -344,10 +321,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       receipt.paymentRefundGuardsAfterBusiness = true;
     }]);
     if (restrictedRoleMayExist) checks.push(['restricted_revoke', async () => {
-      await sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
-        public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
-        public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer)
-        FROM jg_payment_refund_353_runtime;`);
+      await sql(paymentRoleRevokeSql);
     }]);
     if (restrictedRoleMayExist) checks.push(['restricted_revoked', async () => {
       assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()),
@@ -355,7 +329,7 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
       receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
     }]);
     if (restrictedRoleMayExist) checks.push(['role_cleanup', async () => {
-      await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
+      await sql(paymentRoleDropSql);
       receipt.paymentRefundRoleRemoved = true;
     }]);
     await runPostBusinessChecks(receipt, checks, captureFailure);
@@ -365,6 +339,11 @@ async function consume({ ownerUrl, runtimeUrl, database, runId, workDir, candida
   };
   if (payment353) await runGuardedConsumer(receipt, doBusiness, doCleanup);
   else { await doBusiness(); await doCleanup(); }
+}
+
+async function consume(context) {
+  await assertOrdered353Installation(context);
+  await consumeBusiness(context);
 }
 
 async function main() {
@@ -420,17 +399,7 @@ async function main() {
   } else {
     await withCombined334HistoricalSettlement(receipt, consume, material);
   }
-  if (precisionProfile) assert.equal(receipt.expenseWitnessPrecisionCatalogAfterBusiness, true);
-  if (combined) assert.equal(receipt.expenseWitnessCatalogAfterBusiness, true);
-  assert.equal(receipt.combinedAfterBusiness.count, source.migrationCount);
-  assert.equal(receipt.combinedAfterBusiness.ledgerSha256, source.ledgerSha256);
-  assert.equal(receipt.combinedAfterBusiness.sameIdentity, true);
-  assert.equal(receipt.combinedAfterBusiness.exactB7, true);
-  assert.equal(receipt.multiWitnessCatalogAfterBusiness, true);
-  assert.equal(receipt.historicalTakeoverCatalogAfterBusiness, true);
-  assert.equal(receipt.historicalSettlementCatalogAfterBusiness, true);
-  assert.equal(receipt.cleanup, 'POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT');
-  assert.equal(receipt.suite?.complete, true, 'ISSUE_ORDERED_ORIGINAL_COVERAGE');
+  assertOrderedInstallerPostchecks(receipt, source, { combined, precisionProfile });
   receipt.status = purpose + '_PASSED';
 }
 main().catch(error => {

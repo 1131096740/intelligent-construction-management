@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-if [[ ( ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 ) ]]; then
+if [[ ( ${5-} == --signed-settlement-350 || ${5-} == --company-history-352 || ${5-} == --payment-refund-353 || ${5-} == --voucher-354 ) ]]; then
   [[ $# == 5 && $4 == core && ( ${5-} != --signed-settlement-350 || ${GITHUB_ACTIONS:-} != true ) ]] || exit 64
 else
   [[ $# == 4 || ( $# == 5 && $5 == --expense-witness-34[69] ) ]] || exit 64
@@ -24,13 +24,13 @@ workspace="$prepared/prepared/context/workspace"
 mode=$(node - "$prepared/source.json" "$sha" "$plan" "$requested_profile" "$scope" <<'JS'
 const [file,sha,plan,requestedProfile,scope]=process.argv.slice(2);
 const source=require(file);
-const modes=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353'];
+const modes=['expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353','voucher-354'];
 const expense=modes.includes(source.mode);
 if(expense!==(modes.includes(requestedProfile.slice(2)))||source.sourceSha!==sha) process.exit(65);
 if(expense) {
   if(requestedProfile!=='--'+source.mode) process.exit(65);
   if(scope!=='core') process.exit(64);
-  require(plan+'/'+source.mode+'-profile.cjs').assertSource(source,require(plan+'/common/multi-witness.cjs').final);
+  require(plan+'/'+source.mode+'-profile.cjs').assertSource(source,source.mode==='voucher-354'?sha:require(plan+'/common/multi-witness.cjs').final);
 } else if(source.mode==='historical-settlement-334') {
   require(plan+'/historical-settlement-334-profile.cjs').assertSource(source,require(plan+'/common/multi-witness.cjs').final);
 } else if(source.mode==='upward-archive-332') {
@@ -46,7 +46,7 @@ process.stdout.write(source.mode??'legacy');
 JS
 )
 
-if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   repo=$(git -C "$plan" rev-parse --show-toplevel)
   [[ $(git -C "$repo" rev-parse HEAD) == "$sha" ]] || exit 65
   [[ -z $(git -C "$repo" status --porcelain --untracked-files=all -- "$plan") ]] || exit 65
@@ -64,27 +64,42 @@ tests=(
   services/api/src/database/company-transfer-http-postgres.spec.ts
   services/api/src/database/payment-execution-concurrency.spec.ts
 )
-bash "$plan/stage-core-payment.sh" "$workspace" "$work" "$mode"
+candidate="$work/candidate"
+if [[ $mode == voucher-354 ]]; then
+  repo=$(git -C "$plan" rev-parse --show-toplevel)
+  python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$common" "$candidate" --voucher-354
+fi
+bash "$plan/stage-core-payment.sh" "$workspace" "$work" "$(if [[ $mode == voucher-354 ]]; then printf payment-refund-353; else printf %s "$mode"; fi)"
+if [[ $mode == voucher-354 ]]; then
+  node - "$work" "$candidate/candidate-ledger-replacements.json" "$plan/voucher-354-profile.cjs" <<'JS'
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');const [root,mapFile,profile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapFile));
+for(const relative of ['services/api/src/database/contract-finance-owned.test-support.ts']) {const file=path.join(root,relative);let text=fs.readFileSync(file,'utf8');for(const [a,b] of Object.entries(map))text=text.split(a).join(b);
+const mode='configured !== "353")';assert.equal(text.split(mode).length,2);text=text.replace(mode,'configured !== "353" && configured !== "354")');
+const anchor='(count === 353 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==';assert.equal(text.split(anchor).length,2);
+text=text.replace(anchor,`(count === 354 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !== ${JSON.stringify(require(profile).prefixes[354])}) ||\n      `+anchor);fs.writeFileSync(file,text);}
+JS
+fi
 
 installer="$common/installer.cjs"
-if [[ $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   node "$plan/stage-historical-takeover-333.cjs" "$work" historical-settlement-334
   installer="$work/installer.cjs"
 fi
-if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   (cd "$work" && git apply --unidiff-zero "$plan/expense-witness/installer.patch")
-  if [[ $mode == expense-witness-349 || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+  if [[ $mode == expense-witness-349 || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
     git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-349.patch"
   fi
-  if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+  if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
     git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-350.patch"
   fi
-  if [[ $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+  if [[ $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
     git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-352.patch"
   fi
-  if [[ $mode == payment-refund-353 ]]; then
+  if [[ $mode == payment-refund-353 || $mode == voucher-354 ]]; then
     git -C "$work" apply --unidiff-zero "$plan/expense-witness/installer-353.patch"
   fi
+  if [[ $mode == voucher-354 ]]; then installer="$candidate/installer.cjs"; fi
   node - "$installer" "$plan" "$mode" <<'JS'
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
@@ -97,9 +112,9 @@ JS
   tests=("${tests[@]:0:2}")
 fi
 if [[ $build == --host-only ]]; then
-  if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+  if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
     node --check "$installer"
-    node --check "$plan/core-payment-entry.cjs"
+    node --check "$(if [[ $mode == voucher-354 ]]; then printf %s "$candidate/core-payment-entry-354.cjs"; else printf %s "$plan/core-payment-entry.cjs"; fi)"
     node --check "$plan/core-payment-runner.cjs"
     printf 'CONTRACT_FINANCE_CORE_%s_HOST_READY sha=%s material=%s\n' "${mode##*-}" "$sha" "$work"
     exit 0
@@ -120,17 +135,17 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
   --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product289,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product,readonly"
+  --mount "type=bind,src=$(if [[ $mode == voucher-354 ]]; then printf %s "$workspace"; else printf %s "$prepared/prepared/product/intermediate"; fi),dst=/qualification/product,readonly"
   --mount "type=bind,src=$prepared/prepared/context/successor.sql,dst=/qualification/successor.sql,readonly"
   --mount "type=bind,src=$prepared/source.json,dst=/qualification/contract-finance-source.json,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql,dst=/qualification/terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
-  --mount "type=bind,src=$plan/core-payment-entry.cjs,dst=/qualification/core-payment-entry.cjs,readonly"
+  --mount "type=bind,src=$(if [[ $mode == voucher-354 ]]; then printf %s "$candidate/core-payment-entry-354.cjs"; else printf %s "$plan/core-payment-entry.cjs"; fi),dst=/qualification/core-payment-entry.cjs,readonly"
   --mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
 if [[ $mode == text-direct-330 ]]; then
   args+=(--mount "type=bind,src=$plan/text-direct-330-profile.cjs,dst=/qualification/text-direct-330-profile.cjs,readonly")
-elif [[ $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+elif [[ $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs; do
     args+=(--mount "type=bind,src=$plan/$profile,dst=/qualification/$profile,readonly")
   done
@@ -139,33 +154,46 @@ elif [[ $mode == upward-archive-332 ]]; then
 elif [[ $mode == payment-remainder-331 ]]; then
   args+=(--mount "type=bind,src=$plan/payment-remainder-331-profile.cjs,dst=/qualification/payment-remainder-331-profile.cjs,readonly")
 fi
-if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   for profile in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do
     args+=(--mount "type=bind,src=$plan/$profile,dst=/qualification/$profile,readonly")
   done
 fi
-if [[ $mode == expense-witness-349 || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == expense-witness-349 || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   args+=(--mount "type=bind,src=$plan/expense-witness-349-profile.cjs,dst=/qualification/expense-witness-349-profile.cjs,readonly")
 fi
-if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   args+=(--mount "type=bind,src=$plan/signed-settlement-350-profile.cjs,dst=/qualification/signed-settlement-350-profile.cjs,readonly")
 fi
-if [[ $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   args+=(--mount "type=bind,src=$plan/company-history-352-profile.cjs,dst=/qualification/company-history-352-profile.cjs,readonly")
 fi
-if [[ $mode == payment-refund-353 ]]; then
+if [[ $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   args+=(--mount "type=bind,src=$plan/payment-refund-353-profile.cjs,dst=/qualification/payment-refund-353-profile.cjs,readonly"
     --mount "type=bind,src=$plan/finance-adjacent-payment-353.cjs,dst=/qualification/finance-adjacent-payment-353.cjs,readonly"
     --mount "type=bind,src=$plan/issue-ordered/post-business-checks.cjs,dst=/qualification/issue-ordered/post-business-checks.cjs,readonly")
 fi
+if [[ $mode == voucher-354 ]]; then
+  for i in "${!args[@]}"; do
+    for profile in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs upward-archive-332-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+      old_mount="type=bind,src=$plan/$profile,dst=/qualification/$profile,readonly"
+      if [[ ${args[$i]} == "$old_mount" && -f $candidate/$profile ]]; then args[$i]="type=bind,src=$candidate/$profile,dst=/qualification/$profile,readonly"; fi
+    done
+  done
+  args+=(--mount "type=bind,src=$candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly")
+fi
 for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof.json   terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs multi-witness-diagnostic.cjs owner-observation.cjs; do
-  args+=(--mount "type=bind,src=$common/$file,dst=/qualification/$file,readonly")
+  source_file="$common/$file"
+  if [[ $mode == voucher-354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$candidate/$file"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 for file in core-payment-runner.cjs contract-finance-stage-web.cjs task12-pol109-stage-browser.cjs; do
-  args+=(--mount "type=bind,src=$plan/$file,dst=/qualification/workspace/services/api/prisma/$file,readonly")
+  source_file="$plan/$file"
+  if [[ $mode == voucher-354 && $file == core-payment-runner.cjs ]]; then source_file="$candidate/core-payment-runner-354.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/workspace/services/api/prisma/$file,readonly")
 done
 ledger_support="$plan/contract-finance-owned.test-support.ts"
-if [[ $mode == payment-remainder-331 || $mode == upward-archive-332 || $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 ]]; then
+if [[ $mode == payment-remainder-331 || $mode == upward-archive-332 || $mode == historical-settlement-334 || $mode == expense-witness-34[69] || $mode == signed-settlement-350 || $mode == company-history-352 || $mode == payment-refund-353 || $mode == voucher-354 ]]; then
   ledger_support="$work/services/api/src/database/contract-finance-owned.test-support.ts"
 fi
 args+=(--mount "type=bind,src=$ledger_support,dst=/qualification/workspace/services/api/src/database/contract-finance-owned.test-support.ts,readonly"
