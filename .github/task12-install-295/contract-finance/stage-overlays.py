@@ -16,7 +16,7 @@ voucher_sha = None
 if len(mode)==2 and mode[0]=='--voucher-354':
     voucher_sha=mode[1]
     if len(voucher_sha)!=40 or any(c not in '0123456789abcdef' for c in voucher_sha): raise RuntimeError('BANK354_SOURCE_SHA')
-    mode=['--payment-refund-353']
+    mode=['--payment-refund-353'] if lane=='bank' else []
 bank_profiles = {
     '--current-320': ('staging-320.json',),
     '--text-direct-330': ('staging-330.json',),
@@ -30,6 +30,7 @@ bank_profiles = {
     '--upward-archive-332': ('staging-330.json', 'staging-331.json', 'staging-332.json'),
 }
 assert mode == [] or (lane == 'bank' and len(mode) == 1 and mode[0] in bank_profiles)
+voucher_bank = voucher_sha is not None and lane=='bank'
 os.umask(0o022)
 rows = json.loads((plan / 'staging-manifest.json').read_bytes())
 for manifest in bank_profiles[mode[0]] if mode else ():
@@ -39,7 +40,6 @@ for manifest in bank_profiles[mode[0]] if mode else ():
 destination.mkdir()
 original_overlay={}
 if voucher_sha:
-    if lane!='bank': raise RuntimeError('BANK354_SCOPE')
     repo=plan.parents[2]
     if subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()!=voucher_sha:
         raise RuntimeError('BANK354_SOURCE_SHA')
@@ -81,7 +81,7 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
         result = json.loads(material)
         if kind == 'execution-manifest':
             overlay = destination / ('bank/overlay' if lane == 'bank' else 'restore/loan')
-            if voucher_sha:
+            if voucher_bank:
                 original_overlay=runpy.run_path(str(plan/'bank/stage-voucher.py'))['stage'](overlay)
                 historical=[]; candidate=[]; changed_runtime=set()
                 for relative in result:
@@ -120,5 +120,14 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
         target.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     else:
         raise RuntimeError(f'CONTRACT_FINANCE_OVERLAY_KIND {name}')
-    if not (voucher_sha and kind=='execution-manifest') and sha256(target.read_bytes()).hexdigest() != row['sha256']:
+    if not (voucher_bank and kind=='execution-manifest') and sha256(target.read_bytes()).hexdigest() != row['sha256']:
         raise RuntimeError(f'CONTRACT_FINANCE_OVERLAY_POSTIMAGE {name}')
+
+if voucher_sha and lane=='restore':
+    from_bank=runpy.run_path(str(plan/'bank/stage-voucher.py'))
+    for name,stage in (
+        ('contract-finance-owned-ci.cjs', 'stage_role_operator'),
+        ('contract-bank-runtime-fixture.cjs', 'stage_file_guard_owner'),
+    ):
+        target=destination/'restore/named-roles'/name
+        target.write_text(from_bank[stage](target.read_text()))

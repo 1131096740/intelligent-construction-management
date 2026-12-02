@@ -136,9 +136,11 @@ if [[ $mode == --voucher-354 ]]; then
   repo=$(git -C "$plan" rev-parse --show-toplevel)
   python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$plan/common" "$candidate" --voucher-354
 fi
-stage_bank_args=("${bank_args[@]}")
-if [[ $lane == bank && $mode == --voucher-354 ]]; then stage_bank_args=(--voucher-354 "$sha"); fi
-python3 "$plan/stage-overlays.py" "$prepared/prepared/context/workspace" "$overlay" "$lane" ${stage_bank_args[@]+"${stage_bank_args[@]}"}
+stage_args=("${bank_args[@]}")
+if [[ $mode == --voucher-354 ]]; then
+  if [[ $lane == bank ]]; then stage_args=(--voucher-354 "$sha"); else stage_args=(--voucher-354 "$current_sha"); fi
+fi
+python3 "$plan/stage-overlays.py" "$prepared/prepared/context/workspace" "$overlay" "$lane" ${stage_args[@]+"${stage_args[@]}"}
 if [[ $mode == --voucher-354 ]]; then
   if [[ $lane == bank ]]; then
     node - "$plan/bank/staging-353.json" "$overlay/bank/execution-files.json" "$out/bank-staging-354.json" <<'JS'
@@ -149,10 +151,28 @@ JS
   else
     mkdir -p "$out/restore354"
     node - "$plan/restore" "$out/restore354" "$candidate/candidate-ledger-replacements.json" <<'JS'
-const fs=require('node:fs'),path=require('node:path');const [src,dst,mapfile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapfile));
-for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.json']) {let text=fs.readFileSync(path.join(src,name),'utf8');for(const [a,b] of Object.entries(map))text=text.split(a).join(b);fs.writeFileSync(path.join(dst,name),text);}
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const [src,dst,mapfile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapfile));
+const once=(text,before,after)=>{
+  assert.equal(text.split(before).length,2);
+  return text.replace(before,after);
+};
+for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.json','combined294-source.json']) {
+  let text=fs.readFileSync(path.join(src,name),'utf8');
+  for(const [a,b] of Object.entries(map)) text=text.split(a).join(b);
+  if(name==='backup-fixture.cjs') {
+    text=once(text,'current_user::regrole::oid=10',
+      'current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()) AND current_user::regrole::oid<>10');
+  }
+  if(name==='restore.cjs') {
+    text=once(text,'c.relowner=10','c.relowner=current_user::regrole::oid');
+    text=once(text,`sql(owner,source,\`CREATE DATABASE \${restoreDb} OWNER \${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';\`);`,
+      'await context.createRestoreDatabase();');
+  }
+  fs.writeFileSync(path.join(dst,name),text);
+}
 JS
-    chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,forward-320-inventory.json}
+    chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,forward-320-inventory.json,combined294-source.json}
   fi
 fi
 installer="$plan/common/installer.cjs"
@@ -332,7 +352,9 @@ else
     fi
     readonly_mount "$source_file" "/qualification/$file"
   done
-  node - "$out/committed-admission.json" "$sha" "$plan/restore/combined294-source.json" "$mode" "$prepared/source.json" ${restore_source[@]+"${restore_source[@]}"} <<'JS'
+  predecessor294="$plan/restore/combined294-source.json"
+  if [[ $mode == --voucher-354 ]]; then predecessor294="$out/restore354/combined294-source.json"; fi
+  node - "$out/committed-admission.json" "$sha" "$predecessor294" "$mode" "$prepared/source.json" ${restore_source[@]+"${restore_source[@]}"} <<'JS'
 const [file,head,source,mode,predecessorSource,currentSource]=process.argv.slice(2);
 const {ledgerSha256:ledger294}=require(source);
 const fs=require('node:fs');

@@ -5,6 +5,40 @@ import sys
 import tempfile
 
 
+def replace(text, before, after, count=1):
+    if text.count(before) != count:
+        raise ValueError('BANK354_ROLE_SOURCE')
+    return text.replace(before, after)
+
+
+def stage_role_operator(text):
+    for name, expression in [('bank-backup', 'contract_backup'), ('bank-runtime', '${role}')]:
+        original = "    CREATE ROLE " + expression + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${password}';"
+        text = replace(text, "  await context.sql(`\n    BEGIN;\n" + original,
+                       "  context.fixtureRoles.create('" + name + "',password);\n  await context.sql(`\n    BEGIN;")
+    text = replace(text, '''    DROP OWNED BY ${roles};
+    DROP ROLE ${roles};
+    COMMIT;
+  `);''', '''    COMMIT;
+  `);
+  const suffix=context.database.slice('jg_task01_'.length);
+  const kinds=new Map([['contract_runtime','bank-runtime'],['finance_runtime_'+suffix,'bank-writer'],['finance_untrusted_'+suffix,'bank-untrusted']]);
+  if(names.some(role=>!kinds.has(role)))throw Error('BANK354_ROLE_CLEANUP');
+  for(const role of names)context.fixtureRoles.drop(kinds.get(role));''')
+    return replace(text, '''    DROP OWNED BY contract_backup;
+    DROP ROLE contract_backup;
+    COMMIT;
+  `);''', '''    COMMIT;
+  `);
+  context.fixtureRoles.drop('bank-backup');''')
+
+
+def stage_file_guard_owner(text):
+    owner = '(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database())'
+    text = replace(text, 'current_user::regrole::oid <> 10', 'current_user::regrole::oid <> '+owner+' OR current_user::regrole::oid = 10', 2)
+    return replace(text, 'p.proowner=10', 'p.proowner='+owner)
+
+
 def stage(overlay):
     plan = Path(__file__).resolve().parent.parent
     repo = plan.parents[2]
@@ -17,11 +51,6 @@ def stage(overlay):
 
     def write(relative, data):
         (overlay/'services/api'/relative).write_text(data)
-
-    def replace(text, before, after, count=1):
-        if text.count(before) != count:
-            raise ValueError('BANK354_ROLE_SOURCE')
-        return text.replace(before, after)
 
     # Keep the original bank-only activation and use the bank's exact candidate database witness.
     support = 'src/database/contract-finance-owned.test-support.ts'
@@ -45,10 +74,7 @@ def stage(overlay):
 
     owner = '(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database())'
     fixture = 'prisma/contract-bank-runtime-fixture.cjs'
-    text = read(fixture)
-    text = replace(text, 'current_user::regrole::oid <> 10', 'current_user::regrole::oid <> '+owner+' OR current_user::regrole::oid = 10', 2)
-    text = replace(text, 'p.proowner=10', 'p.proowner='+owner)
-    write(fixture,text)
+    write(fixture,stage_file_guard_owner(read(fixture)))
 
     spec = 'src/database/project-affiliate-company-contract-db.spec.ts'
     text = read(spec)
@@ -87,27 +113,7 @@ def stage(overlay):
     write(spec,text)
 
     runner = 'prisma/contract-finance-owned-ci.cjs'
-    text=read(runner)
-    for name,expression in [('bank-backup','contract_backup'),('bank-runtime','${role}')]:
-        original="    CREATE ROLE "+expression+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${password}';"
-        text=replace(text,"  await context.sql(`\n    BEGIN;\n"+original,
-                     "  context.fixtureRoles.create('"+name+"',password);\n  await context.sql(`\n    BEGIN;")
-    original='''    DROP OWNED BY ${roles};
-    DROP ROLE ${roles};
-    COMMIT;
-  `);'''
-    text=replace(text,original,'''    COMMIT;
-  `);
-  const suffix=context.database.slice('jg_task01_'.length);
-  const kinds=new Map([['contract_runtime','bank-runtime'],['finance_runtime_'+suffix,'bank-writer'],['finance_untrusted_'+suffix,'bank-untrusted']]);
-  if(names.some(role=>!kinds.has(role)))throw Error('BANK354_ROLE_CLEANUP');
-  for(const role of names)context.fixtureRoles.drop(kinds.get(role));''')
-    text=replace(text,'''    DROP OWNED BY contract_backup;
-    DROP ROLE contract_backup;
-    COMMIT;
-  `);''','''    COMMIT;
-  `);
-  context.fixtureRoles.drop('bank-backup');''')
+    text=stage_role_operator(read(runner))
     text=replace(text,'[count===353?"JG_BANK_EXACT_353"', '[(count===354||count===353)?"JG_BANK_EXACT_353"')
     anchor="    receipt.stages.push('BANK_295_ORIGINAL_FULL_JEST');"
     text=replace(text,anchor,anchor+'''

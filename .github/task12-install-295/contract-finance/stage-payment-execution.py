@@ -694,8 +694,16 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         restore_entry=restore_entry.replace(before,after,1)
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
-    restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'b103ac14a9ffff3da7fa8973bc2cb571f28e2ce64c13324530f2a4c0c3d1ef41':
+    if contents.count(context_sql) != 1:
+        raise SystemExit('BACKUP354_RESTORE_TARGET_ANCHOR')
+    restore_target = """...(candidate354&&restore&&!allowCorrection?{createRestoreDatabase:()=>{
+            assertLive();
+            return sql(`CREATE DATABASE contract_restored OWNER ${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';`,
+              {database:'postgres',extra:adminPeer});
+          }}:{}),
+          """
+    restore_installer.write_text(contents.replace(context_sql, restore_target + context_sql, 1) + restore_tail)
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '1aa422290416a3ad7d8defffefbdda9c7ddafe939966937a5d1c72771a7f7f63':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)
