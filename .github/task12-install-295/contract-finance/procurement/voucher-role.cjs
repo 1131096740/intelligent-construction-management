@@ -16,8 +16,16 @@ function bindVoucherRole(context,receipt,role,ownerSql) {
     let pre=replaceOnce(pieces[0],'current_user::regrole::oid<>10','current_user::regrole::oid<>'+ownerOid);
     pre=replaceOnce(pre,'datdba=10','datdba='+ownerOid);
     await ownerSql('ROLE_SETUP',pre+'COMMIT;');
+    const clearingTables = ['Coverage','DecisionSeal','DefinitionReversal','Item','Resolution','ResolutionLine','Revision']
+      .map(name=>"'ClearingReconciliation"+name+"'").join(',');
+    let grants=pieces[1].replaceAll('p.proowner=10','p.proowner='+ownerOid);
+    // The archived list predates separation of the clearing owner.
+    if(grants.split("WHERE schemaname='public'\n    AND tablename IN (").length!==3)
+      throw Error('PROCUREMENT_354_TABLE_GRANT_SCOPE');
+    grants=grants.replaceAll("WHERE schemaname='public'\n    AND tablename IN (",
+      "WHERE schemaname='public' AND tablename NOT IN ("+clearingTables+")\n    AND tablename IN (");
     context.fixtureRoles.create(kind,password);
-    try { return await ownerSql('ROLE_SETUP','BEGIN;\n'+pieces[1]); }
+    try { return await ownerSql('ROLE_SETUP','BEGIN;\n'+grants); }
     catch(error) { context.fixtureRoles.drop(kind); throw error; }
   }
   async function teardown(statement) {

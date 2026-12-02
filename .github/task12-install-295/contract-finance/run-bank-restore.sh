@@ -136,7 +136,7 @@ if [[ $mode == --voucher-354 ]]; then
   repo=$(git -C "$plan" rev-parse --show-toplevel)
   python3 "$plan/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$plan/common" "$candidate" --voucher-354
 fi
-stage_args=("${bank_args[@]}")
+stage_args=(${bank_args[@]+"${bank_args[@]}"})
 if [[ $mode == --voucher-354 ]]; then
   if [[ $lane == bank ]]; then stage_args=(--voucher-354 "$sha"); else stage_args=(--voucher-354 "$current_sha"); fi
 fi
