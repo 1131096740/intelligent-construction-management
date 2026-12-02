@@ -111,6 +111,8 @@ function runPrefix({source,databaseUrl,beforeCount,targetCount,prismaUrl,isolati
 function releaseRows(source){
  const prefix=sourceRows(source),root=path.resolve(__dirname,'../../..');
  need(prefix.length===262&&typeof source.tree==='string'&&/^[a-f0-9]{40}$/u.test(source.tree),'SOURCE');
+ const shardRows=require('./task16-backup-acl-baseline.cjs').voucherShardReleaseRows(source);
+ if(shardRows){need(isDeepStrictEqual(shardRows.slice(0,262),prefix),'SOURCE');return shardRows;}
  function git(args){const p=spawnSync('/usr/bin/git',['-C',root,...args],{encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
   need(!p.error&&p.status===0&&typeof p.stdout==='string','SOURCE');return p.stdout.trim();}
  need(git(['rev-parse','HEAD'])===source.candidateSha&&git(['rev-parse','HEAD^{tree}'])===source.tree&&

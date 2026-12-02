@@ -95,6 +95,7 @@ const functions = [
   '"appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayload",text,text)'
 ];
 const tables = names => names.map(name => 'public."' + name + '"').join(', ');
+const voucherShard = source.mode === 'voucher-354';
 
 async function consume(context) {
   const { ownerUrl, workDir, runId, database } = context;
@@ -141,10 +142,10 @@ async function consume(context) {
     assert.ok([table, ...columns].every(name => /^[A-Za-z][A-Za-z0-9_]*$/u.test(name)));
     return ['GRANT SELECT (' + columns.map(column => '"' + column + '"').join(',') + ') ON ' + tables([table]) + toRole];
   });
-  await context.sql([
+  const setup = [
     'BEGIN;',
-    'CREATE ROLE ' + role + ' LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT'
-      + " CONNECTION LIMIT 4 PASSWORD '" + password + "';",
+    ...(voucherShard ? [] : ['CREATE ROLE ' + role + ' LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT'
+      + " CONNECTION LIMIT 4 PASSWORD '" + password + "';"]),
     'GRANT CONNECT ON DATABASE ' + database + ' TO ' + role + ';',
     'GRANT USAGE ON SCHEMA public' + toRole,
     'GRANT SELECT ON ' + tables(readTables) + toRole,
@@ -191,7 +192,14 @@ async function consume(context) {
       'GRANT EXECUTE ON FUNCTION ' + exactOperatingFunctions.join(', ') + toRole
     ] : []),
     ...insertions, 'COMMIT;'
-  ].join('\n'));
+  ].join('\n');
+  if (voucherShard) await context.fixtureRoles.create('line-a', password);
+  try {
+    await context.sql(setup);
+  } catch (error) {
+    if (voucherShard) await context.fixtureRoles.drop('line-a');
+    throw error;
+  }
   try {
     if (paymentRefund) {
       const bytes=fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql'));
@@ -333,9 +341,20 @@ async function consume(context) {
   } finally {
     const deletions = witnesses.map(({ table, key }) => 'DELETE FROM public.' + table
       + ' WHERE "key"=decode(\'' + key + '\',\'hex\');');
-    const closed = await context.sql('BEGIN; ' + deletions.join(' ') + ' DROP OWNED BY ' + role + '; DROP ROLE '
-      + role + "; COMMIT; SELECT (to_regrole('" + role + "') IS NULL"
-      + " AND (SELECT rolconnlimit=1 FROM pg_roles WHERE rolname='jg_task01_runtime'))::text;");
+    const verifyClosed = "SELECT (to_regrole('" + role + "') IS NULL"
+      + " AND (SELECT rolconnlimit=1 FROM pg_roles WHERE rolname='jg_task01_runtime'))::text;";
+    let closed;
+    if (voucherShard) {
+      try {
+        await context.sql('BEGIN; ' + deletions.join(' ') + ' COMMIT;');
+      } finally {
+        await context.fixtureRoles.drop('line-a');
+      }
+      closed = await context.sql(verifyClosed);
+    } else {
+      closed = await context.sql('BEGIN; ' + deletions.join(' ') + ' DROP OWNED BY ' + role + '; DROP ROLE '
+        + role + '; COMMIT; ' + verifyClosed);
+    }
     assert.equal(closed.stdout.trim(), 'true', 'LINE_A_FIXTURE_ROLE_CLEARED');
     receipt.testWitnessesCleared = true;
     receipt.fixtureRoleCleared = true;
@@ -377,7 +396,7 @@ async function main() {
     : textDirect ? withCombined330TextAgreement : withCombined320ContractPayment;
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
   if (paymentRefund) {
-    await withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
+    await withCombinedPaymentRefund353(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,voucherShard,
       consume:()=>consume(context),grantBytes:fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql')),
       expectedHash:signedProfile.grantsSha256}), { ...source, ...material });
   } else if (company) {

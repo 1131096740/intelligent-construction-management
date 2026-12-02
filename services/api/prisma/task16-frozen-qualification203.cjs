@@ -319,7 +319,7 @@ function renderSyntheticOwnerWindow(proof,{source,baseline,identity,earlyReceipt
  const anchorSignature=stage===204?'public."protectProjectParticipatingCompanyEndDate"()':'public.jg_contract_direct_pending_file_guard_v1()';
  const anchorTag=stage===204?'CREATE FUNCTION':'ALTER FUNCTION';
  if(!record||record.source!==source||record.baseline!==baseline||record.identity!==identity||record.earlyReceipt!==earlyReceipt||
-  !/^jg_acl203_[a-f0-9]{24}$/u.test(schema)||(baseline.scope!=='FROZEN_PEER_PREFIX_NOT_ADMISSION'&&identity.database!=='rehearsal')||!migrationHash||record.expectedStage!==stage||source.profile.ledger[stage-1]?.sha256!==migrationHash||
+  !/^jg_acl203_[a-f0-9]{24}$/u.test(schema)||(baseline.scope!=='FROZEN_PEER_PREFIX_NOT_ADMISSION'&&identity.database!=='rehearsal'&&!require('./task16-backup-acl-baseline.cjs').voucherShardHistoricalRoot(baseline,identity))||!migrationHash||record.expectedStage!==stage||source.profile.ledger[stage-1]?.sha256!==migrationHash||
   !/^[a-z_][a-z0-9_]{0,62}$/u.test(identity.ownerName)||!/^[1-9][0-9]*$/u.test(identity.databaseOid)||!/^[1-9][0-9]*$/u.test(identity.ownerOid)||
   typeof identity.started!=='string'||!/^\d+(?:\.\d+)?$/u.test(identity.started))throw Error('FROZEN_CALLER203_PROOF');
  const archive=record.preimage.relations.find(r=>r[1]==='ContractArchiveFile');

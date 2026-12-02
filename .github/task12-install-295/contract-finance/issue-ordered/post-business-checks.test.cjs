@@ -211,6 +211,12 @@ test('issue417 synthetic sources preserve original business and race checks', ()
 });
 
 test('289 outside witness retains original assertion and candidate postimages', () => {
+  const migration288=require('node:fs').readFileSync(require('node:path').join(__dirname,'../../../../services/api/prisma/migrations/20261118235900_contract_outside_original_pair_voucher_check/migration.sql'),'utf8');
+  const resulting288=new Map(Array.from(migration288.matchAll(/^\s*\('(public\.jg_[a-z0-9_]+\(\))',\s*'[a-f0-9]{64}',\s*'([a-f0-9]{64})',/gm),row=>[row[1],row[2]]));
+  const witness288=orderedOutsideWitness289('prefix288').sql;
+  const observed288=new Map(Array.from(witness288.matchAll(/to_regprocedure\('([^']+)'\)(?:\s*::\w+)?\s*,\s*'([0-9a-f]{64})'/g),row=>[row[1],row[2]]));
+  assert.equal(resulting288.size,4);
+  assert.deepEqual(observed288,resulting288);
   const result=orderedOutsideWitness289();
   for(const digest of ['a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977','8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959','deee5013edcc1d652faa1d1051cfc36a5fca3f975b993fae52a069c5486e4c06','30d0ba55bb974923629f652d55b12ddfe53735a6bebaa69132b1ae0044ad467c']) assert.ok(result.sql.includes(digest));
   const good={upward:true,tls:true,exactPostimage:true,outsidePairScopeClosed:true,outsideArchiveEvidenceBound:true};
@@ -349,7 +355,15 @@ test('354 payment installer stages the fixed 353 fixtures with candidate source 
   assert.deepEqual(fs.readFileSync(path.join(base,'candidate',name)),fs.readFileSync(path.join(base,'old',name)));
  for(const name of ['fresh.cjs','valid.cjs']){
   const original=fs.readFileSync(path.join(base,'old',name),'utf8'),adapted=fs.readFileSync(path.join(base,'candidate',name),'utf8');
-  assert.equal(adapted,original.replace("const expenseWitness=source.mode==='payment-refund-353' ?", "const expenseWitness=source.mode==='voucher-354' ? require('./payment-execution-354.cjs') : source.mode==='payment-refund-353' ?")
+  let businessFixture=adapted;
+  if(name==='fresh.cjs'){
+   const ownerPredicate=/WHERE r\.oid=[^\n]+? AND d\.datname=current_database\(\)/u;
+   const [restrictedOwner]=adapted.match(ownerPredicate);
+   assert.match(restrictedOwner,/r\.oid=current_user::regrole::oid AND r\.oid<>10/u);
+   assert.match(restrictedOwner,/NOT \(r\.rolsuper /u);
+   businessFixture=adapted.replace(restrictedOwner,original.match(ownerPredicate)[0]);
+  }
+  assert.equal(businessFixture,original.replace("const expenseWitness=source.mode==='payment-refund-353' ?", "const expenseWitness=source.mode==='voucher-354' ? require('./payment-execution-354.cjs') : source.mode==='payment-refund-353' ?")
    .replace("const count=expenseWitness?(source.mode==='payment-refund-353'?353:","const count=expenseWitness?(source.mode==='voucher-354'?354:source.mode==='payment-refund-353'?353:"));
  }
  const specOriginal=fs.readFileSync(path.join(base,'old/payment-execution-concurrency.spec.ts'),'utf8');

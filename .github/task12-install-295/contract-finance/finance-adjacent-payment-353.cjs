@@ -32,7 +32,9 @@ async function withPaymentRefund353(context,receipt,profile,business) {
     assert.notEqual(script,bytes.toString('utf8'),'PAYMENT_REFUND_353_GRANTS_BINDING');
     assert.equal((await sql("SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime');")).stdout.trim(),'t','PAYMENT_REFUND_353_ROLE_ABSENT');
     roleMayExist=true;
-    await sql(`CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    const createRole = 'CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;';
+    if (context.fixtureRoles) await context.fixtureRoles.create('payment-refund');
+    await sql(`${context.fixtureRoles ? '' : createRole}
       GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
       GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
       GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`);
@@ -51,7 +53,11 @@ async function withPaymentRefund353(context,receipt,profile,business) {
     if(roleMayExist) {
       checks.push(['revoke',async()=>sql(`REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text), public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz), public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_payment_refund_353_runtime;`)]);
       checks.push(['revoked',async()=>{assert.deepEqual(JSON.parse((await sql(paymentGrantsSql)).stdout.trim()),{restricted:true,functionCount:0});receipt.paymentRefundRestrictedGrants=profile.grantsSha256;}]);
-      checks.push(['role_cleanup',async()=>{await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');receipt.paymentRefundRoleRemoved=true;}]);
+      checks.push(['role_cleanup',async()=>{
+        if (context.fixtureRoles) await context.fixtureRoles.drop('payment-refund');
+        else await sql('DROP OWNED BY jg_payment_refund_353_runtime; DROP ROLE jg_payment_refund_353_runtime;');
+        receipt.paymentRefundRoleRemoved=true;
+      }]);
     }
     await runPostBusinessChecks(receipt,checks,()=>{});
   });

@@ -175,27 +175,25 @@ function orderedIssue417Sources({ownerName,database}) {
   return Object.freeze({race,spec,catalogSql:history.catalogSql});
 }
 
-// Reuse the exact 289 outside witness, with the three candidate-specific
-// upward function postimages; the original assertion remains unchanged.
+// The 289 migration declares each function's required 288 and resulting 289 body.
 function orderedOutsideWitness289(mode='prefix289') {
   assert.ok(['prefix288','prefix289','final354'].includes(mode),'ORDERED_OUTSIDE_SCOPE');
   const source=fs.readFileSync(path.join(__dirname,'../common/installer.cjs'),'utf8');
   assert.equal(createHash('sha256').update(source).digest('hex'),'5f6e2959275504ff409928e6cab08e9cffabacc8dd22e484399db3b3671056d0','ORDERED_OUTSIDE_SOURCE');
   const section=(begin,end)=>{assert.equal(source.split(begin).length,2,'ORDERED_OUTSIDE_PREIMAGE');const tail=source.split(begin)[1];assert.equal(tail.split(end).length,2,'ORDERED_OUTSIDE_PREIMAGE');return begin+tail.split(end)[0];};
-  let bodies=section('const outsideBodies = Object.freeze({','const signedSettlementOutsidePostimages =');
-  const changes=[
-    ['d005d2656d61326258b6fd353c504731d4042e3081d5911e5bd9a7681c970552','a90189d9789c53eab90eeb7f95f36acc1a25c76665ae037b10746ac7dc508977'],
-    ['105281430d2bd723a93626bc129ca497486787d6f8476b95f324a8b1d0324c9e','8f8d4395e0d01cec65a3bc7db9b94380e86880903d02ad02a19e05ba15a35959'],
-    ['bfbe61100be1d1705095a03e11c9ef6db48ca05d282aeff03c2d21ea137cb411','deee5013edcc1d652faa1d1051cfc36a5fca3f975b993fae52a069c5486e4c06']
-  ];
-  for(const [before,after] of changes){assert.equal(bodies.split(before).length,2,'ORDERED_OUTSIDE_PREIMAGE');bodies=bodies.replace(before,after);}
+  const bodySource=section('const outsideBodies = Object.freeze({','const signedSettlementOutsidePostimages =');
+  const requiredBodies=require('node:vm').runInNewContext(bodySource+'\noutsideBodies',{},{timeout:1000});
+  const migration289=fs.readFileSync(path.join(__dirname,'../../../../services/api/prisma/migrations/20261119000500_contract_outside_archive_evidence_voucher_check/migration.sql'),'utf8');
+  assert.equal(createHash('sha256').update(migration289).digest('hex'),'8c2ee753ff8b541f725ec99ef8b75fdb99b6e3d9cb10999ecc7ae66e0cd71378','ORDERED_OUTSIDE_289_SOURCE');
+  const declared=/^\s*\('public\.(jg_[a-z0-9_]+\(\))',\s*'([a-f0-9]{64})',\s*'([a-f0-9]{64})',/gm;
+  const outsideBodies=Object.fromEntries(Array.from(migration289.matchAll(declared),row=>[row[1],[row[2],row[3]]]));
+  assert.deepEqual(Object.keys(outsideBodies),Object.keys(requiredBodies),'ORDERED_OUTSIDE_PREIMAGE');
   let signedSettlementOutsidePostimages={},upwardArchivePostimages={};
   if(mode==='final354'){
     const migration=fs.readFileSync(path.join(__dirname,'../../../../services/api/prisma/migrations/20261130010000_registered_payment_voucher_runtime_v2/migration.sql'),'utf8');
     assert.equal(createHash('sha256').update(migration).digest('hex'),'24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3','ORDERED_OUTSIDE_354_SOURCE');
     const digest=name=>{const match=migration.match(new RegExp('CREATE OR REPLACE FUNCTION public\\.'+name+'\\([^;]*?\\bAS\\s+(\\$[\\w]*\\$)([\\s\\S]*?)\\1','i'));assert.ok(match,'ORDERED_OUTSIDE_354_BODY');return createHash('sha256').update(match[2]).digest('hex');};
-    const guard='30d0ba55bb974923629f652d55b12ddfe53735a6bebaa69132b1ae0044ad467c';
-    assert.equal(bodies.split(guard).length,2,'ORDERED_OUTSIDE_PREIMAGE');bodies=bodies.replace(guard,digest('jg_enforce_exclusive_file_business_binding'));
+    outsideBodies['jg_enforce_exclusive_file_business_binding()'][1]=digest('jg_enforce_exclusive_file_business_binding');
     signedSettlementOutsidePostimages={'jg_require_contract_direct_upward_source_v2()':digest('jg_require_contract_direct_upward_source_v2')};
     upwardArchivePostimages={'jg_upward_archive_catalog_projection_v2()':digest('jg_upward_archive_catalog_projection_v2'),'jg_upward_direct_archive_admission_v1()':digest('jg_upward_direct_archive_admission_v1')};
   }
@@ -204,8 +202,8 @@ function orderedOutsideWitness289(mode='prefix289') {
   const equal=(actual,expected)=>require('node:util').isDeepStrictEqual(actual,JSON.parse(JSON.stringify(expected)));
   const count=mode==='prefix288'?288:289;
   const invocation=mode==='final354'?'outsideWitnessSql(289,true,true)':`outsideWitnessSql(${count})`;
-  const value=require('node:vm').runInNewContext(bodies+'\n'+functions+'\n({sql:'+invocation+`,assert:observed=>assertOutsideWitness(${count},observed)})`,
-    {need,equal,signedSettlementOutsidePostimages,upwardArchivePostimages},{timeout:1000});
+  const value=require('node:vm').runInNewContext(functions+'\n({sql:'+invocation+`,assert:observed=>assertOutsideWitness(${count},observed)})`,
+    {need,equal,outsideBodies,signedSettlementOutsidePostimages,upwardArchivePostimages},{timeout:1000});
   return Object.freeze({sql:value.sql,assert:value.assert});
 }
 

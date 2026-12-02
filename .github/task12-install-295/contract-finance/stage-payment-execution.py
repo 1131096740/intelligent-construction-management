@@ -130,7 +130,7 @@ if options == ['--voucher-354']:
         if history.count(before)!=expected_count: raise SystemExit('ISSUE417_354_ENTRY_ANCHOR')
         history=history.replace(before,after)
     (Path(stage_arg)/'historical-expense-335-entry-354.cjs').write_text(history)
-    for name,digest in [('line-a-entry.cjs','d8c52f3e0613b4b90d38fe33fdeab977dda8abba5507c91c7b94debd79e79f45'),
+    for name,digest in [('line-a-entry.cjs','e3787387706739052d3ca5e264161ca976f3aeb242924a38ace5607518e7131c'),
                         ('historical-takeover-333-entry.cjs','8601e6d26aaf28633e1ecb0d42d4829ae0feabb5c71c6dd0e7cd314d48049606')]:
         raw=(Path(__file__).parent/name).read_bytes()
         if hashlib.sha256(raw).hexdigest()!=digest: raise SystemExit('LINE_A_354_ENTRY_SOURCE')
@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != 'b9ca1448b9450329d516aedc0af3ac97f177066ec074c8c03d53510ea4343d33':
+    if hashlib.sha256(voucher_profile).hexdigest() != 'e805b15ccba88e948b138fb34935a49a3cd55b4482c3f9d8be9b69d704f03014':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -351,6 +351,13 @@ if options == ['--voucher-354']:
             if text.count(before)!=1:
                 raise SystemExit('PAYMENT_354_FIXTURE_PREIMAGE')
             text=text.replace(before,after,1)
+        if name == 'fresh.cjs':
+            before = 'r.oid=10 AND r.rolsuper'
+            after = ('r.oid=current_user::regrole::oid AND r.oid<>10 AND r.rolcanlogin '
+                     'AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)')
+            if text.count(before) != 1:
+                raise SystemExit('PAYMENT_354_FIXTURE_PREIMAGE')
+            text = text.replace(before, after, 1)
         file.write_text(text)
     spec=Path(stage_arg) / 'payment-execution-concurrency.spec.ts'
     text=spec.read_text()
@@ -362,6 +369,15 @@ if options == ['--voucher-354']:
     text=support.read_text()
     for old,new in replacements.items():
         text=text.replace(old,new)
+    legacy_owner = ('session_user = current_user AND current_user::regrole::oid = 10\n'
+                    '      AND EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname = current_database() AND datdba = 10)')
+    restricted_owner = ("session_user = current_user AND system_user = 'scram-sha-256:' || session_user::text\n"
+                        '      AND EXISTS (SELECT FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid = d.datdba\n'
+                        '        WHERE d.datname = current_database() AND r.oid = current_user::regrole::oid AND r.oid <> 10\n'
+                        '          AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))')
+    if text.count(legacy_owner) != 1:
+        raise SystemExit('PAYMENT_354_LEDGER_SUPPORT_PREIMAGE')
+    text = text.replace(legacy_owner, restricted_owner, 1)
     before='configured !== "353")'
     if text.count(before)!=1:
         raise SystemExit('PAYMENT_354_LEDGER_SUPPORT_PREIMAGE')
@@ -413,6 +429,68 @@ function verifyPinnedInputs(historical, product, seal, release) {
   }''')
     replace_once('const {ledger, profile, schema, fromHistory} = verifyPinnedInputs(historical, product, seal, release);',
                  'const {ledger, profile, schema, fromHistory, candidate354, archiveSourceTree=stageTree, historicalLedgerSha256=profile.ledgerSha256} = verifyPinnedInputs(historical, product, seal, release);')
+    replace_once("  const native = fromHistory('./run-task12-native-con18-once.cjs');", """  const native = fromHistory('./run-task12-native-con18-once.cjs');
+  const historicalNative = path.join(historical,'run-task12-native-con18-once.cjs');
+  if (candidate354) need(capture(historicalNative).sha256==='1c884f11fcb532132e32f5afea5d2311e3e2b800b1b1d71a540f6e9acc191236','VOUCHER_354_HISTORICAL_NATIVE');
+  const {stageCombined279Prefix} = candidate354 ? require(historicalNative) : native;""")
+    replace_once('native.stageCombined279Prefix(folder,ledger,size,previous,schema.bytes,',
+                 'stageCombined279Prefix(folder,ledger,size,previous,schema.bytes,')
+    replace_once("Object.fromEntries(['owner','runtime','observer'].map", "Object.fromEntries(['owner','runtime','observer',...(candidate354?['admin']:[])].map")
+    replace_once("write('initdb.secret',credentials.owner+'\\n');", "write('initdb.secret',(candidate354?credentials.admin:credentials.owner)+'\\n');")
+    replace_once('async function migrateNativeTask16(plan,root,port,password,sql,jsonSql,command,enter,fromHistory,receipt){','async function migrateNativeTask16(plan,root,port,password,sql,jsonSql,command,enter,fromHistory,receipt,adminPassword){')
+    replace_once('await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt);','await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt,credentials.admin);')
+    replace_once("['-D',data,'-U',owner,'--encoding=UTF8'", "['-D',data,'-U',candidate354?'postgres':owner,'--encoding=UTF8'")
+    replace_once('const hba = `local all all reject', "const hba = `${candidate354 ? 'local postgres,'+database+' postgres peer\\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\\n' : ''}local all all reject")
+    replace_once("'pg_isready',['--host','127.0.0.1','--port',String(port),'--username',owner]", "'pg_isready',['--host',candidate354?abs('socket'):'127.0.0.1','--port',String(port),'--username',candidate354?'postgres':owner]")
+    replace_once("    enter('TLS_SCRAM');", """    const adminPeer = {PGHOST:abs('socket'),PGUSER:'postgres',PGPASSWORD:'',PGSSLMODE:'disable'};
+    if (candidate354) {
+      await sql(`CREATE ROLE ${owner} LOGIN NOINHERIT SUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${credentials.owner}';`,{database:'postgres',extra:adminPeer});
+    }
+    enter('TLS_SCRAM');""")
+    replace_once("'scram',(SELECT rolpassword LIKE 'SCRAM-SHA-256$%' FROM pg_authid WHERE rolname=current_user)",
+                 ''''scram',${candidate354 ? "system_user=('scram-sha-256:'||current_user::text)" : "(SELECT rolpassword LIKE 'SCRAM-SHA-256$%' FROM pg_authid WHERE rolname=current_user)"}''')
+    replace_once('...(plan.profileUpgrade?[125,126]:[]),203,205,',
+                 '...(plan.profileUpgrade?[125,126]:[]),...(plan.migrationSource?[197]:[]),203,205,')
+    replace_once(' await deploy(203);const first=', ''' if(plan.migrationSource && !plan.stopAt205){
+   await deploy(197);
+   const before=await jsonSql(controls.inspectSql());checkLedger(before,197);
+   const profile=plan.source.witness.profile,admitted=require('/qualification/contract-finance-source.json');
+   const source=Object.freeze({candidateSha:profile.candidateSha,sourceSealSha256:profile.sealSha256,tree:admitted.sourceTree,profile});
+   enter('VOUCHER_354_OWNER_197');
+   const resources=fromHistory('./task16-backup-acl-baseline.cjs');
+   const baseline=resources.createVoucherShard197({root,database,source,password,adminPassword});
+   const identity=resources.getBackupAclTargetIdentity(baseline);
+   need(before.ownerOid===identity.ownerOid && before.databaseOid===identity.databaseOid && before.systemIdentifier===identity.systemIdentifier,'VOUCHER_354_PREFIX_IDENTITY');
+   return {voucherShard:{source,isolation:{baseline,identity}}};
+ }
+ await deploy(203);const first=''')
+    role_identity=next(line for line in contents.splitlines() if 'const roleIdentity=await jsonSql(' in line)
+    roles_start="enter('ROLES');const roles=fromHistory('./task16-current259-role-provision.cjs');"
+    replace_once(roles_start,roles_start+'''
+ if(migration.voucherShard){
+  const {source,isolation}=migration.voucherShard,{identity}=isolation;
+  const address=new URL(`postgresql://${identity.ownerName}@127.0.0.1:${identity.serverPort}/${identity.database}`);address.searchParams.set('sslmode','require');
+  const installed=await fromHistory('./task16-isolated-cutover.cjs').installIsolatedArchivePrefix({source,isolation,databaseUrl:address.toString(),
+    allowedBefore:[[],[],[]],phase:async name=>enter('VOUCHER_354_'+name.toUpperCase()),syntheticAdminPeer:true});
+  const resource=fromHistory('./task16-backup-acl-baseline.cjs');resource.assertBackupAclTarget(isolation.baseline,identity);
+  const archive=fromHistory('./task16-production-archive-supervisor.cjs').claimProductionArchiveResult(installed.installed,isolation);
+  const roleSecrets=roles.takeProductionRoleCredentials(installed.receipt);credentials.runtime=roleSecrets.runtime;credentials.observer=roleSecrets.observer;
+'''+role_identity+'''
+  need(roleIdentity.ownerOid===identity.ownerOid && roleIdentity.actorOid===identity.ownerOid && roleIdentity.databaseOid===identity.databaseOid &&
+    roleIdentity.systemIdentifier===identity.systemIdentifier && roleIdentity.tls===true && roleIdentity.clientAddress==='127.0.0.1' &&
+    roleIdentity.serverAddress==='127.0.0.1' && roleIdentity.serverPort===port,'VOUCHER_354_PREFIX_IDENTITY');
+  enter('ARCHIVE_SEVEN_COMMITTED');receipt.databaseIdentity=roleIdentity;
+  receipt.archive={roles:installed.receipt.roles.length,roleCommitXid:installed.receipt.commitXid,installXid:archive.installXid,
+    bindingSha256:archive.bindingSha256,upwardClosureSha256:archive.closureSha256,sevenCatalogSha256:archive.sevenCatalogSha256};
+  return {fixtureRoles:resource.voucherShardFixtureRoles(isolation.baseline,identity),materials:{from:197,to:262,scope:isolation.baseline.scope,ledgerSha256:source.profile.ledgerSha256}};
+ }''')
+    replace_once("          enter('COMPANY_HISTORY_MIGRATE_'+(qualifiedLedger.length+1));", """          if (candidate354 && qualifiedLedger.length===353) {
+            enter('VOUCHER_354_TLS_ADMIN');
+            const tlsAdmin=capture(path.join(product,'registered-voucher-tls-admin.sql'));
+            need(tlsAdmin.sha256==='bea89c918dc380a6576e574e1693cc9161924f061c058b3c1cc2ba33880b6a31','VOUCHER_354_TLS_ADMIN_SOURCE');
+            await sql(tlsAdmin.bytes.toString('utf8'),{extra:adminPeer});
+          }
+          enter('COMPANY_HISTORY_MIGRATE_'+(qualifiedLedger.length+1));""")
     replace_once('sourceSeal:seal, ledgerSha256:profile.ledgerSha256,', 'sourceSeal:seal, ledgerSha256:historicalLedgerSha256,')
     replace_once('fromHistory, stageTree, receipt)).materials', 'fromHistory, archiveSourceTree, receipt)).materials')
     replace_once('function installHistory(plan,root,port,credentials,sql,jsonSql,command,enter,fromHistory,stageTree,receipt){',
@@ -438,9 +516,26 @@ function verifyPinnedInputs(historical, product, seal, release) {
   await deploy(size);""")
     replace_once('const plan = {runId, database, historical, source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},',
                  'const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},')
+    historical_digest = "(paymentRefund?.ledgerSha256 ?? companyHistory?.ledgerSha256 ?? signedPrecision?.ledgerSha256 ?? precision?.ledgerSha256 ?? forward320.expenseWitness?.ledgerSha256 ?? signed?.ledgerSha256 ?? a28.ledgerSha256)"
+    replace_once("hash(JSON.stringify(afterConsumer.ledger))==="+historical_digest,
+                 "hash(JSON.stringify(afterConsumer.ledger))===(candidate354&&qualifiedLedger.length===354?require('./voucher-354-profile.cjs').prefixes[354]:"+historical_digest+")")
+    previous_history = next(line for line in contents.splitlines() if 'receipt.migrationMaterials = (await installHistory(' in line)
+    replace_once(previous_history, previous_history.replace('receipt.migrationMaterials = (await ', 'const history = await ').replace(')).materials;', ');') + '\n    receipt.migrationMaterials = history.materials;')
+    context_sql = 'sql:statement => { assertLive(); return sql(statement); },'
+    replace_once(context_sql, '...(history.fixtureRoles?{fixtureRoles:history.fixtureRoles}:{}),\n          '+context_sql)
     checks = json.loads(subprocess.check_output(['node', '-e',
-        "const p=require(process.argv[1]);process.stdout.write(JSON.stringify({...Object.fromEntries(['prefix288','prefix289','final354'].map(x=>[x,p.orderedOutsideWitness289(x).sql])),b7:p.orderedB7Sql354()}));",
+        "const p=require(process.argv[1]);process.stdout.write(JSON.stringify({...Object.fromEntries(['prefix288','prefix289','final354'].map(x=>[x,p.orderedOutsideWitness289(x).sql])),b7:p.orderedB7Sql354(),fund:{...p.orderedFundCatalogs('4294967295'),multi:p.multiWitnessCatalogForOwner('4294967295')}}));",
         str((Path(__file__).parent / 'issue-ordered/post-business-checks.cjs').resolve())], text=True))
+    owner_identity = 'const roleIdentity = receipt.databaseIdentity;'
+    owner_sentinel = '4294967295'
+    fund_templates = checks['fund']
+    assert {kind:sql.count(owner_sentinel) for kind,sql in fund_templates.items()} == {'balance':2,'payout':2,'notice':5,'multi':3}
+    replace_once(owner_identity, owner_identity + "\n    const fundCatalogs=candidate354?Object.fromEntries(Object.entries(" +
+                 json.dumps(fund_templates,ensure_ascii=True) + ").map(([kind,sql])=>[kind,sql.replaceAll('4294967295',roleIdentity.ownerOid)])):null;")
+    for variable,kind in [('successor','balance'),('notice','notice'),('terminal','payout'),('payout','payout'),('multi','multi')]:
+        original = f'jsonSql({variable}.catalogSql)'
+        if original not in contents: raise ValueError('voucher fund catalog source')
+        contents = contents.replace(original, f'jsonSql(fundCatalogs?.{kind}??{variable}.catalogSql)')
     outside = 'function outsideWitnessSql(count, signedSettlementInstalled = false, upwardArchiveInstalled = false) {'
     staged_checks = ''.join(
         f'\n  if ({condition}) return {json.dumps(checks[name], ensure_ascii=True)};'
@@ -498,7 +593,7 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
     replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
                  "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != '0dfdc615eab77271bda51f59c9e4f8a7372faf5ab74634f1ac24c54add7a96b1':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != 'ea53e0926e0b41569f9f54906bd8d020f1c9388b0461b1232837fa8fd9ae630c':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -566,7 +661,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '48f9911ed1054ac330cd37d1ded5eb93adeae0d1d71b929ac937b0dd7224f306':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '89f124df9c52cca65e3c09f48d60fa3513871bbffc93304bd297d635a78dd1ee':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

@@ -954,7 +954,9 @@ function beginProductionTask12ArchiveProtocol(text,isolation) {
         return Object.freeze({sql:wrap(renderRegistered(input,REGISTERED_STAGES[1],readChallenge,before,material,staged),'read'),acceptCommitted(stdout){
           take(3);const committed=readResult({stdout},REGISTERED_STAGES[1],readChallenge);
           need(committed.originalRegistrySha256===staged.originalRegistrySha256&&committed.sevenCatalogSha256===staged.sevenCatalogSha256&&distinct(committed,before)&&distinct(committed,material)&&distinct(committed,staged)&&['installXid','bindingSha256','closureSha256','registrySha256','pendingSha256','catalogSha256'].every(key=>committed[key]===staged[key]));
-          return Object.freeze({status:'PRODUCTION_ARCHIVE_SOURCE_MATCHED_NOT_ADMISSION',sourceSha:source.candidateSha,installXid:committed.installXid,registrySha256:committed.registrySha256,closureSha256:committed.closureSha256,nativeAdmission:false,executionAllowed:false});
+          return Object.freeze({status:'PRODUCTION_ARCHIVE_SOURCE_MATCHED_NOT_ADMISSION',sourceSha:source.candidateSha,installXid:committed.installXid,registrySha256:committed.registrySha256,closureSha256:committed.closureSha256,
+            ...(isolation?.baseline?.scope==='SYNTHETIC_TEST_ONLY'&&require('./task16-backup-acl-baseline.cjs').voucherShardHistoricalRoot(isolation.baseline,isolation.identity)
+              ?{bindingSha256:committed.bindingSha256,sevenCatalogSha256:committed.sevenCatalogSha256}:{}),nativeAdmission:false,executionAllowed:false});
         }});
       }});
     }});

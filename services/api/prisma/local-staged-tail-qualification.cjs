@@ -160,19 +160,34 @@ function catalogSql(){
  'defaultAcls',(SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.oid),'[]'::jsonb) FROM pg_default_acl k)
  )::text,'UTF8')),'hex'))`;
 }
+const frozenTailReads=new WeakMap();
+function claimFrozenTailRead(target,identity,ledger,sql){
+ const pending=frozenTailReads.get(target);
+ if(!pending||pending.sql!==sql||!equal(identity,pending.identity)||!equal(ledger,pending.ledger))return false;
+ frozenTailReads.delete(target);
+ return true;
+}
 function tailWitness(c){
  const w=require('./task16-production-identity-witness.cjs'),p=c.production;
+ const check=w.productionTailWitnessMismatchSql(p.witness.adminOid,p.witness.ownerOid,c.setup.appOid);
+ const wrongEndpoint=p.peerTarget
+  ? `inet_client_addr() IS NOT NULL OR inet_server_addr() IS NOT NULL OR current_setting('port')::int IS DISTINCT FROM ${p.serverPort}
+    OR system_user IS DISTINCT FROM ${quote('peer:'+p.peerTarget.identity.adminName)}`
+  : `inet_server_port() IS DISTINCT FROM ${p.serverPort}`;
  return {setup:w.renderProductionTailWitness({...p.witness,readback:true},c.setup.appOid),
-  check:w.productionTailWitnessMismatchSql(p.witness.adminOid,p.witness.ownerOid,c.setup.appOid),
+  guard:`DO $tail_identity$ BEGIN IF (${check}) OR NOT pg_temp.jg_session_tls_ok() OR ${wrongEndpoint} THEN RAISE EXCEPTION 'TASK16_TAIL_WITNESS'; END IF; END $tail_identity$;`,
   cleanup:w.productionTailWitnessCleanupSql(p.witness.adminOid,p.witness.ownerOid,c.setup.appOid)};
 }
 function readSql(c,stage,phase,xid=null){
  const sql=`-- local-tail ${stage} ${phase}\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSET LOCAL search_path=pg_catalog,pg_temp;\n${projection(c,stage,phase,xid)};\nROLLBACK;\n`;
  if(!c.production)return sql;
- const w=tailWitness(c),guard=`DO $tail_identity$ BEGIN IF (${w.check}) OR NOT pg_temp.jg_session_tls_ok() OR inet_server_port() IS DISTINCT FROM ${c.production.serverPort} THEN RAISE EXCEPTION 'TASK16_TAIL_WITNESS'; END IF; END $tail_identity$;`;
- return `BEGIN; ${w.setup} COMMIT; SET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n`+
-  sql.replace('SET LOCAL search_path=pg_catalog,pg_temp;',`SET LOCAL search_path=pg_catalog,pg_temp;\n${guard}`)+
+ const w=tailWitness(c);
+ const rendered=`BEGIN; ${w.setup} COMMIT; SET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n`+
+  sql.replace('SET LOCAL search_path=pg_catalog,pg_temp;',`SET LOCAL search_path=pg_catalog,pg_temp;\n${w.guard}`)+
   `RESET SESSION AUTHORIZATION;\n${w.cleanup}`;
+ const peer=c.production.peerTarget;
+ if(peer)frozenTailReads.set(peer.baseline,{sql:rendered,identity:peer.identity,ledger:c.ledger.slice(0,stage)});
+ return rendered;
 }
 function validateRow(input,c,stage,phase,prior){
  let reason='SHAPE';
@@ -364,8 +379,8 @@ function renderSupply(c,stage,before){
  ${stage===213?`${projection(c,stage,'staged')};`:`CREATE TEMP TABLE jg_tail_staged ON COMMIT DROP AS ${projection(c,stage,'staged')};\n${stagedWindowGuard(c,stage,before)}\nSELECT result FROM pg_temp.jg_tail_staged;`}
  COMMIT;\n`;
  if(c.production){
-  const w=tailWitness(c),guard=`DO $tail_identity$ BEGIN IF (${w.check}) OR NOT pg_temp.jg_session_tls_ok() OR inet_server_port() IS DISTINCT FROM ${c.production.serverPort} THEN RAISE EXCEPTION 'TASK16_TAIL_WITNESS'; END IF; END $tail_identity$;`;
-  script=script.replace('BEGIN ISOLATION LEVEL SERIALIZABLE;',`BEGIN ISOLATION LEVEL SERIALIZABLE;\n${w.setup}\nSET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n${guard}`)+
+  const w=tailWitness(c);
+  script=script.replace('BEGIN ISOLATION LEVEL SERIALIZABLE;',`BEGIN ISOLATION LEVEL SERIALIZABLE;\n${w.setup}\nSET SESSION AUTHORIZATION "${c.production.witness.ownerName}";\n${w.guard}`)+
    `RESET SESSION AUTHORIZATION;\n${w.cleanup}`;
  }
  need(Buffer.byteLength(script)<=(c.production?16:2)*1024*1024&&!script.includes('\0'));return script;
@@ -402,7 +417,10 @@ function createTailQualification(c,ports,stages){
    if(category)reason=`${phase}_VALIDATE_${category}`;
    const diagnostic=Object.freeze({stage:`TAIL${stage}_${phase}`,kind,reason});
    const failure=new Error(`LOCAL_MIGRATION_${diagnostic.stage}_${kind}`);failures.set(failure,diagnostic);throw failure;
-  }finally{busy=false;}
+  }finally{
+   if(c.production?.peerTarget)frozenTailReads.delete(c.production.peerTarget.baseline);
+   busy=false;
+  }
  }});
 }
 function createCurrent261AuthOnlyTailSupply(token,input,ports){
@@ -460,8 +478,12 @@ function createProductionTailQualification(input,ports){
   const rolled=expected.filter(row=>row.finished===false&&row.rolledBack===true);
   need(rolled.length===1);recoveryRollback=rolled[0];
  }
- const production=Object.freeze({baseline,dumpSha256,app:expectedApp,allowedBefore:beforeByStage,witness,serverPort:id.serverPort,ledgerSha256:hash(JSON.stringify(all.slice(0,259))),...(syntheticWindow?{syntheticWindow}: {}),...(recoveryRollback?{recovery:Object.freeze({baseline,identity:id,source})}:{})});
+ // A captured frozen baseline resolves to the actual supervisor-issued peer target. Ordinary
+ // rehearsal and synthetic grants keep their existing administrator TLS connection.
+ const peerTarget=baseline.scope==='FROZEN_BACKUP'
+  ? require('./task16-backup-acl-baseline.cjs').frozenArchiveIsolation(baseline,id) : null;
+ const production=Object.freeze({baseline,peerTarget,dumpSha256,app:expectedApp,allowedBefore:beforeByStage,witness,serverPort:id.serverPort,ledgerSha256:hash(JSON.stringify(all.slice(0,259))),...(syntheticWindow?{syntheticWindow}: {}),...(recoveryRollback?{recovery:Object.freeze({baseline,identity:id,source})}:{})});
  const c=Object.freeze({plan,setup,migrations:all.slice(0,259).map(r=>({name:r.name,sha256:r.sha256})),ledger:all.slice(0,259),rollback:recoveryRollback,requireSingleRollback:Boolean(recoveryRollback),production});
  return createTailQualification(c,ports,[215,218,221]);
 }
-module.exports={createLocalTailQualification,createCurrent261AuthOnlyTailSupply,createProductionTailQualification,localTailFailureDiagnostic};
+module.exports={claimFrozenTailRead,createLocalTailQualification,createCurrent261AuthOnlyTailSupply,createProductionTailQualification,localTailFailureDiagnostic};

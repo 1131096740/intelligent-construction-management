@@ -49,12 +49,17 @@ function material(source,paymentProfile,isolation,sealedPrefix=false){
  need(p.ledgerSha256===(p.profile===profiles.CANDIDATE_PROFILE?profiles.CANDIDATE262_LEDGER_SHA256:p.profile==='TASK12_ARCHIVE262_SOURCE_V1'?profiles.ARCHIVE262_LEDGER_SHA256:p.profile==='TASK12_ARCHIVE261_SOURCE_V1'?manifest.archive261LedgerSha256:manifest.fullLedgerSha256));
  for(let i=0;i<p.ledger.length;i++){const r=p.ledger[i];need(capture(source.migrations[i].path).sha256===r.sha256);}
  const schema=capture('services/api/prisma/schema.prisma');
+ let voucherHistory;
  if(isolation!==undefined){
   const {baseline,identity}=isolation;
   need(baseline?.scope==='SYNTHETIC_TEST_ONLY'&&baseline.syntheticSourceSha===p.candidateSha);
-  require('./task16-backup-acl-baseline.cjs').assertBackupAclTarget(baseline,identity);
+  const resource=require('./task16-backup-acl-baseline.cjs');resource.assertBackupAclTarget(baseline,identity);
+  voucherHistory=resource.voucherShardHistoricalRoot(baseline,identity);
  }
- if(sealedPrefix){
+ if(voucherHistory){
+  need(!sealedPrefix&&p.profile===profiles.CANDIDATE_PROFILE&&schema.sha256==='d9edfcc928f927554673b9203d5bc6803464d15d05b498a28ccdd4e91b6a4210');
+  need(read(path.join(voucherHistory,'schema.prisma'),{maxBytes:2*1024*1024,collect:true,code:'TASK16_CURRENT259_CATALOG'}).sha256===p.schemaSha256);
+ }else if(sealedPrefix){
   need(isolation===undefined && p.profile===profiles.CANDIDATE_PROFILE && schema.sha256===p.schemaSha256);
   need(capture('services/api/prisma/prepared/task16/candidate354-schema.prisma').sha256==='d9edfcc928f927554673b9203d5bc6803464d15d05b498a28ccdd4e91b6a4210');
  }else if(isolation!==undefined || p.profile===profiles.CANDIDATE_PROFILE){

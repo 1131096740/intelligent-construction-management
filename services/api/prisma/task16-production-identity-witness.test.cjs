@@ -114,7 +114,7 @@ test('candidate profile and installer digests bind the corrected migrations with
   assert.equal(found.length,1);const name=found[0][1].replace('public.','');assert.ok(block.includes(`'${name}':'${sha(found[0][3])}'`));
  }
 });
-test('candidate catalog requires the isolated target and both fixed schema identities',()=>{
+test('candidate catalog verifies both schema identities and grants no execution authority',()=>{
  const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm'),cp=require('node:child_process');
  const dir=__dirname,filename=path.join(dir,'task16-current259-catalog.cjs'),module={exports:{}},sha=x=>crypto.createHash('sha256').update(x).digest('hex');
  const names=fs.readdirSync(path.join(dir,'migrations')).filter(x=>/^\d{14}_/u.test(x)).sort().slice(0,262);
@@ -131,7 +131,10 @@ test('candidate catalog requires the isolated target and both fixed schema ident
  mode='historical_drift';assert.throws(()=>module.exports.loadCurrent259CatalogMaterial(source,undefined,isolation),/TASK16_CURRENT259_CATALOG/u);
  mode='valid';assert.throws(()=>module.exports.loadCurrent259CatalogMaterial(source,undefined,{baseline:{...baseline},identity}));
  assert.throws(()=>module.exports.loadCurrent259CatalogMaterial(source,undefined,{baseline:{...baseline,scope:'ONLINE_REHEARSAL_ONLY'},identity}));
- assert.throws(()=>module.exports.loadCurrent259CatalogMaterial(source),/TASK16_CURRENT259_CATALOG/u);
+ const catalog=module.exports.loadCurrent259CatalogMaterial(source);
+ assert.equal(catalog.executionAllowed,false);
+ assert.equal(catalog.nativeAdmission,false);
+ mode='candidate_drift';assert.throws(()=>module.exports.loadCurrent259CatalogMaterial(source),/TASK16_CURRENT259_CATALOG/u);
 });
 test('candidate rewrite binds the live migration and the fixed historical splice independently',()=>{
  const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm'),cp=require('node:child_process');

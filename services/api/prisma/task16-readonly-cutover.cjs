@@ -18,7 +18,9 @@ function read(isolation,sql,resource=getResource()){
 const businessScopes = {
  SOURCE: [
   `Project Contract ContractVersion ContractBill ContractBillRow Settlement SettlementLine
-   ExpenseClaim ExpenseClaimLine GeneralProcurement OperatingTakeoverBatch OperatingTakeoverRow ContractTakeover`, ''],
+   ExpenseClaim ExpenseClaimLine GeneralProcurement OperatingTakeoverBatch OperatingTakeoverRow ContractTakeover`,
+  // 297 creates signed settlements without registering old settlements or amounts.
+  'SignedContractSettlement'],
  PAYMENT: [
   `PaymentRequest PaymentExecution PaymentExecutionAllocation PaymentExecutionPayerAttestation
    ProjectExpenseRequest ProjectExpenseExecution ExpenseClaimPaymentExecution SpotProcurementPayment
@@ -80,7 +82,8 @@ const migrationDefaults = {
  ContractVersion:legacyCents, ContractBill:legacyBill,
  ContractBillRow:{...legacyBill, numericSource:"'legacy_cents'", numericReviewStatus:"'not_assessed'"},
  OperatingFact:legacyCents, OperatingImpactEntry:legacyCents,
- ExpenseClaim:{requestedAmountYuan:'NULL'}, ExpenseClaimLine:{amountYuan:'NULL'},
+ ExpenseClaim:{requestedAmountYuan:'NULL',costBearingCompanySpecified:'false',costBearingCompanyEntityId:'NULL'},
+ ExpenseClaimLine:{amountYuan:'NULL'},
  GeneralProcurement:{requestProtocolVersion:'1',scope:"'project'",lines:"'[]'::jsonb",estimatedAmount:'NULL'},
  CompanyTransfer:{repaymentDebtorCompanyId:`CASE WHEN t."kind"='repayment' THEN t."sourceCompanyId" ELSE NULL END`}
 };
@@ -129,7 +132,7 @@ function snapshot(isolation, original, current, business, after) {
    need(false);
   }
   if (!before) {
-   // Only the specific post-197 payment, balance and debt facts listed above require a business write.
+   // The listed post-197 facts require a business write.
    // An already-existing empty table follows the old-column path instead.
    parts.push(`SELECT ${quote(name)} AS name,count(*)::text AS count,NULL::text AS digest,true AS valid FROM public.${ident(name)}`);
   } else if (business) parts.push(businessTableSql(before,now,after));

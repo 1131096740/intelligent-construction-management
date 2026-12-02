@@ -115,13 +115,16 @@ function observeProductionTargetPeer(identity,ownerEnv,source){
  return Object.freeze({status:'PRODUCTION_TARGET_OBSERVED_NOT_ADMISSION',executionAllowed:false});
 }
 
-function bindFrozenPrefixTransaction(sql,identity,actor,ledger,allowAdditionalTransactions=false){
+function bindFrozenPrefixTransaction(sql,identity,actor,ledger,allowAdditionalTransactions=false,tailTarget){
  if(typeof sql!=='string'||!['admin','owner'].includes(actor)||!Array.isArray(ledger)||!ledger.length||
   !/^[a-z_][a-z0-9_]{0,62}$/u.test(identity.database??'')||
   !['databaseOid','ownerOid','adminOid','systemIdentifier'].every(k=>/^[1-9][0-9]*$/u.test(identity[k]??''))||
   !/^[0-9]+(?:\.[0-9]+)?$/u.test(identity.started??'')||!Number.isInteger(identity.serverPort)||identity.serverPort<1||identity.serverPort>65535)throw new Error('PRODUCTION_PREFIX_TARGET');
  const begin=/(?:^|\n)(BEGIN(?:\s+ISOLATION\s+LEVEL\s+(?:SERIALIZABLE|REPEATABLE\s+READ)(?:\s+READ\s+(?:ONLY|WRITE))?|\s+READ\s+ONLY)?\s*;)/giu;
- const matches=[...sql.matchAll(begin)];if(matches.length<1||(!allowAdditionalTransactions&&matches.length!==1))throw new Error('PRODUCTION_PREFIX_TARGET');
+ const matches=[...sql.matchAll(begin)];
+ const peerRead=matches.length===2&&actor==='admin'&&!allowAdditionalTransactions&&tailTarget&&
+  require('./local-staged-tail-qualification.cjs').claimFrozenTailRead(tailTarget,identity,ledger,sql);
+ if(matches.length<1||(!allowAdditionalTransactions&&!peerRead&&matches.length!==1))throw new Error('PRODUCTION_PREFIX_TARGET');
  const quote=value=>"'"+value.replaceAll("'","''")+"'";
  const actorCheck=actor==='admin'
   ?`current_user::regrole::oid<>${identity.adminOid}::oid OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE oid=current_user::regrole::oid AND rolsuper) OR system_user IS DISTINCT FROM 'peer:'||current_user OR inet_client_addr() IS NOT NULL OR inet_server_addr() IS NOT NULL OR current_setting('port')::int<>${identity.serverPort} OR (SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM ${quote(identity.systemIdentifier)}`
@@ -129,13 +132,19 @@ function bindFrozenPrefixTransaction(sql,identity,actor,ledger,allowAdditionalTr
  const ledgers=Array.isArray(ledger[0])?ledger:[ledger];
  if(!ledgers.length||ledgers.some(rows=>!Array.isArray(rows)||!rows.length))throw new Error('PRODUCTION_PREFIX_TARGET');
  const ledgerSql=`(SELECT coalesce(jsonb_agg(jsonb_build_object('name',migration_name,'sha256',checksum,'finished',finished_at IS NOT NULL,'rolledBack',rolled_back_at IS NOT NULL) ORDER BY migration_name COLLATE "C",started_at,id),'[]'::jsonb) FROM public._prisma_migrations)`;
- const guard=`DO $jg_frozen_prefix$ BEGIN IF current_user IS DISTINCT FROM session_user OR ${actorCheck}
+ const guard=check=>`DO $jg_frozen_prefix$ BEGIN IF current_user IS DISTINCT FROM session_user OR ${check}
  OR NOT EXISTS(SELECT 1 FROM pg_database WHERE oid=${identity.databaseOid}::oid AND datname=${quote(identity.database)} AND datdba=${identity.ownerOid}::oid)
  OR extract(epoch from pg_postmaster_start_time())::numeric::text IS DISTINCT FROM ${quote(identity.started)}
  OR NOT (${ledgers.map(rows=>`${ledgerSql} IS NOT DISTINCT FROM ${quote(JSON.stringify(rows))}::jsonb`).join(' OR ')})
  THEN RAISE EXCEPTION 'PRODUCTION_PREFIX_IDENTITY_OR_LEDGER'; END IF; END $jg_frozen_prefix$;`;
- const match=matches[0],start=match.index+match[0].length;
- return sql.slice(0,start)+'\n'+guard+sql.slice(start);
+ if(peerRead){
+  // The exact generated observer enters its second transaction as the database owner on the
+  // same authenticated socket. Rebind the database identity and ledger at that snapshot.
+  const next=matches[1].index+matches[1][0].length;
+  sql=sql.slice(0,next)+'\n'+guard(`current_user::regrole::oid<>${identity.ownerOid}::oid`)+sql.slice(next);
+ }
+ const start=matches[0].index+matches[0][0].length;
+ return sql.slice(0,start)+'\n'+guard(actorCheck)+sql.slice(start);
 }
 
 // The supervisor issues this resource after observing peer and owner TLS.
@@ -183,7 +192,7 @@ function frozenPeerPrefixResource(baseline,identity,source){
   runBackupAclTargetSql(target,id,actor,sql,options={}){
    assertTarget(target,id);
    if(typeof sql!=='string'||!['admin','owner'].includes(actor))throw new Error('PRODUCTION_PREFIX_TARGET');
-   const guarded=bindFrozenPrefixTransaction(sql,identity,actor,record.ledger,options.frozenArchive===true);
+   const guarded=bindFrozenPrefixTransaction(sql,identity,actor,record.ledger,options.frozenArchive===true,target);
    if(options.runtimeRole!==undefined&&typeof options.runtimeRole!=='boolean')throw new Error('PRODUCTION_PREFIX_TARGET');
    if(actor==='admin'&&options.runtimeRole)throw new Error('PRODUCTION_PREFIX_TARGET');
    const ownerEnv=options.runtimeRole?{...record.ownerEnv,OPERATING_LEDGER_RUNTIME_ROLE:baseline.runtimeName}:record.ownerEnv;

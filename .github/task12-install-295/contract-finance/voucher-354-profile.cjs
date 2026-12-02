@@ -80,7 +80,7 @@ function assertDigest(count, digest) {
   assert.equal(digest,prefixes[count],'VOUCHER_354_PREFIX_DIGEST');
 }
 const mode='voucher-354',count=354;
-const installerSha256='0dfdc615eab77271bda51f59c9e4f8a7372faf5ab74634f1ac24c54add7a96b1';
+const installerSha256='ea53e0926e0b41569f9f54906bd8d020f1c9388b0461b1232837fa8fd9ae630c';
 const grantsSha256='76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 const terminal=Object.freeze({name:'20261130010000_registered_payment_voucher_runtime_v2',
   sha256:'24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3',finished:true,rolledBack:false});

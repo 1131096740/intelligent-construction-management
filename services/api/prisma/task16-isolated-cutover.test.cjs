@@ -36,7 +36,7 @@ test('frozen reconciliation catches reassigned equal debts, old signatures, and 
  const load=name=>name==='./task16-backup-acl-baseline.cjs'?resource:require(name);
  const code=fs.readFileSync(filename,'utf8');
  const catalogue=runInThisContext(`(function(require,module,__dirname){${code}\nreturn selectedBusiness;})`,{filename})(load,mod,__dirname);
- const names=['InterEntityRelationshipEntry','ApprovalActionLog','CompanyTransfer','PaymentExecutionRefund','SupplierBalanceAccount'];
+ const names=['InterEntityRelationshipEntry','ApprovalActionLog','CompanyTransfer','PaymentExecutionRefund','SupplierBalanceAccount','ExpenseClaim','SignedContractSettlement'];
  for(const name of names)assert.ok(catalogue.has(name),'missing '+name);
  for(const name of catalogue.keys())if(!names.includes(name))catalogue.delete(name);
  sql(`CREATE TABLE "InterEntityRelationshipEntry"(id text PRIMARY KEY,"projectId" text,"creditorCompanyId" text,"amountCents" bigint);
@@ -45,14 +45,21 @@ test('frozen reconciliation catches reassigned equal debts, old signatures, and 
    INSERT INTO "ApprovalActionLog" VALUES ('act','round','actor','signed-digest');
    CREATE TABLE "CompanyTransfer"(id text PRIMARY KEY,kind text,"sourceCompanyId" text);
    INSERT INTO "CompanyTransfer" VALUES ('loan','repayment','a');
+   CREATE TABLE "CompanyEntity"(id text PRIMARY KEY);
+   INSERT INTO "CompanyEntity" VALUES ('other');
+   CREATE TABLE "ExpenseClaim"(id text PRIMARY KEY,status text,"projectId" text,"generalProcurementId" text,"claimType" text);
+   INSERT INTO "ExpenseClaim" VALUES ('claim','draft','project',NULL,'reimbursement');
    CREATE TABLE "SupplierBalanceAccount"(id text PRIMARY KEY);`);
  const isolation={baseline:{},identity:{}},api=mod.exports;
- const proofs=Array.from({length:5},()=>api.captureReadonlyCutover(isolation,{business:true}));
+ const proofs=Array.from({length:8},()=>api.captureReadonlyCutover(isolation,{business:true}));
  sql(`CREATE TABLE "PaymentExecutionRefund"(id text PRIMARY KEY);
+   CREATE TABLE "SignedContractSettlement"(id text PRIMARY KEY,state text,"amountYuan" numeric(24,4));
+   ALTER TABLE "ExpenseClaim" ADD COLUMN "actualPurchaseBatchId" text, ADD COLUMN "requestedAmountYuan" numeric(24,4);
    ALTER TABLE "CompanyTransfer" ADD COLUMN "repaymentDebtorCompanyId" text;
    UPDATE "CompanyTransfer" SET "repaymentDebtorCompanyId"="sourceCompanyId";`);
+ sql(fs.readFileSync(path.join(__dirname,'migrations/20261129007000_expense_cost_bearing_company/migration.sql'),'utf8'));
  const checked=api.verifyReadonlyCutover(proofs[0],isolation);
- assert.equal(checked.tables,5);assert.equal(checked.baselineTables,4);assert.equal(checked.newEmptyTables,1);
+ assert.equal(checked.tables,7);assert.equal(checked.baselineTables,5);assert.equal(checked.newEmptyTables,2);
  sql(`UPDATE "InterEntityRelationshipEntry" SET "creditorCompanyId"=CASE id WHEN 'one' THEN 'b' ELSE 'a' END;`);
  assert.throws(()=>api.verifyReadonlyCutover(proofs[1],isolation),{message:'TASK16_READONLY_DEBT'});
  sql(`UPDATE "InterEntityRelationshipEntry" SET "creditorCompanyId"=CASE id WHEN 'one' THEN 'a' ELSE 'b' END;
@@ -62,6 +69,14 @@ test('frozen reconciliation catches reassigned equal debts, old signatures, and 
  assert.throws(()=>api.verifyReadonlyCutover(proofs[3],isolation),{message:'TASK16_READONLY_PAYMENT'});
  sql(`DELETE FROM "PaymentExecutionRefund"; UPDATE "CompanyTransfer" SET "repaymentDebtorCompanyId"='other';`);
  assert.throws(()=>api.verifyReadonlyCutover(proofs[4],isolation),{message:'TASK16_READONLY_DEBT'});
+ sql(`UPDATE "CompanyTransfer" SET "repaymentDebtorCompanyId"="sourceCompanyId";
+   UPDATE "ExpenseClaim" SET "costBearingCompanySpecified"=true;`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[5],isolation),{message:'TASK16_READONLY_SOURCE'});
+ sql(`UPDATE "ExpenseClaim" SET "costBearingCompanyEntityId"='other';`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[6],isolation),{message:'TASK16_READONLY_SOURCE'});
+ sql(`UPDATE "ExpenseClaim" SET "costBearingCompanySpecified"=false,"costBearingCompanyEntityId"=NULL;
+   INSERT INTO "SignedContractSettlement" VALUES ('unexplained','confirmed',100.0000);`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[7],isolation),{message:'TASK16_READONLY_SOURCE'});
 });
 function harness(failure){
  let expenseLane,expenseMode,passedProof,suppliedSecrets;const proof={},calls=[],baseline={scope:'ONLINE_REHEARSAL_ONLY',runtimeName:'app',dumpSha256:'a'.repeat(64)},identity={ownerName:'owner',database:'rehearsal',serverPort:5432,adminName:'postgres'};

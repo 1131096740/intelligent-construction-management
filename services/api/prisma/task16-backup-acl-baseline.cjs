@@ -6,6 +6,7 @@ const IMAGE='sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500
 const TARGET_IMAGE='sha256:bd3b83cb7f3beb13a152c1dfe5e1b91a6d66e612a6bec2ffc790cf18de62706d';
 const proofs=new WeakSet(),targets=new WeakMap(),syntheticRecovery=new WeakMap(),recoveryTokens=new WeakMap(),recoverySessions=new WeakMap(),syntheticReaders=new WeakMap(),issue413Catalogs=new WeakMap(),issue413Expense=new WeakMap(),issue413B7=new WeakMap(),issue413History=new WeakMap(),issue413HistoryStages=new WeakMap(),sha=b=>createHash('sha256').update(b).digest('hex');
 const frozenTailBaselines=new WeakMap();
+const voucherShardTargets=new WeakMap(),voucherShardSources=new WeakMap();
 // The frozen restore path is private to the fixed child process below. Its
 // output is an observation, never a transferable production capability.
 const frozenRestoreInvocation=Object.freeze({});
@@ -18,6 +19,46 @@ function readPrivate(file,expected){
  try{const a=fs.fstatSync(fd);need(a.isFile()&&a.uid===process.getuid()&&(a.mode&0o077)===0&&a.nlink===1&&a.size<=100*1024*1024,'FILE');
   const bytes=fs.readFileSync(fd),b=fs.fstatSync(fd);need(a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs&&sha(bytes)===expected,'DIGEST');return bytes;
  }finally{fs.closeSync(fd);}
+}
+function synthetic197Locks(check=need){
+  const locks={ApprovalInstance:'updatedAt',CompanyEntity:'updatedAt',Contract:'updatedAt',ContractSealTask:'updatedAt',ContractVersion:'updatedAt',FileObject:'createdAt',Project:'updatedAt',ProjectParticipatingCompany:'updatedAt'};
+  const matrix=JSON.parse(fs.readFileSync(path.join(__dirname,'local-staged-migration-qualification.json'),'utf8'));
+  check(JSON.stringify(matrix.lock_columns)===JSON.stringify(locks),'LOCK_SOURCE');
+  return locks;
+}
+function finishSynthetic197Owner(run,owner,admin,ownerName,locks,check=need){
+  check(['jg_fixture_owner','jg_task01_owner'].includes(ownerName),'INPUT');
+  // Existing runtime ACL preimage from configure-operating-ledger-runtime-role.sh.
+  run(owner,Buffer.from(`GRANT USAGE ON SCHEMA public TO jg_fixture_runtime;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO jg_fixture_runtime;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO jg_fixture_runtime;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."OperatingFact", public."OperatingImpactEntry" FROM jg_fixture_runtime;
+    GRANT EXECUTE ON FUNCTION public."appendOperatingFactThroughService"(public."OperatingLedgerFactWritePayload",text,text), public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayload",text,text) TO jg_fixture_runtime;
+    DO $fixture$ BEGIN IF to_regprocedure('public."serializeProjectParticipatingCompanyMutation"(text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public."serializeProjectParticipatingCompanyMutation"(text) TO jg_fixture_runtime;
+      REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."ProjectParticipatingCompanyMutationFence" FROM jg_fixture_runtime;
+    END IF; END $fixture$;
+    REVOKE ALL ON FUNCTION public."authorizeOperatingLedgerWrite"(text,text),public."assertOperatingLedgerWriteContext"(text) FROM jg_fixture_runtime;
+    REVOKE ALL ON public."OperatingLedgerWriteSecret",public."OperatingLedgerWriteContext" FROM jg_fixture_runtime;
+    DO $fixture$ BEGIN IF to_regclass('public.jg_expense_public_cash_voucher_witness') IS NOT NULL THEN REVOKE ALL ON public.jg_expense_public_cash_voucher_witness FROM jg_fixture_runtime; END IF; END $fixture$;`));
+  // Match the original 204 qualification fixture's column-only lock access.
+  for(const [table,column] of Object.entries(locks))run(owner,Buffer.from(`GRANT UPDATE ("${column}") ON public."${table}" TO jg_fixture_runtime;`));
+  const lockPairs=Object.entries(locks).map(([table,column])=>`('${table}','${column}')`).join(',');
+  const lockCheck=`WITH expected(rel,col) AS (VALUES ${lockPairs}), actual AS (
+    SELECT c.relname::text AS rel,a.attname::text AS col FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+    WHERE n.nspname='public' AND c.relname IN (SELECT rel FROM expected)
+     AND has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'UPDATE'))
+    SELECT NOT EXISTS ((SELECT * FROM expected EXCEPT SELECT * FROM actual) UNION ALL (SELECT * FROM actual EXCEPT SELECT * FROM expected))
+     AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname='public' AND c.relname IN (SELECT rel FROM expected) AND (has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'INSERT') OR has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'UPDATE WITH GRANT OPTION')))
+     AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
+      AND c.relname IN (SELECT rel FROM expected) AND (has_table_privilege('jg_fixture_runtime',c.oid,'INSERT')
+       OR has_table_privilege('jg_fixture_runtime',c.oid,'UPDATE') OR has_table_privilege('jg_fixture_runtime',c.oid,'DELETE')
+       OR has_table_privilege('jg_fixture_runtime',c.oid,'TRUNCATE')));`;
+  check(run(admin,Buffer.from(lockCheck)).toString().trim()==='t','LOCK_ACL');
+  check(run(admin,Buffer.from("SELECT rolcanlogin AND rolconnlimit=0 FROM pg_roles WHERE rolname='jg_fixture_runtime';")).toString().trim()==='t','STOPPED_APP');
+  run(admin,Buffer.from(`ALTER ROLE ${ownerName} NOSUPERUSER;`));
+  check(run(admin,Buffer.from(`SELECT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls FROM pg_roles WHERE rolname='${ownerName}';`)).toString().trim()==='t','OWNER');
 }
 const syntheticFixture=(()=>{
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
@@ -34,9 +75,7 @@ async function createSynthetic197({source,outputDir,image=IMAGE,expenseLane,expe
   need(path.isAbsolute(outputDir)&&fs.statSync(outputDir).isDirectory()&&(fs.statSync(outputDir).mode&0o077)===0,'OUTPUT');
   need(/^sha256:[a-f0-9]{64}$/u.test(image),'IMAGE');
   const rows=source.profile.ledger.slice(0,197);need(rows.length===197,'SOURCE');
-  const locks={ApprovalInstance:'updatedAt',CompanyEntity:'updatedAt',Contract:'updatedAt',ContractSealTask:'updatedAt',ContractVersion:'updatedAt',FileObject:'createdAt',Project:'updatedAt',ProjectParticipatingCompany:'updatedAt'};
-  const matrix=JSON.parse(fs.readFileSync(path.join(__dirname,'local-staged-migration-qualification.json'),'utf8'));
-  need(JSON.stringify(matrix.lock_columns)===JSON.stringify(locks),'LOCK_SOURCE');
+  const locks=synthetic197Locks(need);
   let retained,recoveryModule,recovery;
   if(expenseMode==='recovery'){
     const pins={execution:'1af16f07d094ec18f85025c1b5c15352ff48e2e3fffa1735b32d9acd2f6aa224',finance:'132f52f374dd40b62bc737beef5d68866fbd5b61bd00ac026397fb1e5f6f706c'};
@@ -147,37 +186,7 @@ async function createSynthetic197({source,outputDir,image=IMAGE,expenseLane,expe
     need(JSON.stringify(actual)===JSON.stringify(recovery?recoveryModule.expectedLedger(rows,197):rows),'LEDGER');
     if(recovery){check(197);await recovery.verify();}
     if(retained){check(197);if(paymentValid)await paymentChecks(paymentMaterial,async sql=>({stdout:run(owner,Buffer.from(sql)).toString()}));else need(run(owner,Buffer.from(retained.readback)).toString().trim()===retained.expected,'RETAINED_READBACK');}
-    // Existing runtime ACL preimage from configure-operating-ledger-runtime-role.sh.
-    run(owner,Buffer.from(`GRANT USAGE ON SCHEMA public TO jg_fixture_runtime;
-      GRANT SELECT ON ALL TABLES IN SCHEMA public TO jg_fixture_runtime;
-      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO jg_fixture_runtime;
-      REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."OperatingFact", public."OperatingImpactEntry" FROM jg_fixture_runtime;
-      GRANT EXECUTE ON FUNCTION public."appendOperatingFactThroughService"(public."OperatingLedgerFactWritePayload",text,text), public."appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayload",text,text) TO jg_fixture_runtime;
-      DO $fixture$ BEGIN IF to_regprocedure('public."serializeProjectParticipatingCompanyMutation"(text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION public."serializeProjectParticipatingCompanyMutation"(text) TO jg_fixture_runtime;
-        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public."ProjectParticipatingCompanyMutationFence" FROM jg_fixture_runtime;
-      END IF; END $fixture$;
-      REVOKE ALL ON FUNCTION public."authorizeOperatingLedgerWrite"(text,text),public."assertOperatingLedgerWriteContext"(text) FROM jg_fixture_runtime;
-      REVOKE ALL ON public."OperatingLedgerWriteSecret",public."OperatingLedgerWriteContext" FROM jg_fixture_runtime;
-      DO $fixture$ BEGIN IF to_regclass('public.jg_expense_public_cash_voucher_witness') IS NOT NULL THEN REVOKE ALL ON public.jg_expense_public_cash_voucher_witness FROM jg_fixture_runtime; END IF; END $fixture$;`));
-    // Match the original 204 qualification fixture's column-only lock access.
-    for(const [table,column] of Object.entries(locks))run(owner,Buffer.from(`GRANT UPDATE ("${column}") ON public."${table}" TO jg_fixture_runtime;`));
-    const lockPairs=Object.entries(locks).map(([table,column])=>`('${table}','${column}')`).join(',');
-    const lockCheck=`WITH expected(rel,col) AS (VALUES ${lockPairs}), actual AS (
-      SELECT c.relname::text AS rel,a.attname::text AS col FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-      WHERE n.nspname='public' AND c.relname IN (SELECT rel FROM expected)
-       AND has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'UPDATE'))
-      SELECT NOT EXISTS ((SELECT * FROM expected EXCEPT SELECT * FROM actual) UNION ALL (SELECT * FROM actual EXCEPT SELECT * FROM expected))
-       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname='public' AND c.relname IN (SELECT rel FROM expected) AND (has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'INSERT') OR has_column_privilege('jg_fixture_runtime',c.oid,a.attnum,'UPDATE WITH GRANT OPTION')))
-       AND NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
-        AND c.relname IN (SELECT rel FROM expected) AND (has_table_privilege('jg_fixture_runtime',c.oid,'INSERT')
-         OR has_table_privilege('jg_fixture_runtime',c.oid,'UPDATE') OR has_table_privilege('jg_fixture_runtime',c.oid,'DELETE')
-         OR has_table_privilege('jg_fixture_runtime',c.oid,'TRUNCATE')));`;
-    need(run(admin,Buffer.from(lockCheck)).toString().trim()==='t','LOCK_ACL');
-    need(run(admin,Buffer.from("SELECT rolcanlogin AND rolconnlimit=0 FROM pg_roles WHERE rolname='jg_fixture_runtime';")).toString().trim()==='t','STOPPED_APP');
-    run(admin,Buffer.from('ALTER ROLE jg_fixture_owner NOSUPERUSER;'));
-    need(run(admin,Buffer.from("SELECT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls FROM pg_roles WHERE rolname='jg_fixture_owner';")).toString().trim()==='t','OWNER');
+    finishSynthetic197Owner(run,owner,admin,'jg_fixture_owner',locks,need);
     // Include the exact roles and memberships created by the fixed 197
     // synthetic migrations; their object ownership and ACLs are in the dump.
     const globals=run(['exec','-e','PGSSLMODE=require',cid,'pg_dumpall','-h','127.0.0.1','-U','postgres','--roles-only','--no-role-passwords'],undefined,300000);
@@ -331,7 +340,35 @@ function waitAccountTargetRemoved(target,run=spawnSync,pause=()=>Atomics.wait(ne
  for(let i=0;i<30;i++){const p=run(target.docker,['ps','-a','--no-trunc','-q','--filter',`id=${target.cid}`],{env:target.env,encoding:'utf8',timeout:10000});if(p.error||p.status!==0)throw Error('TASK16_BACKUP_ACL_CLEANUP_UNKNOWN');if(p.stdout.trim()==='')return;pause();}
  throw Error('TASK16_BACKUP_ACL_CLEANUP_UNKNOWN');
 }
+function createVoucherShard197(options){
+ const target=require('./task16-voucher-shard-target.cjs').openVoucherShard(options);
+ const run=(actor,bytes)=>target.sql(actor,bytes.toString('utf8'));
+ target.sql('admin','CREATE ROLE jg_fixture_runtime LOGIN NOINHERIT CONNECTION LIMIT 0;');
+ finishSynthetic197Owner(run,'owner','admin','jg_task01_owner',synthetic197Locks());
+ const restricted=JSON.parse(target.sql('admin',`SELECT to_json(r.rolcanlogin AND NOT (r.rolsuper OR r.rolinherit OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+   AND NOT EXISTS(SELECT FROM pg_auth_members m WHERE r.oid IN (m.member,m.roleid))) FROM pg_roles r WHERE r.oid=${target.identity.ownerOid}::oid;`));
+ need(restricted===true&&require('node:util').isDeepStrictEqual(target.identify(),target.identity),'TARGET');
+ const acl=JSON.parse(target.sql('admin',frozenAclSnapshotSql(target.runtime)).split('\n').at(-1));
+ need(acl&&/^[1-9][0-9]*$/u.test(acl.runtimeOid)&&Array.isArray(acl.entries)&&Array.isArray(acl.effectiveTablePrivileges)&&Array.isArray(acl.effectiveColumnPrivileges),'OUTPUT');
+ const baseline=freeze({...acl,runtimeName:target.runtime,databaseOwnerName:'jg_task01_owner',dumpSha256:target.dumpDigest(),syntheticSourceSha:options.source.candidateSha,
+  scope:'SYNTHETIC_TEST_ONLY',sameSnapshot:false,oidScope:'original isolated voucher shard only'});
+ proofs.add(baseline);voucherShardTargets.set(baseline,target);voucherShardSources.set(options.source,{baseline,target,rows:target.rows});
+ return baseline;
+}
+function voucherShardFixtureRoles(baseline,identity){
+ assertBackupAclTarget(baseline,identity);const shard=voucherShardTargets.get(baseline);need(shard,'TARGET');return shard.fixtureRoles;
+}
+function voucherShardHistoricalRoot(baseline,identity){
+ if(!voucherShardTargets.has(baseline))return undefined;
+ assertBackupAclTarget(baseline,identity);return '/qualification/source/services/api/prisma';
+}
+function voucherShardReleaseRows(source){
+ const entry=voucherShardSources.get(source);
+ if(!entry||!voucherShardTargets.has(entry.baseline))return undefined;
+ need(require('node:util').isDeepStrictEqual(entry.target.identify(),entry.target.identity),'TARGET');return entry.rows;
+}
 function closeBackupAclTarget(baseline){
+ if(voucherShardTargets.has(baseline)){voucherShardTargets.delete(baseline);proofs.delete(baseline);return;}
  const target=targets.get(baseline);need(target,'TARGET');
  if(target.native){target.native.stop();targets.delete(baseline);return;}
  if(!target.stopped){const p=spawnSync(target.docker,['stop',target.cid],{env:target.env,timeout:30000});
@@ -340,6 +377,8 @@ function closeBackupAclTarget(baseline){
  fs.rmSync(target.temp,{recursive:true,force:true});targets.delete(baseline);
 }
 function assertBackupAclTarget(baseline,identity){
+ const shard=voucherShardTargets.get(baseline);
+ if(shard){need(require('node:util').isDeepStrictEqual(identity,shard.identity)&&require('node:util').isDeepStrictEqual(shard.identify(),identity),'TARGET');return true;}
  const frozen=frozenTailBaselines.get(baseline);
  if(frozen){need(identity&&['databaseOid','ownerOid','systemIdentifier','adminOid','started'].every(k=>identity[k]===frozen.identity[k]),'TARGET');
   frozen.resource.assertBackupAclTarget(frozen.target,identity);return true;}
@@ -421,12 +460,16 @@ async function verifySyntheticRecoveryOutside354(baseline,identity,source){
  assertBackupAclTarget(baseline,identity);return true;
 }
 function getBackupAclTargetIdentity(baseline){
+ const shard=voucherShardTargets.get(baseline);
+ if(shard){assertBackupAclTarget(baseline,shard.identity);return shard.identity;}
  const t=targets.get(baseline);need(t,'TARGET');
  const identity=Object.freeze({...t.identity,database:'rehearsal',ownerName:t.owner,adminName:'postgres',serverPort:5432});
  assertBackupAclTarget(baseline,identity);return identity;
 }
 function runBackupAclTargetSql(baseline,identity,actor,sql,{runtimeRole=false,adminPeer=false,expectedPeerRollback=false}={}){
  assertBackupAclTarget(baseline,identity);const frozen=frozenTailBaselines.get(baseline);
+ const shard=voucherShardTargets.get(baseline);
+ if(shard){need(!expectedPeerRollback&&(!adminPeer||actor==='admin'),'TARGET');const result=shard.sql(actor,sql,runtimeRole,adminPeer);assertBackupAclTarget(baseline,identity);return result;}
  if(frozen){need(!adminPeer&&!expectedPeerRollback,'TARGET');return frozen.resource.runBackupAclTargetSql(frozen.target,identity,actor,sql,{runtimeRole});}
  const t=targets.get(baseline);
  need(['owner','admin'].includes(actor)&&typeof runtimeRole==='boolean'&&typeof adminPeer==='boolean'&&typeof expectedPeerRollback==='boolean'&&typeof sql==='string'&&Buffer.byteLength(sql)<=16*1024*1024,'TARGET');
@@ -639,6 +682,8 @@ function requireBackupReaderOid(proof,baseline,identity){
 }
 function runBackupAclTargetPrisma(baseline,identity,stage,databaseUrl){
  assertBackupAclTarget(baseline,identity);const frozen=frozenTailBaselines.get(baseline);
+ const shard=voucherShardTargets.get(baseline);
+ if(shard){shard.migrate(stage,databaseUrl);assertBackupAclTarget(baseline,identity);return true;}
  if(frozen)return frozen.resource.runBackupAclTargetPrisma(frozen.target,identity,stage,databaseUrl);
  const t=targets.get(baseline);let url;
  try{url=new URL(databaseUrl);}catch{throw Error('TASK16_BACKUP_ACL_TARGET');}
@@ -1626,7 +1671,7 @@ function observeFrozenRestore(input){
    ...(references?{referencesStatus:references.status,omittedSourceCount:references.omittedSourceCount,referenceCount:references.referenceCount,verifiedBlobCount:references.verifiedBlobCount,deleteMarkerCount:references.deleteMarkerCount,historicallyAbsentSourceCount:references.historicallyAbsentSourceCount,historicallyAbsentSourcesSha256:sha(JSON.stringify(references.historicallyAbsentSources))}: {})};
  }finally{if(baseline)closeBackupAclTarget(baseline);}
 }
-module.exports=Object.freeze({createSynthetic197,inspectSynthetic197,closeSynthetic197,createBackupAclBaseline,createFrozenAclBaseline,bindFrozenAclPrefixLedger,frozenArchiveIsolation,assertBackupAclBaseline,assertBackupAclTarget,getBackupAclTargetIdentity,runBackupAclTargetSql,runBackupAclTargetPrisma,enableSyntheticAdminPeer,enableSyntheticOwnerScram,bindSyntheticArchiveScram,bindSyntheticRuntimeScram,createSyntheticBackupReader,createOnlineBackupReader,createFrozenBackupReader,requireBackupReaderOid,runSyntheticFunded354,runSyntheticPaymentFresh,runSyntheticFundV7,verifySyntheticPaymentRetained,runSyntheticRemainingSchemas354,runSyntheticRemainingFunds354,captureIssue413MultiWitness,verifyIssue413MultiWitness,verifySyntheticExpenseRecovery,issueSyntheticExpenseRecoveryProof,consumeSyntheticExpenseRecoveryProof,syntheticRecoveryExpectedLedger,verifySyntheticRecoveryOutside289,verifySyntheticRecoveryOutside354,captureIssue413ExpenseCheckpoint,captureIssue413SignedCheckpoint,captureIssue413HistoricalCheckpoint,captureIssue413B7,verifyIssue413B7,captureIssue413History,verifyIssue413History,verifySyntheticExpenseRetained,stageSyntheticExpenseApp,adaptIssue413Spec,runSyntheticIssue413,closeBackupAclTarget});
+module.exports=Object.freeze({createVoucherShard197,voucherShardFixtureRoles,voucherShardHistoricalRoot,voucherShardReleaseRows,createSynthetic197,inspectSynthetic197,closeSynthetic197,createBackupAclBaseline,createFrozenAclBaseline,bindFrozenAclPrefixLedger,frozenArchiveIsolation,assertBackupAclBaseline,assertBackupAclTarget,getBackupAclTargetIdentity,runBackupAclTargetSql,runBackupAclTargetPrisma,enableSyntheticAdminPeer,enableSyntheticOwnerScram,bindSyntheticArchiveScram,bindSyntheticRuntimeScram,createSyntheticBackupReader,createOnlineBackupReader,createFrozenBackupReader,requireBackupReaderOid,runSyntheticFunded354,runSyntheticPaymentFresh,runSyntheticFundV7,verifySyntheticPaymentRetained,runSyntheticRemainingSchemas354,runSyntheticRemainingFunds354,captureIssue413MultiWitness,verifyIssue413MultiWitness,verifySyntheticExpenseRecovery,issueSyntheticExpenseRecoveryProof,consumeSyntheticExpenseRecoveryProof,syntheticRecoveryExpectedLedger,verifySyntheticRecoveryOutside289,verifySyntheticRecoveryOutside354,captureIssue413ExpenseCheckpoint,captureIssue413SignedCheckpoint,captureIssue413HistoricalCheckpoint,captureIssue413B7,verifyIssue413B7,captureIssue413History,verifyIssue413History,verifySyntheticExpenseRetained,stageSyntheticExpenseApp,adaptIssue413Spec,runSyntheticIssue413,closeBackupAclTarget});
 if(require.main===module&&process.argv[2]==='--match-online-backup-role'){
  try{
   need(process.argv.length===4&&!process.stdout.isTTY,'INPUT');

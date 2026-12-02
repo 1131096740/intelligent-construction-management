@@ -1,6 +1,15 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createBackupAclBaseline,assertBackupAclBaseline}=require('./task16-backup-acl-baseline.cjs');
+test('voucher fixtures require a registered private database and never accept a copied baseline',()=>{
+ const resource=require('./task16-backup-acl-baseline.cjs'),cutover=require('./task16-isolated-cutover.cjs');
+ const baseline={scope:'SYNTHETIC_TEST_ONLY',oidScope:'original isolated voucher shard only'},identity={database:'production'},source={};
+ assert.equal(resource.voucherShardHistoricalRoot(baseline,identity),undefined);
+ assert.equal(resource.voucherShardReleaseRows(source),undefined);
+ assert.throws(()=>resource.voucherShardFixtureRoles(baseline,identity),/TASK16_BACKUP_ACL_TARGET/u);
+ assert.throws(()=>cutover.installIsolatedArchivePrefix({source,isolation:{baseline,identity}}),/ISOLATED_CUTOVER_INPUT/u);
+ assert.throws(()=>resource.createVoucherShard197({source,root:'/var/lib/postgresql',database:'production'}),/TASK16_VOUCHER_SHARD_TARGET/u);
+});
 test('frozen ACL reader binds the captured backup principal and the original target',()=>{
  const fs=require('node:fs'),path=require('node:path'),{runInThisContext}=require('node:vm');
  const file=path.join(__dirname,'task16-backup-acl-baseline.cjs'),mod={exports:{}},identity={databaseOid:'100',ownerOid:'101',adminOid:'10',systemIdentifier:'123',started:'1',ownerName:'owner'},

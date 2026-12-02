@@ -27,6 +27,37 @@ function releaseRuntimeGrantSql(source){
   ledger:committed(source,'services/api/prisma/operating-ledger-v2-runtime-grants.sql'),
   verify:embeddedSql(source,'scripts/ops/verify-operating-ledger-runtime-role.sh')};
 }
+async function installIsolatedArchivePrefix({source,isolation,databaseUrl,allowedBefore,phase,syntheticAdminPeer,checkPeerRollback=false,scope}){
+  const {baseline,identity}=isolation;
+  need(['SYNTHETIC_TEST_ONLY','ONLINE_REHEARSAL_ONLY'].includes(scope)&&Array.isArray(allowedBefore)&&allowedBefore.length===3,'INPUT');
+  const initial=early.createEarlyRoles({identity,sourceSha:source.candidateSha,source,isolation,syntheticAdminPeer});
+  await phase('prefix203');
+  prefix.run197To203({source,databaseUrl,isolation});
+  await phase('prefix213');
+  const prefix213=prefix.run203To213({source,databaseUrl,appName:baseline.runtimeName,earlyReceipt:initial,isolation});
+  if(scope==='SYNTHETIC_TEST_ONLY')need(prefix213?.syntheticAclProof,'QUALIFICATION');
+  const readerProof=scope==='SYNTHETIC_TEST_ONLY'?resource.createSyntheticBackupReader(baseline,identity):resource.createOnlineBackupReader(baseline,identity);
+  const adminEnv={PGHOST:'127.0.0.1',PGPORT:String(identity.serverPort),PGDATABASE:identity.database,PGUSER:identity.adminName,PGSSLMODE:'require'};
+  await phase('prefix262');
+  const prefix262=await prefix.run213To262({source,databaseUrl,earlyReceipt:initial,baseline,readerProof,dumpSha256:baseline.dumpSha256,adminEnv,allowedBefore,...(scope==='SYNTHETIC_TEST_ONLY'?{syntheticAclProof:prefix213.syntheticAclProof}:{})});
+  if(scope==='SYNTHETIC_TEST_ONLY'){need(prefix262?.syntheticWindow,'QUALIFICATION');isolation.syntheticWindow=prefix262.syntheticWindow;}
+  const appSql=`SELECT json_build_object('name',r.rolname,'oid',r.oid::text,'login',r.rolcanlogin,'limit',r.rolconnlimit,
+   'password',CASE WHEN r.rolpassword IS NULL THEN 'absent' WHEN r.rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'scram' ELSE 'other' END,
+   'superuser',r.rolsuper,'createRole',r.rolcreaterole,'createDb',r.rolcreatedb,'inherit',r.rolinherit,'replication',r.rolreplication,
+   'bypassRls',r.rolbypassrls,'unlimitedValidity',r.rolvaliduntil IS NULL) FROM pg_authid r WHERE r.rolname=${"'"+baseline.runtimeName.replaceAll("'","''")+"'"};`;
+  const app=JSON.parse(resource.runBackupAclTargetSql(baseline,identity,'admin',`BEGIN READ ONLY; ${appSql} ROLLBACK;`));
+  await phase('archive');
+  const receipt=roles.provisionProductionArchiveRoles({source,identity,app,earlyReceipt:initial,isolation});
+  if(syntheticAdminPeer)isolation.syntheticAdminPeer=true;
+  if(checkPeerRollback)isolation.syntheticPeerRollback=true;
+  const installed=archive.runProductionArchiveProtocol(JSON.stringify({source,completion:receipt,serverPort:identity.serverPort}),adminEnv,receipt,isolation);
+  return {receipt,installed};
+}
+function installVoucherShardArchivePrefix(args){
+ const {baseline,identity}=args.isolation;
+ need(resource.voucherShardHistoricalRoot(baseline,identity)&&resource.voucherShardReleaseRows(args.source),'INPUT');
+ return installIsolatedArchivePrefix({...args,scope:baseline.scope});
+}
 async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=false,syntheticScope='issue413_353',phaseGate}){
  need(phaseGate===undefined||(backup?.scope==='SYNTHETIC_TEST_ONLY'&&typeof phaseGate==='function'),'INPUT');
  const phase=async name=>phaseGate?await phaseGate(name):undefined;
@@ -56,30 +87,8 @@ async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=f
   const captured=readonly.captureReadonlyCutover(isolation);
   const syntheticAdminPeer=syntheticScope==='archive_peer_262';
   if(syntheticAdminPeer)resource.enableSyntheticAdminPeer(baseline,identity);
-  const initial=early.createEarlyRoles({identity,sourceSha:source.candidateSha,source,isolation,syntheticAdminPeer});
   const databaseUrl=`postgresql://${encodeURIComponent(identity.ownerName)}@127.0.0.1/rehearsal?sslmode=require`;
-  await phase('prefix203');
-  prefix.run197To203({source,databaseUrl,isolation});
-  await phase('prefix213');
-  const prefix213=prefix.run203To213({source,databaseUrl,appName:baseline.runtimeName,earlyReceipt:initial,isolation});
-  if(backup.scope==='SYNTHETIC_TEST_ONLY')need(prefix213?.syntheticAclProof,'QUALIFICATION');
-  const readerProof=backup.scope==='SYNTHETIC_TEST_ONLY'?resource.createSyntheticBackupReader(baseline,identity):resource.createOnlineBackupReader(baseline,identity);
-  const adminEnv={PGHOST:'127.0.0.1',PGPORT:String(identity.serverPort),PGDATABASE:identity.database,PGUSER:identity.adminName,PGSSLMODE:'require'};
-  await phase('prefix262');
-  const prefix262=await prefix.run213To262({source,databaseUrl,earlyReceipt:initial,baseline,readerProof,dumpSha256:baseline.dumpSha256,adminEnv,allowedBefore,...(backup.scope==='SYNTHETIC_TEST_ONLY'?{syntheticAclProof:prefix213.syntheticAclProof}:{})});
-  if(backup.scope==='SYNTHETIC_TEST_ONLY'){need(prefix262?.syntheticWindow,'QUALIFICATION');isolation.syntheticWindow=prefix262.syntheticWindow;}
-  const appSql=`SELECT json_build_object('name',r.rolname,'oid',r.oid::text,'login',r.rolcanlogin,'limit',r.rolconnlimit,
-   'password',CASE WHEN r.rolpassword IS NULL THEN 'absent' WHEN r.rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'scram' ELSE 'other' END,
-   'superuser',r.rolsuper,'createRole',r.rolcreaterole,'createDb',r.rolcreatedb,'inherit',r.rolinherit,'replication',r.rolreplication,
-   'bypassRls',r.rolbypassrls,'unlimitedValidity',r.rolvaliduntil IS NULL) FROM pg_authid r WHERE r.rolname=${"'"+baseline.runtimeName.replaceAll("'","''")+"'"};`;
-  const app=JSON.parse(resource.runBackupAclTargetSql(baseline,identity,'admin',`BEGIN READ ONLY; ${appSql} ROLLBACK;`));
-  await phase('archive');
-  const receipt=roles.provisionProductionArchiveRoles({source,identity,app,earlyReceipt:initial,isolation});
-  if(syntheticScope==='archive_peer_262'){
-   isolation.syntheticAdminPeer=true;
-   isolation.syntheticPeerRollback=true;
-  }
-  const installed=archive.runProductionArchiveProtocol(JSON.stringify({source,completion:receipt,serverPort:identity.serverPort}),adminEnv,receipt,isolation);
+  const {receipt,installed}=await installIsolatedArchivePrefix({source,isolation,databaseUrl,allowedBefore,phase,syntheticAdminPeer,checkPeerRollback:syntheticAdminPeer,scope:backup.scope});
   if(syntheticScope==='archive_peer_262')return Object.freeze({status:'SYNTHETIC_PEER_ARCHIVE_CHECKED_NOT_ADMISSION',sourceSha:source.candidateSha,productionReady:false,executionAllowed:false});
   await phase('target');
   await prefix.run262ToTarget({source,databaseUrl,isolation,archiveResult:installed});
@@ -114,4 +123,4 @@ async function runSynthetic197Cutover({source,outputDir,allowedBefore,image,synt
   return Object.freeze({...result,baseline:'SYNTHETIC_197_NOT_PRODUCTION_COPY'});
  }catch(error){firstFailure=error;throw error;}finally{try{resource.closeSynthetic197(backup.syntheticProof);}catch(error){if(firstFailure){const code=/^TASK16_[A-Z0-9_]+$/u.test(firstFailure.message)?firstFailure.message:'ISOLATED_BUSINESS_FAILED';process.stderr.write(`ISOLATED_BEFORE_SYNTHETIC_CLEANUP ${code}\n`);}throw error;}}
 }
-module.exports=Object.freeze({runIsolatedCutover,runSynthetic197Cutover,releaseRuntimeGrantSql,onlineBackupDigests});
+module.exports=Object.freeze({installIsolatedArchivePrefix:installVoucherShardArchivePrefix,runIsolatedCutover,runSynthetic197Cutover,releaseRuntimeGrantSql,onlineBackupDigests});

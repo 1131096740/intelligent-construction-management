@@ -192,6 +192,7 @@ JS
   node -e '
     const row=require(process.argv[1]); const [lane,sha,expected,code,count]=process.argv.slice(2);
     console.log(JSON.stringify(row));
+    if(code!=="0"||row.status!==expected||row.cleanup!=="POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT")process.exit(1);
     const positive=lane==="fresh"||lane==="valid";
     if(positive&&count==="331"){
       const source=require(process.argv[7]), predecessor=row.paymentRemainderPredecessor;
@@ -209,8 +210,7 @@ JS
     }
     if(positive&&(count==="346"||count==="349"||count==="350"||count==="352"||count==="353")) require(process.argv[10]+"/payment-execution-"+count+".cjs").assertInstallation(row,require(process.argv[7]));
     if(positive&&count==="354") require(process.argv[11]+"/payment-execution-354.cjs").assertInstallation(row,require(process.argv[7]));
-    if(code!=="0"||row.status!==expected||row.cleanup!=="POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT"||
-      (positive&&(row.sourceSha!==sha||row.installOnly295?.count!==295||row.combinedAfterBusiness?.count!==Number(count)||row.combinedAfterBusiness?.exactB7!==true))||
+    if((positive&&(row.sourceSha!==sha||row.installOnly295?.count!==295||row.combinedAfterBusiness?.count!==Number(count)||row.combinedAfterBusiness?.exactB7!==true))||
       (!positive&&(row.retainedPaymentNegatives?.length!==(lane==="paid"?1:13)||row.installOnly295!==undefined)))process.exit(1);
   ' "$work/$lane.json" "$lane" "$sha" "$expected" "$exit_code" "$count" "$prepared/source.json" "$plan/upward-archive-332-profile.cjs" "$plan/historical-settlement-334-profile.cjs" "$plan" "$material" ||
     { printf 'PAYMENT_EXECUTION_%s_STOPPED %s %s\n' "$count" "$lane" "$work" >&2; exit 1; }

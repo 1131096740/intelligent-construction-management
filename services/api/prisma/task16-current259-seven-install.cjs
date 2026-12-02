@@ -91,7 +91,7 @@ const currentRewriteProofs={
   after:'e54970be19b1d3d8a9dd58e4ed6d7f92777300a6b8fef6f8714ddd085f89ea7e',archiveAfter:'78d1efbfb923ee5417b580e51e87dee29d33277fe510136c7f562e61007ae1da',
   standalone:[['decl',1],['lookup',1],['interval',1]],archive:[['decl',1],['lookup',1],['day',1],['instant',2]]},
 };
-function currentRewriteBodies(ledger,changedRoutines,candidateProfile,sealedPrefix){
+function currentRewriteBodies(ledger,changedRoutines,candidateProfile,sealedPrefix,voucherHistory){
  const [assignmentSql,referenceSql]=currentRewriteMigrations.map(([name,digest],index)=>{
   const candidate=index===1&&candidateProfile;
   const candidateDigest='a56a1f0f95956023890b6731b81def7b236a16f079705fa3965f4dd03c1dfdc6';
@@ -104,8 +104,8 @@ function currentRewriteBodies(ledger,changedRoutines,candidateProfile,sealedPref
   // ledger above remain independently pinned to the current candidate bytes.
   const relative=`services/api/prisma/migrations/${name}/migration.sql`;
   const preimage=path.join(__dirname,'prepared','task16',name+'.preimage.sql');
-  if(sealedPrefix){
-   const file=require('./task16-runtime-inputs.cjs').readQualifiedTask16File(preimage,{maxBytes:2*1024*1024,collect:true,code:CODE+'_ROUTINE_SOURCE'});
+  if(sealedPrefix||voucherHistory){
+   const file=require('./task16-runtime-inputs.cjs').readQualifiedTask16File(voucherHistory?path.join(voucherHistory,'migrations',name,'migration.sql'):preimage,{maxBytes:2*1024*1024,collect:true,code:CODE+'_ROUTINE_SOURCE'});
    need(file.sha256===digest,'ROUTINE_SOURCE');
    return file.bytes.toString('utf8');
   }
@@ -151,6 +151,7 @@ function currentRewriteBodies(ledger,changedRoutines,candidateProfile,sealedPref
 }
 function material(witness,archive,paymentProfile,isolation,sealedPrefix=false){
  const profile=witness.profile;
+ const voucherHistory=isolation&&require('./task16-backup-acl-baseline.cjs').voucherShardHistoricalRoot(isolation.baseline,isolation.identity);
  const qualified=archive?paymentProfile===undefined&&isExactCurrentArchiveProfile(profile):isExactCurrentPaymentRuntimeSource(profile,paymentProfile);
  need(qualified&&
   profile.candidateSha===witness.candidateSha&&profile.sealSha256===witness.sourceSealSha256);
@@ -172,7 +173,7 @@ function material(witness,archive,paymentProfile,isolation,sealedPrefix=false){
  const constraintEdit=intercompany.match(/ALTER TABLE public\."InterEntityRelationshipEntry" ALTER COLUMN "evidenceFileId" DROP NOT NULL;\nDO \$\$\nDECLARE constraint_name[\s\S]+?\nEND \$\$;/u)?.[0];
  need(constraintEdit&&constraintEdit.split(RELATION).length===4);
  return {ledger:catalog.ledger,fragments:fragmentNames.map(name=>files.get(name)),newRoutines,
-  ...currentRewriteBodies(catalog.ledger,changedRoutines,profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE,sealedPrefix),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
+  ...currentRewriteBodies(catalog.ledger,changedRoutines,profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE,sealedPrefix,voucherHistory),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
 }
 function inputOf(lease,view,archive=false,authOnly=false){
  const {completion:roleCompletion,source,paymentProfile}=lease;
