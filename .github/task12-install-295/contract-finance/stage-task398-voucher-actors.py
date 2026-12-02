@@ -43,8 +43,19 @@ diagnosis += ''.join("WHEN (${" + group + " IS NOT TRUE THEN '" + label + "' "
                      for group, label in zip(groups, labels))
 diagnosis += "ELSE 'TASK398_ROLE_CHECK_OK' END;`);"
 text = replace(text, role_check, diagnosis)
-text = replace(text, 'throw new Error("TASK398_ROLE_CHECK");',
-               'throw new Error("TASK398_ROLE_CHECK_"+check.trim());')
+text = replace(text, 'if(!check.includes("TASK398_ROLE_CHECK_OK"))throw new Error("TASK398_ROLE_CHECK");', '''if(!check.includes("TASK398_ROLE_CHECK_OK")) {
+  if (check.trim()==="BUSINESS_READ") {
+   const differing = businessReadCheckSql(advanceExcludedReads,current280);
+   const relations = differing.slice("NOT EXISTS(SELECT FROM ".length,-1);
+   const detail = await sql("jiangkong",`SELECT coalesce(json_agg(row),'[]'::json) FROM (
+     SELECT c.relname, pg_get_userbyid(c.relowner) AS owner,
+       has_table_privilege('jg_task01_runtime',c.oid,'SELECT') AS can_read,
+       has_table_privilege('jg_task01_runtime',c.oid,'SELECT WITH GRANT OPTION') AS can_delegate
+     FROM ${relations} ORDER BY c.relname LIMIT 16) row;`);
+   console.error("TASK398_BUSINESS_READ_FAILURE "+detail.trim());
+  }
+  throw new Error("TASK398_ROLE_CHECK_"+check.trim());
+ }''')
 roles = ' const roleUrls={jg_task01_owner:context.ownerUrl,jg_task01_runtime:context.runtimeUrl,jg_task01_observer:context.observerUrl};'
 text = replace(text, roles, ''' const runtimeEndpoint=new URL(context.runtimeUrl);
  runtimeEndpoint.searchParams.set("application_name","jg398_runtime");
