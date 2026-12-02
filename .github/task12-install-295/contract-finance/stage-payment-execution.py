@@ -722,21 +722,33 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         ("const signedProfile=paymentRefund353?require('./payment-refund-353-profile.cjs'):", "const signedProfile=voucher354?require('./voucher-354-profile.cjs'):paymentRefund353?require('./payment-refund-353-profile.cjs'):"),
         ("(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,base);", "(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,voucher354?source.sourceSha:base);"),
         ('const install=paymentRefund353?withCombinedPaymentRefund353ForRestore:', 'const install=voucher354?withCombinedVoucher354ForRestore:paymentRefund353?withCombinedPaymentRefund353ForRestore:'),
-        ('receipt.restore?.expense353?.refundGuardCatalogMatched', "receipt.restore?.[voucher354?'expense354':'expense353']?.refundGuardCatalogMatched"),
-        ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", "const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});\n        return voucher354?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>context.withSourceClearingRead(run)):run();"),
+        ('async function main(){', 'async function main(){\n  let restoreConsumerFirst;'),
+        ("  if(paymentRefund353) assert.equal(receipt.restore?.expense353?.refundGuardCatalogMatched,true,'BACKUP353_RESTORED_GUARDS');",
+         """  if(voucher354 && receipt.consumerFailure)
+    throw Object.assign(new Error(restoreConsumerFirst?.code??receipt.consumerFailure.code??'BACKUP354_CONSUMER_FAILED'),
+      restoreConsumerFirst);
+  if(paymentRefund353) assert.equal(receipt.restore?.[voucher354?'expense354':'expense353']?.refundGuardCatalogMatched,true,'BACKUP353_RESTORED_GUARDS');"""),
+        ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", r"""const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),
+          textDirectSource:textDirect330?source:undefined});
+        if(!voucher354)return run();
+        return require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(
+          context,receipt,require('./payment-refund-353-profile.cjs'),async()=>{
+            try { await context.withSourceClearingRead(run); }
+            catch(error){
+              const code=[error.message,error.code].find(value=>/^[A-Z0-9_]{1,96}$/u.test(value));
+              const frames=[...(error.stack??'').matchAll(/\/qualification\/(?:[^():\s]+\/)*([a-z0-9-]+\.cjs):(\d+):(\d+)/gu)]
+                .slice(0,4).map(([,file,line,column])=>[file,Number(line),Number(column)]);
+              restoreConsumerFirst={code,frames,sqlstate:error.sqlstate,restoreDiagnostic:error.restoreDiagnostic};
+              throw error;
+            }
+          });"""),
         ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';"),
         ('psqlObservation:error.psqlObservation};', '''psqlObservation:error.psqlObservation};
   if(voucher354 && receipt.failure.stage==='BACKUP294_ORIGINAL_LOAN') {
     const {compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames}=error;
     receipt.failure.loan={compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames};
   }
-  if(voucher354 && receipt.failure.code==='BACKUP292_UNCLASSIFIED') {
-    const frames=(error.stack??'').split('\\n').flatMap(line=>{
-      const frame=/\\/qualification\\/(?:[^():\\s]+\\/)*([a-z0-9-]+\\.cjs):(\\d+):(\\d+)/u.exec(line);
-      return frame?[[frame[1],Number(frame[2]),Number(frame[3])]]:[];
-    }).slice(0,4);
-    receipt.failure.frames=frames;
-  }''')]:
+  if(voucher354 && error.frames) receipt.failure.frames=error.frames;''')]:
         if restore_entry.count(before)!=1:
             raise SystemExit('BACKUP354_ENTRY_ANCHOR')
         restore_entry=restore_entry.replace(before,after,1)
