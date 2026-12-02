@@ -274,6 +274,28 @@ if options == ['--voucher-354']:
     if hashlib.sha256(voucher_profile).hexdigest() != '8a8273e92f84e81539b1d4b1e9d79e81576e5de3689276d5e3fcf7828a6a7aa4':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
+    fixture_source = (root / 'services/api/prisma/task16-backup-acl-baseline.cjs').read_text()
+    fixture_anchor = " finishSynthetic197Owner(run,'owner','admin','jg_task01_owner',synthetic197Locks());"
+    if fixture_source.count(fixture_anchor) != 1:
+        raise SystemExit('VOUCHER_354_NAMED_FIXTURE_BASELINE')
+    named_fixture_acl = r''' const fixtureRegistry=Object.keys(require('./local-staged-migration-qualification.json').collision_routines)
+  .filter(signature=>/^public\.jg_(?:has_exclusive_file_business_binding\(pg_catalog\.text\)|file_business_(?:collision_columns|binding_columns(?:_before_[a-z0-9_]+)?)\(\))$/u.test(signature));
+ target.sql('owner',`DO $named_fixture_acl$
+ DECLARE signature text; routine record;
+ BEGIN
+   FOREACH signature IN ARRAY ARRAY[${fixtureRegistry.map(value=>"'"+value+"'").join(',')}] LOOP
+     SELECT p.oid,p.proowner,p.proacl INTO STRICT routine FROM pg_proc p
+     WHERE p.oid=to_regprocedure(signature) AND p.pronamespace=to_regnamespace('public')
+       AND p.proowner=current_user::regrole::oid AND NOT p.prosecdef;
+     IF EXISTS (SELECT FROM aclexplode(coalesce(routine.proacl,acldefault('f',routine.proowner))) acl
+       WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE') THEN
+       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO jg_fixture_runtime',routine.oid::regprocedure);
+       EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC RESTRICT',routine.oid::regprocedure);
+     END IF;
+   END LOOP;
+ END $named_fixture_acl$;`);
+'''
+    (Path(stage_arg) / 'task16-backup-acl-named-fixture.cjs').write_text(fixture_source.replace(fixture_anchor, named_fixture_acl + fixture_anchor))
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
     if hashlib.sha256(adapter_bytes).hexdigest() != '396e874a349860c44ef1845d84e5397cec6979258107adf25ed7e5f9a344a2bb':
         raise SystemExit('PAYMENT_354_ADAPTER_SOURCE')

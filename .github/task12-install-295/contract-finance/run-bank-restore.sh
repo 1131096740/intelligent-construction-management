@@ -280,6 +280,9 @@ if [[ $mode == --voucher-354 ]]; then
   if [[ $lane == restore ]]; then installer_inputs="$current_prepared"; fi
   product="$installer_inputs/prepared/context/workspace"
   readonly_mount "$installer_inputs/source.json" /qualification/contract-finance-source.json
+  if [[ $lane == bank || $lane == restore ]]; then
+    readonly_mount "$candidate/task16-backup-acl-named-fixture.cjs" /qualification/workspace/services/api/prisma/task16-backup-acl-baseline.cjs
+  fi
 fi
 readonly_mount "$product" /qualification/product
 readonly_mount "$prepared/prepared/product/successor.sql" /qualification/successor.sql

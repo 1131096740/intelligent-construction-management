@@ -250,6 +250,7 @@ if qualified_count:
                 subprocess.run([sys.executable,str(plan/'../stage-payment-execution.py'),str(repo/'.github/task12-install-290/payment'),str(common),str(candidate),'--voucher-354'],check=True)
                 for name in ('installer.cjs','terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs','upward-archive-332-profile.cjs','historical-takeover-333-profile.cjs','historical-settlement-334-profile.cjs','expense-witness-345-profile.cjs','expense-witness-346-profile.cjs','expense-witness-349-profile.cjs','expense-witness-prefixes.json','signed-settlement-350-profile.cjs','company-history-352-profile.cjs','payment-refund-353-profile.cjs','voucher-354-profile.cjs','candidate-ledger-replacements.json'):
                     write(out/name,read(candidate/name))
+                write(out/'workspace/services/api/prisma/task16-backup-acl-baseline.cjs',read(candidate/'task16-backup-acl-named-fixture.cjs'))
     else:
         write(installer, before)
     role_patch, marker, old_entry = read(plan / 'installer-procurement.patch').rpartition(b'\n@@ -1388,3 ')
