@@ -1,0 +1,74 @@
+--- original
++++ candidate
+@@ -5,19 +5,17 @@
+ const path=require('node:path');
+ const {createHash,randomUUID}=require('node:crypto');
+ const {spawnSync}=require('node:child_process');
+-const {withNamedPol113Pol114354}=require('./installer.cjs');
+-const {scope}=require('./named292/successor.cjs');
+ const {stageBrowser}=require('./stage-named-browser.cjs');
+ const {collectBrowserEvidence,bootSummary}=require('./browser-evidence.cjs');
+ 
+ const recipes=Object.freeze({
+   pol113:{
+-    database:'pol113',file:'src/database/base-entry-http-postgres.spec.ts',count:30,timeout:300_000,
++    file:'src/database/base-entry-http-postgres.spec.ts',count:30,timeout:300_000,
+     flags:{RUN_POL113_HTTP_PG16:'1',RUN_POL113_PROJECT_BROWSER:'1'},
+     args:['--config','jest.runtime.config.cjs'],
+   },
+   pol114:{
+-    database:'jiangkong_pol114',file:'src/database/contract-business-entry-http.spec.ts',count:8,timeout:600_000,
++    file:'src/database/contract-business-entry-http.spec.ts',count:8,timeout:600_000,
+     flags:{RUN_POL114_HTTP_PG16:'1',RUN_POL114_BROWSER:'1',
+       RUN_POL114_SETTLEMENT_FINANCE_HTTP_PG16:'1',RUN_POL114_PAYMENT_HTTP_PG16:'1'},
+     args:[],
+@@ -26,13 +24,14 @@
+ const workspace='/qualification/workspace';
+ const api=path.join(workspace,'services/api');
+ 
+-async function consume(context,receipt,mode){
++async function consume(context,receipt,mode,fixtureEnvironment){
+   const {database,workDir,ownerUrl}=context;
+   const recipe=recipes[mode];
+   const url=new URL(ownerUrl);
+-  assert.equal(database,recipe.database);
+-  assert.equal(url.username,'jiangkong');
+-  assert.equal(url.pathname,'/'+recipe.database);
++  assert.match(database,/^jg_task01_[a-f0-9]{32}$/u);
++  assert.equal(database,'jg_task01_'+context.runId.replaceAll('-',''));
++  assert.equal(url.username,'jg_task01_owner');
++  assert.equal(url.pathname,'/'+database);
+   assert.equal(url.hostname,'127.0.0.1');
+   assert.equal(url.searchParams.get('sslmode'),'require');
+   assert.equal(url.searchParams.get('sslaccept'),'strict');
+@@ -43,7 +42,13 @@
+   'protectedArchive',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL)
+ FROM pg_database d WHERE d.datname=current_database();
+ `)).stdout);
+-  assert.deepEqual(owner,{database,actor:'jiangkong',session:'jiangkong',ownerOid:'10',tls:true,protectedArchive:true});
++  const {actorOid,ownerOid}=receipt.databaseIdentity;
++  assert.match(ownerOid,/^[1-9][0-9]*$/u);
++  assert.notEqual(ownerOid,'10');
++  assert.equal(actorOid,ownerOid);
++  assert.deepEqual(owner,{database,actor:'jg_task01_owner',session:'jg_task01_owner',ownerOid,tls:true,protectedArchive:true});
+   receipt.namedOwner=owner;
+-  url.searchParams.delete('connection_limit');
++  // Leave slots for the separate two-connection lock coordinator in POL113.
++  if(mode==='pol113')url.searchParams.set('connection_limit','4');
++  else url.searchParams.delete('connection_limit');
+ 
+@@ -62,7 +67,7 @@
+     DATABASE_URL:url.toString(),FILE_STORAGE_DRIVER:'local',FILE_STORAGE_ROOT:files,
+     OPERATING_LEDGER_DB_WRITE_SECRET:randomUUID(),PLAYWRIGHT_BROWSERS_PATH:'/opt/jg-playwright',
+     JG_NAMED_BROWSER_WEB_ROOT:web,JG_NAMED_BROWSER_WORKSPACE_ROOT:workDir,
+-    ...recipe.flags,
++    JG_NAMED_DATABASE:database,...fixtureEnvironment,...recipe.flags,
+   };
+   const progress=mode==='pol113'?require('./pol113-progress.cjs'):null;
+   const progressFile=path.join(workDir,'pol113-progress.jsonl');
+@@ -136,3 +141,5 @@
+   }
+   if(!receipt.browser.exact)throw Error('POL113_POL114_BROWSER_COVERAGE');
+ }
++
++module.exports={consume};
