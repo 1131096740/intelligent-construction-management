@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -60,6 +61,9 @@ try:
     if json.loads(sql(assertion))['writers'] != 0:
         raise RuntimeError('disconnected application still visible')
     print('ISOLATED_POSTGRES_IDLE_WRITER_CONNECTION_CHECK_PASSED')
+    test = Path(__file__).resolve().parents[2] / 'services/api/prisma/task16-isolated-cutover.test.cjs'
+    subprocess.run(['node', '--test', '--test-name-pattern=^frozen reconciliation', str(test)],
+                   env={**os.environ, 'TASK16_FROZEN_PG_FIXTURE': name}, check=True, timeout=90)
 finally:
     if client is not None:
         client.kill()

@@ -22,6 +22,47 @@ test('recovered known references reject dangling IDs and missing generations or 
  manifest.objects[0].versions.push({versionId:'historic',isDeleteMarker:false,isLatest:false,sizeBytes:1,contentSha256:'e'.repeat(64),blobName:'e'.repeat(64)+'.blob'});saveManifest();assert.throws(execute,/TASK16_READONLY_CUTOVER/u);
  manifest.objects[0].versions.pop();saveManifest();actualCatalog=catalog.map(x=>x.name==='ContractDraftAttachment'?{...x,columns:[]}:x);assert.throws(execute,/TASK16_READONLY_CUTOVER/u);
 });
+// The existing frozen-migration-pg fixture supplies its own disposable, networkless PostgreSQL 16 container.
+test('frozen reconciliation catches reassigned equal debts, old signatures, and unexpected refund facts',
+ {skip:!process.env.TASK16_FROZEN_PG_FIXTURE},()=>{
+ const container=process.env.TASK16_FROZEN_PG_FIXTURE;
+ assert.match(container,/^frozen-migration-test-[a-f0-9]{12}$/u);
+ const {execFileSync}=require('node:child_process');
+ const sql=input=>execFileSync('docker',['exec','-i',container,'psql','-XqAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','postgres'],
+  {input,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
+ const resource={assertBackupAclTarget:()=>true,runBackupAclTargetSql(_baseline,_identity,actor,request){
+  assert.equal(actor,'admin');assert.match(request,/BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;/u);return sql(request);}};
+ const filename=path.join(__dirname,'task16-readonly-cutover.cjs'),mod={exports:{}};
+ const load=name=>name==='./task16-backup-acl-baseline.cjs'?resource:require(name);
+ const code=fs.readFileSync(filename,'utf8');
+ const catalogue=runInThisContext(`(function(require,module,__dirname){${code}\nreturn selectedBusiness;})`,{filename})(load,mod,__dirname);
+ const names=['InterEntityRelationshipEntry','ApprovalActionLog','CompanyTransfer','PaymentExecutionRefund','SupplierBalanceAccount'];
+ for(const name of names)assert.ok(catalogue.has(name),'missing '+name);
+ for(const name of catalogue.keys())if(!names.includes(name))catalogue.delete(name);
+ sql(`CREATE TABLE "InterEntityRelationshipEntry"(id text PRIMARY KEY,"projectId" text,"creditorCompanyId" text,"amountCents" bigint);
+   INSERT INTO "InterEntityRelationshipEntry" VALUES ('one','p','a',100),('two','p','b',100);
+   CREATE TABLE "ApprovalActionLog"(id text PRIMARY KEY,"approvalInstanceId" text,"actorUserId" text,"signatureSha256Snapshot" text);
+   INSERT INTO "ApprovalActionLog" VALUES ('act','round','actor','signed-digest');
+   CREATE TABLE "CompanyTransfer"(id text PRIMARY KEY,kind text,"sourceCompanyId" text);
+   INSERT INTO "CompanyTransfer" VALUES ('loan','repayment','a');
+   CREATE TABLE "SupplierBalanceAccount"(id text PRIMARY KEY);`);
+ const isolation={baseline:{},identity:{}},api=mod.exports;
+ const proofs=Array.from({length:5},()=>api.captureReadonlyCutover(isolation,{business:true}));
+ sql(`CREATE TABLE "PaymentExecutionRefund"(id text PRIMARY KEY);
+   ALTER TABLE "CompanyTransfer" ADD COLUMN "repaymentDebtorCompanyId" text;
+   UPDATE "CompanyTransfer" SET "repaymentDebtorCompanyId"="sourceCompanyId";`);
+ const checked=api.verifyReadonlyCutover(proofs[0],isolation);
+ assert.equal(checked.tables,5);assert.equal(checked.baselineTables,4);assert.equal(checked.newEmptyTables,1);
+ sql(`UPDATE "InterEntityRelationshipEntry" SET "creditorCompanyId"=CASE id WHEN 'one' THEN 'b' ELSE 'a' END;`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[1],isolation),{message:'TASK16_READONLY_DEBT'});
+ sql(`UPDATE "InterEntityRelationshipEntry" SET "creditorCompanyId"=CASE id WHEN 'one' THEN 'a' ELSE 'b' END;
+   UPDATE "ApprovalActionLog" SET "signatureSha256Snapshot"='replaced';`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[2],isolation),{message:'TASK16_READONLY_APPROVAL'});
+ sql(`UPDATE "ApprovalActionLog" SET "signatureSha256Snapshot"='signed-digest'; INSERT INTO "PaymentExecutionRefund" VALUES ('unexplained');`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[3],isolation),{message:'TASK16_READONLY_PAYMENT'});
+ sql(`DELETE FROM "PaymentExecutionRefund"; UPDATE "CompanyTransfer" SET "repaymentDebtorCompanyId"='other';`);
+ assert.throws(()=>api.verifyReadonlyCutover(proofs[4],isolation),{message:'TASK16_READONLY_DEBT'});
+});
 function harness(failure){
  let expenseLane,expenseMode,passedProof,suppliedSecrets;const proof={},calls=[],baseline={scope:'ONLINE_REHEARSAL_ONLY',runtimeName:'app',dumpSha256:'a'.repeat(64)},identity={ownerName:'owner',database:'rehearsal',serverPort:5432,adminName:'postgres'};
  const mark=name=>{calls.push(name);if(name===failure||Array.isArray(failure)&&failure.includes(name))throw Error('fixed failure');};

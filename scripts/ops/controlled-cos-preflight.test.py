@@ -5,6 +5,10 @@ import io,contextlib,stat,sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('fixture',Path(__file__).with_name('controlled-cos-preflight.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class ReadonlyCosTests(unittest.TestCase):
+    def test_frozen_window_only_requests_controls_used_for_attachment_recovery(self):
+        self.assertEqual(m.controls_for(['backup-reader','frozen-controls']),
+                         ('backup-reader',('lifecycle','replication','versioning','uploads'),'completed-readonly-frozen-cos-controls'))
+        self.assertEqual(m.controls_for(['backup-reader'])[1][:2],('policy','acl'))
     def test_identity_only_cli_verifies_existing_backup_before_any_permission_install(self):
         raw=b'DB_BACKUP_COS_BUCKET=jiangkong-prod-db-backups-1438687719\nDB_BACKUP_COS_REGION=ap-chengdu\nDB_BACKUP_COS_SECRET_ID=fixture-id\nDB_BACKUP_COS_SECRET_KEY=fixture-key\n';machine=b'fixture-machine';seen=[]
         class Meta:st_mode=stat.S_IFREG|0o644;st_nlink=1;st_uid=0;st_size=32

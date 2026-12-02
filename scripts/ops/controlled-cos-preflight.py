@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One owner-approved read stage; seven fixed cloud requests, no remote writes."""
+"""Read the fixed business bucket's controls using the selected profile."""
 import datetime,hashlib,hmac,http.client,json,os,re,signal,ssl,stat,sys,time
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
@@ -160,11 +160,19 @@ def cos_control(c,name,allow_absence=False):
         return {'httpStatus':404,'errorCode':missing.code,'rawResponse':missing.raw.decode(),'configurationAbsent':True}
     protected_response(raw,c,name)
     return raw.decode()
+def controls_for(args):
+    frozen=('lifecycle','replication','versioning','uploads')
+    if args==['backup-reader','identity-only']:
+        return 'backup-reader',(), 'completed-readonly-cos-identity'
+    if args==['backup-reader','frozen-controls']:
+        return 'backup-reader',frozen,'completed-readonly-frozen-cos-controls'
+    if not args or args in (['application'],['backup-reader']):
+        return (args[0] if args else 'application'),('policy','acl',*frozen),'completed-readonly-cos-controls'
+    raise ValueError('storage identity')
+
 def main():
     global PHASE,START,FORBIDDEN
-    identity_only=sys.argv[1:]==['backup-reader','identity-only']
-    profile='application' if len(sys.argv)==1 else 'backup-reader' if identity_only else sys.argv[1] if len(sys.argv)==2 else None
-    if profile not in {'application','backup-reader'}:raise ValueError('storage identity')
+    profile,controls,status=controls_for(sys.argv[1:])
     source='/etc/jiangkong/api.env' if profile=='application' else '/etc/jiangkong/db-backup.env'
     if os.getuid()!=0:raise ValueError('root required')
     if os.environ.get('SSLKEYLOGFILE'):raise ValueError('TLS logging forbidden')
@@ -181,14 +189,14 @@ def main():
     PHASE='private-config';raw,pin=read_private(source);c=config(raw,profile);FORBIDDEN=(c['COS_SECRET_ID'],c['COS_SECRET_KEY'])
     OBSERVATIONS['machineIdentitySha256']=MACHINE;OBSERVATIONS['configSha256']=sha(raw)
     PHASE='existing-'+profile+'-identity';OBSERVATIONS['caller']=identity(c,APPLICATION if profile=='application' else BACKUP_READER)
-    for name in (() if identity_only else ('policy','acl','lifecycle','replication','versioning','uploads')):
+    for name in controls:
         PHASE='cos-'+name;value=cos_control(c,name,allow_absence=profile=='backup-reader')
         if len(json.dumps({**OBSERVATIONS,name:value}).encode())>204800:raise ValueError('aggregate metadata limit')
         OBSERVATIONS[name]=value
     PHASE='configuration-late-check';current,late=read_private(source)
     if pin!=late or sha(current)!=sha(raw):raise ValueError('config drift')
     signal.alarm(0)
-    print(json.dumps({'status':'completed-readonly-cos-identity' if identity_only else 'completed-readonly-cos-controls','profile':profile,'observations':OBSERVATIONS,'productionMutation':False,'objectsDownloaded':False,'requests':CALLS}))
+    print(json.dumps({'status':status,'profile':profile,'observations':OBSERVATIONS,'productionMutation':False,'objectsDownloaded':False,'requests':CALLS}))
 if __name__=='__main__':
     try:main()
     except Exception as error:

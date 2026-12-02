@@ -47,6 +47,28 @@ class FrozenMigrationTest(unittest.TestCase):
                     m.run_frozen_peer_session(lambda:next(checks), record, session)
                 startup.assert_not_called()
 
+    def test_reconciliation_failure_reports_only_a_known_scope_and_preserves_stop(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        real_popen = subprocess.Popen
+        record = (None, 'a'*40, 'b'*64, (), None, 'fixture', {}, 'd'*64, 'e'*64)
+        with tempfile.TemporaryDirectory() as directory:
+            cert = Path(directory) / 'ca'
+            cert.write_text('fixture')
+            session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture',
+                       'certificatePath':str(cert), 'apiUrl':'private', 'tlsHost':'localhost.example'}
+            for scope, output in [('DEBT', 'READONLY_RECONCILIATION_SCOPE=DEBT'), ('unexpected-private-input', '')]:
+                program = ("import json,sys; sys.stdin.readline(); print('{\"phase\":\"roles\"}',flush=True); "
+                           "sys.stdin.readline(); print(json.dumps({'reconciliationFailure':sys.argv[1]}),flush=True)")
+                def child(*args, **kwargs):
+                    return real_popen([sys.executable, '-c', program, scope], **kwargs)
+                stderr = StringIO()
+                with patch.object(m.shutil, 'which', return_value='node'), patch.object(m, 'validate_archive_hostname'), patch.object(m.subprocess, 'Popen', side_effect=child), patch.object(m, 'private_file_sha256', return_value='e'*64), patch.object(m, 'prepare_archive_runtime_configuration'), patch.object(m, 'verify_archive_runtime_start') as startup, redirect_stderr(stderr):
+                    with self.assertRaises(m.StagedMigrationOutcomeUnknown):
+                        m.run_frozen_peer_session(lambda:'b'*64, record, session)
+                    self.assertEqual(stderr.getvalue().strip(), output)
+                    startup.assert_not_called()
+
     def test_archive_secrets_are_independent_and_duplicate_generation_fails(self):
         passwords = m.generate_archive_runtime_secrets()
         self.assertEqual(len(set(passwords)), 4)
@@ -515,11 +537,11 @@ class FrozenMigrationTest(unittest.TestCase):
             'versioning': '<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>',
             'uploads': '<ListMultipartUploadsResult><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>'}
         def inspect(changes):
-            body = {'status': 'completed-readonly-cos-controls', 'profile': 'backup-reader',
+            body = {'status': 'completed-readonly-frozen-cos-controls', 'profile': 'backup-reader',
                     'productionMutation': False, 'objectsDownloaded': False, 'observations': {**observations, **changes}}
             with patch.object(m, 'run', return_value=json.dumps(body).encode()) as run:
                 result = m.inspect_frozen_cos()
-                self.assertEqual(run.call_args.args[0][-1], 'backup-reader')
+                self.assertEqual(run.call_args.args[0][-2:], ['backup-reader', 'frozen-controls'])
                 return result
         self.assertRegex(inspect({})['controlsSha256'], r'^[a-f0-9]{64}$')
         for changes in (

@@ -1,6 +1,6 @@
 'use strict';
-// Narrow, read-only continuity check over existing accounting and file metadata.
-// It does not verify object-store bytes, tables created after the baseline, or every ledger.
+// The peer cutover also compares the original business sources and financial/approval facts.
+// Object-store generations and bytes are checked independently during the frozen restore.
 let cachedResource;
 const getResource=()=>cachedResource??=require('./task16-backup-acl-baseline.cjs');
 const {isDeepStrictEqual}=require('node:util');
@@ -13,38 +13,157 @@ function read(isolation,sql,resource=getResource()){
  const out=resource.runBackupAclTargetSql(isolation.baseline,isolation.identity,'admin',`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n${sql}\nROLLBACK;`);
  try{return JSON.parse(out);}catch{throw Error('TASK16_READONLY_CUTOVER');}
 }
-function metadata(isolation){
- const names=tables.map(quote).join(',');
- const rows=read(isolation,`SELECT coalesce(json_agg(json_build_object('name',c.relname,'columns',
-  (SELECT json_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped)) ORDER BY c.relname COLLATE "C"),'[]'::json)
-  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN (${names});`);
- need(Array.isArray(rows)&&rows.length===tables.length&&new Set(rows.map(r=>r.name)).size===tables.length&&rows.every(r=>tables.includes(r.name)&&
-  Array.isArray(r.columns)&&r.columns.length>0&&r.columns.every(s=>typeof s==='string'&&s.length>0&&s.length<=63)));
- return rows;
+// The six historical sources from #424 remain independent: a procurement linked to an expense
+// is not a second payment. The ordinary synthetic proof continues to use only its original tables.
+const businessScopes = {
+ SOURCE: [
+  `Project Contract ContractVersion ContractBill ContractBillRow Settlement SettlementLine
+   ExpenseClaim ExpenseClaimLine GeneralProcurement OperatingTakeoverBatch OperatingTakeoverRow ContractTakeover`, ''],
+ PAYMENT: [
+  `PaymentRequest PaymentExecution PaymentExecutionAllocation PaymentExecutionPayerAttestation
+   ProjectExpenseRequest ProjectExpenseExecution ExpenseClaimPaymentExecution SpotProcurementPayment
+   SpotProcurementPaymentExecution SpotProcurementRefund ContractTakeoverHistoricalPayment FundExecution`,
+  // 324 adds explicit refund/correction facts. The guarded funding installer and 270 attach
+  // the actual payer/account and source allocation only when a new payment is recorded.
+  'PaymentExecutionRefund PaymentExecutionCorrection RegisteredPaymentFunding RegisteredFundPaymentAllocation RegisteredOperationalPayment'],
+ BALANCE: [
+  `OperatingFact OperatingImpactEntry ContractTakeoverBalanceAccount ContractTakeoverBalanceEntry
+   SupplierBalanceAccount SupplierBalanceReservation SupplierBalanceEntry
+   EmployeeProjectLoanAccount EmployeeProjectLoanEntry EmployeeLoanRepayment`,
+  // 200 explicitly forbids inferring an account or opening balance from old project/company facts.
+  'RegisteredFundAccount FundAccountBalanceRegistration FundAccountSourceBatch'],
+ DEBT: [
+  `CompanyTransfer CompanyTransferEvent InterEntityRelationshipEntry FundMovementRelationshipEntry
+   SettlementRecoveryBalance SettlementRecoveryEntry PayableSettlementCase PayableSettlementAllocation`,
+  // 271 introduces independently requested/confirmed debt corrections; 327 backfills a column on the old transfer.
+  'CompanyTransferOriginalDebtCorrection'],
+ APPROVAL: ['ApprovalInstance ApprovalActionLog ApprovalDelegation ContractSealTask', ''],
+ SIGNATURE: ['User HandwrittenSignatureVersion', ''],
+ FILE: ['ContractDraftAttachment SettlementArchiveFile FileObject', '']
+};
+const selectedBusiness = new Map();
+for (const [scope, lists] of Object.entries(businessScopes)) {
+ for (const [introduced, list] of lists.entries()) {
+  for (const name of list.split(/\s+/u).filter(Boolean)) selectedBusiness.set(name, {scope, introduced: Boolean(introduced)});
+ }
 }
-function snapshot(isolation,original,current){
- const sql=original.map(row=>{
-  const now=current.find(item=>item.name===row.name);need(now&&row.columns.every(column=>now.columns.includes(column)));
-  const added=now.columns.filter(column=>!row.columns.includes(column));
-  const expr=`(to_jsonb(t)-ARRAY[${added.map(quote).join(',')}]::text[])`;
-  return `SELECT ${quote(row.name)} AS name,count(*)::text AS count,encode(sha256(convert_to(coalesce(string_agg(${expr}::text,E'\\n' ORDER BY ${expr}::text),''),'UTF8')),'hex') AS digest FROM public.${ident(row.name)} t`;
- }).join(' UNION ALL ');
- return read(isolation,`SELECT coalesce(json_agg(row_to_json(q) ORDER BY q.name COLLATE "C"),'[]'::json) FROM (${sql}) q;`);
+
+function reconciliationFailureScope(error) {
+ const scope = error?.message?.replace(/^TASK16_READONLY_/, '');
+ return Object.hasOwn(businessScopes, scope) && error.message === 'TASK16_READONLY_' + scope ? scope : null;
 }
-function captureReadonlyCutover(isolation){
+function scopeMismatch(name) { throw Error('TASK16_READONLY_' + selectedBusiness.get(name).scope); }
+
+function metadata(isolation, business) {
+ const names = business ? [...selectedBusiness.keys()] : tables;
+ const rows = read(isolation, `SELECT coalesce(json_agg(row_to_json(r) ORDER BY r.name COLLATE "C"),'[]'::json)
+  FROM (SELECT c.relname AS name, array_agg(a.attname ORDER BY a.attnum) AS columns,
+   coalesce(array_agg(a.attname ORDER BY a.attnum) FILTER (WHERE y.typcategory='N'
+    AND a.attname ~ '(Cents|Yuan|Amount)$|^(amount|balance)$'),'{}') AS amounts
+   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+   JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+   JOIN pg_type y ON y.oid=a.atttypid WHERE n.nspname='public' AND c.relkind IN ('r','p')
+   AND c.relname IN (${names.map(quote).join(',')}) GROUP BY c.relname) r;`);
+ need(Array.isArray(rows) && new Set(rows.map(r=>r.name)).size===rows.length && rows.every(r=>
+  names.includes(r.name) && Array.isArray(r.columns) && r.columns.length>0 &&
+  r.columns.every(c=>typeof c==='string' && c.length>0 && c.length<=63) &&
+  Array.isArray(r.amounts) && r.amounts.every(c=>r.columns.includes(c))));
+ if (!business) need(rows.length===tables.length);
+ return new Map(rows.map(r=>[r.name,r]));
+}
+
+// These added columns have defined meanings for old rows. They cannot supply a new balance, payment,
+// precision or debtor solely because a schema migration installed a new representation.
+const legacyCents = {numericProtocolVersion:'1', amountYuan:'NULL'};
+const legacyBill = {numericProtocolVersion:'1', taxInclusiveAmountYuan:'NULL', taxExclusiveAmountYuan:'NULL', taxAmountYuan:'NULL'};
+const migrationDefaults = {
+ ContractVersion:legacyCents, ContractBill:legacyBill,
+ ContractBillRow:{...legacyBill, numericSource:"'legacy_cents'", numericReviewStatus:"'not_assessed'"},
+ OperatingFact:legacyCents, OperatingImpactEntry:legacyCents,
+ ExpenseClaim:{requestedAmountYuan:'NULL'}, ExpenseClaimLine:{amountYuan:'NULL'},
+ GeneralProcurement:{requestProtocolVersion:'1',scope:"'project'",lines:"'[]'::jsonb",estimatedAmount:'NULL'},
+ CompanyTransfer:{repaymentDebtorCompanyId:`CASE WHEN t."kind"='repayment' THEN t."sourceCompanyId" ELSE NULL END`}
+};
+const digestSql = expression => `encode(sha256(convert_to(${expression},'UTF8')),'hex')`;
+
+function businessTableSql(original, current, after) {
+ const name=original.name;
+ // Only the legacy signature pointer is a business input from the user account.
+ const columns=name==='User' ? ['id','signatureFileId'] : original.columns;
+ if (!columns.every(c=>current.columns.includes(c))) scopeMismatch(name);
+ const amounts=original.amounts.filter(c=>columns.includes(c));
+ if (!amounts.every(c=>current.amounts.includes(c))) scopeMismatch(name);
+ const ownership=columns.filter(c=>/(?:project|contract|company|payer|payee|debtor|creditor|account|batch|subject).*Id(?:Snapshot)?$/iu.test(c));
+ const parentKeys=columns.filter(c=>/Id(?:Snapshot)?$/u.test(c) &&
+  /^(?:takeover|claim|expenseClaim|settlement|paymentRequest|paymentExecution|source|business|approvalInstance|fact|movement|registration|transfer|user|fromUser|toUser)/u.test(c));
+ const states=columns.filter(c=>['scopeKey','businessType','sourceType','sceneKey','kind','status','entryKind','direction','factKind','impactKind','action','flowType','currentNodeIndex','takeoverStatus','reviewStatus'].includes(c));
+ const coordinates=[...new Set([...ownership,...parentKeys,...states])];
+ // Parent IDs keep indirect ownership (such as claim -> claim line); old row identity is also part of the fact digest.
+ const group=`jsonb_build_array(${(coordinates.length ? coordinates : columns.slice(0,1)).map(c=>'t.'+ident(c)).join(',')})`;
+ const totals=`jsonb_build_array(${amounts.map(c=>'sum(t.'+ident(c)+')::text').join(',')})`;
+ const fact=`(SELECT to_jsonb(f)::text FROM (SELECT ${columns.map(c=>'t.'+ident(c)).join(',')}) f)`;
+ const predicates=[];
+ if (after) for (const [column,value] of Object.entries(migrationDefaults[name]??{})) {
+  if (!current.columns.includes(column)) scopeMismatch(name);
+  if (!original.columns.includes(column)) predicates.push(`t.${ident(column)} IS NOT DISTINCT FROM (${value})`);
+ }
+ const valid=predicates.length ? predicates.map(p=>'('+p+')').join(' AND ') : 'true';
+ const factHash=digestSql(fact);
+ const perGroup=`SELECT ${group} AS coordinate, count(*) AS n, ${totals} AS totals,
+  ${digestSql(`string_agg(${factHash},'' ORDER BY ${factHash} COLLATE "C")`)} AS facts,
+  bool_and(${valid}) AS valid FROM public.${ident(name)} t GROUP BY 1`;
+ const summary="jsonb_build_array(g.coordinate,g.n,g.totals,g.facts)::text";
+ return `SELECT ${quote(name)} AS name, coalesce(sum(g.n),0)::text AS count,
+  ${digestSql(`coalesce(string_agg(${digestSql(summary)},'' ORDER BY g.coordinate::text COLLATE "C"),'')`)} AS digest,
+  coalesce(bool_and(g.valid),true) AS valid FROM (${perGroup}) g`;
+}
+
+function snapshot(isolation, original, current, business, after) {
+ const names=business ? [...selectedBusiness.keys()] : tables;
+ const parts=[];
+ for (const name of names) {
+  const before=original.get(name), now=current.get(name);
+  if (!now) {
+   if (business && !after && selectedBusiness.get(name).introduced) continue;
+   if (business) scopeMismatch(name);
+   need(false);
+  }
+  if (!before) {
+   // Only the specific post-197 payment, balance and debt facts listed above require a business write.
+   // An already-existing empty table follows the old-column path instead.
+   parts.push(`SELECT ${quote(name)} AS name,count(*)::text AS count,NULL::text AS digest,true AS valid FROM public.${ident(name)}`);
+  } else if (business) parts.push(businessTableSql(before,now,after));
+  else {
+   need(before.columns.every(column=>now.columns.includes(column)));
+   const added=now.columns.filter(column=>!before.columns.includes(column));
+   const expr=`(to_jsonb(t)-ARRAY[${added.map(quote).join(',')}]::text[])`;
+   parts.push(`SELECT ${quote(name)} AS name,count(*)::text AS count,${digestSql(`coalesce(string_agg(${expr}::text,E'\\n' ORDER BY ${expr}::text),'')`)} AS digest FROM public.${ident(name)} t`);
+  }
+ }
+ const rows=read(isolation,`SELECT coalesce(json_agg(row_to_json(q) ORDER BY q.name COLLATE "C"),'[]'::json) FROM (${parts.join(' UNION ALL ')}) q;`);
+ need(Array.isArray(rows)&&rows.length===parts.length&&new Set(rows.map(r=>r.name)).size===rows.length&&rows.every(r=>
+  current.has(r.name)&&/^\d+$/u.test(r.count)&&(original.has(r.name)?/^[a-f0-9]{64}$/u.test(r.digest):r.digest===null)));
+ return new Map(rows.map(r=>[r.name,r]));
+}
+function captureReadonlyCutover(isolation,{business=false}={}) {
  const resource=getResource();
  need(isolation&&isolation.baseline&&isolation.identity);resource.assertBackupAclTarget(isolation.baseline,isolation.identity);
- const original=metadata(isolation),values=snapshot(isolation,original,original);
- need(Array.isArray(values)&&values.length===tables.length&&values.every(row=>/^\d+$/u.test(row.count)&&/^[a-f0-9]{64}$/u.test(row.digest)));
+ const original=metadata(isolation,business),values=snapshot(isolation,original,original,business,false);
  const proof=Object.freeze({status:'READONLY_BASELINE_CAPTURED_NOT_ADMISSION',executionAllowed:false});
- proofs.set(proof,{baseline:isolation.baseline,identity:isolation.identity,original,values});return proof;
+ proofs.set(proof,{baseline:isolation.baseline,identity:isolation.identity,original,values,business});return proof;
 }
-function verifyReadonlyCutover(proof,isolation){
+function verifyReadonlyCutover(proof,isolation) {
  const resource=getResource();
  const saved=proof&&proofs.get(proof);need(saved&&isolation&&saved.baseline===isolation.baseline&&saved.identity===isolation.identity);
  proofs.delete(proof);resource.assertBackupAclTarget(isolation.baseline,isolation.identity);
- const current=metadata(isolation),after=snapshot(isolation,saved.original,current);need(isDeepStrictEqual(after,saved.values));
- return Object.freeze({status:'READONLY_SELECTED_TABLES_MATCHED_NOT_ADMISSION',tables:tables.length,executionAllowed:false});
+ const current=metadata(isolation,saved.business),after=snapshot(isolation,saved.original,current,saved.business,true);
+ if (!saved.business) need(isDeepStrictEqual(after,saved.values));
+ else for (const [name,row] of after) {
+  const before=saved.values.get(name);
+  if (row.valid!==true || (before ? !isDeepStrictEqual(before,row) : row.count!=='0')) scopeMismatch(name);
+ }
+ return Object.freeze({status:'READONLY_SELECTED_TABLES_MATCHED_NOT_ADMISSION',tables:after.size,
+  ...(saved.business ? {baselineTables:saved.values.size,newEmptyTables:after.size-saved.values.size} : {}),executionAllowed:false});
 }
 function registeredFileBindings(){
  const ts=require('typescript'),file=path.join(__dirname,'../src/file/file-business-binding.ts');
@@ -142,4 +261,4 @@ function verifyRecoveredReferences(isolation,{manifestPath,restoreRoot,manifestS
  resource.assertBackupAclTarget(isolation.baseline,isolation.identity);
  return Object.freeze({status:'RECOVERED_KNOWN_REFERENCES_CHECKED_NOT_ADMISSION',referenceCount:rows.length,verifiedBlobCount:checked.size,deleteMarkerCount:deleteMarkers,historicallyAbsentSourceCount:omitted.length,historicallyAbsentSources:Object.freeze([...omitted]),omittedSourceCount:0,executionAllowed:false});
 }
-module.exports=Object.freeze({captureReadonlyCutover,verifyReadonlyCutover,verifyRecoveredReferences,referenceCatalogSql});
+module.exports=Object.freeze({captureReadonlyCutover,verifyReadonlyCutover,verifyRecoveredReferences,referenceCatalogSql,reconciliationFailureScope});

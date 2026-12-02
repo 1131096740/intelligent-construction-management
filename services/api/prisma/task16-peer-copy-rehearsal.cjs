@@ -32,7 +32,8 @@ const publicFailureClasses = new Set(`PEER_COPY_COMMAND PEER_COPY_TARGET PEER_CO
   PRODUCTION_PREFIX_TARGET PRODUCTION_PREFIX_RESULT PRODUCTION_PREFIX_WRITE_UNKNOWN PRODUCTION_PREFIX_CLEANUP_UNCONFIRMED`.split(/\s+/u));
 function failureAt(stage, error) {
   const cause = error?.message;
-  const detail = publicFailureClasses.has(cause) && cause !== 'PEER_COPY_' + stage ? '_CLASS_' + cause : '';
+  const known = publicFailureClasses.has(cause) || require('./task16-readonly-cutover.cjs').reconciliationFailureScope(error);
+  const detail = known && cause !== 'PEER_COPY_' + stage ? '_CLASS_' + cause : '';
   return new Error('PEER_COPY_FAILED_AT_' + stage + detail);
 }
 

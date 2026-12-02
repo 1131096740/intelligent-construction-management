@@ -354,11 +354,9 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
  const prefix=require('./task16-frozen-prefix203.cjs'),early=require('./task16-early-roles.cjs'),backup=require('./task16-backup-acl-baseline.cjs'),roles=require('./task16-current259-role-provision.cjs');
  const target=createFrozenPeerPrefixTarget(identity,ownerEnv,source,runtimeName),isolation={baseline:target,identity};
  const baseline=backup.createFrozenAclBaseline({target,identity,source,dumpSha256:capture.dumpSha256,aclSource:capture.aclSource,backupRole:capture.backupRole});
- let readonlyBefore;
- if(invocation===peerCopyInvocation){
-  backup.bindFrozenAclPrefixLedger(baseline,identity,source.profile.ledger.slice(0,197));
-  readonlyBefore=require('./task16-readonly-cutover.cjs').captureReadonlyCutover({baseline,identity});
- }
+ const readonly=require('./task16-readonly-cutover.cjs');
+ backup.bindFrozenAclPrefixLedger(baseline,identity,source.profile.ledger.slice(0,197));
+ const readonlyBefore=readonly.captureReadonlyCutover({baseline,identity},{business:true});
  await phaseGate('roles');
  const initial=early.createEarlyRoles({identity,sourceSha:source.candidateSha,source,isolation});
  await phaseGate('prefix203');prefix.run197To203({source,databaseUrl,isolation});
@@ -376,16 +374,19 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
  await phaseGate('target');await prefix.run262ToTarget({source,databaseUrl,isolation:{baseline,identity},archiveResult:installed,phaseGate});
  const passwords=await phaseGate('archive-secrets');
  const tls=bindFrozenArchivePasswords(installed,isolation,passwords,certificatePath);
- if(invocation!==peerCopyInvocation)return tls;
  if(tls.status!=='ARCHIVE_SECRETS_TLS_VERIFIED_NOT_ADMISSION'||tls.executionAllowed!==false)throw new Error('PRODUCTION_PREFIX_RESULT');
- await phaseGate('grants');
- const grants=require('./task16-isolated-cutover.cjs').releaseRuntimeGrantSql(source);
- const statements=[...grants.business,`BEGIN;\n${grants.fence}\nCOMMIT;`,grants.ledger,`BEGIN READ ONLY;\n${grants.verify}\nROLLBACK;`];
- for(const sql of statements)backup.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
- await phaseGate('readonly');
- const checked=require('./task16-readonly-cutover.cjs').verifyReadonlyCutover(readonlyBefore,{baseline,identity});
+ if(invocation===peerCopyInvocation){
+  await phaseGate('grants');
+  const grants=require('./task16-isolated-cutover.cjs').releaseRuntimeGrantSql(source);
+  const statements=[...grants.business,`BEGIN;\n${grants.fence}\nCOMMIT;`,grants.ledger,`BEGIN READ ONLY;\n${grants.verify}\nROLLBACK;`];
+  for(const sql of statements)backup.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
+  await phaseGate('readonly');
+ }
+ const checked=readonly.verifyReadonlyCutover(readonlyBefore,{baseline,identity});
+ if(invocation!==peerCopyInvocation)return tls;
  return Object.freeze({status:'ISOLATED_PEER_DATABASE_UPGRADE_VERIFIED',sourceSha:source.candidateSha,
-  completedMigrations:354,archiveTlsRoles:4,readonlyTables:checked.tables,productionReady:false,executionAllowed:false});
+  completedMigrations:354,archiveTlsRoles:4,readonlyTables:checked.tables,readonlyBaselineTables:checked.baselineTables,
+  newlyInstalledEmptyTables:checked.newEmptyTables,productionReady:false,executionAllowed:false});
 }
 // This capability is issued only for an actual committed and read-back
 // isolated installation. It conveys no permission to modify a role.
@@ -451,5 +452,9 @@ if(require.main===module){
     const code=/^PEER_COPY_[A-Z0-9_]+$/u.test(error?.message)?error.message:'PEER_COPY_FAILED';
     process.stderr.write(code+'\n');process.exitCode=1;
    });
- }else frozenPeerChild().catch(()=>{process.exitCode=1;});
+ }else frozenPeerChild().catch(error=>{
+  const scope=require('./task16-readonly-cutover.cjs').reconciliationFailureScope(error);
+  if(scope)process.stdout.write(JSON.stringify({reconciliationFailure:scope})+'\n');
+  process.exitCode=1;
+ });
 }

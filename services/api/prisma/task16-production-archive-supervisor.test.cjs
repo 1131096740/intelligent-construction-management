@@ -58,7 +58,7 @@ test('copy failure reports only a recognized original class and preserves it acr
   {message:'PEER_COPY_FAILED_AT_START_CLASS_PEER_COPY_TARGET_CLEANUP_UNCONFIRMED'});
 });
 
-test('only the isolated copy branch compares the original tables and verifies the final grants in the same run',async()=>{
+test('copy and frozen production compare business facts once across the upgrade; the copy verifies its final grants',async()=>{
  const file=join(__dirname,'task16-production-archive-supervisor.cjs'),mod={exports:{}};
  const code=readFileSync(file,'utf8')
   .replace(' observeProductionTargetPeer(identity,ownerEnv,source);',' /* covered by peer and owner tests */')
@@ -75,9 +75,9 @@ test('only the isolated copy branch compares the original tables and verifies th
   runBackupAclTargetSql(b,i,actor,sql,options){assert.equal(b,baseline);assert.equal(i,identity);assert.equal(actor,'owner');assert.equal(options.runtimeRole,true);calls.push(sql);}
  };
  const selected={
-  captureReadonlyCutover(isolation){assert.equal(isolation.baseline,baseline);assert.equal(isolation.identity,identity);calls.push('capture');return proof;},
+  captureReadonlyCutover(isolation,options){assert.deepEqual(options,{business:true});assert.equal(isolation.baseline,baseline);assert.equal(isolation.identity,identity);calls.push('capture');return proof;},
   verifyReadonlyCutover(value,isolation){assert.equal(value,proof);assert.equal(isolation.baseline,baseline);assert.equal(isolation.identity,identity);
-   if(drift)throw Error('fixture changed');calls.push('compared');return {tables:12};}
+   if(drift)throw Error('TASK16_READONLY_DEBT');calls.push('compared');return {tables:5,baselineTables:4,newEmptyTables:1};}
  };
  const modules={'./task16-early-roles.cjs':{createEarlyRoles:()=>({})},'./task16-backup-acl-baseline.cjs':resource,
   './task16-frozen-prefix203.cjs':{run197To203(){},run203To213(){},run213To262(){},run262ToTarget(){calls.push('354');}},
@@ -89,14 +89,15 @@ test('only the isolated copy branch compares the original tables and verifies th
  runInThisContext(`(function(require,module,fixture){${code}\nmodule.exports={runFrozenPeerCutover,peerCopyInvocation};})`,{filename:file})(fakeRequire,mod,fixture);
  const args={source,identity,ownerEnv,databaseUrl:'',runtimeName:'fixture_runtime',capture:{},certificatePath:'/fixture/cert',phaseGate:async()=>{}};
  assert.deepEqual(await mod.exports.runFrozenPeerCutover(args),tls);
- assert.deepEqual(calls,['354','tls']);
+ assert.deepEqual(calls,['197','capture','354','tls','compared']);
  calls.length=0;
  const result=await mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation);
  assert.deepEqual(result,{status:'ISOLATED_PEER_DATABASE_UPGRADE_VERIFIED',sourceSha:source.candidateSha,completedMigrations:354,
-  archiveTlsRoles:4,readonlyTables:12,productionReady:false,executionAllowed:false});
+  archiveTlsRoles:4,readonlyTables:5,readonlyBaselineTables:4,newlyInstalledEmptyTables:1,productionReady:false,executionAllowed:false});
  assert.deepEqual(calls,['197','capture','354','tls','a','b','c','BEGIN;\nfence\nCOMMIT;','v2','BEGIN READ ONLY;\nverify\nROLLBACK;','compared']);
  drift=true;
- await assert.rejects(mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation),/fixture changed/u);
+ await assert.rejects(mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation),/TASK16_READONLY_DEBT/u);
+ await assert.rejects(mod.exports.runFrozenPeerCutover(args),/TASK16_READONLY_DEBT/u);
 });
 
 test('frozen trigger cleanup accepts only the exact prior or committed ledger',()=>{

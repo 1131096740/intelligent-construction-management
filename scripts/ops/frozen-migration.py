@@ -587,9 +587,9 @@ def admin_observation_sql(runtime, owner):
 
 def inspect_frozen_cos():
     """Read fixed business-bucket controls; this alone is not a freeze proof."""
-    raw = run(['/usr/bin/python3', str(ROOT / 'scripts/ops/controlled-cos-preflight.py'), 'backup-reader'])
+    raw = run(['/usr/bin/python3', str(ROOT / 'scripts/ops/controlled-cos-preflight.py'), 'backup-reader', 'frozen-controls'])
     result = json.loads(raw)
-    if (not isinstance(result, dict) or result.get('status') != 'completed-readonly-cos-controls'
+    if (not isinstance(result, dict) or result.get('status') != 'completed-readonly-frozen-cos-controls'
             or result.get('profile') != 'backup-reader' or result.get('productionMutation') is not False
             or result.get('objectsDownloaded') is not False or not isinstance(result.get('observations'), dict)):
         raise ValueError('COS controls unavailable')
@@ -636,7 +636,7 @@ def inspect_frozen_cos():
     source_sha = observations.get('configSha256')
     if not isinstance(source_sha, str) or not re.fullmatch(r'[a-f0-9]{64}', source_sha):
         raise ValueError('COS configuration unavailable')
-    # The captured policy, bucket details and credential material are not emitted.
+    # Only the control digests leave this private read.
     normalized.update({key: observations[key] for key in ('versioning', 'uploads')})
     controls_sha = hashlib.sha256(json.dumps(normalized, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {'controlsSha256': controls_sha, 'configSha256': source_sha}
@@ -1101,7 +1101,13 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
             if not byte or len(line) >= 1024:
                 raise StagedMigrationUnavailable()
             if byte == b'\n':
-                return json.loads(line)
+                message = json.loads(line)
+                if isinstance(message, dict) and set(message) == {'reconciliationFailure'}:
+                    scope = message['reconciliationFailure']
+                    if scope in ('SOURCE', 'PAYMENT', 'BALANCE', 'DEBT', 'APPROVAL', 'SIGNATURE', 'FILE'):
+                        print('READONLY_RECONCILIATION_SCOPE=' + scope, file=sys.stderr)
+                    raise StagedMigrationUnavailable()
+                return message
             line.extend(byte)
         raise StagedMigrationUnavailable()
     try:
