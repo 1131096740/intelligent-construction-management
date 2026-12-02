@@ -220,6 +220,24 @@ for lane in pins['lanes']:
             if source.count('d.datdba = 10') != 1:
                 raise SystemExit('ONBOARDING_354_DATABASE_OWNER')
             admission.write_text(source.replace('d.datdba = 10', 'd.datdba <> 10', 1))
+            alias=lane_root/'task12-onboarding-metadata-alias.cjs'
+            source=alias.read_text()
+            for before,after,count in (
+                ('DECLARE\n', 'DECLARE\n  owner_oid oid := current_user::regrole::oid;\n', 1),
+                ('OR current_user::regrole::oid <> 10', '''OR owner_oid = 10
+    OR NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE oid=owner_oid
+      AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))''', 1),
+                ('datdba=10', 'datdba=owner_oid', 1),
+                ('p.proowner=10', 'p.proowner=owner_oid', 2),
+                ('grantee=10 AND grantor=10', 'grantee=owner_oid AND grantor=owner_oid', 1),
+                ('c.relowner=10', 'c.relowner=owner_oid', 1),
+                ('a.grantor<>10', 'a.grantor<>owner_oid', 1),
+            ):
+                if source.count(before)!=count:
+                    raise SystemExit('ONBOARDING_354_METADATA_ALIAS_OWNER')
+                source=source.replace(before,after)
+            alias.write_text(source)
+            staged_scripts.append(alias)
             acl=lane_root/'onboarding-original-acl.cjs'
             original=acl.read_bytes()
             if hashlib.sha256(original).hexdigest()!='5fdcc65bb0756ca7056fc30c47881ca5819eca80c68685e2c23079cb9b359d33':
