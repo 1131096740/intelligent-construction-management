@@ -68,7 +68,8 @@ async function main(){
   } else {
     await withCombined295MultiWitness(receipt,verify);
   }
-  assert.deepEqual(receipt.directCapacity,{passed:1,skipped:0,bootstrapOid:10,tls:true});
+  const bootstrapOid=count===354?Number(receipt.databaseIdentity.ownerOid):10;
+  assert.deepEqual(receipt.directCapacity,{passed:1,skipped:0,bootstrapOid,tls:true});
   if(expense)assert.deepEqual(receipt.directCapacityAcl,{databaseAndPublicSchemaUnchanged:true});
   assert.equal(receipt.installOnly295.ledgerSha256,final);
   assert.equal(receipt.installOnly295.nonOwnerDenied,true);

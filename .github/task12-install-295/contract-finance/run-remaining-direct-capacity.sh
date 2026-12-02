@@ -80,6 +80,27 @@ if (( count >= 330 )); then
   chmod 0644 "$runner"
 fi
 
+if (( count == 354 )); then
+  node - "$runner" <<'JS'
+const fs=require('node:fs');
+const file=process.argv[2];
+let text=fs.readFileSync(file,'utf8');
+for (const [before,after] of [
+  ['  const proof = await context.sql(', `  const ownerOid = receipt.databaseIdentity.ownerOid;
+  assert.match(ownerOid, /^[1-9][0-9]*$/u);
+  assert.notEqual(ownerOid, '10');
+  const proof = await context.sql(`],
+  ['current_user::regrole::oid=10', 'current_user::regrole::oid=${ownerOid}'],
+  ['AND datdba=10)', 'AND datdba=${ownerOid})'],
+  ['bootstrapOid:10', 'bootstrapOid:Number(ownerOid)'],
+]) {
+  if (text.split(before).length!==2) throw Error('REMAINING_DIRECT_354_OWNER_ANCHOR');
+  text=text.replace(before,after);
+}
+fs.writeFileSync(file,text);
+JS
+fi
+
 upward_mount=()
 if [[ $expense == false ]]; then
   upward_mount=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
