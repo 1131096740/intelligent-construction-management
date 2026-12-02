@@ -219,7 +219,7 @@ for lane in pins['lanes']:
             source=admission.read_text()
             if source.count('d.datdba = 10') != 1:
                 raise SystemExit('ONBOARDING_354_DATABASE_OWNER')
-            admission.write_text(source.replace('d.datdba = 10', 'd.datdba = current_user::regrole::oid AND d.datdba <> 10', 1))
+            admission.write_text(source.replace('d.datdba = 10', 'd.datdba <> 10', 1))
             acl=lane_root/'onboarding-original-acl.cjs'
             original=acl.read_bytes()
             if hashlib.sha256(original).hexdigest()!='5fdcc65bb0756ca7056fc30c47881ca5819eca80c68685e2c23079cb9b359d33':
