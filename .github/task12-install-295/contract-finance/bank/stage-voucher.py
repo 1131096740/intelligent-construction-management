@@ -36,6 +36,9 @@ def stage_role_operator(text):
 def stage_file_guard_owner(text):
     owner = '(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database())'
     text = replace(text, 'current_user::regrole::oid <> 10', 'current_user::regrole::oid <> '+owner+' OR current_user::regrole::oid = 10', 2)
+    text = replace(text, '  const select = tables.filter(name => !protectedTables.has(name));', '''  const clearingOwnerTables = new Set(['Coverage','DecisionSeal','DefinitionReversal','Item','Resolution','ResolutionLine','Revision']
+    .map(name => 'ClearingReconciliation'+name));
+  const select = tables.filter(name => !protectedTables.has(name) && !clearingOwnerTables.has(name));''')
     return replace(text, 'p.proowner=10', 'p.proowner='+owner)
 
 
