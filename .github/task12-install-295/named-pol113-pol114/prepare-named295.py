@@ -319,7 +319,7 @@ for name, pin in pins['named'].items():
     candidate_pins = {
         'task16-current259-archive-install.cjs': ('644a43b2a18a85448ea745732b30dcf505f0ca5e2ef33971e17bb4d3b758fe3d', '0fdb4caed860c1f8a7b5105dfa7fd0c730d86a24c0d4efa803acc182885a9a1d', 'bfc6f78946d6f8b98c1810201f2264434a21fef32bd11f2f7283d64b8f00f947', 'archive-install'),
         'task16-current259-role-provision.cjs': ('740dabcf9bd26a5f20931c5b49c576c8306835fee9ceab172fa346a41365a245', 'e1301652d31155c75434974a3135931cc11e5b9211c1104b5ec82e34808e7d8c', '927beaa062d51d389d873482ddb1021be469a789b387f71aad48a483d802aaa1', 'role-provision'),
-        'task16-current259-seven-install.cjs': ('e6e43dc28f04261899c4f428ca847bad431a27fa65aeb35d9bf506e21655f4f6', '778bb69fbf172a0a05fdf04e13b4dd91774650b1f28f4e211775514d0d9daca4', '41e5a0aa79d825bc9d9d44819926c662e67bb248d1a354fec586a11e4521b61a', 'seven-install'),
+        'task16-current259-seven-install.cjs': ('390ef095c8d1c8eca5d7d2d7ff4d9b97cb32aded8132b1799a7f1c16beb36de2', '560a29e294a1529c1c5753beef9c23cf5235a8c09b5003dd5827e8553c4244ed', 'e83fb936a179bdc52c1cdb8bd9417e341adb7d0826b7117a38ad8ece5b521934', 'seven-install'),
     }
     if voucher and name in candidate_pins:
         base_hash, patch_hash, result_hash, suffix = candidate_pins[name]

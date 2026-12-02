@@ -80,7 +80,7 @@ function assertDigest(count, digest) {
   assert.equal(digest,prefixes[count],'VOUCHER_354_PREFIX_DIGEST');
 }
 const mode='voucher-354',count=354;
-const installerSha256='4395b352f86b394d6954044269a9a730bfcfab96e2fbeac1fd10fa8f649dce94';
+const installerSha256='0dfdc615eab77271bda51f59c9e4f8a7372faf5ab74634f1ac24c54add7a96b1';
 const grantsSha256='76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 const terminal=Object.freeze({name:'20261130010000_registered_payment_voucher_runtime_v2',
   sha256:'24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3',finished:true,rolledBack:false});
@@ -129,6 +129,20 @@ function assertInstallerInputs(historical,product,seal,source,sha) {
   assert.equal(candidateProfile.profile,candidateModule.CANDIDATE_PROFILE,'VOUCHER_354_CANDIDATE_PROFILE');
   return Object.freeze({historicalProfile,candidateProfile,executionAllowed:false});
 }
+function loadArchiveProtocol(runRoot,historical,product,profile) {
+  const api=path.join(runRoot,'archive-protocol','services','api');
+  const prisma=path.join(api,'prisma');
+  const schema=path.join(product,'schema.prisma'), migrations=path.join(product,'migrations');
+  fs.cpSync(path.join(runRoot,'prefixes',String(profile.ledger.length)),prisma,{recursive:true});
+  fs.cpSync(product,prisma,{recursive:true,filter:file=>file!==schema && file!==migrations});
+  fs.copyFileSync(schema,path.join(prisma,'prepared','task16','candidate354-schema.prisma'));
+  const rewrite='20261111082000_contract_direct_outside_operating_reference_clock_v2';
+  fs.copyFileSync(path.join(historical,'migrations',rewrite,'migration.sql'),path.join(prisma,'prepared','task16',rewrite+'.preimage.sql'));
+  const recipe='src/contract/contract-direct-pending-recipe.ts';
+  fs.mkdirSync(path.dirname(path.join(api,recipe)),{recursive:true});
+  fs.copyFileSync(path.join(product,'..',recipe),path.join(api,recipe));
+  return createRequire(path.join(prisma,'schema.prisma'))('./task16-current259-archive-install.cjs');
+}
 function assertInstallation(receipt,source) {
   assertSource(source,source.sourceSha);
   assert.equal(receipt.sourceSha,source.sourceSha,'VOUCHER_354_RECEIPT_SOURCE');
@@ -152,4 +166,4 @@ function assertRuntimeBaseline({loadManifest,deriveMigrationBaseline,DEFAULT_MAN
   assert.deepEqual(tuple(loadManifest(DEFAULT_MANIFEST_PATH).migrationBaseline),expected,'VOUCHER_354_MANIFEST');
   assert.deepEqual(tuple(deriveMigrationBaseline()),expected,'VOUCHER_354_RUNTIME');
 }
-module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,installerSha256,grantsSha256,assertSource,assertInstallerInputs,assertInstallation,assertRuntimeBaseline};
+module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,installerSha256,grantsSha256,assertSource,assertInstallerInputs,loadArchiveProtocol,assertInstallation,assertRuntimeBaseline};

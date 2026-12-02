@@ -111,8 +111,11 @@ for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof
   if [[ $count == 354 && ( $file == terminal.cjs || $file == terminal.json || $file == payout-terminal.cjs || $file == multi-witness.cjs ) ]]; then source_file="$material/$file"; fi
   args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The 354 database runs on its container's private loopback and tmpfs.
+if [[ $count != 354 ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 for lane in fresh valid paid other; do
   case "$lane" in
     fresh) entry=fresh.cjs; inputs=$material; expected=PAYMENT_EXECUTION_FRESH_${count}_PASSED ;;

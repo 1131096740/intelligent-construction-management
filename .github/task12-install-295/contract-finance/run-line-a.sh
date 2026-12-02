@@ -201,8 +201,11 @@ if [[ "$mode" == voucher-354 ]]; then args+=(--mount "type=bind,src=$work/candid
 case ${4:-} in
   --a28-continuation|--a29-opening|--a28-unknown-overpay) args+=(--env "JG_HISTORICAL_ACCEPTANCE_SCENARIO=${4#--}");;
 esac
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The 354 database runs on its container's private loopback and tmpfs.
+if [[ $mode != voucher-354 ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 entry_args=()
 if [[ ( "$mode" == signed-settlement-350 || ( "$mode" == company-history-352 || "$mode" == payment-refund-353 || "$mode" == voucher-354 ) ) && ${4:-} == original ]]; then entry_args=(original); fi
 exit_code=0

@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '7d7d250f368399b1200894fe6c6c396458d51383aa06fa9605879c3b65674a86':
+    if hashlib.sha256(voucher_profile).hexdigest() != 'b9ca1448b9450329d516aedc0af3ac97f177066ec074c8c03d53510ea4343d33':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -408,10 +408,24 @@ function verifyPinnedInputs(historical, product, seal, release) {
     const runtimePrisma='/qualification/workspace/services/api/prisma';
     need(capture(path.join(runtimePrisma,'task16-current259-profile.cjs')).sha256===capture(path.join(product,'task16-current259-profile.cjs')).sha256,'VOUCHER_354_RUNTIME_SOURCE');
     return {ledger:candidate.ledger,profile:verified.candidateProfile,schema:capture(path.join(product,'schema.prisma')),
-      fromHistory:createRequire(path.join(runtimePrisma,'schema.prisma')),candidate354:true};
+      fromHistory:createRequire(path.join(runtimePrisma,'schema.prisma')),candidate354:true,archiveSourceTree:candidate.sourceTree,
+      historicalLedgerSha256:verified.historicalProfile.ledgerSha256};
   }''')
     replace_once('const {ledger, profile, schema, fromHistory} = verifyPinnedInputs(historical, product, seal, release);',
-                 'const {ledger, profile, schema, fromHistory, candidate354} = verifyPinnedInputs(historical, product, seal, release);')
+                 'const {ledger, profile, schema, fromHistory, candidate354, archiveSourceTree=stageTree, historicalLedgerSha256=profile.ledgerSha256} = verifyPinnedInputs(historical, product, seal, release);')
+    replace_once('sourceSeal:seal, ledgerSha256:profile.ledgerSha256,', 'sourceSeal:seal, ledgerSha256:historicalLedgerSha256,')
+    replace_once('fromHistory, stageTree, receipt)).materials', 'fromHistory, archiveSourceTree, receipt)).materials')
+    replace_once('function installHistory(plan,root,port,credentials,sql,jsonSql,command,enter,fromHistory,stageTree,receipt){',
+                 'function installHistory(plan,root,port,credentials,sql,jsonSql,command,enter,fromHistory,archiveSourceTree,receipt){')
+    replace_once("  const provisioned={status:'CURRENT259_ROLES_PROVISIONED_NOT_ADMISSION',executionAllowed:false,nativeAdmission:false,sourceSha:stageSha,runId,",
+                 "  const profile=plan.source.witness.profile;\n  const provisioned={status:'CURRENT259_ROLES_PROVISIONED_NOT_ADMISSION',executionAllowed:false,nativeAdmission:false,sourceSha:profile.candidateSha,runId,")
+    replace_once(' const source={candidateSha:stageSha,sourceSealSha256:plan.source.witness.profile.sealSha256,profile:plan.source.witness.profile,tree:stageTree};',
+                 ' const source={candidateSha:profile.candidateSha,sourceSealSha256:profile.sealSha256,profile,tree:archiveSourceTree};')
+    replace_once(" const archive=fromHistory('./task16-current259-archive-install.cjs').beginNativeTask12ArchiveProtocol(JSON.stringify({source,completion:provisioned,serverPort:port}));",
+                 """ const archiveProtocol=plan.migrationSource
+  ? require('./voucher-354-profile.cjs').loadArchiveProtocol(root,plan.historical,plan.migrationSource,profile)
+  : fromHistory('./task16-current259-archive-install.cjs');
+ const archive=archiveProtocol.beginNativeTask12ArchiveProtocol(JSON.stringify({source,completion:provisioned,serverPort:port}));""")
     replace_once('PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353)',
                  'PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353|354)')
     replace_once("capture(path.join(plan.historical,'migrations',row.name,'migration.sql')).bytes",
@@ -484,7 +498,7 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
     replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
                  "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != '4395b352f86b394d6954044269a9a730bfcfab96e2fbeac1fd10fa8f649dce94':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '0dfdc615eab77271bda51f59c9e4f8a7372faf5ab74634f1ac24c54add7a96b1':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -552,7 +566,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '987af01e6fc6978a46466b2a979d04cdbbfb3c53003d4c8926d05970839680d8':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '48f9911ed1054ac330cd37d1ded5eb93adeae0d1d71b929ac937b0dd7224f306':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

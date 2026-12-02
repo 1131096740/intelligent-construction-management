@@ -20,7 +20,7 @@
  const config=['search_path=pg_catalog, public, pg_temp'];
  const phases=['current259-seven-before','current259-seven-install','current259-seven-committed'];
  const fragmentNames=['funding','history-revision','write-authority','canonical-proof','intercompany','canonical-adapter','voucher'];
-@@ -384,14 +386,13 @@
+@@ -390,14 +392,13 @@
   const priorActual=prior.pre.actual;
   const columns=priorActual.columns.map(column=>column.name==='evidenceFileId'?{...column,notNull:false}:column);
   const changedRoutines=archiveMiddle?input.material.archiveChangedRoutines:input.material.changedRoutines;
@@ -37,7 +37,7 @@
   IF observation->'actual'->'relation' IS DISTINCT FROM ${json(priorActual.relation)}
     OR observation->'actual'->'columns' IS DISTINCT FROM ${json(columns)} OR observation->'actual'->'triggers' IS DISTINCT FROM ${json(priorActual.triggers)}
     OR jsonb_array_length(observation->'actual'->'checks')<>5 OR jsonb_array_length(observation->'expected'->'checks')<>5
-@@ -478,7 +479,7 @@
+@@ -484,7 +485,7 @@
  function applyFragments(input,prior,reference,executorOid){
   return [
    `CREATE TEMP TABLE jg_current259_seven_scope ON COMMIT DROP AS SELECT ${schema205ScopeSql()} AS payload,${current259Schema205WitnessSql()} AS witness;`,
@@ -46,7 +46,7 @@
    `DO $current259_seven_runtime$ BEGIN PERFORM pg_catalog.set_config('jg.task16_runtime_role',${quote(input.runtime.name)},true); END $current259_seven_runtime$;`,
    ...input.material.fragments,input.material.referenceEdit,checkTransition(input,prior,reference,Boolean(executorOid)),syntheticVoucherAclSql(input),bridgeSql(input,prior,executorOid),
    installedCheckSql(input,'pg_current_xact_id()'),
-@@ -694,7 +695,7 @@
+@@ -700,7 +701,7 @@
   need(value&&Object.getPrototypeOf(value)===Object.prototype&&equal(Object.keys(value).sort(),['source','id','ordinary','runtime','observer','roleCommitXid','databaseAclAfter'].sort()),'NATIVE_INPUT');
   const {source,id,ordinary,runtime,observer}=value;
   need(id&&id.tls===true&&id.clientAddress==='127.0.0.1'&&id.serverAddress==='127.0.0.1'&&Number.isInteger(id.serverPort)&&id.serverPort>1024&&id.serverPort<=65535&&id.serverPort!==5432,'NATIVE_INPUT');
@@ -55,7 +55,7 @@
    /^jg_fixture_app_[a-f0-9]{24}$/u.test(ordinary.name)&&oid(ordinary.oid)&&ordinary.limit===0&&ordinary.password==='absent'&&
    runtime.name==='jg_task01_runtime'&&observer.name==='jg_task01_observer'&&[runtime,observer].every(r=>oid(r.oid)&&r.limit===1&&r.login===true&&r.password==='scram')&&
    new Set(['10',ordinary.oid,runtime.oid,observer.oid]).size===4,'NATIVE_INPUT');
-@@ -735,7 +736,7 @@
+@@ -741,7 +742,7 @@
   need(arguments.length===2&&typeof text==='string'&&Buffer.byteLength(text)<=1024*1024,'NATIVE_INPUT');const value=JSON.parse(text);
   need(equal(Object.keys(value).sort(),['source','completion','serverPort'].sort()),'NATIVE_INPUT');
   const {source,completion,serverPort}=value,id=completion.databaseIdentity;
@@ -63,4 +63,4 @@
 + need(id&&id.serverPort===serverPort&&id.actorOid==='10'&&id.actor===OWNER&&id.sessionActor===id.actor&&Array.isArray(completion.roles)&&completion.roles.length===9,'NATIVE_INPUT');
   const role=name=>{const rows=completion.roles.filter(row=>row.name===name);need(rows.length===1,'NATIVE_INPUT');return rows[0];};
   const context=nativeSevenContext(JSON.stringify({source,id,ordinary:completion.ordinary,runtime:role('jg_task01_runtime'),observer:role('jg_task01_observer'),roleCommitXid:completion.commitXid,databaseAclAfter:completion.databaseAcl.after}));
-  const input={...context,material:material(context.source,true),roleCompletion:{...context.roleCompletion,roles:completion.roles}};
+  const sealedPrefix=context.source.profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE &&

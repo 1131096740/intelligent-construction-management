@@ -40,7 +40,7 @@ function snapshot(value){
 const quote=x=>"'"+x.replaceAll("'","''")+"'";
 const oid=x=>typeof x==='string'&&/^[1-9][0-9]{0,9}$/u.test(x)&&BigInt(x)<=0xffffffffn;
 const wide=x=>typeof x==='string'&&/^[1-9][0-9]{0,19}$/u.test(x)&&BigInt(x)<=0xffffffffffffffffn;
-function material(source,paymentProfile,isolation){
+function material(source,paymentProfile,isolation,sealedPrefix=false){
  const p=qualifyCurrent259Source(source),capture=relative=>read(path.join(ROOT,relative),{maxBytes:2*1024*1024,collect:true,code:'TASK16_CURRENT259_CATALOG'});
  if(paymentProfile===PAYMENT262_FAULT_RUNTIME_PROFILE)need(capture('services/api/prisma/task16-current262-native-fault-profile.cjs').sha256==='faedc7714b7399233e896b9dff470cb561624b2f4b10a5b4fc04094f98d8b014');
  if(paymentProfile!==undefined)need(isExactCurrentPaymentRuntimeSource(p,paymentProfile));
@@ -53,11 +53,16 @@ function material(source,paymentProfile,isolation){
   const {baseline,identity}=isolation;
   need(baseline?.scope==='SYNTHETIC_TEST_ONLY'&&baseline.syntheticSourceSha===p.candidateSha);
   require('./task16-backup-acl-baseline.cjs').assertBackupAclTarget(baseline,identity);
+ }
+ if(sealedPrefix){
+  need(isolation===undefined && p.profile===profiles.CANDIDATE_PROFILE && schema.sha256===p.schemaSha256);
+  need(capture('services/api/prisma/prepared/task16/candidate354-schema.prisma').sha256==='d9edfcc928f927554673b9203d5bc6803464d15d05b498a28ccdd4e91b6a4210');
+ }else if(isolation!==undefined || p.profile===profiles.CANDIDATE_PROFILE){
   const git=(...args)=>{const result=require('node:child_process').spawnSync('/usr/bin/git',['--no-replace-objects','-C',ROOT,...args],{timeout:30000,maxBuffer:2*1024*1024});need(!result.error&&result.status===0&&Buffer.isBuffer(result.stdout));return result.stdout;};
   need(hash(git('show',`${p.candidateSha}:services/api/prisma/schema.prisma`))===schema.sha256);
   need(hash(git('cat-file','blob','f19b0fa4cf99e0871b642f845c267c7850958041'))===p.schemaSha256);
-  require('./task16-backup-acl-baseline.cjs').assertBackupAclTarget(baseline,identity);
  }else need(schema.sha256===p.schemaSha256);
+ if(isolation!==undefined)require('./task16-backup-acl-baseline.cjs').assertBackupAclTarget(isolation.baseline,isolation.identity);
  const files=manifest.files.map(r=>{const c=capture(r.path);
   const expected=p.profile===profiles.CANDIDATE_PROFILE&&r.path==='services/api/prisma/task16-current259-profile.cjs'?'183720184c5ca124fdca5d7a4ffd9ba5cb205336079bb04c5e34c73188dbe8ab':r.sha256;
   need(c.sha256===expected);return{...r,bytes:c.bytes};});
@@ -130,8 +135,8 @@ function material(source,paymentProfile,isolation){
  }
  return{p,manifest,files,sql,plan,effectiveAccessBinding};
 }
-function loadCurrent259CatalogMaterial(source,paymentProfile,isolation){
- source=snapshot(source);const m=material(source,paymentProfile,isolation);
+function loadCurrent259CatalogMaterial(source,paymentProfile,isolation,sealedPrefix=false){
+ source=snapshot(source);const m=material(source,paymentProfile,isolation,sealedPrefix);
  need(m.files[1].path==='services/api/prisma/task16-registered-access.json');
  return snapshot({profile:m.manifest.profile,sourceSha:m.p.candidateSha,sealSha256:m.p.sealSha256,
   registeredManifestSha256:m.files[1].sha256,ledger:m.p.ledger,ledgerSha256:m.p.ledgerSha256,prefix256Sha256:m.p.prefix256Sha256,

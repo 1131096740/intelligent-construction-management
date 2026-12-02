@@ -2,7 +2,7 @@
 const {assertCurrent259BusinessIssuer:businessIssuer}=require('./task16-current259-business-continuity.cjs');
 
 const {createHash,randomBytes}=require('node:crypto');
-const {readFileSync}=require('node:fs');
+const {lstatSync,readFileSync}=require('node:fs');
 const path=require('node:path');
 const {isDeepStrictEqual:equal,types}=require('node:util');
 // Import the fixed role producer before the owned resource. The technical
@@ -91,7 +91,7 @@ const currentRewriteProofs={
   after:'e54970be19b1d3d8a9dd58e4ed6d7f92777300a6b8fef6f8714ddd085f89ea7e',archiveAfter:'78d1efbfb923ee5417b580e51e87dee29d33277fe510136c7f562e61007ae1da',
   standalone:[['decl',1],['lookup',1],['interval',1]],archive:[['decl',1],['lookup',1],['day',1],['instant',2]]},
 };
-function currentRewriteBodies(ledger,changedRoutines,candidateProfile){
+function currentRewriteBodies(ledger,changedRoutines,candidateProfile,sealedPrefix){
  const [assignmentSql,referenceSql]=currentRewriteMigrations.map(([name,digest],index)=>{
   const candidate=index===1&&candidateProfile;
   const candidateDigest='a56a1f0f95956023890b6731b81def7b236a16f079705fa3965f4dd03c1dfdc6';
@@ -103,6 +103,12 @@ function currentRewriteBodies(ledger,changedRoutines,candidateProfile){
   // Only the old splice material is historical; the candidate migration and
   // ledger above remain independently pinned to the current candidate bytes.
   const relative=`services/api/prisma/migrations/${name}/migration.sql`;
+  const preimage=path.join(__dirname,'prepared','task16',name+'.preimage.sql');
+  if(sealedPrefix){
+   const file=require('./task16-runtime-inputs.cjs').readQualifiedTask16File(preimage,{maxBytes:2*1024*1024,collect:true,code:CODE+'_ROUTINE_SOURCE'});
+   need(file.sha256===digest,'ROUTINE_SOURCE');
+   return file.bytes.toString('utf8');
+  }
   const result=require('node:child_process').spawnSync('/usr/bin/git',['--no-replace-objects','-C',ROOT,'show',`37da07d23d38f55ab7395d0ca7667cba4fa7524d:${relative}`],{timeout:30000,maxBuffer:2*1024*1024});
   need(!result.error&&result.status===0&&Buffer.isBuffer(result.stdout)&&hash(result.stdout)===digest,'ROUTINE_SOURCE');
   return result.stdout.toString('utf8');
@@ -143,13 +149,13 @@ function currentRewriteBodies(ledger,changedRoutines,candidateProfile){
   archiveChangedRoutines:changedRoutines.map(row=>archiveAfterProofs.get(row.signature)??row),
  };
 }
-function material(witness,archive,paymentProfile,isolation){
+function material(witness,archive,paymentProfile,isolation,sealedPrefix=false){
  const profile=witness.profile;
  const qualified=archive?paymentProfile===undefined&&isExactCurrentArchiveProfile(profile):isExactCurrentPaymentRuntimeSource(profile,paymentProfile);
  need(qualified&&
   profile.candidateSha===witness.candidateSha&&profile.sealSha256===witness.sourceSealSha256);
  const catalog=loadCurrent259CatalogMaterial({candidateSha:witness.candidateSha,sealSha256:witness.sourceSealSha256,schemaSha256:profile.schemaSha256,
-  migrations:profile.ledger.map(row=>({path:`services/api/prisma/migrations/${row.name}/migration.sql`,sha256:row.sha256}))},paymentProfile,isolation);
+  migrations:profile.ledger.map(row=>({path:`services/api/prisma/migrations/${row.name}/migration.sql`,sha256:row.sha256}))},paymentProfile,isolation,sealedPrefix);
  const files=new Map(catalog.sevenFragments.map(({path:relative,sha256})=>{
   const name=fragmentNames.find(name=>relative===`services/api/prisma/prepared/task16/registered-${name}.sql`);
   const bytes=readFileSync(path.join(ROOT,relative));need(name&&hash(bytes)===sha256);
@@ -166,7 +172,7 @@ function material(witness,archive,paymentProfile,isolation){
  const constraintEdit=intercompany.match(/ALTER TABLE public\."InterEntityRelationshipEntry" ALTER COLUMN "evidenceFileId" DROP NOT NULL;\nDO \$\$\nDECLARE constraint_name[\s\S]+?\nEND \$\$;/u)?.[0];
  need(constraintEdit&&constraintEdit.split(RELATION).length===4);
  return {ledger:catalog.ledger,fragments:fragmentNames.map(name=>files.get(name)),newRoutines,
-  ...currentRewriteBodies(catalog.ledger,changedRoutines,profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
+  ...currentRewriteBodies(catalog.ledger,changedRoutines,profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE,sealedPrefix),referenceEdit:`ALTER TABLE ${TEMP} ADD COLUMN "confirmedByUserId" text, ADD COLUMN "confirmedAt" timestamp(3), ADD COLUMN "status" text NOT NULL;\n${constraintEdit.replaceAll(RELATION,TEMP)}`};
 }
 function inputOf(lease,view,archive=false,authOnly=false){
  const {completion:roleCompletion,source,paymentProfile}=lease;
@@ -738,7 +744,9 @@ function createNativeTask12ArchiveSevenMaterial(text,nonce){
  need(id&&id.serverPort===serverPort&&id.actorOid==='10'&&id.actor==='jg_task01_owner'&&id.sessionActor===id.actor&&Array.isArray(completion.roles)&&completion.roles.length===9,'NATIVE_INPUT');
  const role=name=>{const rows=completion.roles.filter(row=>row.name===name);need(rows.length===1,'NATIVE_INPUT');return rows[0];};
  const context=nativeSevenContext(JSON.stringify({source,id,ordinary:completion.ordinary,runtime:role('jg_task01_runtime'),observer:role('jg_task01_observer'),roleCommitXid:completion.commitXid,databaseAclAfter:completion.databaseAcl.after}));
- const input={...context,material:material(context.source,true),roleCompletion:{...context.roleCompletion,roles:completion.roles}};
+ const sealedPrefix=context.source.profile.profile===require('./task16-current259-profile.cjs').CANDIDATE_PROFILE &&
+   Boolean(lstatSync(path.join(__dirname,'prepared','task16','candidate354-schema.prisma'),{throwIfNoEntry:false}));
+ const input={...context,material:material(context.source,true,undefined,undefined,sealedPrefix),roleCompletion:{...context.roleCompletion,roles:completion.roles}};
  const original=archiveInputMaterial(input,nonce);
  return Object.freeze({beforeSql:bindNativeTask12ArchiveEndpointSql(original.beforeSql,serverPort),readBefore(result){
   const found=original.readBefore(result);return Object.freeze({...found,

@@ -21,7 +21,7 @@ import hashlib,json,pathlib,sys
 source,context=map(pathlib.Path,sys.argv[1:3])
 mode=sys.argv[3]
 seals={'legacy':'6361048153810677f490fb4414adafedf016bee93b88779d11f98d78336474cc',
-       'workspace':'48e164253591133ea56bb43b15549654203f67d1dc833c90aba8ad0238da58fe'}
+       'workspace':'7280c1e8b688d0286e13100f0945b7c8b438672ae7aa7c9eacd891d810150cb1'}
 for name,seal in seals.items():
     inventory=(source/(name+'-inputs.json')).read_bytes()
     if hashlib.sha256(inventory).hexdigest()!=seal:
