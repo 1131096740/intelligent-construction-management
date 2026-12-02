@@ -218,5 +218,18 @@ if registered_runtime:
           await sql('ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 0 PASSWORD NULL;',{extra:adminPeer});
         }''')
     source.with_name('task398-voucher-installer.cjs').write_text(text)
+    # The restored application role starts with historical table-level reads.
+    # Apply the original fixture's column-only grants after closing those reads.
+    text = runner.read_text()
+    anchor = '${columnGrants(plan)}\\n${businessReadGrantSql(advanceExcludedReads'
+    text = replace(text, anchor, '''DO $narrow$ DECLARE r record; BEGIN
+  FOR r IN SELECT c.relname FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relowner=current_user::regrole::oid
+      AND has_table_privilege('jg_task01_runtime',c.oid,'SELECT')
+      AND ${sensitiveReadTableSql(advanceExcludedReads)}
+  LOOP EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM jg_task01_runtime',r.relname); END LOOP;
+END $narrow$;\\n''' + anchor)
+    runner.write_text(text)
     for staged in (runner, fixture):
         staged.write_text(staged.read_text().replace('jg_task01_runtime', 'jg_fixture_runtime'))
