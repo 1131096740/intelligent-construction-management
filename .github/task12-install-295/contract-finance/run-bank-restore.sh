@@ -211,6 +211,9 @@ replace('p.proowner=10','p.proowner=current_user::regrole::oid',4);
 replace('grantee=10 AND grantor=10','grantee=p.proowner AND grantor=p.proowner',2);
 replace("acldefault('f',10)","acldefault('f',p.proowner)",2);
 replace('AND a.grantor=10 AND a.privilege_type=', 'AND a.grantor=p.proowner AND a.privilege_type=');
+const clearingTables=['Coverage','DecisionSeal','DefinitionReversal','Item','Resolution','ResolutionLine','Revision']
+  .map(name=>JSON.stringify('ClearingReconciliation'+name)).join(',');
+replace('const excludedReadTables=[','const excludedReadTables=['+clearingTables+',');
 const routes=' const roleUrls={jg_task01_owner:context.ownerUrl,jg_task01_runtime:context.runtimeUrl,jg_task01_observer:context.observerUrl};';
 replace(routes,` const runtimeEndpoint=new URL(context.runtimeUrl);
  runtimeEndpoint.searchParams.set("application_name","jg398_runtime");
