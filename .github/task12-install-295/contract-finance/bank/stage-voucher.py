@@ -71,6 +71,11 @@ def stage_restore_loan(overlay, ledger295):
     (overlay/fixture).write_text(stage_file_guard_owner((overlay/fixture).read_text()))
 
     text = (overlay/runner).read_text()
+    text = replace(text, 'const message = first?.failureMessages?.[0] ?? result.stderr ?? "";',
+                   'const message = first?.failureMessages?.[0] ?? summary?.testResults?.[0]?.message ?? result.stderr ?? "";')
+    text = replace(text, '        failedTest: first ?', '''        compilerCode: /\\bTS[0-9]{4}\\b/u.exec(message)?.[0],
+        fixtureCode: /\\b(?:CONTRACT_FINANCE|ORDINARY_LOAN|AFFILIATE)_[A-Z0-9_]+\\b/u.exec(message)?.[0],
+        failedTest: first ?''')
     start = text.index('  for (const [file, count, pattern] of profile.specs) {')
     end = text.index('  const closed = await context.sql(noRolesSql);', start)
     role_cleanup = '''  await context.sql(`BEGIN;

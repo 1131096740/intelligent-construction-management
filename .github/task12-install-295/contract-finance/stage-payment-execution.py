@@ -724,7 +724,12 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         ('const install=paymentRefund353?withCombinedPaymentRefund353ForRestore:', 'const install=voucher354?withCombinedVoucher354ForRestore:paymentRefund353?withCombinedPaymentRefund353ForRestore:'),
         ('receipt.restore?.expense353?.refundGuardCatalogMatched', "receipt.restore?.[voucher354?'expense354':'expense353']?.refundGuardCatalogMatched"),
         ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", "const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});\n        return voucher354?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>context.withSourceClearingRead(run)):run();"),
-        ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';")]:
+        ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';"),
+        ('psqlObservation:error.psqlObservation};', '''psqlObservation:error.psqlObservation};
+  if(voucher354 && receipt.failure.stage==='BACKUP294_ORIGINAL_LOAN') {
+    const {compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames}=error;
+    receipt.failure.loan={compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames};
+  }''')]:
         if restore_entry.count(before)!=1:
             raise SystemExit('BACKUP354_ENTRY_ANCHOR')
         restore_entry=restore_entry.replace(before,after,1)
