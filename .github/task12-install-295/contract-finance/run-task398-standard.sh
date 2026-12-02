@@ -170,6 +170,8 @@ if (( count >= 330 )); then
       fi
       if (( count == 354 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-354.patch"
+        patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-voucher-owner.patch"
+        python3 "$plan/stage-task398-voucher-actors.py" "$work" standard
         node - "$runner" "$candidate/candidate-ledger-replacements.json" <<'JS'
 const fs=require('node:fs');const [file,map]=process.argv.slice(2);let text=fs.readFileSync(file,'utf8');
 for(const [before,after] of Object.entries(JSON.parse(fs.readFileSync(map,'utf8')))) text=text.split(before).join(after);
@@ -323,12 +325,12 @@ if (( count >= 334 )); then
 fi
 if (( count == 354 )); then
   for i in "${!args[@]}"; do
-    for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+    for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs payment-execution-349.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-execution-352.cjs payment-refund-353-profile.cjs; do
       old_mount="type=bind,src=$plan/$file,dst=/qualification/$file,readonly"
       if [[ ${args[$i]} == "$old_mount" && -f $candidate/$file ]]; then args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"; fi
     done
   done
-  for file in payment-execution-349.cjs payment-execution-350.cjs payment-execution-352.cjs payment-execution-353.cjs finance-adjacent-payment-353.cjs; do
+  for file in payment-execution-350.cjs payment-execution-353.cjs finance-adjacent-payment-353.cjs; do
     source_file="$plan/$file"; if [[ -f $candidate/$file ]]; then source_file="$candidate/$file"; fi
     args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
   done
@@ -346,10 +348,20 @@ for file in "${overlay_files[@]}"; do
   args+=(--mount "type=bind,src=$work/$file,dst=/qualification/workspace/$file,readonly")
 done
 
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The local 354 postmaster uses only its own container loopback and tmpfs.
+if [[ $count != 354 || ${GITHUB_ACTIONS:-} == true ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 exit_code=0
 docker run "${args[@]}" --entrypoint node "$image" /qualification/task398-standard-entry.cjs ${variant_args[@]+"${variant_args[@]}"} > "$work/private.stdout" 2> "$work/private.stderr" || exit_code=$?
+if [[ ! -s $work/private.stdout ]]; then
+  if grep -Fq 'Duplicate mount point:' "$work/private.stderr"; then
+    printf '%s_DUPLICATE_DOCKER_MOUNT\n' "$purpose" >&2
+  fi
+  printf '%s_NO_RECEIPT container_exit=%s %s\n' "$purpose" "$exit_code" "$work" >&2
+  exit 1
+fi
 tail -n 1 "$work/private.stdout" > "$work/receipt.json"
 node -e '
   const row=require(process.argv[1]);

@@ -68,6 +68,8 @@ if [[ $count == 354 ]]; then
   candidate="$work/candidate"
   python3 "$base/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$common" "$candidate" --voucher-354
   patch --batch --forward --fuzz=0 --silent "$work/services/api/prisma/run-task398-shared-standard-local.cjs" < "$plan/completion354.patch"
+  patch --batch --forward --fuzz=0 --silent "$work/services/api/prisma/run-task398-shared-standard-local.cjs" < "$base/task398-voucher-owner.patch"
+  python3 "$base/stage-task398-voucher-actors.py" "$work" browser-completion
   [[ $(sha256sum "$entry" | cut -d' ' -f1) == e07c5b2f0e4ab74d622b0fd083baca5471fcc129977b48177863f761dfefcf0e ]] || exit 65
   cp "$entry" "$work/entry.cjs"
   patch --batch --forward --fuzz=0 --silent "$work/entry.cjs" < "$plan/completion354-entry.patch"
@@ -89,6 +91,7 @@ assert.equal(outer.installOnly295.count,`]
 ]) {assert.equal(text.split(a).length,2,'BROWSER_354_VERIFIER_ANCHOR');text=text.replace(a,b);}fs.writeFileSync(out,text);
 JS
   verifier="$work/verify-receipts.cjs"
+  chmod 0644 "$entry" "$verifier"
 fi
 
 installer="$common/installer.cjs"
@@ -186,8 +189,11 @@ for file in "${overlay_files[@]}"; do
   args+=(--mount "type=bind,src=$work/$file,dst=/qualification/workspace/$file,readonly")
 done
 
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The local 354 postmaster uses only its own container loopback and tmpfs.
+if [[ $count != 354 || ${GITHUB_ACTIONS:-} == true ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 exit_code=0
 docker run "${args[@]}" --entrypoint node "$image" /qualification/task398-completion-entry.cjs   > "$work/private.stdout" 2> "$work/private.stderr" || exit_code=$?
 tail -n 1 "$work/private.stdout" > "$work/receipt.json"

@@ -135,6 +135,8 @@ assert.equal(text.split(anchor).length,2);
 text=text.replace(anchor,` if(exact354&&(voucher?.count!==354||voucher.sameIdentity!==true||voucher.sourceTree!==forward.sourceTree||voucher.ledgerSha256!=="${require(profileFile).prefixes[354]}"||voucher.tails?.length!==1)) throw Error("TASK398_CASH_PRINCIPAL_354_SCOPE");\n`+anchor);
 fs.writeFileSync(file,text);
 JS
+        patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-voucher-owner.patch"
+        python3 "$plan/stage-task398-voucher-actors.py" "$work" cash
       fi
     fi
     node --check "$runner"
@@ -261,8 +263,11 @@ for file in "${overlay_files[@]}"; do
   args+=(--mount "type=bind,src=$work/$file,dst=/qualification/workspace/$file,readonly")
 done
 
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The local 354 postmaster uses only its own container loopback and tmpfs.
+if [[ $count != 354 || ${GITHUB_ACTIONS:-} == true ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 exit_code=0
 docker run "${args[@]}" --entrypoint node "$image" /qualification/task398-cash-principal-entry.cjs "$scope" > "$work/private.stdout" 2> "$work/private.stderr" || exit_code=$?
 tail -n 1 "$work/private.stdout" > "$work/receipt.json"
