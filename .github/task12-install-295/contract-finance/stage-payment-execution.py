@@ -710,7 +710,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         ("(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,base);", "(signedProfile??require('./expense-witness-'+count+'-profile.cjs')).assertSource(source,voucher354?source.sourceSha:base);"),
         ('const install=paymentRefund353?withCombinedPaymentRefund353ForRestore:', 'const install=voucher354?withCombinedVoucher354ForRestore:paymentRefund353?withCombinedPaymentRefund353ForRestore:'),
         ('receipt.restore?.expense353?.refundGuardCatalogMatched', "receipt.restore?.[voucher354?'expense354':'expense353']?.refundGuardCatalogMatched"),
-        ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", "const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});\n        return voucher354?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),run):run();"),
+        ("return runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});", "const run=()=>runBackup320(context,receipt,{forward320:terminal,namedRoles:ctx=>namedRoles(ctx,terminal),\n          textDirectSource:textDirect330?source:undefined});\n        return voucher354?require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>context.withSourceClearingRead(run)):run();"),
         ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';")]:
         if restore_entry.count(before)!=1:
             raise SystemExit('BACKUP354_ENTRY_ANCHOR')
@@ -723,10 +723,39 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
             assertLive();
             return sql(`CREATE DATABASE contract_restored OWNER ${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';`,
               {database:'postgres',extra:adminPeer});
+          },withSourceClearingRead:async consumeRestore=>{
+            assertLive();
+            const snapshot=()=>jsonSql(`SELECT json_agg(json_build_array(c.relname,c.relowner::text,c.relacl::text) ORDER BY c.relname)
+              FROM pg_class c WHERE c.oid IN (${voucherRestoreClearingTables.map(table=>"'"+table+"'::regclass").join(',')})
+                AND c.relowner='jg_pol275_owner'::regrole;`,{extra:adminPeer});
+            const baseline=await snapshot();
+            need(Array.isArray(baseline)&&baseline.length===voucherRestoreClearingTables.length,'BACKUP354_CLEARING_SOURCE');
+            await sql(`GRANT SELECT ON TABLE ${voucherRestoreClearingTables.join(',')} TO ${owner} WITH GRANT OPTION;`,{extra:adminPeer});
+            try { return await consumeRestore(); }
+            finally {
+              await sql(`REVOKE SELECT ON TABLE ${voucherRestoreClearingTables.join(',')} FROM ${owner} RESTRICT;`,{extra:adminPeer});
+              need(equal(await snapshot(),baseline),'BACKUP354_CLEARING_SOURCE_RESTORED');
+            }
+          },restoreSchema:async (section,file)=>{
+            assertLive();
+            need(['pre-data','post-data'].includes(section)&&['contract-business.dump','owner-technical-schema.dump'].some(name=>abs(name)===file),
+              'BACKUP354_SCHEMA_RESTORE_SCOPE');
+            runCommand('pg_restore',['--dbname','contract_restored','--exit-on-error','--single-transaction','--section='+section,file],
+              {extra:{...adminPeer,PGPORT:String(port)}});
+            if(section==='pre-data'&&file===abs('contract-business.dump'))
+              await sql(`BEGIN;
+                GRANT SELECT ON TABLE ${voucherRestoreClearingTables.join(',')} TO ${owner};
+                GRANT INSERT ON TABLE ${voucherRestoreClearingTables.join(',')} TO ${owner} WITH GRANT OPTION;
+                COMMIT;`,{database:'contract_restored',extra:adminPeer});
           }}:{}),
           """
-    restore_installer.write_text(contents.replace(context_sql, restore_target + context_sql, 1) + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '1aa422290416a3ad7d8defffefbdda9c7ddafe939966937a5d1c72771a7f7f63':
+    restore_clearing = "\nconst voucherRestoreClearingTables=['Coverage','DecisionSeal','DefinitionReversal','Item','Resolution','ResolutionLine','Revision']\n  .map(name=>'public.\"ClearingReconciliation'+name+'\"');\n"
+    restore_peer_route = "local postgres,'+database+' postgres peer\\n"
+    if contents.count(restore_peer_route) != 1:
+        raise SystemExit('BACKUP354_RESTORE_TARGET_PEER')
+    restore_contents = contents.replace(restore_peer_route, "local postgres,'+database+',contract_restored postgres peer\\n", 1)
+    restore_installer.write_text(restore_contents.replace(context_sql, restore_target + context_sql, 1) + restore_tail + restore_clearing)
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'b402e240a25781ed7293607c76b63352f03e688eea6572c2bb559ef481f6f897':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

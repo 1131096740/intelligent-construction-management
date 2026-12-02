@@ -168,6 +168,9 @@ for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.jso
     text=once(text,'c.relowner=10','c.relowner=current_user::regrole::oid');
     text=once(text,`sql(owner,source,\`CREATE DATABASE \${restoreDb} OWNER \${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';\`);`,
       'await context.createRestoreDatabase();');
+    text=once(text,"invoke(owner,restoreDb,'pg_restore',[...options,'--section='+section,file],undefined,undefined,label);",
+      'await context.restoreSchema(section,file);');
+    text=once(text,"    const options=['--dbname',restoreDb,'--exit-on-error','--single-transaction'];\n",'');
   }
   fs.writeFileSync(path.join(dst,name),text);
 }

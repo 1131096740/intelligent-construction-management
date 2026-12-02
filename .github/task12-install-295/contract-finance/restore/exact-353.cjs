@@ -87,7 +87,7 @@ function candidate354(profile){
     return {...receipt.voucher354Forward,sameBaseB7:true};
   }
   const upwardPostimages={jg_upward_archive_catalog_projection_v2:'76fce2bd6539726d814729fb1f573ea636cfd083e82a720ba474ad2c8f66c7f5',jg_upward_direct_archive_admission_v1:'890eef9a48268108be97ae86791d1e46ac28c6d1667622df20e02b302bf20b90'};
-  return {upwardPostimages,fixtureSha,fixtureSourceSha256,installerSha256:'1aa422290416a3ad7d8defffefbdda9c7ddafe939966937a5d1c72771a7f7f63',hash,assertLedger:ledger354,assertMigrationBytes:migrationBytes354,forward:forward354,
+  return {upwardPostimages,fixtureSha,fixtureSourceSha256,installerSha256:'b402e240a25781ed7293607c76b63352f03e688eea6572c2bb559ef481f6f897',hash,assertLedger:ledger354,assertMigrationBytes:migrationBytes354,forward:forward354,
     portableCatalog,assertRestoredCatalog,assertRestoredSignedCatalog,refundGuardCatalogSql,assertRestoredRefundGuards};
 }
 module.exports={fixtureSha,fixtureSourceSha256,installerSha256,hash,assertLedger,assertMigrationBytes,forward,portableCatalog,assertRestoredCatalog,assertRestoredSignedCatalog,refundGuardCatalogSql,assertRestoredRefundGuards,candidate354};
