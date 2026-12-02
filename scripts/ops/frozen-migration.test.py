@@ -337,7 +337,7 @@ class FrozenMigrationTest(unittest.TestCase):
             calls.append(cmd[0])
             if cmd[0] == fail_at:
                 raise ValueError('fake failure')
-            if cmd[0] == 'runuser':
+            if cmd[0] == '/usr/sbin/runuser':
                 return json.dumps({'identity': (['otherdb', *identity[1:]] if admin_mismatch else identity) + ['123456789'], 'writers': writers, 'adminPeer': admin_peer, 'ownerOid': '1234', 'namespaceOid': '2200'}).encode()
             return b''
         def query(env, sql):
@@ -372,18 +372,18 @@ class FrozenMigrationTest(unittest.TestCase):
     def test_staged_migration_unavailable_runs_no_migration_or_grants(self):
         calls, ok = self.simulate()
         self.assertFalse(ok)
-        self.assertEqual([Path(x).name for x in calls if x != 'runuser'], [])
+        self.assertEqual([Path(x).name for x in calls if x != '/usr/sbin/runuser'], [])
         self.assertFalse(any('systemctl' in x for x in calls))
     def test_prepare_frozen_mode_stops_after_capture_and_never_runs_grants(self):
         calls, ok = self.simulate(preparing=True)
         self.assertTrue(ok)
         self.assertIn('prepare', calls)
-        self.assertEqual([Path(x).name for x in calls if x not in ('runuser', 'prepare')], [])
+        self.assertEqual([Path(x).name for x in calls if x not in ('/usr/sbin/runuser', 'prepare')], [])
     def test_single_call_capture_reaches_closed_adapter_without_grants(self):
         calls, ok = self.simulate(frozen_migrate=True)
         self.assertFalse(ok)
         self.assertIn('prepare', calls)
-        self.assertEqual([Path(x).name for x in calls if x not in ('runuser', 'prepare')], [])
+        self.assertEqual([Path(x).name for x in calls if x not in ('/usr/sbin/runuser', 'prepare')], [])
         self.assertEqual(m._frozen_captures, {})
     def test_isolated_session_requires_order_and_never_reads_production_config(self):
         candidate = 'a' * 40
@@ -769,7 +769,9 @@ class FrozenMigrationTest(unittest.TestCase):
                  patch.object(m.subprocess, 'run', return_value=m.subprocess.CompletedProcess([], 0, b'')):
                 output = m.observe_isolated_database_restore(lambda: guards.append(True), 'a' * 40, *files.values(), references=references)
                 self.assertEqual(len(guards), 2)
-                self.assertEqual(popen.call_args.args[0][-1], '--observe-frozen-restore')
+                command = popen.call_args.args[0]
+                self.assertEqual(command[0:7], ['/usr/bin/unshare', '--mount', '--net', '--ipc', '--pid', '--fork', '--kill-child=KILL'])
+                self.assertEqual(command[-2:], ['--native-restore-worker', child.request['tempPath']])
                 self.assertEqual(child.request['dumpSha256'], hashes['dump'])
                 return output
         self.assertEqual(execute(receipt)['completedMigrations'], 197)
@@ -793,13 +795,17 @@ class FrozenMigrationTest(unittest.TestCase):
         with patch.object(m.shutil, 'which', return_value='/node'), \
              patch.object(m, 'private_file_sha256', return_value='a' * 64), \
              patch.object(m.subprocess, 'Popen', return_value=child), \
-             patch.object(m.subprocess, 'run', return_value=m.subprocess.CompletedProcess([], 0, b'')) as docker, \
              patch.object(m.os, 'killpg') as kill:
             with self.assertRaisesRegex(ValueError, 'outcome unknown'):
                 m.observe_isolated_database_restore(lambda: None, 'a' * 40, '/dump', '/globals', '/catalog')
             kill.assert_called_once_with(child.pid, m.signal.SIGTERM)
-            self.assertGreaterEqual(docker.call_count, 2)
             self.assertFalse(Path(child.request['tempPath']).exists())
+
+    def test_native_restore_setup_rejects_a_host_process_before_mounting(self):
+        with patch.object(m.os, 'getpid', return_value=77), patch.object(m.subprocess, 'run') as mount:
+            with self.assertRaisesRegex(ValueError, 'private native restore namespace required'):
+                m.enter_native_restore(Path('/tmp/jg-frozen-restore-fixture'))
+            mount.assert_not_called()
 
     def test_restore_real_sigterm_terminates_child_and_reports_unknown(self):
         program = r'''

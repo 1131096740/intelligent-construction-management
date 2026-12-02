@@ -10,6 +10,7 @@ destination=$4
 target=contract-finance-api
 case "$profile" in
   api) tools_profile=deps ;;
+  rehearsal) tools_profile=deps; target=contract-finance-rehearsal ;;
   browser) tools_profile=browser-tools ;;
   mobile) tools_profile=mobile-tools ;;
   restore) tools_profile=browser-tools; target=contract-finance-restore ;;
@@ -35,6 +36,15 @@ awk '
   END {if (count != 1) exit 1}
 ' "$context/Dockerfile" > "$destination/Dockerfile"
 cat "$plan/workspace.Dockerfile" >> "$destination/Dockerfile"
+if [[ $profile == rehearsal ]]; then
+  cat >> "$destination/Dockerfile" <<'REHEARSAL'
+
+FROM contract-finance-api AS contract-finance-rehearsal
+# The release verifier reads Git blobs and checks the mounted checkout at /candidate.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+ && git config --system --add safe.directory /candidate
+REHEARSAL
+fi
 
 # Label the exact materialized source tree and transport recipe independently of Docker's local image ID.
 context_sha=$(node "$plan/context-sha.cjs" "$context" "$destination/Dockerfile" "$prepared/source.json")

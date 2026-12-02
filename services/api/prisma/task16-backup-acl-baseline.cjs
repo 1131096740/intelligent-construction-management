@@ -219,6 +219,38 @@ function frozenAclSnapshotSql(runtime){
   CROSS JOIN (VALUES('SELECT'),('INSERT'),('UPDATE'),('REFERENCES')) v(privilege)
   WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND has_column_privilege(current_setting('jg.runtime'),c.oid,a.attnum,v.privilege)));`;
 }
+function restoreNativeFrozenDatabase({root,token,dump,lines,catalog,dumpSha256,globalsSha256,catalogSha256}){
+ need(process.platform==='linux'&&process.pid===1&&process.getuid()===0&&typeof root==='string'&&
+  /^\/tmp\/jg-frozen-restore-[A-Za-z0-9_-]+$/u.test(root)&&fs.realpathSync(root)===root&&
+  typeof token==='string'&&/^[a-f0-9]{64}$/u.test(token),'ISOLATED');
+ const env={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C',HOME:'/work'};
+ function pg(program,args,input,timeout=180000){
+  const command=['--no-new-privs','--','/usr/sbin/chroot','--userspec=jg_restore:jg_restore','--groups=jg_restore',
+   root,'/usr/lib/postgresql/16/bin/'+program,...args];
+  const result=spawnSync('/usr/bin/setpriv',command,{input,encoding:'utf8',env,timeout,maxBuffer:16*1024*1024});
+  need(!result.error&&result.status===0,'ISOLATED');return result.stdout.trim();
+ }
+ const cluster=token.slice(0,48);
+ pg('initdb',['-D','/work/db','-U','postgres','--auth-local=trust','--auth-host=reject','--locale=C','--encoding=UTF8','--no-sync']);
+ const options="-c listen_addresses='' -c unix_socket_directories=/work -c unix_socket_permissions=0700 -c port=5432 -c cluster_name="+cluster;
+ pg('pg_ctl',['start','-D','/work/db','-l','/work/server.log','-w','-t','30','-o',options]);
+ const stop=()=>pg('pg_ctl',['stop','-D','/work/db','-m','fast','-w','-t','30']);
+ const connect=['-h','/work','-p','5432','-U','postgres'];
+ const sql=(text,db='rehearsal')=>pg('psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1',...connect,'-d',db],text);
+ try{
+  const server=JSON.parse(sql("SELECT json_build_array(current_setting('cluster_name'),current_setting('data_directory'),inet_server_addr() IS NULL,current_setting('server_version_num')::int / 10000);",'postgres'));
+  need(JSON.stringify(server)===JSON.stringify([cluster,'/work/db',true,16]),'TARGET');
+  sql(lines.filter(line=>line!=='CREATE ROLE postgres;').join('\n')+'\nCREATE DATABASE rehearsal OWNER '+ident(catalog.owner)+';','postgres');
+  pg('pg_restore',[...connect,'-w','-d','rehearsal','--exit-on-error'],dump,300000);
+  const snapshot=JSON.parse(sql(frozenAclSnapshotSql(catalog.runtime)).split('\n').at(-1));
+  const baseline=freeze({...snapshot,runtimeName:catalog.runtime,databaseOwnerName:catalog.owner,dumpSha256,globalsSha256,catalogSha256,
+   sameSnapshot:false,scope:'FROZEN_RESTORE_OBSERVATION_ONLY',oidScope:'isolated restored instance only'});
+  const identify=()=>JSON.parse(sql("SELECT json_build_object('databaseOid',d.oid::text,'ownerOid',d.datdba::text,'namespaceOid',to_regnamespace('public')::oid::text,'adminOid',current_user::regrole::oid::text,'started',extract(epoch from pg_postmaster_start_time())::numeric::text,'systemIdentifier',(SELECT system_identifier::text FROM pg_control_system()),'cluster',current_setting('cluster_name'),'privateSocket',inet_server_addr() IS NULL) FROM pg_database d WHERE datname=current_database();"));
+  const identity=identify();need(identity.cluster===cluster&&identity.privateSocket===true,'TARGET');
+  proofs.add(baseline);targets.set(baseline,{native:{sql,identify,stop},identity,owner:catalog.owner});
+  return baseline;
+ }catch(error){stop();throw error;}
+}
 function createBackupAclBaseline({dumpPath,dumpSha256,globalsPath,globalsSha256,catalogPath,catalogSha256,scope,retainTarget=false,syntheticProof,sourceSha,frozenProof,frozenTempPath,frozenRunToken}){
  // A frozen-point claim needs the separate, verified freeze receipt; until
  // that producer is connected, accept online rehearsal material only.
@@ -228,21 +260,20 @@ function createBackupAclBaseline({dumpPath,dumpSha256,globalsPath,globalsSha256,
  need(catalog&&typeof catalog.runtime==='string'&&typeof catalog.owner==='string'&&catalog.runtime!==catalog.owner&&catalog.runtimeExists===true&&
   catalog.apiExists===true&&catalog.apiRole===catalog.runtime&&[catalog.runtime,catalog.owner].every(x=>/^[a-z_][a-z0-9_$]{0,62}$/u.test(x)),'ROLES');
  const lines=globals.toString('utf8').split('\n');need(lines.filter(x=>x==='CREATE ROLE postgres;').length===1&&!/\bPASSWORD\b/iu.test(globals.toString('utf8')),'ROLES');
+ if(scope==='FROZEN_RESTORE_OBSERVATION_ONLY')return restoreNativeFrozenDatabase({root:frozenTempPath,token:frozenRunToken,dump,lines,catalog,dumpSha256,globalsSha256,catalogSha256});
  const docker=['/usr/local/bin/docker','/usr/bin/docker'].find(file=>fs.existsSync(file));need(docker,'DOCKER');
  let adopted;
- let temp;
- if(scope==='FROZEN_RESTORE_OBSERVATION_ONLY'){
-  need(typeof frozenTempPath==='string'&&path.isAbsolute(frozenTempPath)&&path.basename(frozenTempPath).startsWith('jg-frozen-restore-')&&typeof frozenRunToken==='string'&&/^[a-f0-9]{64}$/u.test(frozenRunToken),'INPUT');
-  const st=fs.lstatSync(frozenTempPath);need(st.isDirectory()&&!st.isSymbolicLink()&&st.uid===process.getuid()&&(st.mode&0o077)===0&&fs.readdirSync(frozenTempPath).length===0,'FILE');temp=frozenTempPath;
- }else{temp=fs.mkdtempSync(path.join(os.tmpdir(),'jg-backup-acl-'));fs.chmodSync(temp,0o700);}
- const snapshot=path.join(temp,'snapshot.dump');fs.writeFileSync(snapshot,dump,{mode:0o600});let cid,cleanupError=false,retained=false;
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'jg-backup-acl-'));fs.chmodSync(temp,0o700);
+ const snapshot=path.join(temp,'snapshot.dump');
+ if(!retainTarget)fs.writeFileSync(snapshot,dump,{mode:0o600});
+ let cid,cleanupError=false,retained=false;
  const env={PATH:'/usr/local/bin:/usr/bin:/bin',LANG:'C',LC_ALL:'C'};
  function run(args,input,timeout=180000){const p=spawnSync(docker,args,{input,encoding:'utf8',env,timeout,maxBuffer:16*1024*1024});need(!p.error&&p.status===0&&typeof p.stdout==='string','ISOLATED');return p.stdout.trim();}
  try{
   const image=retainTarget?(synthetic?.image??TARGET_IMAGE):IMAGE;need(run(['image','inspect',image,'--format','{{.Id}}'])===image,'IMAGE');
   const startup="openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/key -out /tmp/cert -days 1 -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' >/dev/null 2>&1; chmod 600 /tmp/key; chown postgres:postgres /tmp/key /tmp/cert; docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/cert -c ssl_key_file=/tmp/key -c listen_addresses=127.0.0.1";
   if(synthetic?.expenseLane||synthetic?.paymentValid){need(retainTarget,'TARGET');adopted=syntheticFixture.takeTarget(syntheticProof);cid=adopted.cid;need(adopted.image===image,'TARGET');}
-  cid=adopted?adopted.cid:retainTarget?run(['run','-d','--rm','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',...(scope==='FROZEN_RESTORE_OBSERVATION_ONLY'?['--label','jg.frozen.restore='+frozenRunToken]:[]),
+  cid=adopted?adopted.cid:retainTarget?run(['run','-d','--rm','--platform','linux/amd64','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
    '--user','999:999','--tmpfs','/tmp:rw,nosuid,nodev,size=2g,mode=1777,uid=999,gid=999','--entrypoint','sleep',image,'1800']):
    run(['run','-d','--rm','--network','none','-e','POSTGRES_HOST_AUTH_METHOD=trust','-v',snapshot+':/snapshot.dump:ro',image,'sh','-c',startup]);
   need(/^[a-f0-9]{64}$/u.test(cid),'ISOLATED');
@@ -302,6 +333,7 @@ function waitAccountTargetRemoved(target,run=spawnSync,pause=()=>Atomics.wait(ne
 }
 function closeBackupAclTarget(baseline){
  const target=targets.get(baseline);need(target,'TARGET');
+ if(target.native){target.native.stop();targets.delete(baseline);return;}
  if(!target.stopped){const p=spawnSync(target.docker,['stop',target.cid],{env:target.env,timeout:30000});
   if(p.error||p.status!==0)throw Error('TASK16_BACKUP_ACL_CLEANUP_UNKNOWN');target.stopped=true;}
  if(target.accountBatch)waitAccountTargetRemoved(target);
@@ -313,6 +345,7 @@ function assertBackupAclTarget(baseline,identity){
   frozen.resource.assertBackupAclTarget(frozen.target,identity);return true;}
  const t=targets.get(baseline);need(t&&!t.stopped&&!t.invalid&&identity&&identity.database==='rehearsal'&&identity.databaseOid===t.identity.databaseOid&&
   identity.ownerOid===t.identity.ownerOid&&identity.systemIdentifier===t.identity.systemIdentifier,'TARGET');
+ if(t.native){need(require('node:util').isDeepStrictEqual(t.native.identify(),t.identity),'TARGET');return true;}
  const p=spawnSync(t.docker,['inspect','--format','{{.Image}} {{.HostConfig.NetworkMode}} {{.State.Running}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}}',t.cid],{env:t.env,encoding:'utf8',timeout:10000});
  need(!p.error&&p.status===0&&p.stdout.trim()===`${t.image} none true true 999:999`,'TARGET');
  const sql="SELECT json_build_object('databaseOid',(SELECT oid::text FROM pg_database WHERE datname=current_database()),'systemIdentifier',(SELECT system_identifier::text FROM pg_control_system()),'ownerOid',(SELECT datdba::text FROM pg_database WHERE datname=current_database()),'namespaceOid',to_regnamespace('public')::oid::text,'adminOid',current_user::regrole::oid::text,'started',extract(epoch from pg_postmaster_start_time())::numeric::text,'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()));";
@@ -397,6 +430,7 @@ function runBackupAclTargetSql(baseline,identity,actor,sql,{runtimeRole=false,ad
  if(frozen){need(!adminPeer&&!expectedPeerRollback,'TARGET');return frozen.resource.runBackupAclTargetSql(frozen.target,identity,actor,sql,{runtimeRole});}
  const t=targets.get(baseline);
  need(['owner','admin'].includes(actor)&&typeof runtimeRole==='boolean'&&typeof adminPeer==='boolean'&&typeof expectedPeerRollback==='boolean'&&typeof sql==='string'&&Buffer.byteLength(sql)<=16*1024*1024,'TARGET');
+ if(t.native){need(actor==='admin'&&!runtimeRole&&!adminPeer&&!expectedPeerRollback,'TARGET');return t.native.sql(sql);}
  if(adminPeer)need(t.synthetic&&baseline.scope==='SYNTHETIC_TEST_ONLY'&&t.adminPeerEnabled===true&&actor==='admin'&&!runtimeRole,'SYNTHETIC_TARGET');
  if(expectedPeerRollback)need(adminPeer&&sql.split('SYNTHETIC_PEER_FORCED_ROLLBACK').length===2,'SYNTHETIC_TARGET');
  let p;
@@ -517,8 +551,8 @@ const ONLINE_DUMP='83c2b8e05ef700f1868c92fcf9e701b8c6b89410fbb92c14c6bcbdf1a21ae
 const REMOTE_READER_COMPARE=String.raw`
 import hashlib,hmac,os,re,stat,subprocess,sys,urllib.parse
 try:
- want=sys.stdin.buffer.read(66).strip()
- if not re.fullmatch(rb'[a-f0-9]{64}',want): raise ValueError()
+ choices=sys.stdin.buffer.read(8193).splitlines()
+ if not 1<=len(choices)<=64 or len(set(choices))!=len(choices) or not all(re.fullmatch(rb'[a-f0-9]{64}',c) for c in choices): raise ValueError()
  fd=os.open('/etc/machine-id',os.O_RDONLY|os.O_NOFOLLOW)
  try: machine=os.read(fd,256).strip()
  finally: os.close(fd)
@@ -550,9 +584,21 @@ try:
  sql="BEGIN READ ONLY; SELECT encode(sha256(convert_to(system_identifier::text||'|'||current_database()||'|public','UTF8')),'hex')='90e196a0abec5871d16acf38c54f4a496f749b498aaa53dbccd21c0cd75fdeb9' FROM pg_control_system(); ROLLBACK;"
  q=subprocess.run(['/usr/sbin/runuser','-u','postgres','--','/usr/bin/psql','-X','-qAt','-w','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-p','5432','-d',db],input=sql.encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'})
  if q.returncode!=0 or q.stdout.strip()!=b't': raise ValueError()
- print('SAME' if hmac.compare_digest(hashlib.sha256(role.encode('utf8')).hexdigest().encode(),want) else 'DIFFERENT')
+ actual=hashlib.sha256(role.encode('utf8')).hexdigest().encode()
+ match=next((i for i,c in enumerate(choices) if hmac.compare_digest(actual,c)),None)
+ print('DIFFERENT' if match is None else 'SAME' if len(choices)==1 else 'MATCH '+str(match))
 except BaseException: print('UNKNOWN')
 `;
+function matchedOnlineBackupRole(digests){
+ const encoded=Buffer.from(REMOTE_READER_COMPARE).toString('base64');
+ const command=`'exec(__import__("base64").b64decode("${encoded}"))'`;
+ const p=spawnSync('/usr/bin/ssh',['-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ClearAllForwardings=yes','-o','ConnectTimeout=10',
+  'jgzg-prod','sudo','-n','/usr/bin/python3','-I','-B','-c',command],{input:digests.join('\n')+'\n',encoding:'utf8',timeout:50000,maxBuffer:1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
+ need(!p.error&&p.status===0,'PROOF');
+ if(digests.length===1){need(p.stdout==='SAME\n','PROOF');return digests[0];}
+ const result=/^MATCH (0|[1-9]\d?)\n$/u.exec(p.stdout);
+ need(result&&Number(result[1])<digests.length,'PROOF');return digests[Number(result[1])];
+}
 function createOnlineBackupReader(baseline,identity){
  assertBackupAclTarget(baseline,identity);need(baseline.scope==='ONLINE_REHEARSAL_ONLY'&&baseline.dumpSha256===ONLINE_DUMP&&
   baseline.globalsSha256==='ea63c7fe115b477be2dbb6dc3d55ae1dd6ff8a776e2e60186201779e11508813'&&
@@ -567,11 +613,7 @@ function createOnlineBackupReader(baseline,identity){
  const names=['jg_contract_direct_review_retention_binding_v1','jg_contract_direct_archive_binding_v1','jg_contract_direct_archive_retention_binding_v1'];
  need(Array.isArray(rows)&&rows.length===3&&new Set(rows.map(x=>x.object)).size===3&&rows.every(x=>names.includes(x.object)&&x.valid===true&&x.caller===false&&
   typeof x.name==='string'&&/^[a-z_][a-z0-9_$]{0,62}$/u.test(x.name)&&/^[1-9][0-9]{0,9}$/u.test(x.oid)&&x.name===rows[0].name&&x.oid===rows[0].oid),'PROOF');
- const encoded=Buffer.from(REMOTE_READER_COMPARE).toString('base64');
- const command=`'exec(__import__("base64").b64decode("${encoded}"))'`;
- const p=spawnSync('/usr/bin/ssh',['-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ClearAllForwardings=yes','-o','ConnectTimeout=10',
-  'jgzg-prod','sudo','-n','/usr/bin/python3','-I','-B','-c',command],{input:sha(rows[0].name)+'\n',encoding:'utf8',timeout:50000,maxBuffer:1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
- need(!p.error&&p.status===0&&p.stdout==='SAME\n','PROOF');assertBackupAclTarget(baseline,identity);
+ matchedOnlineBackupRole([sha(rows[0].name)]);assertBackupAclTarget(baseline,identity);
  const proof=Object.freeze({status:'ONLINE_READER_NOT_FREEZE',executionAllowed:false});syntheticReaders.set(proof,{baseline,identity,oid:rows[0].oid});return proof;
 }
 function createFrozenBackupReader(baseline,identity){
@@ -1585,7 +1627,15 @@ function observeFrozenRestore(input){
  }finally{if(baseline)closeBackupAclTarget(baseline);}
 }
 module.exports=Object.freeze({createSynthetic197,inspectSynthetic197,closeSynthetic197,createBackupAclBaseline,createFrozenAclBaseline,bindFrozenAclPrefixLedger,frozenArchiveIsolation,assertBackupAclBaseline,assertBackupAclTarget,getBackupAclTargetIdentity,runBackupAclTargetSql,runBackupAclTargetPrisma,enableSyntheticAdminPeer,enableSyntheticOwnerScram,bindSyntheticArchiveScram,bindSyntheticRuntimeScram,createSyntheticBackupReader,createOnlineBackupReader,createFrozenBackupReader,requireBackupReaderOid,runSyntheticFunded354,runSyntheticPaymentFresh,runSyntheticFundV7,verifySyntheticPaymentRetained,runSyntheticRemainingSchemas354,runSyntheticRemainingFunds354,captureIssue413MultiWitness,verifyIssue413MultiWitness,verifySyntheticExpenseRecovery,issueSyntheticExpenseRecoveryProof,consumeSyntheticExpenseRecoveryProof,syntheticRecoveryExpectedLedger,verifySyntheticRecoveryOutside289,verifySyntheticRecoveryOutside354,captureIssue413ExpenseCheckpoint,captureIssue413SignedCheckpoint,captureIssue413HistoricalCheckpoint,captureIssue413B7,verifyIssue413B7,captureIssue413History,verifyIssue413History,verifySyntheticExpenseRetained,stageSyntheticExpenseApp,adaptIssue413Spec,runSyntheticIssue413,closeBackupAclTarget});
-if(require.main===module){
+if(require.main===module&&process.argv[2]==='--match-online-backup-role'){
+ try{
+  need(process.argv.length===4&&!process.stdout.isTTY,'INPUT');
+  const bytes=readPrivate(process.argv[3],require('./task16-isolated-cutover.cjs').onlineBackupDigests.globalsSha256);
+  const roles=[...bytes.toString('utf8').matchAll(/^CREATE ROLE ([a-z_][a-z0-9_$]{0,62});$/gmu)].map(match=>sha(match[1]));
+  need(roles.length>0&&roles.length<=64,'ROLES');
+  process.stdout.write(JSON.stringify({readerRoleSha256:matchedOnlineBackupRole(roles)})+'\n');
+ }catch{process.stderr.write('ISOLATED_REHEARSAL_BACKUP_ROLE_UNCONFIRMED\n');process.exitCode=1;}
+}else if(require.main===module){
  try{
   need(process.argv.length===3&&['--observe-frozen-restore','--source-acl-sql'].includes(process.argv[2]),'INPUT');
   const raw=fs.readFileSync(0);need(raw.length>0&&raw.length<=8192,'INPUT');

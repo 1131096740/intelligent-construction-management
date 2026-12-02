@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import select
 import secrets
@@ -521,7 +522,7 @@ def capture_frozen_role_materials(guard, target, identity, runtime, owner, priva
     acl_sql, roles_sql, other_acl_sql, objects_sql, reference_sql = queries['aclSql'], queries['roleSql'], queries['otherAclSql'], queries['aclObjectsSql'], queries['referenceCatalogSql']
     local = dict(ENV, PGHOST='/var/run/postgresql', PGPORT=str(target[1]), PGDATABASE=target[2], PGUSER='postgres')
     sql = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC'; " + ADMIN_IDENTITY_SQL + '; ' + roles_sql + '; ' + acl_sql + '; ' + other_acl_sql + '; ' + objects_sql + '; ' + reference_sql + '; ROLLBACK;'
-    raw = run(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], local, sql.encode())
+    raw = run(['/usr/sbin/runuser', '-u', 'postgres', '--', 'psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], local, sql.encode())
     lines = raw.decode().splitlines()
     if len(lines) != 7:
         raise ValueError('role snapshot unavailable')
@@ -707,6 +708,56 @@ def interruptible_restore(fn):
     return wrapped
 
 
+def enter_native_restore(root):
+    """PID 1 of a private Linux mount, network, IPC and PID namespace."""
+    if (sys.platform != 'linux' or os.geteuid() != 0 or os.getpid() != 1 or
+            root.parent != Path('/tmp') or not root.name.startswith('jg-frozen-restore-') or
+            root.resolve() != root or root.stat().st_uid != 0 or root.stat().st_mode & 0o077 or any(root.iterdir())):
+        raise ValueError('private native restore namespace required')
+    account = pwd.getpwnam('nobody')
+    if account.pw_uid == 0 or account.pw_uid == pwd.getpwnam('postgres').pw_uid or account.pw_gid == 0:
+        raise ValueError('separate restore identity required')
+    node = shutil.which('node', path=ENV['PATH'])
+    if not node:
+        raise ValueError('node unavailable')
+
+    def mount(*args):
+        subprocess.run(['/usr/bin/mount', *args], check=True, env=ENV,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+
+    # The database and its socket live in this namespace alone. The server
+    # sees distribution binaries and its scratch volume, never host PGDATA,
+    # service configuration, backup sources, sockets or the checkout.
+    mount('-t', 'tmpfs', '-o', 'mode=0755,size=2g,nosuid,nodev', 'tmpfs', str(root))
+    (root / 'usr').mkdir()
+    (root / 'usr').chmod(0o755)
+    for name in ('usr/bin', 'usr/lib', 'usr/lib64', 'usr/sbin', 'usr/share', 'lib', 'lib64', 'bin', 'sbin'):
+        source, target = Path('/') / name, root / name
+        if source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        elif source.is_dir():
+            target.mkdir()
+            mount('-o', 'bind,ro,nosuid,nodev', str(source), str(target))
+    for name in ('etc', 'dev', 'dev/shm', 'tmp', 'work'):
+        (root / name).mkdir()
+    for name in ('etc', 'dev'):
+        (root / name).chmod(0o755)
+    for name in ('null', 'zero', 'random', 'urandom'):
+        target = root / 'dev' / name
+        target.touch()
+        mount('--bind', '/dev/' + name, str(target))
+    (root / 'dev/shm').chmod(0o1777)
+    (root / 'tmp').chmod(0o1777)
+    (root / 'work').chmod(0o700)
+    os.chown(root / 'work', account.pw_uid, account.pw_gid)
+    (root / 'etc/passwd').write_text(f'root:x:0:0::/:/bin/false\njg_restore:x:{account.pw_uid}:{account.pw_gid}::/work:/bin/false\n')
+    (root / 'etc/group').write_text(f'root:x:0:\njg_restore:x:{account.pw_gid}:\n')
+    for name in ('etc/passwd', 'etc/group'):
+        (root / name).chmod(0o644)
+    os.execve(node, [node, str(ROOT / 'services/api/prisma/task16-backup-acl-baseline.cjs'),
+                     '--observe-frozen-restore'], ENV)
+
+
 @interruptible_restore
 def observe_isolated_database_restore(guard, candidate, dump, globals_file, catalog_file, *, references=None, timeout_seconds=1800, _interrupt_state):
     """Run the fixed isolated restore child; this is not freeze admission."""
@@ -714,9 +765,6 @@ def observe_isolated_database_restore(guard, candidate, dump, globals_file, cata
         raise ValueError('invalid candidate')
     if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or not 0 < timeout_seconds <= 1800:
         raise ValueError('invalid restore timeout')
-    node = shutil.which('node', path=ENV['PATH'])
-    if not node:
-        raise ValueError('node unavailable')
     files = {'dump': Path(dump), 'globals': Path(globals_file), 'catalog': Path(catalog_file)}
     if any(not file.is_absolute() for file in files.values()):
         raise ValueError('invalid restore material')
@@ -733,11 +781,8 @@ def observe_isolated_database_restore(guard, candidate, dump, globals_file, cata
                 or private_file_sha256(references['manifestPath']) != references['manifestSha256']):
             raise ValueError('reference materials unavailable')
         request.update({key: str(value) for key, value in references.items()})
-    docker = shutil.which('docker', path=ENV['PATH'])
-    if not docker:
-        raise ValueError('isolation unavailable')
     token = secrets.token_hex(32)
-    temp = Path(tempfile.mkdtemp(prefix='jg-frozen-restore-'))
+    temp = Path(tempfile.mkdtemp(prefix='jg-frozen-restore-', dir='/tmp'))
     request.update(runToken=token, tempPath=str(temp))
     child = None
     try:
@@ -745,9 +790,11 @@ def observe_isolated_database_restore(guard, candidate, dump, globals_file, cata
             _interrupt_state['starting'] = False
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             raise InterruptedError('isolated restore interrupted; outcome unknown')
-        child = subprocess.Popen([node, str(ROOT / 'services/api/prisma/task16-backup-acl-baseline.cjs'),
-                                  '--observe-frozen-restore'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, env=ENV, start_new_session=True)
+        command = ['/usr/bin/unshare', '--mount', '--net', '--ipc', '--pid', '--fork', '--kill-child=KILL',
+                   '--mount-proc', '--propagation', 'private', '--', sys.executable, str(Path(__file__).resolve()),
+                   '--native-restore-worker', str(temp)]
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 env=ENV, start_new_session=True)
         _interrupt_state['starting'] = False
         if _interrupt_state['pending']:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -767,9 +814,8 @@ def observe_isolated_database_restore(guard, candidate, dump, globals_file, cata
             raise ValueError('isolated restore failed: ' + (match.group(1).decode() if match else 'UNKNOWN'))
         result = json.loads(output)
     finally:
-        # The random label and private directory belong solely to this parent.
-        # A killed docker client can leave a daemon request in flight, so an
-        # interrupted run is always reported as unknown even after cleanup.
+        # unshare kills its namespace init on parent death. Linux terminates
+        # the rest of that PID namespace, including the postgres server.
         if child is not None and child.poll() is None:
             os.killpg(child.pid, signal.SIGTERM)
             try:
@@ -781,48 +827,12 @@ def observe_isolated_database_restore(guard, candidate, dump, globals_file, cata
             for stream in (getattr(child, 'stdin', None), getattr(child, 'stdout', None), getattr(child, 'stderr', None)):
                 if stream is not None and not stream.closed:
                     stream.close()
-        query_args = [docker, 'ps', '-aq', '--no-trunc', '--filter', 'label=jg.frozen.restore=' + token]
-        def missing(result, cid):
-            return result.returncode != 0 and result.stderr.strip().lower() in (
-                ('error: no such object: ' + cid).encode(), ('error: no such container: ' + cid).encode())
-        def inspect(cid):
-            return subprocess.run([docker, 'inspect', '--format', '{{ index .Config.Labels "jg.frozen.restore" }}', cid],
-                                  env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-        listed = subprocess.run(query_args, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True).stdout.decode().splitlines()
-        for cid in listed:
-            if not re.fullmatch(r'[a-f0-9]{64}', cid):
-                raise ValueError('isolated cleanup unknown')
-            inspected = inspect(cid)
-            if inspected.returncode:
-                # A listing can race --rm. Accept only Docker's exact
-                # not-found response for this ID, never a changed label or
-                # an unavailable daemon.
-                if not missing(inspected, cid):
-                    raise ValueError('isolated cleanup unknown')
-                continue
-            actual = inspected.stdout.decode().strip()
-            if actual != token:
-                raise ValueError('isololated cleanup unknown')
-            stopped_container = subprocess.run([docker, 'stop', cid], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-            deadline = time.monotonic() + 10
-            while True:
-                after_stop = inspect(cid)
-                if missing(after_stop, cid):
-                    break
-                if after_stop.returncode or after_stop.stdout.decode().strip() != token or time.monotonic() >= deadline:
-                    raise ValueError('isolated cleanup unknown')
-                time.sleep(.1)
-        if subprocess.run(query_args, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=True).stdout.strip():
-            raise ValueError('isolated cleanup unknown')
         if temp.exists():
             meta = temp.lstat()
             if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077:
                 raise ValueError('isolated cleanup unknown')
-            entries = list(temp.iterdir())
-            if any(item.name != 'snapshot.dump' or item.is_symlink() or not item.is_file() for item in entries):
+            if any(temp.iterdir()):
                 raise ValueError('isolated cleanup unknown')
-            for item in entries:
-                item.unlink()
             temp.rmdir()
     guard()
     if any(private_file_sha256(file) != hashes[name] for name, file in files.items()):
@@ -1228,6 +1238,8 @@ def run_isolated_session(candidate, image, *, archive_secrets=False):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--native-restore-worker':
+        return enter_native_restore(Path(sys.argv[2]))
     if len(sys.argv) == 4 and sys.argv[1] == '--isolated-synthetic':
         return run_isolated_session(sys.argv[2], sys.argv[3])
     if len(sys.argv) == 4 and sys.argv[1] == '--isolated-archive-secrets':
@@ -1265,7 +1277,7 @@ def main():
         # Bind the writer observation to the instance identity on the same
         # administrator connection and in the same statement.
         observation_sql = admin_observation_sql(runtime, owner)
-        observation = json.loads(run(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], local, ('BEGIN READ ONLY; ' + observation_sql + '; ROLLBACK;').encode()))
+        observation = json.loads(run(['/usr/sbin/runuser', '-u', 'postgres', '--', 'psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], local, ('BEGIN READ ONLY; ' + observation_sql + '; ROLLBACK;').encode()))
         if not isinstance(observation, dict) or set(observation) != {'identity', 'writers', 'adminPeer', 'ownerOid', 'namespaceOid'}:
             raise ValueError('invalid database observation')
         if not all(isinstance(observation[key], str) and re.fullmatch(r'[1-9][0-9]*', observation[key]) for key in ('ownerOid', 'namespaceOid')):

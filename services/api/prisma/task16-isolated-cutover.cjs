@@ -7,6 +7,11 @@ const prefix=require('./task16-frozen-prefix203.cjs'),roles=require('./task16-cu
 const archive=require('./task16-production-archive-supervisor.cjs'),readonly=require('./task16-readonly-cutover.cjs');
 const need=(v,code)=>{if(!v)throw Error('ISOLATED_CUTOVER_'+code);};
 const root=path.resolve(__dirname,'../../..');
+const onlineBackupDigests=Object.freeze({
+ dumpSha256:'83c2b8e05ef700f1868c92fcf9e701b8c6b89410fbb92c14c6bcbdf1a21ae098',
+ globalsSha256:'ea63c7fe115b477be2dbb6dc3d55ae1dd6ff8a776e2e60186201779e11508813',
+ catalogSha256:'a58255d4af69a705ea278c8ee9efaa1c2e63476fb7871175e63f11eb1e82e2b6'
+});
 function committed(source,file){
  const p=spawnSync('/usr/bin/git',['-C',root,'show',`${source.candidateSha}:${file}`],{encoding:'utf8',timeout:30000,maxBuffer:2*1024*1024,env:{PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'}});
  need(!p.error&&p.status===0&&typeof p.stdout==='string'&&p.stdout.length>0,'SOURCE');return p.stdout;
@@ -14,6 +19,13 @@ function committed(source,file){
 function embeddedSql(source,file){
  const text=committed(source,file),matches=[...text.matchAll(/<<'SQL'\s*\n([\s\S]*?)\nSQL(?:\n|$)/gu)];
  need(matches.length===1,'SOURCE');return matches[0][1]+'\n';
+}
+function releaseRuntimeGrantSql(source){
+ const business=['employee-onboarding-runtime-grants.sql','general-procurement-runtime-grants.sql','contract-bank-verification-runtime-grants.sql']
+  .map(name=>committed(source,`services/api/prisma/${name}`));
+ return {business,fence:embeddedSql(source,'scripts/ops/grant-project-participating-company-fence-runtime-role.sh'),
+  ledger:committed(source,'services/api/prisma/operating-ledger-v2-runtime-grants.sql'),
+  verify:embeddedSql(source,'scripts/ops/verify-operating-ledger-runtime-role.sh')};
 }
 async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=false,syntheticScope='issue413_353',phaseGate}){
  need(phaseGate===undefined||(backup?.scope==='SYNTHETIC_TEST_ONLY'&&typeof phaseGate==='function'),'INPUT');
@@ -23,9 +35,7 @@ async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=f
  // never begins a partial rehearsal.
  prefix.assertReleaseSource(source);
  if(backup.scope==='ONLINE_REHEARSAL_ONLY'){
-  need(!syntheticFunded&&backup.dumpSha256==='83c2b8e05ef700f1868c92fcf9e701b8c6b89410fbb92c14c6bcbdf1a21ae098'&&
-   backup.globalsSha256==='ea63c7fe115b477be2dbb6dc3d55ae1dd6ff8a776e2e60186201779e11508813'&&
-   backup.catalogSha256==='a58255d4af69a705ea278c8ee9efaa1c2e63476fb7871175e63f11eb1e82e2b6','INPUT');
+  need(!syntheticFunded&&Object.entries(onlineBackupDigests).every(([key,digest])=>backup[key]===digest),'INPUT');
  }else{
   need(syntheticFunded===true&&backup.syntheticProof&&['archive_peer_262','archive_secret_354','expense_execution','expense_finance','expense_receipt','expense_execution_app','expense_finance_app','expense_receipt_app','expense_execution_recovery','expense_finance_recovery','issue426_company_refund_353','issue426_legacy_projection_353','issue434_353','issue435_353','issue400_353','issue400_funded_354','remaining_schema_354','remaining_funds_354','remaining_accounts_354','remaining_affiliate_354','remaining_takeover_354','remaining_definition_354','remaining_profile19_354','remaining_draft8_354','remaining_financial4_354','fund_execution_v7_354','payment_valid_354','payment_fresh_354','issue403_353','issue404_353','issue426_a01_353','issue405_353','issue411_353','issue413_353','issue414_353','issue417_353','historical_takeover_a28_354','issue416_his_353','issue416_handover_353','issue420_353','issue421_353','issue421b_353','issue422_353','issue418_recognized_dedup_353','issue418_signed_operating_353','issue418_paired_funds_353','issue418_cash_attribution_353','issue418_source_unique_353','issue418_guard_353','issue418_contract_drilldown_353'].includes(syntheticScope),'INPUT');
   const synthetic=require('./task16-synthetic197.cjs').inspectSynthetic197(backup.syntheticProof,{dumpSha256:backup.dumpSha256,globalsSha256:backup.globalsSha256,catalogSha256:backup.catalogSha256,sourceSha:source.candidateSha});
@@ -33,11 +43,7 @@ async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=f
   const match=/^expense_(execution|finance|receipt)(_app|_recovery)?$/u.exec(syntheticScope);const expense=match?.[1];
   need(synthetic.expenseLane===expense&&(!expense||synthetic.expenseMode===(match[2]==='_app'?'app':match[2]==='_recovery'?'recovery':'valid')),'INPUT');
  }
- const sqlFiles=['employee-onboarding-runtime-grants.sql','general-procurement-runtime-grants.sql','contract-bank-verification-runtime-grants.sql']
-  .map(name=>committed(source,`services/api/prisma/${name}`));
- const fence=embeddedSql(source,'scripts/ops/grant-project-participating-company-fence-runtime-role.sh');
- const v2=committed(source,'services/api/prisma/operating-ledger-v2-runtime-grants.sql');
- const verify=embeddedSql(source,'scripts/ops/verify-operating-ledger-runtime-role.sh');
+ const grants=releaseRuntimeGrantSql(source);
  let baseline,firstFailure;
  try{
   baseline=resource.createBackupAclBaseline({...backup,sourceSha:source.candidateSha,retainTarget:true});
@@ -85,8 +91,8 @@ async function runIsolatedCutover({source,backup,allowedBefore,syntheticFunded=f
   }
   if(syntheticFunded&&['issue426_company_refund_353','issue426_legacy_projection_353'].includes(syntheticScope))resource.bindSyntheticRuntimeScram(baseline,identity,receipt);
   await phase('grants');
-  for(const sql of [...sqlFiles,fence,v2])resource.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
-  resource.runBackupAclTargetSql(baseline,identity,'owner',`BEGIN READ ONLY;\n${verify}\nROLLBACK;`,{runtimeRole:true});
+  for(const sql of [...grants.business,grants.fence,grants.ledger])resource.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
+  resource.runBackupAclTargetSql(baseline,identity,'owner',`BEGIN READ ONLY;\n${grants.verify}\nROLLBACK;`,{runtimeRole:true});
   await phase('verify');
   const checked=readonly.verifyReadonlyCutover(captured,isolation);
   const match=/^expense_(execution|finance|receipt)(_app|_recovery)?$/u.exec(syntheticScope);const expense=match?.[1];
@@ -108,4 +114,4 @@ async function runSynthetic197Cutover({source,outputDir,allowedBefore,image,synt
   return Object.freeze({...result,baseline:'SYNTHETIC_197_NOT_PRODUCTION_COPY'});
  }catch(error){firstFailure=error;throw error;}finally{try{resource.closeSynthetic197(backup.syntheticProof);}catch(error){if(firstFailure){const code=/^TASK16_[A-Z0-9_]+$/u.test(firstFailure.message)?firstFailure.message:'ISOLATED_BUSINESS_FAILED';process.stderr.write(`ISOLATED_BEFORE_SYNTHETIC_CLEANUP ${code}\n`);}throw error;}}
 }
-module.exports=Object.freeze({runIsolatedCutover,runSynthetic197Cutover});
+module.exports=Object.freeze({runIsolatedCutover,runSynthetic197Cutover,releaseRuntimeGrantSql,onlineBackupDigests});

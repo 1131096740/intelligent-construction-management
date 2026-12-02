@@ -270,6 +270,18 @@ test('online reader proof requires fixed sources, isolated identity, valid ACL a
   answer='UNKNOWN\n';assert.throws(()=>m.exports.createOnlineBackupReader(baseline,identity),/PROOF/u);assert.equal(calls,3);
  }finally{delete globalThis.__readerRows;}
 });
+test('online backup role matching accepts only an index into the supplied digests',()=>{
+ const fs=require('node:fs'),path=require('node:path'),{runInThisContext}=require('node:vm');
+ const file=path.join(__dirname,'task16-backup-acl-baseline.cjs'),m={exports:{}};
+ const digests=['a'.repeat(64),'b'.repeat(64)];
+ let reply='MATCH 1\n';
+ const fake=name=>name==='node:child_process'?{spawnSync(_cmd,_args,options){
+  assert.equal(options.input,digests.join('\n')+'\n');return {status:0,stdout:reply};
+ }}:require(name);
+ runInThisContext(`(function(require,module,__dirname){${fs.readFileSync(file,'utf8')}\nmodule.exports=matchedOnlineBackupRole;})`,{filename:file})(fake,m,__dirname);
+ assert.equal(m.exports(digests),digests[1]);
+ reply='MATCH 2\n';assert.throws(()=>m.exports(digests),/PROOF/u);
+});
 test('issue413 multi-witness comparison binds a synthetic target and rejects catalog drift',()=>{
  const fs=require('node:fs'),path=require('node:path'),{runInThisContext}=require('node:vm');
  const file=path.join(__dirname,'task16-backup-acl-baseline.cjs'),m={exports:{}};let value={valid:true,marker:1};
