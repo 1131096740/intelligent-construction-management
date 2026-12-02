@@ -297,6 +297,10 @@ if historical_settlement:
                     target = out / name
                     target.write_bytes((candidate / name).read_bytes())
                     target.chmod(0o644)
+                baseline = out/'workspace-overrides/services/api/prisma/task16-backup-acl-baseline.cjs'
+                baseline.parent.mkdir(parents=True, exist_ok=True)
+                baseline.write_bytes((candidate/'task16-backup-acl-named-fixture.cjs').read_bytes())
+                baseline.chmod(0o644)
 else:
     installer.write_bytes((common/'installer.cjs').read_bytes())
 if text_direct or payment_remainder:
