@@ -45,6 +45,7 @@ def stage_file_guard_owner(text):
 def stage_restore_loan(overlay, ledger295):
     support = 'services/api/src/database/contract-finance-owned.test-support.ts'
     spec = 'services/api/src/database/project-affiliate-company-contract-db.spec.ts'
+    seed = 'services/api/src/database/ordinary-original-loan-seed.test-support.ts'
     fixture = 'services/api/prisma/contract-bank-runtime-fixture.cjs'
     runner = 'services/api/prisma/contract-finance-owned-ci.cjs'
 
@@ -58,6 +59,13 @@ def stage_restore_loan(overlay, ledger295):
                    '1b46492acd3d2f2d2e69ee193c69232b217e33b4b57c8fe23de0adc8d571df8b')
     text = replace(text, 'b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d', ledger295)
     (overlay/support).write_text(text)
+
+    text = (overlay/seed).read_text()
+    text = replace(text, '8ea8b2a9c78210a7c4e42f4ddf7224fada84b2c4692dfbecc41477d3a8704f60',
+                   '4c1a7530158511dde1b94db4dbbc1d2830bfd3ca683ff7e48320ffb9e513c6ed')
+    text = replace(text, '7f5c8dad87e8ee600ff0d7c8dde2f0aff9ca4028979387b754f18d0242cb4dfe',
+                   'aa71e660bcdb29f66a95f77100707b870e241fdb4a93326c82d1f8b0b3992986')
+    (overlay/seed).write_text(text)
 
     text = (overlay/spec).read_text()
     text = replace(text, '''    const role = `finance_runtime_${randomUUID().replaceAll("-", "")}`;
@@ -90,7 +98,7 @@ def stage_restore_loan(overlay, ledger295):
 '''+''.join('  '+line for line in business.splitlines(keepends=True))+'''  });
 '''+text[end:]
     (overlay/runner).write_text(text)
-    return {support, spec, fixture, runner}
+    return {support, spec, seed, fixture, runner}
 
 
 def stage(overlay):
