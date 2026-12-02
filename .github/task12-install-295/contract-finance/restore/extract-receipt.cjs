@@ -119,8 +119,8 @@ function qualified(row,mode){
     row.combinedAfterBusiness.exactB7===true&&data?.businessTables===businessCount);
   return forwardValid&&row.status==='BACKUP'+count+'_RESTORED_AND_VERIFIED'&&row.business==='CALLBACK_COMPLETED'&&
     row.releaseTree===scope.tree&&row.cleanup==='POSTMASTER_STOPPED_TMPFS_REMOVED_BY_CONTAINER_EXIT'&&
-    row.installOnly292?.count===292&&row.installOnly292.ledgerSha256===scope.expectedLedgerSha256&&
-    row.installOnly294?.ledgerSha256===require('./combined294-source.json').ledgerSha256&&
+    row.installOnly292?.count===292&&row.installOnly292.ledgerSha256===(voucher?signedProfile.prefixes[292]:scope.expectedLedgerSha256)&&
+    row.installOnly294?.ledgerSha256===(voucher?signedProfile.prefixes[294]:require('./combined294-source.json').ledgerSha256)&&
     row.installOnly295?.ledgerSha256===require(voucher?path.join(material,'multi-witness.cjs'):'../common/multi-witness.cjs').final&&
     restoreStages.every(stage=>row.stages.filter(value=>value===(stage===restoreStages[0]?namedExportStage:stage)).length===1)&&
     exactlyTrue(row.backupFixtureCleanup,['rolesWithdrawn','restoredDatabaseRemoved'])&&

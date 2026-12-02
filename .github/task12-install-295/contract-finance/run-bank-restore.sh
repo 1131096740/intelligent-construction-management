@@ -157,12 +157,23 @@ const once=(text,before,after)=>{
   assert.equal(text.split(before).length,2);
   return text.replace(before,after);
 };
-for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.json','combined294-source.json']) {
+for(const name of ['backup-fixture.cjs','restore.cjs','approval-round-catalog.cjs','text-direct-330.cjs','forward-320-inventory.json','combined294-source.json']) {
   let text=fs.readFileSync(path.join(src,name),'utf8');
   for(const [a,b] of Object.entries(map)) text=text.split(a).join(b);
   if(name==='backup-fixture.cjs') {
     text=once(text,'current_user::regrole::oid=10',
       'current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()) AND current_user::regrole::oid<>10');
+  }
+  if(name==='approval-round-catalog.cjs') {
+    text=once(text,"const scope=require('./scope.json');",
+      "const scope=require('./scope.json');\nconst {prefixes}=require('./voucher-354-profile.cjs');");
+    text=text.replaceAll('scope.expectedLedgerSha256','prefixes[292]');
+    text=once(text,'db.datdba=10','db.datdba=current_user::regrole::oid AND db.datdba<>10');
+  }
+  if(name==='text-direct-330.cjs') {
+    const owner='(SELECT datdba FROM pg_database WHERE datname=current_database())';
+    text=once(text,'c.relowner=10','c.relowner='+owner);
+    text=once(text,'p.proowner=10','p.proowner='+owner);
   }
   if(name==='restore.cjs') {
     text=once(text,'c.relowner=10','c.relowner=current_user::regrole::oid');
@@ -175,7 +186,7 @@ for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.jso
   fs.writeFileSync(path.join(dst,name),text);
 }
 JS
-    chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,forward-320-inventory.json,combined294-source.json}
+    chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,approval-round-catalog.cjs,text-direct-330.cjs,forward-320-inventory.json,combined294-source.json}
     # Docker cannot create the historical fixture mountpoint inside a read-only Prisma bind.
     restore_prisma="$out/restore-prisma"
     cp -a "$current_prepared/prepared/context/workspace/services/api/prisma" "$restore_prisma"
