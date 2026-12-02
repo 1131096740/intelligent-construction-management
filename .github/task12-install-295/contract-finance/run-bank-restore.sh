@@ -259,6 +259,9 @@ if [[ $lane == bank && $mode == --voucher-354 ]]; then product="$prepared/prepar
 readonly_mount "$product" /qualification/product
 readonly_mount "$prepared/prepared/product/successor.sql" /qualification/successor.sql
 readonly_mount "$prepared/source.json" /qualification/hosted-source.json
+if [[ $lane == bank && $mode == --voucher-354 ]]; then
+  readonly_mount "$prepared/source.json" /qualification/contract-finance-source.json
+fi
 readonly_mount "$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql" /qualification/terminal.sql
 readonly_mount "$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql" /qualification/payout-terminal.sql
 readonly_mount "$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql" /qualification/multi-witness.sql

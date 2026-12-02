@@ -24,6 +24,9 @@ block=block.replaceAll('353Retained','354Retained').replaceAll('353MultiWitnessF
   .replace("profile.assertSource(material,require('./multi-witness.cjs').final);","profile.assertSource(material,material.sourceSha);");
 fs.appendFileSync(file,'\n'+block+'\n');
 JS
+      if [[ ${3-} == cleanup ]]; then
+        (cd "$work" && git apply "$plan/remaining-retained-354-cleanup.patch")
+      fi
     fi
     chmod 0644 "$installer"
     for profile in terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-349-profile.cjs expense-witness-prefixes.json signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs payment-execution-354.cjs voucher-354-profile.cjs candidate-ledger-replacements.json; do

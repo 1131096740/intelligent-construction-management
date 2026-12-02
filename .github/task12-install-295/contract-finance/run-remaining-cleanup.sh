@@ -78,7 +78,7 @@ for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof
 done
 source "$plan/remaining-installer-mounts.sh"
 source_mode=$(node -p 'require(process.argv[1]).mode ?? ""' "$prepared/source.json")
-append_remaining_installer "$source_mode" retained
+append_remaining_installer "$source_mode" retained cleanup
 if [[ $source_mode == expense-witness-34[69] ]]; then
   witness=payment-execution-${source_mode##*-}.cjs
   args+=(--mount "type=bind,src=$plan/$witness,dst=/qualification/$witness,readonly")
@@ -88,6 +88,14 @@ const fs=require('node:fs'), path=require('node:path'),{createHash}=require('nod
 const {spawnSync}=require('node:child_process'),{gunzipSync}=require('node:zlib');
 const [archive,sourceFile,work,plan]=process.argv.slice(2);
 const current=['current-320','text-direct-330','payment-remainder-331','upward-archive-332','historical-settlement-334','expense-witness-346','expense-witness-349','signed-settlement-350','company-history-352','payment-refund-353','voucher-354'].includes(require(sourceFile).mode);
+const voucher=require(sourceFile).mode==='voucher-354';
+const legacyHelper='fixtures/remaining-289-cleanup-fixture.ts';
+const originalHelperSha='b069b19848053e356e3867318e392178b56cf36ff5c552aa2d548ac46797ce5d';
+const voucherHelperSha='e622d2ac271c21ae81dd6bd0de0057ad5cc6d10db764fca912f50f0dcf76a7e5';
+const once=(text,before,after)=>{
+  assert.equal(text.split(before).length,2);
+  return text.replace(before,after);
+};
 const lifecycle='fixtures/contract-lifecycle-route.spec.ts';
 const aggregate='fixtures/contract-draft-aggregate-concurrency.spec.ts';
 const oldLifecycle='32b015b36b9093f8354281d4807edb4f304eb657902eeb22faa43a3e952f9d1f';
@@ -147,6 +155,22 @@ for(const [file,{target,sha256}] of Object.entries(mounts)){
       fs.writeFileSync(source,staged,{flag:'wx'});
     }
     assert.equal(digest(fs.readFileSync(source)),overlay.after);
+    if(voucher && file==='remaining-retained.cjs'){
+      let text=fs.readFileSync(source,'utf8');
+      text=once(text,"function databaseUrl(raw,runId,workDir){","function databaseUrl(raw,runId,workDir,owner='jg_task01_owner'){");
+      text=once(text,"url.username==='jg_task01_owner'","url.username===owner");
+      text=once(text,'databaseUrl(context.legacyOwnerUrl,context.legacyRunId,workDir)',"databaseUrl(context.legacyOwnerUrl,context.legacyRunId,workDir,'postgres')");
+      text=once(text,'JG_REMAINING_289_CA_FILE:primary.searchParams', "JG_REMAINING_354_LEGACY_PEER:'1',JG_REMAINING_289_CA_FILE:primary.searchParams");
+      fs.writeFileSync(source,once(text,originalHelperSha,voucherHelperSha));
+    }
+    fs.chmodSync(source,0o644);
+  }
+  if(voucher && file===legacyHelper){
+    source=path.join(work,path.basename(file));
+    const text=once(material.toString('utf8'),'url.username === "jg_task01_owner"',
+      'url.username === (legacy && process.env.JG_REMAINING_354_LEGACY_PEER === "1" ? "postgres" : "jg_task01_owner")');
+    assert.equal(digest(text),voucherHelperSha);
+    fs.writeFileSync(source,text,{flag:'wx'});
     fs.chmodSync(source,0o644);
   }
   console.log(source+'\t'+target);
