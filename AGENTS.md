@@ -1,5 +1,12 @@
 # AGENTS.md
 
+## 开发执行规则（2026-12-03）
+
+- 默认使用 `pstack:poteto-mode`。按[开发规程](docs/agents/development-loop.md#日常开发与排障)执行单代理、短里程碑和环境排障熔断。单代理和熔断与适用的 pstack 规则冲突时，以 pstack 为准。用户对当前任务明确设定的范围和停止条件仍优先。
+- 在已授权的开发范围内，功能分支默认允许小步本地提交。推送、合并、发布及生产操作沿用原授权。提交只纳入本次任务的改动，保留用户和其他任务的已有改动。
+- 业务和迁移复用仓库原有 CI 镜像、分组及入口。测试基建变更须先说明阻塞原因和改动成本，等用户确认。验证覆盖实际业务与生产风险，最终验收仍绑定定稿 SHA。
+- `PROGRESS.md` 只保留一个当前条目，整份不超过 30 行。历史和验收回执归档到 `docs/progress/`。修改 `AGENTS.md` 或 `docs/agents/` 时，将规则单独提交，并按[同步规程](docs/agents/development-loop.md#状态与证据)同步到未合并的活跃分支。
+
 ## 当前开发授权
 
 - 开发与隔离验证遵循 [开发规程](docs/agents/development-loop.md)。#382 已获 2026-11-13 持续隔离开发授权，普通失败可诊断、修复和重新验证；生产、真实数据及真实云服务写入仍另行确认。旧单次目录、令牌和失败回执保留，不复用。
@@ -145,7 +152,7 @@ Use real business positions, not old generic roles:
 ## 进度跟踪
 
 - 项目实时进度以 `PROGRESS.md` 为唯一登记入口；状态结论仍必须与代码、Schema、迁移、测试、Git/部署和生产只读证据交叉核验。
-- 每完成一个子任务，必须在 `PROGRESS.md` 勾选/更新，并随代码一起 commit。
+- 交付状态变化时，按开发规程更新 `PROGRESS.md`。
 - 接手开发（CodeX 或 Claude）第一件事：先读 `PROGRESS.md`。
 
 ## Agent skills
