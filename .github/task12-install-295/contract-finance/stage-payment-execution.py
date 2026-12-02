@@ -729,6 +729,13 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
   if(voucher354 && receipt.failure.stage==='BACKUP294_ORIGINAL_LOAN') {
     const {compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames}=error;
     receipt.failure.loan={compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames};
+  }
+  if(voucher354 && receipt.failure.code==='BACKUP292_UNCLASSIFIED') {
+    const frames=(error.stack??'').split('\\n').flatMap(line=>{
+      const frame=/\\/qualification\\/(?:[^():\\s]+\\/)*([a-z0-9-]+\\.cjs):(\\d+):(\\d+)/u.exec(line);
+      return frame?[[frame[1],Number(frame[2]),Number(frame[3])]]:[];
+    }).slice(0,4);
+    receipt.failure.frames=frames;
   }''')]:
         if restore_entry.count(before)!=1:
             raise SystemExit('BACKUP354_ENTRY_ANCHOR')
