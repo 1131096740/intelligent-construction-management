@@ -271,7 +271,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '8a8273e92f84e81539b1d4b1e9d79e81576e5de3689276d5e3fcf7828a6a7aa4':
+    if hashlib.sha256(voucher_profile).hexdigest() != 'eb858267b801b6a78f32b2ae2fc39492b4329be812bc7cdc3b164691f20776da':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     fixture_source = (root / 'services/api/prisma/task16-backup-acl-baseline.cjs').read_text()

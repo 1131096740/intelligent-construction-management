@@ -81,7 +81,7 @@ function assertDigest(count, digest) {
 }
 const mode='voucher-354',count=354;
 const installerSha256='5055a132d601b2dbfcf7c90a62676e77d5aa1678b029349d9d19d6bd0ab274f1';
-const task398VoucherInstallerSha256='67a7bb922c8c8415a52addea7ef43fa8b5aa0863b66e014b6edd3021a6dd3b33';
+const task398VoucherInstallerSha256='9e0701d851ea99ce2c5782bbb8b74348fa9cfbda25bffd56638a2e2b66ab6b8a';
 const grantsSha256='76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 const terminal=Object.freeze({name:'20261130010000_registered_payment_voucher_runtime_v2',
   sha256:'24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3',finished:true,rolledBack:false});
