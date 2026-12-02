@@ -227,7 +227,7 @@ if registered_runtime:
     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relowner=current_user::regrole::oid
       AND has_table_privilege('jg_task01_runtime',c.oid,'SELECT')
-      AND ${sensitiveReadTableSql(advanceExcludedReads)}
+      AND ${sensitiveReadTableSql(advanceExcludedReads,current280)}
   LOOP EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM jg_task01_runtime',r.relname); END LOOP;
 END $narrow$;\\n''' + anchor)
     runner.write_text(text)
