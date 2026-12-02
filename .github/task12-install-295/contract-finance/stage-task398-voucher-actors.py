@@ -219,17 +219,18 @@ if registered_runtime:
         }''')
     source.with_name('task398-voucher-installer.cjs').write_text(text)
     # The restored application role starts with historical table-level reads.
-    # Apply the original fixture's column-only grants after closing those reads.
+    # Close those reads before the original fixture snapshots and grants columns.
     text = runner.read_text()
-    anchor = '${columnGrants(plan)}\\n${businessReadGrantSql(advanceExcludedReads'
-    text = replace(text, anchor, '''DO $narrow$ DECLARE r record; BEGIN
+    anchor = ' const storage=mkdtempSync(path.join(workDir,"cash-storage-"));'
+    text = replace(text, anchor, ''' await sql("jg_task01_owner",`DO $narrow$ DECLARE r record; BEGIN
   FOR r IN SELECT c.relname FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relowner=current_user::regrole::oid
       AND has_table_privilege('jg_task01_runtime',c.oid,'SELECT')
-      AND ${sensitiveReadTableSql(advanceExcludedReads,current280)}
+      AND ${sensitiveReadTableSql(options.advanceExcludedReads,true)}
   LOOP EXECUTE format('REVOKE SELECT ON TABLE public.%I FROM jg_task01_runtime',r.relname); END LOOP;
-END $narrow$;\\n''' + anchor)
+END $narrow$;`);
+''' + anchor)
     runner.write_text(text)
     for staged in (runner, fixture):
         staged.write_text(staged.read_text().replace('jg_task01_runtime', 'jg_fixture_runtime'))
