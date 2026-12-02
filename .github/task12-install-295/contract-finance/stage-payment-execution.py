@@ -682,6 +682,18 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         if core_entry.count(before)!=1: raise SystemExit('CORE354_ENTRY_ANCHOR')
         core_entry=core_entry.replace(before,after,1)
     (Path(stage_arg)/'core-payment-entry-354.cjs').write_text(core_entry)
+    # The restricted bank definer must still see the original caller's TLS status.
+    bank_consume = '        await consume(context(forward320?.sourceTree ?? originalTree,restore && !forward320));'
+    if contents.count(bank_consume) != 1:
+        raise SystemExit('BANK_354_TLS_OBSERVER_SCOPE')
+    bank_contents = contents.replace(bank_consume, '''        need(await jsonSql("SELECT to_json(NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER'));"),'BANK_354_TLS_OBSERVER_PREIMAGE');
+        await sql(`GRANT pg_read_all_stats TO ${owner} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;`,{extra:adminPeer});
+        try {
+  ''' + bank_consume + '''
+        } finally {
+          await sql(`REVOKE pg_read_all_stats FROM ${owner};`,{extra:adminPeer});
+        }''', 1)
+    (Path(stage_arg)/'bank-installer.cjs').write_text(bank_contents)
     bank_entry=(Path(__file__).parent / 'bank/named-bank-ci.cjs').read_bytes()
     if hashlib.sha256(bank_entry).hexdigest()!='556416d9616fa4386bfc5436bf3368a827a93eaf543dfacea25ba614d0615975':
         raise SystemExit('BANK354_ENTRY_SOURCE')
@@ -690,6 +702,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
         ("const refund=args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;", "const voucher=args[0]==='--voucher-354';\nconst refund=voucher?require('./voucher-354-profile.cjs'):args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;"),
         ("activeProfile.assertSource(source,require('./multi-witness.cjs').final);", "activeProfile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);"),
+        ('),activeProfile.installerSha256,', "),voucher?'a11d985cc87a3259fb693f58db8f83442bc6e7357cb6e5d60f2b2d67b014081d':activeProfile.installerSha256,"),
         ("const exact=require('./exact-353.cjs');", "const exact=voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs');"),
         ('await withCombinedPaymentRefund353(receipt,consume,', "await (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt,voucher?context=>require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,require('./payment-refund-353-profile.cjs'),()=>consume(context)):consume,"),
         ("    require('./exact-353.cjs').forward(receipt,source,historical);", "    (voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs')).forward(receipt,source,historical);"),

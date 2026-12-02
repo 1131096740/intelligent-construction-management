@@ -207,6 +207,9 @@ const bytes=require('node:fs').readFileSync(installer);
 require('node:assert/strict').equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
   require(profile).installerSha256,'BANK_346_INSTALLER_SHA');
 JS
+  if [[ $mode == --voucher-354 && $lane == bank ]]; then
+    installer="$candidate/bank-installer.cjs"
+  fi
 fi
 if [[ $precision_restore == true ]]; then
   count=${mode##*-}
