@@ -69,7 +69,7 @@ if [[ $count == 354 ]]; then
   python3 "$base/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$common" "$candidate" --voucher-354
   patch --batch --forward --fuzz=0 --silent "$work/services/api/prisma/run-task398-shared-standard-local.cjs" < "$plan/completion354.patch"
   patch --batch --forward --fuzz=0 --silent "$work/services/api/prisma/run-task398-shared-standard-local.cjs" < "$base/task398-voucher-owner.patch"
-  python3 "$base/stage-task398-voucher-actors.py" "$work" browser-completion
+  python3 "$base/stage-task398-voucher-actors.py" "$work" browser-completion "$candidate/installer.cjs"
   [[ $(sha256sum "$entry" | cut -d' ' -f1) == e07c5b2f0e4ab74d622b0fd083baca5471fcc129977b48177863f761dfefcf0e ]] || exit 65
   cp "$entry" "$work/entry.cjs"
   patch --batch --forward --fuzz=0 --silent "$work/entry.cjs" < "$plan/completion354-entry.patch"
@@ -123,6 +123,7 @@ assert.equal(installerSha256,profile.installerSha256);
 profile.assertRuntimeBaseline(require(join(prepared,"prepared/context/workspace/services/api/prisma/migration-baseline.cjs")));
 console.log(JSON.stringify({status:"TASK398_BROWSER_COMPLETION_"+profile.count+"_HOST_READY",sourceSha:source.sourceSha,sourceTree:source.sourceTree,ledgerSha256:source.ledgerSha256,installerSha256}));
 JS
+  if [[ $count == 354 ]]; then installer="$candidate/task398-voucher-installer.cjs"; fi
   chmod 0644 "$installer"
   if [[ ${6-} == --host-only ]]; then
     node --check "$installer"

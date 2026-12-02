@@ -4,8 +4,11 @@ import sys
 
 work = Path(sys.argv[1])
 lane = sys.argv[2]
+registered_runtime = len(sys.argv) == 4
 if lane not in {'standard', 'cash', 'company', 'browser-partial', 'browser-completion'}:
     raise SystemExit('TASK398_354_FIXTURE_LANE')
+if registered_runtime and lane not in {'standard', 'browser-completion'}:
+    raise SystemExit('TASK398_354_VOUCHER_RUNTIME_LANE')
 
 
 def replace(text, old, new, count=1):
@@ -127,7 +130,7 @@ export async function assertOwnedVoucherRead354(owner: PrismaClient, executionId
 }
 '''
         text = replace(text, 'activateOwned281VoucherCheck', 'assertOwnedVoucherUpload354')
-    witness.write_text(text)
+    witness.write_text(text.replace('jg_task01_runtime', 'jg_fixture_runtime') if registered_runtime else text)
 
 if lane in {'standard', 'browser-completion'}:
     voucher_spec = cases / ('task16-shared-standard.http.pg.spec.ts' if lane == 'standard' else 'task16-real-browser-completion.pg.spec.ts')
@@ -144,7 +147,7 @@ if lane in {'standard', 'browser-completion'}:
         text = replace(text, '    await expect(runtime.$queryRaw`SELECT public.jg_read_registered_payment_voucher_binding_v1(${final.id},${file.id},${seeded.keeper})`).rejects.toMatchObject({meta:{code:"42501"}});\n', '')
     else:
         text = replace(text, 'assertVoucherAcl354(owner,voucherBinding.executionId,voucherBinding.fileId)', 'assertVoucherAcl354(owner)')
-    voucher_spec.write_text(text)
+    voucher_spec.write_text(text.replace('jg_task01_runtime', 'jg_fixture_runtime') if registered_runtime else text)
 
 # The fixed users share the same database. Only the owner may own it.
 observations = """, (SELECT datdba=current_user::regrole::oid FROM pg_catalog.pg_database
@@ -168,3 +171,36 @@ if lane.startswith('browser-'):
         text = replace(text, 'superuser:role==="jg_task01_owner"',
                        'superuser:false,ownsDatabase:role==="jg_task01_owner",restrictedTls:true')
         browser_case.write_text(text)
+
+if registered_runtime:
+    # The permanently granted voucher routines apply to the application role
+    # recorded by the archive migration. Bind that role's isolated TLS session.
+    source = Path(sys.argv[3])
+    text = source.read_text()
+    text = replace(text, 'hostssl all ${owner} 127.0.0.1/32 scram-sha-256\n',
+                   'hostssl ${database} jg_fixture_runtime 127.0.0.1/32 scram-sha-256\n'
+                   'hostssl all ${owner} 127.0.0.1/32 scram-sha-256\n')
+    text = replace(text, '      let active = true;',
+                   '      let active = true, task398RuntimeUrl;')
+    text = replace(text, "runtimeUrl:connection('jg_task01_runtime', credentials.runtime),",
+                   "runtimeUrl:task398RuntimeUrl ?? connection('jg_task01_runtime', credentials.runtime),")
+    before = '        await consume(context(forward320?.sourceTree ?? originalTree,restore && !forward320));'
+    text = replace(text, before, '''        need(candidate354&&qualifiedLedger.length===354&&
+          ['TASK398_STANDARD_EXACT_354','TASK398_BROWSER_COMPLETION_EXACT_354'].includes(receipt.purpose),
+          'TASK398_354_VOUCHER_RUNTIME_SCOPE');
+        const secret=randomBytes(48).toString('hex');
+        const verified=await jsonSql(`SELECT to_json(c."applicationRoleOid"='jg_fixture_runtime'::regrole::oid)
+          FROM public.jg_contract_direct_upward_closure_v2 c WHERE c."protocolVersion"=2;`);
+        need(verified===true,'TASK398_354_VOUCHER_APP_ROLE');
+        await sql("ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 2 PASSWORD '"+secret+"';",{extra:adminPeer});
+        try {
+          const url=new URL(endpoint);
+          url.username='jg_fixture_runtime';url.password=secret;
+          task398RuntimeUrl=url.toString();
+''' + before + '''
+        } finally {
+          await sql('ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 0 PASSWORD NULL;',{extra:adminPeer});
+        }''')
+    source.with_name('task398-voucher-installer.cjs').write_text(text)
+    for staged in (runner, fixture):
+        staged.write_text(staged.read_text().replace('jg_task01_runtime', 'jg_fixture_runtime'))

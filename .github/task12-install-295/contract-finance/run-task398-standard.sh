@@ -171,7 +171,9 @@ if (( count >= 330 )); then
       if (( count == 354 )); then
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-standard-354.patch"
         patch --batch --forward --fuzz=0 --silent "$runner" < "$plan/task398-voucher-owner.patch"
-        python3 "$plan/stage-task398-voucher-actors.py" "$work" standard
+        voucher_actor_args=()
+        if [[ $variant == standard-354 ]]; then voucher_actor_args=("$candidate/installer.cjs"); fi
+        python3 "$plan/stage-task398-voucher-actors.py" "$work" standard ${voucher_actor_args[@]+"${voucher_actor_args[@]}"}
         node - "$runner" "$candidate/candidate-ledger-replacements.json" <<'JS'
 const fs=require('node:fs');const [file,map]=process.argv.slice(2);let text=fs.readFileSync(file,'utf8');
 for(const [before,after] of Object.entries(JSON.parse(fs.readFileSync(map,'utf8')))) text=text.split(before).join(after);
@@ -302,6 +304,7 @@ if (( count >= 334 )); then
       done
     fi
     if (( count == 354 )); then installer="$candidate/installer.cjs"; fi
+    if [[ $variant == standard-354 ]]; then installer="$candidate/task398-voucher-installer.cjs"; fi
     chmod 0644 "$installer"
     if [[ ${6:-} == --host-only ]]; then
       if [[ $variant == standard-354 || $variant == text-direct-354 || $variant == competition-353 || $variant == ledger-loss-353 || $variant == standard-353 || $variant == text-direct-353 || $variant == standard-346 || $variant == text-direct-346 || $variant == standard-349 || $variant == text-direct-349 || $variant == standard-352 || $variant == text-direct-352 || $variant == ledger-loss-352 || $variant == competition-352 ]]; then
