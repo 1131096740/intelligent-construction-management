@@ -278,7 +278,8 @@ async function main() {
 }
 
 main().catch(error => {
-  receipt.failure = { stage: receipt.stages.at(-1), code: /^[A-Z0-9_]+$/u.test(error.message) ? error.message : 'POL115_334_FAILED',
+  const code = error.code ?? error.message;
+  receipt.failure = { stage: receipt.stages.at(-1), code: /^[A-Z0-9_]+$/u.test(code) ? code : 'POL115_334_FAILED',
     sqlstate: error.sqlstate, prismaCode: error.prismaCode };
   process.exitCode = 1;
 }).finally(() => process.stdout.write(JSON.stringify(receipt) + '\n'));

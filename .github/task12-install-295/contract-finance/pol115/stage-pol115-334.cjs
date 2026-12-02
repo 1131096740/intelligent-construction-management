@@ -149,8 +149,10 @@ if (company) {
 if(voucher) {
   assert.equal(hash(read(installer)), require('../payment-refund-353-profile.cjs').installerSha256);
   fs.copyFileSync(installer, path.join(output, 'installer-historical-353.cjs'), fs.constants.COPYFILE_EXCL);
+  fs.chmodSync(path.join(output, 'installer-historical-353.cjs'),0o644);
   const historicalDir=path.join(output,'historical292');
   fs.mkdirSync(historicalDir);
+  fs.chmodSync(historicalDir,0o755);
   const originals={
     'install-only292.cjs':'9e344b9bba5ae58ade70802c6efcca06a74adda6cc5823e8218bfa5b8b88bf47',
     'checkout.cjs':'f2d0a14b13be0ba829c31f342b493f934ffae483f92ac77a8c47b42d10c8362e',
@@ -164,9 +166,12 @@ if(voucher) {
     const value=name==='install-only292.cjs'
       ? once(once(bytes.toString('utf8'),"const predecessor = path.join(prefix,'product');","const predecessor = path.join(prefix,'product291');"),"verifySql(path.join(prefix,'successor.sql'));","verifySql(path.join(prefix,'historical-successor.sql'));")
       : bytes;
-    fs.writeFileSync(path.join(historicalDir,name),value,{flag:'wx',mode:0o644});
+    const target=path.join(historicalDir,name);
+    fs.writeFileSync(target,value,{flag:'wx',mode:0o644});
+    fs.chmodSync(target,0o644);
   }
   fs.copyFileSync(installer,path.join(historicalDir,'installer.cjs'),fs.constants.COPYFILE_EXCL);
+  fs.chmodSync(path.join(historicalDir,'installer.cjs'),0o644);
   const candidate=path.join(output,'candidate354');
   execFileSync('python3',[path.join(__dirname,'../stage-payment-execution.py'),path.join(__dirname,'../../../task12-install-290/payment'),path.join(__dirname,'../common'),candidate,'--voucher-354']);
   const scope292=JSON.parse(read(path.join(candidate,'candidate-292-scope.json')));

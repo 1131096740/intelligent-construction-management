@@ -386,6 +386,7 @@ JS
   esac
   if [[ $mode == --voucher-354 ]]; then
     readonly_mount "$product/services/api/prisma" /qualification/workspace/services/api/prisma
+    readonly_mount "$current_prepared/prepared/context/historical292" /qualification/historical292
     readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
     readonly_mount "$plan/finance-adjacent-payment-353.cjs" /qualification/finance-adjacent-payment-353.cjs
     readonly_mount "$plan/issue-ordered/post-business-checks.cjs" /qualification/issue-ordered/post-business-checks.cjs
