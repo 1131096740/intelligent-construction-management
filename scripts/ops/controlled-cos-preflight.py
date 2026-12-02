@@ -65,10 +65,10 @@ def request(host,method,path,headers,body=None,absent_error=None):
             OBSERVATIONS.setdefault('responseProofs',[]).append({'phase':PHASE,'httpStatus':r.status,'requestId':request_id,'bodySha256':sha(raw)})
         if r.status!=200 or len(raw)>262144:
             code=re.search(rb'<Code>([A-Za-z.]{1,80})</Code>',raw)
-            allowed={'AccessDenied','NoSuchLifecycleConfiguration','NoSuchReplicationConfiguration','NoSuchBucketPolicy','SignatureDoesNotMatch','InvalidAccessKeyId'}
+            allowed={'AccessDenied','NoSuchLifecycleConfiguration','ReplicationConfigurationNotFoundError','NoSuchBucketPolicy','SignatureDoesNotMatch','InvalidAccessKeyId'}
             safe=code[1].decode()if code and code[1].decode()in allowed else 'unclassified'
             OBSERVATIONS['lastResponse']={'httpStatus':r.status,'errorCode':safe}
-            if r.status==404 and len(raw)<=262144 and absent_error in {'NoSuchBucketPolicy','NoSuchLifecycleConfiguration','NoSuchReplicationConfiguration'} and safe==absent_error:
+            if r.status==404 and len(raw)<=262144 and absent_error in {'NoSuchBucketPolicy','NoSuchLifecycleConfiguration','ReplicationConfigurationNotFoundError'} and safe==absent_error:
                 # Preserve the real 404 Error body; never synthesize a 200 XML
                 # configuration. Authentication/unknown errors still stop.
                 raise AbsentConfiguration(safe,raw)
@@ -151,7 +151,7 @@ def cos_control(c,name,allow_absence=False):
     auth='q-sign-algorithm=sha1&q-ak='+c['COS_SECRET_ID']+'&q-sign-time='+key_time+'&q-key-time='+key_time+'&q-header-list=host&q-url-param-list='+';'.join(k for k,v in entries)+'&q-signature='+mac(key,to_sign,'sha1').hex()
     args=(host,'GET','/?'+parameters,{'Host':host,'Authorization':auth})
     try:
-        absent={'policy':'NoSuchBucketPolicy','lifecycle':'NoSuchLifecycleConfiguration','replication':'NoSuchReplicationConfiguration'}.get(name)
+        absent={'policy':'NoSuchBucketPolicy','lifecycle':'NoSuchLifecycleConfiguration','replication':'ReplicationConfigurationNotFoundError'}.get(name)
         raw=request(*args,absent_error=absent) if allow_absence else request(*args)
     except AbsentConfiguration as missing:
         protected_response(missing.raw,c,'error')

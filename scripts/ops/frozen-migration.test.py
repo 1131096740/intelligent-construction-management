@@ -544,6 +544,8 @@ class FrozenMigrationTest(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][-2:], ['backup-reader', 'frozen-controls'])
                 return result
         self.assertRegex(inspect({})['controlsSha256'], r'^[a-f0-9]{64}$')
+        absent_replication = {'configurationAbsent': True, 'httpStatus': 404, 'errorCode': 'ReplicationConfigurationNotFoundError'}
+        self.assertRegex(inspect({'replication': absent_replication})['controlsSha256'], r'^[a-f0-9]{64}$')
         for changes in (
             {'lifecycle': '<LifecycleConfiguration><Rule><Status>Enabled</Status></Rule></LifecycleConfiguration>'},
             {'replication': '<ReplicationConfiguration><Rule><Status>Enabled</Status></Rule></ReplicationConfiguration>'},

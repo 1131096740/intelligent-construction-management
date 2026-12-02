@@ -597,7 +597,7 @@ def inspect_frozen_cos():
 
     def xml_control(name, expected, allow_absent=False):
         value = observations.get(name)
-        absent_codes = {'lifecycle': 'NoSuchLifecycleConfiguration', 'replication': 'NoSuchReplicationConfiguration'}
+        absent_codes = {'lifecycle': 'NoSuchLifecycleConfiguration', 'replication': 'ReplicationConfigurationNotFoundError'}
         if (allow_absent and isinstance(value, dict) and value.get('configurationAbsent') is True
                 and value.get('httpStatus') == 404 and value.get('errorCode') == absent_codes.get(name)):
             return None

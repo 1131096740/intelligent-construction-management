@@ -24,7 +24,7 @@ class ReadonlyCosTests(unittest.TestCase):
         class Reply:
             status=404
             def getheader(self,key):return 'safe-cos-request-id'
-            def read(self,limit):return b'<Error><Code>NoSuchReplicationConfiguration</Code><Message>not configured</Message></Error>'
+            def read(self,limit):return b'<Error><Code>ReplicationConfigurationNotFoundError</Code><Message>not configured</Message></Error>'
         class Connection:
             def __init__(self,*args,**kwargs):pass
             def request(self,*args):pass
@@ -33,7 +33,7 @@ class ReadonlyCosTests(unittest.TestCase):
         m.START=time.monotonic();m.CALLS=0;m.FORBIDDEN=('fixture-id','fixture-key');m.OBSERVATIONS={};m.PHASE='cos-replication'
         with patch.object(m.http.client,'HTTPSConnection',Connection):
             result=m.cos_control(c,'replication',allow_absence=True)
-            self.assertEqual(result['httpStatus'],404);self.assertEqual(result['errorCode'],'NoSuchReplicationConfiguration')
+            self.assertEqual(result['httpStatus'],404);self.assertEqual(result['errorCode'],'ReplicationConfigurationNotFoundError')
             self.assertIn('<Error>',result['rawResponse']);self.assertNotIn('ReplicationConfiguration/>',result['rawResponse'])
             with self.assertRaises(ValueError):m.cos_control(c,'replication')
             with patch.object(Reply,'read',lambda self,limit:b'<Error><Code>AccessDenied</Code></Error>'):
