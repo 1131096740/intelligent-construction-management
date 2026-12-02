@@ -227,7 +227,8 @@ describe("表外直签原生连接在正常模块中的接线", () => {
   });
 
   it("回环证书域名在启动时核验全部解析地址", async () => {
-    const lookup = jest.spyOn(require("node:dns/promises"), "lookup");
+    const dns = jest.requireActual<typeof import("node:dns/promises")>("node:dns/promises");
+    const lookup = jest.spyOn(dns, "lookup");
     try {
       configuration(dedicated("outside_issuer").replace("db.invalid", "db.local"), dedicated("outside_executor").replace("db.invalid", "db.local"));
       process.env.DATABASE_URL = database.replace("db.invalid", "127.0.0.1");

@@ -143,7 +143,10 @@ async function withCopyDatabase({dump, globals, catalog, readerRoleSha256}, cuto
     observe('postgres');
     stage = 'RESTORE';
     sql(lines.filter(line => line !== 'CREATE ROLE postgres;').join('\n') + '\nCREATE DATABASE rehearsal OWNER "' + catalog.owner + '";', 'postgres');
-    pg('pg_restore', [...connect, '-d', database, '--exit-on-error'], dump);
+    const archive = path.join(work, 'source.dump');
+    fs.writeFileSync(archive, dump, {mode:0o600, flag:'wx'});
+    fs.chownSync(archive, Number(postgres[2]), Number(postgres[3]));
+    pg('pg_restore', [...connect, '-d', database, '--exit-on-error', archive]);
     sql(acl);
     const grants = JSON.parse(sql(`SELECT coalesce(json_agg(json_build_array(CASE WHEN a.grantee=0 THEN 'PUBLIC'
       ELSE pg_get_userbyid(a.grantee) END,pg_get_userbyid(a.grantor),a.privilege_type,a.is_grantable)),'[]'::json)
