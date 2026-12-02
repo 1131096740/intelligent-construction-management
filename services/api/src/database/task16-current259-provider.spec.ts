@@ -8,12 +8,15 @@ import { RegisteredPaymentExecutionService } from "../payment/registered-payment
 import { REGISTERED_PAYMENT_IMPACT_READER, type Task16RegisteredPaymentImpactRuntime } from "../payment/registered-payment-impact-reader";
 import { createRegisteredPaymentSyntheticDb } from "../payment/testing/registered-payment-execution.synthetic-db";
 
-const { historicalQualificationSchemaHash } = createRequire(__filename)("../../prisma/testdata/historical-qualification-schema.cjs") as {
+const { historicalQualificationSchemaHash, useHistoricalQualificationSchemaFile } = createRequire(__filename)("../../prisma/testdata/historical-qualification-schema.cjs") as {
   historicalQualificationSchemaHash(): string;
+  useHistoricalQualificationSchemaFile(registerCleanup: (cleanup: () => void) => void): void;
 };
 const { createCurrent259ImpactRuntime } = createRequire(__filename)("../../prisma/task16-current259-impact-runtime.cjs") as {
   createCurrent259ImpactRuntime(session: unknown, check: () => void): Task16RegisteredPaymentImpactRuntime;
 };
+
+useHistoricalQualificationSchemaFile(afterAll);
 
 it("the real payment result service consumes the259 transaction provider and preserves permission and exact fact scope", async () => {
   const database = createRegisteredPaymentSyntheticDb();

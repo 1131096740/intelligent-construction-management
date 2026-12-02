@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {types,isDeepStrictEqual}=require('node:util');
 const {randomBytes}=require('node:crypto');
 const ROOT=path.resolve(__dirname,'../../..'),ID='CURRENT259_OWNED_TECHNICAL_V1',OWNER='jg_task01_owner';
-const {isExactCurrentArchiveProfile}=require('./task16-current259-profile.cjs');
+const {isExactCurrentArchiveProfile,CANDIDATE_PROFILE}=require('./task16-current259-profile.cjs');
 const AUTH_ID='CURRENT261_AUTH_ONLY_DIAGNOSTIC_V1';
 const authProfiles=new WeakMap(),authSupplies=new WeakMap();
 const profiles=new WeakMap(),usedHandles=new WeakSet(),supplies=new WeakMap(),failures=new WeakMap();
@@ -138,6 +138,7 @@ function createTechnicalMigration(handle,signal,authOnly){
  need(view.purpose==='CURRENT259_TECHNICAL_MIGRATIONS_V1'&&view.deadlineMs===3600000);
  const source=view.source,build=view.build,resource=view.resource;
  need(isExactCurrentArchiveProfile(source.profile)&&build.node.path===process.execPath);
+ if(authOnly)need(source.profile.ledger.length===261||source.profile.profile===CANDIDATE_PROFILE&&source.profile.ledger.length===262);
  const receipt=resource.getReceipt(),runId=view.runId,database='jg_task01_'+runId.replaceAll('-','');
  need(receipt.databaseName===database&&receipt.containerId===resource.containerId&&receipt.runId===runId);
  const frozenIdentity={runId,containerId:resource.containerId,networkId:resource.networkId,database,port:resource.port,name:receipt.containerName};
@@ -215,7 +216,7 @@ function createTechnicalMigration(handle,signal,authOnly){
  }catch(error){void stop().catch(()=>{});throw error;}}
  const token=Object.freeze({kind:authOnly?AUTH_ID:ID});
  const profile={id:authOnly?AUTH_ID:ID,...(authOnly?{executionPurpose:'AUTH_ONLY_DIAGNOSTIC',sqlMaterialProfileId:ID}:{}),owner:OWNER,database,runId,check,recordControlPhase,
-  ledger:source.profile.ledger,
+  ledger:authOnly?Object.freeze(source.profile.ledger.slice(0,261)):source.profile.ledger,
   recordMaterial:row=>{check();sqlMaterials.push(Object.freeze({kind:row.kind??"setup",beforeSha256:row.beforeSha256,afterSha256:row.afterSha256}));},
   options:{container:{id:resource.containerId,name:receipt.containerName,runId},databaseNames:[database],
    inspectContainer:async()=>{

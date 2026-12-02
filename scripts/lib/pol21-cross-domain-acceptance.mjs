@@ -168,8 +168,10 @@ export function inspectPol21CrossDomainAcceptance({
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
   const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
-  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353) {
-    const { matchesBaseline, unadmittedGroups } = migrationCount === 353
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 354
+      ? { matchesBaseline: gate353.matchesBaseline354, unadmittedGroups: gate353.unadmittedGroups354 }
+      : migrationCount === 353
       ? { matchesBaseline: gate353.matchesBaseline353, unadmittedGroups: gate353.unadmittedGroups353 }
       : migrationCount === 352
       ? { matchesBaseline: gate352.matchesBaseline352, unadmittedGroups: gate352.unadmittedGroups352 }
@@ -178,7 +180,7 @@ export function inspectPol21CrossDomainAcceptance({
       : { matchesBaseline: gate346.matchesBaseline346, unadmittedGroups: gate346.unadmittedGroups346 };
     const groups = dynamicGateManifest.coveredGroups ?? [];
     const manualIds = new Set(["enterprise_task01_entry", "task426_sealed_project_chain"]);
-    const invalid353Classification = migrationCount === 353 && (
+    const invalid353Classification = migrationCount >= 353 && (
       groups.filter(group => !manualIds.has(group.id)).length !== 46 ||
       new Set(groups.map(group => group.id)).size !== groups.length ||
       groups.some(group => manualIds.has(group.id)
@@ -315,7 +317,7 @@ export function inspectPol21CrossDomainAcceptance({
   return {
     status: blockers.length === 0 ? "ready" : "blocked",
     mainlineCount: mainlines.length,
-    ...(migrationCount === 353 ? { manualOnlyNotExecuted: ["enterprise_task01_entry", "task426_sealed_project_chain"] } : {}),
+    ...(migrationCount === 353 || migrationCount === 354 ? { manualOnlyNotExecuted: ["enterprise_task01_entry", "task426_sealed_project_chain"] } : {}),
     blockers
   };
 }

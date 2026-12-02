@@ -492,7 +492,7 @@ describe("unified file business binding migration", () => {
       "public.jg_require_contract_direct_upward_source_v2()"
     );
     expect(signedSettlementBindingMigration).toContain(
-      "c86b37cc155cb5cf424dd682f9767363da264eed8630a0dee9f02acde0dc3f49"
+      "2a2b941651afd8763a7932f8ea110e845eb0851783ea86726b1da78ed20ded85"
     );
     // The signed-settlement attachment already enforces the same exclusive
     // binding from its own migration; this one must not stack a second trigger.

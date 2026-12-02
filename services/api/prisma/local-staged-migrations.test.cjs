@@ -590,7 +590,7 @@ async function current259Model(temporaryRoot, mutate, technical = true, commandF
   let closed = false, checks = 0, commands = 0, closes = 0, observations = 0, observation = "valid", pauseSql = false, pendingReject, notifySql, closeFails = false, cliHash = "ff0102cdfadfecb884c5f0b6e43661f4ef2a31917dbfad3157236ba8e8532388";
   let fullFailure, fullFailureAfter;
   const canonical = (await canonicalRows()).slice(0, historicalMigrationCount);
-  const rows = authOnly ? canonical.slice(0, 261) : canonical;
+  const rows = canonical;
   const modelMigrationNames = new Set(canonical.map(row => row.name));
   const modelMigrationRoot = path.join(__dirname, "migrations");
   const modelSchemaPath = path.join(__dirname, "schema.prisma");
@@ -1285,8 +1285,20 @@ test("auth-only bootstrap retains real203/205/213 prerequisites then completes26
   assert.throws(()=>model.api.claimCurrent261AuthOnlyDiagnosticSupply(result,{}));
   const proof=model.api.claimCurrent261AuthOnlyDiagnosticSupply(result,model.handle);
   assert.equal(proof.executionPurpose,'AUTH_ONLY_DIAGNOSTIC');assert.equal(proof.completion,result);proof.check();
+  assert.equal(proof.source.profile.profile,require('./task16-current259-profile.cjs').CANDIDATE_PROFILE);
+  assert.equal(proof.source.profile.ledger.length,262);
   assert.throws(()=>model.api.claimCurrent261AuthOnlyDiagnosticSupply(result,model.handle));
  }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('auth-only candidate source qualification rejects a changed migration 262',async()=>{
+ const rows=(await canonicalRows()).slice(0,262);
+ const source={candidateSha:'c'.repeat(40),sealSha256:'e'.repeat(64),schemaSha256:historicalQualificationSchemaHash(),
+  migrations:rows.map(row=>({path:`services/api/prisma/migrations/${row.name}/migration.sql`,sha256:row.sha256}))};
+ const qualify=require('./task16-current259-profile.cjs').qualifyCurrent259Source;
+ assert.equal(qualify(source).profile,require('./task16-current259-profile.cjs').CANDIDATE_PROFILE);
+ source.migrations[261].sha256='0'.repeat(64);
+ assert.throws(()=>qualify(source),/TASK16_CURRENT259_SOURCE/u);
 });
 
 for(const [phase,alter,forbidden] of [

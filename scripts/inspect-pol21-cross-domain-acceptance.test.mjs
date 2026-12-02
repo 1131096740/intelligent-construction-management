@@ -177,7 +177,7 @@ test("repository POL-21 resolves all 15 mainlines against the admitted current m
   assert.deepEqual(report.manualOnlyNotExecuted, ["enterprise_task01_entry", "task426_sealed_project_chain"]);
 });
 
-test("353 admits only its exact baseline and automatic inventory, keeping manual evidence separate", async () => {
+test("354 admits only its exact baseline and automatic inventory, keeping manual evidence separate", async () => {
   const actual = JSON.parse(await readFile(join(root, "services/api/prisma/database-dynamic-gate-manifest.json"), "utf8"));
   const check = (mutate) => {
     const fixture = readyFixture();
@@ -200,7 +200,7 @@ test("353 admits only its exact baseline and automatic inventory, keeping manual
 });
 
 test("POL-21 blocks an unadmitted forward baseline even with complete evidence inventory", () => {
-  for (const expectedDirectoryCount of [335, 346, 349, 350, 352]) {
+  for (const expectedDirectoryCount of [335, 346, 349, 350, 352, 353, 354]) {
     const fixture = readyFixture();
     fixture.dynamicGateManifest.migrationBaseline = { expectedDirectoryCount };
 

@@ -382,27 +382,11 @@ test("CI fans out independent static and database gates behind one stable summar
     "document runtimes retain their three distinct installation paths"
   );
   assert.match(dynamic, /matrix\.group != 'pol113_pol115_business_entries' && matrix\.group != 'contract_finance_acceptance'[\s\S]*?libreoffice-writer fonts-noto-cjk/u);
-  const detection = /- name: Identify 354 container-only business shards\n([\s\S]*?)(?=\n      - name:)/u.exec(dynamic)?.[1];
-  assert.ok(detection);
-  assert.match(detection, /if \[\[ "\$count" == 354 && -z "\$DYNAMIC_SHARD" \]\]/u);
-  const groups = /\n\s+(issue400_[a-z0-9_|]+)\) synthetic_only=true/u.exec(detection)?.[1].split('|');
-  const dispatch = /if \[\[ "\$count" == 354 && \( ([^\n]+) \) && -z "\$DYNAMIC_SHARD" \]\]; then\n\s+exit 0/u.exec(dynamic)?.[1];
-  assert.ok(groups && dispatch);
-  const dispatched = [...dispatch.matchAll(/"\$DYNAMIC_GROUP" == ([a-z0-9_]+)/gu)].map(match => match[1]);
-  assert.deepEqual(groups, dispatched);
-  assert.ok(!groups.includes('project_expense_receipt'));
-  assert.match(dynamic, /steps\.document_runtime\.outputs\.synthetic_only != 'true'/u);
-  const command = detection.split("        run: |\n")[1]?.split("\n").map(line => line.replace(/^          /u, "")).join("\n");
-  assert.ok(command);
-  const outputDir = await mkdtemp(join(tmpdir(), "jg-ci-document-runtime-"));
-  try {
-    for (const [count, group, shard, expected] of [["354", groups[0], "", "true"], ["354", groups[0], "future", "false"], ["354", "issue417_history_expense", "", "true"], ["354", "issue417_history_expense", "future", "false"], ["354", "historical_takeover_a28", "", "true"], ["354", "historical_takeover_a28", "future", "false"], ["354", "project_expense_receipt", "", "false"], ["353", groups[0], "", "false"]]) {
-      const output = join(outputDir, `${count}-${group}-${shard}`);
-      const result = spawnSync("bash", ["-c", `node() { printf '%s' '${count}'; }\n${command}`], { env: {...process.env, DYNAMIC_GROUP: group, DYNAMIC_SHARD: shard, GITHUB_OUTPUT: output}, encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(await readFile(output, "utf8"), `synthetic_only=${expected}\n`);
-    }
-  } finally { await rm(outputDir, {recursive: true, force: true}); }
+  // 354 uses the original complete runners and fails closed for unknown groups.
+  assert.match(dynamic, /gate\.matchesBaseline354\(migrationBaseline\)/u);
+  assert.match(dynamic, /gate\.commandFor354\(process\.env\.DYNAMIC_GROUP, process\.env\.CI_SOURCE_SHA, process\.env\.DYNAMIC_SHARD\)/u);
+  assert.match(dynamic, /354 PostgreSQL gate has no admitted complete runner/u);
+  assert.doesNotMatch(dynamic, /synthetic_only|run-task16-synthetic197-ci/u);
   assert.equal(
     dynamic.match(/libreoffice-calc/gu)?.length,
     2,

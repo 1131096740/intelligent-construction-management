@@ -29,7 +29,7 @@ COPY --from=contract-finance-playwright-cli /opt/jg-playwright-cli/ /opt/jg-play
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
 RUN node /opt/jg-playwright-cli/cli.js install --with-deps chromium \
  && apt-get update \
- && apt-get install -y --no-install-recommends libreoffice-writer=4:25.2.3-2+deb13u12 libreoffice-calc=4:25.2.3-2+deb13u12 fonts-noto-cjk=1:20240730+repack1-1 \
+ && apt-get install -y --no-install-recommends libreoffice-writer=4:26.8.3.1-0+deb13u1 libreoffice-calc=4:26.8.3.1-0+deb13u1 fonts-noto-cjk=1:20240730+repack1-1 \
  && command -v soffice \
  && fc-match --format '%{family}' 'Noto Sans CJK SC' | grep -Fx 'Noto Sans CJK SC' \
  && LC_ALL=C.UTF-8 locale charmap | grep -Fx UTF-8

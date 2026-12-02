@@ -5,6 +5,8 @@ const {isDeepStrictEqual:equal,types}=require('node:util');
 const controls=require('./local-staged-migration-controls.cjs');
 const technicalProfiles=require('./local-staged-technical-profile-policy.cjs');
 const WINDOWS=[213,215,218,221],FULL='a7bfb8e31e3fecbee311c69c4d00225d749c3966e7d8878cf76348509d4b45b5';
+const CANDIDATE259='8a3de82b700e039c38accb9e56d015dde8f285fc63476f22ccf2a955b6faa8b1',CANDIDATE354='7f191c0f77efffbb3da84b0ecc8d9bc92a55141b17a7ff947ff590a9050354d0';
+const CANDIDATE262='deb0e2d8005baf35fbac8109f252c412a9594e3ab7764e67900cef83d6eac947';
 const hash=x=>createHash('sha256').update(x).digest('hex'),quote=x=>"'"+x.replaceAll("'","''")+"'";
 const validationReasons=new WeakMap();
 const need=x=>{if(!x)throw new Error('LOCAL_MIGRATION_TAIL_QUALIFICATION');};
@@ -47,13 +49,20 @@ function context(input){
  // parent runner still verifies the complete current ledger after deployment.
  const qualifiedMigrations=Object.freeze(v.migrations.slice(0,259));
  const ledger=qualifiedMigrations.map((r,i)=>{keys(r,['name','sha256']);need(/^\d{14}_[a-z0-9_]+$/u.test(r.name)&&digest(r.sha256)&&(!i||v.migrations[i-1].name<r.name));return {...r,finished:true,rolledBack:false};});
- need(hash(JSON.stringify(ledger))===FULL&&equal(v.plan.migrations,v.migrations.slice(0,205)));
+ const sourceSha256=hash(JSON.stringify(ledger));
+ if(sourceSha256!==FULL){
+  const fullLedger=v.migrations.map(r=>({...r,finished:true,rolledBack:false}));
+  const expected=Object.hasOwn(v.plan,'technicalProfile')?CANDIDATE262:CANDIDATE354;
+  const count=Object.hasOwn(v.plan,'technicalProfile')?262:354;
+  need(sourceSha256===CANDIDATE259&&fullLedger.length===count&&hash(JSON.stringify(fullLedger))===expected);
+ }
+ need(equal(v.plan.migrations,v.migrations.slice(0,205)));
  for(const r of qualifiedMigrations)need(hash(fs.readFileSync(path.join(__dirname,'migrations',r.name,'migration.sql')))===r.sha256);
  const ci=Object.hasOwn(v.plan,'ciFixture');
  const ciRecovery=ci&&technicalProfiles.ciDynamicRecoveryMigration(v.plan.ciFixture,v.plan.database);
  const rollback=ci?ledger.find(row=>row.name===ciRecovery):ledger[114];
  need(!ciRecovery||rollback);
- return Object.freeze({...v,migrations:qualifiedMigrations,ledger:Object.freeze(ledger),rollback,requireSingleRollback:Boolean(ciRecovery)});
+ return Object.freeze({...v,migrations:qualifiedMigrations,ledger:Object.freeze(ledger),sourceSha256,rollback,requireSingleRollback:Boolean(ciRecovery)});
 }
 const authEligible=Object.freeze([...new Set([215,218,221].flatMap(stage=>matrix.windows[stage].eligible))]);
 const authRequired=Object.freeze([...new Set([215,218,221].flatMap(stage=>matrix.windows[stage].required))]);
@@ -65,7 +74,7 @@ function targets(stage){
 }
 function config(c,stage,phase,xid=null){
  need(['before','staged','committed'].includes(phase)&&(WINDOWS.includes(stage)||stage===0&&c.authOnlyFutureColumns===true));
- return {stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??FULL,identity:Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,c.plan[k]])),
+ return {stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??c.sourceSha256,identity:Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,c.plan[k]])),
   appOid:c.setup.appOid,appName:c.plan.appName,fileCallerOids:c.setup.fileCallerOids.map(String),ledger:c.ledger.slice(0,stage===0?213:stage),
   targets:targets(stage),routines:stage===213||stage===0?matrix.routines213:[],triggers:stage===213||stage===0?matrix.triggers213:[],required:stage===213?[]:window(stage).required,
   locks:stage===213?[]:window(stage).lockUpdateRequired,
@@ -169,7 +178,7 @@ function validateRow(input,c,stage,phase,prior){
  let reason='SHAPE';
  try{
  const row=frozen(input),cfg=config(c,stage,phase);keys(row,['scope','identity','ledger','pending','app','routines','triggers','appTablePrivileges','roleSha256','catalogSha256','protectedAclSha256','bindings','targets','required','locks','writeXid','commitStatus',...(c.production?['backupAcl','backupColumns']:[])]);
- need(equal(row.scope,{stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??FULL}));
+ need(equal(row.scope,{stage,phase,nonce:c.plan.nonce,runId:c.plan.runId,sourceSha256:c.production?.ledgerSha256??c.sourceSha256}));
  reason='IDENTITY';
  const id=row.identity;keys(id,['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier','actor','sessionActor','version','encoding','replication','backendPid','backendStart','readOnly']);
  for(const key of ['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'])need(id[key]===c.plan[key]);

@@ -18,7 +18,7 @@
     "verify-application-source.cjs": "8599e1441dbb8c4d104bdbab22061ec0a3c842b2dad859a688d9874cbd916f28",
     "preflight.cjs": "e3993e3be110efb97ad1932c739fe7f1c520438155088e6157ee09f4556dfc34",
     "lanes.json": "0b5d32a4d466d6a44a706aa8b8b0153dc65159c954468efe257a822528f760a3",
-    "workspace.Dockerfile": "08e88d272ab9dd24b786abac570265c37c36c5b7a75d86a33053b843339d2a7b",
+    "workspace.Dockerfile": "ed2b4dcbcdd553ae8e30710807c65ece3d0b12b5431a1d61b9f1be192c1d0372",
     "workspace-inputs.json.gz": "2a31e0177e7aca947337e415c23cc431d94fa3c7db6205d2e0a647461377ff9e"
   },
   "overlayMembers": {

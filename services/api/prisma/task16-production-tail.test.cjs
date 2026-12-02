@@ -21,3 +21,30 @@ test('production window uses the same-connection witness and stops before writes
  assert.match(seen,/SET SESSION AUTHORIZATION "owner"/u);assert.match(seen,/TASK16_TAIL_WITNESS/u);assert.equal(writes,0);
  await assert.rejects(protocol.qualify(215),/TAIL_QUALIFICATION/u);
 });
+
+test('local tail qualification binds each candidate to its exact prefix and full ledger',()=>{
+ const migrations=fs.readdirSync(path.join(__dirname,'migrations')).filter(n=>/^\d{14}_/u.test(n)).sort().map(name=>({
+  name,sha256:createHash('sha256').update(fs.readFileSync(path.join(__dirname,'migrations',name,'migration.sql'))).digest('hex')
+ }));
+ const runId='01234567-89ab-cdef-0123-456789abcdef';
+ const setup={runId,qualified:true,appOid:'30001',schemaOid:'31001',controlOid:'31002',eventOid:'31003',fileCallerOids:[10]};
+ const ports={read:async()=>{},write:async()=>{},recordMaterial:()=>{}};
+ const qualify=(rows,technical)=>{
+  const plan={database:technical?'jg_task01_'+runId.replaceAll('-',''):'jiangkong_line_a_real_db',
+   databaseOid:'16384',namespaceOid:'2200',actorOid:'10',ownerOid:'10',systemIdentifier:'12345',runId,
+   nonce:'a'.repeat(64),appName:'jg_fixture_app_'+'b'.repeat(24),schemaName:'jg_fixture_'+'b'.repeat(24),
+   migrations:rows.slice(0,205),...(technical?{technicalProfile:'CURRENT259_OWNED_TECHNICAL_V1',resourceRunId:runId}:
+    {ciFixture:'DYNAMIC_LINE_A_V1'})};
+  return require('./local-staged-tail-qualification.cjs').createLocalTailQualification({plan,setup,migrations:rows},
+   technical?ports:{read:ports.read,write:ports.write});
+ };
+ for(const [count,technical] of [[354,false],[262,true]]){
+  const rows=migrations.slice(0,count);
+  assert.equal(rows.length,count);
+  assert.doesNotThrow(()=>qualify(rows,technical));
+  for(const index of [220,count-1]){
+   const altered=rows.map(row=>({...row}));altered[index].sha256='0'.repeat(64);
+   assert.throws(()=>qualify(altered,technical),/LOCAL_MIGRATION_TAIL_QUALIFICATION/u);
+  }
+ }
+});

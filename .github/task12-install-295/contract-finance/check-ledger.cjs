@@ -63,7 +63,7 @@ if(mode==='--historical-negative-prefix-354'||mode==='--voucher-354'){
    tails:ledger.slice(295,mode==='--voucher-354'?354:353),...(mode==='--voucher-354'?{ledger,
     ...Object.fromEntries([330,331,332,333,334,346,349,350,352,353].map(n=>['predecessor'+n,{migrationCount:n,ledgerSha256:ledgerHash(ledger.slice(0,n))}]))}:{})};
   if(mode==='--voucher-354') candidate.assertSource(result,sha);
-  console.log(JSON.stringify(result));
+  require('node:fs').writeFileSync(1, JSON.stringify(result)+'\n');
   process.exit(0);
 }
 const predecessor295Sha256='b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d';

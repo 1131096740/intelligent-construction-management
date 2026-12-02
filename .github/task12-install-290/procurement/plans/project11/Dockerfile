@@ -14,7 +14,7 @@ RUN pnpm --filter @jiangkong/api... --filter @jiangkong/web-admin... install --f
  && pnpm --filter @jiangkong/api exec prisma generate \
  && pnpm --filter @jiangkong/api build
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libreoffice-writer=4:25.2.3-2+deb13u12 fonts-noto-cjk=1:20240730+repack1-1 \
+ && apt-get install -y --no-install-recommends libreoffice-writer=4:26.8.3.1-0+deb13u1 fonts-noto-cjk=1:20240730+repack1-1 \
  && command -v soffice \
  && fc-match --format '%{family}' 'Noto Sans CJK SC' | grep -Fx 'Noto Sans CJK SC' \
  && pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium \
