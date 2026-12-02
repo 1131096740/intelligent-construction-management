@@ -125,6 +125,38 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
 
 if voucher_sha and lane=='restore':
     from_bank=runpy.run_path(str(plan/'bank/stage-voucher.py'))
+    ledger295=subprocess.check_output(['node', '-p', 'require(process.argv[1]).prefixes[295]',
+                                       str(plan/'voucher-354-profile.cjs')],text=True).strip()
+    loan=destination/'restore/loan'
+    changed=from_bank['stage_restore_loan'](loan,ledger295)
+    manifest=destination/'restore/loan-relocated-manifest.json'
+    entries=json.loads(manifest.read_bytes())
+    if not changed <= {relative for relative, _ in entries}:
+        raise RuntimeError('BACKUP354_LOAN_FIXTURES_NOT_ADMITTED')
+    for row in entries:
+        if row[0] in changed:
+            row[1]=sha256((loan/row[0]).read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(entries,ensure_ascii=False,separators=(',', ':')))
+
+    relative='database/task25-public-cash-handover.http.pg.spec.ts'
+    fixture=destination/'restore/correction/services/api/src'/relative
+    replace=from_bank['replace']
+    text=replace(fixture.read_text(), 'actor: string; superuser: boolean }',
+                 'actor: string; superuser: boolean; ownsDatabase: boolean; tls: boolean }')
+    text=replace(text, '(SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser`',
+                 '''(SELECT rolsuper FROM pg_roles WHERE rolname=current_user) AS superuser,
+        current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()) AS "ownsDatabase",
+        session_user=current_user AND system_user=('scram-sha-256:'||session_user::text)
+          AND EXISTS(SELECT FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl) AS tls`''')
+    fixture.write_text(replace(text, 'superuser: index === 0',
+                               'superuser: false, ownsDatabase: index === 0, tls: true'))
+    manifest=destination/'restore/app-inputs.json'
+    correction=json.loads(manifest.read_bytes())
+    if relative not in correction['authorizedTestOverlays']:
+        raise RuntimeError('BACKUP354_CORRECTION_FIXTURE_NOT_ADMITTED')
+    correction['actual'][relative]=sha256(fixture.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(correction,ensure_ascii=False,separators=(',', ':')))
+
     for name,stage in (
         ('contract-finance-owned-ci.cjs', 'stage_role_operator'),
         ('contract-bank-runtime-fixture.cjs', 'stage_file_guard_owner'),

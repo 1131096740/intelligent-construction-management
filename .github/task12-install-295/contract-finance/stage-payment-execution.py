@@ -732,7 +732,38 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     if contents.count(context_sql) != 1:
         raise SystemExit('BACKUP354_RESTORE_TARGET_ANCHOR')
-    restore_target = """...(candidate354&&restore&&!allowCorrection?{createRestoreDatabase:()=>{
+    restore_target = """...(candidate354&&restore&&allowCorrection?{
+          withCorrectionMarker:async run=>{
+            assertLive();
+            need(typeof run==='function','BACKUP354_CORRECTION_MARKER_SCOPE');
+            await sql(`ALTER DATABASE ${database} SET jg.task398_run_id='${runId.replaceAll('-', '')}';`,{extra:adminPeer});
+            try { return await run(); }
+            finally { await sql(`ALTER DATABASE ${database} RESET jg.task398_run_id;`,{extra:adminPeer}); }
+          },
+          withLoanRoles:async (password,run)=>{
+            assertLive();
+            need(typeof run==='function'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(password),'BACKUP354_LOAN_ROLE_SCOPE');
+            const suffix=runId.replaceAll('-', '');
+            const writer='finance_runtime_'+suffix, denied='finance_untrusted_'+suffix;
+            const flags='NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
+            need(await jsonSql("SELECT to_json(NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER'));"),'BACKUP354_LOAN_STATS_PREIMAGE');
+            await sql(`BEGIN;
+              CREATE ROLE ${writer} LOGIN PASSWORD '${password}' ${flags};
+              CREATE ROLE ${denied} NOLOGIN ${flags};
+              GRANT ${denied} TO ${owner} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+              GRANT pg_read_all_stats TO ${owner} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;
+              COMMIT;`,{extra:adminPeer});
+            try { return await run(); }
+            finally {
+              await sql(`BEGIN;
+                DROP OWNED BY ${writer}, ${denied};
+                DROP ROLE ${writer}, ${denied};
+                REVOKE pg_read_all_stats FROM ${owner};
+                COMMIT;`,{extra:adminPeer});
+            }
+          },
+          }:{}),
+          ...(candidate354&&restore&&!allowCorrection?{createRestoreDatabase:()=>{
             assertLive();
             return sql(`CREATE DATABASE contract_restored OWNER ${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';`,
               {database:'postgres',extra:adminPeer});
@@ -768,7 +799,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
         raise SystemExit('BACKUP354_RESTORE_TARGET_PEER')
     restore_contents = contents.replace(restore_peer_route, "local postgres,'+database+',contract_restored postgres peer\\n", 1)
     restore_installer.write_text(restore_contents.replace(context_sql, restore_target + context_sql, 1) + restore_tail + restore_clearing)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'b402e240a25781ed7293607c76b63352f03e688eea6572c2bb559ef481f6f897':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '52db1916f392be7383574a8a83159386f40e2da540292344e333ca79727e9f78':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

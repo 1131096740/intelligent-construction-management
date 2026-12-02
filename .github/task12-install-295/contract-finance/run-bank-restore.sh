@@ -163,6 +163,7 @@ for(const name of ['backup-fixture.cjs','restore.cjs','approval-round-catalog.cj
   if(name==='backup-fixture.cjs') {
     text=once(text,'current_user::regrole::oid=10',
       'current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()) AND current_user::regrole::oid<>10');
+    text=once(text,'await correction(context,receipt);','await context.withCorrectionMarker(()=>correction(context,receipt));');
   }
   if(name==='approval-round-catalog.cjs') {
     text=once(text,"const scope=require('./scope.json');",
@@ -195,6 +196,35 @@ JS
       install -m 0644 "$overlay/restore/correction/services/api/prisma/$fixture" "$restore_prisma/$fixture"
     done
     install -m 0644 "$candidate/task16-backup-acl-named-fixture.cjs" "$restore_prisma/task16-backup-acl-baseline.cjs"
+    node - "$restore_prisma/run-task398-shared-standard-local.cjs" "$candidate/voucher-354-profile.cjs" <<'JS'
+const fs=require('node:fs');
+const [file,profile]=process.argv.slice(2);
+const {prefixes}=require(profile);
+let runner=fs.readFileSync(file,'utf8');
+function replace(before,after,count=1) {
+  if(runner.split(before).length!==count+1)throw Error('BACKUP354_CORRECTION_RUNNER_ANCHOR');
+  runner=runner.replaceAll(before,after);
+}
+replace('readback.ownerOid!=="10"','readback.ownerOid!==receipt.databaseIdentity.ownerOid||readback.ownerOid==="10"');
+replace('b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d',prefixes[295]);
+replace('p.proowner=10','p.proowner=current_user::regrole::oid',4);
+replace('grantee=10 AND grantor=10','grantee=p.proowner AND grantor=p.proowner',2);
+replace("acldefault('f',10)","acldefault('f',p.proowner)",2);
+replace('AND a.grantor=10 AND a.privilege_type=', 'AND a.grantor=p.proowner AND a.privilege_type=');
+const routes=' const roleUrls={jg_task01_owner:context.ownerUrl,jg_task01_runtime:context.runtimeUrl,jg_task01_observer:context.observerUrl};';
+replace(routes,` const runtimeEndpoint=new URL(context.runtimeUrl);
+ runtimeEndpoint.searchParams.set("application_name","jg398_runtime");
+`+routes.replace('jg_task01_runtime:context.runtimeUrl','jg_task01_runtime:runtimeEndpoint.href'));
+replace("   ALTER DATABASE ${database} SET jg.task398_run_id='${short}';\n   ALTER ROLE jg_task01_runtime SET application_name='jg398_runtime';\n",'');
+for(const [variable,signature] of [
+  ['capacity','public.jg_registered_fund_transfer_capacity(text)'],
+  ['successor','public.jg_public_cash_held_transfer_successor(text,text,text)'],
+]) {
+  const line=` DECLARE ${variable} oid := to_regprocedure('${signature}');\n BEGIN\n`;
+  replace(line,line+`   REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC RESTRICT;\n`);
+}
+fs.writeFileSync(file,runner);
+JS
   fi
 fi
 installer="$plan/common/installer.cjs"

@@ -42,6 +42,52 @@ def stage_file_guard_owner(text):
     return replace(text, 'p.proowner=10', 'p.proowner='+owner)
 
 
+def stage_restore_loan(overlay, ledger295):
+    support = 'services/api/src/database/contract-finance-owned.test-support.ts'
+    spec = 'services/api/src/database/project-affiliate-company-contract-db.spec.ts'
+    fixture = 'services/api/prisma/contract-bank-runtime-fixture.cjs'
+    runner = 'services/api/prisma/contract-finance-owned-ci.cjs'
+
+    text = (overlay/support).read_text()
+    text = replace(text, 'current_user::regrole::oid = 10', '''current_user::regrole::oid <> 10
+      AND system_user = ('scram-sha-256:' || session_user::text)
+      AND EXISTS (SELECT FROM pg_catalog.pg_roles WHERE oid = current_user::regrole::oid
+        AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))''')
+    text = replace(text, 'AND datdba = 10)', 'AND datdba = current_user::regrole::oid)')
+    text = replace(text, 'be6d9aed22658af5e273010a2e1e839544fa27e74e998701fb3d9e9248f88cfc',
+                   '1b46492acd3d2f2d2e69ee193c69232b217e33b4b57c8fe23de0adc8d571df8b')
+    text = replace(text, 'b0d398a46c4c6a3209e1448ddd415938ea95425c3d823f1f8a77d81dde396f2d', ledger295)
+    (overlay/support).write_text(text)
+
+    text = (overlay/spec).read_text()
+    text = replace(text, '''    const role = `finance_runtime_${randomUUID().replaceAll("-", "")}`;
+    const password = randomUUID();
+    await prisma.$executeRawUnsafe(`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`);''', '''    const role = `finance_runtime_${database.slice("jg_task01_".length)}`;
+    const password = process.env.JG_RESTORE_295_LOAN_PASSWORD!;''')
+    text = replace(text, '''    const untrusted = `finance_untrusted_${randomUUID().replaceAll("-", "")}`;
+    await prisma.$executeRawUnsafe(`CREATE ROLE ${untrusted} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`);''', '''    const database = new URL(databaseUrl!).pathname.slice(1);
+    const untrusted = `finance_untrusted_${database.slice("jg_task01_".length)}`;''')
+    (overlay/spec).write_text(text)
+    (overlay/fixture).write_text(stage_file_guard_owner((overlay/fixture).read_text()))
+
+    text = (overlay/runner).read_text()
+    start = text.index('  for (const [file, count, pattern] of profile.specs) {')
+    end = text.index('  const closed = await context.sql(noRolesSql);', start)
+    role_cleanup = '''  await context.sql(`BEGIN;
+    DROP OWNED BY ${roles.join(',')};
+    DROP ROLE ${roles.join(',')};
+    COMMIT;
+  `);
+'''
+    business = replace(text[start:end], role_cleanup, '')
+    text = text[:start]+'''  env.JG_RESTORE_295_LOAN_PASSWORD = randomUUID();
+  await context.withLoanRoles(env.JG_RESTORE_295_LOAN_PASSWORD, async () => {
+'''+''.join('  '+line for line in business.splitlines(keepends=True))+'''  });
+'''+text[end:]
+    (overlay/runner).write_text(text)
+    return {support, spec, fixture, runner}
+
+
 def stage(overlay):
     plan = Path(__file__).resolve().parent.parent
     repo = plan.parents[2]
