@@ -176,6 +176,14 @@ for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.jso
 }
 JS
     chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,forward-320-inventory.json,combined294-source.json}
+    # Docker cannot create the historical fixture mountpoint inside a read-only Prisma bind.
+    restore_prisma="$out/restore-prisma"
+    cp -a "$current_prepared/prepared/context/workspace/services/api/prisma" "$restore_prisma"
+    chmod 0755 "$restore_prisma"
+    for fixture in contract-bank-runtime-fixture.cjs run-task398-shared-standard-local.cjs task398-owned-280-business-read-baseline.json; do
+      install -m 0644 "$overlay/restore/correction/services/api/prisma/$fixture" "$restore_prisma/$fixture"
+    done
+    install -m 0644 "$candidate/task16-backup-acl-named-fixture.cjs" "$restore_prisma/task16-backup-acl-baseline.cjs"
   fi
 fi
 installer="$plan/common/installer.cjs"
@@ -274,6 +282,7 @@ mount_tree(){
       readonly_mount "$replacement_installer" "$target/installer.cjs"
     else
       relative=${file#"$directory/"}
+      if [[ $mode == --voucher-354 && $lane == restore && $directory == "$overlay/restore/correction" && $relative == services/api/prisma/* ]]; then continue; fi
       if [[ $mode == --voucher-354 && -f $candidate/$relative ]]; then file="$candidate/$relative"; fi
       readonly_mount "$file" "$target/$relative"
     fi
@@ -286,7 +295,7 @@ if [[ $mode == --voucher-354 ]]; then
   if [[ $lane == restore ]]; then installer_inputs="$current_prepared"; fi
   product="$installer_inputs/prepared/context/workspace"
   readonly_mount "$installer_inputs/source.json" /qualification/contract-finance-source.json
-  if [[ $lane == bank || $lane == restore ]]; then
+  if [[ $lane == bank ]]; then
     readonly_mount "$candidate/task16-backup-acl-named-fixture.cjs" /qualification/workspace/services/api/prisma/task16-backup-acl-baseline.cjs
   fi
 fi
@@ -416,17 +425,16 @@ JS
     --upward-archive-332) readonly_mount "$plan/upward-archive-332-profile.cjs" /qualification/upward-archive-332-profile.cjs ;;
   esac
   if [[ $mode == --voucher-354 ]]; then
-    readonly_mount "$product/services/api/prisma" /qualification/workspace/services/api/prisma
+    readonly_mount "$restore_prisma" /qualification/workspace/services/api/prisma
     readonly_mount "$current_prepared/prepared/context/historical292" /qualification/historical292
     readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
     readonly_mount "$plan/finance-adjacent-payment-353.cjs" /qualification/finance-adjacent-payment-353.cjs
     readonly_mount "$plan/issue-ordered/post-business-checks.cjs" /qualification/issue-ordered/post-business-checks.cjs
-    grants="$current_prepared/prepared/context/workspace/services/api/prisma/payment-financial-runtime-grants.sql"
+    grants="$restore_prisma/payment-financial-runtime-grants.sql"
     node - "$grants" "$candidate/payment-refund-353-profile.cjs" <<'JS'
 const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict');const [file,profile]=process.argv.slice(2);
 assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),require(profile).grantsSha256,'BACKUP354_GRANT_SOURCE');
 JS
-    readonly_mount "$grants" /qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql
   fi
   if [[ -n $mode ]]; then
     readonly_mount "$current_prepared/source.json" /qualification/current320-source.json
@@ -489,7 +497,7 @@ JS
   if (( status != 0 )); then
     printf 'CONTRACT_FINANCE_CONTAINER_FAILED lane=%s phase=%s status=%d\n' "$lane" "$mode" "$status" >&2
     # Node can fail before a receipt exists. Print the error class only.
-    grep -m1 -oE "code: '(EACCES|EPERM|ENOENT|MODULE_NOT_FOUND)'" "$out/$mode.stderr" >&2 || true
+    grep -m1 -oE "code: '(EACCES|EPERM|ENOENT|MODULE_NOT_FOUND)'|read-only file system|duplicate mount point|no space left on device" "$out/$mode.stderr" >&2 || true
     return "$status"
   fi
   return "$proof_status"
