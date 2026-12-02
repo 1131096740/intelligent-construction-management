@@ -49,12 +49,14 @@ def bind_pfq_354(out):
     before('   if(receipt?.retainedPayment)need(equal(prefixIdentity,receipt.retainedPayment.identity)',
            "   if(retainedIdentity)need(equal(prefixIdentity,retainedIdentity),'PFQ_HISTORY_IDENTITY');\n")
     before('          if (count>=334) { if(candidate354',
-           """          if ([346,349,350,352,353,354].includes(count)) {
+           """          if ([334,346,349,350,352,353,354].includes(count)) {
             const seen=plan.shardRecovery ? plan.shardRecoveryObserved.get(count)
               : {count:current.ledger.length,sha256:hash(JSON.stringify(current.ledger))};
             receipt['pfqObserved'+count]={rows:seen.count,sha256:seen.sha256};
           }
 """)
+    installer = replace(installer, 'count:334,ledgerSha256:signed.ledgerSha256,sameIdentity:true,sourceTree,tails:tails.slice(0,39)',
+                        'count:334,ledgerSha256:signed.ledgerSha256,observedLedgerSha256:receipt.pfqObserved334.sha256,sameIdentity:true,sourceTree,tails:tails.slice(0,39)')
     app_gate = section("    if(pfqMode==='--pfq-app-289-local'){", '    if (consume) {')
     before('    if (consume) {\n      let active = true;', app_gate.replace('migrationLedgerMatches(', 'equal('))
     installer += '\n' + section('async function withPfq(', 'module.exports.voucher354CashMatches')
@@ -85,7 +87,7 @@ if mode == '--voucher-354':
     if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '3637379e6a57cda0934e80ce19e726ed0aa2502cdd5a84ab10328cc4d65912d1':
         raise SystemExit('PFQ_354_ORIGINAL_INSTALLER_PREIMAGE')
     bind_pfq_354(out)
-    if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '2e17f83ff939d4dcefc782c283b14c4c6175edee312a014607f211f2c7e7d6cd':
+    if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '913afe5cbe6236689170c94dd2d0b0a6aada0752a312bf5b842011571f9f2cad':
         raise SystemExit('PFQ_354_INSTALLER_POSTIMAGE')
     entry=out/'entry.cjs'; text=entry.read_text()
     for before,after in [

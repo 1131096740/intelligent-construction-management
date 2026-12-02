@@ -927,6 +927,25 @@ def assert_frozen_candidate(candidate):
         raise ValueError('candidate checkout changed')
 
 
+def prepared_runtime_installer(candidate, run_id):
+    if not re.fullmatch('[a-f0-9]{40}', candidate) or not re.fullmatch('[a-z0-9-]{1,60}', run_id):
+        raise ValueError('invalid runtime install target')
+    directory = Path('/var/lib/jiangkong-controlled-launch') / ('artifact-input-' + candidate)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise ValueError('unsafe runtime installer directory')
+    installer = directory / 'release.sh'
+    info = installer.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
+        raise ValueError('unsafe runtime installer')
+    ready = directory.parent / ('artifacts-' + candidate) / 'READY'
+    info = ready.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or
+            ready.read_text().strip() != candidate):
+        raise ValueError('candidate runtime is not ready')
+    return installer
+
+
 def prepare_frozen_capture(guard, target, identity, runtime, owner, candidate, db_root, inventory, cos_backup_root, cos_restore_root):
     """Return scoped material evidence, never permission to migrate."""
     # A new attempt invalidates prior observations, including when it fails.
@@ -1071,7 +1090,7 @@ def run_staged_migrations(guard=None, receipt=None, identity=None, candidate=Non
 def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
     """Drive the fixed peer adapter through a private, phase-acknowledged pipe."""
     node = shutil.which('node', path=ENV['PATH'])
-    if not node or not isinstance(session, dict) or set(session) != {'identity', 'ownerEnv', 'databaseUrl', 'runtimeName', 'certificatePath', 'apiUrl', 'tlsHost'}:
+    if not node or not isinstance(session, dict) or set(session) != {'identity', 'ownerEnv', 'databaseUrl', 'runtimeName', 'certificatePath', 'apiUrl', 'tlsHost', 'runId'}:
         raise ValueError('frozen adapter unavailable')
     cert = Path(session['certificatePath'])
     if not cert.is_absolute() or not cert.is_file():
@@ -1179,6 +1198,11 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
         run([str(ROOT / 'scripts/ops/verify-operating-ledger-runtime-role.sh')], grant_env)
         if guard() != record[2]:
             raise ValueError('freeze identity changed')
+        assert_frozen_candidate(record[1])
+        installer = prepared_runtime_installer(record[1], session['runId'])
+        run(['/bin/bash', str(installer), 'install', record[1], session['runId']])
+        if guard() != record[2]:
+            raise ValueError('freeze identity changed')
     except Exception:
         raise StagedMigrationOutcomeUnknown() from None
     verify_archive_runtime_start(configuration)
@@ -1256,7 +1280,7 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--isolated-archive-secrets':
         return run_isolated_session(sys.argv[2], sys.argv[3], archive_secrets=True)
     preparing = ((len(sys.argv) == 8 and sys.argv[1] == '--prepare-frozen') or
-                 (len(sys.argv) == 10 and sys.argv[1] == '--frozen-migrate'))
+                 (len(sys.argv) == 11 and sys.argv[1] == '--frozen-migrate'))
     regular = len(sys.argv) == 3 and sys.argv[1] == '--expected-backup-identity-sha256'
     if os.geteuid() != 0 or not (preparing or regular) or not re.fullmatch('[a-f0-9]{64}', sys.argv[2]):
         raise ValueError('root and backup identity required')
@@ -1309,13 +1333,18 @@ def main():
     if preparing:
         if sys.argv[1] == '--frozen-migrate':
             validate_archive_hostname(sys.argv[9], sys.argv[8])
+            prepared_runtime_installer(sys.argv[3], sys.argv[10])
         receipt = prepare_frozen_capture(guard, target, identity, runtime, owner, sys.argv[3], *sys.argv[4:8])
         if sys.argv[1] == '--frozen-migrate':
+            print(json.dumps(receipt, sort_keys=True, separators=(',', ':')), flush=True)
+            if sys.stdin.readline(64) != 'frozen-backup-verified\n':
+                _frozen_captures.pop(id(receipt), None)
+                raise ValueError('frozen backup not verified')
             session = {'identity': {'database': identity[0], 'databaseOid': str(identity[1]), 'serverPort': int(identity[2]),
                        'started': identity[3], 'systemIdentifier': peer_observation['identity'][4], 'ownerOid': peer_observation['ownerOid'],
                        'namespaceOid': peer_observation['namespaceOid'], 'ownerName': owner, 'adminOid': '10', 'adminName': 'postgres'},
                        'ownerEnv': oenv, 'databaseUrl': migration['DATABASE_MIGRATION_URL'], 'runtimeName': runtime,
-                       'certificatePath': sys.argv[8], 'apiUrl': api['DATABASE_URL'], 'tlsHost': sys.argv[9]}
+                       'certificatePath': sys.argv[8], 'apiUrl': api['DATABASE_URL'], 'tlsHost': sys.argv[9], 'runId': sys.argv[10]}
             run_staged_migrations(guard, receipt, identity, sys.argv[3], session=session)
             print('STATE=STAGED_MIGRATION_AND_ARCHIVE_SELFTEST_COMPLETE_API_STOPPED')
             return

@@ -504,7 +504,8 @@ async function frozenPeerChild(){
  try{
   const args=fs.readFileSync(parent+'/cmdline').toString('utf8').split('\0').filter(Boolean);
   const owner=fs.readFileSync(parent+'/status','utf8').match(/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/mu);
-  if(!owner||owner.slice(1).some(uid=>uid!=='0')||args.length!==11||args[2]!=='--frozen-migrate'||
+  if(!owner||owner.slice(1).some(uid=>uid!=='0')||args.length!==12||args[2]!=='--frozen-migrate'||
+   !/^[a-z0-9-]{1,60}$/u.test(args[11])||
    fs.realpathSync(parent+'/exe')!==fs.realpathSync('/usr/bin/python3')||
    fs.realpathSync(path.resolve(args[1]))!==fs.realpathSync(path.resolve(__dirname,'../../../scripts/ops/frozen-migration.py')))
    throw new Error('PRODUCTION_PREFIX_INPUT');

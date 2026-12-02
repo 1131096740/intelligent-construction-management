@@ -166,4 +166,4 @@ function assertRuntimeBaseline({loadManifest,deriveMigrationBaseline,DEFAULT_MAN
   assert.deepEqual(tuple(loadManifest(DEFAULT_MANIFEST_PATH).migrationBaseline),expected,'VOUCHER_354_MANIFEST');
   assert.deepEqual(tuple(deriveMigrationBaseline()),expected,'VOUCHER_354_RUNTIME');
 }
-module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,installerSha256,grantsSha256,assertSource,assertInstallerInputs,loadArchiveProtocol,assertInstallation,assertRuntimeBaseline};
+module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,ledgerSha256:prefixes[count],installerSha256,grantsSha256,assertSource,assertInstallerInputs,loadArchiveProtocol,assertInstallation,assertRuntimeBaseline};

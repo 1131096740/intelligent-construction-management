@@ -39,7 +39,8 @@ function stageBrowser(workDir) {
 }
 
 async function runWorkbench(context, receipt, source) {
-  const paymentRefund=source?.mode==='payment-refund-353';
+  const voucher=source?.mode==='voucher-354';
+  const paymentRefund=voucher||source?.mode==='payment-refund-353';
   const company=paymentRefund||source?.mode==='company-history-352';
   const precision=company||source?.mode==='expense-witness-349';
   const expenseWitness=precision||source?.mode==='expense-witness-346';
@@ -48,11 +49,12 @@ async function runWorkbench(context, receipt, source) {
   const paymentRemainder=upwardArchive||source?.mode==='payment-remainder-331';
   const textDirect=paymentRemainder||source?.mode==='text-direct-330';
   const current320=textDirect||source?.mode==='current-320';
-  const count=paymentRefund?353:company?352:precision?349:expenseWitness?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current320?329:295;
+  const count=voucher?354:paymentRefund?353:company?352:precision?349:expenseWitness?346:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current320?329:295;
   if (receipt.purpose !== 'POL115_WORKBENCH_ORIGINAL_'+count || context.candidateTree !== (current320?source.sourceTree:tree) ||
       context.database !== 'jg_task01_'+context.runId.replaceAll('-','')) {
     throw new Error('POL115_WORKBENCH_OWNED_SCOPE');
   }
+  if(voucher && (!/^[1-9][0-9]{0,9}$/u.test(receipt.databaseIdentity?.ownerOid) || receipt.databaseIdentity.ownerOid==='10')) throw new Error('POL115_WORKBENCH_OWNED_SCOPE');
   const uri = new URL(context.ownerUrl);
   if (uri.hostname !== '127.0.0.1' || uri.username !== 'jg_task01_owner' ||
       uri.pathname !== '/'+context.database || uri.searchParams.get('sslmode') !== 'require' ||
@@ -82,6 +84,7 @@ async function runWorkbench(context, receipt, source) {
     ...(precision?{TASK_POL115_WORKBENCH_EXPENSE_WITNESS_349:'1'}:{}),
     ...(company?{TASK_POL115_WORKBENCH_COMPANY_HISTORY_352:'1'}:{}),
     ...(paymentRefund?{TASK_POL115_WORKBENCH_PAYMENT_REFUND_353:'1'}:{}),
+    ...(voucher?{TASK_POL115_WORKBENCH_VOUCHER_OWNER_OID:receipt.databaseIdentity.ownerOid}:{}),
     TASK_POL115_WORKBENCH_290_RUN_ID:context.runId.replaceAll('-',''), TASK_POL115_WORKBENCH_290_WEB_ROOT:web,
   };
 

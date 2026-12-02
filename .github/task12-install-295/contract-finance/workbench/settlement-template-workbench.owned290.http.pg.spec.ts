@@ -67,17 +67,20 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
       const precision = process.env.TASK_POL115_WORKBENCH_EXPENSE_WITNESS_349 === "1";
       const company = process.env.TASK_POL115_WORKBENCH_COMPANY_HISTORY_352 === "1";
       const paymentRefund = process.env.TASK_POL115_WORKBENCH_PAYMENT_REFUND_353 === "1";
-      const count = paymentRefund ? 353 : company ? 352 : precision ? 349 : expenseWitness ? 346 : historicalSettlement ? 334 : upwardArchive ? 332 : paymentRemainder ? 331 : textDirect ? 330 : current320 ? 329 : 295;
+      const voucherOwner = process.env.TASK_POL115_WORKBENCH_VOUCHER_OWNER_OID;
+      const voucher = voucherOwner !== undefined;
+      const count = voucher ? 354 : paymentRefund ? 353 : company ? 352 : precision ? 349 : expenseWitness ? 346 : historicalSettlement ? 334 : upwardArchive ? 332 : paymentRemainder ? 331 : textDirect ? 330 : current320 ? 329 : 295;
       const [witness] = await app.get(PrismaService).$queryRaw<Array<{ accepted: boolean }>>`
-        SELECT (d.datname = ${url.pathname.slice(1)} AND d.datdba = 10 AND
-          current_user = 'jg_task01_owner' AND current_user::regrole::oid = 10 AND current_user = session_user AND
+        SELECT (d.datname = ${url.pathname.slice(1)} AND d.datdba::text = ${voucherOwner ?? "10"} AND
+          current_user = 'jg_task01_owner' AND current_user::regrole::oid = d.datdba AND
+          (NOT ${voucher} OR (d.datdba <> 10 AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = d.datdba))) AND current_user = session_user AND
           inet_server_addr() = '127.0.0.1'::inet AND inet_client_addr() = '127.0.0.1'::inet AND
           inet_server_port() = ${Number(url.port)}::integer AND
           EXISTS (SELECT FROM pg_catalog.pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl) AND
           (SELECT COUNT(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) = ${count} AND
           EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             AND migration_name = '20261119003500_fund_balance_correction_controlled_round'
-            AND checksum = '8ea8b2a9c78210a7c4e42f4ddf7224fada84b2c4692dfbecc41477d3a8704f60') AND
+            AND checksum = ${voucher ? "4c1a7530158511dde1b94db4dbbc1d2830bfd3ca683ff7e48320ffb9e513c6ed" : "8ea8b2a9c78210a7c4e42f4ddf7224fada84b2c4692dfbecc41477d3a8704f60"}) AND
           EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             AND migration_name = '20261119003800_company_transfer_ordinary_loan_multi_witness'
             AND checksum = 'e5b56cb299eb4a51eb094267fbf302b6fa6b40b31c0337c6dfcf628694d5de25') AND
@@ -92,7 +95,7 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
             AND checksum = '67593637957ba372cbba7633334fb9896ba6adf472b0c1b9b6f1482c0d645fc2')) AND
           (NOT ${upwardArchive} OR EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             AND migration_name = '20261129001000_contract_upward_archive_verifier_pin_forward'
-            AND checksum = '4e8e6e23267f525ca2bff68719e2989126fff82e5bd0d0ba344abc2c4c8d4da3')) AND
+            AND checksum = ${voucher ? "c5f2799cbacb6c7d424e5e7ef98014196899d64e6f4ea00999dd7d6efd30d753" : "4e8e6e23267f525ca2bff68719e2989126fff82e5bd0d0ba344abc2c4c8d4da3"})) AND
           (NOT ${historicalSettlement} OR (
             EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
               AND migration_name = '20261129002000_contract_takeover_no_grade_handover_checks'
@@ -115,7 +118,10 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
               AND checksum = '8cb43f1ae9a6fb6108280f1ea08df4d2d2edf7c060b39b37dfbeeaff7ae368e5'))) AND
           (NOT ${paymentRefund} OR EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             AND migration_name = '20261129022000_payment_refund_effective_execution'
-            AND checksum = 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a'))) AS accepted
+            AND checksum = 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a')) AND
+          (NOT ${voucher} OR EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+            AND migration_name = '20261130010000_registered_payment_voucher_runtime_v2'
+            AND checksum = '24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3'))) AS accepted
         FROM pg_catalog.pg_database d WHERE d.datname = current_database()
       `;
       if (witness?.accepted !== true) throw new Error("POL115_WORKBENCH_OWNED_282_DATABASE");

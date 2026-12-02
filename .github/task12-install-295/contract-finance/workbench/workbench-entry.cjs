@@ -36,7 +36,7 @@ Promise.resolve().then(()=>{
   if(expenseWitness){
     ledgerProfile.assertSource(source,voucher?source.sourceSha:terminal.final);
     ledgerProfile.assertRuntimeBaseline(require('/qualification/workspace/services/api/prisma/migration-baseline.cjs'));
-    assert.equal(createHash('sha256').update(readFileSync('/qualification/installer.cjs')).digest('hex'),voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':ledgerProfile.installerSha256);
+    assert.equal(createHash('sha256').update(readFileSync('/qualification/installer.cjs')).digest('hex'),voucher?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':ledgerProfile.installerSha256);
   } else historical?.assertSource(source,terminal.final);
   verifyInputs();
   (voucher?require('./historical292/install-only292.cjs').admitSource:admitSource)('/qualification','/qualification/source/services/api/prisma','/qualification/source-seal.txt');
@@ -57,7 +57,7 @@ Promise.resolve().then(()=>{
     if(paymentRemainder) await require('./issue430-approval-sms-ci.cjs').runIssue430ApprovalSms(context,receipt,source);
   };
   if(paymentRefund) return (voucher?withCombinedVoucher354:withCombinedPaymentRefund353)(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
-    consume:()=>consume(context),grantBytes:readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:paymentRefund.grantsSha256}),
+    consume:()=>consume(context),voucherShard:voucher,grantBytes:readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:paymentRefund.grantsSha256}),
     {...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});
   if(company) return withCombinedCompanyHistory352(receipt,consume,{...source,migrations:'/qualification/workspace/services/api/prisma/migrations'});
   if(precision) return withCombinedExpenseWitness349(receipt,consume,{

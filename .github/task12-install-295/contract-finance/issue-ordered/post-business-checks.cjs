@@ -218,7 +218,7 @@ function orderedA28Sources({ownerName,database}) {
   let spec=fs.readFileSync(path.join(api,'src/contract-takeover/contract-takeover-a28.http.pg.spec.ts'),'utf8');
   let qualification=fs.readFileSync(path.join(api,'prisma/signed-settlement-qualification.cjs'),'utf8');
   assert.equal(sha(spec),'d3017764718f78cc6d9ebc5b1ce6171307a1ca0504f4c1d4ad34d6b40d64e1cc','A28_SPEC_SOURCE');
-  assert.equal(sha(qualification),'448f237e5c84d57eaef77344b03c95d8037d3f3f2b9937364d23de344679d8e5','A28_QUALIFICATION_SOURCE');
+  assert.equal(sha(qualification),'594f601e64d1007c96972311b58e08193fba0110c19c43b38f981b64291f4521','A28_QUALIFICATION_SOURCE');
   const replace=(source,before,after)=>{assert.equal(source.split(before).length,2,'A28_SOURCE_PREIMAGE');return source.replace(before,after);};
   spec=replace(spec,'/^\\/jg_task01_[a-f0-9]{32}$/u.test(url.pathname)','url.pathname === "/rehearsal"');
   spec=replace(spec,'url.username === "jg_task01_owner"','url.username === '+JSON.stringify(ownerName));

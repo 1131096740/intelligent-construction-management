@@ -72,7 +72,7 @@ if(voucher && lane!=='pol279') {
   const patched={
     'fresh-owner289.cjs':'d2cddece19282042269fe6ce650e7a9a5eda3fd27b81285799eeb8d6369b02d1',
     'invoice-ledger.postgres.spec.ts':'d4eb02aac3242c572818a863f5b29f3ee2d4aa97e8aac39a4ec2581a19c3b54f',
-    'pol280.cjs':'e30a1e4977a15cddf3fd4a22fe96b075dd4c3fe6f9f5a26efcf8fc600e942606',
+    'pol280.cjs':'d4b11dc63ede113137789a1a6ace46f2fccbb64ab08c10d8cd1735ee0060f700',
     'project-fund-dispute-postgresql.spec.ts':'4c74d39c3c5033c1de0e0a2d73d2656be5059a81c8652a137347093cc25427a8',
   };
   execFileSync('git',['apply','--no-index',...files.map(([,name])=>'--include='+name),patch],{cwd:work});

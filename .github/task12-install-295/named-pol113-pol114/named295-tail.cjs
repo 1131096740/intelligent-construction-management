@@ -39,6 +39,28 @@ function verifyCandidate292({source,sourceSha,migrations,proof}) {
   return source.ledger.slice(0,292);
 }
 
+async function assertPrivateAcl(jsonSql) {
+  const acl=await jsonSql(`SELECT jsonb_build_object('valid',
+  count(*)=2 AND count(DISTINCT c.oid)=2 AND bool_and(c.relowner=current_user::regrole::oid
+    AND NOT has_table_privilege(b."applicationRoleOid",c.oid,'SELECT')
+    AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+      WHERE a.grantor<>c.relowner OR a.grantee<>c.relowner OR a.is_grantable)
+    AND NOT EXISTS(SELECT 1 FROM pg_attribute col CROSS JOIN LATERAL aclexplode(col.attacl) a
+      WHERE col.attrelid=c.oid AND col.attnum>0 AND NOT col.attisdropped
+        AND (a.grantor<>c.relowner OR a.grantee<>c.relowner OR a.is_grantable))))
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  CROSS JOIN public.jg_contract_direct_pending_binding_v1 b
+  JOIN public.jg_contract_direct_upward_closure_v2 u ON u."applicationRoleOid"=b."applicationRoleOid"
+    AND u."anchorOwnerOid"=b."anchorOwnerOid" AND u."databaseOid"=b."databaseOid"
+  WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN
+    ('jg_company_transfer_loan_repayment_scope_v1','jg_fund_balance_correction_witness_key')
+    AND b."protocolVersion"=1 AND u."protocolVersion"=2
+    AND b."anchorOwnerOid"=current_user::regrole::oid
+    AND b."databaseOid"=(SELECT oid FROM pg_database WHERE datname=current_database())
+    AND u."namespaceOid"=n.oid;`);
+  require('node:assert/strict').equal(acl.valid,true,'NAMED_354_290_292_PRIVATE_ACL');
+}
+
 async function installNamed295({receipt,folder,enter,deploy,verifyLedger,jsonSql,sql,credentials,ledger,need,equal,candidateSource}) {
   const candidate=candidateSource && require('./voucher-354-profile.cjs');
   let checkPrivateAcl;
@@ -46,27 +68,7 @@ async function installNamed295({receipt,folder,enter,deploy,verifyLedger,jsonSql
     const candidateLedger=verifyCandidate292({source:candidateSource,sourceSha:process.env.JG_NAMED_CANDIDATE_SHA,
       migrations:'/qualification/workspace/services/api/prisma/migrations',proof:require('./named292/tree-proof.json')});
     need(equal(ledger,candidateLedger),'NAMED_354_292_LIVE_LEDGER');
-    checkPrivateAcl=async()=>{
-      const acl=await jsonSql(`SELECT jsonb_build_object('valid',
-      count(*)=2 AND count(DISTINCT c.oid)=2 AND bool_and(c.relowner=current_user::regrole::oid
-        AND NOT has_table_privilege(b."applicationRoleOid",c.oid,'SELECT')
-        AND NOT EXISTS(SELECT 1 FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
-          WHERE a.grantor<>c.relowner OR a.grantee<>c.relowner OR a.is_grantable)
-        AND NOT EXISTS(SELECT 1 FROM pg_attribute col CROSS JOIN LATERAL aclexplode(col.attacl) a
-          WHERE col.attrelid=c.oid AND col.attnum>0 AND NOT col.attisdropped
-            AND (a.grantor<>c.relowner OR a.grantee<>c.relowner OR a.is_grantable))))
-      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      CROSS JOIN public.jg_contract_direct_pending_binding_v1 b
-      JOIN public.jg_contract_direct_upward_closure_v2 u ON u."applicationRoleOid"=b."applicationRoleOid"
-        AND u."anchorOwnerOid"=b."anchorOwnerOid" AND u."databaseOid"=b."databaseOid"
-      WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN
-        ('jg_company_transfer_loan_repayment_scope_v1','jg_fund_balance_correction_witness_key')
-        AND b."protocolVersion"=1 AND u."protocolVersion"=2
-        AND b."anchorOwnerOid"=current_user::regrole::oid
-        AND b."databaseOid"=(SELECT oid FROM pg_database WHERE datname=current_database())
-        AND u."namespaceOid"=n.oid;`);
-      need(equal(acl,{valid:true}),'NAMED_354_290_292_PRIVATE_ACL');
-    };
+    checkPrivateAcl=()=>assertPrivateAcl(jsonSql);
     await checkPrivateAcl();
     receipt.named354PrivateAcl=true;
   }
@@ -128,4 +130,4 @@ async function installNamed295({receipt,folder,enter,deploy,verifyLedger,jsonSql
   return {ledger:ledger295,checkTailCatalogs};
 }
 
-module.exports={installNamed295,verifyCandidate292};
+module.exports={installNamed295,verifyCandidate292,assertPrivateAcl};

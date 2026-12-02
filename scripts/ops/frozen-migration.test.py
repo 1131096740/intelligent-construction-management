@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+from io import StringIO
 import json
 from pathlib import Path
 import unittest
@@ -36,10 +37,13 @@ class FrozenMigrationTest(unittest.TestCase):
         record = (None, 'a'*40, 'b'*64, (), None, 'fixture', {'v':1}, 'd'*64, 'e'*64)
         with tempfile.TemporaryDirectory() as directory:
             cert = Path(directory) / 'ca'; cert.write_text('fixture')
-            session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture', 'certificatePath':str(cert), 'apiUrl':'postgresql://fixture:fixture-password@127.0.0.1/rehearsal', 'tlsHost':'localhost.example'}
+            session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture', 'certificatePath':str(cert), 'apiUrl':'postgresql://fixture:fixture-password@127.0.0.1/rehearsal', 'tlsHost':'localhost.example', 'runId':'fixture-window'}
             with patch.object(m.shutil, 'which', return_value='node'), patch.object(m, 'validate_archive_hostname'), patch.object(m.subprocess, 'Popen', side_effect=launch), patch.object(m, 'private_file_sha256', return_value='e'*64), patch.object(m, 'prepare_archive_runtime_configuration', return_value={'verified':'fixture'}), patch.object(m, 'run') as grants, patch.object(m, 'verify_archive_runtime_start') as startup:
-                m.run_frozen_peer_session(lambda:'b'*64, record, session)
-                self.assertEqual(grants.call_count, 6)
+                install = ['/bin/bash', '/fixture/release.sh', 'install', record[1], 'fixture-window']
+                startup.side_effect = lambda _: self.assertEqual(grants.call_args.args[0], install)
+                with patch.object(m, 'assert_frozen_candidate'), patch.object(m, 'prepared_runtime_installer', return_value=Path('/fixture/release.sh')):
+                    m.run_frozen_peer_session(lambda:'b'*64, record, session)
+                self.assertEqual(grants.call_count, 7)
                 startup.assert_called_once_with({'verified':'fixture'})
             with patch.object(m.shutil, 'which', return_value='node'), patch.object(m, 'validate_archive_hostname'), patch.object(m.subprocess, 'Popen', side_effect=launch), patch.object(m, 'private_file_sha256', return_value='e'*64), patch.object(m, 'prepare_archive_runtime_configuration', return_value={'verified':'fixture'}), patch.object(m, 'verify_archive_runtime_start') as startup:
                 checks = iter(['b'*64, 'changed'])
@@ -56,7 +60,7 @@ class FrozenMigrationTest(unittest.TestCase):
             cert = Path(directory) / 'ca'
             cert.write_text('fixture')
             session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture',
-                       'certificatePath':str(cert), 'apiUrl':'private', 'tlsHost':'localhost.example'}
+                       'certificatePath':str(cert), 'apiUrl':'private', 'tlsHost':'localhost.example', 'runId':'fixture-window'}
             for scope, output in [('DEBT', 'READONLY_RECONCILIATION_SCOPE=DEBT'), ('unexpected-private-input', '')]:
                 program = ("import json,sys; sys.stdin.readline(); print('{\"phase\":\"roles\"}',flush=True); "
                            "sys.stdin.readline(); print(json.dumps({'reconciliationFailure':sys.argv[1]}),flush=True)")
@@ -351,7 +355,7 @@ class FrozenMigrationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'same-session'):
                 m.run_staged_migrations(guard, receipt, identity, 'a' * 40)
 
-    def simulate(self, *, stopped_error=False, mismatch=False, writers=0, fail_at=None, backup_mismatch=False, admin_mismatch=False, runtime_mismatch=False, preparing=False, frozen_migrate=False, admin_peer=True):
+    def simulate(self, *, stopped_error=False, mismatch=False, writers=0, fail_at=None, backup_mismatch=False, admin_mismatch=False, runtime_mismatch=False, preparing=False, frozen_migrate=False, admin_peer=True, confirmed=True):
         calls = []
         config = [dict(DATABASE_URL='postgresql://runtime:fixture@127.0.0.1:5432/testdb', OPERATING_LEDGER_RUNTIME_ROLE='runtime'), dict(DATABASE_MIGRATION_URL='postgresql://owner:fixture@127.0.0.1:5432/testdb')]
         identity = ['testdb', 123, '5432', 'fixture-start']
@@ -378,14 +382,15 @@ class FrozenMigrationTest(unittest.TestCase):
             pin = '0' * 64
         argv = ['entry', '--frozen-migrate' if frozen_migrate else '--prepare-frozen', pin, 'a' * 40, '/db', '/inventory', '/cos-backup', '/cos-restore'] if preparing or frozen_migrate else ['entry', '--expected-backup-identity-sha256', pin]
         if frozen_migrate:
-            argv.extend(['/certificate', 'localhost.example'])
+            argv.extend(['/certificate', 'localhost.example', 'fixture-window'])
         def prepare(*args):
             calls.append('prepare')
             receipt = {'status': 'FROZEN_MATERIALS_RECOVERED_NOT_ADMISSION', 'executionAllowed': False}
             if frozen_migrate:
                 m._frozen_captures[id(receipt)] = (receipt, args[5], args[0](), tuple(args[2]), args[0])
             return receipt
-        with patch.object(m.os, 'geteuid', return_value=0), patch.object(m.sys, 'argv', argv), patch.object(m, 'values', side_effect=config), patch.object(m, 'stopped', side_effect=stopped), patch.object(m, 'query', side_effect=query), patch.object(m, 'run', side_effect=run), patch.object(m, 'prepare_frozen_capture', side_effect=prepare), patch.object(m, 'validate_archive_hostname'), patch.object(m, 'assert_frozen_candidate'), patch('builtins.print'):
+        acknowledgement = StringIO('frozen-backup-verified\n' if confirmed else '')
+        with patch.object(m.os, 'geteuid', return_value=0), patch.object(m.sys, 'argv', argv), patch.object(m.sys, 'stdin', acknowledgement), patch.object(m, 'values', side_effect=config), patch.object(m, 'stopped', side_effect=stopped), patch.object(m, 'query', side_effect=query), patch.object(m, 'run', side_effect=run), patch.object(m, 'prepare_frozen_capture', side_effect=prepare), patch.object(m, 'validate_archive_hostname'), patch.object(m, 'assert_frozen_candidate'), patch.object(m, 'prepared_runtime_installer'), patch('builtins.print'):
             try:
                 m.main()
                 return calls, True
@@ -406,6 +411,11 @@ class FrozenMigrationTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('prepare', calls)
         self.assertEqual([Path(x).name for x in calls if x not in ('/usr/sbin/runuser', 'prepare')], [])
+        self.assertEqual(m._frozen_captures, {})
+    def test_frozen_capture_refuses_write_without_acknowledgement(self):
+        calls, ok = self.simulate(frozen_migrate=True, confirmed=False)
+        self.assertFalse(ok)
+        self.assertEqual([call for call in calls if call != '/usr/sbin/runuser'], ['prepare'])
         self.assertEqual(m._frozen_captures, {})
     def test_isolated_session_requires_order_and_never_reads_production_config(self):
         candidate = 'a' * 40

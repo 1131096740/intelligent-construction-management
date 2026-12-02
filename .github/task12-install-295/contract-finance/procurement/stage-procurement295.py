@@ -25,6 +25,7 @@ if lane not in ('general16', 'project11'):
     sys.exit('PROCUREMENT_295_MODE')
 repo, workspace, out = map(Path, (repo_name, workspace_name, out_name))
 voucher_runtime_files = frozenset(('services/api/prisma/local-staged-current259-profile.cjs','services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
+    'services/api/src/clearing/clearing.service.ts',
     'services/api/prisma/local-staged-migrations.cjs','services/api/prisma/local-staged-tail-qualification.cjs',
     'services/api/prisma/task16-current259-access.json','services/api/prisma/task16-current259-archive-install.cjs',
     'services/api/prisma/task16-current259-catalog.cjs','services/api/prisma/task16-current259-profile.cjs',

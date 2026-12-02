@@ -226,7 +226,7 @@ async function main() {
   assert.equal(inputs.sourceTree, source.sourceTree);
   assert.equal(inputs.ledgerSha256, source.ledgerSha256);
   profile.assertSource(source, voucher ? source.sourceSha : final);
-  const installerPin=voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':profile.installerSha256;
+  const installerPin=voucher?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':profile.installerSha256;
   assert.equal(inputs.installerSha256, installerPin);
   assert.equal(sha256(fs.readFileSync(path.join(root, 'installer.cjs'))), installerPin);
   const expectedFiles = ['src/database/pol115-owned-334.test-support.ts', ...selected.map(row => row.file)];
@@ -247,7 +247,7 @@ async function main() {
   const material = { sourceTree: source.sourceTree, migrations: path.join(api, 'prisma/migrations'), tails: source.tails };
   if (paymentRefund) {
     await (voucher ? withCombinedVoucher354 : withCombinedPaymentRefund353)(receipt, context => require('./payment353-qualification.cjs').qualify({context,receipt,
-      consume:()=>runOriginal(context),grantBytes:fs.readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256}), { ...source, ...material });
+      consume:()=>runOriginal(context),voucherShard:voucher,grantBytes:fs.readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256}), { ...source, ...material });
     profile.assertInstallation(receipt, source);
   } else if (company) {
     await withCombinedCompanyHistory352(receipt, runOriginal, { ...source, ...material });

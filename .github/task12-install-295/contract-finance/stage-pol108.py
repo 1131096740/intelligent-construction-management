@@ -34,7 +34,26 @@ if count == '354':
         text=cases.read_text()
         before='WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) = 353'
         if text.count(before) != 1: raise SystemExit('POL108_354_CORE_ANCHOR')
-        cases.write_text(text.replace(before,before[:-3]+'354',1))
+        text=text.replace(before,before[:-3]+'354',1)
+        old_owner='d.datdba = 10 AND current_user::regrole::oid = 10'
+        owner="""d.datdba = current_user::regrole::oid
+                AND system_user = ('scram-sha-256:' || session_user::text)
+                AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE r.oid = d.datdba AND r.oid <> 10
+                  AND r.rolname = 'jg_task01_owner' AND r.rolcanlogin
+                  AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))"""
+        if text.count(old_owner) != 1: raise SystemExit('POL108_354_CORE_OWNER_ANCHOR')
+        cases.write_text(text.replace(old_owner,owner,1))
+    runner=output/'pol108-289.cjs'
+    text=runner.read_text()
+    launch="""    await exec(process.execPath, [path.join(apiRoot, 'node_modules/jest/bin/jest.js'),
+      '--config', path.join(apiRoot, 'jest.runtime.config.cjs'), '--runInBand',
+      '--runTestsByPath', shard.file, '--json', '--outputFile', resultPath], {
+      cwd: apiRoot, env: testEnvironment, timeout: 90 * 60 * 1000, maxBuffer: 16 * 1024 * 1024,
+    });"""
+    if text.count(launch) != 1:
+        raise SystemExit('POL108_354_JEST_ANCHOR')
+    runner.write_text(text.replace(launch,
+        '    await context.fixtureRoles.runPol108Business(shardName,testEnvironment.OPERATING_LEDGER_DB_WRITE_SECRET);',1))
     entry_bytes=(plan/'pol108-295-entry.cjs').read_bytes()
     if hashlib.sha256(entry_bytes).hexdigest() != 'f51744f4d07caa27c9175cc4a994fd1afe5c4cc8b20387544cc0904833d1a099':
         raise SystemExit('POL108_354_ENTRY_SOURCE')

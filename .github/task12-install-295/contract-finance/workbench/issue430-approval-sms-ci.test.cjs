@@ -7,3 +7,11 @@ test('approval SMS qualification accepts only the 353 exact terminal and preserv
  const source={mode:'payment-refund-353',migrationCount:353,tails:[terminal]};assert.doesNotThrow(()=>assertApprovalSource(source));
  for(const invalid of [{...source,migrationCount:352},{...source,tails:[{...terminal,sha256:'0'.repeat(64)}]},{...source,tails:[{...terminal,rolledBack:true}]},{...source,mode:'unknown'}])assert.throws(()=>assertApprovalSource(invalid));
 });
+test('354 requires the voucher terminal and its immediately preceding refund migration',()=>{
+ const voucher=require('../voucher-354-profile.cjs').terminal;
+ const source={mode:'voucher-354',migrationCount:354,tails:[terminal,voucher]};
+ assert.doesNotThrow(()=>assertApprovalSource(source));
+ for(const tails of [[voucher], [voucher,terminal], [terminal,{...voucher,rolledBack:true}]]) {
+  assert.throws(()=>assertApprovalSource({...source,tails}));
+ }
+});

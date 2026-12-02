@@ -26,12 +26,15 @@ const failureTitles = new Set([
 const safeTitle = title => failureTitles.has(title) ? title : 'unrecognized';
 
 function assertApprovalSource(source) {
-  assert.ok(['payment-remainder-331', 'upward-archive-332', 'historical-settlement-334', 'expense-witness-346', 'expense-witness-349', 'company-history-352', 'payment-refund-353'].includes(source.mode));
-  if (source.mode === 'payment-refund-353') {
-    assert.equal(source.migrationCount, 353);
-    assert.deepEqual(source.tails.at(-1), { name: '20261129022000_payment_refund_effective_execution',
+  assert.ok(['payment-remainder-331', 'upward-archive-332', 'historical-settlement-334', 'expense-witness-346', 'expense-witness-349', 'company-history-352', 'payment-refund-353', 'voucher-354'].includes(source.mode));
+  const voucher = source.mode === 'voucher-354';
+  if (voucher || source.mode === 'payment-refund-353') {
+    assert.equal(source.migrationCount, voucher ? 354 : 353);
+    assert.deepEqual(source.tails.at(voucher ? -2 : -1), { name: '20261129022000_payment_refund_effective_execution',
       sha256: 'e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a', finished: true, rolledBack: false });
   }
+  if (voucher) assert.deepEqual(source.tails.at(-1), { name: '20261130010000_registered_payment_voucher_runtime_v2',
+    sha256: '24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3', finished: true, rolledBack: false });
 }
 async function runIssue430ApprovalSms(context, receipt, source) {
   assertApprovalSource(source);

@@ -138,8 +138,11 @@ fi
 if [[ $count == 354 ]]; then
   args+=(--mount "type=bind,src=$candidate/voucher-354-profile.cjs,dst=/qualification/voucher-354-profile.cjs,readonly")
 fi
-[[ -z $(docker ps -q) ]] || exit 65
-if pgrep -x postgres >/dev/null; then exit 65; fi
+# The local 354 postmaster uses only its own container loopback and tmpfs.
+if [[ $count != 354 || ${GITHUB_ACTIONS:-} == true ]]; then
+  [[ -z $(docker ps -q) ]] || exit 65
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 
 for file in pol108-289.cjs pol108-observability.cjs pol108-shards.cjs; do
   args+=(--mount "type=bind,src=$material/$file,dst=/qualification/$file,readonly")

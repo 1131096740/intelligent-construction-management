@@ -65,24 +65,21 @@
 +async function runPol280(context, receipt, spawn = spawnSync) {
    const {ownerUrl, workDir} = context;
    const env = {
-@@ -32,6 +32,20 @@
-   const endpoint = new URL(ownerUrl);
-   endpoint.searchParams.set('connection_limit','3');
+@@ -30,8 +30,15 @@
+   if (!replay.stdout.includes('No pending migrations to apply.')) throw new Error('POL280_REPLAY_NOT_NOOP');
+   run('POL280_SEED',[join(api,'prisma/seed.cjs')],workDir,180_000);
+-  const endpoint = new URL(ownerUrl);
+-  endpoint.searchParams.set('connection_limit','3');
 -  const result = run('POL280_ORIGINAL_JEST',[join(api,'node_modules/jest/bin/jest.js'),
 -    '--runInBand','--runTestsByPath',suite,'--json'],api,300_000,{...env,DATABASE_URL:endpoint.toString()});
 +  const probeName = 'pol280_probe_'+context.runId.replaceAll('-','');
-+  const probe = new URL(endpoint);
-+  probe.username = probeName;
-+  probe.password = randomUUID();
-+  probe.searchParams.set('connection_limit','1');
-+  await context.fixtureRoles.create('pol280-probe',probe.password);
++  const probePassword = randomUUID();
++  await context.fixtureRoles.create('pol280-probe',probePassword);
 +  let result;
 +  try {
 +    await context.sql(`GRANT CONNECT ON DATABASE "${context.database}" TO "${probeName}";`);
-+    result = run('POL280_ORIGINAL_JEST',[join(api,'node_modules/jest/bin/jest.js'),
-+      '--runInBand','--runTestsByPath',suite,'--json'],api,300_000,{
-+        ...env,DATABASE_URL:endpoint.toString(),JG_TASK12_POL280_RUNTIME_URL:probe.toString(),
-+      });
++    receipt.stages.push('POL280_ORIGINAL_JEST');
++    result = context.fixtureRoles.runPol275Business('pol280',env.OPERATING_LEDGER_DB_WRITE_SECRET,probePassword);
 +  } finally {
 +    await context.fixtureRoles.drop('pol280-probe');
 +  }

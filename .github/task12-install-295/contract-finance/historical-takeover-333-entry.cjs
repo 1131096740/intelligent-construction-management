@@ -38,7 +38,7 @@ const openingCheckpoints = [
   'PAYMENT_REQUESTED', 'PAYMENT_APPROVED', 'PAYMENT_OPTIONS_CONFIRMED', 'PAYMENT_REGISTERED', 'PAYMENT_RECONCILED'
 ];
 
-async function consume({ ownerUrl, database, workDir, candidateTree }) {
+async function consume({ ownerUrl, database, workDir, candidateTree, fixtureRoles }) {
   assert.equal(candidateTree, source.sourceTree);
   const owner = new URL(ownerUrl);
   assert.match(database, /^jg_task01_[a-f0-9]{32}$/u);
@@ -56,18 +56,26 @@ async function consume({ ownerUrl, database, workDir, candidateTree }) {
   // A28 mutates takeover tables outside the original Line A runtime grants.
   // Keep the granted roles unchanged and explicitly scope this run to the disposable owner.
   const randomSecret = () => randomBytes(32).toString('hex');
-  const child = spawnSync(process.execPath, [path.join(api, 'node_modules/jest/bin/jest.js'),
-    '--runInBand', '--runTestsByPath', spec, '--json', '--outputFile=' + reportPath], {
-    cwd: api, encoding: 'utf8', timeout: 300_000, maxBuffer: 8 * 1024 * 1024,
-    env: {
-      PATH: '/usr/local/bin:/usr/bin:/bin', HOME: workDir, TMPDIR: workDir, NODE_ENV: 'test', CI: 'true',
-      RUN_CONTRACT_TAKEOVER_A28_PG16: '1', JG_HISTORICAL_ACCEPTANCE_SCENARIO: scenario, JG_NATIVE_A28_DATABASE: database, DATABASE_URL: owner.href,
-      FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_ROOT: path.join(directory, 'files'),
-      APPROVAL_SMS_ENABLED: 'false', SMS_ENABLED: 'false',
-      FILE_DOWNLOAD_SECRET: randomSecret(), JWT_ACCESS_SECRET: randomSecret(), JWT_REFRESH_SECRET: randomSecret(),
-      OPERATING_LEDGER_DB_WRITE_SECRET: randomSecret()
-    }
-  });
+  const rolePassword = fixtureRoles ? randomSecret() : undefined;
+  if (rolePassword) fixtureRoles.create('signed-settlement', rolePassword);
+  let child;
+  try {
+    child = spawnSync(process.execPath, [path.join(api, 'node_modules/jest/bin/jest.js'),
+      '--runInBand', '--runTestsByPath', spec, '--json', '--outputFile=' + reportPath], {
+      cwd: api, encoding: 'utf8', timeout: 300_000, maxBuffer: 8 * 1024 * 1024,
+      env: {
+        PATH: '/usr/local/bin:/usr/bin:/bin', HOME: workDir, TMPDIR: workDir, NODE_ENV: 'test', CI: 'true',
+        RUN_CONTRACT_TAKEOVER_A28_PG16: '1', JG_HISTORICAL_ACCEPTANCE_SCENARIO: scenario, JG_NATIVE_A28_DATABASE: database, DATABASE_URL: owner.href,
+        ...(rolePassword ? { JG_SIGNED_SETTLEMENT_FIXTURE_PASSWORD: rolePassword } : {}),
+        FILE_STORAGE_DRIVER: 'local', FILE_STORAGE_ROOT: path.join(directory, 'files'),
+        APPROVAL_SMS_ENABLED: 'false', SMS_ENABLED: 'false',
+        FILE_DOWNLOAD_SECRET: randomSecret(), JWT_ACCESS_SECRET: randomSecret(), JWT_REFRESH_SECRET: randomSecret(),
+        OPERATING_LEDGER_DB_WRITE_SECRET: randomSecret()
+      }
+    });
+  } finally {
+    if (rolePassword) fixtureRoles.drop('signed-settlement');
+  }
   const report = fs.existsSync(reportPath) && fs.statSync(reportPath).size <= 8 * 1024 * 1024
     ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : null;
   const suite = report?.testResults?.[0];

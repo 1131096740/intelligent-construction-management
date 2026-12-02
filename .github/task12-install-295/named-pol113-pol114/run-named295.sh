@@ -60,8 +60,10 @@ if [[ ${6-} == --host-only ]]; then
   printf 'NAMED_%s_HOST_READY mode=%s sha=%s context=%s\n' "$count" "$mode" "$ref" "$(shasum -a 256 "$generated/context.sha256" | cut -d' ' -f1)"
   exit 0
 fi
-[[ -z $(docker ps -q) ]]
-if pgrep -x postgres >/dev/null; then exit 65; fi
+if [[ $source_mode != voucher-354 ]]; then
+  [[ -z $(docker ps -q) ]]
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 mkdir "$evidence"
 evidence=$(cd "$evidence" && pwd -P)
 source "$plan/../contract-finance/local-build-images.sh"
@@ -69,30 +71,36 @@ qualification_image_scope "$evidence"
 trap 'qualification_image_exit "$?"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-seal=$(shasum -a 256 "$generated/context.sha256" | cut -d' ' -f1)
-build_pol114=0
-[[ $mode != pol114 ]] || build_pol114=1
-docker build --platform linux/amd64 --iidfile "$evidence/image.id" \
-  --label "org.jiangkong.local-run=$JG_QUALIFICATION_LOCAL_RUN" \
-  --build-arg "JG_NAMED_BUILD_POL114=$build_pol114" --build-arg "JG_NAMED_CANDIDATE_SHA=$ref" \
-  --build-arg "JG_NAMED_CONTEXT_SHA=$seal" "$generated/context"
-image=$(cat "$evidence/image.id")
-[[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
-[[ $(docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.jiangkong.isolated-context-sha"}} {{index .Config.Labels "org.jiangkong.ci.candidate-sha"}}') == "$image linux/amd64 $seal $ref" ]]
-sandbox=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
-  --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
-  --tmpfs /tmp:rw,noexec,nosuid,size=512m
-  --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product,readonly"
-  --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product291,readonly"
-  --env "JG_NAMED_CANDIDATE_SHA=$ref")
-docker run "${sandbox[@]}" --entrypoint node "$image" /qualification/loader-preflight.cjs --materials \
-  >"$evidence/preflight.json" 2>"$evidence/preflight.stderr" || {
-  status=$?
-  printf 'POL113_POL114_PREFLIGHT_FAILED mode=%s exit=%s\n' "$mode" "$status" >&2
-  exit "$status"
-}
-[[ -z $(docker ps -q) ]]
-if pgrep -x postgres >/dev/null; then exit 65; fi
+if [[ $source_mode == voucher-354 ]]; then
+  bash "$plan/../contract-finance/build.sh" "$prepared" "$ref" mobile "$evidence/mobile"
+  source "$plan/voucher354-sandbox.sh"
+  named_voucher354_sandbox "$prepared" "$generated" "$evidence/mobile" "$ref" "$plan" "$mode"
+else
+  seal=$(shasum -a 256 "$generated/context.sha256" | cut -d' ' -f1)
+  build_pol114=0
+  [[ $mode != pol114 ]] || build_pol114=1
+  docker build --platform linux/amd64 --iidfile "$evidence/image.id" \
+    --label "org.jiangkong.local-run=$JG_QUALIFICATION_LOCAL_RUN" \
+    --build-arg "JG_NAMED_BUILD_POL114=$build_pol114" --build-arg "JG_NAMED_CANDIDATE_SHA=$ref" \
+    --build-arg "JG_NAMED_CONTEXT_SHA=$seal" "$generated/context"
+  image=$(cat "$evidence/image.id")
+  [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+  [[ $(docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.jiangkong.isolated-context-sha"}} {{index .Config.Labels "org.jiangkong.ci.candidate-sha"}}') == "$image linux/amd64 $seal $ref" ]]
+  sandbox=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
+    --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
+    --tmpfs /tmp:rw,noexec,nosuid,size=512m
+    --mount "type=bind,src=$prepared/prepared/product/predecessor,dst=/qualification/product,readonly"
+    --mount "type=bind,src=$prepared/prepared/product/intermediate,dst=/qualification/product291,readonly"
+    --env "JG_NAMED_CANDIDATE_SHA=$ref")
+  docker run "${sandbox[@]}" --entrypoint node "$image" /qualification/loader-preflight.cjs --materials \
+    >"$evidence/preflight.json" 2>"$evidence/preflight.stderr" || {
+    status=$?
+    printf 'POL113_POL114_PREFLIGHT_FAILED mode=%s exit=%s\n' "$mode" "$status" >&2
+    exit "$status"
+  }
+  [[ -z $(docker ps -q) ]]
+  if pgrep -x postgres >/dev/null; then exit 65; fi
+fi
 mkdir "$generated/consumed-$mode"
 status=0
 docker run "${sandbox[@]}" --entrypoint node "$image" /qualification/install-only.cjs "$mode" \

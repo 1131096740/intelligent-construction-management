@@ -94,6 +94,7 @@ if voucher:
         'services/api/prisma/task16-current259-profile.cjs','services/api/prisma/task16-current259-role-provision.cjs',
         'services/api/prisma/task16-current259-seven-install.cjs','services/api/prisma/task16-current259-seven-preimage.cjs',
         'services/api/prisma/task16-schema205-scope.cjs','services/api/prisma/testdata/historical-qualification-schema.cjs',
+        'services/api/src/clearing/clearing.service.ts',
         'services/api/src/contract/contract-direct-archive-runtime.ts'))
     for name,value in candidate_values.items():
         if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=original_353_drift.get(name,old['files'][name]):

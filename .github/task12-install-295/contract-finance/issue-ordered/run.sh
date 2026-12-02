@@ -100,6 +100,10 @@ let fixture=fs.readFileSync(file,'utf8');
 const before='AND (SELECT count(*) = 353';
 assert.equal(fixture.split(before).length,2);
 fixture=fixture.replace(before,`AND (SELECT count(*) = 354\n        AND count(*) FILTER (WHERE migration_name = '${terminal.name}' AND checksum = '${terminal.sha256}') = 1`);
+// The 354 copy uses separate administrator and database-owner identities.
+const bootstrapOwner="current_user::regrole::oid = 10 AND EXISTS(\n        SELECT FROM pg_database WHERE datname = current_database() AND datdba = 10";
+assert.equal(fixture.split(bootstrapOwner).length,2);
+fixture=fixture.replace(bootstrapOwner,"current_user::regrole::oid <> 10 AND EXISTS(\n        SELECT FROM pg_database d JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database() AND r.oid=current_user::regrole::oid AND NOT r.rolsuper");
 fs.writeFileSync(file,fixture);
 JS
   fi

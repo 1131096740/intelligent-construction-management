@@ -44,6 +44,7 @@ if voucher_sha:
     if subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip()!=voucher_sha:
         raise RuntimeError('BANK354_SOURCE_SHA')
     fixed_runtime=frozenset(('package.json','services/api/prisma/database-dynamic-gate-manifest.json',
+      'services/api/src/clearing/clearing.service.ts',
       'services/api/src/contract/contract-direct-archive-runtime.ts',
       'services/api/src/contract/contract-direct-outside-operating-executor-qualification.ts',
       'services/api/src/contract/contract-direct-pending-source.ts',

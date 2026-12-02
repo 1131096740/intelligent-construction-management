@@ -188,11 +188,11 @@ if(voucher) {
   assert.equal(namedText.split(end).length,2);
   const acl=namedText.slice(namedText.indexOf(start),namedText.indexOf(end));
   const aclCheck=acl.replace(start,'    const checkPrivateAcl=async()=>{')+'    await checkPrivateAcl();\n';
-  laneInstaller=once(laneInstaller,"      const balance=await jsonSql(successor.catalogSql);\n      need(successor.exactCatalog(balance)",aclCheck+"      const balance=await jsonSql(successor.catalogSql);\n      need(successor.exactCatalog(balance)");
-  laneInstaller=once(laneInstaller,"        const balance=await jsonSql(successor.catalogSql);\n        if(restore)",aclCheck+"        const balance=await jsonSql(successor.catalogSql);\n        if(restore)");
+  laneInstaller=once(laneInstaller,"      const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n      need(successor.exactCatalog(balance)",aclCheck+"      const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n      need(successor.exactCatalog(balance)");
+  laneInstaller=once(laneInstaller,"        const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n        if(restore)",aclCheck+"        const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n        if(restore)");
   fs.writeFileSync(installer,laneInstaller);
 }
-const installerPin=voucher?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':profile.installerSha256;
+const installerPin=voucher?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':profile.installerSha256;
 assert.equal(hash(read(installer)),installerPin);
 if (expenseWitness) fs.chmodSync(installer, 0o644);
 const receipt = { sourceSha: candidateSha, sourceTree: source.sourceTree, scope, ledgerSha256: source.ledgerSha256,

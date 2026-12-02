@@ -92,62 +92,63 @@ write(context/'checkout.cjs',read_pinned(native/'checkout.cjs','77eaa09f4dd25bb0
 for name in ['source-admission.json','source-seal.txt','exact-source.json']:
     write(context/name,(historical/name).read_bytes())
 pins = json.loads(read_pinned(donor/'pins.json','dc752a3d2e85b05805e56cb746b6e873c5a8b4ef1fddb3b96e257e66b2524c80'))
-old_installer = overlay((native/'installer.cjs').read_bytes(),pins['installer'])
-new_installer = patch(old_installer,(plan/'installer-named295.patch').read_bytes())
-assert digest(new_installer) == 'e94bd046c552817cbd49cfb86c693ea0e0496d93f677f99801f90dfad835a7ef'
-if current320:
-    new_installer = patch(new_installer,(plan/'installer-named320.patch').read_bytes())
-if text_direct:
-    new_installer = patch(new_installer,(plan/'installer-named330.patch').read_bytes())
-if payment_remainder:
-    assert digest(new_installer) == 'd8890d056b01e0f3024f557c98937a358bc326b4ec6cabedf765eb27096f1966'
-    remainder_patch = read_pinned(plan/'installer-named331.patch','1b9587ed98984fce51b875f548c4511c0b224ab3eff8000f7d846408c126ce84')
-    new_installer = patch(new_installer,remainder_patch)
-    assert digest(new_installer) == 'd9212c0ddb78d8feb513b446a8b8eb59f67c8508e1d29fe4de790ff9c143a0dd'
-if upward_archive:
-    archive_patch = read_pinned(plan/'installer-named332.patch','178e348ef894be6f3c4d6470a6ddfacb2f9b1a0001b8c8ee62c939d78fa5e998')
-    new_installer = patch(new_installer,archive_patch)
-    assert digest(new_installer) == 'b26779cd68adfd38dfe39b9546d39909ebe06c94624b633ecd7e6557dbe3dc39'
-if historical_settlement:
-    historical_patch = read_pinned(plan/'installer-named334.patch','e06fa97dd882a1609107007c7ed45b79c145250129efc34107c32bc9a073e9dc')
-    new_installer = patch(new_installer,historical_patch)
-    assert digest(new_installer) == '6bf3a87b1630e1d36afeba0f56e29c9941f3468ec49a7ac96976b8df14c95002'
-    for profile in ('historical-takeover-333-profile.cjs', 'historical-settlement-334-profile.cjs'):
-        write(context/profile,(common.parent/profile).read_bytes())
-if expense_witness:
-    expense_patch = read_pinned(plan/'installer-named346.patch','f188638f0107ee0ecce941f46e5253272b17c24a81fbf847cc86b3cf8c26a3d6')
-    new_installer = patch(new_installer,expense_patch)
-    assert digest(new_installer) == 'f37863078cddb9ef0577e2fa43c69a320d4a0a0c4f4d1eb0f4495a51ee8fe488'
-    for profile in ('expense-witness-345-profile.cjs', 'expense-witness-346-profile.cjs', 'expense-witness-prefixes.json'):
-        write(context/profile,(common.parent/profile).read_bytes())
-if precision:
-    precision_patch = read_pinned(plan/'installer-named349.patch','1d75d6434243c0691cd70f7f5e624c35188210f499d159782378151110b2c9c9')
-    new_installer = patch(new_installer,precision_patch)
-    assert digest(new_installer) == 'a7738cbc9bc72738431e26393baae504fa4791566a16afa6a2085de1b334ce84'
-    profile = 'expense-witness-349-profile.cjs'
-    write(context/profile,read_pinned(common.parent/profile,'85770028fffad317bf8e09d88d6ae8954bf24d822ab2766ef1bf40b1d7b1de98'))
-if signed_settlement:
-    signed_patch = read_pinned(plan/'installer-named350.patch','ad8b5340aae72a0f9a4f35dd3b497d960cae766cf606867dca06cd2ffae8e28a')
-    new_installer = patch(new_installer,signed_patch)
-    assert digest(new_installer) == '53744e35109a6260a5113366cf5d88075dcbb35d8f8d476e802a45b422866106'
-    profile = 'signed-settlement-350-profile.cjs'
-    write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
-if company:
-    company_patch = read_pinned(plan/'installer-named352.patch','44335ea8bb26c8b84b84e5cf92657403677a2fbf1d2d109e0c026493e6322c3f')
-    new_installer = patch(new_installer,company_patch)
-    assert digest(new_installer) == '6d110dd5500ed36af32aec9f87ef5689a54c509dbb03db1cd99ecd1c18b07656'
-    profile = 'company-history-352-profile.cjs'
-    write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+if voucher:
+    write(context/'installer.cjs',(candidate_stage/'installer.cjs').read_bytes())
+else:
+    old_installer = overlay((native/'installer.cjs').read_bytes(),pins['installer'])
+    new_installer = patch(old_installer,(plan/'installer-named295.patch').read_bytes())
+    assert digest(new_installer) == 'e94bd046c552817cbd49cfb86c693ea0e0496d93f677f99801f90dfad835a7ef'
+    if current320:
+        new_installer = patch(new_installer,(plan/'installer-named320.patch').read_bytes())
+    if text_direct:
+        new_installer = patch(new_installer,(plan/'installer-named330.patch').read_bytes())
+    if payment_remainder:
+        assert digest(new_installer) == 'd8890d056b01e0f3024f557c98937a358bc326b4ec6cabedf765eb27096f1966'
+        remainder_patch = read_pinned(plan/'installer-named331.patch','1b9587ed98984fce51b875f548c4511c0b224ab3eff8000f7d846408c126ce84')
+        new_installer = patch(new_installer,remainder_patch)
+        assert digest(new_installer) == 'd9212c0ddb78d8feb513b446a8b8eb59f67c8508e1d29fe4de790ff9c143a0dd'
+    if upward_archive:
+        archive_patch = read_pinned(plan/'installer-named332.patch','178e348ef894be6f3c4d6470a6ddfacb2f9b1a0001b8c8ee62c939d78fa5e998')
+        new_installer = patch(new_installer,archive_patch)
+        assert digest(new_installer) == 'b26779cd68adfd38dfe39b9546d39909ebe06c94624b633ecd7e6557dbe3dc39'
+    if historical_settlement:
+        historical_patch = read_pinned(plan/'installer-named334.patch','e06fa97dd882a1609107007c7ed45b79c145250129efc34107c32bc9a073e9dc')
+        new_installer = patch(new_installer,historical_patch)
+        assert digest(new_installer) == '6bf3a87b1630e1d36afeba0f56e29c9941f3468ec49a7ac96976b8df14c95002'
+        for profile in ('historical-takeover-333-profile.cjs', 'historical-settlement-334-profile.cjs'):
+            write(context/profile,(common.parent/profile).read_bytes())
+    if expense_witness:
+        expense_patch = read_pinned(plan/'installer-named346.patch','f188638f0107ee0ecce941f46e5253272b17c24a81fbf847cc86b3cf8c26a3d6')
+        new_installer = patch(new_installer,expense_patch)
+        assert digest(new_installer) == 'f37863078cddb9ef0577e2fa43c69a320d4a0a0c4f4d1eb0f4495a51ee8fe488'
+        for profile in ('expense-witness-345-profile.cjs', 'expense-witness-346-profile.cjs', 'expense-witness-prefixes.json'):
+            write(context/profile,(common.parent/profile).read_bytes())
+    if precision:
+        precision_patch = read_pinned(plan/'installer-named349.patch','1d75d6434243c0691cd70f7f5e624c35188210f499d159782378151110b2c9c9')
+        new_installer = patch(new_installer,precision_patch)
+        assert digest(new_installer) == 'a7738cbc9bc72738431e26393baae504fa4791566a16afa6a2085de1b334ce84'
+        profile = 'expense-witness-349-profile.cjs'
+        write(context/profile,read_pinned(common.parent/profile,'85770028fffad317bf8e09d88d6ae8954bf24d822ab2766ef1bf40b1d7b1de98'))
+    if signed_settlement:
+        signed_patch = read_pinned(plan/'installer-named350.patch','ad8b5340aae72a0f9a4f35dd3b497d960cae766cf606867dca06cd2ffae8e28a')
+        new_installer = patch(new_installer,signed_patch)
+        assert digest(new_installer) == '53744e35109a6260a5113366cf5d88075dcbb35d8f8d476e802a45b422866106'
+        profile = 'signed-settlement-350-profile.cjs'
+        write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+    if company:
+        company_patch = read_pinned(plan/'installer-named352.patch','44335ea8bb26c8b84b84e5cf92657403677a2fbf1d2d109e0c026493e6322c3f')
+        new_installer = patch(new_installer,company_patch)
+        assert digest(new_installer) == '6d110dd5500ed36af32aec9f87ef5689a54c509dbb03db1cd99ecd1c18b07656'
+        profile = 'company-history-352-profile.cjs'
+        write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+    if payment_refund:
+        new_installer = patch(new_installer,read_pinned(plan/'installer-named353.patch','f93da20f8184c3cbe228afd23e8b6ddaaa5440e0b87ddfe154c186e340f49df6'))
+        assert digest(new_installer) == '953f27e0665da2fc556c95d5cb476b568cf5ff2aa114a50a9464a34827464176'
+        profile = 'payment-refund-353-profile.cjs'
+        write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
+    write(context/'installer.cjs',new_installer)
 if payment_refund:
-    new_installer = patch(new_installer,read_pinned(plan/'installer-named353.patch','f93da20f8184c3cbe228afd23e8b6ddaaa5440e0b87ddfe154c186e340f49df6'))
-    assert digest(new_installer) == '953f27e0665da2fc556c95d5cb476b568cf5ff2aa114a50a9464a34827464176'
-    if voucher:
-        new_installer = patch(new_installer,read_pinned(plan/'installer-named354.patch','f3e60824b9b2457dabdd0f4077dda07476be096531fd60d73ff31aede4d67a2d'))
-        assert digest(new_installer) == '82f30a633e101ae6d909e9133ca082458817e635d7f73db6404c9f3a95433fd7'
-    profile = 'payment-refund-353-profile.cjs'
-    write(context/profile,subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{common.parent.relative_to(repo)}/{profile}']))
-    write(context/'named353-qualification.cjs',read_pinned(plan/'named353-qualification.cjs','d09dce89437011311bc3abd40ebe630ad2615f2b89efabe8fbdad6bfd0fd3d3a'))
-write(context/'installer.cjs',new_installer)
+    write(context/'named353-qualification.cjs',read_pinned(plan/'named353-qualification.cjs','b79fa3cdc4b7f67234360bcbc893d763cb4197992bed562200c979f9faff6234'))
 for name, pin in pins['runtime'].items():
     material = read_pinned(repo/pin['repoFile'] if 'repoFile' in pin else donor/pin['file'],pin['digest'])
     if name == 'install-only.cjs':
@@ -309,26 +310,18 @@ for name, pin in pins['runtime'].items():
                     if voucher:
                         material = patch(material,read_pinned(plan/'entry-named354.patch','e8f5fe1100db0824d6ac4d75583f419718deae93c19f435c16d0bcebff835466'))
                         assert digest(material) == 'd7f39e47e08ab68bd841cd28afc1a568923c4627538cbd116f98eec04396adba'
+                        business = material.split(b'\nconst mode=process.argv[2];',1)[0]
+                        business = patch(business, (plan/'voucher354-business.patch').read_bytes())
+                        write(context/'named-business.cjs', business)
+                        material = (plan/'voucher354-entry.cjs').read_bytes()
 
     if text_direct and name == 'browser-evidence.cjs':
         material = patch(material,(plan/'browser-330-diagnostics.patch').read_bytes())
     write(context/name,material)
 if precision:
     write(context/'pol113-progress.cjs',read_pinned(plan/'pol113-progress.cjs','35bfc192bea1804be86ca7a9553f91aed31fb624da2dfa4ba709cb4bac9446f2'))
-for name, pin in pins['named'].items():
-    candidate_pins = {
-        'task16-current259-archive-install.cjs': ('15706d4739c55e1ac0f91e2647c8df6e2faa3fc863f462de8a6efe6530fb3d59', '0fdb4caed860c1f8a7b5105dfa7fd0c730d86a24c0d4efa803acc182885a9a1d', '20a47d55f35a21b8671e41d4e92f5112ce1b0a4205ad92f46e2c131dca85f483', 'archive-install'),
-        'task16-current259-role-provision.cjs': ('740dabcf9bd26a5f20931c5b49c576c8306835fee9ceab172fa346a41365a245', 'e1301652d31155c75434974a3135931cc11e5b9211c1104b5ec82e34808e7d8c', '927beaa062d51d389d873482ddb1021be469a789b387f71aad48a483d802aaa1', 'role-provision'),
-        'task16-current259-seven-install.cjs': ('22ee29f7554b7ed1227f24e40186ed4cedf143a941912ef0ba9d928b4b70a1c5', '560a29e294a1529c1c5753beef9c23cf5235a8c09b5003dd5827e8553c4244ed', 'a5a1711440b359c4165acf29c55d2b782ecad9fd59dae51c34add5d10d07ced6', 'seven-install'),
-    }
-    if voucher and name in candidate_pins:
-        base_hash, patch_hash, result_hash, suffix = candidate_pins[name]
-        candidate = subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:services/api/prisma/{name}'])
-        assert digest(candidate) == base_hash
-        material = patch(candidate,read_pinned(plan/'patches'/f'candidate354-{suffix}.patch',patch_hash))
-        assert digest(material) == result_hash
-    else:
-        material = overlay((historical/'source/services/api/prisma'/name).read_bytes(),pin) if 'base' in pin else read_pinned(donor/pin['file'],pin['result'])
+for name, pin in ({} if voucher else pins['named']).items():
+    material = overlay((historical/'source/services/api/prisma'/name).read_bytes(),pin) if 'base' in pin else read_pinned(donor/pin['file'],pin['result'])
     write(context/'named-authority-modules'/name,material)
 for name in ['scope.json','successor.cjs','successor.sql','tree-proof.json']:
     write(context/'named292'/name,(historical/name).read_bytes())
@@ -346,10 +339,6 @@ if voucher:
     profile_path=common.parent/'voucher-354-profile.cjs'
     write(context/'voucher-354-profile.cjs',subprocess.check_output(['git','-C',str(repo),'show',f'{ref}:{profile_path.relative_to(repo)}']))
     write(context/'contract-finance-source.json',(json.dumps(source,separators=(',',':'))+'\n').encode())
-    checks = subprocess.check_output(['node','-e',
-        "const p=require(process.argv[1]);process.stdout.write(JSON.stringify({b7:p.orderedB7Sql354(),outside288:p.orderedOutsideWitness289('prefix288').sql,outside289:p.orderedOutsideWitness289('prefix289').sql,outside354:p.orderedOutsideWitness289('final354').sql}));",
-        str((common.parent/'issue-ordered/post-business-checks.cjs').resolve())])
-    write(context/'named354-checks.json',checks)
 for candidate, alias in zip(previous['tails'],('terminal.sql','payout-terminal.sql','multi-witness.sql')):
     write(context/alias,read_pinned(prepared/'tails'/candidate['name']/'migration.sql',candidate['sha256']))
 subprocess.run(['node','-e',"""
@@ -412,7 +401,18 @@ for name,pin in pins['workspace'].items():
             assert digest(staged) == '8f3be3ab6820f979b5ed7d764726f0ad999a96a97f5e04fc7689e672b85c1641'
             staged = patch(staged,read_pinned(plan/'pol113-progress-config-349.patch','21dcdcbf00503d075823a11a1031eed7b1e537e8b5a3fdb25520fca6dfc91ec2'))
             assert digest(staged) == '985c19e9c60562c07a33e37bdeb6e4ba19fee576cdfe66b0b8a5abb7b99bb5c0'
+        if voucher and name in ('services/api/src/database/base-entry-http-postgres.spec.ts',
+                                'services/api/src/database/contract-business-entry-http.spec.ts'):
+            old = b'url.pathname !== "/pol113"' if 'base-entry' in name else b'url.pathname !== "/jiangkong_pol114"'
+            assert staged.count(old) == 1
+            staged = staged.replace(old, b'''(!/^jg_task01_[a-f0-9]{32}$/u.test(process.env.JG_NAMED_DATABASE ?? "") ||
+        url.pathname !== "/" + process.env.JG_NAMED_DATABASE || url.username !== "jg_task01_owner" ||
+        url.searchParams.get("sslmode") !== "require" || url.searchParams.get("sslaccept") !== "strict")''')
         write(path,staged)
+if voucher:
+    signed_change = workspace/'services/api/prisma/signed-change-qualification.cjs'
+    staged = patch(signed_change.read_bytes(), (plan/'voucher354-signed-change.patch').read_bytes())
+    write(signed_change, staged)
 
 files=sorted(p for p in workspace.rglob('*') if p.is_file())
 assert not any(p.is_symlink() for p in workspace.rglob('*'))
@@ -438,30 +438,25 @@ write(context/'candidate-admission.json',(json.dumps({
     **({'ledger353':source['predecessor353']['ledgerSha256'] if voucher else source['ledgerSha256']} if payment_refund else {}),
     **({'ledger354':source['ledgerSha256']} if voucher else {}),
 })+'\n').encode())
-docker = read_pinned(donor/'Dockerfile.in','456025c143f993973d1947343c7636565406c74c5a0456addc1e1ff3dcffc24e').decode()
-if voucher:
-    anchor = 'COPY named-authority-modules/ /qualification/named-source/services/api/prisma/'
-    assert docker.count(anchor) == 1
-    docker = docker.replace(anchor, 'COPY workspace/services/api/prisma/ /qualification/named-source/services/api/prisma/\n' + anchor)
-copy = read_pinned(donor/'runtime-copy.txt','de9a7b69c406aa307423a7231ec086b8c6995bd435bfc1fae0bb0dab5d4b40e6').decode().strip()
-copy += '\nCOPY --chmod=0644 named295-tail.cjs terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs terminal.sql payout-terminal.sql multi-witness.sql /qualification/'
-# Keep profile changes out of the dependency and browser setup layers.
-if historical_settlement:
-    copy += '\nCOPY --chmod=0644 historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs /qualification/'
-if expense_witness:
-    copy += '\nCOPY --chmod=0644 expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json /qualification/'
-if precision:
-    copy += '\nCOPY --chmod=0644 expense-witness-349-profile.cjs pol113-progress.cjs /qualification/'
-if signed_settlement:
-    copy += '\nCOPY --chmod=0644 signed-settlement-350-profile.cjs /qualification/'
-if company:
-    copy += '\nCOPY --chmod=0644 company-history-352-profile.cjs /qualification/'
-if payment_refund:
-    copy += '\nCOPY --chmod=0644 payment-refund-353-profile.cjs named353-qualification.cjs /qualification/'
-if voucher:
-    copy += '\nCOPY --chmod=0644 voucher-354-profile.cjs contract-finance-source.json named354-checks.json /qualification/'
-docker = docker.replace('@RUNTIME_COPY@',copy)
-write(context/'Dockerfile',docker.encode())
+if not voucher:
+    docker = read_pinned(donor/'Dockerfile.in','456025c143f993973d1947343c7636565406c74c5a0456addc1e1ff3dcffc24e').decode()
+    copy = read_pinned(donor/'runtime-copy.txt','de9a7b69c406aa307423a7231ec086b8c6995bd435bfc1fae0bb0dab5d4b40e6').decode().strip()
+    copy += '\nCOPY --chmod=0644 named295-tail.cjs terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs terminal.sql payout-terminal.sql multi-witness.sql /qualification/'
+    # Keep profile changes out of the dependency and browser setup layers.
+    if historical_settlement:
+        copy += '\nCOPY --chmod=0644 historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs /qualification/'
+    if expense_witness:
+        copy += '\nCOPY --chmod=0644 expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json /qualification/'
+    if precision:
+        copy += '\nCOPY --chmod=0644 expense-witness-349-profile.cjs pol113-progress.cjs /qualification/'
+    if signed_settlement:
+        copy += '\nCOPY --chmod=0644 signed-settlement-350-profile.cjs /qualification/'
+    if company:
+        copy += '\nCOPY --chmod=0644 company-history-352-profile.cjs /qualification/'
+    if payment_refund:
+        copy += '\nCOPY --chmod=0644 payment-refund-353-profile.cjs named353-qualification.cjs /qualification/'
+    docker = docker.replace('@RUNTIME_COPY@',copy)
+    write(context/'Dockerfile',docker.encode())
 for file in context.glob('*.cjs'):
     subprocess.run(['node','--check',str(file)],check=True)
 assert not any(p.is_symlink() for p in context.rglob('*'))

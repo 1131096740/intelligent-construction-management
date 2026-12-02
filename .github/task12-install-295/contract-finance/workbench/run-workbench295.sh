@@ -79,7 +79,7 @@ const source=require(join(prepared,"source.json"));
 const profile=require(join(plan,"../"+source.mode+"-profile.cjs"));
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 const installerSha256=hash(readFileSync(installer));
-assert.equal(installerSha256,source.mode==='voucher-354'?'596c7113f3ab83a46bba994e66e06e9344c4b7546eac546275e70739bf7baaaa':profile.installerSha256);
+assert.equal(installerSha256,source.mode==='voucher-354'?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':profile.installerSha256);
 profile.assertRuntimeBaseline(require(join(prepared,"prepared/context/workspace/services/api/prisma/migration-baseline.cjs")));
 require(join(plan,"workbench-inputs.cjs")).verifyInputs(name=>readFileSync(
   name==="workspace/services/api/src/settlement/"+spec ? join(plan,spec) :

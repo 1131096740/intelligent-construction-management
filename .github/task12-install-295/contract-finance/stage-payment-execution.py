@@ -97,7 +97,10 @@ if options == ['--voucher-354']:
         ("profile.assertSource(source,require('./multi-witness.cjs').final);", "profile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);")]:
         if proxy.count(before)!=1: raise SystemExit('TASK410_354_ENTRY_ANCHOR')
         proxy=proxy.replace(before,after,1)
-    (Path(stage_arg)/'task410-entry-354.cjs').write_text(proxy)
+    proxy_path = Path(stage_arg) / 'task410-entry-354.cjs'
+    proxy_path.write_text(proxy)
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '--silent', str(proxy_path),
+                    str(Path(__file__).with_name('task410-proxy-354.patch').resolve())], check=True)
     standard_bytes=(Path(__file__).parent/'task398-standard-entry.cjs').read_bytes()
     if hashlib.sha256(standard_bytes).hexdigest()!='398a60c6ca4e87ec2fe611e3578fd22d26f0ee7997b49b694068ba8f47763f51':
         raise SystemExit('TASK398_354_ENTRY_SOURCE')
@@ -131,7 +134,7 @@ if options == ['--voucher-354']:
         history=history.replace(before,after)
     (Path(stage_arg)/'historical-expense-335-entry-354.cjs').write_text(history)
     for name,digest in [('line-a-entry.cjs','e3787387706739052d3ca5e264161ca976f3aeb242924a38ace5607518e7131c'),
-                        ('historical-takeover-333-entry.cjs','8601e6d26aaf28633e1ecb0d42d4829ae0feabb5c71c6dd0e7cd314d48049606')]:
+                        ('historical-takeover-333-entry.cjs','a999c4f470d4f1b391851ffbfd30d256181576cfa94d085952543e15fd34d800')]:
         raw=(Path(__file__).parent/name).read_bytes()
         if hashlib.sha256(raw).hexdigest()!=digest: raise SystemExit('LINE_A_354_ENTRY_SOURCE')
         value=raw.decode()
@@ -149,6 +152,7 @@ if options == ['--voucher-354']:
             changes += [
               ("const profile = paymentRefund ? require('./payment-refund-353-profile.cjs')", "const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs')"),
               ('installer.withCombinedPaymentRefund353(receipt,', '(voucher ? installer.withCombinedVoucher354 : installer.withCombinedPaymentRefund353)(receipt,'),
+              ('qualify({context,receipt,', 'qualify({context,receipt,voucherShard:voucher,'),
               ('paymentRefund ? -1 : undefined', 'paymentRefund ? (voucher ? -2 : -1) : undefined'),
               ('profile.ledgerSha256', '(voucher ? source.ledgerSha256 : profile.ledgerSha256)')]
             changes=[item for item in changes if item[0]!='withCombinedPaymentRefund353(receipt,']
@@ -266,7 +270,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '0fa55f1ca63e9d10aad2478eb3e9f94d4f6f5942427ba628da82476d72c5bb1b':
+    if hashlib.sha256(voucher_profile).hexdigest() != '5520a2f2d5590e555a2ff3d5d2c1455313cd064cfe3d5c8062b17808c51b1ea9':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()

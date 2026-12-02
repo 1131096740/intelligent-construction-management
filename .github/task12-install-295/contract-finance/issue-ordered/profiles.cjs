@@ -607,7 +607,7 @@ for (const scope of [...issueOrderedScopes353, 'issue434_353', 'issue435_353']) 
 profiles.issue413_353 = { ...profiles.issue413_353, sourceDigest: '6210834ce2bc42f60ff8521588c0e8d6b3c07f4a4231fcffea000c33a582c1aa' };
 profiles.issue416_his_353 = { ...profiles.issue416_his_353,
   fixturePatch: 'issue416-his-353.fixture.patch',
-  voucherFixtureDigest: '3de5a751aeabb4bc62e4c6dc9540fca7523e4777feb8983afc4e27e0c318ab58',
+  voucherFixtureDigest: 'b61a328ce24391d049cede286c3f9c4bec9a36259bf7a770b60d5a36b30d8315',
   fixtureDigest: 'ee945e61eb22f7f531bf47a26f2c2e56739418a696767434ac5f68c63b4b26c9'
 };
 
