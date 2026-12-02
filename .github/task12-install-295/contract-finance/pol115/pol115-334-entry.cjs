@@ -229,7 +229,11 @@ async function main() {
   assert.equal(inputs.sourceTree, source.sourceTree);
   assert.equal(inputs.ledgerSha256, source.ledgerSha256);
   profile.assertSource(source, voucher ? source.sourceSha : final);
-  const installerPin=voucher?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':profile.installerSha256;
+  const installerPin = voucher
+    ? (scope === 'pol115-main'
+      ? '5dcc43fbb940363a9c0e04875c219a0421b8c9083588dae731e3fbbd3269046e'
+      : '1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049')
+    : profile.installerSha256;
   assert.equal(inputs.installerSha256, installerPin);
   assert.equal(sha256(fs.readFileSync(path.join(root, 'installer.cjs'))), installerPin);
   const expectedFiles = ['src/database/pol115-owned-334.test-support.ts', ...selected.map(row => row.file)];

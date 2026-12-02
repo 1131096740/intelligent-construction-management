@@ -55,6 +55,13 @@ const support = 'src/database/pol115-owned-334.test-support.ts';
 const helper = read(path.join(__dirname, path.basename(support)));
 write(support, helper);
 const fixtureHashes = { [support]: hash(helper) };
+const draftRoles = voucher && scope === 'pol115-main' ? {
+  expense: 'pol115_fixture_expense_delete',
+  settlement: 'pol115_fixture_settlement_delete',
+  reader: 'pol115_fixture_audit_reader',
+  writer: 'pol115_fixture_audit_writer',
+  outsider: 'pol115_fixture_audit_outsider'
+} : null;
 const browserSpecs = new Set([
   'expense-claim-entry.http.pg.spec.ts', 'fund-execution-entry.http.pg.spec.ts',
   'operating-takeover-entry.http.pg.spec.ts', 'spot-procurement-entry.http.pg.spec.ts'
@@ -130,6 +137,45 @@ for (const row of selected) {
       '    browserRepaymentClaimIds.mobile = (await seedDisbursedLoan(browserRepaymentProjectIds.mobile)).claim.id;'
     ].join('\n'));
   }
+  if (draftRoles && name === 'draft-hard-deletion.pg.spec.ts') {
+    adapted = once(adapted, [
+      '    const suffix = randomUUID().replaceAll("-", "");',
+      '    const reader = `audit_reader_${suffix}`;',
+      '    const writer = `audit_writer_${suffix}`;',
+      '    const outsider = `audit_outsider_${suffix}`;'
+    ].join('\n'), [
+      '    const reader = ' + JSON.stringify(draftRoles.reader) + ';',
+      '    const writer = ' + JSON.stringify(draftRoles.writer) + ';',
+      '    const outsider = ' + JSON.stringify(draftRoles.outsider) + ';'
+    ].join('\n'));
+    adapted = once(adapted, '// Roll back roles, default ACLs and table grants together; no fixture cleanup leak.',
+      '// Roll back default ACLs and table grants. The isolated runner owns the temporary roles.');
+    adapted = once(adapted, '      for (const role of [reader, writer, outsider]) await tx.$executeRawUnsafe(`CREATE ROLE "${role}" NOLOGIN`);\n', '');
+    adapted = once(adapted, [
+      '    const { draft } = await settlement(); const role = `draft_delete_${randomUUID().replaceAll("-", "")}`;',
+      '    await db.$executeRawUnsafe(`CREATE ROLE "${role}" NOLOGIN`);'
+    ].join('\n'), '    const { draft } = await settlement(); const role = ' + JSON.stringify(draftRoles.settlement) + ';');
+    adapted = once(adapted, '    } finally { await db.$executeRawUnsafe(`DROP OWNED BY "${role}"`); await db.$executeRawUnsafe(`DROP ROLE "${role}"`); }',
+      [
+        '    } finally {',
+        '      await db.$executeRawUnsafe(`REVOKE EXECUTE ON FUNCTION public.jg_delete_unsubmitted_settlement(TEXT,TEXT,INTEGER) FROM "${role}"`);',
+        '      await db.$executeRawUnsafe(`REVOKE USAGE ON SCHEMA public FROM "${role}"`);',
+        '    }'
+      ].join('\n'));
+  }
+  if (draftRoles && name === 'expense-claim-entry.http.pg.spec.ts') {
+    adapted = once(adapted, [
+      '    const role = `draft_delete_${randomUUID().replaceAll("-", "")}`;',
+      '    await prisma.$executeRawUnsafe(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);'
+    ].join('\n'), '    const role = ' + JSON.stringify(draftRoles.expense) + ';');
+    adapted = once(adapted, [
+      '      await prisma.$executeRawUnsafe(`DROP OWNED BY "${role}"`);',
+      '      await prisma.$executeRawUnsafe(`DROP ROLE "${role}"`);'
+    ].join('\n'), [
+      '      await prisma.$executeRawUnsafe(`REVOKE EXECUTE ON FUNCTION public.jg_delete_unsubmitted_general_procurement(TEXT,TEXT,INTEGER), public.jg_delete_unsubmitted_expense_claim(TEXT,TEXT,TIMESTAMP) FROM "${role}"`);',
+      '      await prisma.$executeRawUnsafe(`REVOKE USAGE ON SCHEMA public FROM "${role}"`);'
+    ].join('\n'));
+  }
   write(file, adapted);
   fixtureHashes[file] = hash(adapted);
 }
@@ -197,9 +243,33 @@ if(voucher) {
   const aclCheck="    const checkPrivateAcl=async()=>{\n      const acl=await jsonSql(\x60"+query+"\x60);\n      need(equal(acl,{valid:true}),'NAMED_354_290_292_PRIVATE_ACL');\n    };\n    await checkPrivateAcl();\n";
   laneInstaller=once(laneInstaller,"      const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n      need(successor.exactCatalog(balance)",aclCheck+"      const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n      need(successor.exactCatalog(balance)");
   laneInstaller=once(laneInstaller,"        const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n        if(restore)",aclCheck+"        const balance=await jsonSql(fundCatalogs?.balance??successor.catalogSql);\n        if(restore)");
+  if (draftRoles) {
+    const roleNames = Object.values(draftRoles);
+    const members = [draftRoles.expense, draftRoles.settlement].join(', ');
+    const createRoles = [
+      'BEGIN;',
+      ...roleNames.map(role => 'CREATE ROLE ' + role + ' NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;'),
+      'GRANT ' + members + ' TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;',
+      'COMMIT;'
+    ].join('\n');
+    const dropRoles = 'BEGIN; DROP ROLE ' + roleNames.join(', ') + '; COMMIT;';
+    const consume = '        await consume(context(forward320?.sourceTree ?? originalTree,restore && !forward320));';
+    laneInstaller = once(laneInstaller, consume, [
+      '        await sql(' + JSON.stringify(createRoles) + ',{extra:adminPeer});',
+      '        try {',
+      '  ' + consume,
+      '        } finally {',
+      '          await sql(' + JSON.stringify(dropRoles) + ',{extra:adminPeer});',
+      '        }'
+    ].join('\n'));
+  }
   fs.writeFileSync(installer,laneInstaller);
 }
-const installerPin=voucher?'1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049':profile.installerSha256;
+const installerPin = voucher
+  ? (draftRoles
+    ? '5dcc43fbb940363a9c0e04875c219a0421b8c9083588dae731e3fbbd3269046e'
+    : '1d96bd1bc492b5709c51ea7bd9e1b5d407d927c7b2c1c4a3c0021e58466ac049')
+  : profile.installerSha256;
 assert.equal(hash(read(installer)),installerPin);
 if (expenseWitness) fs.chmodSync(installer, 0o644);
 const receipt = { sourceSha: candidateSha, sourceTree: source.sourceTree, scope, ledgerSha256: source.ledgerSha256,
