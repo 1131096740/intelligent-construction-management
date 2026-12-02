@@ -26,7 +26,8 @@ function projectPsql(stderr) {
   const marker=fixedMarkers.find(value=>output.includes(value)) ?? paymentMarkers.find(([text])=>output.includes(text))?.[1];
   const denied=/(permission denied for|must be owner of|must be member of) (table|relation|function|schema|sequence|database|role) (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]{0,62})/u.exec(output);
   const permissionLocation=sqlstate==='42501'
-    ? /^\s*LOCATION:\s+([a-z][a-z_0-9]{0,63}), ([a-z_0-9]+\.c):([0-9]{1,6})\s*$/mu.exec(output)
+    ? /^\s*LOCATION:\s+([a-z][a-z_0-9]{0,63}), ([a-z_0-9]+\.c):([0-9]{1,6})\s*$/mu.exec(
+      output.split(/(?:ERROR|FATAL):\s*42501:[^\r\n]*/u)[1]??'')
     : undefined;
   return {
     ...(sqlstate?{sqlstate}:{}),

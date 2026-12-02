@@ -19,6 +19,8 @@ function bindVoucherRole(context,receipt,role,ownerSql) {
     const clearingTables = ['Coverage','DecisionSeal','DefinitionReversal','Item','Resolution','ResolutionLine','Revision']
       .map(name=>"'ClearingReconciliation"+name+"'").join(',');
     let grants=pieces[1].replaceAll('p.proowner=10','p.proowner='+ownerOid);
+    const marker=context.database.slice('jg_task01_'.length);
+    grants=replaceOnce(grants,`ALTER DATABASE ${context.database} SET jg.procurement_run_id='${marker}';`, '');
     // The archived list predates separation of the clearing owner.
     if(grants.split("WHERE schemaname='public'\n    AND tablename IN (").length!==3)
       throw Error('PROCUREMENT_354_TABLE_GRANT_SCOPE');
@@ -34,7 +36,8 @@ function bindVoucherRole(context,receipt,role,ownerSql) {
     const pre=replaceOnce(pieces[0],'current_user::regrole::oid<>10','current_user::regrole::oid<>'+ownerOid);
     await ownerSql('ROLE_TEARDOWN',pre+'COMMIT;');
     context.fixtureRoles.drop(kind);
-    return ownerSql('ROLE_TEARDOWN','BEGIN;\n'+pieces[1]);
+    const tail=replaceOnce(pieces[1],`ALTER DATABASE ${context.database} RESET jg.procurement_run_id;`, '');
+    return ownerSql('ROLE_TEARDOWN','BEGIN;\n'+tail);
   }
   return {setup,teardown};
 }
