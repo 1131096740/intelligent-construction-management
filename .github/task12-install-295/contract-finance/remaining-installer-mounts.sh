@@ -25,6 +25,7 @@ block=block.replaceAll('353Retained','354Retained').replaceAll('353MultiWitnessF
 fs.appendFileSync(file,'\n'+block+'\n');
 JS
     fi
+    chmod 0644 "$installer"
     for profile in terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-349-profile.cjs expense-witness-prefixes.json signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs payment-execution-354.cjs voucher-354-profile.cjs candidate-ledger-replacements.json; do
       args+=(--mount "type=bind,src=$material/$profile,dst=/qualification/$profile,readonly")
     done

@@ -41,7 +41,7 @@
    assert.equal(url.hostname,'127.0.0.1');
    assert.equal(url.searchParams.get('sslmode'),'require');
    assert.equal(url.searchParams.get('sslaccept'),'strict');
-@@ -43,7 +42,13 @@
+@@ -43,9 +42,15 @@
    'protectedArchive',public.jg_require_contract_direct_upward_source_v2() IS NOT NULL)
  FROM pg_database d WHERE d.datname=current_database();
  `)).stdout);
@@ -57,6 +57,8 @@
 +  if(mode==='pol113')url.searchParams.set('connection_limit','4');
 +  else url.searchParams.delete('connection_limit');
  
+   const files=path.join(workDir,'named-fixture-files');
+   fs.mkdirSync(files,{mode:0o700});
 @@ -62,7 +67,7 @@
      DATABASE_URL:url.toString(),FILE_STORAGE_DRIVER:'local',FILE_STORAGE_ROOT:files,
      OPERATING_LEDGER_DB_WRITE_SECRET:randomUUID(),PLAYWRIGHT_BROWSERS_PATH:'/opt/jg-playwright',

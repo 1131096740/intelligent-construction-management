@@ -294,7 +294,9 @@ if historical_settlement:
                 candidate=Path(tmp)/'material'
                 subprocess.run([sys.executable,str(plan/'../stage-payment-execution.py'),str(root/'.github/task12-install-290/payment'),str(common),str(candidate),'--voucher-354'],check=True)
                 for name in ('installer.cjs','terminal.cjs','terminal.json','payout-terminal.cjs','multi-witness.cjs','upward-archive-332-profile.cjs','historical-takeover-333-profile.cjs','historical-settlement-334-profile.cjs','expense-witness-345-profile.cjs','expense-witness-346-profile.cjs','expense-witness-349-profile.cjs','expense-witness-prefixes.json','signed-settlement-350-profile.cjs','company-history-352-profile.cjs','payment-refund-353-profile.cjs','voucher-354-profile.cjs','candidate-ledger-replacements.json'):
-                    (out/name).write_bytes((candidate/name).read_bytes())
+                    target = out / name
+                    target.write_bytes((candidate / name).read_bytes())
+                    target.chmod(0o644)
 else:
     installer.write_bytes((common/'installer.cjs').read_bytes())
 if text_direct or payment_remainder:

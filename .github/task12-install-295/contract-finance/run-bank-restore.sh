@@ -145,12 +145,14 @@ if [[ $mode == --voucher-354 ]]; then
 const fs=require('node:fs'),crypto=require('node:crypto');const [base,file,out]=process.argv.slice(2),row=JSON.parse(fs.readFileSync(base));
 row['bank/execution-files.json'].sha256=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');fs.writeFileSync(out,JSON.stringify(row));
 JS
+    chmod 0644 "$out/bank-staging-354.json"
   else
     mkdir -p "$out/restore354"
     node - "$plan/restore" "$out/restore354" "$candidate/candidate-ledger-replacements.json" <<'JS'
 const fs=require('node:fs'),path=require('node:path');const [src,dst,mapfile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapfile));
 for(const name of ['backup-fixture.cjs','restore.cjs','forward-320-inventory.json']) {let text=fs.readFileSync(path.join(src,name),'utf8');for(const [a,b] of Object.entries(map))text=text.split(a).join(b);fs.writeFileSync(path.join(dst,name),text);}
 JS
+    chmod 0644 "$out/restore354/"{backup-fixture.cjs,restore.cjs,forward-320-inventory.json}
   fi
 fi
 installer="$plan/common/installer.cjs"

@@ -276,7 +276,8 @@ module.exports.withCombined295GeneralProcurement=(receipt,consume)=>withProcurem
 module.exports.withCombined295ProjectProcurement=(receipt,consume)=>withProcurement(receipt,consume,'project11');
 """.replace('PROFILE_NAME',profile_name)
                  .replace('ASSERT_SOURCE', "profile.assertSource(source,source.sourceSha)" if voucher else "profile.assertSource(source,source.sourceSha,require('./multi-witness.cjs').final)")
-                 .replace('CONSUME_BODY', "await require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),grantBytes:require('node:fs').readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256})" if count>=353 else 'await consume(context)')
+                 .replace('CONSUME_BODY', "await require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),grantBytes:require('node:fs').readFileSync('/qualification/workspace/services/api/prisma/payment-financial-runtime-grants.sql'),expectedHash:profile.grantsSha256VOUCHER_SHARD})" if count>=353 else 'await consume(context)')
+                 .replace('VOUCHER_SHARD', ',voucherShard:true' if voucher else '')
                  .replace('profile.assertSource(source,source.sourceSha,', 'profile.assertSource(source,' if count >= 334 else 'profile.assertSource(source,source.sourceSha,')
                  .replace('ASSERT_INSTALLATION', {
                      334: 'profile.assertFinanceInstallation(receipt,source)',
