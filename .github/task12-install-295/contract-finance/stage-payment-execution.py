@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != 'e805b15ccba88e948b138fb34935a49a3cd55b4482c3f9d8be9b69d704f03014':
+    if hashlib.sha256(voucher_profile).hexdigest() != '10419a29623bc23d7a2cb9938997f3ee9f3c22b2942542e390ee341b616a7d1c':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -435,33 +435,59 @@ function verifyPinnedInputs(historical, product, seal, release) {
   const {stageCombined279Prefix} = candidate354 ? require(historicalNative) : native;""")
     replace_once('native.stageCombined279Prefix(folder,ledger,size,previous,schema.bytes,',
                  'stageCombined279Prefix(folder,ledger,size,previous,schema.bytes,')
-    replace_once("Object.fromEntries(['owner','runtime','observer'].map", "Object.fromEntries(['owner','runtime','observer',...(candidate354?['admin']:[])].map")
-    replace_once("write('initdb.secret',credentials.owner+'\\n');", "write('initdb.secret',(candidate354?credentials.admin:credentials.owner)+'\\n');")
+    negative_purposes = "['PAYMENT_EXECUTION_ORIGINAL_REMAINING_13_NEGATIVES','PAYMENT_EXECUTION_ORIGINAL_PAID_MISMATCH_DIAGNOSTIC'].includes(receipt?.purpose)"
+    replace_once('const historicalNegative='+negative_purposes+';', 'const historicalNegative=isRetainedPaymentNegative(receipt);')
+    migrate_start = 'async function migrateNativeTask16('
+    replace_once(migrate_start, 'function isRetainedPaymentNegative(receipt){return '+negative_purposes+';}\n'+migrate_start)
+    historical_native = "const historicalNative = path.join(historical,'run-task12-native-con18-once.cjs');"
+    replace_once(historical_native, 'const separateOwner=candidate354&&!isRetainedPaymentNegative(receipt);\n  '+historical_native)
+    replace_once("Object.fromEntries(['owner','runtime','observer'].map", "Object.fromEntries(['owner','runtime','observer',...(separateOwner?['admin']:[])].map")
+    replace_once("write('initdb.secret',credentials.owner+'\\n');", "write('initdb.secret',(separateOwner?credentials.admin:credentials.owner)+'\\n');")
     replace_once('async function migrateNativeTask16(plan,root,port,password,sql,jsonSql,command,enter,fromHistory,receipt){','async function migrateNativeTask16(plan,root,port,password,sql,jsonSql,command,enter,fromHistory,receipt,adminPassword){')
     replace_once('await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt);','await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt,credentials.admin);')
-    replace_once("['-D',data,'-U',owner,'--encoding=UTF8'", "['-D',data,'-U',candidate354?'postgres':owner,'--encoding=UTF8'")
-    replace_once('const hba = `local all all reject', "const hba = `${candidate354 ? 'local postgres,'+database+' postgres peer\\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\\n' : ''}local all all reject")
-    replace_once("'pg_isready',['--host','127.0.0.1','--port',String(port),'--username',owner]", "'pg_isready',['--host',candidate354?abs('socket'):'127.0.0.1','--port',String(port),'--username',candidate354?'postgres':owner]")
+    replace_once("['-D',data,'-U',owner,'--encoding=UTF8'", "['-D',data,'-U',separateOwner?'postgres':owner,'--encoding=UTF8'")
+    replace_once('const hba = `local all all reject', "const hba = `${separateOwner ? 'local postgres,'+database+' postgres peer\\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\\n' : ''}local all all reject")
+    replace_once("'pg_isready',['--host','127.0.0.1','--port',String(port),'--username',owner]", "'pg_isready',['--host',separateOwner?abs('socket'):'127.0.0.1','--port',String(port),'--username',separateOwner?'postgres':owner]")
     replace_once("    enter('TLS_SCRAM');", """    const adminPeer = {PGHOST:abs('socket'),PGUSER:'postgres',PGPASSWORD:'',PGSSLMODE:'disable'};
-    if (candidate354) {
+    if (separateOwner) {
       await sql(`CREATE ROLE ${owner} LOGIN NOINHERIT SUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${credentials.owner}';`,{database:'postgres',extra:adminPeer});
     }
     enter('TLS_SCRAM');""")
     replace_once("'scram',(SELECT rolpassword LIKE 'SCRAM-SHA-256$%' FROM pg_authid WHERE rolname=current_user)",
-                 ''''scram',${candidate354 ? "system_user=('scram-sha-256:'||current_user::text)" : "(SELECT rolpassword LIKE 'SCRAM-SHA-256$%' FROM pg_authid WHERE rolname=current_user)"}''')
+                 ''''scram',${separateOwner ? "system_user=('scram-sha-256:'||current_user::text)" : "(SELECT rolpassword LIKE 'SCRAM-SHA-256$%' FROM pg_authid WHERE rolname=current_user)"}''')
     replace_once('...(plan.profileUpgrade?[125,126]:[]),203,205,',
                  '...(plan.profileUpgrade?[125,126]:[]),...(plan.migrationSource?[197]:[]),203,205,')
+    locale = '    const locale = await jsonSql('
+    replace_once(locale, '''    if(separateOwner) {
+      const bound=await jsonSql(`SELECT json_build_object('database',d.datname,'databaseOid',d.oid::text,'namespaceOid',to_regnamespace('public')::oid::text,
+        'systemIdentifier',(SELECT system_identifier::text FROM pg_control_system()),'ownerName',r.rolname,'ownerOid',r.oid::text,
+        'bootstrap',r.rolcanlogin AND r.rolsuper AND NOT (r.rolinherit OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls),
+        'peer',current_user=session_user AND current_user='postgres' AND current_user::regrole::oid=10 AND system_user='peer:postgres'
+          AND inet_client_addr() IS NULL AND inet_server_addr() IS NULL)
+        FROM pg_database d JOIN pg_roles r ON r.oid=d.datdba WHERE d.datname=current_database();`,{extra:adminPeer});
+      need(bound.peer===true && bound.bootstrap===true && bound.database===database && bound.ownerName===owner && bound.ownerOid!=='10' &&
+        [bound.ownerOid,bound.databaseOid,bound.namespaceOid,bound.systemIdentifier].every(v=>/^[1-9][0-9]*$/u.test(v)),'VOUCHER_354_BOOTSTRAP_OWNER');
+      plan.bootstrapOwner=Object.freeze(bound);
+    }
+'''+locale)
+    old_identity = "row.database===database&&row.ownerOid==='10'&&row.actorOid==='10'"
+    replace_once(old_identity, "row.database===database&&row.ownerOid===(plan.bootstrapOwner?.ownerOid??'10')&&row.actorOid===row.ownerOid" +
+                 "&&(!plan.bootstrapOwner||(row.systemIdentifier===plan.bootstrapOwner.systemIdentifier" +
+                 "&&(database!==plan.bootstrapOwner.database||(row.databaseOid===plan.bootstrapOwner.databaseOid&&row.namespaceOid===plan.bootstrapOwner.namespaceOid))))")
     replace_once(' await deploy(203);const first=', ''' if(plan.migrationSource && !plan.stopAt205){
    await deploy(197);
    const before=await jsonSql(controls.inspectSql());checkLedger(before,197);
+   const prefixIdentity=identity(before);
+   if(receipt?.retainedPayment)need(equal(prefixIdentity,receipt.retainedPayment.identity),'PAYMENT_RETAINED_POST197_IDENTITY');
+   if(profileIdentity)need(equal(prefixIdentity,profileIdentity),'REMAINING_PROFILE_HISTORY_IDENTITY');
    const profile=plan.source.witness.profile,admitted=require('/qualification/contract-finance-source.json');
    const source=Object.freeze({candidateSha:profile.candidateSha,sourceSealSha256:profile.sealSha256,tree:admitted.sourceTree,profile});
    enter('VOUCHER_354_OWNER_197');
    const resources=fromHistory('./task16-backup-acl-baseline.cjs');
    const baseline=resources.createVoucherShard197({root,database,source,password,adminPassword});
-   const identity=resources.getBackupAclTargetIdentity(baseline);
-   need(before.ownerOid===identity.ownerOid && before.databaseOid===identity.databaseOid && before.systemIdentifier===identity.systemIdentifier,'VOUCHER_354_PREFIX_IDENTITY');
-   return {voucherShard:{source,isolation:{baseline,identity}}};
+   const registered=resources.getBackupAclTargetIdentity(baseline);
+   need(before.ownerOid===registered.ownerOid && before.databaseOid===registered.databaseOid && before.systemIdentifier===registered.systemIdentifier,'VOUCHER_354_PREFIX_IDENTITY');
+   return {voucherShard:{source,isolation:{baseline,identity:registered}}};
  }
  await deploy(203);const first=''')
     role_identity=next(line for line in contents.splitlines() if 'const roleIdentity=await jsonSql(' in line)
@@ -593,7 +619,7 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
     replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
                  "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != 'ea53e0926e0b41569f9f54906bd8d020f1c9388b0461b1232837fa8fd9ae630c':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '6908e32ec1be3360306b4ec05a71fee722cba000a84fa7c41dcb89f3f2370f32':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -661,7 +687,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '89f124df9c52cca65e3c09f48d60fa3513871bbffc93304bd297d635a78dd1ee':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'd9a731276fc83819c7c7f4568da7cdebe1dd83b40d8dee45bb7b069b542c7747':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

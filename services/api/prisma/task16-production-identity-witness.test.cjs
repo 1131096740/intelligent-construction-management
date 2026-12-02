@@ -123,7 +123,10 @@ test('candidate catalog verifies both schema identities and grants no execution 
  const baseline={scope:'SYNTHETIC_TEST_ONLY',syntheticSourceSha:source.candidateSha},identity={},isolation={baseline,identity};
  const historical=cp.execFileSync('git',['cat-file','blob','f19b0fa4cf99e0871b642f845c267c7850958041']),current=fs.readFileSync(path.join(dir,'schema.prisma'));
  let mode='valid';
- const fake=name=>name==='./task16-backup-acl-baseline.cjs'?{assertBackupAclTarget:(b,i)=>{assert.equal(b,baseline);assert.equal(i,identity);}}:
+ const fake=name=>name==='./task16-backup-acl-baseline.cjs'?{
+  assertBackupAclTarget:(b,i)=>{assert.equal(b,baseline);assert.equal(i,identity);},
+  voucherShardHistoricalRoot:()=>undefined,
+ }:
   name==='node:child_process'?{spawnSync:(_bin,args)=>({status:0,stdout:args.includes('cat-file')?(mode==='historical_drift'?Buffer.from('changed'):historical):(mode==='candidate_drift'?Buffer.from('changed'):current)})}:require(name);
  vm.runInThisContext(`(function(require,module,__dirname){${fs.readFileSync(filename,'utf8')}\n})`,{filename})(fake,module,dir);
  assert.equal(module.exports.loadCurrent259CatalogMaterial(source,undefined,isolation).executionAllowed,false);

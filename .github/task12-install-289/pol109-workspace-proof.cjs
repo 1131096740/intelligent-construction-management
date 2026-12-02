@@ -7,7 +7,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 function verifyWorkspace(workspace='/qualification/workspace', inventory='/qualification/workspace-inputs.json') {
   const bytes=fs.readFileSync(inventory);
-  if(sha(bytes)!=='e4c316dbc7436268234bbd4ac589c1a9d68c8d4a54268a5e0e351dd0d7a5832e') throw new Error('POL109_WORKSPACE_MANIFEST');
+  if(sha(bytes)!=='efa08778910e4ffc1875f107dea4a67ee6fec802f93158d556ca3723c896d532') throw new Error('POL109_WORKSPACE_MANIFEST');
   for(const row of JSON.parse(bytes)) {
     const file=path.join(workspace,row.path);
     if(!fs.lstatSync(file).isFile() || fs.realpathSync(file)!==file || sha(fs.readFileSync(file))!==row.sha256)
