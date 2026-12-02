@@ -211,6 +211,7 @@ if registered_runtime:
                    '      let active = true, task398RuntimeUrl;')
     text = replace(text, "runtimeUrl:connection('jg_task01_runtime', credentials.runtime),",
                    "runtimeUrl:task398RuntimeUrl ?? connection('jg_task01_runtime', credentials.runtime),")
+    clearing_relations = ', '.join(f'public."ClearingReconciliation{name}"' for name in clearing_tables)
     before = '        await consume(context(forward320?.sourceTree ?? originalTree,restore && !forward320));'
     text = replace(text, before, '''        need(candidate354&&qualifiedLedger.length===354&&
           ['TASK398_STANDARD_EXACT_354','TASK398_BROWSER_COMPLETION_EXACT_354'].includes(receipt.purpose),
@@ -219,14 +220,31 @@ if registered_runtime:
         const verified=await jsonSql(`SELECT to_json(c."applicationRoleOid"='jg_fixture_runtime'::regrole::oid)
           FROM public.jg_contract_direct_upward_closure_v2 c WHERE c."protocolVersion"=2;`);
         need(verified===true,'TASK398_354_VOUCHER_APP_ROLE');
-        await sql("ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 2 PASSWORD '"+secret+"';",{extra:adminPeer});
+        const clearingTables = ''' + repr(clearing_relations) + ''';
+        const clearingGrants = await jsonSql(`SELECT to_json(count(*)=7)
+          FROM unnest(string_to_array('${clearingTables}', ', ')) names(relation)
+          JOIN pg_class c ON c.oid=names.relation::regclass
+          CROSS JOIN LATERAL aclexplode(c.relacl) a
+          WHERE c.relowner='jg_pol275_owner'::regrole AND a.grantor=c.relowner
+            AND a.grantee='jg_fixture_runtime'::regrole AND a.privilege_type='SELECT' AND NOT a.is_grantable;`);
+        need(clearingGrants===true,'TASK398_354_CLEARING_SELECT_PREIMAGE');
+        await sql(`BEGIN;
+          SET LOCAL ROLE jg_pol275_owner;
+          REVOKE SELECT ON TABLE ${clearingTables} FROM jg_fixture_runtime RESTRICT;
+          RESET ROLE;
+          ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 2 PASSWORD '${secret}';
+          COMMIT;`,{extra:adminPeer});
         try {
           const url=new URL(endpoint);
           url.username='jg_fixture_runtime';url.password=secret;
           task398RuntimeUrl=url.toString();
 ''' + before + '''
         } finally {
-          await sql('ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 0 PASSWORD NULL;',{extra:adminPeer});
+          await sql(`BEGIN;
+            ALTER ROLE jg_fixture_runtime CONNECTION LIMIT 0 PASSWORD NULL;
+            SET LOCAL ROLE jg_pol275_owner;
+            GRANT SELECT ON TABLE ${clearingTables} TO jg_fixture_runtime;
+            COMMIT;`,{extra:adminPeer});
         }''')
     source.with_name('task398-voucher-installer.cjs').write_text(text)
     # The restored application role starts with historical table-level reads.
