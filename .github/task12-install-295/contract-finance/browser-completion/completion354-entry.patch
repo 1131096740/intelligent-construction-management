@@ -18,7 +18,7 @@
    source.mode==='expense-witness-346'?require('./expense-witness-346-profile.cjs'):undefined;
  const historicalSettlement=Boolean(expenseWitness)||source.mode==='historical-settlement-334';
  const upwardArchive=source.mode==='upward-archive-332';
-@@ -25,7 +26,7 @@
+@@ -25,9 +26,9 @@
    assert.equal((current320?source.predecessor:source).ledgerSha256,require('./multi-witness.cjs').final);
    const historicalProfile=historicalSettlement?require('./historical-settlement-334-profile.cjs'):undefined;
    if(expenseWitness){
@@ -28,6 +28,8 @@
 -    assert.equal(createHash('sha256').update(readFileSync(require.resolve('./installer.cjs'))).digest('hex'),expenseWitness.installerSha256);
 +    assert.equal(createHash('sha256').update(readFileSync(require.resolve('./installer.cjs'))).digest('hex'),voucher?expenseWitness.task398VoucherInstallerSha256:expenseWitness.installerSha256);
    } else historicalProfile?.assertSource(source,require('./multi-witness.cjs').final);
+   const historicalSource=expenseWitness?{...source,tails:source.tails.slice(0,39)}:source;
+   const validate332=upwardArchive?require('./upward-archive-332-profile.cjs'):undefined;
 @@ -43,7 +44,7 @@
      const install=historicalSettlement?withCombined334HistoricalSettlement:upwardArchive?withCombined332UpwardArchive:paymentRemainder?withCombined331PaymentRemainder:textDirect?withCombined330TextAgreement:withCombined320ContractPayment;
      const material={sourceTree:source.sourceTree,
