@@ -591,6 +591,7 @@ function createSyntheticBackupReader(baseline,identity){
 // Online rehearsal only: the comparison is performed through a private pipe;
 // neither the identity nor the configuration value is returned or persisted.
 const ONLINE_DUMP='83c2b8e05ef700f1868c92fcf9e701b8c6b89410fbb92c14c6bcbdf1a21ae098';
+const ONLINE_GLOBALS='ea63c7fe115b477be2dbb6dc3d55ae1dd6ff8a776e2e60186201779e11508813';
 const REMOTE_READER_COMPARE=String.raw`
 import hashlib,hmac,os,re,stat,subprocess,sys,urllib.parse
 try:
@@ -644,7 +645,7 @@ function matchedOnlineBackupRole(digests){
 }
 function createOnlineBackupReader(baseline,identity){
  assertBackupAclTarget(baseline,identity);need(baseline.scope==='ONLINE_REHEARSAL_ONLY'&&baseline.dumpSha256===ONLINE_DUMP&&
-  baseline.globalsSha256==='ea63c7fe115b477be2dbb6dc3d55ae1dd6ff8a776e2e60186201779e11508813'&&
+  baseline.globalsSha256===ONLINE_GLOBALS&&
   baseline.catalogSha256==='a58255d4af69a705ea278c8ee9efaa1c2e63476fb7871175e63f11eb1e82e2b6','PROOF');
  const sql=`BEGIN READ ONLY; SELECT coalesce(json_agg(json_build_object('object',c.relname,'name',r.rolname,'oid',r.oid::text,
  'valid',a.grantor=c.relowner AND a.privilege_type='SELECT' AND NOT a.is_grantable AND r.rolcanlogin AND NOT(r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls),
@@ -1675,7 +1676,7 @@ module.exports=Object.freeze({createVoucherShard197,voucherShardFixtureRoles,vou
 if(require.main===module&&process.argv[2]==='--match-online-backup-role'){
  try{
   need(process.argv.length===4&&!process.stdout.isTTY,'INPUT');
-  const bytes=readPrivate(process.argv[3],require('./task16-isolated-cutover.cjs').onlineBackupDigests.globalsSha256);
+  const bytes=readPrivate(process.argv[3],ONLINE_GLOBALS);
   const roles=[...bytes.toString('utf8').matchAll(/^CREATE ROLE ([a-z_][a-z0-9_$]{0,62});$/gmu)].map(match=>sha(match[1]));
   need(roles.length>0&&roles.length<=64,'ROLES');
   process.stdout.write(JSON.stringify({readerRoleSha256:matchedOnlineBackupRole(roles)})+'\n');
