@@ -155,7 +155,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const [src,dst,mapfile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapfile));
 const once=(text,before,after)=>{
   assert.equal(text.split(before).length,2);
-  return text.replace(before,after);
+  return text.replace(before,()=>after);
 };
 for(const name of ['backup-fixture.cjs','restore.cjs','approval-round-catalog.cjs','text-direct-330.cjs','forward-320-inventory.json','combined294-source.json']) {
   let text=fs.readFileSync(path.join(src,name),'utf8');
