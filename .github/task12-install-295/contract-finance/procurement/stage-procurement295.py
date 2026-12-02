@@ -255,11 +255,18 @@ if qualified_count:
             body = read(installer)
             if body.count(consume) != 1:
                 raise ValueError('PROCUREMENT_354_MARKER_SCOPE')
-            write(installer, body.replace(consume, b'''        await sql(`ALTER DATABASE ${database} SET jg.procurement_run_id='${runId.replaceAll('-', '')}';`,{extra:adminPeer});
+            write(installer, body.replace(consume, b'''        need(await jsonSql("SELECT to_json(NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER'));"),'PROCUREMENT_354_TLS_OBSERVER_PREIMAGE');
+        await sql(`BEGIN;
+          GRANT pg_read_all_stats TO ${owner} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;
+          ALTER DATABASE ${database} SET jg.procurement_run_id='${runId.replaceAll('-', '')}';
+          COMMIT;`,{extra:adminPeer});
         try {
   ''' + consume + b'''
         } finally {
-          await sql(`ALTER DATABASE ${database} RESET jg.procurement_run_id;`,{extra:adminPeer});
+          await sql(`BEGIN;
+            ALTER DATABASE ${database} RESET jg.procurement_run_id;
+            REVOKE pg_read_all_stats FROM ${owner};
+            COMMIT;`,{extra:adminPeer});
         }'''))
     else:
         write(installer, before)
