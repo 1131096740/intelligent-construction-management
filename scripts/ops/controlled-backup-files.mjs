@@ -2,7 +2,7 @@ import {open,lstat,realpath,rename,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
-export const FILES=Object.freeze({'run-production-db-backup.sh':0o700,'db-backup.sh':0o700,'db-backup-read-role.sql':0o600,'private-libpq-service.mjs':0o600,'cos-backup-transfer.mjs':0o600});
+export const FILES=Object.freeze({'run-production-db-backup.sh':0o700,'db-backup.sh':0o700,'db-backup-read-role.sql':0o600,'private-libpq-service.mjs':0o600,'cos-backup-transfer.mjs':0o600,'maintenance-peer-backup.py':0o600});
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const identity=s=>[s.dev,s.ino,s.uid,s.gid,s.mode,s.nlink,s.size,s.mtimeMs,s.ctimeMs];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -31,7 +31,7 @@ export async function installBackupFiles(p){
 }
 export async function withdrawBackupFiles(p){
  p={...p};
- const uid=p.expectedUid??0,j=structuredClone(p.journal);if(j.state!=='installed'||j.candidateSha!==p.candidateSha||j.target!==p.target||j.source!==p.source||j.files?.length!==5||j.files.map(r=>r.name).join()!==Object.keys(FILES).join())throw Error('incomplete or foreign package journal');
+ const uid=p.expectedUid??0,j=structuredClone(p.journal);if(j.state!=='installed'||j.candidateSha!==p.candidateSha||j.target!==p.target||j.source!==p.source||j.files?.length!==Object.keys(FILES).length||j.files.map(r=>r.name).join()!==Object.keys(FILES).join())throw Error('incomplete or foreign package journal');
  const started=Date.now(),verifyDirs=async()=>{if(Date.now()-started>60000||!same(j.targetPin,await directory(p.target,uid))||!same(j.sourcePin,await directory(p.source,p.sourceUid??uid))||!same(j.statePin,await directory(p.state,uid,true)))throw Error('package directory changed');};
  await verifyDirs();const journalPath=join(p.state,'journal.json'),saved=await read(journalPath,uid);if(!same(JSON.parse(saved.bytes),j))throw Error('package journal changed');
  await p.observe();for(const r of j.files){if(r.mode!==FILES[r.name])throw Error('package mode changed');await match(join(p.target,r.name),r.after,uid);if(r.before){const bytes=await match(join(p.state,'before-'+r.name),r.snapshot,uid);if(sha(bytes)!==r.before.sha256)throw Error('before snapshot changed');await absent(join(p.target,'.controlled-restore-'+r.name));}}

@@ -178,7 +178,7 @@ if [[ ${3:-} == --payment-remainder-331 ]]; then
     *) exit 64 ;;
   esac
 fi
-if [[ $lane == historical-takeover-a28 && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-34[69] && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
+if [[ $lane == historical-takeover-a28 && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-34[69] && ${3:-} != --voucher-354 && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
 if [[ $lane == historical-takeover-a29 && ${3:-} != --expense-witness-346 && $company_352 != true && $payment_353 != true ]]; then exit 64; fi
 if [[ $lane == pol115-full && ${3:-} != --historical-settlement-334 && ${3:-} != --expense-witness-346 && ${3:-} != --expense-witness-349 && ${3:-} != --company-history-352 && ${3:-} != --payment-refund-353 && ${3:-} != --voucher-354 ]]; then exit 64; fi
 if [[ ( $lane == cash-transfer || $lane == project-advance ) && ${3:-} != --upward-archive-332 && ${3:-} != --expense-witness-346 ]]; then exit 64; fi

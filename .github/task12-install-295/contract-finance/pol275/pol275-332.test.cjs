@@ -158,7 +158,7 @@ test('POL275 354 cold and warm stage the fixed candidate installers', () => {
       execFileSync('bash', [path.join(__dirname, 'stage-346.sh'), directory, lane, '354'], { stdio: 'pipe' });
       const digest = createHash('sha256').update(readFileSync(path.join(directory, 'installer.cjs'))).digest('hex');
       const expected = lane === 'cold' ? require('../voucher-354-profile.cjs').installerSha256 :
-        'dcc108437c8a32fcc803d0df5d190898e609747a00ec2dc41a74baf8262f67b2';
+        require('./exact-353.cjs').warm354InstallerSha256;
       assert.equal(digest, expected);
     }
   } finally { rmSync(temp, { recursive: true, force: true }); }

@@ -41,7 +41,7 @@ if [[ $profile == rehearsal ]]; then
 
 FROM contract-finance-api AS contract-finance-rehearsal
 # The release verifier reads Git blobs and checks the mounted checkout at /candidate.
-RUN apt-get update && apt-get install -y --no-install-recommends git \
+RUN apt-get update && apt-get install -y --no-install-recommends git python3-minimal \
  && git config --system --add safe.directory /candidate
 REHEARSAL
 fi

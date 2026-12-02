@@ -27,8 +27,7 @@
    const {contract289,verifyMaterialized}=require('./checkout.cjs');
    const {scope,verifySql}=require('./successor.cjs');
    verifyMaterialized('/qualification/product289',contract289);
-@@ -1314,7 +1314,7 @@
-     && scope.prefixLedgerSha256===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');
+@@ -1315,6 +1315,6 @@
    Object.assign(receipt,{releaseTree:scope.tree,predecessorTree:ordinaryApprovalRelease.tree,
      sourceBaseSha:stableRelease.sha,sourceKind:'UNCOMMITTED_EXACT_GIT_TREE'});
 -  return installer(receipt,false,consume,ordinaryApprovalRelease,purpose,restore,forward320,retainedMode);

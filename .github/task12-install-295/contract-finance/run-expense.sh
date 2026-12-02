@@ -126,7 +126,7 @@ for mode in "${modes[@]}"; do
     product="$prepared/prepared/context/workspace"
     candidate="$material/candidate"
     for i in "${!lane_args[@]}"; do
-      for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+      for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
         old_mount="type=bind,src=$plan/$file,dst=/qualification/$file,readonly"
         if [[ ${lane_args[$i]} == "$old_mount" ]]; then
           lane_args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"
@@ -183,6 +183,10 @@ JS
   fi
   node -e '
     const row=require(process.argv[1]); const [mode,lane,sha,code,count,sourceFile]=process.argv.slice(2);
+    if(row.failure){
+      const fixed=value=>typeof value==="string"&&/^[A-Z0-9_]{1,100}$/u.test(value)?value:"UNCLASSIFIED";
+      console.error("EXPENSE_FAILURE",fixed(row.failure.stage),fixed(row.failure.code));
+    }
     const scope=require(sourceFile).scope;
     if(Number(count)>=331&&mode!=="negative"){
       const {predecessor330}=require(sourceFile);

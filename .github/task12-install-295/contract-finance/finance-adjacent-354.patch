@@ -1,0 +1,124 @@
+--- a/fresh-owner289.cjs
++++ b/fresh-owner289.cjs
+@@ -5,5 +5,6 @@
+ const result = await context.sql(`SELECT jsonb_build_object(
+   'ownerOid',current_user::regrole::oid::text,
+-  'sameSession',current_user=session_user AND current_database()='${context.database}',
++  'sameSession',current_user=session_user AND current_database()='${context.database}'
++    AND current_user::regrole::oid=(SELECT datdba FROM pg_database WHERE datname=current_database()),
+   'tls',(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()),
+   'relations',ARRAY[ to_regclass('public."VerifiedBankTransactionObservation"') IS NOT NULL,
+@@ -12,17 +13,11 @@
+ );`);
+ const catalog = JSON.parse(result.stdout);
+-need(equal(catalog,{ownerOid:'10',sameSession:true,tls:true,relations:[true,true,true,true]}),
++const installed=receipt.databaseIdentity;
++need(installed.database===context.database && installed.ownerOid===installed.actorOid && installed.ownerOid!=='10' &&
++  equal(catalog,{ownerOid:installed.ownerOid,sameSession:true,tls:true,relations:[true,true,true,true]}),
+   'FUND_EXECUTION_V7_CATALOG');
+-const cwd = '/qualification/workspace/services/api';
+ const suite = 'src/fund-execution/fund-execution-service.pg.spec.ts';
+-const testEndpoint = new URL(context.ownerUrl);
+-testEndpoint.searchParams.set('connection_limit','2');
+-await context.sql("ALTER ROLE jg_task01_owner SET log_error_verbosity='verbose';");
+ const logBefore = context.readPostgresLog().length;
+-const output = runCommand(process.execPath,[path.join(cwd,'node_modules/jest/bin/jest.js'),
+-  '--runInBand','--runTestsByPath',suite,'--json'],{cwd,timeoutMs:300_000,allowFailure:true,extra:{
+-  DATABASE_URL:testEndpoint.toString(), NODE_ENV:'test', RUN_FUND_EXECUTION_V7_PG:'1',
+-  OPERATING_LEDGER_DB_WRITE_SECRET:'fund-execution-v7-pg-test-write-secret',
+-}});
++const output = context.fixtureRoles.runFundV7();
+ const log = context.readPostgresLog().slice(logBefore);
+ const deadlock40P01 = /ERROR:\s+40P01:\s+deadlock detected/u.test(log);
+@@ -40,5 +35,8 @@
+   DATABASE_URL:context.ownerUrl, NODE_ENV:'test', CI:'true', [freshOwner.flag]:'1',
+ };
+-if (freshOwner.id === 'invoice_ledger_pol260') extra.JG_TASK12_INVOICE_OWNED_RUN_ID = context.runId;
++if (freshOwner.id === 'invoice_ledger_pol260') {
++  extra.JG_TASK12_INVOICE_OWNED_RUN_ID = context.runId;
++  extra.JG_TASK12_INVOICE_OWNER_OID = receipt.databaseIdentity.ownerOid;
++}
+ let replaySeed;
+ if (freshOwner.replaySeed) {
+--- a/invoice-ledger.postgres.spec.ts
++++ b/invoice-ledger.postgres.spec.ts
+@@ -711,7 +711,12 @@
+   const runId = process.env.JG_TASK12_INVOICE_OWNED_RUN_ID;
+   if (runId !== undefined) {
++    const ownerOid = process.env.JG_TASK12_INVOICE_OWNER_OID;
++    if (!ownerOid || !/^[1-9][0-9]*$/u.test(ownerOid) || ownerOid === "10") {
++      throw new Error("POL-11B 动态验收缺少该次安装的受限所有者");
++    }
+     const [identity] = await client.$queryRaw<Array<{ database: string; verified: boolean }>>`
+       SELECT current_database() AS database,
+-             (d.datdba = 10 AND current_user::regrole::oid = 10 AND session_user = current_user
++             (d.datdba = ${ownerOid}::oid AND current_user::regrole::oid = d.datdba
++              AND current_user = 'jg_task01_owner' AND session_user = current_user
+               AND EXISTS (SELECT FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)) AS verified
+       FROM pg_database d WHERE d.datname = current_database()
+--- a/pol280.cjs
++++ b/pol280.cjs
+@@ -6,5 +6,5 @@
+ const suite = 'src/database/project-fund-dispute-postgresql.spec.ts';
+ 
+-function runPol280(context, receipt, spawn = spawnSync) {
++async function runPol280(context, receipt, spawn = spawnSync) {
+   const {ownerUrl, workDir} = context;
+   const env = {
+@@ -32,6 +32,20 @@
+   const endpoint = new URL(ownerUrl);
+   endpoint.searchParams.set('connection_limit','3');
+-  const result = run('POL280_ORIGINAL_JEST',[join(api,'node_modules/jest/bin/jest.js'),
+-    '--runInBand','--runTestsByPath',suite,'--json'],api,300_000,{...env,DATABASE_URL:endpoint.toString()});
++  const probeName = 'pol280_probe_'+context.runId.replaceAll('-','');
++  const probe = new URL(endpoint);
++  probe.username = probeName;
++  probe.password = randomUUID();
++  probe.searchParams.set('connection_limit','1');
++  await context.fixtureRoles.create('pol280-probe',probe.password);
++  let result;
++  try {
++    await context.sql(`GRANT CONNECT ON DATABASE "${context.database}" TO "${probeName}";`);
++    result = run('POL280_ORIGINAL_JEST',[join(api,'node_modules/jest/bin/jest.js'),
++      '--runInBand','--runTestsByPath',suite,'--json'],api,300_000,{
++        ...env,DATABASE_URL:endpoint.toString(),JG_TASK12_POL280_RUNTIME_URL:probe.toString(),
++      });
++  } finally {
++    await context.fixtureRoles.drop('pol280-probe');
++  }
+   const tests = result.stdout.trim() ? JSON.parse(result.stdout) : {};
+   receipt.pol280={suite,replayNoop:true,seed:true,lockSessionCapacity:3,jestExit:result.status,
+--- a/project-fund-dispute-postgresql.spec.ts
++++ b/project-fund-dispute-postgresql.spec.ts
+@@ -513,14 +513,21 @@
+     const runtimeImpact = await appendConfirmedCostImpact(1n);
+     const runtimeReplacementId = randomUUID();
+-    await prisma.$transaction(async (tx) => {
+-      await tx.$executeRawUnsafe('SET LOCAL ROLE "jg_pol280_runtime"');
+-      await tx.$executeRaw(Prisma.sql`
+-        INSERT INTO "ProjectFundDisputeReplacement" (
+-          "id", "disputeEntryId", "operatingImpactEntryId", "amountCents"
+-        ) VALUES (
+-          ${runtimeReplacementId}, ${runtimeRelease.id}, ${runtimeImpact.id}, 1
+-        )
+-      `);
+-    });
++    const runtimeUrl = process.env.JG_TASK12_POL280_RUNTIME_URL;
++    if (!runtimeUrl) throw new Error("POL280_VOUCHER_RUNTIME_REQUIRED");
++    const runtime = new PrismaClient({ datasources: { db: { url: runtimeUrl } } });
++    try {
++      await runtime.$transaction(async (tx) => {
++        await tx.$executeRawUnsafe('SET LOCAL ROLE "jg_pol280_runtime"');
++        await tx.$executeRaw(Prisma.sql`
++          INSERT INTO "ProjectFundDisputeReplacement" (
++            "id", "disputeEntryId", "operatingImpactEntryId", "amountCents"
++          ) VALUES (
++            ${runtimeReplacementId}, ${runtimeRelease.id}, ${runtimeImpact.id}, 1
++          )
++        `);
++      });
++    } finally {
++      await runtime.$disconnect();
++    }
+     await expect(prisma.projectFundDisputeReplacement.findUnique({
+       where: { id: runtimeReplacementId }

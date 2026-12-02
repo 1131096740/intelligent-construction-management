@@ -200,7 +200,9 @@ if [[ ${6:-} == --historical-settlement-334 || $expense == true ]]; then
   done
 fi
 if [[ ${6:-} == --upward-archive-332 || ${6:-} == --historical-settlement-334 || $expense == true ]]; then
-  args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
+  upward_profile="$plan/upward-archive-332-profile.cjs"
+  if [[ ${6:-} == --voucher-354 ]]; then upward_profile="$candidate/upward-archive-332-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$upward_profile,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
 if [[ $expense == true ]]; then
   for file in expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json; do

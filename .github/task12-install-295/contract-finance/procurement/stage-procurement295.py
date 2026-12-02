@@ -24,7 +24,7 @@ if voucher and (source.get('mode') != 'voucher-354' or source.get('migrationCoun
 if lane not in ('general16', 'project11'):
     sys.exit('PROCUREMENT_295_MODE')
 repo, workspace, out = map(Path, (repo_name, workspace_name, out_name))
-voucher_runtime_files = frozenset(('services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
+voucher_runtime_files = frozenset(('services/api/prisma/local-staged-current259-profile.cjs','services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
     'services/api/prisma/local-staged-migrations.cjs','services/api/prisma/local-staged-tail-qualification.cjs',
     'services/api/prisma/task16-current259-access.json','services/api/prisma/task16-current259-archive-install.cjs',
     'services/api/prisma/task16-current259-catalog.cjs','services/api/prisma/task16-current259-profile.cjs',
@@ -129,6 +129,10 @@ for row in json.loads(manifest)['files']:
     relative, expected = row['file'], row['sha256']
     current = workspace / relative
     tested = digest(read(current)) if current.is_file() else None
+    if voucher and relative in voucher_runtime_files:
+        committed = subprocess.check_output(['git', '-C', str(repo), 'show', source['sourceSha'] + ':' + relative])
+        if tested is None or read(current) != committed:
+            raise ValueError(f'PROCUREMENT_354_CANDIDATE_RUNTIME {relative}')
     if tested == expected:
         if relative in role_material:
             write(out / 'workspace' / relative, read(current))
@@ -164,7 +168,9 @@ for row in json.loads(manifest)['files']:
         if digest(preserved)!=expected:raise ValueError(f'PROCUREMENT_354_ORIGINAL_TEST_PIN {relative}')
         write(out / 'workspace' / relative,preserved)
         continue
-    if voucher and (relative in voucher_runtime_files or (relative in voucher_migrations and voucher_migrations[relative]==tested)) and original['overlays'].get(relative) != {'candidate': tested, 'after': expected} and current.is_file() and subprocess.check_output(['git','-C',str(repo),'show',source['sourceSha']+':'+relative]) == read(current):
+    if voucher and original['overlays'].get(relative) != {'candidate': tested, 'after': expected} and (
+            relative in voucher_runtime_files or (relative in voucher_migrations and voucher_migrations[relative] == tested and
+            current.is_file() and subprocess.check_output(['git', '-C', str(repo), 'show', source['sourceSha'] + ':' + relative]) == read(current))):
         if relative in role_material:
             write(out / 'workspace' / relative, read(current)); staged_role.add(relative)
         elif relative in current_test_fixtures:
@@ -597,6 +603,16 @@ if forward:
             text = text.replace(counters_anchor, counters_anchor + '''
         scopeResourceChange:Object.fromEntries(Object.entries(resourceCounters()).flatMap(([key,value])=>
           Object.hasOwn(resourcesBefore,key)?[[key,value-resourcesBefore[key]]]:[])),''')
+    if voucher:
+        anchor='const ownerSql=createOwnerSql(context.sql,receipt);'
+        setup='await ownerSql("ROLE_SETUP",currentSetup);'
+        teardown='ownerSql("ROLE_TEARDOWN",roleTeardown('
+        if text.count(anchor)!=1 or text.count(setup)!=1 or text.count(teardown)!=1:
+            raise ValueError('PROCUREMENT_354_ROLE_CONSUMER')
+        text=text.replace(anchor,anchor+'\n  const voucherRole=require("./voucher-role.cjs").bindVoucherRole(context,receipt,role,ownerSql);')
+        text=text.replace(setup,'await voucherRole.setup(currentSetup,password);')
+        text=text.replace(teardown,'voucherRole.teardown(roleTeardown(')
+        write(out/'voucher-role.cjs', read(plan/'voucher-role.cjs'))
     write(consumer,text.encode())
 for name in ['owner-observation.cjs', *(
     ['project-scope-http-report.cjs', 'project-scope-browser-report.cjs', 'project-scope-browser-pins.json']

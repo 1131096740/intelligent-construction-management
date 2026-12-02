@@ -232,7 +232,7 @@ async function run213To262({source,databaseUrl,earlyReceipt,baseline,readerProof
  let observed;try{observed=JSON.parse(psql(query,admin,'READ'));}catch{throw Error('FROZEN_PREFIX203_QUALIFICATION_UNCONFIRMED');}
  const ports={read:async(_phase,sql)=>JSON.parse(psql(sql,admin,'READ')),write:async(_phase,sql)=>JSON.parse(psql(sql,admin,'WRITE_UNKNOWN'))};
  assertReleaseSource(source);
- const post=require('./task16-frozen-post213.cjs').renderFrozenPost213({source,earlyReceipt,baseline,readerProof,appName:baseline.runtimeName,pendingSha:bound.sha});
+ const post=require('./task16-frozen-post213.cjs').renderFrozenPost213({source,earlyReceipt,baseline,readerProof,appName:baseline.runtimeName,appOid:bound.appOid,pendingSha:bound.sha});
  if(frozen)await phaseGate('post213');
  psql(post,t.env,'WRITE_UNKNOWN');need(isDeepStrictEqual(check(inspectTarget(t,isolation),t,rows,213,isolation,source),before),'INSTANCE_CHANGED');
  let syntheticWindow;

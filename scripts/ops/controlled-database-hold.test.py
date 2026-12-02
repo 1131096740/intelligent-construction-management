@@ -18,9 +18,20 @@ class DatabaseHoldTests(unittest.TestCase):
             calls.append(database)
             if database=='business_fixture':raise ValueError('business backup role lacks read permission')
         with self.assertRaisesRegex(ValueError,'lacks read permission'):
-            m.assert_backup_capability(query,{'database':'business_fixture'},'SELECT 1')
+            m.assert_backup_capability(query,{'database':'business_fixture'},Path(__file__).with_name('db-backup-read-role.sql').read_text())
         self.assertEqual(calls,['business_fixture'])
         with self.assertRaises(ValueError):m.peer_query_argv('business;other')
+    def test_maintenance_reader_preflight_keeps_write_denials_but_permits_private_tables(self):
+        source=Path(__file__).with_name('db-backup-read-role.sql').read_text()
+        calls=[]
+        for complete in (True,False):
+            m.assert_backup_capability(lambda sql,**kwargs:calls.append(sql),{'database':'fixture'},source,complete=complete)
+        for sql in calls:
+            self.assertIn('must not have application write or ownership privileges',sql)
+            self.assertIn('must not have executable security-definer application functions',sql)
+            self.assertNotIn('ROLLBACK;',sql)
+        self.assertIn('lacks complete read access',calls[0])
+        self.assertNotIn('lacks complete read access',calls[1])
     def test_fence_preserves_original_bytes_and_has_only_explicit_backup_exception(self):
         raw=b'# original\r\nhost all all 127.0.0.1/32 scram-sha-256\n'
         out=m.hold_bytes(raw,'fixture-db')

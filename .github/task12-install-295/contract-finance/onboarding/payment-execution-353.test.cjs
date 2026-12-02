@@ -46,13 +46,7 @@ test('354 installer retains the fixed onboarding role patch without fuzzy matchi
  try{
   const staged=spawnSync('python3',[path.join(plan,'stage-payment-execution.py'),path.join(root,'.github/task12-install-290/payment'),path.join(plan,'common'),material,'--voucher-354'],{encoding:'utf8',timeout:60000});
   assert.equal(staged.status,0,'fixed candidate material');
-  let patch=fs.readFileSync(path.join(__dirname,'installer-onboarding.patch'),'utf8').split('\n@@ -1388,3 ')[0];
-  for(const [before,after] of [
-   ['const plan = {runId, database, historical, source:{witness:{profile}},','const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}},'],
-   ['migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory)','migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt)']]){
-   assert.equal(patch.split(before).length,2);patch=patch.replace(before,after);
-  }
-  const checked=spawnSync('patch',['--batch','--forward','--fuzz=0','--dry-run',path.join(material,'installer.cjs')],{input:patch+'\n',encoding:'utf8'});
+  const checked=spawnSync('python3',[path.join(__dirname,'stage-voucher-role.py'),path.join(material,'installer.cjs')],{encoding:'utf8'});
   assert.equal(checked.status,0,'fixed original role patch');
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 });

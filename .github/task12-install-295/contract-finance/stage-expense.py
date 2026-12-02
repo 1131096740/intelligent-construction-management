@@ -14,6 +14,48 @@ if mode_args == ['--voucher-354']:
     subprocess.run(['git','apply','--unidiff-zero',str((plan/'expense-354.patch').resolve())],cwd=stage,check=True)
     if hashlib.sha256((stage/'installer.cjs').read_bytes()).hexdigest() != '89977441af391a0fd8a6d68e2151fcf97b6af30c73d1bce7841a1023b062c81a':
         raise SystemExit('EXPENSE_354_INSTALLER_POSTIMAGE')
+    # Start from the shared, candidate-bound installation. Keep the original
+    # expense seeds, expected failure observer and business callback verbatim.
+    sys.dont_write_bytecode = True
+    from stage_voucher_recovery import bind_recovery
+    original = (stage/'installer.cjs').read_text()
+    installer = bind_recovery((stage/'candidate/installer.cjs').read_text())
+
+    def section(start, end):
+        if original.count(start) != 1 or original.count(end) != 1:
+            raise SystemExit('EXPENSE_354_ORIGINAL_HOOK ' + start)
+        return original[original.index(start):original.index(end)]
+
+    def replace_once(before, after):
+        global installer
+        if installer.count(before) != 1:
+            raise SystemExit('EXPENSE_354_INSTALLER_HOOK ' + before)
+        installer = installer.replace(before, after, 1)
+
+    marker = 'function isRetainedPaymentNegative('
+    replace_once(marker, section('const retainedFinanceValidMaterial=', 'async function migrateNativeTask16(') + marker)
+    marker = ' const historicalNegative=isRetainedPaymentNegative(receipt);'
+    replace_once(marker, """ const retained=plan.recoveryProfile?require(plan.recoveryProfile.module):undefined;
+""" + section(' const valid=receipt.purpose===', ' const ledger=plan.source.witness.profile.ledger,migrations=') + marker)
+    replace_once('...(historicalNegative||historicalValid?[109,110]:[])', '...history,...(historicalNegative||historicalValid?[109,110]:[])')
+    seed = section(' let retainedIdentity;', ' if(negative){')
+    seed = seed.replace('await retained.recover({', "await fromHistory('./task16-backup-acl-baseline.cjs').runVoucherShardRecovery(receipt.lane,{")
+    seed = seed.replace('receipt.expenseRecovery=recovery.receipt;', 'plan.shardRecovery=recovery;plan.shardRecoveryLane=receipt.lane;receipt.expenseRecovery=recovery.receipt;')
+    seed = seed.replace('observePfqFailure', 'plan.observePfqFailure')
+    marker = ' if(historicalNegative){'
+    replace_once(marker, seed + marker)
+    marker = '   const prefixIdentity=identity(before);'
+    replace_once(marker, marker + "\n   if(retainedIdentity)need(equal(prefixIdentity,retainedIdentity),'EXPENSE_HISTORY_IDENTITY');")
+    marker = '  receipt.runId = runId;'
+    replace_once(marker, section('  const recoveryProfile=receipt.purpose', '  const plan = {runId') + '  plan.recoveryProfile=recoveryProfile;\n' + marker)
+    marker = '    const history = await installHistory('
+    observer = section('    const observePfqFailure = plan.recoveryProfile', '    const installed=await installHistory(')
+    replace_once(marker, observer.replace('const observePfqFailure =', 'plan.observePfqFailure =') + marker)
+    replace_once('multiWitnessDiagnostic} = {})', 'multiWitnessDiagnostic, cwd} = {})')
+    replace_once("cwd:process.env.JG_RUN_ROOT || '/tmp',", "cwd:cwd ?? (process.env.JG_RUN_ROOT || '/tmp'),")
+    replace_once('return {stdout:result.stdout, code:result.status,', "return {stdout:result.stdout, code:result.status,...(allowFailure?{stderr:result.stderr??''}:{}),")
+    wrapper = section('const installExpenseWitness =', 'module.exports.voucher354CashMatches =')
+    (stage/'installer.cjs').write_text(installer + '\n' + wrapper)
     pins354={'app/entry.cjs':'49d1cc4d8cce33ea47936fc11afff2439079182fabff6b718c7ba470594ce0c4',
       'valid/entry.cjs':'f46bfa301521bc1b2889ba9b784e6d52ca07f88e240c42e8e273e1d4dc2e8f67',
       'recovery/entry.cjs':'cd3208659b6ec817587b0a6ee21966d4607caa4fdf2e60a16d0fa0d24b099af8',
@@ -34,10 +76,17 @@ if mode_args == ['--voucher-354']:
             anchor='receipt.paymentRefundForward??receipt.companyHistoryForward'
             if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_FORWARD_ANCHOR')
             text=text.replace(anchor,'receipt.voucher354Forward??'+anchor,1)
+        if name=='app/expense-app.cjs':
+            anchor='assert.equal(state.ownerOid,10);'
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_OWNER_ANCHOR')
+            text=text.replace(anchor, "assert.equal(String(state.ownerOid),receipt.databaseIdentity.ownerOid);\n  assert.equal(receipt.databaseIdentity.actorOid,receipt.databaseIdentity.ownerOid);",1)
         if name.endswith('.spec.ts'):
             anchor='329, 330, 331, 332, 334, 346, 349, 350, 352, 353'
             if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_FIXTURE_ANCHOR')
             text=text.replace(anchor,anchor+', 354',1)
+            anchor='d.datdba = 10 AND current_user::regrole::oid = 10 AND'
+            if text.count(anchor)!=1: raise SystemExit('EXPENSE_354_RECEIPT_OWNER')
+            text=text.replace(anchor,"d.datdba = current_user::regrole::oid AND d.datdba <> 10 AND\n          system_user = 'scram-sha-256:' || session_user::text AND\n          EXISTS (SELECT 1 FROM pg_roles r WHERE r.oid=d.datdba AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)) AND",1)
         file.write_text(text)
     profile_path=stage/'app/profiles.json';profiles=json.loads(profile_path.read_text())
     profiles['receipt']['sha256']=hashlib.sha256((stage/'app/receipt/project-expense-receipt-concurrency.spec.ts').read_bytes()).hexdigest()

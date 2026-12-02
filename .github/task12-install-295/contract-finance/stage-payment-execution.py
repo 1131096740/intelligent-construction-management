@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '10419a29623bc23d7a2cb9938997f3ee9f3c22b2942542e390ee341b616a7d1c':
+    if hashlib.sha256(voucher_profile).hexdigest() != '0fa55f1ca63e9d10aad2478eb3e9f94d4f6f5942427ba628da82476d72c5bb1b':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -326,10 +326,11 @@ if options == ['--voucher-354']:
         pol109=pol109.replace(before,after,1)
     (Path(stage_arg) / 'pol109-354-entry.cjs').write_text(pol109)
     issue_bytes=(Path(__file__).parent / 'issue-ordered/entry.cjs').read_bytes()
-    if hashlib.sha256(issue_bytes).hexdigest() != 'a0b253ded977b481774b262e353c07194eb9885376713e72c02d8fc9e5678609':
+    if hashlib.sha256(issue_bytes).hexdigest() != '6b938c06daebe434cc8e01af9b48b3dc421c1f8a59db71d798ffb838d69c2ab7':
         raise SystemExit('ISSUE_354_ENTRY_SOURCE')
     issue=issue_bytes.decode()
     for before,after in [
+        ('profile.fixtureDigest ?? profile.sourceDigest', 'profile.voucherFixtureDigest ?? profile.fixtureDigest ?? profile.sourceDigest'),
         ('withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353 }',
          'withCombinedSignedSettlement350, withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354 }'),
         ("const payment353 = source.mode === 'payment-refund-353';", "const voucher = source.mode === 'voucher-354';\nconst payment353 = voucher || source.mode === 'payment-refund-353';"),
@@ -447,6 +448,9 @@ function verifyPinnedInputs(historical, product, seal, release) {
     replace_once('await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt);','await migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt,credentials.admin);')
     replace_once("['-D',data,'-U',owner,'--encoding=UTF8'", "['-D',data,'-U',separateOwner?'postgres':owner,'--encoding=UTF8'")
     replace_once('const hba = `local all all reject', "const hba = `${separateOwner ? 'local postgres,'+database+' postgres peer\\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\\n' : ''}local all all reject")
+    bank_probe_hba="${separateOwner && receipt.scope==='NAMED_BANK_ORIGINAL_FULL_12' ? 'hostssl '+database+' finance_untrusted_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\\n' : ''}"
+    pol280_probe_hba="${separateOwner && receipt.purpose==='ORIGINAL_FINANCE_ADJACENT_EXACT_354' && receipt.lane==='pol280' ? 'hostssl '+database+' pol280_probe_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\\n' : ''}"
+    replace_once('const hba = `${separateOwner ?', 'const hba = `'+bank_probe_hba+pol280_probe_hba+'${separateOwner ?')
     replace_once("'pg_isready',['--host','127.0.0.1','--port',String(port),'--username',owner]", "'pg_isready',['--host',separateOwner?abs('socket'):'127.0.0.1','--port',String(port),'--username',separateOwner?'postgres':owner]")
     replace_once("    enter('TLS_SCRAM');", """    const adminPeer = {PGHOST:abs('socket'),PGUSER:'postgres',PGPASSWORD:'',PGSSLMODE:'disable'};
     if (separateOwner) {
@@ -619,7 +623,7 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
     replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
                  "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != '6908e32ec1be3360306b4ec05a71fee722cba000a84fa7c41dcb89f3f2370f32':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '5055a132d601b2dbfcf7c90a62676e77d5aa1678b029349d9d19d6bd0ab274f1':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -687,7 +691,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'd9a731276fc83819c7c7f4568da7cdebe1dd83b40d8dee45bb7b069b542c7747':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'b103ac14a9ffff3da7fa8973bc2cb571f28e2ce64c13324530f2a4c0c3d1ef41':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

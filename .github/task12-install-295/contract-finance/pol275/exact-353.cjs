@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
+const warm354InstallerSha256='33e4c48370a822424e5449511a2d7c3f1823f92056acef04fe28d3b4ff2eb0bf';
 const warmInstallerSha256='d16c34fbc93f1f1b94e6ded138a9d10b4d32d31a98cfcc2d576c37a4005388e3';
 function assertInputs(source,lane) {
   if(source.mode==='voucher-354') {
@@ -11,7 +12,7 @@ function assertInputs(source,lane) {
     profile.assertSource(source,source.sourceSha);
     require('./migration-inputs-346.cjs')('/qualification/workspace/services/api',source,profile);
     const digest=createHash('sha256').update(readFileSync(__dirname+'/installer.cjs')).digest('hex');
-    assert.equal(digest,lane==='warm'?'dcc108437c8a32fcc803d0df5d190898e609747a00ec2dc41a74baf8262f67b2':profile.installerSha256,'POL275_354_INSTALLER_SHA');
+    assert.equal(digest,lane==='warm'?warm354InstallerSha256:profile.installerSha256,'POL275_354_INSTALLER_SHA');
     return;
   }
   const profile=require('./payment-refund-353-profile.cjs');
@@ -41,4 +42,4 @@ function assertInstallation(receipt,source) {
   assert.equal(receipt.consumerCleanupFailure,undefined,'PAYMENT_REFUND_353_CLEANUP_FAILURE');
   assert.ok(receipt.postBusinessChecks.every(check=>check.status==='passed'),'PAYMENT_REFUND_353_POST_CHECK_FAILURE');
 }
-module.exports={warmInstallerSha256,assertInputs,forward,assertInstallation};
+module.exports={warmInstallerSha256,warm354InstallerSha256,assertInputs,forward,assertInstallation};

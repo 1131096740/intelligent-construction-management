@@ -593,6 +593,60 @@ class FrozenMigrationTest(unittest.TestCase):
              patch.object(m, 'run', return_value=json.dumps(receipt).encode()):
             with self.assertRaises(ValueError):
                 m.capture_frozen_cos(lambda: None, 'a' * 40, '/inventory', '/backup', '/restore', 'e' * 64)
+    def test_maintenance_copy_ignores_sysfs_control_files_but_refuses_live_external_interfaces(self):
+        spec = importlib.util.spec_from_file_location('peer_backup', Path(__file__).with_name('maintenance-peer-backup.py'))
+        peer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(peer)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            net = root / 'net'
+            net.mkdir()
+            (net / 'bonding_masters').write_text('')
+            (root / 'lo').mkdir()
+            (root / 'lo' / 'flags').write_text('0x9')
+            (net / 'lo').symlink_to(root / 'lo', target_is_directory=True)
+            socket = root / 'socket'
+            socket.mkdir()
+            (root / 'dockerenv').touch()
+            (root / 'mountinfo').write_text(
+                '1 0 0:1 / / ro - overlay overlay ro\n'
+                + '2 1 0:2 / ' + str(socket.resolve()) + ' rw - tmpfs tmpfs rw\n')
+            paths = {peer.SOCKET: socket, '/.dockerenv': root / 'dockerenv',
+                     '/proc/self/mountinfo': root / 'mountinfo', '/sys/class/net': net}
+            with patch.object(peer, 'Path', side_effect=paths.__getitem__):
+                peer.verify_copy_container()
+                (root / 'eth0').mkdir()
+                (root / 'eth0' / 'flags').write_text('0x1')
+                (net / 'eth0').symlink_to(root / 'eth0', target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, 'copy containment'):
+                    peer.verify_copy_container()
+
+    def test_maintenance_dump_requires_registered_machine_database_and_same_frozen_instance(self):
+        def load(filename):
+            spec = importlib.util.spec_from_file_location(filename, Path(__file__).with_name(filename + '.py'))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        peer, launch = load('maintenance-peer-backup'), load('controlled-launch-preflight')
+        self.assertEqual((peer.MACHINE, peer.DATABASE), (launch.MACHINE, launch.DATABASE))
+        row = ['fixture', '123', '987', '1000.123']
+        instance = m.backup_identity_sha256([row[0], row[1], '5432', row[3]], row[2])
+        with patch.object(peer.os, 'geteuid', return_value=0), patch.object(peer.sys, 'platform', 'linux'), \
+             patch.object(peer.Path, 'read_bytes', return_value=b'fixture-machine'), \
+             patch.object(peer, 'MACHINE', peer.digest(b'fixture-machine')), \
+             patch.object(peer, 'observe', return_value=row) as observe, patch.object(peer.subprocess, 'run') as child:
+            with self.assertRaisesRegex(ValueError, 'dump target'):
+                peer.main(['--frozen-dump', 'a' * 64])
+            child.assert_not_called()
+            peer.main(['--frozen-dump', instance])
+            self.assertEqual(child.call_args.args[0], ['/usr/sbin/runuser','-u','postgres','--',
+                '/usr/lib/postgresql/16/bin/pg_dump','-w','-h','/var/run/postgresql','-p','5432','-U','postgres',
+                '-d','fixture','--format=custom','--no-owner'])
+            self.assertTrue(all(call.args[1] == launch.DATABASE for call in observe.call_args_list))
+            self.assertIn('default_transaction_read_only=on', child.call_args.kwargs['env']['PGOPTIONS'])
+            with self.assertRaisesRegex(ValueError, 'invalid mode'):
+                peer.main(['--dump', 'other_database'])
+
     def test_database_capture_binds_target_identity_and_artifact(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -611,10 +665,11 @@ class FrozenMigrationTest(unittest.TestCase):
                  patch.object(m, 'values', return_value={'DATABASE_URL': 'postgresql://backup:fixture@localhost/fixture'}), \
                  patch.object(m, 'query', return_value=identity), patch.object(m, 'run', side_effect=backup):
                 digest.side_effect = lambda path: 'e' * 64 if path == m.BACKUP_DATABASE_ENV else original(path)
-                result = m.capture_frozen_database(lambda: calls.append('guard'), ('localhost', 5432, 'fixture'), identity, root)
+                result = m.capture_frozen_database(lambda: calls.append('guard') or 'b' * 64, ('localhost', 5432, 'fixture'), identity, root)
                 self.assertEqual(result['dumpSha256'], hashlib.sha256(b'fixture dump').hexdigest())
                 self.assertEqual(calls[1][1]['DB_BACKUP_OFFSITE_REQUIRED'], 'false')
-                self.assertEqual(calls[1][1]['DB_BACKUP_READ_ONLY_ROLE_REQUIRED'], 'true')
+                self.assertEqual(calls[1][0][-2:], ['--maintenance-peer', 'b' * 64])
+                self.assertNotIn('DATABASE_ENV_FILE', calls[1][1])
 
     def test_database_capture_rejects_wrong_instance_before_dump(self):
         with tempfile.TemporaryDirectory() as tmp:

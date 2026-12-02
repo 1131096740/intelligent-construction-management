@@ -473,6 +473,18 @@ function installedCheckSql(input,xidSql){
  return `DO $current259_seven_objects$ BEGIN IF (${predicate}) IS DISTINCT FROM true THEN RAISE EXCEPTION '${CODE}_XMIN'; END IF; END $current259_seven_objects$;`;
 }
 function syntheticVoucherAclSql(input){
+ if(input.frozenBackupReaderOid)return `DO $voucher_defaults$
+ DECLARE rel oid:=${quote(VOUCHER)}::regclass; BEGIN
+  IF NOT EXISTS(SELECT FROM pg_class WHERE oid=rel AND relowner=${input.id.ownerOid}::oid AND relkind='r')
+   OR EXISTS(SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a WHERE c.oid=rel AND a.grantee<>c.relowner AND
+    (a.grantor<>c.relowner OR a.is_grantable OR NOT ((a.grantee=${input.ordinary.oid}::oid AND a.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE'))
+      OR (a.grantee=${input.frozenBackupReaderOid}::oid AND a.privilege_type='SELECT'))
+     OR NOT EXISTS(SELECT FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x WHERE d.defaclrole=c.relowner AND d.defaclobjtype='r'
+      AND d.defaclnamespace IN (0,c.relnamespace) AND x.grantor=a.grantor AND x.grantee=a.grantee AND x.privilege_type=a.privilege_type AND NOT x.is_grantable)))
+   THEN RAISE EXCEPTION '${CODE}_VOUCHER_ACL'; END IF;
+  EXECUTE format('REVOKE SELECT,INSERT,UPDATE,DELETE ON TABLE ${VOUCHER} FROM %I RESTRICT',${quote(input.ordinary.name)});
+  EXECUTE format('REVOKE SELECT ON TABLE ${VOUCHER} FROM %I RESTRICT',pg_get_userbyid(${input.frozenBackupReaderOid}::oid));
+ END $voucher_defaults$;`;
  return input.syntheticVoucherSelect?`DO $voucher_inherited_select$
  BEGIN
   IF NOT EXISTS(SELECT 1 FROM pg_class c WHERE c.oid=${quote(VOUCHER)}::regclass AND c.relowner=${input.id.ownerOid}
@@ -788,7 +800,7 @@ function createProductionArchiveSevenMaterial(text,nonce,isolation){
   ...completion.roles.map(row=>({name:row.name,oid:row.oid,login:row.login,limit:row.login?1:0,
    password:[runtime.name,observer.name].includes(row.name)?'scram':'absent',xmin:row.xmin}))];
  const roleCompletion={commitXid:completion.commitXid,databaseAcl:{after:completion.databaseAcl.after},roles:completion.roles,executorRoleName:completion.executorRoleName};
- let qualifiedMaterial=material(source,true,undefined,isolation);
+ let qualifiedMaterial=material(source,true,undefined,isolation?.baseline?.scope==='FROZEN_BACKUP'?undefined:isolation);
  if(isolation?.baseline?.syntheticExpenseMode==='recovery'){
   need(isolation.baseline.scope==='SYNTHETIC_TEST_ONLY'&&isolation.syntheticRecoverySource&&equal(isolation.syntheticRecoverySource,source),'PRODUCTION_INPUT');
   const ledger=require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(isolation.baseline,isolation.identity,isolation.syntheticRecoverySource,262);
@@ -796,6 +808,11 @@ function createProductionArchiveSevenMaterial(text,nonce,isolation){
  }
  const input={source,id,ordinary,runtime,observer,roleCompletion,competition:false,production:true,material:qualifiedMaterial,
   recoveryLedger:isolation?.baseline?.syntheticExpenseMode==='recovery'};
+ if(isolation?.baseline?.scope==='FROZEN_BACKUP'){
+  need(isolation.baseline.runtimeName===ordinary.name&&isolation.identity.ownerOid===id.ownerOid&&
+   isolation.identity.databaseOid===id.databaseOid&&isolation.identity.systemIdentifier===id.systemIdentifier,'PRODUCTION_INPUT');
+  input.frozenBackupReaderOid=require('./task16-backup-acl-baseline.cjs').requireBackupReaderOid(isolation.readerProof,isolation.baseline,isolation.identity);
+ }
  if(isolation?.syntheticWindow){
   const w=isolation.syntheticWindow;
   need(isolation.baseline?.scope==='SYNTHETIC_TEST_ONLY'&&equal(w.identity,isolation.identity)&&

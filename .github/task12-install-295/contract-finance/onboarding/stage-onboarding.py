@@ -88,7 +88,7 @@ if voucher:
     if changes.get('baseCommit')!='37da07d23d38f55ab7395d0ca7667cba4fa7524d':raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
     migrations={f"services/api/prisma/migrations/{row['migration']}/migration.sql":row['candidateSha256'] for row in changes['migrations']}
     if len(migrations)!=len(changes['migrations']):raise SystemExit('ONBOARDING_354_SOURCE_INPUT')
-    runtime_files=frozenset(('services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
+    runtime_files=frozenset(('services/api/prisma/local-staged-current259-profile.cjs','services/api/prisma/local-staged-migration-acl.sql','services/api/prisma/local-staged-migration-controls.cjs',
         'services/api/prisma/local-staged-tail-qualification.cjs','services/api/prisma/task16-current259-access.json',
         'services/api/prisma/task16-current259-archive-install.cjs','services/api/prisma/task16-current259-catalog.cjs',
         'services/api/prisma/task16-current259-profile.cjs','services/api/prisma/task16-current259-role-provision.cjs',
@@ -214,6 +214,29 @@ for lane in pins['lanes']:
             raise SystemExit('ONBOARDING_329_FILE_REGISTRY_PREIMAGE')
         subprocess.run(['patch','--batch','--forward','--fuzz=0','--silent',str(admission),
                         str(plan/'onboarding-signed-settlement-registry.patch')],check=True)
+        if voucher:
+            source=admission.read_text()
+            if source.count('d.datdba = 10') != 1:
+                raise SystemExit('ONBOARDING_354_DATABASE_OWNER')
+            admission.write_text(source.replace('d.datdba = 10', 'd.datdba = current_user::regrole::oid AND d.datdba <> 10', 1))
+            acl=lane_root/'onboarding-original-acl.cjs'
+            original=acl.read_bytes()
+            if hashlib.sha256(original).hexdigest()!='5fdcc65bb0756ca7056fc30c47881ca5819eca80c68685e2c23079cb9b359d33':
+                raise SystemExit('ONBOARDING_354_ACL_SOURCE')
+            source=original.decode()
+            first=source.index('  for(const [setup,cleanup,message] of material.negatives){')
+            last=source.index('  await check();\n  return Object.freeze',first)
+            acl.write_text(source[:first]+'''  for(const [index] of material.negatives.entries()){
+    context.fixtureRoles.onboardingAclCase('negative',index);
+    await check();
+  }
+  for(let index=0;index<material.positives.length/3;index++){
+    context.fixtureRoles.onboardingAclCase('positive',index);
+    await check();
+  }
+  context.fixtureRoles.onboardingAclCase('rollback');
+'''+source[last:])
+            staged_scripts.append(acl)
         staged_scripts.append(admission)
     for file in staged_scripts:
         subprocess.run(['node','--check',str(file)],check=True)
@@ -278,13 +301,10 @@ if text_direct or payment_remainder:
     if not marker or old_entry.count(b'module.exports.withInstalled295Onboarding')!=1:
         raise SystemExit('ONBOARDING_330_INSTALLER_ENTRY_ANCHOR')
     if voucher:
-        for before,after in [
-            (b'const plan = {runId, database, historical, source:{witness:{profile}},', b'const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}},'),
-            (b'migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory)', b'migrateNativeTask16(plan,root,port,credentials.owner,sql,jsonSql,command,enter,fromHistory,receipt)')]:
-            if role_patch.count(before)!=1:raise SystemExit('ONBOARDING_354_PATCH_ANCHOR')
-            role_patch=role_patch.replace(before,after)
-    subprocess.run(['patch','--batch','--forward','--fuzz=0','--silent',str(installer)],
-                    input=role_patch+b'\n',check=True)
+        subprocess.run([sys.executable, str(plan/'stage-voucher-role.py'), str(installer)], check=True)
+    else:
+        subprocess.run(['patch','--batch','--forward','--fuzz=0','--silent',str(installer)],
+                        input=role_patch+b'\n',check=True)
     if expense_witness:
         with installer.open('a') as script:
             script.write("""
@@ -296,13 +316,15 @@ module.exports.withInstalled295Onboarding = receipt => {
     const verify=async ()=>
       assertOutsideWitness(289,JSON.parse((await context.sql(outsideWitnessSql(289,true,true))).stdout.trim()));
     await verify();
-    await require('./onboarding-full.cjs').run(context,receipt);
+    RUN_ONBOARDING
     await verify();
     receipt.sameInstancePostConsume=true;
   };
 SOURCE_RECEIPT  return require('./payment-execution-EXPENSE_COUNT.cjs').install(receipt,consume,source);
 };
 """.replace('EXPENSE_COUNT',str(353 if voucher else count))
+                     .replace('RUN_ONBOARDING', """try { await require('./onboarding-full.cjs').run(context,receipt); }
+    finally { context.fixtureRoles.drop('onboarding-reader'); context.fixtureRoles.drop('onboarding'); }""" if voucher else "await require('./onboarding-full.cjs').run(context,receipt);")
                      .replace('SOURCE_RECEIPT','  receipt.sourceSha=source.sourceSha;\n' if signed_settlement else ''))
     else:
         profile_name,installer_method={

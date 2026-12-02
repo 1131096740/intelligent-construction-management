@@ -323,7 +323,7 @@ if (( count >= 334 )); then
 fi
 if (( count == 354 )); then
   for i in "${!args[@]}"; do
-    for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
+    for file in upward-archive-332-profile.cjs historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs expense-witness-345-profile.cjs expense-witness-346-profile.cjs expense-witness-prefixes.json expense-witness-349-profile.cjs signed-settlement-350-profile.cjs company-history-352-profile.cjs payment-refund-353-profile.cjs; do
       old_mount="type=bind,src=$plan/$file,dst=/qualification/$file,readonly"
       if [[ ${args[$i]} == "$old_mount" && -f $candidate/$file ]]; then args[$i]="type=bind,src=$candidate/$file,dst=/qualification/$file,readonly"; fi
     done

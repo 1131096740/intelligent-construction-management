@@ -95,6 +95,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$material/installer.cjs,dst=/qualification/installer.cjs,readonly")
+if (( count == 354 )); then archive_profile="$candidate/upward-archive-332-profile.cjs"; fi
 if (( count >= 332 )); then
   args+=(--mount "type=bind,src=$archive_profile,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi

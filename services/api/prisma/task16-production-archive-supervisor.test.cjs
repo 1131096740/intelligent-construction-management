@@ -62,15 +62,16 @@ test('copy and frozen production compare business facts once across the upgrade;
  const file=join(__dirname,'task16-production-archive-supervisor.cjs'),mod={exports:{}};
  const code=readFileSync(file,'utf8')
   .replace(' observeProductionTargetPeer(identity,ownerEnv,source);',' /* covered by peer and owner tests */')
-  .replace('const installed=runProductionArchiveProtocol(', 'const installed=fixture.archive(')
+  .replace('const defaults=frozenProtocolTableDefaults(', 'const defaults=fixture.defaults(')
+  .replace('installed=runProductionArchiveProtocol(', 'installed=fixture.archive(')
   .replace('const tls=bindFrozenArchivePasswords(', 'const tls=fixture.tls(');
  const source={candidateSha:'a'.repeat(40),profile:{ledger:Array.from({length:262},(_,i)=>({name:String(i)}))}};
  const identity={database:'rehearsal',databaseOid:'100',ownerOid:'101',adminOid:'10',systemIdentifier:'999',started:'123.000',serverPort:55432};
  const ownerEnv={PGHOST:'127.0.0.1',PGPORT:'55432',PGDATABASE:'rehearsal',PGUSER:'fixture_owner',PGPASSWORD:'fictional',PGSSLMODE:'require'};
  const calls=[],baseline={},proof={},tls={status:'ARCHIVE_SECRETS_TLS_VERIFIED_NOT_ADMISSION',executionAllowed:false};
- let drift=false;
+ let drift=false,nonceReadable=false;
  const resource={
-  createFrozenAclBaseline:()=>baseline,createFrozenBackupReader:()=>({}),
+  createFrozenAclBaseline:()=>baseline,createFrozenBackupReader:()=>({}),requireBackupReaderOid:()=>'202',
   bindFrozenAclPrefixLedger(b,i,ledger){assert.equal(b,baseline);assert.equal(i,identity);assert.equal(ledger.length,197);calls.push('197');},
   runBackupAclTargetSql(b,i,actor,sql,options){assert.equal(b,baseline);assert.equal(i,identity);assert.equal(actor,'owner');assert.equal(options.runtimeRole,true);calls.push(sql);}
  };
@@ -83,9 +84,9 @@ test('copy and frozen production compare business facts once across the upgrade;
   './task16-frozen-prefix203.cjs':{run197To203(){},run203To213(){},run213To262(){},run262ToTarget(){calls.push('354');}},
   './task16-current259-role-provision.cjs':{provisionProductionArchiveRoles:()=>({})},
   './task16-readonly-cutover.cjs':selected,'./task16-isolated-cutover.cjs':{releaseRuntimeGrantSql:()=>({business:['a','b','c'],fence:'fence',ledger:'v2',verify:'verify'})},
-  'node:child_process':{spawnSync(){return {status:0,stdout:'{}'};}}};
+  'node:child_process':{spawnSync(_cmd,_args,{input}){return {status:0,stdout:input==='nonce readback'?(nonceReadable?'f':'t'):'{}'};}}};
  const fakeRequire=name=>modules[name]??require(name);
- const fixture={archive:()=>({}),tls:()=>{calls.push('tls');return tls;}};
+ const fixture={defaults:()=>({install:'SELECT 1',cleanup:'SELECT 1',nonceReadback:'nonce readback'}),archive:()=>({}),tls:()=>{calls.push('tls');return tls;}};
  runInThisContext(`(function(require,module,fixture){${code}\nmodule.exports={runFrozenPeerCutover,peerCopyInvocation};})`,{filename:file})(fakeRequire,mod,fixture);
  const args={source,identity,ownerEnv,databaseUrl:'',runtimeName:'fixture_runtime',capture:{},certificatePath:'/fixture/cert',phaseGate:async()=>{}};
  assert.deepEqual(await mod.exports.runFrozenPeerCutover(args),tls);
@@ -98,6 +99,8 @@ test('copy and frozen production compare business facts once across the upgrade;
  drift=true;
  await assert.rejects(mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation),/TASK16_READONLY_DEBT/u);
  await assert.rejects(mod.exports.runFrozenPeerCutover(args),/TASK16_READONLY_DEBT/u);
+ drift=false;nonceReadable=true;
+ await assert.rejects(mod.exports.runFrozenPeerCutover(args),/PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED/u);
 });
 
 test('frozen trigger cleanup accepts only the exact prior or committed ledger',()=>{

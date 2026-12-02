@@ -16,13 +16,12 @@ base=$(cd "$plan/.." && pwd -P)
 if (( count == 354 )); then
   repo=$(git -C "$base" rev-parse --show-toplevel)
   python3 "$base/stage-payment-execution.py" "$repo/.github/task12-install-290/payment" "$base/common" "$work/candidate" --voucher-354
+  cp "$work/candidate/installer.cjs" "$work/installer.cjs"
   if [[ $lane == cold ]]; then
-    cp "$work/candidate/installer.cjs" "$work/installer.cjs"
     expected=$(node -p 'require(process.argv[1]).installerSha256' "$base/voucher-354-profile.cjs")
   else
-    bash "$plan/stage-346.sh" "$work" warm 353
     patch -f -F 0 -s "$work/installer.cjs" "$plan/installer-pol275-354.patch"
-    expected=dcc108437c8a32fcc803d0df5d190898e609747a00ec2dc41a74baf8262f67b2
+    expected=$(node -p 'require(process.argv[1]).warm354InstallerSha256' "$plan/exact-353.cjs")
   fi
   [[ $(shasum -a 256 "$work/installer.cjs" | cut -d ' ' -f1) == "$expected" ]] || exit 65
   node --check "$work/installer.cjs"

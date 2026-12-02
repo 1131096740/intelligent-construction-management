@@ -274,7 +274,8 @@ function runProductionArchiveProtocol(text,env=process.env,receipt,isolation) {
    throw new Error('PRODUCTION_ARCHIVE_OWNER_UNCONFIRMED');
   protocolText=JSON.stringify({...input,completion:{...receipt,databaseIdentity:{...receipt.databaseIdentity,...owner}}});
  }
- const protocol=isolation.baseline.scope==='SYNTHETIC_TEST_ONLY'?beginProductionTask12ArchiveProtocol(protocolText,isolation):beginProductionTask12ArchiveProtocol(protocolText);
+ const materialIsolation=frozen?isolation.frozenAcl:isolation;
+ const protocol=materialIsolation?beginProductionTask12ArchiveProtocol(protocolText,materialIsolation):beginProductionTask12ArchiveProtocol(protocolText);
  function execute(sql,phase) {
   try{return resource.runBackupAclTargetSql(isolation.baseline,isolation.identity,'admin',sql,{adminPeer:syntheticPeer,frozenArchive:frozen});}
   catch{throw new Error(phase==='write'?'PRODUCTION_ARCHIVE_WRITE_UNKNOWN':`PRODUCTION_ARCHIVE_${phase.toUpperCase()}_FAILED`);}
@@ -356,6 +357,62 @@ function bindFrozenArchivePasswords(result,isolation,passwords,certificatePath){
  return Object.freeze({status:'ARCHIVE_SECRETS_TLS_VERIFIED_NOT_ADMISSION',executionAllowed:false});
 }
 
+// Defaults from the old installation must not grant access to a newly
+// created protocol table before its original migration declares its ACL.
+function frozenProtocolTableDefaults(source,identity,app,readerOid){
+ const fs=require('node:fs'),path=require('node:path'),{createHash,randomBytes}=require('node:crypto');
+ const rows=require('./task16-frozen-prefix203.cjs').verifiedReleaseRows(source);
+ if(!/^[a-z_][a-z0-9_]{0,62}$/u.test(app)||!/^[1-9][0-9]{0,9}$/u.test(readerOid)||readerOid===identity.ownerOid)throw Error('PRODUCTION_PREFIX_TARGET');
+ const targets=[];
+ for(const row of rows.slice(213)){
+  const sql=fs.readFileSync(path.join(__dirname,'migrations',row.name,'migration.sql'),'utf8');
+  if(createHash('sha256').update(sql).digest('hex')!==row.sha256)throw Error('PRODUCTION_PREFIX_TARGET');
+  for(const match of sql.matchAll(/^CREATE (TABLE|VIEW) (?:IF NOT EXISTS )?public\.(jg_[a-z0-9_]+)\b/gmu))targets.push([match[2],row.sha256]);
+ }
+ if(!targets.some(([name])=>name==='jg_contract_direct_archive_native_nonce_v1')||new Set(targets.map(([name])=>name)).size!==targets.length)throw Error('PRODUCTION_PREFIX_TARGET');
+ const schema='jg_release_acl_'+randomBytes(10).toString('hex');
+ const values=targets.map(([name,sha])=>`('${name}','${sha}')`).join(',');
+ const guard=require('./task16-production-role-identity.cjs').renderProductionRoleIdentityGuard(identity);
+ const install=`BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; ${guard}
+ CREATE SCHEMA ${schema}; REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC;
+ CREATE FUNCTION ${schema}.original_table_acl() RETURNS event_trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $acl$
+ DECLARE target record; recipient oid; permission record; BEGIN
+  FOR target IN SELECT c.oid,c.relowner,c.relnamespace,c.relname,approved.sha FROM pg_event_trigger_ddl_commands() d
+   JOIN pg_class c ON d.classid='pg_class'::regclass AND c.oid=d.objid
+   JOIN (VALUES ${values}) approved(name,sha) ON approved.name=c.relname::text
+   WHERE d.command_tag IN ('CREATE TABLE','CREATE VIEW') AND d.objsubid=0 AND NOT d.in_extension AND c.relnamespace=to_regnamespace('public') LOOP
+   IF current_user<>session_user OR current_user::regrole::oid<>${identity.ownerOid}::oid OR target.relowner<>current_user::regrole::oid
+    OR current_database()<>'${identity.database}' OR NOT EXISTS(SELECT FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
+    OR encode(sha256(convert_to(current_query(),'UTF8')),'hex')<>target.sha THEN RAISE EXCEPTION 'FROZEN_ARCHIVE_TABLE_SOURCE'; END IF;
+   FOR permission IN SELECT a.* FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a WHERE c.oid=target.oid
+    AND a.grantee IN (${readerOid}::oid,to_regrole('${app}')::oid) LOOP
+    recipient:=permission.grantee;
+    IF permission.grantor<>target.relowner OR permission.is_grantable OR
+     (recipient=${readerOid}::oid AND permission.privilege_type<>'SELECT') OR
+     (recipient=to_regrole('${app}')::oid AND permission.privilege_type NOT IN ('SELECT','INSERT','UPDATE','DELETE')) OR NOT EXISTS
+     (SELECT FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x WHERE d.defaclrole=target.relowner AND d.defaclobjtype='r'
+      AND d.defaclnamespace IN (0,target.relnamespace) AND x.grantor=permission.grantor AND x.grantee=recipient AND x.privilege_type=permission.privilege_type AND NOT x.is_grantable)
+    THEN RAISE EXCEPTION 'FROZEN_ARCHIVE_TABLE_DEFAULT'; END IF;
+    IF recipient=${readerOid}::oid OR permission.privilege_type<>'SELECT' OR
+     target.relname NOT IN ('jg_contract_upward_pending_create_binding_v1','jg_contract_upward_pending_save_binding_v1') THEN
+     EXECUTE format('REVOKE %s ON TABLE %s FROM %I RESTRICT',permission.privilege_type,target.oid::regclass,pg_get_userbyid(recipient));
+    END IF;
+   END LOOP;
+  END LOOP;
+ END $acl$;
+ REVOKE ALL ON FUNCTION ${schema}.original_table_acl() FROM PUBLIC;
+ CREATE EVENT TRIGGER ${schema} ON ddl_command_end WHEN TAG IN ('CREATE TABLE','CREATE VIEW') EXECUTE FUNCTION ${schema}.original_table_acl();
+ COMMIT;`;
+ const cleanup=`BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; ${guard}
+ DROP EVENT TRIGGER IF EXISTS ${schema}; DROP FUNCTION IF EXISTS ${schema}.original_table_acl(); DROP SCHEMA IF EXISTS ${schema}; COMMIT;`;
+ const nonceReadback=`BEGIN READ ONLY;
+ SELECT count(*)=2 AND bool_and(NOT has_table_privilege(r.oid,'public.jg_contract_direct_archive_native_nonce_v1','SELECT')
+    AND NOT has_any_column_privilege(r.oid,'public.jg_contract_direct_archive_native_nonce_v1','SELECT'))
+ FROM pg_roles r WHERE r.rolname='${app}' OR r.oid=${readerOid}::oid;
+ ROLLBACK;`;
+ return {install,cleanup,nonceReadback};
+}
+
 // Each caller rechecks its own environment before acknowledging a phase.
 // Only the production parent can acknowledge the stopped maintenance window.
 async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtimeName,capture,certificatePath,phaseGate},invocation){
@@ -371,16 +428,24 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
  await phaseGate('prefix203');prefix.run197To203({source,databaseUrl,isolation});
  await phaseGate('prefix213');prefix.run203To213({source,databaseUrl,appName:runtimeName,earlyReceipt:initial,isolation});
  await phaseGate('prefix262');const readerProof=backup.createFrozenBackupReader(baseline,identity);
- await prefix.run213To262({source,databaseUrl,earlyReceipt:initial,baseline,readerProof,dumpSha256:capture.dumpSha256,allowedBefore:[[],[],[]],phaseGate});
- const resource=frozenPeerPrefixResource(target,identity,source);resource.bindPrefixLedger(target,identity,source.profile.ledger);
- const appSql=`BEGIN READ ONLY; SELECT json_build_object('name',r.rolname,'oid',r.oid::text,'login',r.rolcanlogin,'limit',r.rolconnlimit,
+ const defaults=frozenProtocolTableDefaults(source,identity,runtimeName,backup.requireBackupReaderOid(readerProof,baseline,identity));
+ let installed,receipt;
+ try{
+  executeLocalAdminPeer(identity,defaults.install);
+  await prefix.run213To262({source,databaseUrl,earlyReceipt:initial,baseline,readerProof,dumpSha256:capture.dumpSha256,allowedBefore:[[],[],[]],phaseGate});
+  const resource=frozenPeerPrefixResource(target,identity,source);resource.bindPrefixLedger(target,identity,source.profile.ledger);
+  const appSql=`BEGIN READ ONLY; SELECT json_build_object('name',r.rolname,'oid',r.oid::text,'login',r.rolcanlogin,'limit',r.rolconnlimit,
   'password',CASE WHEN r.rolpassword IS NULL THEN 'absent' WHEN r.rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'scram' ELSE 'other' END,
   'superuser',r.rolsuper,'createRole',r.rolcreaterole,'createDb',r.rolcreatedb,'inherit',r.rolinherit,'replication',r.rolreplication,
   'bypassRls',r.rolbypassrls,'unlimitedValidity',r.rolvaliduntil IS NULL) FROM pg_authid r WHERE r.rolname='${runtimeName}'; ROLLBACK;`;
- let app;try{app=JSON.parse(resource.runBackupAclTargetSql(target,identity,'admin',appSql));}catch{throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');}
- await phaseGate('archive');const receipt=roles.provisionProductionArchiveRoles({source,identity,app,earlyReceipt:initial,isolation});
- const installed=runProductionArchiveProtocol(JSON.stringify({source,completion:receipt,serverPort:identity.serverPort}),{},receipt,isolation);
- await phaseGate('target');await prefix.run262ToTarget({source,databaseUrl,isolation:{baseline,identity},archiveResult:installed,phaseGate});
+  let app;try{app=JSON.parse(resource.runBackupAclTargetSql(target,identity,'admin',appSql));}catch{throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');}
+  await phaseGate('archive');receipt=roles.provisionProductionArchiveRoles({source,identity,app,earlyReceipt:initial,isolation});
+  installed=runProductionArchiveProtocol(JSON.stringify({source,completion:receipt,serverPort:identity.serverPort}),{},receipt,
+   {...isolation,frozenAcl:{baseline,identity,readerProof}});
+  await phaseGate('target');await prefix.run262ToTarget({source,databaseUrl,isolation:{baseline,identity},archiveResult:installed,phaseGate});
+ }finally{
+  executeLocalAdminPeer(identity,defaults.cleanup);
+ }
  const passwords=await phaseGate('archive-secrets');
  const tls=bindFrozenArchivePasswords(installed,isolation,passwords,certificatePath);
  if(tls.status!=='ARCHIVE_SECRETS_TLS_VERIFIED_NOT_ADMISSION'||tls.executionAllowed!==false)throw new Error('PRODUCTION_PREFIX_RESULT');
@@ -391,6 +456,7 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
   for(const sql of statements)backup.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
   await phaseGate('readonly');
  }
+ if(executeLocalAdminPeer(identity,defaults.nonceReadback).trim()!=='t')throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');
  const checked=readonly.verifyReadonlyCutover(readonlyBefore,{baseline,identity});
  if(invocation!==peerCopyInvocation)return tls;
  return Object.freeze({status:'ISOLATED_PEER_DATABASE_UPGRADE_VERIFIED',sourceSha:source.candidateSha,

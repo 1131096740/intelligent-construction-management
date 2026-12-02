@@ -22,34 +22,34 @@ for file in task12-owned-280.test-support.ts contract-bill-batch-replace-concurr
   install -m 644 "$input/fixtures/$file" "$workspace/services/api/src/database/$file"
 done
 inventory="$input/workspace-inputs.json"
-seal=f658c34ad5e926bb92e85f88f3b33945081b649ac6c82f749fa7e1c458572786
+seal=ad1095ed4482f88db1bd5a4b7dccad3ec10a53d92a56c68955a73464765e69c7
 if [[ $mode == settlement290 ]]; then
   inventory=-
-  seal=27bad98b7ae103d50cc27f8409baa231aa59950e78c134a538b37404c22a715f
+  seal=dee91fa33d11f4c5487911e35c84c7bf0cf89e4fb07cb226da5cc54695435fb6
 elif [[ $mode == template ]]; then
   file=contract-template-scenario-concurrency.spec.ts
   install -m 644 "$input/fixtures/$file" "$workspace/services/api/src/database/$file"
   inventory="$input/template-workspace-inputs.json"
-  seal=9157dac3971896f7a0a808c1edb064fc18b6a3b3d48c09c189a06df2365b3b11
+  seal=37380d005ea5cedfd77c1b0fe8f67169f35a3ac15044219fdecab3c72a50e1eb
 elif [[ $mode == draft ]]; then
   install -m 644 "$input/fixtures/settlement-draft-lifecycle-concurrency.spec.ts" "$workspace/services/api/src/database/"
   install -m 644 "$input/fixtures/database-dynamic-gate-manifest.json" "$workspace/services/api/prisma/"
   inventory="$input/draft-workspace-inputs.json"
-  seal=449ce7f02428e8996dfe5a972406d162b8da41c20e8910169fb832a3b00ba5eb
+  seal=200291011ef8820c70381e0edfe25791e25c4529fa1ae6ac45f85b3af1691374
 elif [[ $mode == pol108-* ]]; then
   install -m 644 "$input/fixtures/jest.runtime.config.cjs" "$workspace/services/api/"
   if [[ $mode == pol108-core ]]; then
     install -m 644 "$input/fixtures/operating-projection-postgresql.cases.ts" "$workspace/services/api/src/database/"
     inventory="$input/pol108-core-workspace-inputs.json"
-    seal=4b81a435e29554a75c2080e048fea1b12fe6e01ae832e03f8b87aba5384c068b
+    seal=344c44ef06e9236e8f9e0655f943c7c47aaec2730a52945c03a5bd125c5b8f84
   else
     inventory="$input/pol108-scale-workspace-inputs.json"
-    seal=57784c732a11209826ceea2434d66c5b2ad42383a50c856a128d784147af2eb1
+    seal=84379340e77ce7e654315d05fecb07f2527a750bfe60d5f10a1b31040920d112
   fi
 elif [[ $mode == invoice ]]; then
   install -m 644 "$input/fixtures/invoice-ledger.postgres.spec.ts" "$workspace/services/api/src/invoice-ledger/"
   inventory="$input/invoice-workspace-inputs.json"
-  seal=93b37b3cd1d8d8978c2d53cbc73cf63fe266122764a55f48f12e07e52ac95478
+  seal=eeb52f8bef8605a76686d56e65721f0abf99ed12f8d943febc0807dfa5bf317e
 fi
 python3 - "$inventory" "$workspace" "$seal" <<'PY'
 import hashlib,json,pathlib,sys

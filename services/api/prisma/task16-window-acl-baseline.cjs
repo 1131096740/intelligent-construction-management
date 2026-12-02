@@ -74,6 +74,14 @@ function compareWindowAcl({baseline,before,after,stage,allowedBefore=[],allowedW
  const permittedNow=new Set(permitted(stage));
  need(allowedBefore.every(row=>earlier.has(allowedKey(row)))&&allowedWindow.every(row=>permittedNow.has(allowedKey(row))));
  const beforeAllowed=new Set(allowedBefore.map(allowedKey)),windowAllowed=new Set(allowedWindow.map(allowedKey));
+ if(baseline.scope==='FROZEN_BACKUP'&&Array.isArray(baseline.ownerTableDefaults)){
+  // Migration 200 creates these ordinary account tables under the same
+  // owner defaults. The migration's immutable-history triggers stay active.
+  for(const name of ['RegisteredFundAccount','FundAccountBalanceRegistration','FundAccountSourceBatch']){
+   for(const privilege of ['SELECT','INSERT','UPDATE','DELETE'])if(baseline.ownerTableDefaults.includes(privilege))
+    beforeAllowed.add(allowedKey({name,kind:'r',column:null,privilege}));
+  }
+ }
  if(baseline.scope==='FROZEN_BACKUP'){for(const row of fixedSyntheticPriorAcl())beforeAllowed.add(allowedKey(row));for(const key of existingBindings)beforeAllowed.add(key);}
  if(baseline.scope==='FROZEN_BACKUP'&&phase==='committed')for(const key of windowAllowed)beforeAllowed.add(key);
  if(syntheticWindow!==undefined){for(const row of fixedSyntheticPriorAcl())beforeAllowed.add(allowedKey(row));for(const key of existingBindings)beforeAllowed.add(key);if(phase==='committed')for(const key of windowAllowed)beforeAllowed.add(key);}
@@ -118,9 +126,12 @@ function compareWindowAcl({baseline,before,after,stage,allowedBefore=[],allowedW
  function checkColumns(oldState,newState,allow,allowInherited=false){
   for(const key of oldState.keys())need(newState.has(key));
   for(const [key,objectOid] of newState)if(!oldState.has(key)){
-   const [name,column,privilege,grantable]=JSON.parse(key),tableKey=JSON.stringify(['table',name,'SELECT',false]);
-   const inherited=allowInherited&&(syntheticWindow!==undefined||baseline.scope==='FROZEN_BACKUP')&&privilege==='SELECT'&&!grantable&&
-    SYNTHETIC_ADDED_SELECT_COLUMNS.some(([created,table,cols])=>created<=stage&&table===name&&cols.includes(column))&&
+   const [name,column,privilege,grantable]=JSON.parse(key),tableKey=JSON.stringify(['table',name,privilege,false]);
+   const realTableRight=baseline.scope==='FROZEN_BACKUP'&&['SELECT','INSERT','UPDATE'].includes(privilege);
+   const added=SYNTHETIC_ADDED_SELECT_COLUMNS.some(([created,table,cols])=>created<=stage&&table===name&&cols.includes(column))||
+    (realTableRight&&((name==='ContractVersion'&&column==='originalSignedNumber')||(name==='ContractArchiveFile'&&
+     ['archiveProtocolVersion','archiveSource','approvalInstanceId','sealTaskId','idempotencyKey','requestSha256','sourceRevision','documentContentRevision','documentContentFingerprint','authoritySnapshot','authoritySha256','fileManifestSha256','responseSnapshot'].includes(column))));
+   const inherited=allowInherited&&((syntheticWindow!==undefined&&privilege==='SELECT')||realTableRight)&&!grantable&&added&&
     baseEffective.has(tableKey)&&beforeEffective.get(tableKey)===objectOid&&afterEffective.get(tableKey)===objectOid;
    need(!grantable&&(inherited||allow.has(allowedKey({name,kind:'r',column,privilege}))||allow.has(allowedKey({name,kind:'r',column:null,privilege}))));
   }

@@ -317,9 +317,9 @@ if precision:
     write(context/'pol113-progress.cjs',read_pinned(plan/'pol113-progress.cjs','35bfc192bea1804be86ca7a9553f91aed31fb624da2dfa4ba709cb4bac9446f2'))
 for name, pin in pins['named'].items():
     candidate_pins = {
-        'task16-current259-archive-install.cjs': ('644a43b2a18a85448ea745732b30dcf505f0ca5e2ef33971e17bb4d3b758fe3d', '0fdb4caed860c1f8a7b5105dfa7fd0c730d86a24c0d4efa803acc182885a9a1d', 'bfc6f78946d6f8b98c1810201f2264434a21fef32bd11f2f7283d64b8f00f947', 'archive-install'),
+        'task16-current259-archive-install.cjs': ('15706d4739c55e1ac0f91e2647c8df6e2faa3fc863f462de8a6efe6530fb3d59', '0fdb4caed860c1f8a7b5105dfa7fd0c730d86a24c0d4efa803acc182885a9a1d', '20a47d55f35a21b8671e41d4e92f5112ce1b0a4205ad92f46e2c131dca85f483', 'archive-install'),
         'task16-current259-role-provision.cjs': ('740dabcf9bd26a5f20931c5b49c576c8306835fee9ceab172fa346a41365a245', 'e1301652d31155c75434974a3135931cc11e5b9211c1104b5ec82e34808e7d8c', '927beaa062d51d389d873482ddb1021be469a789b387f71aad48a483d802aaa1', 'role-provision'),
-        'task16-current259-seven-install.cjs': ('390ef095c8d1c8eca5d7d2d7ff4d9b97cb32aded8132b1799a7f1c16beb36de2', '560a29e294a1529c1c5753beef9c23cf5235a8c09b5003dd5827e8553c4244ed', 'e83fb936a179bdc52c1cdb8bd9417e341adb7d0826b7117a38ad8ece5b521934', 'seven-install'),
+        'task16-current259-seven-install.cjs': ('22ee29f7554b7ed1227f24e40186ed4cedf143a941912ef0ba9d928b4b70a1c5', '560a29e294a1529c1c5753beef9c23cf5235a8c09b5003dd5827e8553c4244ed', 'a5a1711440b359c4165acf29c55d2b782ecad9fd59dae51c34add5d10d07ced6', 'seven-install'),
     }
     if voucher and name in candidate_pins:
         base_hash, patch_hash, result_hash, suffix = candidate_pins[name]

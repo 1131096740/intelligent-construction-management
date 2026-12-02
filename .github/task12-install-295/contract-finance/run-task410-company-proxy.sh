@@ -175,6 +175,8 @@ fingerprint=$(cat "$build/context.sha256")
 
 product="$prepared/prepared/product/intermediate"; entry="$plan/task410-entry.cjs"
 if (( count == 354 )); then product="$prepared/prepared/context/workspace"; entry="$candidate/task410-entry-354.cjs"; fi
+upward_profile="$plan/upward-archive-332-profile.cjs"
+if (( count == 354 )); then upward_profile="$candidate/upward-archive-332-profile.cjs"; fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1024m --env HOME=/tmp --env PLAYWRIGHT_BROWSERS_PATH=/opt/jg-playwright
@@ -186,7 +188,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql,dst=/qualification/payout-terminal.sql,readonly"
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$entry,dst=/qualification/task410-entry.cjs,readonly"
-  --mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
+  --mount "type=bind,src=$upward_profile,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 args+=(--mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly")
 if (( count == 334 || count >= 346 )); then
   for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do

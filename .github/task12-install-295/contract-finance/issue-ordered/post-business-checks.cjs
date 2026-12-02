@@ -46,10 +46,11 @@ function assertOrderedInstallerPostchecks(receipt, source, { combined, precision
   assert.equal(receipt.suite?.complete, true, 'ISSUE_ORDERED_ORIGINAL_COVERAGE');
 }
 
-const paymentRoleCreateSql = `CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-      GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
+const paymentRoleGrantsSql = `GRANT SELECT (id, "projectId") ON public."PaymentRequest" TO jg_payment_refund_353_runtime;
       GRANT SELECT (id, "paymentRequestId") ON public."PaymentExecution" TO jg_payment_refund_353_runtime;
       GRANT SELECT ("amountCents") ON public."PaymentExecutionRefund" TO jg_payment_refund_353_runtime;`;
+const paymentRoleCreateSql = `CREATE ROLE jg_payment_refund_353_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+      ${paymentRoleGrantsSql}`;
 const paymentRuntimeRevokeSql = `REVOKE EXECUTE ON FUNCTION public.jg_read_payment_refund_capacity_v1(text,text),
           public.jg_read_payment_projection_corrections_v1(text,text[],timestamptz),
           public.jg_find_payment_projection_correction_executions_v1(text,timestamptz,text,integer) FROM jg_task01_runtime;`;
@@ -522,4 +523,4 @@ async function runGuardedConsumer(receipt, business, cleanup) {
     catch { receipt.consumerCleanupFailure = { kind: 'CONSUMER_CLEANUP_FAILURE' }; }
   }
 }
-module.exports = { orderedPaymentFreshSources, classifyOrderedFundV7Failure, classifyOrderedFundV7, assertOrderedFundV7Result, orderedFundV7Sources, orderedFundCatalogs, assertOrderedFundCatalogs, assertOrderedHistoryPostchecks, orderedHistoryCatalogSql, orderedB7Sql, orderedB7Sql354, orderedIssue417Sources, orderedOutsideWitness289, orderedA28Sources, multiWitnessCatalogForOwner, paymentRoleCreateSql, paymentRuntimeRevokeSql, paymentRoleRevokeSql, paymentRoleDropSql, paymentGuardsSql, paymentGrantsSql, assertOrderedInstallerPostchecks, orderedSuiteComplete, readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer };
+module.exports = { orderedPaymentFreshSources, classifyOrderedFundV7Failure, classifyOrderedFundV7, assertOrderedFundV7Result, orderedFundV7Sources, orderedFundCatalogs, assertOrderedFundCatalogs, assertOrderedHistoryPostchecks, orderedHistoryCatalogSql, orderedB7Sql, orderedB7Sql354, orderedIssue417Sources, orderedOutsideWitness289, orderedA28Sources, multiWitnessCatalogForOwner, paymentRoleCreateSql, paymentRoleGrantsSql, paymentRuntimeRevokeSql, paymentRoleRevokeSql, paymentRoleDropSql, paymentGuardsSql, paymentGrantsSql, assertOrderedInstallerPostchecks, orderedSuiteComplete, readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer };

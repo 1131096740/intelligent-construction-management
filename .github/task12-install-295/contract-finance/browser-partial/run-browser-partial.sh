@@ -89,6 +89,7 @@ assert.equal(evidence.status,`]
 ]) {assert.equal(text.split(a).length,2,'BROWSER_354_VERIFIER_ANCHOR');text=text.replace(a,b);}fs.writeFileSync(out,text);
 JS
   verifier="$work/verify-receipts.cjs"
+  chmod 0644 "$entry" "$verifier"
 fi
 
 installer="$common/installer.cjs"

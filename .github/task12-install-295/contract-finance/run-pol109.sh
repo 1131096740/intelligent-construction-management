@@ -135,7 +135,9 @@ for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof
   args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 if [[ $count == 332 || $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
-  args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
+  upward_profile="$plan/upward-archive-332-profile.cjs"
+  if [[ $count == 354 ]]; then upward_profile="$candidate/upward-archive-332-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$upward_profile,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
 if [[ $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
   for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do

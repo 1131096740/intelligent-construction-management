@@ -16,7 +16,7 @@ const source = require('./contract-finance-source.json');
 const root = '/qualification';
 const api = path.join(root, 'workspace/services/api');
 const { profileFor } = require('./issue-ordered-profiles.cjs');
-const { paymentRoleCreateSql, paymentRuntimeRevokeSql, paymentRoleRevokeSql, paymentRoleDropSql, paymentGuardsSql, paymentGrantsSql, assertOrderedInstallerPostchecks, orderedSuiteComplete, readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
+const { paymentRoleCreateSql, paymentRoleGrantsSql, paymentRuntimeRevokeSql, paymentRoleRevokeSql, paymentRoleDropSql, paymentGuardsSql, paymentGrantsSql, assertOrderedInstallerPostchecks, orderedSuiteComplete, readJestReport, classifySuiteFailure, classifyRaceDiagnostic, classifyPermissionText, classifyPermissionLog, runPostBusinessChecks, runGuardedConsumer } = require('./post-business-checks.cjs');
 const scope = process.argv[2];
 const profile = profileFor(scope);
 const { file, titles } = profile;
@@ -94,9 +94,16 @@ async function assertOrdered353Installation({ ownerUrl, database, runId, workDir
     assert.equal(receipt.expenseWitnessPrecisionForward.ledgerSha256, precisionProfile.ledgerSha256);
     assert.equal(receipt.expenseWitnessPrecisionForward.sameIdentity, true);
   }
+  const voucherOwner = source.mode === 'voucher-354';
+  const ownerOid = voucherOwner ? receipt.databaseIdentity.ownerOid : '10';
+  if (voucherOwner) {
+    assert.match(ownerOid, /^[1-9][0-9]*$/u);
+    assert.notEqual(ownerOid, '10');
+    assert.equal(receipt.databaseIdentity.actorOid, ownerOid);
+  }
   const { stdout } = await sql(`SELECT (
     current_database() = '${database}' AND current_user = session_user AND current_user = 'jg_task01_owner' AND
-    current_user::regrole::oid = 10 AND EXISTS(SELECT FROM pg_database WHERE datname=current_database() AND datdba=10) AND
+    current_user::regrole::oid = ${ownerOid}::oid AND EXISTS(SELECT FROM pg_database WHERE datname=current_database() AND datdba=current_user::regrole::oid) AND
     current_setting('server_version_num')::int BETWEEN 160000 AND 169999 AND inet_server_port() = ${Number(url.port)} AND
     host(inet_client_addr()) = '127.0.0.1' AND host(inet_server_addr()) = '127.0.0.1' AND
     EXISTS(SELECT FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
@@ -105,7 +112,7 @@ async function assertOrdered353Installation({ ownerUrl, database, runId, workDir
   receipt.isolatedFixtureOwnerVerified = true;
 }
 
-async function consumeBusiness({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql, readPostgresLog }) {
+async function consumeBusiness({ ownerUrl, runtimeUrl, database, runId, workDir, candidateTree, sql, readPostgresLog, fixtureRoles }) {
   const url = new URL(ownerUrl);
   let paymentGrantsBefore, paymentGuardsBefore, projectionRuntimeBefore, companyAclBefore;
   let companyAcl, diagnosticAcl, diagnosticAclBefore, transferFunctionBefore;
@@ -130,7 +137,12 @@ async function consumeBusiness({ ownerUrl, runtimeUrl, database, runId, workDir,
     assert.equal((await sql("SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='jg_payment_refund_353_runtime');")).stdout.trim(), 't', 'PAYMENT_REFUND_353_ROLE_ABSENT');
     receipt.consumerPhase = 'RESTRICTED_ROLE_CREATE';
     restrictedRoleMayExist = true;
-    await sql(paymentRoleCreateSql);
+    if (source.mode === 'voucher-354') {
+      await fixtureRoles.create('payment-refund');
+      await sql(paymentRoleGrantsSql);
+    } else {
+      await sql(paymentRoleCreateSql);
+    }
     receipt.consumerPhase = 'RESTRICTED_ROLE_GRANTS';
     await sql(grantScript);
     if (projectionRuntime) {
@@ -329,7 +341,8 @@ async function consumeBusiness({ ownerUrl, runtimeUrl, database, runId, workDir,
       receipt.paymentRefundRestrictedGrants = ledgerProfile.grantsSha256;
     }]);
     if (restrictedRoleMayExist) checks.push(['role_cleanup', async () => {
-      await sql(paymentRoleDropSql);
+      if (source.mode === 'voucher-354') await fixtureRoles.drop('payment-refund');
+      else await sql(paymentRoleDropSql);
       receipt.paymentRefundRoleRemoved = true;
     }]);
     await runPostBusinessChecks(receipt, checks, captureFailure);

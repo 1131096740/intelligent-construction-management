@@ -23,7 +23,9 @@ function createEarlyRoles({identity,sourceSha,source,isolation,syntheticAdminPee
   const rows=require('./task16-frozen-prefix203.cjs').verifiedReleaseRows(source);
   need(rows.length===354,'INPUT');
   if(frozen)resource.bindPrefixLedger(isolation.baseline,identity,rows.slice(0,197));
-  const expected=quote(JSON.stringify(rows.slice(0,197)));
+  const ledger=syntheticAdminPeer&&isolation.baseline.syntheticExpenseMode==='recovery'
+    ?resource.syntheticRecoveryExpectedLedger(isolation.baseline,identity,source,197):rows.slice(0,197);
+  const expected=quote(JSON.stringify(ledger));
   peerLedgerGuard=`DO $peer_ledger$ BEGIN IF (SELECT coalesce(jsonb_agg(jsonb_build_object('name',migration_name,'sha256',checksum,'finished',finished_at IS NOT NULL,'rolledBack',rolled_back_at IS NOT NULL) ORDER BY migration_name COLLATE "C",started_at,id),'[]'::jsonb) FROM public._prisma_migrations) IS DISTINCT FROM ${expected}::jsonb THEN RAISE EXCEPTION 'EARLY_ROLES_LEDGER'; END IF; END $peer_ledger$;`;
  }
  const secrets={observer:randomBytes(48).toString('hex'),runtime:randomBytes(48).toString('hex')};
@@ -40,7 +42,8 @@ function createEarlyRoles({identity,sourceSha,source,isolation,syntheticAdminPee
  const creation=names.map(name=>{const login=!name.endsWith('_owner'),secret=name==='jg_task01_observer'?secrets.observer:name==='jg_task01_runtime'?secrets.runtime:null;
   return `CREATE ROLE ${name} ${login?'LOGIN':'NOLOGIN'} PASSWORD ${secret?quote(secret):'NULL'} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT ${login?1:0};`;}).join('\n');
  const quiet=`SET log_transaction_sample_rate=0; SET log_statement='none'; SET log_min_error_statement='panic'; SET log_error_verbosity='terse'; SET log_parameter_max_length_on_error=0; SET log_duration=off; SET log_min_duration_statement=-1; SET log_min_duration_sample=-1; SET debug_print_parse=off; SET debug_print_rewritten=off; SET debug_print_plan=off; `;
- const sql=`${quiet}BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; SET LOCAL password_encryption='scram-sha-256'; ${guard} ${peerLedgerGuard}
+ const sql=`${quiet}
+BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; SET LOCAL password_encryption='scram-sha-256'; ${guard} ${peerLedgerGuard}
  DO $check$ BEGIN IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN (${list})) THEN RAISE EXCEPTION 'EARLY_ROLES_EXIST'; END IF; END $check$;
  CREATE TEMP TABLE jg_early_acl ON COMMIT DROP AS SELECT a.grantor,a.grantee,a.privilege_type,a.is_grantable
  FROM pg_database d CROSS JOIN LATERAL aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) a WHERE d.oid=${identity.databaseOid}::oid;
@@ -70,7 +73,8 @@ function createEarlyRoles({identity,sourceSha,source,isolation,syntheticAdminPee
  need(staged.roles.every((r,i)=>r.name===names[i]&&r.xmin===expectedXmin&&r.safe===true&&r.memberships===0&&
   r.login===!r.name.endsWith('_owner')&&r.limit===(r.login?1:0)&&r.password===(r.name.startsWith('jg_task01_')?'scram':'absent')),'WRITE_UNKNOWN');
  let readback;try{
-  const check=`${quiet}BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; ${guard}
+  const check=`${quiet}
+BEGIN ISOLATION LEVEL SERIALIZABLE READ WRITE; ${guard}
    SELECT json_build_object('status',pg_xact_status(${quote(staged.writeXid)}::xid8),'observation',(${projection})); ROLLBACK;`;
   readback=run(check,'READBACK');
   need(readback.status==='committed'&&['roles','databaseAcl','settings'].every(k=>isDeepStrictEqual(readback.observation[k],staged[k])),'READBACK');

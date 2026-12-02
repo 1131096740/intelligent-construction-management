@@ -180,7 +180,41 @@ async function withCopyDatabase({dump, globals, catalog, readerRoleSha256}, cuto
       if (phase === 'archive-secrets') return Array.from({length:4}, () => randomBytes(48).toString('hex'));
     };
     await phaseGate('baseline');
-    return await cutover({identity, ownerEnv, databaseUrl, runtimeName:catalog.runtime, capture, certificatePath:cert, phaseGate});
+    const result=await cutover({identity, ownerEnv, databaseUrl, runtimeName:catalog.runtime, capture, certificatePath:cert, phaseGate});
+    stage='UPGRADED_BACKUP_RESTORE';
+    const databaseFingerprint=digest(identity.systemIdentifier+'|'+database+'|public');
+    const upgraded=run('/usr/bin/python3',['-I','-B',path.resolve(__dirname,'../../../scripts/ops/maintenance-peer-backup.py'),
+      '--rehearsal-dump',databaseFingerprint],undefined,true);
+    need(upgraded.subarray(0,5).toString()==='PGDMP','CAPTURE');
+    const archiveFile=path.join(work,'upgraded.dump'),restored='rehearsal_verify';
+    fs.writeFileSync(archiveFile,upgraded,{mode:0o600,flag:'wx'});
+    fs.chownSync(archiveFile,Number(postgres[2]),Number(postgres[3]));
+    sql('CREATE DATABASE rehearsal_verify TEMPLATE template0 OWNER "'+catalog.owner+'";','postgres');
+    pg('pg_restore',[...connect,'-d',restored,'--exit-on-error',archiveFile]);
+    sql(acl.replaceAll('ON DATABASE rehearsal ','ON DATABASE rehearsal_verify '),restored);
+    // Compare every user table and sequence using local hashes only. Sorting
+    // the row hashes preserves duplicates and does not depend on heap order.
+    const contents=String.raw`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL timezone='UTC'; SET LOCAL search_path=pg_catalog;
+SELECT format('SELECT jsonb_build_array(%L,count(*),encode(sha256(convert_to(coalesce(string_agg(h, '''' ORDER BY h COLLATE "C"),''''),''UTF8'')),''hex'')) FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex'') AS h FROM %I.%I t) ordered',
+ n.nspname||'.'||c.relname,n.nspname,c.relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind IN ('r','m') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C"
+\gexec
+SELECT format('SELECT jsonb_build_array(%L,last_value,is_called) FROM %I.%I',n.nspname||'.'||c.relname,n.nspname,c.relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND n.nspname NOT IN ('pg_catalog','information_schema')
+ORDER BY n.nspname COLLATE "C",c.relname COLLATE "C"
+\gexec
+ROLLBACK;`;
+    const originalRows=sql(contents),restoredRows=sql(contents,restored);
+    need(originalRows.length>0&&originalRows===restoredRows,'CAPTURE');
+    const confirmNonce=`SELECT NOT EXISTS(SELECT FROM pg_roles r WHERE r.rolname IN ('${catalog.runtime}','${readers[0]}')
+      AND (has_table_privilege(r.oid,'public.jg_contract_direct_archive_native_nonce_v1','SELECT')
+        OR has_any_column_privilege(r.oid,'public.jg_contract_direct_archive_native_nonce_v1','SELECT')));`;
+    need(sql(confirmNonce,restored)==='t','READER');
+    return {...result,maintenanceBackupRestored:true,comparedBackupRelations:originalRows.split('\n').length,
+      maintenanceDumpSha256:digest(upgraded)};
   } catch (error) {
     firstFailure = failureAt(stage, error);
     throw firstFailure;

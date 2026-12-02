@@ -25,8 +25,15 @@ def peer_query_argv(database='postgres'):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,63}',database):raise ValueError('unsafe query database')
     return ['runuser','-u','postgres','--','/usr/bin/psql','-X','-q','-t','-A','-p','5432','-d',database,'--set=ON_ERROR_STOP=1']
 
-def assert_backup_capability(query, identity, role_sql):
-    query('SET LOCAL ROLE '+READER+'; '+role_sql+'; RESET ROLE',decode=False,database=identity['database'])
+def assert_backup_capability(query, identity, role_sql, *, complete=True):
+    # The surrounding query already owns the read-only transaction and role switch.
+    _, begin, body = role_sql.partition('BEGIN READ ONLY;')
+    body, end, trailer = body.rpartition('ROLLBACK;')
+    privileges, divider, coverage = body.partition('-- Complete table and sequence reads for a credentialed full dump.')
+    if not begin or not end or trailer.strip() or not divider or not privileges.strip() or not coverage.strip():
+        raise ValueError('backup reader checks unavailable')
+    checks = privileges + (coverage if complete else '')
+    query('SET LOCAL ROLE '+READER+'; '+checks+' RESET ROLE', decode=False, database=identity['database'])
 
 def hold_bytes(before, database, reader=READER, runtime=None, backup_enabled=True):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,63}', database) or not re.fullmatch(r'[a-z_][a-z0-9_]{1,62}', reader): raise ValueError('unsafe HBA identity')
@@ -89,8 +96,8 @@ def main():
         return json.loads(result) if decode else None
     identity=query(identity_sql(plan['databaseIdentitySha256']))
     if not identity or not 160000<=identity['version']<170000 or identity['hba']!=HBA or identity['foreignDatabases']!=0:raise ValueError('database target or cluster scope mismatch')
-    # Reuse the existing strict whole-database read-role contract in every
-    # stage. No ownership, write capability or role-switch loophole is allowed.
+    # The inventory reader must stay read-only. The maintenance peer performs
+    # whole-database dumps after the sensitive tables have been installed.
     bootstrap=operation in ('capture-bootstrap','hold-bootstrap','observe-bootstrap','restore-bootstrap-connections')
     if bootstrap:
         if operation!='observe-bootstrap':
@@ -98,7 +105,10 @@ def main():
             if not absent['absent']:raise ValueError('bootstrap requires absent backup identity')
     else:
         role_sql=Path(__file__).with_name('db-backup-read-role.sql').read_text()
-        assert_backup_capability(query,identity,role_sql)
+        stamp = run(['/usr/bin/python3', '-I', '-B', str(Path(__file__).with_name('maintenance-peer-backup.py')), '--check'])
+        if stamp.decode().strip() != plan['databaseIdentitySha256']:
+            raise ValueError('maintenance backup database mismatch')
+        assert_backup_capability(query, identity, role_sql, complete=operation=='enable-reader')
         if operation=='enable-reader':
             ready=query("SELECT json_build_object('ready',count(*)=1) FROM pg_roles WHERE rolname='"+READER+"' AND rolcanlogin")
             if not ready['ready']:raise ValueError('configured login identity required')
@@ -118,8 +128,7 @@ def main():
     if operation in ('capture','capture-bootstrap'):
         snapshot=inspect()
         if snapshot['preparedTransactions'] or snapshot['subscriptions']:raise ValueError('prepared or subscribed source requires explicit resolution')
-        # The read identity must already be installed and pass full backup-role
-        # preflight in the preceding approved phase; this tool never grants it.
+        # The inventory connection must already exist and pass the read-only checks.
         if not bootstrap:
             role=query("SELECT json_build_object('valid',count(*)=1) FROM pg_roles WHERE rolname='"+READER+"' AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND rolcanlogin")
             if not role['valid']:raise ValueError('backup identity is not ready')

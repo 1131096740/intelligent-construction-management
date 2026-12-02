@@ -1,0 +1,33 @@
+'use strict';
+
+function bindVoucherRole(context,receipt,role,ownerSql) {
+  const kind={'general_procurement_runtime':'procurement','project_business_scope_runtime':'project-procurement'}[role];
+  const ownerOid=receipt.databaseIdentity?.ownerOid;
+  if(!kind||!/^[1-9][0-9]*$/u.test(ownerOid)||ownerOid==='10'||ownerOid!==receipt.databaseIdentity.actorOid)
+    throw Error('PROCUREMENT_354_ROLE_IDENTITY');
+  function replaceOnce(text,before,after) {
+    if(text.split(before).length!==2)throw Error('PROCUREMENT_354_ROLE_MATERIAL');
+    return text.replace(before,after);
+  }
+  async function setup(statement,password) {
+    const create=`CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${password}';`;
+    const pieces=statement.split(create);
+    if(pieces.length!==2)throw Error('PROCUREMENT_354_ROLE_MATERIAL');
+    let pre=replaceOnce(pieces[0],'current_user::regrole::oid<>10','current_user::regrole::oid<>'+ownerOid);
+    pre=replaceOnce(pre,'datdba=10','datdba='+ownerOid);
+    await ownerSql('ROLE_SETUP',pre+'COMMIT;');
+    context.fixtureRoles.create(kind,password);
+    try { return await ownerSql('ROLE_SETUP','BEGIN;\n'+pieces[1]); }
+    catch(error) { context.fixtureRoles.drop(kind); throw error; }
+  }
+  async function teardown(statement) {
+    const pieces=statement.split(`DROP OWNED BY ${role};\nDROP ROLE ${role};`);
+    if(pieces.length!==2)throw Error('PROCUREMENT_354_ROLE_MATERIAL');
+    const pre=replaceOnce(pieces[0],'current_user::regrole::oid<>10','current_user::regrole::oid<>'+ownerOid);
+    await ownerSql('ROLE_TEARDOWN',pre+'COMMIT;');
+    context.fixtureRoles.drop(kind);
+    return ownerSql('ROLE_TEARDOWN','BEGIN;\n'+pieces[1]);
+  }
+  return {setup,teardown};
+}
+module.exports={bindVoucherRole};

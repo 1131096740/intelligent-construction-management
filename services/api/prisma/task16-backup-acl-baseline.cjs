@@ -7,6 +7,7 @@ const TARGET_IMAGE='sha256:bd3b83cb7f3beb13a152c1dfe5e1b91a6d66e612a6bec2ffc790c
 const proofs=new WeakSet(),targets=new WeakMap(),syntheticRecovery=new WeakMap(),recoveryTokens=new WeakMap(),recoverySessions=new WeakMap(),syntheticReaders=new WeakMap(),issue413Catalogs=new WeakMap(),issue413Expense=new WeakMap(),issue413B7=new WeakMap(),issue413History=new WeakMap(),issue413HistoryStages=new WeakMap(),sha=b=>createHash('sha256').update(b).digest('hex');
 const frozenTailBaselines=new WeakMap();
 const voucherShardTargets=new WeakMap(),voucherShardSources=new WeakMap();
+const voucherShardRecoveries=new WeakMap();
 // The frozen restore path is private to the fixed child process below. Its
 // output is an observation, never a transferable production capability.
 const frozenRestoreInvocation=Object.freeze({});
@@ -220,6 +221,11 @@ function frozenAclSnapshotSql(runtime){
  effective AS (SELECT 'table' AS kind,c.relname::text AS object,c.oid::text AS oid,v.privilege,has_table_privilege(current_setting('jg.runtime'),c.oid,v.privilege||' WITH GRANT OPTION') AS grantable FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN (VALUES('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('REFERENCES'),('TRIGGER')) v(privilege) WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND has_table_privilege(current_setting('jg.runtime'),c.oid,v.privilege)
  UNION ALL SELECT 'sequence',c.relname::text,c.oid::text,v.privilege,has_sequence_privilege(current_setting('jg.runtime'),c.oid,v.privilege||' WITH GRANT OPTION') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN (VALUES('SELECT'),('USAGE'),('UPDATE')) v(privilege) WHERE n.nspname='public' AND c.relkind='S' AND has_sequence_privilege(current_setting('jg.runtime'),c.oid,v.privilege))
  SELECT json_build_object('runtimeOid',to_regrole(current_setting('jg.runtime'))::oid::text,
+ 'ownerTableDefaults',(SELECT coalesce(json_agg(DISTINCT a.privilege_type ORDER BY a.privilege_type),'[]'::json)
+  FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+  WHERE d.defaclrole=(SELECT datdba FROM pg_database WHERE datname=current_database()) AND d.defaclobjtype='r'
+    AND d.defaclnamespace IN (0,to_regnamespace('public')) AND a.grantor=d.defaclrole AND NOT a.is_grantable
+    AND a.grantee=to_regrole(current_setting('jg.runtime'))::oid),
  'entries',(SELECT coalesce(json_agg(json_build_object('objectOid',d.oid::text,'name',d.relname,'kind',d.relkind,'column',d.col,'ownerOid',d.relowner::text,'ownerName',o.rolname,'grantorOid',d.grantor::text,'grantorName',g.rolname,'privilege',d.privilege_type,'grantable',d.is_grantable) ORDER BY d.oid,d.col,d.privilege_type),'[]'::json) FROM direct d JOIN pg_roles o ON o.oid=d.relowner JOIN pg_roles g ON g.oid=d.grantor),
  'effectiveTablePrivileges',(SELECT coalesce(json_agg(row_to_json(e) ORDER BY e.kind,e.object,e.privilege),'[]'::json) FROM effective e),
  'effectiveColumnPrivileges',(SELECT coalesce(json_agg(json_build_object('object',c.relname::text,'column',a.attname::text,'oid',c.oid::text,'privilege',v.privilege,
@@ -340,8 +346,36 @@ function waitAccountTargetRemoved(target,run=spawnSync,pause=()=>Atomics.wait(ne
  for(let i=0;i<30;i++){const p=run(target.docker,['ps','-a','--no-trunc','-q','--filter',`id=${target.cid}`],{env:target.env,encoding:'utf8',timeout:10000});if(p.error||p.status!==0)throw Error('TASK16_BACKUP_ACL_CLEANUP_UNKNOWN');if(p.stdout.trim()==='')return;pause();}
  throw Error('TASK16_BACKUP_ACL_CLEANUP_UNKNOWN');
 }
+function voucherShardRecoveryModule(lane){
+ const files={
+  execution:['task12-expense-execution-recovery.cjs','1af16f07d094ec18f85025c1b5c15352ff48e2e3fffa1735b32d9acd2f6aa224'],
+  finance:['task12-expense-finance-recovery.cjs','132f52f374dd40b62bc737beef5d68866fbd5b61bd00ac026397fb1e5f6f706c'],
+  pfq:['task12-pfq-recovery.cjs','02f3d7fa16c12e81d3006668e9a9c7ad6eb711e2b78f7b538fa50f95c87606f3']
+ };
+ need(Object.hasOwn(files,lane),'RECOVERY_SOURCE');
+ const [name,digest]=files[lane],file=path.join('/qualification',name);
+ need(fs.realpathSync(file)===file&&sha(fs.readFileSync(file))===digest,'RECOVERY_SOURCE');
+ return require(file);
+}
+function voucherShardRecoveryLedger(lane,rows,count){
+ return voucherShardRecoveryModule(lane).expectedLedger(rows,count);
+}
+async function runVoucherShardRecovery(lane,args){
+ const original=voucherShardRecoveryModule(lane),source=require('/qualification/contract-finance-source.json');
+ need(args.ledger.length===262&&require('node:util').isDeepStrictEqual(args.ledger,source.ledger.slice(0,262)),'RECOVERY_SOURCE');
+ const recovery=await original.recover(args);
+ voucherShardRecoveries.set(recovery,{lane,sourceSha:source.sourceSha});
+ return recovery;
+}
 function createVoucherShard197(options){
- const target=require('./task16-voucher-shard-target.cjs').openVoucherShard(options);
+ const {recovery}=options,proof=recovery&&voucherShardRecoveries.get(recovery),lane=proof?.lane;
+ need(recovery===undefined||(proof&&proof.sourceSha===options.source?.candidateSha),'RECOVERY_PROOF');
+ const target=require('./task16-voucher-shard-target.cjs').openVoucherShard({...options,expenseRecoveryLane:lane});
+ if(recovery){
+  const bound=recovery.binding;
+  need(['database','databaseOid','namespaceOid','ownerOid','systemIdentifier'].every(k=>bound[k]===target.identity[k])&&bound.actorOid===target.identity.ownerOid,'RECOVERY_PROOF');
+  voucherShardRecoveries.delete(recovery);
+ }
  const run=(actor,bytes)=>target.sql(actor,bytes.toString('utf8'));
  target.sql('admin','CREATE ROLE jg_fixture_runtime LOGIN NOINHERIT CONNECTION LIMIT 0;');
  finishSynthetic197Owner(run,'owner','admin','jg_task01_owner',synthetic197Locks());
@@ -351,8 +385,10 @@ function createVoucherShard197(options){
  const acl=JSON.parse(target.sql('admin',frozenAclSnapshotSql(target.runtime)).split('\n').at(-1));
  need(acl&&/^[1-9][0-9]*$/u.test(acl.runtimeOid)&&Array.isArray(acl.entries)&&Array.isArray(acl.effectiveTablePrivileges)&&Array.isArray(acl.effectiveColumnPrivileges),'OUTPUT');
  const baseline=freeze({...acl,runtimeName:target.runtime,databaseOwnerName:'jg_task01_owner',dumpSha256:target.dumpDigest(),syntheticSourceSha:options.source.candidateSha,
+  ...(recovery?{syntheticExpenseMode:'recovery',syntheticExpenseLane:lane}:{}),
   scope:'SYNTHETIC_TEST_ONLY',sameSnapshot:false,oidScope:'original isolated voucher shard only'});
  proofs.add(baseline);voucherShardTargets.set(baseline,target);voucherShardSources.set(options.source,{baseline,target,rows:target.rows});
+ if(recovery)syntheticRecovery.set(baseline,{lane,sourceSha:options.source.candidateSha,rows:target.rows.slice(0,197),recovery});
  return baseline;
 }
 function voucherShardFixtureRoles(baseline,identity){
@@ -401,8 +437,7 @@ async function checkSyntheticRecoveryLedger(baseline,identity,source,record){
  require('./task16-frozen-prefix203.cjs').assertReleaseSource(source);
  need(record&&source.candidateSha===record.sourceSha&&JSON.stringify(source.profile.ledger.slice(0,197))===JSON.stringify(record.rows),'RECOVERY_PROOF');
  await verifySyntheticExpenseRecovery(baseline,identity,record.lane,record.sourceSha);
- const moduleFile=path.resolve(__dirname,'../../../.github/task12-install-290/expense/recovery',`task12-expense-${record.lane}-recovery.cjs`);
- const expected=require(moduleFile).expectedLedger(record.rows,197);
+ const expected=expectedRecoveryRows(baseline,record.lane,record.rows,197);
  const query=`SELECT coalesce(json_agg(json_build_object('name',migration_name,'sha256',checksum,'finished',finished_at IS NOT NULL,'rolledBack',rolled_back_at IS NOT NULL) ORDER BY migration_name COLLATE "C",started_at,id),'[]'::json) FROM public._prisma_migrations;`;
  const actual=JSON.parse(runBackupAclTargetSql(baseline,identity,'owner',query));
  need(JSON.stringify(actual)===JSON.stringify(expected),'RECOVERY_LEDGER');
@@ -418,6 +453,11 @@ async function consumeSyntheticExpenseRecoveryProof(token,baseline,identity,sour
  await checkSyntheticRecoveryLedger(baseline,identity,source,entry.record);
  recoverySessions.set(baseline,Object.freeze({identity,source,record:entry.record}));return entry.record.lane;
 }
+function expectedRecoveryRows(baseline,lane,rows,count){
+ if(voucherShardTargets.has(baseline))return voucherShardRecoveryLedger(lane,rows,count);
+ const file=path.resolve(__dirname,'../../../.github/task12-install-290/expense/recovery',`task12-expense-${lane}-recovery.cjs`);
+ return require(file).expectedLedger(rows,count);
+}
 function syntheticRecoveryExpectedLedger(baseline,identity,source,count){
  const session=recoverySessions.get(baseline);
  need(session&&require('node:util').isDeepStrictEqual(session.identity,identity)&&session.source===source&&baseline.scope==='SYNTHETIC_TEST_ONLY'&&
@@ -426,8 +466,7 @@ function syntheticRecoveryExpectedLedger(baseline,identity,source,count){
  const prefix=require('./task16-frozen-prefix203.cjs');
  const rows=prefix.verifiedReleaseRows(source);
  need(rows.length===354&&JSON.stringify(rows.slice(0,197))===JSON.stringify(session.record.rows),'RECOVERY_PROOF');
- const file=path.resolve(__dirname,'../../../.github/task12-install-290/expense/recovery',`task12-expense-${session.record.lane}-recovery.cjs`);
- return freeze(require(file).expectedLedger(rows,count));
+ return freeze(expectedRecoveryRows(baseline,session.record.lane,rows,count));
 }
 function assertSyntheticStageLedger(baseline,identity,count,actual){
  if(baseline.syntheticExpenseMode==='recovery'){
@@ -1672,7 +1711,7 @@ function observeFrozenRestore(input){
    ...(references?{referencesStatus:references.status,omittedSourceCount:references.omittedSourceCount,referenceCount:references.referenceCount,verifiedBlobCount:references.verifiedBlobCount,deleteMarkerCount:references.deleteMarkerCount,historicallyAbsentSourceCount:references.historicallyAbsentSourceCount,historicallyAbsentSourcesSha256:sha(JSON.stringify(references.historicallyAbsentSources))}: {})};
  }finally{if(baseline)closeBackupAclTarget(baseline);}
 }
-module.exports=Object.freeze({createVoucherShard197,voucherShardFixtureRoles,voucherShardHistoricalRoot,voucherShardReleaseRows,createSynthetic197,inspectSynthetic197,closeSynthetic197,createBackupAclBaseline,createFrozenAclBaseline,bindFrozenAclPrefixLedger,frozenArchiveIsolation,assertBackupAclBaseline,assertBackupAclTarget,getBackupAclTargetIdentity,runBackupAclTargetSql,runBackupAclTargetPrisma,enableSyntheticAdminPeer,enableSyntheticOwnerScram,bindSyntheticArchiveScram,bindSyntheticRuntimeScram,createSyntheticBackupReader,createOnlineBackupReader,createFrozenBackupReader,requireBackupReaderOid,runSyntheticFunded354,runSyntheticPaymentFresh,runSyntheticFundV7,verifySyntheticPaymentRetained,runSyntheticRemainingSchemas354,runSyntheticRemainingFunds354,captureIssue413MultiWitness,verifyIssue413MultiWitness,verifySyntheticExpenseRecovery,issueSyntheticExpenseRecoveryProof,consumeSyntheticExpenseRecoveryProof,syntheticRecoveryExpectedLedger,verifySyntheticRecoveryOutside289,verifySyntheticRecoveryOutside354,captureIssue413ExpenseCheckpoint,captureIssue413SignedCheckpoint,captureIssue413HistoricalCheckpoint,captureIssue413B7,verifyIssue413B7,captureIssue413History,verifyIssue413History,verifySyntheticExpenseRetained,stageSyntheticExpenseApp,adaptIssue413Spec,runSyntheticIssue413,closeBackupAclTarget});
+module.exports=Object.freeze({createVoucherShard197,runVoucherShardRecovery,voucherShardRecoveryLedger,voucherShardFixtureRoles,voucherShardHistoricalRoot,voucherShardReleaseRows,createSynthetic197,inspectSynthetic197,closeSynthetic197,createBackupAclBaseline,createFrozenAclBaseline,bindFrozenAclPrefixLedger,frozenArchiveIsolation,assertBackupAclBaseline,assertBackupAclTarget,getBackupAclTargetIdentity,runBackupAclTargetSql,runBackupAclTargetPrisma,enableSyntheticAdminPeer,enableSyntheticOwnerScram,bindSyntheticArchiveScram,bindSyntheticRuntimeScram,createSyntheticBackupReader,createOnlineBackupReader,createFrozenBackupReader,requireBackupReaderOid,runSyntheticFunded354,runSyntheticPaymentFresh,runSyntheticFundV7,fundV7ReplicaParameterPlan,verifySyntheticPaymentRetained,runSyntheticRemainingSchemas354,runSyntheticRemainingFunds354,captureIssue413MultiWitness,verifyIssue413MultiWitness,verifySyntheticExpenseRecovery,issueSyntheticExpenseRecoveryProof,consumeSyntheticExpenseRecoveryProof,syntheticRecoveryExpectedLedger,verifySyntheticRecoveryOutside289,verifySyntheticRecoveryOutside354,captureIssue413ExpenseCheckpoint,captureIssue413SignedCheckpoint,captureIssue413HistoricalCheckpoint,captureIssue413B7,verifyIssue413B7,captureIssue413History,verifyIssue413History,verifySyntheticExpenseRetained,stageSyntheticExpenseApp,adaptIssue413Spec,runSyntheticIssue413,closeBackupAclTarget});
 if(require.main===module&&process.argv[2]==='--match-online-backup-role'){
  try{
   need(process.argv.length===4&&!process.stdout.isTTY,'INPUT');

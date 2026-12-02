@@ -1930,6 +1930,7 @@ export class ClearingService {
       throw new ConflictException("V1 冻结补充覆盖必须绑定唯一目标 revision");
     }
     const targetRevisionId = [...targetRevisionIds][0]!;
+    // The case is locked. The reconciliation writer locks and rechecks the revision before appending coverage.
     const [target] = await tx.$queryRaw<Array<{
       itemId: string;
       revisionNo: number;
@@ -1938,7 +1939,6 @@ export class ClearingService {
       FROM "ClearingReconciliationRevision" revision
       WHERE revision.id = ${targetRevisionId}
         AND revision."clearingCaseId" = ${clearingCase.id}
-      FOR UPDATE
     `);
     if (!target) {
       throw new ConflictException("V1 冻结补充覆盖目标 revision 已漂移");

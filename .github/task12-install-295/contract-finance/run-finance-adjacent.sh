@@ -52,17 +52,46 @@ if(expenseProfile) {
 JS
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/jg-finance-adjacent-$lane.XXXXXXXX")
 node - "$plan/finance-adjacent-profiles.json" "$prior" "$workspace" "$lane" "$root" "$sha" "$work" ${mode_args[@]+"${mode_args[@]}"} > "$work/mounts.tsv" <<'JS'
-const [pins,prior,workspace,lane,repo,sha,work,mode]=process.argv.slice(2),profile=require(pins)[lane];
+const [pins,prior,workspace,lane,repo,sha,work,mode]=process.argv.slice(2);
+const profiles=require(pins),profile=profiles[lane];
 const fs=require('node:fs'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const hash=file=>digest(fs.readFileSync(file));
-const runner=prior+'/'+profile.runner;
+let runner=prior+'/'+profile.runner;
+let suite=profile.fixture?prior+'/fixtures/invoice-ledger.postgres.spec.ts':workspace+'/services/api/'+profile.suite;
 assert.equal(hash(runner),profile.runnerSha256);
-console.log(runner+'\t'+'/qualification/'+profile.runner);
-const suite=profile.fixture?prior+'/fixtures/invoice-ledger.postgres.spec.ts':workspace+'/services/api/'+profile.suite;
 assert.equal(hash(suite),profile.suiteSha256);
-if(profile.fixture)console.log(suite+'\t'+'/qualification/workspace/services/api/'+profile.suite);
+const voucher=mode==='--voucher-354';
+if(voucher && lane!=='pol279') {
+  const path=require('node:path');
+  const files=[[runner,profile.runner,'runnerSha256']];
+  if(profile.fixture || lane==='pol280') files.push([suite,path.basename(suite),'suiteSha256']);
+  for(const [source,name] of files) fs.copyFileSync(source,path.join(work,name),fs.constants.COPYFILE_EXCL);
+  const patch=path.join(path.dirname(pins),'finance-adjacent-354.patch');
+  const patched={
+    'fresh-owner289.cjs':'d2cddece19282042269fe6ce650e7a9a5eda3fd27b81285799eeb8d6369b02d1',
+    'invoice-ledger.postgres.spec.ts':'d4eb02aac3242c572818a863f5b29f3ee2d4aa97e8aac39a4ec2581a19c3b54f',
+    'pol280.cjs':'e30a1e4977a15cddf3fd4a22fe96b075dd4c3fe6f9f5a26efcf8fc600e942606',
+    'project-fund-dispute-postgresql.spec.ts':'4c74d39c3c5033c1de0e0a2d73d2656be5059a81c8652a137347093cc25427a8',
+  };
+  execFileSync('git',['apply','--no-index',...files.map(([,name])=>'--include='+name),patch],{cwd:work});
+  for(const [,name,key] of files) {
+    const target=path.join(work,name);
+    fs.chmodSync(target,0o644);
+    assert.equal(hash(target),patched[name],'FINANCE_354_FIXTURE');
+    profile[key]=patched[name];
+    if(key==='runnerSha256') runner=target;
+    else suite=target;
+  }
+}
+if(voucher) {
+  const bound=work+'/finance-adjacent-profiles.json';
+  fs.writeFileSync(bound,JSON.stringify(profiles),{flag:'wx'});
+  fs.chmodSync(bound,0o644);
+}
+console.log(runner+'\t'+'/qualification/'+profile.runner);
+if(profile.fixture || voucher&&lane==='pol280')console.log(suite+'\t'+'/qualification/workspace/services/api/'+profile.suite);
 if (mode!==undefined && profile.legacySeed) {
   const {revision,files}=profile.legacySeed;
   const dir='services/api/src/fund-execution/';
@@ -129,7 +158,11 @@ fingerprint=$(cat "$build/context.sha256")
 [[ $(node "$finance/context-sha.cjs" "$prepared/prepared/context" "$build/Dockerfile" "$prepared/source.json") == "$fingerprint" ]] || exit 65
 
 product="$prepared/prepared/product/intermediate"; finance_entry="$plan/finance-adjacent-entry.cjs"
-if [[ ${6:-} == --voucher-354 ]]; then product="$workspace"; finance_entry="$work/candidate/finance-adjacent-entry-354.cjs"; fi
+profiles="$plan/finance-adjacent-profiles.json"
+if [[ ${6:-} == --voucher-354 ]]; then
+  product="$workspace"; finance_entry="$work/candidate/finance-adjacent-entry-354.cjs"
+  profiles="$work/finance-adjacent-profiles.json"
+fi
 args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-drop ALL
   --security-opt no-new-privileges --user postgres --init --pids-limit 256 --memory 4g
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m
@@ -142,7 +175,7 @@ args=(--platform linux/amd64 --rm --pull never --network none --read-only --cap-
   --mount "type=bind,src=$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql,dst=/qualification/multi-witness.sql,readonly"
   --mount "type=bind,src=$installer,dst=/qualification/installer.cjs,readonly"
   --mount "type=bind,src=$finance_entry,dst=/qualification/finance-adjacent-entry.cjs,readonly"
-  --mount "type=bind,src=$plan/finance-adjacent-profiles.json,dst=/qualification/finance-adjacent-profiles.json,readonly")
+  --mount "type=bind,src=$profiles,dst=/qualification/finance-adjacent-profiles.json,readonly")
 if [[ ${6:-} == --upward-archive-332 || ${6:-} == --historical-settlement-334 || -n $expense_profile ]]; then
   source_file="$plan/upward-archive-332-profile.cjs"; if [[ ${6:-} == --voucher-354 ]]; then source_file="$work/candidate/upward-archive-332-profile.cjs"; fi
   args+=(--mount "type=bind,src=$source_file,dst=/qualification/upward-archive-332-profile.cjs,readonly")

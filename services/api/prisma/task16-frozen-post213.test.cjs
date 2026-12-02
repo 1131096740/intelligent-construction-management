@@ -21,6 +21,15 @@ test('post213 preserves the frozen source and binds the actual owner and file ca
  assert.match(online,/a\.grantee<>snapshot\.owner_oid OR a\.grantor<>snapshot\.owner_oid/u);
  assert.match(sql,/a\.grantee NOT IN \(snapshot\.application_oid,current_setting\('jg\.post213_backup_reader_oid'\)::oid\) OR a\.privilege_type<>'SELECT' OR a\.is_grantable/u);
  assert.throws(()=>module.exports.renderFrozenPost213({source,earlyReceipt,baseline,readerProof,appName:"x';SELECT 1",pendingSha:'d'.repeat(64)}),/INPUT/u);
- const frozen=module.exports.renderFrozenPost213({source,earlyReceipt,baseline:{...baseline,scope:'FROZEN_BACKUP'},readerProof,appName:'app',pendingSha:'d'.repeat(64)});
- assert.match(frozen,/a\.grantee<>snapshot\.owner_oid OR a\.grantor<>snapshot\.owner_oid/u);
+ const privileges=['DELETE','INSERT','SELECT','UPDATE'];
+ const captured={...baseline,scope:'FROZEN_BACKUP',
+  entries:privileges.map(privilege=>({name:'FileObject',kind:'r',column:null,ownerName:'owner',grantorName:'owner',privilege,grantable:false})),
+  effectiveTablePrivileges:privileges.map(privilege=>({object:'FileObject',kind:'table',privilege,grantable:false}))};
+ const render=baseline=>module.exports.renderFrozenPost213({source,earlyReceipt,baseline,readerProof,appName:'app',appOid:'202',pendingSha:'d'.repeat(64)});
+ const frozen=render(captured);
+ assert.match(frozen,/LOCK TABLE public\."FileObject",public\."ContractEconomicReviewFileReference" IN ACCESS EXCLUSIVE MODE NOWAIT/u);
+ assert.match(frozen,/a\.grantee<>current_setting\('jg\.post213_backup_reader_oid'\)::oid OR a\.privilege_type<>'SELECT' OR a\.is_grantable/u);
+ assert.match(frozen,/app\.oid=ANY\(snapshot\.file_caller_oids\)/u);
+ assert.match(frozen,/'DELETE,INSERT,SELECT,UPDATE'/u);
+ assert.match(render({...captured,entries:captured.entries.map(r=>({...r,grantable:true}))}),/app\.rolconnlimit=0/u);
 });

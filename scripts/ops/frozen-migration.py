@@ -468,7 +468,7 @@ def private_file_sha256(path):
 
 
 def capture_frozen_database(guard, target, identity, backup_root):
-    """Run the fixed read-role dump in an empty private directory.
+    """Run the frozen instance-bound local maintenance dump in an empty private directory.
 
     The result is not a restore or same-point acceptance receipt.
     """
@@ -483,14 +483,14 @@ def capture_frozen_database(guard, target, identity, backup_root):
     backup_target, _, backup_env = parse_url(source)
     if backup_target != target:
         raise ValueError('backup target mismatch')
-    guard()
-    if query(backup_env, IDENTITY_SQL) != identity:
+    instance = guard()
+    if (not isinstance(instance, str) or not re.fullmatch('[a-f0-9]{64}', instance) or
+            query(backup_env, IDENTITY_SQL) != identity):
         raise ValueError('backup instance mismatch')
-    run(['/bin/bash', str(ROOT / 'scripts/ops/db-backup.sh')], dict(ENV,
-        DATABASE_ENV_FILE=str(BACKUP_DATABASE_ENV), DB_BACKUP_READ_ONLY_ROLE_REQUIRED='true',
-        DB_BACKUP_OFFSITE_REQUIRED='false', BACKUP_DIR=str(root)))
-    guard()
-    if private_file_sha256(BACKUP_DATABASE_ENV) != config_sha or query(backup_env, IDENTITY_SQL) != identity:
+    run(['/bin/bash', str(ROOT / 'scripts/ops/db-backup.sh'), '--maintenance-peer', instance],
+        dict(ENV, DB_BACKUP_OFFSITE_REQUIRED='false', BACKUP_DIR=str(root)))
+    if (guard() != instance or private_file_sha256(BACKUP_DATABASE_ENV) != config_sha or
+            query(backup_env, IDENTITY_SQL) != identity):
         raise ValueError('backup source changed')
     dumps = list(root.glob('jiangkong-*.dump'))
     if len(dumps) != 1:

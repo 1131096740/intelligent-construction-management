@@ -1,42 +1,26 @@
 # 正式数据库备份身份与恢复验证
 
-当前契约采用独立只读备份连接。完整备份必须包含受保护的
-`OperatingLedgerWriteSecret`、`OperatingLedgerWriteContext`；API 运行角色仍不得直接读取它们。
-本契约不改变 Schema、应用角色、归零保护或生产激活门。
+## 单库维护备份
 
-## 连接与文件
+#427 升级后的整库逻辑备份由服务器本机的操作系统账户 `postgres` 经 Unix socket 执行。正式的日备入口是 `run-production-db-backup.sh`，部署前与冻结采集均使用同一份 `maintenance-peer-backup.py`。在真实隔离副本完成升级、用新入口整库导出并实际恢复到第二个空库、核对通过后，才安装新日备包并执行生产切换。
 
-| 用途 | 正式文件 | 读取范围 |
-| --- | --- | --- |
-| 独立数据库备份连接 | `/etc/jiangkong/db-backup-database.env` | 唯一 `DATABASE_URL`，文件为备份进程所有、0600、普通非符号链接文件 |
-| 业务对象隔离元数据 | `/etc/jiangkong/api.env` | 只解析唯一 `COS_BUCKET`，不采用其中的数据库连接、不执行文件内容 |
-| 独立 COS 备份凭据 | `/etc/jiangkong/db-backup.env` | 沿用既有白名单、私有备份 bucket、校验上传与留存规则 |
+维护入口固定核验主机、PostgreSQL 16、数据库系统标识与业务库名形成的指纹。通过 `/var/run/postgresql` 端口 5432 验证数据库收到 `postgres` 的本地 peer 认证，开启只读事务，使用同版本的 `pg_dump --format=custom` 导出整个业务库。冻结调用还绑定停写守卫取得的库 OID 与实例启动时间。导出前后均复核目标。归档包含业务表、受保护的控制数据和数据库对象定义。业务运行角色及清单读取角色的原有限制继续生效。
 
-`run-production-db-backup.sh` 使用 `DB_BACKUP_DATABASE_ENV_FILE`，默认上述独立数据库文件。
-旧 `DATABASE_ENV_FILE` 或继承的 `DATABASE_URL`/`PG_DATABASE_URL` 不能替代它。
-部署前备份也使用 `DB_BACKUP_DATABASE_ENV_FILE`；`BUSINESS_ENV_FILE` 对应 API 文件，保留业务
-bucket 拒绝规则。缺少文件、权限不符或解析失败即停止，不回退到 API/owner 连接。
+定时任务使用 0700 私有目录、0600 临时文件、原子发布、同目录校验文件和既有 COS 上传回执。整库数据及角色材料保存在受限目录，终端和对外回执只登记校验与恢复结果。接替 03:00 日备时，按原维护窗口保存实际安装包的旧字节和摘要，安装含 Python 导出程序的新包。02:30 旧任务有独立入口，按现场调度另行确认其切换及保留的历史归档。
 
-正式入口强制 `DB_BACKUP_READ_ONLY_ROLE_REQUIRED=true`。角色预检运行在只读事务中，只读
-系统目录，不创建角色、不执行 grant；拒绝 superuser、数据库创建/角色创建/复制/BYPASSRLS
-能力、数据库或用户 schema 创建权、用户表所有权、直接或继承的表写权限及序列 USAGE/UPDATE。
-所有用户 schema 的表/序列均须具备完整 SELECT。RLS 等 pg_dump 拒绝仍按失败处理，不排除表或
-生成部分成功收据。该预检不是独立控制面签发或正式 Schema 兼容收据。
+| 用途 | 本机入口或配置 |
+| --- | --- |
+| 维护身份只读预检 | `/usr/bin/python3 -I -B scripts/ops/maintenance-peer-backup.py --check`，输出库指纹 |
+| 整库生产日备和异机核验 | 以 root 执行已安装的 `run-production-db-backup.sh` |
+| 原 197 条迁移时的只读备份与文件清单 | `/etc/jiangkong/db-backup-database.env`，独立读取角色、私有 0600；仅在该角色实际具有完整 SELECT 时用于旧整库入口 |
+| 业务附件桶识别 | `/etc/jiangkong/api.env` 的 `COS_BUCKET` |
+| 异机归档凭据及留存 | `/etc/jiangkong/db-backup.env`，专用私有桶、原有校验与留存 |
 
-独立角色的名称、目标数据库、对象创建者与未来对象读取授权由 operator 在新生产授权中锁定。
-需要让其读取全部待备份用户表及序列，而不授予业务写权限、对象所有权或应用受控写函数权限。
-本交付不自动配置角色、设置口令或修改 default privileges；如既有权限/继承/RLS 与契约冲突，停止
-并单独审查。密钥、数据库连接和环境文件原文不进入日志或 Git。
+真实副本在只读根文件系统和私有 socket 的无网络容器内，用 `--rehearsal-dump`、固定库 `rehearsal`、端口 55432 及本次实例指纹调用同一导出程序。恢复验收包括升级前后的业务账与附件引用、受保护数据、角色权限和归档对象。正式冻结还须验证同一停写点的实际附件版本和字节。见[切换包](../progress/2026-11-30-issue-427-cutover-packet.md)。
 
-数据库客户端只接收固定服务别名，连接参数由 `private-libpq-service.mjs` 写入本次独占0700
-临时目录；服务文件和口令文件均0600。口令不放入客户端参数或 `PGPASSWORD`，客户端不继承
-`DATABASE_URL`、`PG_DATABASE_URL`、`PGDATABASE`。显式口令使用本次私有passfile并清除继承的
-`PGPASSWORD`；无口令连接保留原有libpq认证来源。正常结束及失败退出均清理临时文件。
-必须随脚本安装该helper，并预检可用Node20；离线备份也需要Node。支持单主机URI及libpq
-键值连接，保留查询选项和转义口令。URI中的原始 `#`、ASCII空白/控制字符及会被WHATWG
-正规化的点路径拒绝；需用 `%23` 表示数据库名或选项中的 `#`。编码点路径同样不能静默改库。
-其他无法安全表示的换行值、嵌套service等输入拒绝，不回退身份。
-SIGKILL或宿主故障可能留下私有临时目录，需要按本轮所有权确认后处理，不能宣称必定清理。
+## 旧只读备份连接
+
+旧连接经 `private-libpq-service.mjs` 向 libpq 提供私有服务文件。单独运行 `db-backup.sh` 并指定 `DB_BACKUP_READ_ONLY_ROLE_REQUIRED=true` 时，原严格预检要求对象完整 SELECT，并拒绝能够写入、管理角色或取得对象所有权的身份。维护窗口允许的清单读取角色仍须通过无写入、无对象所有权和无受保护函数执行权的检查。安装新版时无需向它授予敏感表的读取权限。
 
 ## 本地验证
 
@@ -49,7 +33,7 @@ pnpm verify:db-backup-read-role:local --receipt <new-absolute-local-receipt.json
 验证真实完整 dump/独立恢复、控制面表与 bigint 精度、API 拒读、危险身份/写权限拒绝、RLS 失败清理
 和 root 入口连接分离。它不验证真实 COS 上传、不替代原完整17门或自然 Cron 运行收据。
 
-## 当前生产差距与执行顺序
+## 2026 年 10 月的只读身份迁移记录
 
 2026-10-10 的已授权只读快照：正式仓库 `56fd5243`，API停止，配置冻结all；正式PG16有171项
 成功迁移，缺当前候选的第172项模板快照迁移；最新备份三件套为9月20日，今日无dump，监控inactive。

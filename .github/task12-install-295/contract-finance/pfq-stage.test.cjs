@@ -27,9 +27,9 @@ test('354 PFQ retains exactly the original physical rollback record',()=>{
   assert.equal(result.status,0,result.stderr);
   const recovery=require(join(directory,'task12-pfq-recovery.cjs'));
   const installer=readFileSync(join(directory,'installer.cjs'),'utf8');
-  assert.match(installer,/retained \? retained\.expectedLedger\(expected,size\) : expected\.slice\(0,size\)/u);
-  assert.match(installer,/voucher354Forward=\{count:354,ledgerSha256:hash\(JSON\.stringify\(qualifiedLedger\)\)/u);
-  assert.match(installer,/pfqObserved354=\{rows:current\.ledger\.length,sha256:hash\(JSON\.stringify\(current\.ledger\)\)/u);
+  assert.match(installer,/runVoucherShardRecovery\('pfq',/u);
+  assert.match(installer,/voucherShardRecoveryLedger\(plan\.shardRecoveryLane,rows,count\)/u);
+  assert.match(installer,/receipt\['pfqObserved'\+count\]=\{rows:seen\.count,sha256:seen\.sha256\}/u);
   const ledger=Array.from({length:354},(_,i)=>({name:`migration_${i}`,sha256:'a'.repeat(64),finished:true,rolledBack:false}));
   ledger[114]={name:'20260802010000_project_financing_quota_request_idempotency',
     sha256:'d3d0d07a6cc9a49da1cca1478822a873fad7c7324b9d189e2a55a4d3f57bfe61',finished:true,rolledBack:false};

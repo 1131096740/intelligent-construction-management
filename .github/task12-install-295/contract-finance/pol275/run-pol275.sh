@@ -102,6 +102,12 @@ fi
 install -m 0644 "$evidence" "$work/pol275-original-evidence.cjs"
 if [[ $lane == warm ]]; then
   install -m 0644 "$pol/warm-current.spec.ts" "$work/warm-current.spec.ts"
+  if (( count == 354 )); then
+    git -C "$work" apply "$plan/warm-business-354.patch"
+    chmod 0644 "$work/pol275.cjs" "$work/warm-current.spec.ts"
+    check "$work/pol275.cjs" 41cf912a75319ffe74198b9c04aff2de3cdcd05d40675454221a88382ee73f55
+    check "$work/warm-current.spec.ts" 7ec33772b24039eb8cd89d4b87a65d0d96c4d17a3f6784e86aaa4f8c844fd67a
+  fi
 else
   install -m 0644 "$pol/collision-observation.cjs" "$work/collision-observation.cjs"
 fi

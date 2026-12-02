@@ -1,0 +1,120 @@
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def stage(overlay):
+    plan = Path(__file__).resolve().parent.parent
+    repo = plan.parents[2]
+    originals = {}
+
+    def read(relative):
+        name = 'services/api/' + relative
+        originals[name] = (overlay/name).read_bytes()
+        return originals[name].decode()
+
+    def write(relative, data):
+        (overlay/'services/api'/relative).write_text(data)
+
+    def replace(text, before, after, count=1):
+        if text.count(before) != count:
+            raise ValueError('BANK354_ROLE_SOURCE')
+        return text.replace(before, after)
+
+    # Keep the original bank-only activation and use the bank's exact candidate database witness.
+    support = 'src/database/contract-finance-owned.test-support.ts'
+    old = read(support)
+    with tempfile.TemporaryDirectory(prefix='jg-bank-354-') as tmp:
+        out = Path(tmp)/'material'
+        subprocess.run([sys.executable, str(plan/'stage-payment-execution.py'),
+                        str(repo/'.github/task12-install-290/payment'), str(plan/'common'), str(out), '--voucher-354'], check=True)
+        candidate = (out/'contract-finance-owned.test-support.ts').read_text()
+    query = '  const [observed] = await client.$queryRaw'
+    bank_flags='  const profiles = '
+    base=r'const ledgerSha256 = "[a-f0-9]{64}";'
+    if (old.count(query)!=1 or candidate.count(query)!=1 or old.count(bank_flags)!=1 or
+        re.sub(base,'',old.split(bank_flags)[0])!=re.sub(base,'',candidate.split(query)[0]) or
+        len(re.findall(base,candidate))!=1 or len(re.findall(base,old))!=1):
+        raise ValueError('BANK354_LEDGER_SOURCE')
+    configured = candidate.index('  const configured = process.env.JG_CONTRACT_FINANCE_LEDGER;')
+    count = candidate.index('  const count = Number(configured ?? 295);',configured)
+    candidate = candidate[:configured] + '  const count = Number("354");' + candidate[count+len('  const count = Number(configured ?? 295);'):]
+    write(support,candidate[:candidate.index(query)]+old[old.index(bank_flags):old.index(query)]+candidate[candidate.index(query):])
+
+    owner = '(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database())'
+    fixture = 'prisma/contract-bank-runtime-fixture.cjs'
+    text = read(fixture)
+    text = replace(text, 'current_user::regrole::oid <> 10', 'current_user::regrole::oid <> '+owner+' OR current_user::regrole::oid = 10', 2)
+    text = replace(text, 'p.proowner=10', 'p.proowner='+owner)
+    write(fixture,text)
+
+    spec = 'src/database/project-affiliate-company-contract-db.spec.ts'
+    text = read(spec)
+    for before, after, times in (
+        ('p.proowner=10', 'p.proowner='+owner, 2),
+        ('current_user::regrole::oid=10', 'current_user::regrole::oid='+owner+' AND current_user::regrole::oid<>10', 2),
+        ('a.grantee<>10','a.grantee<>'+owner,1),
+    ):
+        text=replace(text,before,after,times)
+    first=text.index('    const role = `finance_runtime_')
+    end=text.index('    if (owned)',first)
+    if text[first:end].count('CREATE ROLE')!=1:raise ValueError('BANK354_WRITER_SETUP')
+    text=text[:first]+'''    const role = "finance_runtime_"+database.slice("jg_task01_".length);
+    const password = process.env.JG_BANK_354_WRITER_SECRET!;
+    const [registered] = await prisma.$queryRaw<Array<{oid:string}>>`SELECT to_regrole(${role})::oid::text AS oid`;
+    expect(registered.oid).toBe(process.env.JG_BANK_354_WRITER_OID);
+'''+text[end:]
+    first=text.index('    const untrusted = `finance_untrusted_')
+    end=text.index('    for (const command of [',first)
+    if text[first:end].count('CREATE ROLE')!=1:raise ValueError('BANK354_DENIAL_SETUP')
+    text=text[:first]+'''    const deniedUrl = new URL(databaseUrl!);
+    const untrusted = "finance_untrusted_"+deniedUrl.pathname.slice("/jg_task01_".length);
+    deniedUrl.username = untrusted;
+    deniedUrl.password = process.env.JG_BANK_354_DENIAL_SECRET!;
+    const deniedClient = new PrismaClient({datasources:{db:{url:deniedUrl.toString()}}});
+    try {
+      const [identity] = await deniedClient.$queryRaw<Array<{role:string; oid:string}>>`SELECT current_user AS role,current_user::regrole::oid::text AS oid`;
+      expect(identity).toEqual({role:untrusted,oid:process.env.JG_BANK_354_DENIAL_OID});
+'''+text[end:]
+    before='''    ]) await expect(prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE ${untrusted}`);
+      await tx.$queryRaw(command);
+    })).rejects.toThrow("permission denied for function");'''
+    text=replace(text,before,'''    ]) await expect(deniedClient.$queryRaw(command)).rejects.toThrow("permission denied for function");
+    } finally { await deniedClient.$disconnect(); }''')
+    write(spec,text)
+
+    runner = 'prisma/contract-finance-owned-ci.cjs'
+    text=read(runner)
+    for name,expression in [('bank-backup','contract_backup'),('bank-runtime','${role}')]:
+        original="    CREATE ROLE "+expression+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '${password}';"
+        text=replace(text,"  await context.sql(`\n    BEGIN;\n"+original,
+                     "  context.fixtureRoles.create('"+name+"',password);\n  await context.sql(`\n    BEGIN;")
+    original='''    DROP OWNED BY ${roles};
+    DROP ROLE ${roles};
+    COMMIT;
+  `);'''
+    text=replace(text,original,'''    COMMIT;
+  `);
+  const suffix=context.database.slice('jg_task01_'.length);
+  const kinds=new Map([['contract_runtime','bank-runtime'],['finance_runtime_'+suffix,'bank-writer'],['finance_untrusted_'+suffix,'bank-untrusted']]);
+  if(names.some(role=>!kinds.has(role)))throw Error('BANK354_ROLE_CLEANUP');
+  for(const role of names)context.fixtureRoles.drop(kinds.get(role));''')
+    text=replace(text,'''    DROP OWNED BY contract_backup;
+    DROP ROLE contract_backup;
+    COMMIT;
+  `);''','''    COMMIT;
+  `);
+  context.fixtureRoles.drop('bank-backup');''')
+    text=replace(text,'[count===353?"JG_BANK_EXACT_353"', '[(count===354||count===353)?"JG_BANK_EXACT_353"')
+    anchor="    receipt.stages.push('BANK_295_ORIGINAL_FULL_JEST');"
+    text=replace(text,anchor,anchor+'''
+    env.JG_BANK_354_WRITER_SECRET=randomUUID();
+    env.JG_BANK_354_DENIAL_SECRET=randomUUID();
+    env.JG_BANK_354_WRITER_OID=context.fixtureRoles.create('bank-writer',env.JG_BANK_354_WRITER_SECRET);
+    env.JG_BANK_354_DENIAL_OID=context.fixtureRoles.create('bank-untrusted',env.JG_BANK_354_DENIAL_SECRET);
+    await context.sql(`GRANT CONNECT ON DATABASE ${context.database} TO finance_untrusted_${context.database.slice('jg_task01_'.length)};`);''')
+    write(runner,text)
+    return originals

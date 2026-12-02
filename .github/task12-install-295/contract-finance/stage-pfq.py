@@ -6,6 +6,74 @@ import shutil
 import subprocess
 import sys
 
+
+def bind_pfq_354(out):
+    from stage_voucher_recovery import bind_recovery
+
+    # The pinned PFQ material owns its original 114/115 fixtures, their
+    # migration/resolve operations and the business callback. The candidate
+    # owns the single database, its administrator, and the 197→354 installation.
+    donor = (out/'installer.cjs').read_text()
+    installer = bind_recovery((out/'candidate/installer.cjs').read_text())
+
+    def section(start, end):
+        head = donor.index(start)
+        return donor[head:donor.index(end, head + len(start))]
+
+    def replace(text, old, new):
+        if text.count(old) != 1:
+            raise SystemExit('PFQ_354_CANDIDATE_ANCHOR: ' + old[:80])
+        return text.replace(old, new, 1)
+
+    def before(anchor, material):
+        nonlocal installer
+        installer = replace(installer, anchor, material + anchor)
+
+    before('async function migrateNativeTask16(', section('const pfqRecoveryModule=', 'async function migrateNativeTask16('))
+    before('   ...(historicalNegative||historicalValid?[109,110]:[]),',
+           '   ...(plan.recoveryProfile?[114,115]:[]),...(plan.pfqPositive?[plan.pfqPositive.prefix]:[]),\n')
+    before('  const plan = {runId, database, historical,', section('  const pfqMode=', '  const plan = {'))
+    before('    ...(profileUpgrade?{profileUpgrade:receipt,profileSchema:schema.bytes}:{})};',
+           section('    ...(pfqPositiveModes.includes(pfqMode)', '    ...(profileUpgrade?'))
+    original_log = section('    const observePfqFailure = plan.recoveryProfile ?', '    const installed=await installHistory(')
+    before('    const history = await installHistory(', original_log.replace('const observePfqFailure =', 'plan.observePfqFailure ='))
+    before('    ...(allowFailure && {scopePermissionDenied:', '    ...(allowFailure ? {stderr:result.stderr??""} : {}),\n')
+
+    preparation = section(' let retainedIdentity;', ' const profileIdentity=plan.profileUpgrade?')
+    preparation = replace(preparation, 'retained && await retained.recover({', """plan.recoveryProfile &&
+   await fromHistory('./task16-backup-acl-baseline.cjs').runVoucherShardRecovery('pfq',{""")
+    preparation = preparation.replace('observePfqFailure', 'plan.observePfqFailure')
+    preparation = replace(preparation, '  receipt.pfqRecovery=recovery.receipt;',
+                          "  plan.shardRecovery=recovery;plan.shardRecoveryLane='pfq';\n  receipt.pfqRecovery=recovery.receipt;")
+    before(' const profileIdentity=plan.profileUpgrade?', preparation)
+    before('   if(receipt?.retainedPayment)need(equal(prefixIdentity,receipt.retainedPayment.identity)',
+           "   if(retainedIdentity)need(equal(prefixIdentity,retainedIdentity),'PFQ_HISTORY_IDENTITY');\n")
+    before('          if (count>=334) { if(candidate354',
+           """          if ([346,349,350,352,353,354].includes(count)) {
+            const seen=plan.shardRecovery ? plan.shardRecoveryObserved.get(count)
+              : {count:current.ledger.length,sha256:hash(JSON.stringify(current.ledger))};
+            receipt['pfqObserved'+count]={rows:seen.count,sha256:seen.sha256};
+          }
+""")
+    app_gate = section("    if(pfqMode==='--pfq-app-289-local'){", '    if (consume) {')
+    before('    if (consume) {\n      let active = true;', app_gate.replace('migrationLedgerMatches(', 'equal('))
+    installer += '\n' + section('async function withPfq(', 'module.exports.voucher354CashMatches')
+    (out/'installer.cjs').write_text(installer)
+
+    spec_path = out/'project-financing-quota-concurrency.owned282.spec.ts'
+    spec = spec_path.read_text()
+    old_hash = hashlib.sha256(spec.encode()).hexdigest()
+    spec = replace(spec, 'identity.ownerOid !== "10"', 'identity.ownerOid === "10" || !/^[1-9][0-9]{0,9}$/u.test(identity.ownerOid)')
+    spec_path.write_text(spec)
+    app_path = out/'task12-pfq-app.cjs'
+    app = replace(app_path.read_text(), old_hash, hashlib.sha256(spec.encode()).hexdigest())
+    app = replace(app, 'current_user::regrole::oid=10', 'current_user::regrole::oid=d.datdba')
+    app = replace(app, 'd.datdba=10', 'd.datdba<>10')
+    app = replace(app, 'observed.systemIdentifier===receipt.databaseIdentity.systemIdentifier',
+                  'observed.ownerOid===receipt.databaseIdentity.ownerOid&&observed.systemIdentifier===receipt.databaseIdentity.systemIdentifier')
+    app_path.write_text(app)
+
+
 mode = sys.argv[5] if len(sys.argv) == 6 else None
 if mode == '--voucher-354':
     historical, archive, common, output = sys.argv[1:5]
@@ -15,6 +83,9 @@ if mode == '--voucher-354':
                     str(Path(archive)/'payment'), common, str(out/'candidate'), '--voucher-354'], check=True)
     subprocess.run(['git','apply','--unidiff-zero',str((Path(__file__).parent/'pfq-354.patch').resolve())],cwd=out,check=True)
     if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '3637379e6a57cda0934e80ce19e726ed0aa2502cdd5a84ab10328cc4d65912d1':
+        raise SystemExit('PFQ_354_ORIGINAL_INSTALLER_PREIMAGE')
+    bind_pfq_354(out)
+    if hashlib.sha256((out/'installer.cjs').read_bytes()).hexdigest() != '2e17f83ff939d4dcefc782c283b14c4c6175edee312a014607f211f2c7e7d6cd':
         raise SystemExit('PFQ_354_INSTALLER_POSTIMAGE')
     entry=out/'entry.cjs'; text=entry.read_text()
     for before,after in [

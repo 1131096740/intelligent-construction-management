@@ -93,6 +93,11 @@ if [[ "$BACKUP_RUN_AS_ROOT" != true && "$BACKUP_RUN_AS_ROOT" != false ]]; then
 fi
 
 run_pre_migration_backup() {
+  if [[ -z "${REPO_ROOT_OVERRIDE:-}" ]]; then
+    sudo --non-interactive env BUSINESS_ENV_FILE="$API_ENV_FILE" DB_BACKUP_ENV_FILE="$DB_BACKUP_ENV_FILE" \
+      BACKUP_DIR="$BACKUP_DIR" "$REPO_ROOT/scripts/ops/run-production-db-backup.sh"
+    return
+  fi
   if [[ "$BACKUP_RUN_AS_ROOT" == true ]]; then
     sudo --non-interactive env -u DATABASE_URL -u PG_DATABASE_URL \
       DATABASE_ENV_FILE="$DB_BACKUP_DATABASE_ENV_FILE" \

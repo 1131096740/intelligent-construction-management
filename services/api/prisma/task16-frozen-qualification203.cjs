@@ -311,6 +311,32 @@ function renderSyntheticEventAdmin203(proof,{source,baseline,identity,earlyRecei
   DROP EVENT TRIGGER ${start}; DROP EVENT TRIGGER ${end}; END $event$; COMMIT;`;
  return Object.freeze({create,drop});
 }
+// The production owner's table defaults give the API CRUD. These new archive
+// tables each have a narrower, explicit grant in the original migration recipe.
+function restrictNewArchiveTableDefaults(stage,appOid,ownerOid){
+ const tables={
+  204:['ContractArchiveEvidenceFile'],
+  205:['jg_contract_direct_pending_binding_v1'],
+  213:['jg_contract_direct_review_retention_binding_v1','jg_contract_direct_archive_binding_v1',
+   'jg_contract_direct_archive_retention_binding_v1','ContractEconomicReviewFileReference'],
+ }[stage];
+ if(!tables||![appOid,ownerOid].every(oid=>/^[1-9][0-9]{0,9}$/u.test(String(oid))&&BigInt(oid)<=0xffffffffn)||String(appOid)===String(ownerOid))throw Error('FROZEN_ACL203_INPUT');
+ return `DECLARE new_table text; target oid; BEGIN
+  FOREACH new_table IN ARRAY ARRAY[${tables.map(name=>"'"+name+"'").join(',')}] LOOP
+   target:=format('public.%I',new_table)::regclass;
+   IF EXISTS (SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+     WHERE c.oid=target AND a.grantee=${appOid}::oid AND a.privilege_type IN ('INSERT','UPDATE','DELETE')) THEN
+    IF EXISTS (SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+      WHERE c.oid=target AND a.grantee=${appOid}::oid AND
+       (c.relowner<>${ownerOid}::oid OR a.grantor<>c.relowner OR a.is_grantable OR a.privilege_type NOT IN ('SELECT','INSERT','UPDATE','DELETE') OR NOT EXISTS
+        (SELECT FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) x WHERE d.defaclrole=c.relowner AND d.defaclobjtype='r'
+          AND d.defaclnamespace IN (0,c.relnamespace) AND x.grantor=a.grantor AND x.grantee=a.grantee AND x.privilege_type=a.privilege_type AND NOT x.is_grantable)))
+    THEN RAISE EXCEPTION 'FROZEN_ARCHIVE_TABLE_DEFAULT'; END IF;
+    EXECUTE format('REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I FROM %I RESTRICT',new_table,pg_get_userbyid(${appOid}::oid));
+   END IF;
+  END LOOP;
+ END;`;
+}
 // Fixed 204 transaction hooks. This is a renderer only; admission and
 // installation require the caller to use the same synthetic capability.
 function renderSyntheticOwnerWindow(proof,{source,baseline,identity,earlyReceipt,schema,stage}){
@@ -327,6 +353,10 @@ function renderSyntheticOwnerWindow(proof,{source,baseline,identity,earlyReceipt
  if(!archive||!version||archive[3]!==identity.ownerOid||version[3]!==identity.ownerOid||![archive[0],version[0]].every(x=>/^[1-9][0-9]*$/u.test(x)))throw Error('FROZEN_CALLER203_PREIMAGE');
  const grants=renderSyntheticCallerAclFunction(proof,{source,baseline,identity,earlyReceipt,schema});
  const guards=renderSyntheticAcl203Guards(proof,{source,baseline,identity,earlyReceipt,stage});
+ const newTable=stage===204?'ContractArchiveEvidenceFile':'jg_contract_direct_pending_binding_v1';
+ if(record.preimage.relations.some(row=>row[1]===newTable))throw Error('FROZEN_CALLER203_PREIMAGE');
+ const restrictNewTable=baseline.scope==='FROZEN_PEER_PREFIX_NOT_ADMISSION'
+  ?restrictNewArchiveTableDefaults(stage,record.closure.appOid,identity.ownerOid):'';
  const binding=`IF session_user<>current_user OR current_user::regrole::oid<>${identity.ownerOid}::oid OR current_database()<>${JSON.stringify(identity.database).replaceAll('"',"'")} OR
   (SELECT oid FROM pg_database WHERE datname=current_database())<>${identity.databaseOid}::oid OR
   (SELECT datdba FROM pg_database WHERE datname=current_database())<>${identity.ownerOid}::oid OR
@@ -361,6 +391,7 @@ function renderSyntheticOwnerWindow(proof,{source,baseline,identity,earlyReceipt
   IF event_row.proowner<>${identity.ownerOid}::oid OR encode(sha256(convert_to(event_row.prosrc,'UTF8')),'hex')<>'${anchorHash}' THEN RAISE EXCEPTION 'FROZEN_EVENT204_ANCHOR'; END IF;
   ctl.actor_oid:=${identity.ownerOid}::oid;ctl.installer_oid:=${identity.ownerOid}::oid;ctl.namespace_oid:=to_regnamespace('public');ctl.application_oid:=${record.closure.appOid}::oid;
   ctl.file_caller_setting:='${fileList}';ctl.archive_oid:=${archive[0]}::oid;ctl.version_oid:=${version[0]}::oid;
+  ${restrictNewTable}
   FOREACH command IN ARRAY ${schema}.caller_acl_commands(${stage},ctl) LOOP EXECUTE command; END LOOP; ${guards.after}
   INSERT INTO ${schema}.events VALUES(2,pg_backend_pid(),pg_current_xact_id()::text);
  END $end$;
@@ -378,4 +409,4 @@ function renderSyntheticOwnerWindow(proof,{source,baseline,identity,earlyReceipt
 }
 function renderSyntheticOwner204(proof,input){return renderSyntheticOwnerWindow(proof,{...input,stage:204});}
 function renderSyntheticOwner205(proof,input){return renderSyntheticOwnerWindow(proof,{...input,stage:205});}
-module.exports=Object.freeze({qualification203Sql,validateQualification203,registryGrant203Sql,relativeAclPreimage203Sql,relativeAclPreimageGuard203Sql,relativeAclDirect204GuardSql,relativeAclDirectGuardSql,issueSyntheticCaller203Proof,issueSyntheticCaller204Proof,renderSyntheticAcl203Guards,renderSyntheticCallerAclFunction,renderSyntheticEventAdmin203,renderSyntheticOwner204,renderSyntheticOwner205});
+module.exports=Object.freeze({restrictNewArchiveTableDefaults,qualification203Sql,validateQualification203,registryGrant203Sql,relativeAclPreimage203Sql,relativeAclPreimageGuard203Sql,relativeAclDirect204GuardSql,relativeAclDirectGuardSql,issueSyntheticCaller203Proof,issueSyntheticCaller204Proof,renderSyntheticAcl203Guards,renderSyntheticCallerAclFunction,renderSyntheticEventAdmin203,renderSyntheticOwner204,renderSyntheticOwner205});

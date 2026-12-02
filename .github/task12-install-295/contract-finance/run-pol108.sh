@@ -107,7 +107,9 @@ for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof
   args+=(--mount "type=bind,src=$source_file,dst=/qualification/$file,readonly")
 done
 if [[ $count == 332 || $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
-  args+=(--mount "type=bind,src=$plan/upward-archive-332-profile.cjs,dst=/qualification/upward-archive-332-profile.cjs,readonly")
+  source_file="$plan/upward-archive-332-profile.cjs"
+  if [[ $count == 354 ]]; then source_file="$candidate/upward-archive-332-profile.cjs"; fi
+  args+=(--mount "type=bind,src=$source_file,dst=/qualification/upward-archive-332-profile.cjs,readonly")
 fi
 if [[ $count == 334 || $count == 346 || $count == 349 || $count == 350 || $count == 352 || $count == 353 || $count == 354 ]]; then
   for file in historical-takeover-333-profile.cjs historical-settlement-334-profile.cjs; do
@@ -155,7 +157,12 @@ docker run "${args[@]}" --entrypoint node "$image" /qualification/pol108-295-ent
   > "$work/private.stdout" 2> "$work/private.stderr" || exit_code=$?
 tail -n 1 "$work/private.stdout" > "$work/receipt.json"
 node -e '
-  const row=require(process.argv[1]); console.log(JSON.stringify(row));
+  const row=require(process.argv[1]);
+  if(row.failure){
+    const fixed=value=>typeof value==="string"&&/^[A-Z0-9_]{1,100}$/u.test(value)?value:"UNCLASSIFIED";
+    console.error("POL108_FAILURE",fixed(row.failure.stage),fixed(row.failure.code));
+  }
+  console.log(JSON.stringify(row));
   if(row.status!==("ORIGINAL_POL108_EXACT_"+process.argv[5]+"_PASSED")||row.sourceSha!==process.argv[2]||row.shard!==process.argv[3]||process.argv[4]!=="0")process.exit(1);
 ' "$work/receipt.json" "$sha" "$shard" "$exit_code" "$count" ||
   { printf "POL108_${count}_STOPPED %s %s\n" "$shard" "$work" >&2; exit 1; }
