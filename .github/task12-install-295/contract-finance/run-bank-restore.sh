@@ -255,16 +255,18 @@ mount_tree(){
 }
 readonly_mount "$prepared/prepared/product/predecessor" /qualification/product289
 product="$prepared/prepared/product/intermediate"
-if [[ $lane == bank && $mode == --voucher-354 ]]; then product="$prepared/prepared/context/workspace"; fi
+installer_inputs="$prepared"
+if [[ $mode == --voucher-354 ]]; then
+  if [[ $lane == restore ]]; then installer_inputs="$current_prepared"; fi
+  product="$installer_inputs/prepared/context/workspace"
+  readonly_mount "$installer_inputs/source.json" /qualification/contract-finance-source.json
+fi
 readonly_mount "$product" /qualification/product
 readonly_mount "$prepared/prepared/product/successor.sql" /qualification/successor.sql
 readonly_mount "$prepared/source.json" /qualification/hosted-source.json
-if [[ $lane == bank && $mode == --voucher-354 ]]; then
-  readonly_mount "$prepared/source.json" /qualification/contract-finance-source.json
-fi
-readonly_mount "$prepared/tails/20261119003600_fund_balance_notice_lock/migration.sql" /qualification/terminal.sql
-readonly_mount "$prepared/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql" /qualification/payout-terminal.sql
-readonly_mount "$prepared/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql" /qualification/multi-witness.sql
+readonly_mount "$installer_inputs/tails/20261119003600_fund_balance_notice_lock/migration.sql" /qualification/terminal.sql
+readonly_mount "$installer_inputs/tails/20261119003700_company_transfer_ordinary_loan_payout_checkpoints/migration.sql" /qualification/payout-terminal.sql
+readonly_mount "$installer_inputs/tails/20261119003800_company_transfer_ordinary_loan_multi_witness/migration.sql" /qualification/multi-witness.sql
 mount_tree "$plan/common" /qualification "$installer"
 if [[ $lane == bank ]]; then
   for file in named-bank-ci.cjs original-titles.json failure-projection.cjs; do
@@ -383,6 +385,7 @@ JS
     --upward-archive-332) readonly_mount "$plan/upward-archive-332-profile.cjs" /qualification/upward-archive-332-profile.cjs ;;
   esac
   if [[ $mode == --voucher-354 ]]; then
+    readonly_mount "$product/services/api/prisma" /qualification/workspace/services/api/prisma
     readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
     readonly_mount "$plan/finance-adjacent-payment-353.cjs" /qualification/finance-adjacent-payment-353.cjs
     readonly_mount "$plan/issue-ordered/post-business-checks.cjs" /qualification/issue-ordered/post-business-checks.cjs
