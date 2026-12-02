@@ -207,6 +207,16 @@ JS
           patch --batch --forward --fuzz=0 --silent "$spec" < "$plan/task398-text-direct-spec-353.patch"
           [[ $(sha256sum "$spec" | cut -d' ' -f1) == c238fc6996f42ab02dcc053e537e360c2dfa1e9993dd151c9fafd0b3443401e2 ]] || exit 65
         fi
+        if (( count == 354 )); then
+          node - "$spec" <<'JS'
+const fs=require('node:fs');
+const file=process.argv[2];
+const text=fs.readFileSync(file,'utf8');
+const count='process.env.TASK425_TEXT_FINANCE_353 === "1" ? 353';
+if(text.split(count).length!==2)throw Error('TASK425_354_ORIGINAL_LEDGER_ANCHOR');
+fs.writeFileSync(file,text.replace(count,'process.env.TASK425_TEXT_FINANCE_353 === "1" ? 354'));
+JS
+        fi
         chmod 0644 "$spec"
         overlay_files+=("$relative")
       fi

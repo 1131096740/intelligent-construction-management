@@ -104,11 +104,6 @@ text = replace(text, guard, '''    ${owned280 ? `IF EXISTS (SELECT FROM pg_catal
 fixture.write_text(text)
 
 cases = api / 'src/database'
-if lane == 'standard' and not registered_runtime:
-    finance_case = cases / 'task16-text-agreement-payments.http.pg.spec.ts'
-    finance_case.write_text(replace(finance_case.read_text(),
-        'process.env.TASK425_TEXT_FINANCE_353 === "1" ? 353',
-        'process.env.TASK425_TEXT_FINANCE_353 === "1" ? 354'))
 restricted = """system_user=('scram-sha-256:'||session_user::text)
           AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE r.oid=current_user::regrole::oid AND r.oid<>10
             AND r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))"""
