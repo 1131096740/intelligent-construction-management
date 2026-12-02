@@ -73,7 +73,12 @@ test('copy and frozen production compare business facts once across the upgrade;
  const resource={
   createFrozenAclBaseline:()=>baseline,createFrozenBackupReader:()=>({}),requireBackupReaderOid:()=>'202',
   bindFrozenAclPrefixLedger(b,i,ledger){assert.equal(b,baseline);assert.equal(i,identity);assert.equal(ledger.length,197);calls.push('197');},
-  runBackupAclTargetSql(b,i,actor,sql,options){assert.equal(b,baseline);assert.equal(i,identity);assert.equal(actor,'owner');assert.equal(options.runtimeRole,true);calls.push(sql);}
+  runBackupAclTargetSql(b,i,actor,sql,options){
+   assert.equal(b,baseline);assert.equal(i,identity);
+   if(actor==='admin')assert.equal(sql,'clearing install');
+   else {assert.equal(actor,'owner');assert.equal(options.runtimeRole,true);}
+   calls.push(sql);
+  }
  };
  const selected={
   captureReadonlyCutover(isolation,options){assert.deepEqual(options,{business:true});assert.equal(isolation.baseline,baseline);assert.equal(isolation.identity,identity);calls.push('capture');return proof;},
@@ -84,18 +89,26 @@ test('copy and frozen production compare business facts once across the upgrade;
   './task16-frozen-prefix203.cjs':{run197To203(){},run203To213(){},run213To262(){},run262ToTarget(){calls.push('354');}},
   './task16-current259-role-provision.cjs':{provisionProductionArchiveRoles:()=>({})},
   './task16-readonly-cutover.cjs':selected,'./task16-isolated-cutover.cjs':{releaseRuntimeGrantSql:()=>({business:['a','b','c'],fence:'fence',ledger:'v2',verify:'verify'})},
-  'node:child_process':{spawnSync(_cmd,_args,{input}){return {status:0,stdout:input==='nonce readback'?(nonceReadable?'f':'t'):'{}'};}}};
+  './task16-clearing-runtime-sql.cjs':{clearingRuntimeSql(target,name,oid){
+   assert.equal(target,identity);assert.equal(name,'fixture_runtime');assert.equal(oid,'204');
+   return {before:'clearing before',install:'clearing install',after:'clearing after'};
+  }},
+  'node:child_process':{spawnSync(_cmd,_args,{input,env}){
+   if(input==='clearing before'||input==='clearing after'){assert.equal(env.PGUSER,'fixture_runtime');assert.equal(env.PGPASSWORD,'fixture-only');calls.push(input);}
+   const stdout=input==='nonce readback'?(nonceReadable?'f':'t'):input.includes('FROM pg_authid r')?'{"name":"fixture_runtime","oid":"204"}':'{}';
+   return {status:0,stdout};
+  }}};
  const fakeRequire=name=>modules[name]??require(name);
  const fixture={defaults:()=>({install:'SELECT 1',cleanup:'SELECT 1',nonceReadback:'nonce readback'}),archive:()=>({}),tls:()=>{calls.push('tls');return tls;}};
  runInThisContext(`(function(require,module,fixture){${code}\nmodule.exports={runFrozenPeerCutover,peerCopyInvocation};})`,{filename:file})(fakeRequire,mod,fixture);
- const args={source,identity,ownerEnv,databaseUrl:'',runtimeName:'fixture_runtime',capture:{},certificatePath:'/fixture/cert',phaseGate:async()=>{}};
+ const args={source,identity,ownerEnv,databaseUrl:'',runtimeName:'fixture_runtime',capture:{},certificatePath:'/fixture/cert',phaseGate:async phase=>phase==='grants'?'fixture-only':undefined};
  assert.deepEqual(await mod.exports.runFrozenPeerCutover(args),tls);
- assert.deepEqual(calls,['197','capture','354','tls','compared']);
+ assert.deepEqual(calls,['197','capture','354','tls','clearing before','clearing install','clearing after','compared']);
  calls.length=0;
  const result=await mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation);
  assert.deepEqual(result,{status:'ISOLATED_PEER_DATABASE_UPGRADE_VERIFIED',sourceSha:source.candidateSha,completedMigrations:354,
-  archiveTlsRoles:4,readonlyTables:5,readonlyBaselineTables:4,newlyInstalledEmptyTables:1,productionReady:false,executionAllowed:false});
- assert.deepEqual(calls,['197','capture','354','tls','a','b','c','BEGIN;\nfence\nCOMMIT;','v2','BEGIN READ ONLY;\nverify\nROLLBACK;','compared']);
+  archiveTlsRoles:4,clearingRuntimeReadOnlyTables:7,clearingRuntimeFunctionsProbed:2,readonlyTables:5,readonlyBaselineTables:4,newlyInstalledEmptyTables:1,productionReady:false,executionAllowed:false});
+ assert.deepEqual(calls,['197','capture','354','tls','a','b','c','BEGIN;\nfence\nCOMMIT;','v2','BEGIN READ ONLY;\nverify\nROLLBACK;','clearing before','clearing install','clearing after','compared']);
  drift=true;
  await assert.rejects(mod.exports.runFrozenPeerCutover(args,mod.exports.peerCopyInvocation),/TASK16_READONLY_DEBT/u);
  await assert.rejects(mod.exports.runFrozenPeerCutover(args),/TASK16_READONLY_DEBT/u);

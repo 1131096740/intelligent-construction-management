@@ -29,7 +29,8 @@ const publicFailureClasses = new Set(`PEER_COPY_COMMAND PEER_COPY_TARGET PEER_CO
   CURRENT259_ARCHIVE_INSTALL_QUALIFICATION PRODUCTION_ARCHIVE_PEER PRODUCTION_OWNER_CONNECTION PRODUCTION_ARCHIVE_OWNER_UNCONFIRMED
   PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED PRODUCTION_ARCHIVE_WRITE_UNKNOWN PRODUCTION_ARCHIVE_WRITE_COMMITTED_READBACK_UNCONFIRMED
   PRODUCTION_ARCHIVE_SECRETS_TARGET PRODUCTION_ARCHIVE_SECRETS_WRITE_UNKNOWN PRODUCTION_ARCHIVE_SECRETS_COMMITTED_TLS_UNCONFIRMED
-  PRODUCTION_PREFIX_TARGET PRODUCTION_PREFIX_RESULT PRODUCTION_PREFIX_WRITE_UNKNOWN PRODUCTION_PREFIX_CLEANUP_UNCONFIRMED`.split(/\s+/u));
+  PRODUCTION_PREFIX_TARGET PRODUCTION_PREFIX_RESULT PRODUCTION_PREFIX_WRITE_UNKNOWN PRODUCTION_PREFIX_CLEANUP_UNCONFIRMED
+  PRODUCTION_CLEARING_RUNTIME_TARGET PRODUCTION_CLEARING_RUNTIME_BEFORE PRODUCTION_CLEARING_RUNTIME_WRITE_UNKNOWN PRODUCTION_CLEARING_RUNTIME_READBACK`.split(/\s+/u));
 function failureAt(stage, error) {
   const cause = error?.message;
   const known = publicFailureClasses.has(cause) || require('./task16-readonly-cutover.cjs').reconciliationFailureScope(error);
@@ -156,8 +157,9 @@ async function withCopyDatabase({dump, globals, catalog, readerRoleSha256}, cuto
     const identity = observe(database);
     need(identity.ownerName === catalog.owner, 'TARGET');
     const ownerPassword = randomBytes(48).toString('hex');
+    const runtimePassword = randomBytes(48).toString('hex');
     sql(`SET log_statement='none'; SET log_min_error_statement='panic'; SET password_encryption='scram-sha-256';
-      ALTER ROLE "${catalog.owner}" PASSWORD '${ownerPassword}';`);
+      ALTER ROLE "${catalog.owner}" PASSWORD '${ownerPassword}'; ALTER ROLE "${catalog.runtime}" PASSWORD '${runtimePassword}';`);
     stage = 'READER';
     const readers = JSON.parse(sql(`SELECT coalesce(json_agg(rolname),'[]'::json) FROM pg_roles WHERE rolcanlogin
       AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
@@ -178,6 +180,7 @@ async function withCopyDatabase({dump, globals, catalog, readerRoleSha256}, cuto
       stage = phase.toUpperCase().replaceAll('-', '_');
       need(isDeepStrictEqual(observe(database), identity), 'TARGET');
       if (phase === 'archive-secrets') return Array.from({length:4}, () => randomBytes(48).toString('hex'));
+      if (phase === 'grants') return runtimePassword;
     };
     await phaseGate('baseline');
     const result=await cutover({identity, ownerEnv, databaseUrl, runtimeName:catalog.runtime, capture, certificatePath:cert, phaseGate});

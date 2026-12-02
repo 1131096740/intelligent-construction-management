@@ -28,15 +28,15 @@ class FrozenMigrationTest(unittest.TestCase):
                 m.validate_archive_hostname('localhost.example', '/fixture/cert')
 
     def test_frozen_peer_session_passes_capture_and_stops_before_selftest_on_phase_failure(self):
-        phases = ('roles', 'prefix203', 'prefix213', 'prefix262', 'post213', 'window215', 'window218', 'window221', 'prefix262-final', 'archive', 'target', 'voucher-tls', 'prefix354', 'archive-secrets')
-        fixture = '''import json,sys\nx=json.loads(sys.stdin.readline())\nassert x['capture']=={'backupRole':'fixture','aclSource':{'v':1},'dumpSha256':'d'*64}\nfor phase in %r:\n print(json.dumps({'phase':phase}),flush=True)\n answer=json.loads(sys.stdin.readline())\n if phase=='archive-secrets': assert len(set(answer))==4\n else: assert answer is True\nprint(json.dumps({'status':'complete'}),flush=True)\n''' % (phases,)
+        phases = ('roles', 'prefix203', 'prefix213', 'prefix262', 'post213', 'window215', 'window218', 'window221', 'prefix262-final', 'archive', 'target', 'voucher-tls', 'prefix354', 'archive-secrets', 'grants')
+        fixture = '''import json,sys\nx=json.loads(sys.stdin.readline())\nassert x['capture']=={'backupRole':'fixture','aclSource':{'v':1},'dumpSha256':'d'*64}\nfor phase in %r:\n print(json.dumps({'phase':phase}),flush=True)\n answer=json.loads(sys.stdin.readline())\n if phase=='archive-secrets': assert len(set(answer))==4\n elif phase=='grants': assert answer=='fixture-password'\n else: assert answer is True\nprint(json.dumps({'status':'complete'}),flush=True)\n''' % (phases,)
         real_popen = subprocess.Popen
         def launch(*args, **kwargs):
             return real_popen([sys.executable, '-c', fixture], **kwargs)
         record = (None, 'a'*40, 'b'*64, (), None, 'fixture', {'v':1}, 'd'*64, 'e'*64)
         with tempfile.TemporaryDirectory() as directory:
             cert = Path(directory) / 'ca'; cert.write_text('fixture')
-            session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture', 'certificatePath':str(cert), 'apiUrl':'private', 'tlsHost':'localhost.example'}
+            session = {'identity':{}, 'ownerEnv':{}, 'databaseUrl':'private', 'runtimeName':'fixture', 'certificatePath':str(cert), 'apiUrl':'postgresql://fixture:fixture-password@127.0.0.1/rehearsal', 'tlsHost':'localhost.example'}
             with patch.object(m.shutil, 'which', return_value='node'), patch.object(m, 'validate_archive_hostname'), patch.object(m.subprocess, 'Popen', side_effect=launch), patch.object(m, 'private_file_sha256', return_value='e'*64), patch.object(m, 'prepare_archive_runtime_configuration', return_value={'verified':'fixture'}), patch.object(m, 'run') as grants, patch.object(m, 'verify_archive_runtime_start') as startup:
                 m.run_frozen_peer_session(lambda:'b'*64, record, session)
                 self.assertEqual(grants.call_count, 6)

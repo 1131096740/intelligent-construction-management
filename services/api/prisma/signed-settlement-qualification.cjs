@@ -12,7 +12,12 @@ function createSignedSettlementQualification(databaseUrl, { existingReadWitness 
   const runMatch = /^\/jg_task01_([a-f0-9]{32})$/u.exec(url.pathname);
   // The sealed finance runner already admits this exact role family over loopback TLS.
   const role = runMatch ? `finance_runtime_${runMatch[1]}` : "pol114_signed_settlement_qualification";
-  const password = randomBytes(32).toString("hex");
+  const issuedPassword = process.env.JG_SIGNED_SETTLEMENT_FIXTURE_PASSWORD;
+  if (issuedPassword !== undefined && (process.env.NODE_ENV !== "test" || !runMatch ||
+    url.username !== "jg_task01_owner" || !/^[a-f0-9]{64}$/u.test(issuedPassword))) {
+    throw new Error("已签结算验收会话与隔离安装器不匹配");
+  }
+  const password = issuedPassword ?? randomBytes(32).toString("hex");
   const writeKey = randomBytes(32).toString("hex");
   const ownedReadKey = existingReadWitness ? undefined : randomBytes(32).toString("hex");
   const writeWitness = "public.jg_signed_settlement_draft_witness_key";
@@ -27,7 +32,7 @@ function createSignedSettlementQualification(databaseUrl, { existingReadWitness 
     '"appendOperatingImpactThroughService"(public."OperatingLedgerImpactWritePayload",text,text)'
   ];
   const install = [
-    `CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 3 PASSWORD '${password}'`,
+    ...(!issuedPassword ? [`CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 3 PASSWORD '${password}'`] : []),
     `GRANT CONNECT ON DATABASE ${db} TO ${role}`,
     `GRANT USAGE ON SCHEMA public TO ${role}`,
     `GRANT SELECT ON public."User", public."Position", public."UserPosition", public."Project", public."ProjectMember", public."ProjectRosterMember",
@@ -61,8 +66,7 @@ function createSignedSettlementQualification(databaseUrl, { existingReadWitness 
   const uninstall = [
     `DELETE FROM ${writeWitness} WHERE "key"=decode('${writeKey}', 'hex')`,
     ...(ownedReadKey ? [`DELETE FROM ${readWitness} WHERE "key"=decode('${ownedReadKey}', 'hex')`] : []),
-    `DROP OWNED BY ${role}`,
-    `DROP ROLE ${role}`
+    ...(!issuedPassword ? [`DROP OWNED BY ${role}`, `DROP ROLE ${role}`] : [])
   ];
   url.username = role;
   url.password = password;

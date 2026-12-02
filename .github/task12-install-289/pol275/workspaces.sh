@@ -21,7 +21,7 @@ import hashlib,json,pathlib,sys
 source,context=map(pathlib.Path,sys.argv[1:3])
 mode=sys.argv[3]
 seals={'legacy':'6361048153810677f490fb4414adafedf016bee93b88779d11f98d78336474cc',
-       'workspace':'ecd013d747b73131ccc984089ebdee11a4444a3fe880ea9050d2cf6532821870'}
+       'workspace':'fe133b835cad8b60519dc4266c74753d8828e50fa04e484808e01023971c0f8b'}
 for name,seal in seals.items():
     inventory=(source/(name+'-inputs.json')).read_bytes()
     if hashlib.sha256(inventory).hexdigest()!=seal:
@@ -30,7 +30,7 @@ for name,seal in seals.items():
     paths=sorted(root.rglob('*'))
     actual=[dict(path=p.relative_to(root).as_posix(),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in paths if p.is_file()]
     if name=='workspace' and mode=='settlement290':
-        expected='a458bf225ffae78e4333d34c2a840491a61d7192420ff0d40f310adbb9844f86'
+        expected='12195c19fd868dc463bb09353d3284ad31d529408e60fcaebf1159f2db0a28fe'
         matched=hashlib.sha256((json.dumps(actual,indent=2)+'\n').encode()).hexdigest()==expected
     else:
         matched=actual==json.loads(inventory)

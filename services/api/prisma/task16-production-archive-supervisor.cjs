@@ -429,7 +429,7 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
  await phaseGate('prefix213');prefix.run203To213({source,databaseUrl,appName:runtimeName,earlyReceipt:initial,isolation});
  await phaseGate('prefix262');const readerProof=backup.createFrozenBackupReader(baseline,identity);
  const defaults=frozenProtocolTableDefaults(source,identity,runtimeName,backup.requireBackupReaderOid(readerProof,baseline,identity));
- let installed,receipt;
+ let installed,receipt,app;
  try{
   executeLocalAdminPeer(identity,defaults.install);
   await prefix.run213To262({source,databaseUrl,earlyReceipt:initial,baseline,readerProof,dumpSha256:capture.dumpSha256,allowedBefore:[[],[],[]],phaseGate});
@@ -438,7 +438,7 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
   'password',CASE WHEN r.rolpassword IS NULL THEN 'absent' WHEN r.rolpassword LIKE 'SCRAM-SHA-256$%' THEN 'scram' ELSE 'other' END,
   'superuser',r.rolsuper,'createRole',r.rolcreaterole,'createDb',r.rolcreatedb,'inherit',r.rolinherit,'replication',r.rolreplication,
   'bypassRls',r.rolbypassrls,'unlimitedValidity',r.rolvaliduntil IS NULL) FROM pg_authid r WHERE r.rolname='${runtimeName}'; ROLLBACK;`;
-  let app;try{app=JSON.parse(resource.runBackupAclTargetSql(target,identity,'admin',appSql));}catch{throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');}
+  try{app=JSON.parse(resource.runBackupAclTargetSql(target,identity,'admin',appSql));}catch{throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');}
   await phaseGate('archive');receipt=roles.provisionProductionArchiveRoles({source,identity,app,earlyReceipt:initial,isolation});
   installed=runProductionArchiveProtocol(JSON.stringify({source,completion:receipt,serverPort:identity.serverPort}),{},receipt,
    {...isolation,frozenAcl:{baseline,identity,readerProof}});
@@ -449,18 +449,26 @@ async function runFrozenPeerCutover({source,identity,ownerEnv,databaseUrl,runtim
  const passwords=await phaseGate('archive-secrets');
  const tls=bindFrozenArchivePasswords(installed,isolation,passwords,certificatePath);
  if(tls.status!=='ARCHIVE_SECRETS_TLS_VERIFIED_NOT_ADMISSION'||tls.executionAllowed!==false)throw new Error('PRODUCTION_PREFIX_RESULT');
+ const runtimePassword=await phaseGate('grants');
+ if(app.name!==runtimeName||typeof runtimePassword!=='string'||!runtimePassword)throw new Error('PRODUCTION_CLEARING_RUNTIME_TARGET');
  if(invocation===peerCopyInvocation){
-  await phaseGate('grants');
   const grants=require('./task16-isolated-cutover.cjs').releaseRuntimeGrantSql(source);
   const statements=[...grants.business,`BEGIN;\n${grants.fence}\nCOMMIT;`,grants.ledger,`BEGIN READ ONLY;\n${grants.verify}\nROLLBACK;`];
   for(const sql of statements)backup.runBackupAclTargetSql(baseline,identity,'owner',sql,{runtimeRole:true});
-  await phaseGate('readonly');
  }
+ const clearing=require('./task16-clearing-runtime-sql.cjs').clearingRuntimeSql(identity,runtimeName,app.oid);
+ const runtimeEnv={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C',PGCONNECT_TIMEOUT:'5',PGHOST:'127.0.0.1',
+  PGPORT:String(identity.serverPort),PGDATABASE:identity.database,PGUSER:runtimeName,PGPASSWORD:runtimePassword,
+  PGSSLMODE:'verify-ca',PGSSLROOTCERT:certificatePath};
+ try{executeLocalOwnerTls(clearing.before,runtimeEnv);}catch{throw new Error('PRODUCTION_CLEARING_RUNTIME_BEFORE');}
+ try{backup.runBackupAclTargetSql(baseline,identity,'admin',clearing.install);}catch{throw new Error('PRODUCTION_CLEARING_RUNTIME_WRITE_UNKNOWN');}
+ try{executeLocalOwnerTls(clearing.after,runtimeEnv);}catch{throw new Error('PRODUCTION_CLEARING_RUNTIME_READBACK');}
+ if(invocation===peerCopyInvocation)await phaseGate('readonly');
  if(executeLocalAdminPeer(identity,defaults.nonceReadback).trim()!=='t')throw new Error('PRODUCTION_ARCHIVE_ROLE_UNCONFIRMED');
  const checked=readonly.verifyReadonlyCutover(readonlyBefore,{baseline,identity});
  if(invocation!==peerCopyInvocation)return tls;
  return Object.freeze({status:'ISOLATED_PEER_DATABASE_UPGRADE_VERIFIED',sourceSha:source.candidateSha,
-  completedMigrations:354,archiveTlsRoles:4,readonlyTables:checked.tables,readonlyBaselineTables:checked.baselineTables,
+  completedMigrations:354,archiveTlsRoles:4,clearingRuntimeReadOnlyTables:7,clearingRuntimeFunctionsProbed:2,readonlyTables:checked.tables,readonlyBaselineTables:checked.baselineTables,
   newlyInstalledEmptyTables:checked.newEmptyTables,productionReady:false,executionAllowed:false});
 }
 // This capability is issued only for an actual committed and read-back
@@ -511,7 +519,7 @@ async function frozenPeerChild(){
   const phaseGate=async phase=>{
    process.stdout.write(JSON.stringify({phase})+'\n');const answer=await input.next();
    if(answer.done)throw new Error('PRODUCTION_PREFIX_INPUT');const value=JSON.parse(answer.value);
-   if(phase==='archive-secrets')return value;
+   if(phase==='archive-secrets'||phase==='grants')return value;
    if(value!==true)throw new Error('PRODUCTION_PREFIX_INPUT');
   };
   const result=await runFrozenPeerCutover({source,...x.session,capture:x.capture,phaseGate});

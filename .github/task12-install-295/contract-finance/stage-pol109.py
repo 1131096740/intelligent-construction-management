@@ -86,6 +86,19 @@ for target in [owned_http,out/'task12-pol109-ci.cjs']:
     old_hash="'8ea8b2a9c78210a7c4e42f4ddf7224fada84b2c4692dfbecc41477d3a8704f60'"
     text=exactly(text,old_terminal,"'"+terminal['name']+"'")
     text=exactly(text,old_hash,"'"+terminal['sha256']+"'")
+    if count == 354:
+        owner = ("system_user = ('scram-sha-256:' || session_user::text) AND EXISTS ("
+                 "SELECT FROM pg_catalog.pg_roles r WHERE r.rolname = 'jg_task01_owner' "
+                 "AND r.oid = current_user::regrole::oid AND r.oid <> 10 AND r.rolcanlogin "
+                 "AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))")
+        if target.suffix == '.ts':
+            text=exactly(text,'d.datdba = 10 AND current_user::regrole::oid = 10',
+                         'd.datdba = current_user::regrole::oid AND '+owner)
+        else:
+            text=exactly(text,'current_user::regrole::oid=10 AND\n    '
+                         'EXISTS(SELECT FROM pg_catalog.pg_database WHERE datname=current_database() AND datdba=10)',
+                         owner+' AND EXISTS(SELECT FROM pg_catalog.pg_database WHERE datname=current_database() '
+                         'AND datdba=current_user::regrole::oid)')
     if target.suffix=='.cjs':
         old_spec=profile['inputs']['project-close-profit.owned282.http.pg.spec.ts']['resultSha256']
         text=exactly(text,old_spec,sha(out/'project-close-profit.owned282.http.pg.spec.ts'))
@@ -123,7 +136,7 @@ inventory=out/'workspace-inputs.json'
 inventory.write_text(json.dumps({'sourceSha':source_record['sourceSha'],
     'rows':[{'path':name,'sha256':value} for name,value in sorted(rows.items())]},indent=2)+'\n')
 proof=(prev/'pol109-workspace-proof.cjs').read_text()
-proof=exactly(proof,'ddbbd2ddaefb1ada212044b49e9405900e221f62f5f88cf694974a8334295a3d',sha(inventory))
+proof=exactly(proof,'4203ab4aa01682925b74449586c2994f9ccfa6943a2f28f85e0e37836c650424',sha(inventory))
 proof=exactly(proof,'  for(const row of JSON.parse(bytes)) {',"""  const material=JSON.parse(bytes);
   if(material.sourceSha!==require('./contract-finance-source.json').sourceSha) throw new Error('POL109_SOURCE_SHA');
   for(const row of material.rows) {""")

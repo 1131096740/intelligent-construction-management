@@ -3,11 +3,12 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {networkInterfaces}=require('node:os');
-const {spawnSync}=require('node:child_process');
+const {execFile,spawnSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {createRequire}=require('node:module');
-const {isDeepStrictEqual}=require('node:util');
+const {isDeepStrictEqual,promisify}=require('node:util');
 
+const execFileAsync=promisify(execFile);
 const owner='jg_task01_owner',runtime='jg_fixture_runtime';
 const rootEnv={PATH:'/usr/local/bin:/usr/bin:/bin:/usr/lib/postgresql/16/bin',LANG:'C',LC_ALL:'C'};
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -108,7 +109,11 @@ function openVoucherShard({root,database,source,password,adminPassword,expenseRe
   const procurementSecret=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
   const fixtures={
     'line-a':{name:'finance_runtime_'+database.slice('jg_task01_'.length),secret:/^[a-f0-9]{64}$/u,limit:4},
+    'company-proxy':{name:'finance_runtime_'+database.slice('jg_task01_'.length),secret:/^[a-f0-9]{48}$/u,limit:1},
+    'signed-settlement':{name:'finance_runtime_'+database.slice('jg_task01_'.length),secret:/^[a-f0-9]{64}$/u,limit:3},
+    'named-signed-change':{name:'contract_runtime',secret:/^[a-f0-9]{64}$/u,limit:3},
     'line-a-refund':{name:'jg_pol115_refund_353'},
+    'named-refund':{name:'jg_named_refund_353'},
     'payment-refund':{name:'jg_payment_refund_353_runtime',inherit:true},
     'onboarding':{name:'onboarding_runtime',secret:/^[a-f0-9]{96}$/u},
     'onboarding-reader':{name:'onboarding_backup_reader',inherit:true},
@@ -130,9 +135,75 @@ function openVoucherShard({root,database,source,password,adminPassword,expenseRe
     } else verifyLedger(354);
     return fixtures[kind].name;
   }
+  function clearingRuntimeAccess(allowPrivateJcs){
+    const admin=query=>sql('admin',query,false,true),role=identity.ownerOid+'::oid';
+    const jcs='public.pol275_jcs_v1(jsonb)',member='jg_pol275_runtime';
+    const tables=['Item','Revision','Coverage','Resolution','DefinitionReversal','ResolutionLine','DecisionSeal'].map(suffix=>"'ClearingReconciliation"+suffix+"'").join(',');
+    const snapshot=()=>JSON.parse(admin(`SELECT json_build_object('acl',p.proacl::text,'jcs',has_function_privilege(${role},p.oid,'EXECUTE'),
+      'jcsDelegable',has_function_privilege(${role},p.oid,'EXECUTE WITH GRANT OPTION'),'original',p.prosecdef AND p.provolatile='i' AND p.proowner='jg_pol275_owner'::regrole,
+      'protected',pg_has_role(${role},'jg_pol275_owner','MEMBER'),'canSet',pg_has_role(${role},'${member}','SET'),
+      'membership',(SELECT json_agg(json_build_array(m.admin_option,m.inherit_option,m.set_option,m.grantor::text) ORDER BY m.grantor)
+        FROM pg_auth_members m WHERE m.member=${role} AND m.roleid='${member}'::regrole),
+      'tables',s.n,'readable',s.readable,'writable',s.writable)
+      FROM pg_proc p CROSS JOIN (SELECT count(*)::int n,count(*) FILTER(WHERE has_table_privilege(${role},c.oid,'SELECT'))::int readable,
+        bool_or(has_table_privilege(${role},c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')) writable
+        FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN (${tables}) AND c.relowner='jg_pol275_owner'::regrole) s
+      WHERE p.oid='${jcs}'::regprocedure;`));
+    const before=snapshot();
+    need(before.original&&before.tables===7&&before.readable===0&&!before.writable&&!before.jcs&&!before.jcsDelegable&&!before.protected&&!before.canSet&&before.membership===null);
+    return {
+      grant(){
+        admin(`BEGIN; GRANT ${member} TO ${owner} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE; ${allowPrivateJcs?`GRANT EXECUTE ON FUNCTION ${jcs} TO ${owner};`:''} COMMIT;`);
+        const during=snapshot();
+        need(during.original&&during.tables===7&&during.readable===7&&!during.writable&&during.jcs===allowPrivateJcs&&!during.jcsDelegable&&!during.protected&&!during.canSet
+          &&isDeepStrictEqual(during.membership,[[false,true,false,identity.adminOid]]));
+        checkProcess();
+      },
+      restore(){
+        admin(`BEGIN; ${allowPrivateJcs?`REVOKE EXECUTE ON FUNCTION ${jcs} FROM ${owner} RESTRICT;`:''} REVOKE ${member} FROM ${owner} RESTRICT; COMMIT;`);
+        need(isDeepStrictEqual(before,snapshot())&&isDeepStrictEqual(identify(),identity));
+      },
+    };
+  }
+  function clearingOwnerUrl(){
+    const url=new URL('postgresql://127.0.0.1');url.username=owner;url.password=password;url.port=String(port);url.pathname='/'+database;
+    for(const [key,value] of Object.entries({schema:'public',sslmode:'require',sslaccept:'strict',sslcert:ownerEnv.PGSSLROOTCERT,connect_timeout:'5',pool_timeout:'5'}))url.searchParams.set(key,value);
+    return url;
+  }
   let fundStarted=false;
   let nextPol275='current';
+  let pol280Started=false;
+  let projectionStarted=false;
+  const cashRunMarker='jg.task398_run_id='+database.slice('jg_task01_'.length);
+  let cashSettingsBefore;
+  function cashDatabaseSettings(){
+    return JSON.parse(sql('admin',`SELECT coalesce((SELECT to_jsonb(setconfig) FROM pg_catalog.pg_db_role_setting
+      WHERE setdatabase=${identity.databaseOid}::oid AND setrole=0),'[]'::jsonb);`,false,true));
+  }
+  function clearTask398RunId(){
+    need(cashSettingsBefore!==undefined&&isDeepStrictEqual(identify(),identity));
+    if(!cashSettingsBefore.includes(cashRunMarker)){
+      sql('admin',`ALTER DATABASE "${database}" RESET jg.task398_run_id;`,false,true);
+    }
+    need(isDeepStrictEqual(cashDatabaseSettings(),cashSettingsBefore));
+    cashSettingsBefore=undefined;
+  }
   const fixtureRoles=Object.freeze({
+    setTask398RunId(){
+      need(cashSettingsBefore===undefined&&expenseRecoveryLane===undefined&&isDeepStrictEqual(identify(),identity));
+      verifyLedger(354);
+      const before=cashDatabaseSettings();
+      need(before.every(value=>!value.startsWith('jg.task398_run_id=')||value===cashRunMarker));
+      if(!before.includes(cashRunMarker)){
+        sql('admin',`ALTER DATABASE "${database}" SET jg.task398_run_id='${database.slice('jg_task01_'.length)}';`,false,true);
+      }
+      cashSettingsBefore=before;
+      try{
+        need(isDeepStrictEqual(cashDatabaseSettings(),before.includes(cashRunMarker)?before:[...before,cashRunMarker])
+          &&sql('owner',"SELECT 'jg.task398_run_id='||current_setting('jg.task398_run_id');")===cashRunMarker);
+      }catch(error){clearTask398RunId();throw error;}
+    },
+    clearTask398RunId,
     create(kind,secret){
       const name=fixtureName(kind),definition=fixtures[kind],login=Boolean(definition.secret);
       need(!issued.has(name)&&(login?typeof secret==='string'&&definition.secret.test(secret):secret===undefined));
@@ -161,51 +232,81 @@ function openVoucherShard({root,database,source,password,adminPassword,expenseRe
       need(absent==='t');issued.delete(name);
     },
     runPol275Business(stage,writeSecret,probePassword){
-      const current=stage==='current',probe=fixtureName('pol275-probe');
+      const current=stage==='current',dispute=stage==='pol280';
+      const probe=fixtureName(dispute?'pol280-probe':'pol275-probe');
       const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value);
-      need((current||stage==='legacy')&&stage===nextPol275&&expenseRecoveryLane===undefined&&uuid(writeSecret));
-      need(current?issued.has(probe)&&uuid(probePassword):!issued.has(probe)&&probePassword===undefined);
+      need(expenseRecoveryLane===undefined&&uuid(writeSecret));
+      need(dispute?!pol280Started:(current||stage==='legacy')&&stage===nextPol275);
+      need(current||dispute?issued.has(probe)&&uuid(probePassword):!issued.has(probe)&&probePassword===undefined);
       verifyLedger(354);
-      const api=current?'/qualification/workspace/services/api':'/qualification/pol275-legacy/services/api';
-      const suite='src/database/clearing-reconciliation-'+(current?'concurrency':'legacy-compatibility')+'.spec.ts';
-      const suitePath=path.join(api,suite),digest=current?'7ec33772b24039eb8cd89d4b87a65d0d96c4d17a3f6784e86aaa4f8c844fd67a':'3e1a233ee2ed75cacd3232ba8cc92435f434833d426ded909b3530f376c6c1ae';
+      const api=stage==='legacy'?'/qualification/pol275-legacy/services/api':'/qualification/workspace/services/api';
+      const suites={
+        current:['clearing-reconciliation-concurrency','7ec33772b24039eb8cd89d4b87a65d0d96c4d17a3f6784e86aaa4f8c844fd67a'],
+        legacy:['clearing-reconciliation-legacy-compatibility','3e1a233ee2ed75cacd3232ba8cc92435f434833d426ded909b3530f376c6c1ae'],
+        pol280:['project-fund-dispute-postgresql','4c74d39c3c5033c1de0e0a2d73d2656be5059a81c8652a137347093cc25427a8'],
+      };
+      const [suiteName,digest]=suites[stage],suite='src/database/'+suiteName+'.spec.ts';
+      const suitePath=path.join(api,suite);
       need(fs.lstatSync(suitePath).isFile()&&hash(fs.readFileSync(suitePath))===digest);
-      const admin=query=>sql('admin',query,false,true),role=identity.ownerOid+'::oid';
-      const jcs='public.pol275_jcs_v1(jsonb)',member='jg_pol275_runtime';
-      const tables=['Item','Revision','Coverage','Resolution','DefinitionReversal','ResolutionLine','DecisionSeal'].map(suffix=>"'ClearingReconciliation"+suffix+"'").join(',');
-      const snapshot=()=>JSON.parse(admin(`SELECT json_build_object('acl',p.proacl::text,'jcs',has_function_privilege(${role},p.oid,'EXECUTE'),
-        'jcsDelegable',has_function_privilege(${role},p.oid,'EXECUTE WITH GRANT OPTION'),'original',p.prosecdef AND p.provolatile='i' AND p.proowner='jg_pol275_owner'::regrole,
-        'protected',pg_has_role(${role},'jg_pol275_owner','MEMBER'),'canSet',pg_has_role(${role},'${member}','SET'),
-        'membership',(SELECT json_agg(json_build_array(m.admin_option,m.inherit_option,m.set_option,m.grantor::text) ORDER BY m.grantor)
-          FROM pg_auth_members m WHERE m.member=${role} AND m.roleid='${member}'::regrole),
-        'tables',s.n,'readable',s.readable,'writable',s.writable)
-        FROM pg_proc p CROSS JOIN (SELECT count(*)::int n,count(*) FILTER(WHERE has_table_privilege(${role},c.oid,'SELECT'))::int readable,
-          bool_or(has_table_privilege(${role},c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')) writable
-          FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN (${tables}) AND c.relowner='jg_pol275_owner'::regrole) s
-        WHERE p.oid='${jcs}'::regprocedure;`));
-      const before=snapshot();
-      need(before.original&&before.tables===7&&before.readable===0&&!before.writable&&!before.jcs&&!before.jcsDelegable&&!before.protected&&!before.canSet&&before.membership===null);
-      const url=new URL('postgresql://127.0.0.1');url.username=owner;url.password=password;url.port=String(port);url.pathname='/'+database;
-      for(const [key,value] of Object.entries({schema:'public',sslmode:'require',sslaccept:'strict',sslcert:ownerEnv.PGSSLROOTCERT,connect_timeout:'5',pool_timeout:'5'}))url.searchParams.set(key,value);
-      const flag=current?{RUN_POL275_CLEARING_RECONCILIATION_DATABASE:'1',POL275_VOUCHER_PROBE_PASSWORD:probePassword}:{RUN_POL275_LEGACY_PROCESS_COMPATIBILITY:'1'};
-      nextPol275=undefined;
+      const access=clearingRuntimeAccess(current),url=clearingOwnerUrl();
+      let flag;
+      if(dispute){
+        pol280Started=true;
+        url.searchParams.set('connection_limit','3');
+        const probeUrl=new URL(url);probeUrl.username=probe;probeUrl.password=probePassword;probeUrl.searchParams.set('connection_limit','1');
+        flag={CI:'true',RUN_POL280_PROJECT_FUND_DISPUTE_PG16:'1',JG_TASK12_POL280_RUNTIME_URL:probeUrl.toString()};
+      }else{
+        nextPol275=undefined;
+        flag=current?{RUN_POL275_CLEARING_RECONCILIATION_DATABASE:'1',POL275_VOUCHER_PROBE_PASSWORD:probePassword}:{RUN_POL275_LEGACY_PROCESS_COMPATIBILITY:'1'};
+        flag.POL275_OWNED_289_RUN_ID=database.slice('jg_task01_'.length);
+      }
       try{
-        admin(`BEGIN; GRANT ${member} TO ${owner} WITH ADMIN FALSE, INHERIT TRUE, SET FALSE; ${current?`GRANT EXECUTE ON FUNCTION ${jcs} TO ${owner};`:''} COMMIT;`);
-        const during=snapshot();
-        need(during.original&&during.tables===7&&during.readable===7&&!during.writable&&during.jcs===current&&!during.jcsDelegable&&!during.protected&&!during.canSet
-          &&isDeepStrictEqual(during.membership,[[false,true,false,identity.adminOid]]));
-        checkProcess();
+        access.grant();
         const child=spawnSync(process.execPath,[path.join(api,'node_modules/jest/bin/jest.js'),'--config','jest.config.cjs','--runInBand','--runTestsByPath',suite,'--json'],{
           cwd:api,env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:root,TMPDIR:root,NODE_ENV:'test',DATABASE_URL:url.toString(),FILE_STORAGE_DRIVER:'local',
-            FILE_STORAGE_ROOT:path.join(root,'storage','private'),OPERATING_LEDGER_DB_WRITE_SECRET:writeSecret,POL275_OWNED_289_RUN_ID:database.slice('jg_task01_'.length),...flag},
+            FILE_STORAGE_ROOT:path.join(root,'storage','private'),OPERATING_LEDGER_DB_WRITE_SECRET:writeSecret,...flag},
           encoding:'utf8',timeout:300000,maxBuffer:16*1024*1024});
         need(!child.error&&Number.isInteger(child.status));
         if(current&&child.status===0)nextPol275='legacy';
         return {status:child.status,stdout:child.stdout,stderr:child.stderr};
       }finally{
-        admin(`BEGIN; ${current?`REVOKE EXECUTE ON FUNCTION ${jcs} FROM ${owner} RESTRICT;`:''} REVOKE ${member} FROM ${owner} RESTRICT; COMMIT;`);
-        need(isDeepStrictEqual(before,snapshot())&&isDeepStrictEqual(identify(),identity));
+        access.restore();
       }
+    },
+    async runPol108Business(shard,writeSecret){
+      const suites={
+        core:['operating-projection-postgresql','c3ef2be714931a78e27d7a53e5492e211cebe97ef6a10cd8bd165211c0f3ae77'],
+        facts:['operating-projection-postgresql-facts','54e258b6f82a15452b5c4cc632d2d061c5f0689265a0c1ce465744ef06d7fb7e'],
+        impacts:['operating-projection-postgresql-impacts','67188a6c013f7eaa1dd70461ec7e344a84f92d0e34937ed4928ac5d884ed20c9'],
+      };
+      need(!projectionStarted&&Object.hasOwn(suites,shard)&&expenseRecoveryLane===undefined&&typeof writeSecret==='string'
+        &&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(writeSecret)&&isDeepStrictEqual(identify(),identity));
+      verifyLedger(354);
+      const api='/qualification/workspace/services/api',config='jest.runtime.config.cjs';
+      const [suiteName,suiteSha]=suites[shard],suite='src/database/'+suiteName+'.spec.ts';
+      const casesSha=shard==='core'?'f041de49e1c6e76df350f1818016b2866bcccf78cd4a5db7e5c5065519b32467':'0404a99ee7fc417d6bbe03c32f412bed5cfdf202164bdc5e8ea2dfd0af4e9560';
+      for(const [relative,digest] of [
+        [suite,suiteSha],
+        ['src/database/operating-projection-postgresql.cases.ts',casesSha],
+        [config,'e1ace21f431b8c9dcc14a04d050a1db1713f8ba1004bcd0068efda16f3bbba07'],
+      ]){
+        const file=path.join(api,relative);
+        need(fs.lstatSync(file).isFile()&&hash(fs.readFileSync(file))===digest);
+      }
+      const runId=database.slice('jg_task01_'.length).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u,'$1-$2-$3-$4-$5');
+      const url=clearingOwnerUrl();url.searchParams.set('connection_limit','2');
+      const access=clearingRuntimeAccess(false);
+      projectionStarted=true;
+      try{
+        access.grant();
+        return await execFileAsync(process.execPath,[path.join(api,'node_modules/jest/bin/jest.js'),'--config',path.join(api,config),
+          '--runInBand','--runTestsByPath',suite,'--json','--outputFile',path.join(root,'pol108-jest-result.json')],{
+          cwd:api,timeout:90*60*1000,maxBuffer:16*1024*1024,env:{...rootEnv,TZ:'UTC',NODE_ENV:'test',CI:'true',HOME:'/tmp',TMPDIR:root,
+            DATABASE_URL:url.toString(),FILE_STORAGE_DRIVER:'local',FILE_STORAGE_ROOT:path.join(root,'storage','private'),
+            OPERATING_LEDGER_DB_WRITE_SECRET:writeSecret,RUN_POL108_OPERATING_PROJECTION_PG16:'1',POL108_OWNED_289_RUN_ID:runId,
+            POL108_A18_EVIDENCE_FILE:path.join(root,'pol108-a18-evidence.jsonl')},
+        });
+      }finally{access.restore();}
     },
     runFundV7(){
       need(!fundStarted&&expenseRecoveryLane===undefined&&isDeepStrictEqual(identify(),identity));

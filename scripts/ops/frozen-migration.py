@@ -1086,7 +1086,7 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
     child = subprocess.Popen([node, str(ROOT / 'services/api/prisma/task16-production-archive-supervisor.cjs'), '--frozen-peer'], cwd=ROOT, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, start_new_session=True)
     write_started = False
     completed = False
-    phases = ('roles', 'prefix203', 'prefix213', 'prefix262', 'post213', 'window215', 'window218', 'window221', 'prefix262-final', 'archive', 'target', 'voucher-tls', 'prefix354', 'archive-secrets')
+    phases = ('roles', 'prefix203', 'prefix213', 'prefix262', 'post213', 'window215', 'window218', 'window221', 'prefix262-final', 'archive', 'target', 'voucher-tls', 'prefix354', 'archive-secrets', 'grants')
     def send(value):
         child.stdin.write(json.dumps(value, separators=(',', ':')).encode() + b'\n')
         child.stdin.flush()
@@ -1121,6 +1121,11 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
             validate_archive_hostname(session['tlsHost'], str(cert))
             if phase == 'archive-secrets':
                 send(passwords)
+            elif phase == 'grants':
+                _, user, runtime_env = parse_url(session['apiUrl'])
+                if user != session['runtimeName'] or not runtime_env['PGPASSWORD']:
+                    raise StagedMigrationUnavailable()
+                send(runtime_env['PGPASSWORD'])
             else:
                 if phase == 'roles':
                     write_started = True

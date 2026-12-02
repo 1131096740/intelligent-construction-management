@@ -2,6 +2,7 @@ import { UPWARD_DIRECT_ARCHIVE_AUTHORITY, type UpwardDirectArchiveAuthority, typ
 import { Test } from "@nestjs/testing";
 import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
+import type { LookupAddress, LookupAllOptions } from "node:dns";
 import { AppModule } from "../app.module";
 import { ContractDirectArchiveRuntime, ContractUpwardDirectArchiveRuntime } from "./contract-direct-archive-runtime";
 import { PrismaService } from "../database/prisma.service";
@@ -227,7 +228,8 @@ describe("表外直签原生连接在正常模块中的接线", () => {
   });
 
   it("回环证书域名在启动时核验全部解析地址", async () => {
-    const dns = jest.requireActual<typeof import("node:dns/promises")>("node:dns/promises");
+    const dns: { lookup(host: string, options: LookupAllOptions): Promise<LookupAddress[]> } =
+      jest.requireActual<typeof import("node:dns/promises")>("node:dns/promises");
     const lookup = jest.spyOn(dns, "lookup");
     try {
       configuration(dedicated("outside_issuer").replace("db.invalid", "db.local"), dedicated("outside_executor").replace("db.invalid", "db.local"));
