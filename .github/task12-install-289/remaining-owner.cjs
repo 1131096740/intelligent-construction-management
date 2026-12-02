@@ -41,8 +41,11 @@ async function consume(context, receipt, lane) {
     database==='jg_task01_'+compact && endpoint.searchParams.get('sslmode')==='require' &&
     endpoint.searchParams.get('sslaccept')==='strict' &&
     endpoint.searchParams.get('sslcert')===path.join(workDir,'ca.crt'),'REMAINING_OWNER_289_IDENTITY');
+  const ownerPrivileges = receipt.purpose === 'REMAINING_OWNER_EXACT_354' ? `current_user::regrole::oid<>10 AND
+    EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))`
+    : 'current_user::regrole::oid=10';
   const proof=await context.sql(`SELECT (current_user=session_user AND current_user='jg_task01_owner'
-    AND current_user::regrole::oid=10 AND EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND datdba=10)
+    AND ${ownerPrivileges} AND EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND datdba=current_user::regrole::oid)
     AND (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()))::text`);
   assert.equal(proof.stdout.trim(),'true','REMAINING_OWNER_289_TLS');
   const files=Object.entries(profile.files);
