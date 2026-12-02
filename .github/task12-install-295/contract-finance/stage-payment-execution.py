@@ -798,8 +798,13 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     if contents.count(restore_peer_route) != 1:
         raise SystemExit('BACKUP354_RESTORE_TARGET_PEER')
     restore_contents = contents.replace(restore_peer_route, "local postgres,'+database+',contract_restored postgres peer\\n", 1)
+    correction_catalog = 'const shape=await jsonSql(correction.catalogSql);'
+    if restore_contents.count(correction_catalog) != 1:
+        raise SystemExit('BACKUP354_CORRECTION_CATALOG_ANCHOR')
+    restore_contents = restore_contents.replace(correction_catalog,
+        'const shape=await jsonSql(fundCatalogs?.balance??correction.catalogSql);', 1)
     restore_installer.write_text(restore_contents.replace(context_sql, restore_target + context_sql, 1) + restore_tail + restore_clearing)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '52db1916f392be7383574a8a83159386f40e2da540292344e333ca79727e9f78':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'f80bf7efec24d8df837211d48084a40d589f2f7a4a3199cc2c8610cbe2c45c28':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)
