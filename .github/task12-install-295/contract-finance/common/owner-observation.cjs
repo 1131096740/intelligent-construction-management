@@ -24,11 +24,15 @@ function projectPsql(stderr) {
     ['payment financial execute grant is not restricted', 'PAYMENT_RUNTIME_GRANT_NOT_RESTRICTED'],
   ];
   const marker=fixedMarkers.find(value=>output.includes(value)) ?? paymentMarkers.find(([text])=>output.includes(text))?.[1];
-  const denied=/(permission denied for|must be owner of) (table|relation|function|schema|sequence) (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]{0,62})/u.exec(output);
+  const denied=/(permission denied for|must be owner of|must be member of) (table|relation|function|schema|sequence|database|role) (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]{0,62})/u.exec(output);
+  const permissionLocation=sqlstate==='42501'
+    ? /^\s*LOCATION:\s+([a-z][a-z_0-9]{0,63}), ([a-z_0-9]+\.c):([0-9]{1,6})\s*$/mu.exec(output)
+    : undefined;
   return {
     ...(sqlstate?{sqlstate}:{}),
     ...(marker?{marker}:{}),
     ...(denied?{privilegeFailure:{reason:denied[1],kind:denied[2],object:denied[3]}}:{}),
+    ...(permissionLocation?{permissionLocation:permissionLocation.slice(1).join(':')}:{}),
     ...(/permission denied for (?:function|relation|table|schema)/u.test(output)?{permissionDenied:true}:{}),
     ...(/still in use|being accessed by other users|active SQL session|role .* cannot be dropped/iu.test(output)?{resourceInUse:true}:{}),
   };

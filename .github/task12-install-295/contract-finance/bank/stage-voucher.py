@@ -85,6 +85,7 @@ def stage(overlay):
         ('p.proowner=10', 'p.proowner='+owner, 2),
         ('current_user::regrole::oid=10', 'current_user::regrole::oid='+owner+' AND current_user::regrole::oid<>10', 2),
         ('a.grantee<>10','a.grantee<>'+owner,1),
+        ('a.grantor=10 AND a.privilege_type=', 'a.grantor=p.proowner AND a.privilege_type=', 1),
     ):
         text=replace(text,before,after,times)
     first=text.index('    const role = `finance_runtime_')
@@ -125,5 +126,9 @@ def stage(overlay):
     env.JG_BANK_354_WRITER_OID=context.fixtureRoles.create('bank-writer',env.JG_BANK_354_WRITER_SECRET);
     env.JG_BANK_354_DENIAL_OID=context.fixtureRoles.create('bank-untrusted',env.JG_BANK_354_DENIAL_SECRET);
     await context.sql(`GRANT CONNECT ON DATABASE ${context.database} TO finance_untrusted_${context.database.slice('jg_task01_'.length)};`);''')
+    failure = '      receipt.namedBank.failures=projectJestFailures(cases,expectedTitles,finiteRows);'
+    text=replace(text,failure,failure+'''
+      const guards = context.readPostgresLog().match(/company_transfer_(?:loan_repayment_(?:insert|approval)_(?:scope|binding)|ordinary_payout_(?:session|binding))/gu);
+      if (guards) receipt.namedBank.failures.repaymentGuards = [...new Set(guards)];''')
     write(runner,text)
     return originals

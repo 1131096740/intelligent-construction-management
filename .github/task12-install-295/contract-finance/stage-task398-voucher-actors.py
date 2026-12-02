@@ -29,6 +29,22 @@ text = replace(text, 'grantee=10 AND grantor=10', 'grantee=p.proowner AND granto
 text = replace(text, "acldefault('f',10)", "acldefault('f',p.proowner)", 2)
 text = replace(text, "AND a.grantor=10 AND a.privilege_type='EXECUTE'",
                "AND a.grantor=p.proowner AND a.privilege_type='EXECUTE'")
+# Preserve the original clauses and report which permission invariant failed.
+role_check = next(line for line in text.splitlines() if "THEN 'TASK398_ROLE_CHECK_OK'" in line)
+prefix, checks = role_check.split('CASE WHEN ', 1)
+base, *groups = checks.split(' AND (${')
+groups[-1] = groups[-1].split(" THEN 'TASK398_ROLE_CHECK_OK'", 1)[0]
+labels = ('DRAFT_DELETE', 'SIGNATURE_BINDING', 'APPROVAL_READ', 'SPOT_READ',
+          'BUSINESS_READ', 'OBSERVER_READ', 'SENSITIVE_READ')
+if len(groups) != len(labels) or any(not group.endswith('})') for group in groups):
+    raise SystemExit('TASK398_354_ROLE_CHECK_PREIMAGE')
+diagnosis = prefix + "CASE WHEN (" + base + ") IS NOT TRUE THEN 'ROLE_IDENTITY' "
+diagnosis += ''.join("WHEN (${" + group + " IS NOT TRUE THEN '" + label + "' "
+                     for group, label in zip(groups, labels))
+diagnosis += "ELSE 'TASK398_ROLE_CHECK_OK' END;`);"
+text = replace(text, role_check, diagnosis)
+text = replace(text, 'throw new Error("TASK398_ROLE_CHECK");',
+               'throw new Error("TASK398_ROLE_CHECK_"+check.trim());')
 roles = ' const roleUrls={jg_task01_owner:context.ownerUrl,jg_task01_runtime:context.runtimeUrl,jg_task01_observer:context.observerUrl};'
 text = replace(text, roles, ''' const runtimeEndpoint=new URL(context.runtimeUrl);
  runtimeEndpoint.searchParams.set("application_name","jg398_runtime");
