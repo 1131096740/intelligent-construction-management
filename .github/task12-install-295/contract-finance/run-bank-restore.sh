@@ -178,6 +178,13 @@ for(const name of ['backup-fixture.cjs','restore.cjs','approval-round-catalog.cj
   }
   if(name==='restore.cjs') {
     text=once(text,'c.relowner=10','c.relowner=current_user::regrole::oid');
+    const {orderedFundCatalogs,multiWitnessCatalogForOwner}=require(path.join(src,'../issue-ordered/post-business-checks.cjs'));
+    const ownerPlaceholder='4294967295';
+    const owner='(SELECT datdba FROM pg_catalog.pg_database WHERE datname=current_database())';
+    const {notice,payout}=orderedFundCatalogs(ownerPlaceholder);
+    for(const [check,sql] of [['notice',notice],['payout',payout],['multi',multiWitnessCatalogForOwner(ownerPlaceholder)]]) {
+      text=once(text,check+'.catalogSql',JSON.stringify(sql.replaceAll(ownerPlaceholder,owner)));
+    }
     text=once(text,`sql(owner,source,\`CREATE DATABASE \${restoreDb} OWNER \${owner} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C';\`);`,
       'await context.createRestoreDatabase();');
     text=once(text,"invoke(owner,restoreDb,'pg_restore',[...options,'--section='+section,file],undefined,undefined,label);",
