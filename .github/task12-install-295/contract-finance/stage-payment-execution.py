@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != 'b468d9d1e3dc338011b9a0b02e733b5cbcab6b9e7db04647249c668a0d726a38':
+    if hashlib.sha256(voucher_profile).hexdigest() != '7d7d250f368399b1200894fe6c6c396458d51383aa06fa9605879c3b65674a86':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -416,6 +416,12 @@ function verifyPinnedInputs(historical, product, seal, release) {
                  'PAYMENT_EXECUTION_ORIGINAL_RETAINED_VALID_(295|329|330|331|332|334|346|349|350|352|353|354)')
     replace_once("capture(path.join(plan.historical,'migrations',row.name,'migration.sql')).bytes",
                  "capture(path.join(plan.migrationSource || plan.historical,'migrations',row.name,'migration.sql')).bytes")
+    # The 221 prefix contains migration 220, which needs the application role again after the 205 controls are removed.
+    replace_once(' for(const size of [213,215,218,221]){await deploy(size);', """ for(const size of [213,215,218,221]){
+  if(plan.migrationSource && size===221) {
+   baseUrl.searchParams.set('options','-c app.contract_archive_v2_application_role_oid='+setup.appOid);
+  }
+  await deploy(size);""")
     replace_once('const plan = {runId, database, historical, source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},',
                  'const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},')
     checks = json.loads(subprocess.check_output(['node', '-e',
@@ -478,7 +484,7 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
     replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
                  "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != '289156182cca51ec71f8da43ab2a5de048bd58c6d4731b38c039efab1ae2deeb':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '4395b352f86b394d6954044269a9a730bfcfab96e2fbeac1fd10fa8f649dce94':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -546,7 +552,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '7e80d6cf3f7a6a200b63187324cd0f72342e5dc948701730c99a2e5e7bee28e7':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '987af01e6fc6978a46466b2a979d04cdbbfb3c53003d4c8926d05970839680d8':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)
