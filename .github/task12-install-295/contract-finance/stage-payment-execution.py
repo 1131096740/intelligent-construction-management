@@ -108,6 +108,7 @@ if options == ['--voucher-354']:
     for before,after in [
         ('const refund=source.mode==="payment-refund-353"?require("./payment-refund-353-profile.cjs"):null;', 'const voucher=source.mode==="voucher-354";\nconst refund=voucher?require("./voucher-354-profile.cjs"):source.mode==="payment-refund-353"?require("./payment-refund-353-profile.cjs"):null;'),
         ('withCombinedExpenseWitness,withCombinedPaymentRefund353} = require', 'withCombinedExpenseWitness,withCombinedPaymentRefund353,withCombinedVoucher354} = require'),
+        ("readFileSync('/qualification/installer.cjs')).digest('hex'),profile.installerSha256);", "readFileSync('/qualification/installer.cjs')).digest('hex'),voucher&&standard?profile.task398VoucherInstallerSha256:profile.installerSha256);"),
         ("profile.assertSource(source,require('./multi-witness.cjs').final);", "profile.assertSource(source,voucher?sourceSha:require('./multi-witness.cjs').final);"),
         ('const installed=refund?receipt.paymentRefundForward:', 'const installed=voucher?receipt.voucher354Forward:refund?receipt.paymentRefundForward:'),
         ('const prefixCount=refund?source.predecessor352.migrationCount', 'const prefixCount=voucher?source.predecessor353.migrationCount-source.predecessor.migrationCount:refund?source.predecessor352.migrationCount'),
@@ -270,7 +271,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '5520a2f2d5590e555a2ff3d5d2c1455313cd064cfe3d5c8062b17808c51b1ea9':
+    if hashlib.sha256(voucher_profile).hexdigest() != '8a8273e92f84e81539b1d4b1e9d79e81576e5de3689276d5e3fcf7828a6a7aa4':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()

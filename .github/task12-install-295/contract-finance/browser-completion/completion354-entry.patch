@@ -25,7 +25,8 @@
 -    expenseWitness.assertSource(source,require('./multi-witness.cjs').final);
 +    expenseWitness.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);
      expenseWitness.assertRuntimeBaseline(require('/qualification/workspace/services/api/prisma/migration-baseline.cjs'));
-     assert.equal(createHash('sha256').update(readFileSync(require.resolve('./installer.cjs'))).digest('hex'),expenseWitness.installerSha256);
+-    assert.equal(createHash('sha256').update(readFileSync(require.resolve('./installer.cjs'))).digest('hex'),expenseWitness.installerSha256);
++    assert.equal(createHash('sha256').update(readFileSync(require.resolve('./installer.cjs'))).digest('hex'),voucher?expenseWitness.task398VoucherInstallerSha256:expenseWitness.installerSha256);
    } else historicalProfile?.assertSource(source,require('./multi-witness.cjs').final);
 @@ -43,7 +44,7 @@
      const install=historicalSettlement?withCombined334HistoricalSettlement:upwardArchive?withCombined332UpwardArchive:paymentRemainder?withCombined331PaymentRemainder:textDirect?withCombined330TextAgreement:withCombined320ContractPayment;

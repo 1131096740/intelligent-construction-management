@@ -10,7 +10,7 @@ async function install(receipt,consume,source){
  if(voucher)voucher.assertSource(source,source.sourceSha);else profile.assertSource(source,require('./multi-witness.cjs').final);
  (voucher||profile).assertRuntimeBaseline(require(path.join(api,'prisma/migration-baseline.cjs')));
  const installer=require('./installer.cjs');
- await (voucher?installer.withCombinedVoucher354:installer.withCombinedPaymentRefund353)(receipt,context=>require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),grantBytes:fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql')),expectedHash:profile.grantsSha256}),{...source,migrations:path.join(api,'prisma/migrations')});
+ await (voucher?installer.withCombinedVoucher354:installer.withCombinedPaymentRefund353)(receipt,context=>require('./payment353-qualification.cjs').qualify({context,receipt,consume:()=>consume(context),voucherShard:Boolean(voucher),grantBytes:fs.readFileSync(path.join(api,'prisma/payment-financial-runtime-grants.sql')),expectedHash:profile.grantsSha256}),{...source,migrations:path.join(api,'prisma/migrations')});
 }
 function assertInstallation(receipt,source){
  const base=source.predecessor.migrationCount, historical=source.predecessor334.migrationCount;

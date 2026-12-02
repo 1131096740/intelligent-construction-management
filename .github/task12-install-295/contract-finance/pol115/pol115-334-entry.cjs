@@ -149,9 +149,12 @@ async function runOriginal(context) {
     assert.equal(receipt.expenseWitnessPrecisionForward.sameIdentity, true);
   }
 
+  const ownerPrivileges = voucher ? `current_user::regrole::oid<>10 AND
+    EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))`
+    : 'current_user::regrole::oid=10';
   const { stdout } = await context.sql(`SELECT (current_user=session_user AND
-    current_user='jg_task01_owner' AND current_user::regrole::oid=10 AND
-    EXISTS(SELECT FROM pg_database WHERE datname=current_database() AND datdba=10) AND
+    current_user='jg_task01_owner' AND ${ownerPrivileges} AND
+    EXISTS(SELECT FROM pg_database WHERE datname=current_database() AND datdba=current_user::regrole::oid) AND
     (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()))::text;`);
   assert.equal(stdout.trim(), 'true', 'POL115_334_OWNER_TLS');
   receipt.ownerIdentityVerified = true;

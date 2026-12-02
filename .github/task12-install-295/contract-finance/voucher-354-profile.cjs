@@ -81,6 +81,7 @@ function assertDigest(count, digest) {
 }
 const mode='voucher-354',count=354;
 const installerSha256='5055a132d601b2dbfcf7c90a62676e77d5aa1678b029349d9d19d6bd0ab274f1';
+const task398VoucherInstallerSha256='67a7bb922c8c8415a52addea7ef43fa8b5aa0863b66e014b6edd3021a6dd3b33';
 const grantsSha256='76755070eb7cfdcca7eccb8f4595a3185bb703eb8d0cdea2dce79a9261b83a6f';
 const terminal=Object.freeze({name:'20261130010000_registered_payment_voucher_runtime_v2',
   sha256:'24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3',finished:true,rolledBack:false});
@@ -166,4 +167,4 @@ function assertRuntimeBaseline({loadManifest,deriveMigrationBaseline,DEFAULT_MAN
   assert.deepEqual(tuple(loadManifest(DEFAULT_MANIFEST_PATH).migrationBaseline),expected,'VOUCHER_354_MANIFEST');
   assert.deepEqual(tuple(deriveMigrationBaseline()),expected,'VOUCHER_354_RUNTIME');
 }
-module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,ledgerSha256:prefixes[count],installerSha256,grantsSha256,assertSource,assertInstallerInputs,loadArchiveProtocol,assertInstallation,assertRuntimeBaseline};
+module.exports = {prefixes,assertPrefix,assertDigest,mode,count,terminal,ledgerSha256:prefixes[count],installerSha256,task398VoucherInstallerSha256,grantsSha256,assertSource,assertInstallerInputs,loadArchiveProtocol,assertInstallation,assertRuntimeBaseline};

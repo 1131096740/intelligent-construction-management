@@ -19,7 +19,7 @@ test('353 install invokes the original business inside qualification and forward
   [api+'/prisma/migration-baseline.cjs']:{},
   'node:fs':{readFileSync:()=>Buffer.from('grants')},
   './installer.cjs':{withCombinedPaymentRefund353:async(r,consume,material)=>{assert.equal(r,receipt);assert.equal(material.sourceSha,'candidate');assert.equal(material.migrations,api+'/prisma/migrations');await consume(context);}},
-  './payment353-qualification.cjs':{qualify:async args=>{assert.equal(args.context,context);assert.equal(args.expectedHash,'pin');calls.push('before');await args.consume();calls.push('after');}},
+  './payment353-qualification.cjs':{qualify:async args=>{assert.equal(args.context,context);assert.equal(args.expectedHash,'pin');assert.equal(args.voucherShard,false);calls.push('before');await args.consume();calls.push('after');}},
  });
  await adapter.install(receipt,async c=>{assert.equal(c,context);calls.push('business');},source);
  assert.deepEqual(calls,['baseline','before','business','after']);
@@ -36,7 +36,7 @@ test('354 install runs the original business inside the unchanged payment qualif
   './voucher-354-profile.cjs':{assertSource:(s,sha)=>{assert.equal(s,source);assert.equal(sha,'candidate');},assertRuntimeBaseline:()=>calls.push('baseline')},
   [api+'/prisma/migration-baseline.cjs']:{},'node:fs':{readFileSync:()=>Buffer.from('grants')},
   './installer.cjs':{withCombinedVoucher354:async(r,consume,material)=>{assert.equal(r,receipt);assert.equal(material.sourceSha,'candidate');await consume(context);}},
-  './payment353-qualification.cjs':{qualify:async args=>{assert.equal(args.expectedHash,'pin');calls.push('before');await args.consume();calls.push('after');}}});
+  './payment353-qualification.cjs':{qualify:async args=>{assert.equal(args.expectedHash,'pin');assert.equal(args.voucherShard,true);calls.push('before');await args.consume();calls.push('after');}}});
  await adapter.install(receipt,async c=>{assert.equal(c,context);calls.push('business');},source);
  assert.deepEqual(calls,['baseline','before','business','after']);
 });
