@@ -21,6 +21,28 @@ trap 'git -C "$root" worktree remove "$historical"' EXIT
 [[ $(git -C "$historical" rev-parse HEAD) == "$historical_sha" ]] || exit 65
 bash "$historical/.github/task12-install-292/prepare.sh" "$historical" "$historical_sha" "$out/prepared"
 
+cp -R "$out/prepared/product/intermediate" "$out/prepared/context/product291"
+mkdir "$out/prepared/context/historical292"
+cp "$out/prepared/context/successor.sql" "$out/prepared/context/historical-successor.sql"
+if [[ ${4:-} == --voucher-354 ]]; then
+  python3 "$plan/stage-payment-execution.py" "$root/.github/task12-install-290/payment" "$plan/common" "$out/historical292-stage" --payment-refund-353
+  cp "$out/historical292-stage/installer.cjs" "$out/prepared/context/historical292/installer.cjs"
+  cp "$plan/common/"{checkout.cjs,successor.cjs,scope.json,tree-proof.json} "$out/prepared/context/historical292/"
+  cp "$plan/common/install-only292-historical.cjs" "$out/prepared/context/historical292/install-only292.cjs"
+  python3 - "$out/prepared/context/historical292/install-only292.cjs" <<'PY'
+from pathlib import Path
+import sys
+file = Path(sys.argv[1])
+text = file.read_text()
+for before, after in [("path.join(prefix,'product')", "path.join(prefix,'product291')"),
+                      ("path.join(prefix,'successor.sql')", "path.join(prefix,'historical-successor.sql')")]:
+    if text.count(before) != 1:
+        raise SystemExit('HISTORICAL_292_ADMISSION_ANCHOR')
+    text = text.replace(before, after)
+file.write_text(text)
+PY
+fi
+
 workspace="$out/prepared/context/workspace"
 mkdir "$workspace" "$out/tails"
 git -C "$root" archive "$sha" -- package.json pnpm-lock.yaml pnpm-workspace.yaml scripts/pnpm-workspace.mjs \

@@ -159,7 +159,7 @@ if(voucher) {
     'tree-proof.json':'7bf3d26c2c5c8f20256e8d1482376ef83db81d20df2523bcb9a9949ff352f8f8'
   };
   for(const [name,digest] of Object.entries(originals)) {
-    const bytes=read(path.join(__dirname,'../common',name));
+    const bytes=read(path.join(__dirname,'../common',name==='install-only292.cjs'?'install-only292-historical.cjs':name));
     assert.equal(hash(bytes),digest);
     const value=name==='install-only292.cjs'
       ? once(once(bytes.toString('utf8'),"const predecessor = path.join(prefix,'product');","const predecessor = path.join(prefix,'product291');"),"verifySql(path.join(prefix,'successor.sql'));","verifySql(path.join(prefix,'historical-successor.sql'));")
@@ -180,12 +180,6 @@ if(voucher) {
   const originalInstaller=read(path.join(candidate,'installer.cjs'));
   assert.equal(hash(originalInstaller),profile.installerSha256);
   let laneInstaller=originalInstaller.toString('utf8');
-  laneInstaller=once(laneInstaller,
-    "    && scope.prefixLedgerSha256===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');",
-    "    && hash(JSON.stringify(require('/qualification/contract-finance-source.json').ledger.slice(0,291)))===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');");
-  laneInstaller=once(laneInstaller,
-    "      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
-    "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));");
   const named=read(path.join(__dirname,'../../named-pol113-pol114/named295-tail.cjs'));
   assert.equal(hash(named),'f64aca03bb804428c959bdaa93210f983aa3f3536aac0f64a5ed0d7683575c55');
   const namedText=named.toString('utf8');

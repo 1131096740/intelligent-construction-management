@@ -10,6 +10,10 @@ const treeProof = require('./tree-proof.json');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function admitSource(prefix, historical, sealPath) {
+  const sourcePath = path.join(prefix,'contract-finance-source.json');
+  if (fs.existsSync(sourcePath) && JSON.parse(fs.readFileSync(sourcePath,'utf8')).mode === 'voucher-354') {
+    return require('./historical292/install-only292.cjs').admitSource(prefix,historical,sealPath);
+  }
   const first = path.join(prefix,'product289');
   const predecessor = path.join(prefix,'product');
   verifyMaterialized(first,contract289);

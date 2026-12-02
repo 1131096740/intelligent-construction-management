@@ -266,7 +266,7 @@ if options == ['--voucher-354']:
             text = text.replace(old, new)
         (Path(stage_arg) / name).write_text(text)
     voucher_profile = (Path(__file__).parent / 'voucher-354-profile.cjs').read_bytes()
-    if hashlib.sha256(voucher_profile).hexdigest() != '16d257aeaf7dd0a9b8f6038f12e9c510ccbd5c43afc5e5e00422871ed21ce748':
+    if hashlib.sha256(voucher_profile).hexdigest() != 'b468d9d1e3dc338011b9a0b02e733b5cbcab6b9e7db04647249c668a0d726a38':
         raise SystemExit('PAYMENT_354_PROFILE_SOURCE')
     (Path(stage_arg) / 'voucher-354-profile.cjs').write_bytes(voucher_profile)
     adapter_bytes=(Path(__file__).parent / 'payment-execution-353.cjs').read_bytes()
@@ -473,8 +473,12 @@ module.exports.withCombinedVoucher354 = (receipt,consume,material) => {
   return withCombinedOrdinaryLoan(receipt,consume,exactMultiWitness295,false,readForward320(material,354));
 };
 '''
+    replace_once("    && scope.prefixLedgerSha256===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');",
+                 "    && hash(JSON.stringify(require('/qualification/contract-finance-source.json').ledger.slice(0,291)))===ordinaryApprovalRelease.ledgerSha256,'INSTALL_ONLY_292_ARGUMENTS');")
+    replace_once("      const expected=successor.expectedLedger(ledger);\n      fs.copyFileSync('/qualification/successor.sql',successor.stage(folder));",
+                 "      const expected=ledger.slice(0,292);\n      require('./voucher-354-profile.cjs').assertPrefix(292,expected);\n      const candidateFile=path.join(product,'migrations',expected[291].name,'migration.sql');\n      need(capture(candidateFile).sha256===expected[291].sha256,'INSTALL_ONLY_292_CANDIDATE_SOURCE');\n      fs.copyFileSync(candidateFile,successor.stage(folder));")
     installer.write_text(contents)
-    if hashlib.sha256(installer.read_bytes()).hexdigest() != '27f642999ad359653110f9a8ab4d4574bdabab05774aff1a459a026898407a3f':
+    if hashlib.sha256(installer.read_bytes()).hexdigest() != '289156182cca51ec71f8da43ab2a5de048bd58c6d4731b38c039efab1ae2deeb':
         raise SystemExit('PAYMENT_354_INSTALLER_POSTIMAGE')
     # The restore lane must keep the 295 preparation lease within the same
     # installation transaction.  Keep the normal candidate installer immutable.
@@ -542,7 +546,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     (Path(stage_arg) / 'restore-run354.cjs').write_text(restore_entry)
     restore_installer = Path(stage_arg) / 'restore-installer.cjs'
     restore_installer.write_text(contents + restore_tail)
-    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != 'fc441a780acb886cf318e3dc46a099bd1869563ffcbf4c75d2b1f74321a94643':
+    if hashlib.sha256(restore_installer.read_bytes()).hexdigest() != '7e80d6cf3f7a6a200b63187324cd0f72342e5dc948701730c99a2e5e7bee28e7':
         raise SystemExit('BACKUP354_INSTALLER_POSTIMAGE')
     for file in Path(stage_arg).rglob('*'):
         if file.is_file(): file.chmod(0o644)

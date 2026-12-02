@@ -49,6 +49,9 @@ COPY workspace/ ./
 RUN pnpm --filter @jiangkong/shared-domain build \
  && pnpm --filter @jiangkong/api exec prisma generate \
  && NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @jiangkong/api build
+COPY product291/ /qualification/product291/
+COPY historical292/ /qualification/historical292/
+COPY historical-successor.sql /qualification/historical-successor.sql
 
 FROM contract-finance-api AS contract-finance-restore
 COPY --from=contract-finance-api /qualification/workspace/ /qualification/loan-workspace/
