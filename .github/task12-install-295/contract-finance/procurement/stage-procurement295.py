@@ -194,6 +194,20 @@ if staged_role != role_material:
 if seen != set(delta):
     raise ValueError('PROCUREMENT_295_DELTA_CLOSURE')
 
+if voucher and lane == 'project11':
+    fixture = out / 'workspace/services/api/src/database/procurement-owned.test-support.ts'
+    material = read(fixture)
+    original_owner = b"""AND current_user='jg_task01_owner' AND current_user=session_user AND current_user::regrole::oid=10
+      AND EXISTS (SELECT FROM pg_catalog.pg_database WHERE datname=current_database() AND datdba=10)"""
+    restricted_owner = b"""AND current_user='jg_task01_owner' AND current_user=session_user
+      AND system_user=('scram-sha-256:'||session_user::text)
+      AND EXISTS (SELECT FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba
+        WHERE d.datname=current_database() AND r.oid=current_user::regrole::oid AND r.oid<>10
+          AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))"""
+    if material.count(original_owner) != 1:
+        raise ValueError('PROCUREMENT_354_PROJECT_FIXTURE_OWNER_SCOPE')
+    write(fixture, material.replace(original_owner, restricted_owner))
+
 if qualified_count:
     source = json.loads(read(Path(opts[1])))
     if source['migrationCount'] != count or source['mode'] != opts[0][2:]:
