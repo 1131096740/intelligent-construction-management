@@ -71,13 +71,8 @@ if [[ $mode == voucher-354 ]]; then
 fi
 bash "$plan/stage-core-payment.sh" "$workspace" "$work" "$(if [[ $mode == voucher-354 ]]; then printf payment-refund-353; else printf %s "$mode"; fi)"
 if [[ $mode == voucher-354 ]]; then
-  node - "$work" "$candidate/candidate-ledger-replacements.json" "$plan/voucher-354-profile.cjs" <<'JS'
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');const [root,mapFile,profile]=process.argv.slice(2),map=JSON.parse(fs.readFileSync(mapFile));
-for(const relative of ['services/api/src/database/contract-finance-owned.test-support.ts']) {const file=path.join(root,relative);let text=fs.readFileSync(file,'utf8');for(const [a,b] of Object.entries(map))text=text.split(a).join(b);
-const mode='configured !== "353")';assert.equal(text.split(mode).length,2);text=text.replace(mode,'configured !== "353" && configured !== "354")');
-const anchor='(count === 353 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==';assert.equal(text.split(anchor).length,2);
-text=text.replace(anchor,`(count === 354 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !== ${JSON.stringify(require(profile).prefixes[354])}) ||\n      `+anchor);fs.writeFileSync(file,text);}
-JS
+  install -m 0644 "$candidate/contract-finance-owned.test-support.ts" \
+    "$work/services/api/src/database/contract-finance-owned.test-support.ts"
 fi
 
 installer="$common/installer.cjs"
