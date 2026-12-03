@@ -1168,7 +1168,10 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
                 if phase == 'roles':
                     write_started = True
                 send(True)
-        if receive() != {'status': 'complete'} or child.wait(timeout=30) != 0:
+        if receive() != {'status': 'complete'}:
+            raise StagedMigrationUnavailable()
+        child.stdin.close()
+        if child.wait(timeout=30) != 0:
             raise StagedMigrationUnavailable()
         completed = True
     except Exception as error:
@@ -1176,7 +1179,8 @@ def run_frozen_peer_session(guard, record, session, *, _interrupt_state):
             raise StagedMigrationOutcomeUnknown() from None
         raise StagedMigrationUnavailable() from error
     finally:
-        child.stdin.close()
+        if not child.stdin.closed:
+            child.stdin.close()
         if not completed:
             try:
                 os.killpg(child.pid, signal.SIGTERM)

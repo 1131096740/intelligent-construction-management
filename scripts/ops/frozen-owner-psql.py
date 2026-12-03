@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 try:
+    sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location('frozen_migration', Path(__file__).with_name('frozen-migration.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
