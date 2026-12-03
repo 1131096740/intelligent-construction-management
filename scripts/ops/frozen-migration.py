@@ -387,6 +387,15 @@ def parse_url(raw):
     return (u.hostname.lower(), port, db), user, env
 
 
+def same_backup_endpoint(target, backup_target):
+    if target == backup_target:
+        return True
+    if target[0] != 'localhost' or backup_target[0] != '127.0.0.1' or target[1:] != backup_target[1:]:
+        return False
+    addresses = {entry[4][0] for entry in socket.getaddrinfo('localhost', None, type=socket.SOCK_STREAM)}
+    return '127.0.0.1' in addresses and addresses <= {'127.0.0.1', '::1'}
+
+
 def run(cmd, env=ENV, sql=None):
     p = subprocess.run(cmd, input=sql, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=1800)
     if p.returncode:
@@ -481,7 +490,7 @@ def capture_frozen_database(guard, target, identity, backup_root):
     config_sha = private_file_sha256(BACKUP_DATABASE_ENV)
     source = values(BACKUP_DATABASE_ENV, ('DATABASE_URL',))['DATABASE_URL']
     backup_target, _, backup_env = parse_url(source)
-    if backup_target != target:
+    if not same_backup_endpoint(target, backup_target):
         raise ValueError('backup target mismatch')
     instance = guard()
     if (not isinstance(instance, str) or not re.fullmatch('[a-f0-9]{64}', instance) or
@@ -888,7 +897,7 @@ def export_frozen_inventory(guard, target, identity, candidate, output, *, inclu
     config_sha = private_file_sha256(BACKUP_DATABASE_ENV)
     raw = values(BACKUP_DATABASE_ENV, ('DATABASE_URL',))['DATABASE_URL']
     backup_target, backup_role, backup_env = parse_url(raw)
-    if backup_target != target:
+    if not same_backup_endpoint(target, backup_target):
         raise ValueError('inventory target mismatch')
     guard()
     if query(backup_env, IDENTITY_SQL) != identity:

@@ -841,6 +841,18 @@ class FrozenMigrationTest(unittest.TestCase):
             self.assertEqual(catalog['referenceCatalog'], [])
             self.assertEqual(catalog['extensionSource'], extensions)
 
+    def test_frozen_backup_accepts_only_same_database_loopback_alias(self):
+        localhost = ('localhost', 5432, 'fixture')
+        numeric = ('127.0.0.1', 5432, 'fixture')
+        ipv4 = (None, None, None, None, ('127.0.0.1', 0))
+        public = (None, None, None, None, ('192.0.2.1', 0))
+        with patch.object(m.socket, 'getaddrinfo', return_value=[ipv4]):
+            self.assertTrue(m.same_backup_endpoint(localhost, numeric))
+            self.assertFalse(m.same_backup_endpoint(localhost, ('127.0.0.1', 5432, 'other')))
+            self.assertFalse(m.same_backup_endpoint(localhost, ('127.0.0.1', 5433, 'fixture')))
+        with patch.object(m.socket, 'getaddrinfo', return_value=[ipv4, public]):
+            self.assertFalse(m.same_backup_endpoint(localhost, numeric))
+
     def test_restore_observation_binds_direct_child_and_material_hashes(self):
         files = {'dump': Path('/private/dump'), 'globals': Path('/private/globals'), 'catalog': Path('/private/catalog')}
         hashes = {name: str(index) * 64 for index, name in enumerate(files, 1)}
