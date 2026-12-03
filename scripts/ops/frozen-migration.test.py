@@ -31,6 +31,10 @@ class FrozenMigrationTest(unittest.TestCase):
     def test_frozen_peer_session_passes_capture_and_stops_before_selftest_on_phase_failure(self):
         phases = ('roles', 'prefix203', 'prefix213', 'prefix262', 'post213', 'window215', 'window218', 'window221', 'prefix262-final', 'archive', 'target', 'voucher-tls', 'prefix354', 'archive-secrets', 'grants')
         fixture = '''import json,sys\nx=json.loads(sys.stdin.readline())\nassert x['capture']=={'backupRole':'fixture','aclSource':{'v':1},'dumpSha256':'d'*64}\nfor phase in %r:\n print(json.dumps({'phase':phase}),flush=True)\n answer=json.loads(sys.stdin.readline())\n if phase=='archive-secrets': assert len(set(answer))==4\n elif phase=='grants': assert answer=='fixture-password'\n else: assert answer is True\nprint(json.dumps({'status':'complete'}),flush=True)\n''' % (phases,)
+        fixture += '''import select
+assert select.select([sys.stdin], [], [], 3)[0], 'peer did not receive EOF'
+assert sys.stdin.read() == ''
+'''
         real_popen = subprocess.Popen
         def launch(*args, **kwargs):
             return real_popen([sys.executable, '-c', fixture], **kwargs)
@@ -50,6 +54,30 @@ class FrozenMigrationTest(unittest.TestCase):
                 with self.assertRaises(m.StagedMigrationOutcomeUnknown):
                     m.run_frozen_peer_session(lambda:next(checks), record, session)
                 startup.assert_not_called()
+
+    def test_owner_adapter_runs_from_a_clean_release_without_writing_bytecode(self):
+        source = Path(__file__).resolve().parent
+        program = '''import os, runpy, sys
+sys.dont_write_bytecode = False
+def exec_psql(file, argv, env):
+    assert file == 'psql'
+    raise SystemExit(0)
+os.execvpe = exec_psql
+runpy.run_path(sys.argv[1], run_name='__main__')
+raise SystemExit(2)
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            release = Path(directory)
+            for name in ('frozen-owner-psql.py', 'frozen-migration.py'):
+                (release / name).write_bytes((source / name).read_bytes())
+            result = subprocess.run(
+                [sys.executable, '-I', '-c', program, str(release / 'frozen-owner-psql.py')],
+                env={'DATABASE_OWNER_URL': 'postgresql://fixture:fixture-password@127.0.0.1/rehearsal',
+                     'OPERATING_LEDGER_RUNTIME_ROLE': 'fixture_runtime'},
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((release / '__pycache__').exists())
 
     def test_reconciliation_failure_reports_only_a_known_scope_and_preserves_stop(self):
         from contextlib import redirect_stderr
