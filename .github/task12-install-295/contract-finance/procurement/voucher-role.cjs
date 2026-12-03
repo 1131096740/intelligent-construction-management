@@ -39,6 +39,7 @@ function bindVoucherRole(context,receipt,role,ownerSql) {
     const tail=replaceOnce(pieces[1],`ALTER DATABASE ${context.database} RESET jg.procurement_run_id;`, '');
     return ownerSql('ROLE_TEARDOWN','BEGIN;\n'+tail);
   }
-  return {setup,teardown};
+  const bindRegisteredAliasOwner=statement=>replaceOnce(statement,'p.proowner=10','p.proowner='+ownerOid);
+  return {setup,teardown,bindRegisteredAliasOwner};
 }
 module.exports={bindVoucherRole};

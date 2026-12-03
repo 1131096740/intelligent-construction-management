@@ -632,6 +632,11 @@ if forward:
         text=text.replace(anchor,anchor+'\n  const voucherRole=require("./voucher-role.cjs").bindVoucherRole(context,receipt,role,ownerSql);')
         text=text.replace(setup,'await voucherRole.setup(currentSetup,password);')
         text=text.replace(teardown,'voucherRole.teardown(roleTeardown(')
+        if lane == 'project11':
+            alias='pin.replaceAll("general_procurement_runtime",role)'
+            if text.count(alias)!=1:
+                raise ValueError('PROCUREMENT_354_PROJECT_ALIAS_SCOPE')
+            text=text.replace(alias,'voucherRole.bindRegisteredAliasOwner('+alias+')')
         write(out/'voucher-role.cjs', read(plan/'voucher-role.cjs'))
     write(consumer,text.encode())
 for name in ['owner-observation.cjs', *(
