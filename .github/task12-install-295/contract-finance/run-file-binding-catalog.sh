@@ -53,6 +53,16 @@ for file in install-only292.cjs checkout.cjs successor.cjs scope.json tree-proof
 done
 source "$plan/remaining-installer-mounts.sh"
 append_remaining_installer "$mode" owner
+if [[ $mode == voucher-354 ]]; then
+  node - "$work/installer.cjs" <<'JS'
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const file=process.argv[2], source=fs.readFileSync(file,'utf8');
+const peer="local postgres,'+database+' postgres peer\\n";
+const scratch='local /^file_binding_catalog_[0-9a-f]{12}$ postgres peer\\n';
+assert.equal(source.split(peer).length,2,'FILE_BINDING_CATALOG_PEER_SOURCE');
+fs.writeFileSync(file,source.replace(peer,()=>scratch+peer));
+JS
+fi
 
 if [[ ${6-} == --host-only ]]; then
   node --check "$work/installer.cjs"

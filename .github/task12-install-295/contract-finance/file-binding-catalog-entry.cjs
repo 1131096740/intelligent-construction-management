@@ -20,7 +20,7 @@ function assertFixture(api) {
   return {fixtureSha256,titlesSha256};
 }
 
-async function outerWitness(context, source) {
+async function outerWitness(context, source, ownerOid) {
   const result = await context.sql(
     "SELECT jsonb_build_object('database', current_database(), 'oid', d.oid::text, 'ownerOid', d.datdba::integer, " +
     "'actorOid', current_user::regrole::oid::integer, 'bootstrap', current_user=session_user AND current_user='jg_task01_owner', " +
@@ -34,8 +34,8 @@ async function outerWitness(context, source) {
   );
   const {ledger, ...identity} = JSON.parse(result.stdout);
   assert.equal(identity.database,context.database,'FILE_BINDING_CATALOG_OUTER_DATABASE');
-  assert.equal(identity.ownerOid,10,'FILE_BINDING_CATALOG_OUTER_OWNER');
-  assert.equal(identity.actorOid,10,'FILE_BINDING_CATALOG_OUTER_ACTOR');
+  assert.equal(identity.ownerOid,ownerOid,'FILE_BINDING_CATALOG_OUTER_OWNER');
+  assert.equal(identity.actorOid,ownerOid,'FILE_BINDING_CATALOG_OUTER_ACTOR');
   assert.equal(identity.bootstrap,true,'FILE_BINDING_CATALOG_OUTER_BOOTSTRAP');
   assert.equal(identity.tls,true,'FILE_BINDING_CATALOG_OUTER_TLS');
   assert.equal(identity.scratchDatabases,0,'FILE_BINDING_CATALOG_SCRATCH_DATABASE');
@@ -49,7 +49,7 @@ async function outerWitness(context, source) {
   return identity;
 }
 
-function runOriginal(context, api) {
+function runOriginal(context, api, isolatedPeer) {
   const {ownerUrl,workDir,runId,database} = context;
   const endpoint = new URL(ownerUrl);
   assert.ok(endpoint.protocol==='postgresql:' && endpoint.hostname==='127.0.0.1' &&
@@ -57,13 +57,23 @@ function runOriginal(context, api) {
     endpoint.pathname==='/'+database && endpoint.searchParams.get('sslmode')==='require' &&
     endpoint.searchParams.get('sslaccept')==='strict' && endpoint.searchParams.get('sslcert')===path.join(workDir,'ca.crt'),
     'FILE_BINDING_CATALOG_CONNECTION');
+  const fixtureUrl=new URL(endpoint);
+  if (isolatedPeer) {
+    // The unchanged original only needs the disposable peer database and its scratch databases.
+    fixtureUrl.username='postgres';
+    fixtureUrl.password='';
+    fixtureUrl.hostname='localhost';
+    fixtureUrl.pathname='/postgres';
+    fixtureUrl.search='';
+    fixtureUrl.searchParams.set('host',path.join(workDir,'socket'));
+  }
   const reportFile = path.join(mkdtempSync(path.join(workDir,'file-binding-catalog-')),'jest.json');
   const result = spawnSync(process.execPath,[
     path.join(api,'node_modules/jest/bin/jest.js'),'--runInBand','--runTestsByPath',spec,'--json','--outputFile='+reportFile
   ],{
     cwd:api, timeout:240_000, maxBuffer:8*1024*1024,
     env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:workDir,TMPDIR:workDir,NODE_ENV:'test',CI:'true',
-      DATABASE_URL:endpoint.toString(),RUN_FILE_BINDING_CATALOG_DATABASE:'1'}
+      DATABASE_URL:fixtureUrl.toString(),RUN_FILE_BINDING_CATALOG_DATABASE:'1'}
   });
   assert.equal(result.status,0,'FILE_BINDING_CATALOG_ORIGINAL_JEST');
   const report = JSON.parse(readFileSync(reportFile,'utf8'));
@@ -87,11 +97,13 @@ async function main(receipt, source) {
   receipt.input = require('./install-only292.cjs').admitSource(root,root+'/source/services/api/prisma',root+'/source-seal.txt');
   await witness.install(receipt,async context=>{
     receipt.stages.push('FILE_BINDING_CATALOG_OUTER_BEFORE');
-    const before = await outerWitness(context,source);
+    const ownerOid=count===354?Number(receipt.databaseIdentity.ownerOid):10;
+    assert.ok(Number.isSafeInteger(ownerOid) && (count!==354 || ownerOid>10),'FILE_BINDING_CATALOG_OUTER_IDENTITY');
+    const before = await outerWitness(context,source,ownerOid);
     receipt.stages.push('FILE_BINDING_CATALOG_ORIGINAL_JEST');
-    runOriginal(context,api);
+    runOriginal(context,api,count===354);
     receipt.stages.push('FILE_BINDING_CATALOG_OUTER_AFTER');
-    assert.deepEqual(await outerWitness(context,source),before,'FILE_BINDING_CATALOG_OUTER_IDENTITY');
+    assert.deepEqual(await outerWitness(context,source,ownerOid),before,'FILE_BINDING_CATALOG_OUTER_IDENTITY');
     receipt.original = {passed:6,skipped:0,scratchClean:true,outerIdentityUnchanged:true};
   },source);
   witness.assertInstallation(receipt,source);
