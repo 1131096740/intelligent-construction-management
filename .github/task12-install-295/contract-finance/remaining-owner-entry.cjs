@@ -1,6 +1,7 @@
 'use strict';
 
 const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {admitSource}=require('./install-only292.cjs');
@@ -28,6 +29,37 @@ const current=expense||historicalSettlement||upwardArchive||paymentRemainder||te
 const count=expense?expense.count:historicalSettlement?334:upwardArchive?332:paymentRemainder?331:textDirect?330:current?329:295;
 const receipt={schemaVersion:1,purpose:'REMAINING_OWNER_EXACT_'+count,lane,sourceSha:source.sourceSha,
   migrationSha256:current?source.tails.at(-1).sha256:digest,business:'NOT_ENTERED',stages:['INPUTS'],status:'STOPPED'};
+
+async function consumeOperatingLedger(context){
+  const {database,ownerUrl,runId,workDir}=context;
+  const owner=new URL(ownerUrl);
+  assert.equal(database,'jg_task01_'+runId.replaceAll('-',''));
+  assert.equal(owner.pathname,'/'+database);
+  assert.equal(owner.username,'jg_task01_owner');
+  const peer=sql=>execFileSync('/usr/bin/psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1',
+    '-h',workDir+'/socket','-p',owner.port,'-U','postgres','-d',database],{
+    input:sql,encoding:'utf8',timeout:15_000,env:{PATH:'/usr/bin:/bin',LANG:'C'}
+  }).trim();
+  const access=`SELECT system_user='peer:postgres' AND current_user::regrole::oid=10,
+    pg_has_role('jg_task01_owner','jg_pol275_owner','MEMBER'),
+    pg_has_role('jg_task01_owner','jg_pol275_runtime','MEMBER'),
+    has_schema_privilege('jg_pol275_owner','public','CREATE');`;
+  assert.equal(peer(access),'t|f|f|f','REMAINING_OWNER_354_LEDGER_ROLE_PREIMAGE');
+  peer(`BEGIN;
+    GRANT jg_pol275_owner TO jg_task01_owner WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
+    GRANT jg_pol275_runtime TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+    GRANT CREATE ON SCHEMA public TO jg_pol275_owner;
+    COMMIT;`);
+  try {
+    await consume(context,receipt,lane);
+  } finally {
+    peer(`BEGIN;
+      REVOKE CREATE ON SCHEMA public FROM jg_pol275_owner;
+      REVOKE jg_pol275_owner, jg_pol275_runtime FROM jg_task01_owner;
+      COMMIT;`);
+    assert.equal(peer(access),'t|f|f|f','REMAINING_OWNER_354_LEDGER_ROLES_RESTORED');
+  }
+}
 
 function assertExpenseForward(){
   historical.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)});
@@ -95,7 +127,8 @@ async function main(){
     const consumeCurrent=async context=>{
       assert.equal(context.candidateTree,source.sourceTree);
       if(expense) assertExpenseForward();
-      if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):expense,()=>consume(context,receipt,lane));
+      const business=()=>voucher&&lane==='operating-ledger'?consumeOperatingLedger(context):consume(context,receipt,lane);
+      if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):expense,business);
       else await consume(context,receipt,lane);
     };
     const material={sourceTree:source.sourceTree,migrations:root+'/workspace/services/api/prisma/migrations',tails:source.tails};
