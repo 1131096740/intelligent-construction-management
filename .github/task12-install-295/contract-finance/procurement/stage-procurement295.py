@@ -660,6 +660,24 @@ for name in ['owner-observation.cjs', *(
     material = read(runtime / name)
     if digest(material) != original['runtime'][name]:
         raise ValueError(f'PROCUREMENT_295_REPORT_PIN {name}')
+    if voucher and name == 'project-scope-browser-report.cjs':
+        text = material.decode()
+        anchors = {
+            '          seen.set(key,status);': r'''          const result=test.results[0];
+          const message=[result.error,...(result.errors??[])].map(error=>error?.message??'').join('\n');
+          const missing=/error while loading shared libraries: (lib[A-Za-z0-9_.-]{1,80})/u.exec(message)?.[1];
+          const signal=/\b(SIG(?:ABRT|BUS|ILL|KILL|SEGV|TRAP))\b/u.exec(message)?.[1];
+          const errorKind=missing?'MISSING_LIBRARY':/Executable doesn't exist/u.test(message)?'ENGINE_NOT_INSTALLED':
+            /browserType\.launch|browser process exited|Target page, context or browser has been closed/u.test(message)?'ENGINE_LAUNCH':
+            /expect\(|AssertionError/u.test(message)?'ASSERTION':undefined;
+          seen.set(key,{status,...(errorKind&&{errorKind}),...(signal&&{signal}),...(missing&&{missing})});''',
+            "status:seen.get(c.id+':'+project)??'MISSING'": "...(seen.get(c.id+':'+project)??{status:'MISSING'})",
+        }
+        for before,after in anchors.items():
+            if text.count(before)!=1:
+                raise ValueError('PROCUREMENT_354_PROJECT_BROWSER_WITNESS')
+            text=text.replace(before,after)
+        material=text.encode()
     write(out / ('procurement-owner-observation.cjs' if name == 'owner-observation.cjs' else name), material)
 print(json.dumps({'lane': lane, 'candidateDriftPaths': len(seen),
                   'runtimeWorkspaceOverlays': len([p for p in (out/'workspace').rglob('*') if p.is_file()])}))
