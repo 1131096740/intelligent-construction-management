@@ -517,16 +517,18 @@ def capture_frozen_role_materials(guard, target, identity, runtime, owner, priva
     guard()
     queries = json.loads(run([node, str(ROOT / 'services/api/prisma/task16-backup-acl-baseline.cjs'), '--source-acl-sql'],
                              sql=json.dumps({'runtime': runtime}).encode()))
-    if not isinstance(queries, dict) or set(queries) != {'aclSql', 'roleSql', 'otherAclSql', 'aclObjectsSql', 'referenceCatalogSql'} or not all(isinstance(x, str) for x in queries.values()):
+    if not isinstance(queries, dict) or set(queries) != {'aclSql', 'roleSql', 'otherAclSql', 'aclObjectsSql', 'extensionSql', 'referenceCatalogSql'} or not all(isinstance(x, str) for x in queries.values()):
         raise ValueError('role snapshot unavailable')
     acl_sql, roles_sql, other_acl_sql, objects_sql, reference_sql = queries['aclSql'], queries['roleSql'], queries['otherAclSql'], queries['aclObjectsSql'], queries['referenceCatalogSql']
     local = dict(ENV, PGHOST='/var/run/postgresql', PGPORT=str(target[1]), PGDATABASE=target[2], PGUSER='postgres')
-    sql = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC'; " + ADMIN_IDENTITY_SQL + '; ' + roles_sql + '; ' + acl_sql + '; ' + other_acl_sql + '; ' + objects_sql + '; ' + reference_sql + '; ROLLBACK;'
+    sql = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC'; " + '; '.join(
+        (ADMIN_IDENTITY_SQL, roles_sql, acl_sql, other_acl_sql, objects_sql, reference_sql, queries['extensionSql'])) + '; ROLLBACK;'
     raw = run(['/usr/sbin/runuser', '-u', 'postgres', '--', 'psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], local, sql.encode())
     lines = raw.decode().splitlines()
-    if len(lines) != 7:
+    if len(lines) != 8:
         raise ValueError('role snapshot unavailable')
-    observed, catalog, selected_runtime, acl, other_acl, objects, reference_catalog = json.loads(lines[0]), json.loads(lines[1]), lines[2], json.loads(lines[3]), json.loads(lines[4]), json.loads(lines[5]), json.loads(lines[6])
+    observed, catalog, selected_runtime, acl, other_acl, objects, reference_catalog, extensions = (
+        json.loads(line) if index != 2 else line for index, line in enumerate(lines))
     if not isinstance(observed, list) or len(observed) != 5 or observed[:4] != identity or selected_runtime != runtime:
         raise ValueError('role snapshot instance mismatch')
     if not isinstance(catalog, dict) or not isinstance(catalog.get('roles'), list) or not isinstance(catalog.get('memberships'), list):
@@ -558,11 +560,12 @@ def capture_frozen_role_materials(guard, target, identity, runtime, owner, priva
         lines.append('GRANT ' + ident(member.get('role')) + ' TO ' + ident(member.get('member')) + ' WITH ' +
                      ', '.join(key.upper() + ' ' + str(member[key]).upper() for key in ('admin', 'inherit', 'set')) +
                      ' GRANTED BY ' + ident(member.get('grantor')) + ';')
-    if not isinstance(acl, dict) or not isinstance(other_acl, list) or not isinstance(objects, list) or not isinstance(reference_catalog, list): raise ValueError('invalid ACL snapshot')
+    if not isinstance(acl, dict) or not all(isinstance(rows, list) for rows in (other_acl, objects, reference_catalog, extensions)): raise ValueError('invalid ACL snapshot')
     guard()
     payloads = {'globals.sql': ('\n'.join(lines) + '\n').encode(), 'catalog.json': json.dumps(
         {'runtime': runtime, 'owner': owner, 'runtimeExists': True, 'apiExists': True, 'apiRole': runtime,
-         'aclSource': acl, 'otherAclSource': other_acl, 'aclObjectsSource': objects, 'roleSource': catalog, 'referenceCatalog': reference_catalog}, sort_keys=True, separators=(',', ':')).encode()}
+         'aclSource': acl, 'otherAclSource': other_acl, 'aclObjectsSource': objects, 'roleSource': catalog,
+         'referenceCatalog': reference_catalog, 'extensionSource': extensions}, sort_keys=True, separators=(',', ':')).encode()}
     for name, data in payloads.items():
         fd = os.open(root / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'wb') as output: output.write(data)

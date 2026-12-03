@@ -822,9 +822,12 @@ class FrozenMigrationTest(unittest.TestCase):
                     'limit': -1, 'until': None}
         role_data = {'roles': [role('postgres', True), role('fixture_owner'), role('fixture_runtime')], 'memberships': []}
         acl = {'entries': [], 'effectiveTablePrivileges': [], 'effectiveColumnPrivileges': []}
+        extensions = [{'name': 'pgcrypto', 'schema': 'public', 'version': '1.3', 'owner': 'fixture_owner',
+                       'routines': [['public', 'crypt', 'text, text', 'fixture_owner']]}]
         def execute(cmd, env=m.ENV, sql=None):
-            if cmd[0] == '/node': return json.dumps({'aclSql': 'fixed-acl', 'roleSql': 'fixed-role', 'otherAclSql': 'fixed-other', 'aclObjectsSql': 'fixed-objects', 'referenceCatalogSql': 'fixed-reference-catalog'}).encode()
-            return ('\n'.join([json.dumps(identity + ['123']), json.dumps(role_data), 'fixture_runtime', json.dumps(acl), '[]', '[]', '[]']) + '\n').encode()
+            if cmd[0] == '/node': return json.dumps({'aclSql': 'fixed-acl', 'roleSql': 'fixed-role', 'otherAclSql': 'fixed-other', 'aclObjectsSql': 'fixed-objects', 'extensionSql': 'fixed-extensions', 'referenceCatalogSql': 'fixed-reference-catalog'}).encode()
+            self.assertIn(b'fixed-extensions; ROLLBACK;', sql)
+            return ('\n'.join([json.dumps(identity + ['123']), json.dumps(role_data), 'fixture_runtime', json.dumps(acl), '[]', '[]', '[]', json.dumps(extensions)]) + '\n').encode()
         with tempfile.TemporaryDirectory() as tmp:
             calls = []
             with patch.object(m.shutil, 'which', return_value='/node'), patch.object(m, 'run', side_effect=execute):
@@ -836,6 +839,7 @@ class FrozenMigrationTest(unittest.TestCase):
             self.assertEqual(catalog['roleSource'], role_data)
             self.assertEqual(catalog['otherAclSource'], [])
             self.assertEqual(catalog['referenceCatalog'], [])
+            self.assertEqual(catalog['extensionSource'], extensions)
 
     def test_restore_observation_binds_direct_child_and_material_hashes(self):
         files = {'dump': Path('/private/dump'), 'globals': Path('/private/globals'), 'catalog': Path('/private/catalog')}
