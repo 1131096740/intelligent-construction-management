@@ -206,7 +206,19 @@ for lane in pins['lanes']:
         material=seed.read_bytes()
         if hashlib.sha256(material).hexdigest()!='9646d99e10a4aa3fde4bf7d9c5f4e9bd6a24cae83b5ae2bbeaa3a02e51b01b91' or material.count(b'a1be083076018686dd8afba68c44ff9c75502014')!=1:
             raise SystemExit('ONBOARDING_295_ROSTER_SEED_PREIMAGE')
-        seed.write_bytes(material.replace(b'a1be083076018686dd8afba68c44ff9c75502014',application_tree.encode()))
+        material=material.replace(b'a1be083076018686dd8afba68c44ff9c75502014',application_tree.encode())
+        if voucher:
+            for before,after in (
+                (b'd.datdba=10',b'd.datdba=current_user::regrole::oid'),
+                (b'current_user::regrole::oid=10',b"""current_user::regrole::oid<>10
+      AND system_user=('scram-sha-256:'||session_user::text)
+      AND EXISTS(SELECT FROM pg_catalog.pg_roles r WHERE r.oid=d.datdba
+        AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls))"""),
+            ):
+                if material.count(before)!=1:
+                    raise SystemExit('ONBOARDING_354_ROSTER_SEED_OWNER')
+                material=material.replace(before,after)
+        seed.write_bytes(material)
         subprocess.run(['node','--check',str(seed)],check=True)
     staged_scripts = [entry,runner]
     if forward:
