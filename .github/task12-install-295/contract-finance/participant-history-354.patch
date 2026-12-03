@@ -1,0 +1,60 @@
+--- project-operating-profile-db.spec.ts
++++ project-operating-profile-db.spec.ts
+@@ -13,7 +13,8 @@
+ const LIVE_TEST_ENABLED = process.env.RUN_PROJECT_OPERATING_PROFILE_DB_TESTS === "1";
+ const PARTICIPANT_HISTORY_LIVE_TEST_ENABLED =
+   process.env.RUN_PARTICIPANT_HISTORY_INTEGRITY_DATABASE === "1";
+-const PARTICIPANT_HISTORY_RUNTIME_ROLE =
++const admittedParticipantRole = process.env.JG_PARTICIPANT_HISTORY_354_RUNTIME;
++const PARTICIPANT_HISTORY_RUNTIME_ROLE = admittedParticipantRole ??
+   `pol284_runtime_${randomUUID().replace(/-/gu, "").slice(0, 16)}`;
+ 
+ function ownsParticipantHistory289(url: URL) {
+@@ -559,12 +560,14 @@
+       VALUES (1, crypt(${secret}, gen_salt('bf')))
+       ON CONFLICT ("id") DO UPDATE SET "secretHash" = EXCLUDED."secretHash"
+     `);
+-    await prisma.$executeRawUnsafe(
+-      `CREATE ROLE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`
+-    );
+-    await prisma.$executeRawUnsafe(
+-      `GRANT "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" TO CURRENT_USER`
+-    );
++    if (!admittedParticipantRole) {
++      await prisma.$executeRawUnsafe(
++        `CREATE ROLE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`
++      );
++      await prisma.$executeRawUnsafe(
++        `GRANT "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" TO CURRENT_USER`
++      );
++    }
+     await prisma.$executeRawUnsafe(
+       `GRANT USAGE ON SCHEMA public TO "${PARTICIPANT_HISTORY_RUNTIME_ROLE}"`
+     );
+@@ -588,15 +591,17 @@
+ 
+   afterAll(async () => {
+     try {
+-      await prisma.$executeRawUnsafe(
+-        `DROP OWNED BY "${PARTICIPANT_HISTORY_RUNTIME_ROLE}"`
+-      );
+-      await prisma.$executeRawUnsafe(
+-        `REVOKE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" FROM CURRENT_USER`
+-      );
+-      await prisma.$executeRawUnsafe(
+-        `DROP ROLE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}"`
+-      );
++      if (!admittedParticipantRole) {
++        await prisma.$executeRawUnsafe(
++          `DROP OWNED BY "${PARTICIPANT_HISTORY_RUNTIME_ROLE}"`
++        );
++        await prisma.$executeRawUnsafe(
++          `REVOKE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}" FROM CURRENT_USER`
++        );
++        await prisma.$executeRawUnsafe(
++          `DROP ROLE "${PARTICIPANT_HISTORY_RUNTIME_ROLE}"`
++        );
++      }
+     } finally {
+       await prisma.$disconnect();
+     }

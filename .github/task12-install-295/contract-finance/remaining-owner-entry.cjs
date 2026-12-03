@@ -30,7 +30,7 @@ const count=expense?expense.count:historicalSettlement?334:upwardArchive?332:pay
 const receipt={schemaVersion:1,purpose:'REMAINING_OWNER_EXACT_'+count,lane,sourceSha:source.sourceSha,
   migrationSha256:current?source.tails.at(-1).sha256:digest,business:'NOT_ENTERED',stages:['INPUTS'],status:'STOPPED'};
 
-async function consumeOperatingLedger(context){
+function getFixturePeer(context){
   const {database,ownerUrl,runId,workDir}=context;
   const owner=new URL(ownerUrl);
   assert.equal(database,'jg_task01_'+runId.replaceAll('-',''));
@@ -40,11 +40,16 @@ async function consumeOperatingLedger(context){
     '-h',workDir+'/socket','-p',owner.port,'-U','postgres','-d',database],{
     input:sql,encoding:'utf8',timeout:15_000,env:{PATH:'/usr/bin:/bin',LANG:'C'}
   }).trim();
-  const access=`SELECT system_user='peer:postgres' AND current_user::regrole::oid=10,
-    pg_has_role('jg_task01_owner','jg_pol275_owner','MEMBER'),
+  assert.equal(peer("SELECT system_user='peer:postgres' AND current_user::regrole::oid=10;"),'t');
+  return peer;
+}
+
+async function consumeOperatingLedger(context){
+  const peer=getFixturePeer(context);
+  const access=`SELECT pg_has_role('jg_task01_owner','jg_pol275_owner','MEMBER'),
     pg_has_role('jg_task01_owner','jg_pol275_runtime','MEMBER'),
     has_schema_privilege('jg_pol275_owner','public','CREATE');`;
-  assert.equal(peer(access),'t|f|f|f','REMAINING_OWNER_354_LEDGER_ROLE_PREIMAGE');
+  assert.equal(peer(access),'f|f|f','REMAINING_OWNER_354_LEDGER_ROLE_PREIMAGE');
   peer(`BEGIN;
     GRANT jg_pol275_owner TO jg_task01_owner WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
     GRANT jg_pol275_runtime TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
@@ -57,9 +62,44 @@ async function consumeOperatingLedger(context){
       REVOKE CREATE ON SCHEMA public FROM jg_pol275_owner;
       REVOKE jg_pol275_owner, jg_pol275_runtime FROM jg_task01_owner;
       COMMIT;`);
-    assert.equal(peer(access),'t|f|f|f','REMAINING_OWNER_354_LEDGER_ROLES_RESTORED');
+    assert.equal(peer(access),'f|f|f','REMAINING_OWNER_354_LEDGER_ROLES_RESTORED');
   }
 }
+
+async function consumePayableSettlement(context){
+  const peer=getFixturePeer(context);
+  const role='jg_payment_execution_payer_issuer';
+  const access=`SELECT pg_has_role('jg_task01_owner','${role}','MEMBER');`;
+  assert.equal(peer(access),'f','REMAINING_OWNER_354_PAYER_ISSUER_PREIMAGE');
+  peer(`GRANT ${role} TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;`);
+  try {
+    await consume(context,receipt,lane);
+  } finally {
+    peer(`REVOKE ${role} FROM jg_task01_owner;`);
+    assert.equal(peer(access),'f','REMAINING_OWNER_354_PAYER_ISSUER_RESTORED');
+  }
+}
+
+async function consumeParticipantHistory(context){
+  const peer=getFixturePeer(context);
+  const role='pol284_runtime_'+context.runId.replaceAll('-','').slice(0,16);
+  assert.match(role,/^pol284_runtime_[a-f0-9]{16}$/u);
+  peer(`BEGIN;
+    CREATE ROLE ${role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    GRANT ${role} TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+    COMMIT;`);
+  try {
+    await consume({...context,participantHistoryRole:role},receipt,lane);
+  } finally {
+    peer(`BEGIN; DROP OWNED BY ${role}; REVOKE ${role} FROM jg_task01_owner; DROP ROLE ${role}; COMMIT;`);
+  }
+}
+
+const ownerFixtures={
+  'operating-ledger':consumeOperatingLedger,
+  'participant-history':consumeParticipantHistory,
+  'payable-settlement':consumePayableSettlement,
+};
 
 function assertExpenseForward(){
   historical.assertFinanceInstallation(receipt,{...source,tails:source.tails.slice(0,39)});
@@ -127,7 +167,8 @@ async function main(){
     const consumeCurrent=async context=>{
       assert.equal(context.candidateTree,source.sourceTree);
       if(expense) assertExpenseForward();
-      const business=()=>voucher&&lane==='operating-ledger'?consumeOperatingLedger(context):consume(context,receipt,lane);
+      const fixture=voucher&&Object.hasOwn(ownerFixtures,lane)?ownerFixtures[lane]:undefined;
+      const business=()=>fixture?fixture(context):consume(context,receipt,lane);
       if(paymentRefund) await require('./finance-adjacent-payment-353.cjs').withPaymentRefund353(context,receipt,voucher?require('./payment-refund-353-profile.cjs'):expense,business);
       else await consume(context,receipt,lane);
     };

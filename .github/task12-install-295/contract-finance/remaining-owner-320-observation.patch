@@ -1,6 +1,14 @@
 --- owner.cjs
 +++ owner.cjs
-@@ -72,6 +72,21 @@
+@@ -67,6 +67,7 @@
+   const result=spawnSync(process.execPath,[path.join(api,'node_modules/jest/bin/jest.js'),'--runInBand','--runTestsByPath',
+     ...files.map(([file])=>file),'--json','--outputFile='+reportFile],{cwd:api,encoding:'utf8',timeout:900_000,maxBuffer:16*1024*1024,
+     env:{PATH:'/usr/local/bin:/usr/bin:/bin',HOME:workDir,TMPDIR:workDir,NODE_ENV:'test',CI:'true',...flags,
++      ...(context.participantHistoryRole?{JG_PARTICIPANT_HISTORY_354_RUNTIME:context.participantHistoryRole}:{}),
+       ...(profile.secret?{OPERATING_LEDGER_DB_WRITE_SECRET:randomUUID()}:{})}});
+   const report=fs.existsSync(reportFile)&&fs.statSync(reportFile).size<=16*1024*1024?JSON.parse(fs.readFileSync(reportFile,'utf8')):null;
+   const suites=files.map(([file,value])=>{
+@@ -75,6 +76,21 @@
        exactTitles:!value.titles||value.titles.every(title=>rows.filter(row=>row.title===title&&row.status==='passed').length===1)};
    });
    receipt.originalScope={lane,suites,skipped:report?.numPendingTests,exit:result.status};

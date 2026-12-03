@@ -96,6 +96,12 @@ elif [[ $count != 295 && $lane == payable-settlement ]]; then
   current_profile="$plan/payable-settlement-329-fixture.json"
   expected=$(node -p "require(process.argv[1]).sha" "$current_profile")
   cp "$workspace/services/api/$spec" "$fixture"
+elif [[ $count == 354 && $lane == participant-history ]]; then
+  spec=src/database/project-operating-profile-db.spec.ts
+  fixture="$work/project-operating-profile-db.spec.ts"
+  expected=72602ade2a4d3de5cf5618e03dc597d0f64fb87403280ed96015a4e30d1bfd91
+  cp "$prior/remaining-fixtures/$spec" "$fixture"
+  patch --batch --forward --fuzz=0 --silent "$fixture" < "$plan/participant-history-354.patch"
 fi
 if [[ -n "$spec" ]]; then
   node - "$profiles" "$work" "$spec" "$fixture" "$lane" "$expected" "$current_profile" <<'JS'
