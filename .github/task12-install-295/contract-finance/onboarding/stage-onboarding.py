@@ -222,7 +222,7 @@ for lane in pins['lanes']:
             admission.write_text(source.replace('d.datdba = 10', 'd.datdba <> 10', 1))
             alias=lane_root/'task12-onboarding-metadata-alias.cjs'
             source=alias.read_text()
-            for before,after,count in (
+            for before,after,occurrences in (
                 ('DECLARE\n', 'DECLARE\n  owner_oid oid := current_user::regrole::oid;\n', 1),
                 ('OR current_user::regrole::oid <> 10', '''OR owner_oid = 10
     OR NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE oid=owner_oid
@@ -233,7 +233,7 @@ for lane in pins['lanes']:
                 ('c.relowner=10', 'c.relowner=owner_oid', 1),
                 ('a.grantor<>10', 'a.grantor<>owner_oid', 1),
             ):
-                if source.count(before)!=count:
+                if source.count(before)!=occurrences:
                     raise SystemExit('ONBOARDING_354_METADATA_ALIAS_OWNER')
                 source=source.replace(before,after)
             alias.write_text(source)
