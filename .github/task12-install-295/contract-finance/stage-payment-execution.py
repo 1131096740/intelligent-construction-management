@@ -743,12 +743,16 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
             }
           });"""),
         ("  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';", "  if(voucher354) signedProfile.assertInstallation({...receipt,sourceSha:receipt.candidateSha},source);\n  receipt.status='BACKUP'+count+'_RESTORED_AND_VERIFIED';"),
-        ('psqlObservation:error.psqlObservation};', '''psqlObservation:error.psqlObservation};
+        ('psqlObservation:error.psqlObservation};', r'''psqlObservation:error.psqlObservation};
   if(voucher354 && receipt.failure.stage==='BACKUP294_ORIGINAL_LOAN') {
     const {compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames}=error;
     receipt.failure.loan={compilerCode,fixtureCode,denied,failedTest,passed,finite,observerUnavailable,hookFrames};
   }
-  if(voucher354 && error.frames) receipt.failure.frames=error.frames;''')]:
+  if(voucher354 && error.frames) receipt.failure.frames=error.frames;
+  if(voucher354 && receipt.failure.stage==='VOUCHER_354_ARCHIVE') {
+    receipt.failure.frames=[...(error.stack??'').matchAll(/\/archive-protocol\/services\/api\/prisma\/([a-z0-9-]+\.cjs):(\d+):(\d+)/gu)]
+      .slice(0,4).map(([,file,line,column])=>[file,Number(line),Number(column)]);
+  }''')]:
         if restore_entry.count(before)!=1:
             raise SystemExit('BACKUP354_ENTRY_ANCHOR')
         restore_entry=restore_entry.replace(before,after,1)

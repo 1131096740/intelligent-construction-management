@@ -537,6 +537,10 @@ if (Array.isArray(namedBank?.failures?.failed)) {
   result.bank=namedBank.failures;
 }
 if (typeof consumerFailure?.code==='string' && /^[A-Z0-9_]{1,96}$/.test(consumerFailure.code)) result.consumerCode=consumerFailure.code;
+if (result.stage==='VOUCHER_354_ARCHIVE' && Array.isArray(failure.frames)) {
+  result.frames=failure.frames.slice(0,4).filter(row=>Array.isArray(row)&&row.length===3
+    && /^[a-z0-9-]+\.cjs$/u.test(row[0]) && Number.isSafeInteger(row[1]) && Number.isSafeInteger(row[2]));
+}
 if (result.stage==='INSTALL_320_CONTRACT_DETAIL_READERS' && Array.isArray(forwardFailedLedger)) {
   const migrations=forwardFailedLedger.filter(row=>row?.finished===false && row.rolledBack===false &&
     typeof row.name==='string' && /^\d{14}_[a-z0-9_]{1,100}$/u.test(row.name))
