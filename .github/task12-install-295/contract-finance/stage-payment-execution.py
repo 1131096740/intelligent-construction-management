@@ -750,7 +750,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
   }
   if(voucher354 && error.frames) receipt.failure.frames=error.frames;
   if(voucher354 && receipt.failure.stage==='VOUCHER_354_ARCHIVE') {
-    receipt.failure.frames=[...(error.stack??'').matchAll(/\/archive-protocol\/services\/api\/prisma\/([a-z0-9-]+\.cjs):(\d+):(\d+)/gu)]
+    receipt.failure.frames=[...(error.stack??'').matchAll(/\/services\/api\/prisma\/([a-z0-9-]+\.cjs):(\d+):(\d+)/gu)]
       .slice(0,4).map(([,file,line,column])=>[file,Number(line),Number(column)]);
   }''')]:
         if restore_entry.count(before)!=1:

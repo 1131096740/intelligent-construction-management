@@ -479,6 +479,15 @@ JS
     --upward-archive-332) readonly_mount "$plan/upward-archive-332-profile.cjs" /qualification/upward-archive-332-profile.cjs ;;
   esac
   if [[ $mode == --voucher-354 ]]; then
+    if [[ ${GITHUB_ACTIONS:-} == true && $(uname -s) == Linux ]]; then
+      # Docker on Linux preserves the runner's UID on the bind mount.
+      # The archive reader accepts regular files owned by root or the database fixture user.
+      archive_catalog="$restore_prisma/task16-current259-access.json"
+      previous_uid=$(stat -c %u -- "$archive_catalog")
+      sudo -n find -P "$restore_prisma" -type f -exec chown -h 0:0 -- {} +
+      [[ $(stat -c %u -- "$archive_catalog") == 0 ]]
+      printf 'BACKUP354_PRISMA_FILE_OWNER %s->0\n' "$previous_uid" >&2
+    fi
     readonly_mount "$restore_prisma" /qualification/workspace/services/api/prisma
     readonly_mount "$current_prepared/prepared/context/historical292" /qualification/historical292
     readonly_mount "$candidate/voucher-354-profile.cjs" /qualification/voucher-354-profile.cjs
