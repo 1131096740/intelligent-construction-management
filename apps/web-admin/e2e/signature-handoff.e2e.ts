@@ -47,7 +47,7 @@ test("桌面生成同源二维码并在手机端完成后刷新状态", async ({
   await expect(page.getByText("手机端已完成手写签名，现在起可用于之后的审批。", { exact: true })).toBeVisible();
 });
 
-test("资料库只在服务端授权后打开敏感下载确认并提交原因", async ({ page }) => {
+test("资料库只在服务端授权后生成下载票据", async ({ page }) => {
   let downloadTicketRequests = 0;
   let downloadCapabilityReads = 0;
   await page.addInitScript(() => {
@@ -95,15 +95,12 @@ test("资料库只在服务端授权后打开敏感下载确认并提交原因",
     }
     return route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ action: { key: "create_private_file_download_ticket", enabled: true } })
+      body: JSON.stringify({ availableActions: ["create_private_file_download_ticket"], action: { key: "create_private_file_download_ticket", enabled: true } })
     });
   });
   await page.route("**/api/files/archive-file-1/download-ticket", async (route) => {
     downloadTicketRequests += 1;
-    expect(route.request().postDataJSON()).toEqual({
-      confirmationPassword: "current-password",
-      downloadReason: "项目归档复核"
-    });
+    expect(route.request().postDataJSON()).toEqual({ accessMode: "download" });
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ downloadUrl: "/files/download-tickets/ticket-1", expiresAt: "2099-07-23T09:05:00.000Z" })
@@ -117,17 +114,10 @@ test("资料库只在服务端授权后打开敏感下载确认并提交原因",
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
   await page.goto("/资料库");
 
-  await page.getByText("授权下载", { exact: true }).click();
+  await page.getByText("下载", { exact: true }).click();
   await expect(page.getByText("当前账号无权下载该资料文件", { exact: true })).toBeVisible();
-  await expect(page.getByText("授权下载资料", { exact: true })).toHaveCount(0);
-  await page.getByText("授权下载", { exact: true }).click();
-  await expect(page.getByText("授权下载资料", { exact: true })).toBeVisible();
-  const confirmButton = page.getByRole("button", { name: "生成下载链接" });
-  await expect(confirmButton).toBeDisabled();
-  await page.getByPlaceholder("请输入当前登录密码").fill("current-password");
-  await page.getByPlaceholder("请填写本次下载用途").fill("项目归档复核");
-  await expect(confirmButton).toBeEnabled();
-  await confirmButton.click();
+  expect(downloadTicketRequests).toBe(0);
+  await page.getByText("下载", { exact: true }).click();
   await expect.poll(() => downloadTicketRequests).toBe(1);
-  await expect(page.getByText("短时效下载链接已生成，后台已记录下载审计；链接过期后请重新授权下载。", { exact: true })).toBeVisible();
+  await expect(page.getByText("资料已下载，后台已记录下载审计。", { exact: true })).toBeVisible();
 });

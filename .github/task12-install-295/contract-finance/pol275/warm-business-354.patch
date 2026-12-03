@@ -1,0 +1,57 @@
+--- a/pol275.cjs
++++ b/pol275.cjs
+@@ -34,7 +34,15 @@
+       OPERATING_LEDGER_DB_WRITE_SECRET:randomUUID(),POL275_OWNED_289_RUN_ID:context.runId.replaceAll('-','')};
+     receipt.stages.push('POL275_CURRENT_PROCESS');
+-    receipt.currentProcess=executeProcess(current,env,witness=>receipt.currentProcessObservation=witness);
++    const password=randomUUID(),writeSecret=env.OPERATING_LEDGER_DB_WRITE_SECRET;
++    await context.fixtureRoles.create('pol275-probe',password);
++    try {
++      receipt.currentProcess=executeProcess(current,env,witness=>receipt.currentProcessObservation=witness,
++        ()=>context.fixtureRoles.runPol275Business('current',writeSecret,password));
++    } finally {
++      await context.fixtureRoles.drop('pol275-probe');
++    }
+     receipt.stages.push('POL275_REVIEWED_LEGACY_PROCESS');
+-    receipt.legacyProcess=executeProcess(legacy,env,witness=>receipt.legacyProcessObservation=witness);
++    receipt.legacyProcess=executeProcess(legacy,env,witness=>receipt.legacyProcessObservation=witness,
++      ()=>context.fixtureRoles.runPol275Business('legacy',writeSecret));
+   }
+   receipt.stages.push('POL275_ORIGINAL_CATALOG');
+--- a/warm-current.spec.ts
++++ b/warm-current.spec.ts
+@@ -3285,6 +3285,7 @@
+         datasources: { db: { url: databaseUrl } }
+       });
+-      const probeRole = `pol275_probe_${randomUUID().replace(/-/gu, "")}`;
+-      const probePassword = randomUUID();
++      const probeRole = `pol275_probe_${process.env.POL275_OWNED_289_RUN_ID}`;
++      const probePassword = process.env.POL275_VOUCHER_PROBE_PASSWORD;
++      if (!probePassword) throw new Error("POL275_VOUCHER_PROBE_REQUIRED");
+       const probeUrl = new URL(databaseUrl);
+       probeUrl.username = probeRole;
+@@ -3336,10 +3337,4 @@
+             }
+           }
+-        );
+-        await client.$executeRawUnsafe(
+-          `CREATE ROLE "${probeRole}" LOGIN INHERIT PASSWORD '${probePassword}'`
+-        );
+-        await client.$executeRawUnsafe(
+-          `GRANT "jg_pol275_runtime" TO "${probeRole}"`
+         );
+         await client.$executeRawUnsafe(`
+@@ -3461,13 +3456,4 @@
+       } finally {
+         await probeClient.$disconnect().catch(() => undefined);
+-        await client.$executeRawUnsafe(
+-          `DROP OWNED BY "${probeRole}"`
+-        ).catch(() => undefined);
+-        await client.$executeRawUnsafe(
+-          `REVOKE "jg_pol275_runtime" FROM "${probeRole}"`
+-        ).catch(() => undefined);
+-        await client.$executeRawUnsafe(
+-          `DROP ROLE IF EXISTS "${probeRole}"`
+-        ).catch(() => undefined);
+         await client.$disconnect();
+       }

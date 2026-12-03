@@ -1,7 +1,13 @@
 import { Prisma } from "@prisma/client";
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { ProjectionResourceBudgetExceededError } from "./operating-projection.reducer";
 
 export const PROJECTION_WORK_BUDGET = Object.freeze({ facts: 20_000, impacts: 100_000, bytes: 64 * 1024 * 1024 });
+
+export function projectionPaymentDateCutoff(cutoffAt: Date): Date {
+  const businessDate = new Date(`${chinaDateOnly(cutoffAt)}T00:00:00.000Z`);
+  return businessDate > cutoffAt ? businessDate : cutoffAt;
+}
 
 /** Match the actual aggregate read set, including replacement targets outside as-of.
  * Presentation filters must not hide the work performed by the reader. */
@@ -18,7 +24,7 @@ export async function preflightProjectionWork(
       SELECT fact.id, fact."sourceType", fact."sourceBusinessId"
       FROM "OperatingFact" fact
       WHERE fact."projectId" IN (${Prisma.join(projectIds)}) AND fact.status = 'confirmed'
-        AND fact."occurredAt" <= ${cutoffAt} AND fact."confirmedAt" <= ${readAt}
+        AND (fact."occurredAt" <= ${cutoffAt} OR (fact."sourceType" = 'payment_execution' AND fact."occurredAt" <= ${projectionPaymentDateCutoff(cutoffAt)})) AND fact."confirmedAt" <= ${readAt}
         AND fact."createdAt" <= ${readAt}
       ORDER BY fact.id LIMIT ${facts + 1}
     ), restriction_sources AS MATERIALIZED (

@@ -26,8 +26,8 @@ async function main(){
  const parent='/var/lib/jiangkong-controlled-launch',parentPin=await lstat(parent);if(await realpath(parent)!==parent||!parentPin.isDirectory()||parentPin.uid!==0||(parentPin.mode&0o077))throw Error('unsafe journal parent');
  const state=parent+'/'+p.runId+'-backup-files',options={source:join(root,'scripts/ops'),target:'/usr/local/lib/jiangkong-offsite-backup',state,candidateSha:p.candidateSha,before:p.before,observe,sourceUid};
  await observe();
- if(operation==='install'){await mkdir(state,{mode:0o700});const j=await installBackupFiles(options);console.log(JSON.stringify({status:'installed-five-backup-files',files:Object.keys(FILES),journalSha256:sha(Buffer.from(JSON.stringify(j)+'\n')),credentialsChanged:false,businessUnfrozen:false}));}
- else{const saved=await readPinnedConfiguration(state+'/journal.json',journalPin);try{const j=JSON.parse(saved.raw);await saved.verify();await withdrawBackupFiles({...options,journal:j});console.log(JSON.stringify({status:'restored-five-backup-files',credentialsChanged:false,businessUnfrozen:false}));}finally{await saved.close();}}
+ if(operation==='install'){await mkdir(state,{mode:0o700});const j=await installBackupFiles(options);console.log(JSON.stringify({status:'installed-maintenance-backup-files',files:Object.keys(FILES),journalSha256:sha(Buffer.from(JSON.stringify(j)+'\n')),credentialsChanged:false,businessUnfrozen:false}));}
+ else{const saved=await readPinnedConfiguration(state+'/journal.json',journalPin);try{const j=JSON.parse(saved.raw);await saved.verify();await withdrawBackupFiles({...options,journal:j});console.log(JSON.stringify({status:'restored-maintenance-backup-files',credentialsChanged:false,businessUnfrozen:false}));}finally{await saved.close();}}
  }finally{await osPlan.close();}
  }finally{await plan.close();}
 }

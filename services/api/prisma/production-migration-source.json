@@ -1,0 +1,1431 @@
+{
+  "status": "working candidate; review and final SHA verification pending",
+  "baseCommit": "37da07d23d38f55ab7395d0ca7667cba4fa7524d",
+  "prefixLedgerSha256": {
+    "197": "8ff08d3a93922c9c9e2f7cb17557ef76e6530d946e49a6a394653b527509792c",
+    "256": "ba2c281c2b9542b09f7a3b2824a71bd92881b1b3511625b5fd7aad57c5a73ce9",
+    "259": "8a3de82b700e039c38accb9e56d015dde8f285fc63476f22ccf2a955b6faa8b1",
+    "261": "50a7af4476eb5a93618cc6b2ea53571eb247fb5d19be9f56aa280800d7edc9a7",
+    "262": "deb0e2d8005baf35fbac8109f252c412a9594e3ab7764e67900cef83d6eac947",
+    "353": "53b53a59bc6945f0df68d0f133c1a234e0f28d8b32be84ce9c6bd1eacd2127a1",
+    "354": "7f191c0f77efffbb3da84b0ecc8d9bc92a55141b17a7ff947ff590a9050354d0"
+  },
+  "migrations": [
+    {
+      "name": "20260620094800_init",
+      "sha256": "85bf70aa733bdcdfa4e37a6f3e779ad302de0e5e3f6633b50fa9f9926c38c04c"
+    },
+    {
+      "name": "20260620095100_organization_project",
+      "sha256": "596a8a0874e7c041b5051bfb845687deac0baab5cf841ee662effde7d35c9c56"
+    },
+    {
+      "name": "20260620095400_contract_terms",
+      "sha256": "5b5f8c965459ea62aadc1a24bd1df8ae882a1454fe41b2e777f0e6896cb46754"
+    },
+    {
+      "name": "20260620095800_settlement_payment",
+      "sha256": "ced9affea203ba20ea4164e68a940b8cca31ff5f00a47de7250db14645d9bd80"
+    },
+    {
+      "name": "20260620100000_approval",
+      "sha256": "92cbcc577c31572698c0f12c2e8542699ec0f26eb3fc86ebb40dcfa13a61589e"
+    },
+    {
+      "name": "20260620100500_file_archive_audit_pdf",
+      "sha256": "c726f12c49e28ab020c7c376175de14df1a51df837700e9a2a4633e8fabcb04b"
+    },
+    {
+      "name": "20260623010000_auth_pipeline",
+      "sha256": "4f0103225931bb2a85f8623f6514f6078fb931abea22aee0946c3c8702e9568d"
+    },
+    {
+      "name": "20260624055618_company_entity_signature",
+      "sha256": "a83b86271455fa0e8226788f4655dbf09f8499734c3eaa5095decabf2cd3ec66"
+    },
+    {
+      "name": "20260624160000_enterprise_contract_workbench_phase1",
+      "sha256": "615b1c815fe1942000ca29dee9bcc316f518ccc362c41ae86f6b481c05f0f559"
+    },
+    {
+      "name": "20260630183000_contract_offline_revisions",
+      "sha256": "453391ca9facfff756df1095378adda2eb7bcee9fe505f7981a0f4db8d2d1ae4"
+    },
+    {
+      "name": "20260702133000_project_receipts",
+      "sha256": "c2c60e8bbada7a25849bb7b161242dac7d11bbb31d816e2a821d2724c795f32e"
+    },
+    {
+      "name": "20260702160000_project_proxy_payments",
+      "sha256": "58034bafb2add79ad5c4aea782c8fe603c8030b0ea47186524fa4b7941930b82"
+    },
+    {
+      "name": "20260702170000_project_upstream_settlements",
+      "sha256": "6596097e485696a76fef228321ae8ec952d7fc6292a305804d1280961e0a6ecf"
+    },
+    {
+      "name": "20260702190000_project_owner_contracts",
+      "sha256": "9969baa1c4b7051d81ea949be2503dc9cc2d18c6424d1958c2b080b010ab76a0"
+    },
+    {
+      "name": "20260702203000_settlement_exception_quotas",
+      "sha256": "dc775586314cfb3b5cc22dd5aa8ec8bc43c3a5ab4b84d49861f40bba16a5b738"
+    },
+    {
+      "name": "20260702215000_project_financing_quotas",
+      "sha256": "f4a69c391dc8cc65755dc99266851c006bda23a9eed543d5ad5c4b07ee3aaa9c"
+    },
+    {
+      "name": "20260702233000_project_expense_requests",
+      "sha256": "6797cd272872d55986912a3ce85febc10309888ad58fef956c8c5ffad09c86be"
+    },
+    {
+      "name": "20260703033000_structured_payment_stage_types",
+      "sha256": "21cfdf535e17672dbdda5eae2ce92171082276974a3896b01b68170dce4605d9"
+    },
+    {
+      "name": "20260703043000_contract_advance_payments",
+      "sha256": "44569e8a5c55a17c61584212558b47c95d974d145f70576475a542b33f399d4f"
+    },
+    {
+      "name": "20260703052000_payment_advance_deductions",
+      "sha256": "5ef95a9e46b6d53969560051926051d1cf2dade3209e95828925ccbc38cab04f"
+    },
+    {
+      "name": "20260703123000_contract_due_payments",
+      "sha256": "c4027b1c445d2bce8849ac65217768b4f2aa41d0bf9c657db6f0cc39765c498d"
+    },
+    {
+      "name": "20260703143000_payment_execution_allocations",
+      "sha256": "709159f2c049979ffd8ada026416a573d8be680741ed0c67a1d93fbb8640107f"
+    },
+    {
+      "name": "20260703160000_settlement_final_cumulative_amount",
+      "sha256": "ec37cb9ce5766a6405fb72ce3bfa34ab3ba16626b96030b7c1acbfbfef2d4ecd"
+    },
+    {
+      "name": "20260703161000_approval_action_log_metadata",
+      "sha256": "1dd83835e8a78723351bda72fde3a99adc9a1bf0f77e5dfba4ec6c2d7f717e24"
+    },
+    {
+      "name": "20260703190000_contract_takeovers",
+      "sha256": "246b8a9304c3e3a1baeec008205061db782afbc7b6ff9acea712cf9bf0d3ded3"
+    },
+    {
+      "name": "20260703235500_project_expense_comprehensive_expense",
+      "sha256": "24075a75ef3fcaa51f43f9be9bbca9119e4cc16b157ff98e814cff2eeb997fec"
+    },
+    {
+      "name": "20260706151000_core_flow_constraints",
+      "sha256": "367ffa8622c663fdde41db99f737b59e100c2f8a89439d44349542f693bbba42"
+    },
+    {
+      "name": "20260708184500_project_expense_reimbursement_type",
+      "sha256": "d6c19bb63e4b3b00d3ecf88473451cfd1ae425bf8cbb4a95a4d4f20dea541e15"
+    },
+    {
+      "name": "20260708193000_project_expense_spot_purchase",
+      "sha256": "c0f74d2cdf0e5cba47681b3960c5e9457ef83b02abde5d2cf25684889c382e9d"
+    },
+    {
+      "name": "20260709203000_settlement_lines",
+      "sha256": "1fcafcae2eb4f8d4f54682f9593130601c643377cc1bded3958f375b45244121"
+    },
+    {
+      "name": "20260709214500_contract_takeover_batch_fields",
+      "sha256": "42ae2c78643b1db13ec9e6d97b254c524f1db0a1e2d3bd7e1ba8b5c602c3feba"
+    },
+    {
+      "name": "20260709221500_historical_takeover_settlement_source",
+      "sha256": "63d41a8e0015c0f153e1e517c5acd196dd2eea3e122e3d5ec8ce9a1807bf83fa"
+    },
+    {
+      "name": "20260710003000_contract_takeover_import_batches",
+      "sha256": "bfa282dabbe182673902a87bbb2a64792788df2b8d37657c2f55863858fc6a6a"
+    },
+    {
+      "name": "20260710011500_settlement_period_hard_guards",
+      "sha256": "503ec7fe0818313ae5192e9ce745fea78b48d7150dcbc4a3d7a297d638062155"
+    },
+    {
+      "name": "20260710024500_contract_takeover_corrections",
+      "sha256": "b9decbe86273f6d44c1df884a48e684cd82ac7ec126c65bc151657be0ad9845f"
+    },
+    {
+      "name": "20260710033000_contract_takeover_level_suggestion_snapshot",
+      "sha256": "695f99136914862eacb9e03a1ea931bcf6aef221f79c3888954d7d4cb628b8bd"
+    },
+    {
+      "name": "20260710153000_money_bigint",
+      "sha256": "dd2d903e5fb960312ed1ae934f64a3f51f54270a01b1cccb42bf8acf14685cc9"
+    },
+    {
+      "name": "20260710170000_file_integrity_metadata",
+      "sha256": "ba718952e2bbe287a84c7418952532fa922887cf8795989a7a694b403c510c9f"
+    },
+    {
+      "name": "20260711130000_organization_directory_foundation",
+      "sha256": "0418760c82cfcd6ef9a6556710a5f4090c90b85da575bbd0494c86f2519dbe9f"
+    },
+    {
+      "name": "20260712023000_global_role_assignment_uniqueness",
+      "sha256": "a0510d83e40a5a0357cdfe1b725baec57a49b67d866ec19b1e2d4fdcf3ccef83"
+    },
+    {
+      "name": "20260712153000_settlement_line_canonical_snapshots",
+      "sha256": "c35ecd2e4652a83e55324dfd4f752fd6cbadb0c880769c2c746ae69248b25abc"
+    },
+    {
+      "name": "20260712170000_settlement_import",
+      "sha256": "97ce6db219fc2e7f165d007a9030532a2ac319e47d4c1f0dc62b4092c95b423e"
+    },
+    {
+      "name": "20260712170500_layout_template_revision_safety",
+      "sha256": "4cdaba94719ed3cb316e272e9f726807b1eb764d9341228521a0a47a63009f2f"
+    },
+    {
+      "name": "20260712171000_settlement_template_governance",
+      "sha256": "335d9890dd2b7fd69d9e3cff9979c7c4e9d2f48ccf34b9638d9debd3476ab20a"
+    },
+    {
+      "name": "20260712183000_contract_negotiation_rounds",
+      "sha256": "2d1d8521d899074f4a6bface686efbfaf0cffaf71712d238960e89bef3f67690"
+    },
+    {
+      "name": "20260712193000_contract_business_scenarios",
+      "sha256": "350e0d8319e0190664b80282f856bfe6684f190f48c1c5d998fc64ac0b643925"
+    },
+    {
+      "name": "20260712210000_contract_change_versions",
+      "sha256": "20c79ce84dc884d3375d49bb252661dc4720dd4e43e634798bfa9693057a45c0"
+    },
+    {
+      "name": "20260712223000_company_engineering_roles",
+      "sha256": "a66e93edbe3349afef99f3c91d6decce7aa2b5ad90334a7ea7dbad4f0d00c982"
+    },
+    {
+      "name": "20260713013000_project_roster_membership",
+      "sha256": "6f19ca3b6c585e97e2e96d4550d3052650b290b6f8e57b61ce235035f062bebf"
+    },
+    {
+      "name": "20260713173000_contract_template_business_code",
+      "sha256": "ef74e5e2e5054902ac5fa3601aface3500e9f56588703b24ecf1d5efee6b573c"
+    },
+    {
+      "name": "20260715150000_contract_superseded_status_constraints",
+      "sha256": "77f2f656e703776cc0d2974da0a05bb2b18a08812fe1d9d44d15bb215cceed85"
+    },
+    {
+      "name": "20260716160000_contract_tax_facts_and_settlement_drafts",
+      "sha256": "ae6db0c7738d522710dbb1b3ca7974181dd604da712c12942a56a4360b10d190"
+    },
+    {
+      "name": "20260716190000_spot_procurement_core",
+      "sha256": "69525c768d6e83438b44f05dec886ed93b5724db9f860273d270f45a160141f8"
+    },
+    {
+      "name": "20260716200000_spot_procurement_receipt_invoice",
+      "sha256": "c3ddf5c5642d68ddfafdd188a3450938cd0d5f2547a00cc5728f606bc2275fcd"
+    },
+    {
+      "name": "20260717110000_company_entity_versions_and_contract_subject_snapshots",
+      "sha256": "adeb3219f757159c9336dd623144d8cf18ab898ca3e72a515cd0b6e4477e3490"
+    },
+    {
+      "name": "20260717111000_spot_receipt_reviewer_name_snapshot",
+      "sha256": "503ac5dbc68c5885be03dd170d2fd61d8b314d2050f08dd4fd1454023d88ce5a"
+    },
+    {
+      "name": "20260717120000_approval_assignee_and_signature_snapshots",
+      "sha256": "35447412b1ab1cd5056afadd4d1998fad09ca5456de4d90c68842fdbd4133304"
+    },
+    {
+      "name": "20260717130000_contract_formal_documents_authorizations_and_seal_tasks",
+      "sha256": "2a39e526e6d61a7d5d32edf467311053a2e4954a752652c7a807d1908125dfc8"
+    },
+    {
+      "name": "20260717130000_supplier_balance_reservation_lifecycle",
+      "sha256": "c692674ca405bb4e5c4ceff24853a161a4ab869297e58d5ff5deac39f5b8406d"
+    },
+    {
+      "name": "20260717140000_exclusive_file_business_binding_guard",
+      "sha256": "181bcde502644037b77f6706dc3adc93fd91cc97f0b1a79ba992ac0ff0409029"
+    },
+    {
+      "name": "20260717140000_settlement_participants_and_signed_documents",
+      "sha256": "b6a73a990473a43c58522ef1eab7e41a99a8b102ca0046ec89364ae8cebd5073"
+    },
+    {
+      "name": "20260717150000_invoice_evidence_exclusive_binding",
+      "sha256": "7ca285abe04a7165d3d567c6d9923051b2347bf94596a47a64a47fbd14c63161"
+    },
+    {
+      "name": "20260718100000_payment_request_frozen_stage",
+      "sha256": "d0b08cb533f2050497ac99c34a78f4e9c251a959b2fced3a4a4225527b941db9"
+    },
+    {
+      "name": "20260718110000_contract_takeover_company_entity_corrections",
+      "sha256": "b7c266f0fb2da8b618522dd1787b05fa867b10a52613c37ded998b4cc6bda231"
+    },
+    {
+      "name": "20260718110000_spot_procurement_real_form_redesign",
+      "sha256": "f2db045f7293714090f373f4bfa520016085c543eac01862f9125581a5b57626"
+    },
+    {
+      "name": "20260718120000_spot_payment_execution_channels",
+      "sha256": "7a1b9a08a6ab799f41699900b994b93f63bbbfa171b464c1d19d43f3c57c2102"
+    },
+    {
+      "name": "20260718130000_spot_procurement_replenishment_settlement",
+      "sha256": "5f31caff10b39dc50b3e5a307ee03adf6f2074b3d4719d3b8c973e68e21baa73"
+    },
+    {
+      "name": "20260718140000_spot_procurement_abnormal_termination_lifecycle",
+      "sha256": "465e5fcbd6927ded250f3c839df63ad78f7a951c739ca43e34c475d7a0b02a6d"
+    },
+    {
+      "name": "20260719100000_unified_file_business_binding_guard",
+      "sha256": "b5bcf0ea8afce9a4b12de1612ec1c7084d14a971a2b461fb3594584becd48132"
+    },
+    {
+      "name": "20260719210000_contract_settlement_draft_lifecycle",
+      "sha256": "36c2d8f5a4fe529b187a9c8e979bc0f54496e22115f985c7b9128dba0831e23d"
+    },
+    {
+      "name": "20260719211000_payment_spot_draft_lifecycle",
+      "sha256": "279d8a430abe112060c1a4e973c20afbc7bb4b5fc4015473c86ff83baa658282"
+    },
+    {
+      "name": "20260719212000_template_draft_lifecycle",
+      "sha256": "e0b49a798b81c5caea435def902125729582b3f8873be7d69a524f8743daff7e"
+    },
+    {
+      "name": "20260720100000_allow_returned_spot_payment_draft",
+      "sha256": "c57de985d1f8c74a513224921b47f38415025e36f1f690891f365ececd244989"
+    },
+    {
+      "name": "20260720183000_draft_copy_source",
+      "sha256": "3f7c24681f795c5f06dd826b5a2da46840615a93a4fc007a7e2ab2175df2848a"
+    },
+    {
+      "name": "20260723160000_business_daily_sequence",
+      "sha256": "041d6b5d90b8e4e78771d40bfb1da10b59355c4995c97e9785217d4367d10caa"
+    },
+    {
+      "name": "20260723190000_handwritten_signature_versions",
+      "sha256": "a370ed7353b6af9280f837bfc1d4eda22c30fcbe9ca8a4138543cf04e0b9f441"
+    },
+    {
+      "name": "20260723193000_handwritten_signature_handoffs",
+      "sha256": "11dde29a537229bc4fa01568349246d1600e55a7ee8ee040c930048f0d3bea7f"
+    },
+    {
+      "name": "20260723200000_handwritten_signature_file_binding_guard",
+      "sha256": "929b36eb6aba4e83200f8a96e72cc26115412abba8eabdcab39cedbcca36ba08"
+    },
+    {
+      "name": "20260723210000_expense_reimbursement_ledger_foundation",
+      "sha256": "6f0e5d98dad9cf5ff7c2cb72488b828c4ec778c52ded6be72c27b88226ceea47"
+    },
+    {
+      "name": "20260723211000_employee_loan_repayment_file_binding_guard",
+      "sha256": "767b05477c93ac769206c7efc3d022002de71cb202aecfbce0f01ce0a2cbfff4"
+    },
+    {
+      "name": "20260723212000_expense_claim_fact_witness",
+      "sha256": "f8e38c7b49a6ebc84f87163b59fd6aa77a4b8a56b7eccd907eab0376188c8d72"
+    },
+    {
+      "name": "20260723213000_employee_loan_disbursement_fact",
+      "sha256": "7c45540af7aa1eb8c635e5ba5b6634b7d0b90b2c9a9d64e56f3c5b2ff27abebe"
+    },
+    {
+      "name": "20260723213100_employee_loan_disbursement_file_binding_guard",
+      "sha256": "f38bff2d4f505637d2e7cf52cb6005f135c37fd5af306b6bf627c647fbb68b34"
+    },
+    {
+      "name": "20260723214000_expense_claim_attachment_file_binding_guard",
+      "sha256": "37c290c1116ab2205974f30e83aaea6a73bc9814a5e1ef9796cfccb3b8513e95"
+    },
+    {
+      "name": "20260723215000_expense_claim_payment_subject_adjustment",
+      "sha256": "fc8f7c4a59c9e71be22f0c6b3e9e3478818d24aed9d8ae0fceb08e902a6187b4"
+    },
+    {
+      "name": "20260724100000_expense_claim_payment_execution_and_repayment_reversal",
+      "sha256": "86a5669949352b6b232295d07daabde674a3c78f2b78658379023d659911b398"
+    },
+    {
+      "name": "20260727110000_contract_settlement_mode",
+      "sha256": "a5c4d6bb2f95f001bdf763ca6ca30021cdcd7031e5ce170000910a82c3c4b0f0"
+    },
+    {
+      "name": "20260727120000_contract_bill_lineage_settlement_v2_foundation",
+      "sha256": "438280174ea4f04d46c82d344be14daf323cb18b759eac43e3a15719296b0e87"
+    },
+    {
+      "name": "20260727153000_settlement_draft_line_attachment_lifecycle",
+      "sha256": "33ff5c4975399efc2ab5710ce2404aeefb095ef769eb7f059251ffbc9d70be3d"
+    },
+    {
+      "name": "20260727170000_settlement_adjustment_lineage",
+      "sha256": "fa0d9895fc7703849de10e3ae02fe99e942b8199db62c63bc96bb2e773ac6994"
+    },
+    {
+      "name": "20260727180000_settlement_recovery_ledger",
+      "sha256": "c374f431b31a3bffb86ce01d64c3b81b98421d7ec7f5e5b68605303108eb4862"
+    },
+    {
+      "name": "20260728100000_contract_draft_aggregate_foundation",
+      "sha256": "c80ead9f3b49a2a12814807b9404028653fb968c6f15d78492bebf4b3996ad76"
+    },
+    {
+      "name": "20260728110000_contract_bill_net_unit_price",
+      "sha256": "e6d87261e1efe857018b7fd2cf92704e72e0cf22ea48f8f4fecec500c464fb59"
+    },
+    {
+      "name": "20260728120000_project_funding_allocation",
+      "sha256": "36deea7a5fe8e4bfc72d279685be6ded7faa820597e672024538f4ac8be18d48"
+    },
+    {
+      "name": "20260728121000_project_funding_allocation_backfill",
+      "sha256": "89a5830ce8539b29aa1d6bfac0f4d09c84b653fa28ad8ceaaa5fc3c694f84e5d"
+    },
+    {
+      "name": "20260728122000_project_funding_refund_backfill",
+      "sha256": "d0fa8a4b3772dcb0ef8131b5c499874643c4a2f8a5bd2f2f3048da135c1491c5"
+    },
+    {
+      "name": "20260728123000_project_financing_quota_lifecycle",
+      "sha256": "22a9e24e6a70b3596daed0338a9e1f6706b3cdbf946f990ab1ce9a9a51af61ac"
+    },
+    {
+      "name": "20260728124000_incidental_expense_classification",
+      "sha256": "1119c5c0adf3f576c34eb17722bb67bf63ad9a9bf025fb4822d1dbfa3a6e4d34"
+    },
+    {
+      "name": "20260728125000_direct_payment_request_facts",
+      "sha256": "e0b0a4d329b01e8a376cf8196bccf351eeb1bd539cfd5d4af2c169983332d518"
+    },
+    {
+      "name": "20260728125500_direct_payment_estimated_amount",
+      "sha256": "70669a5316fb8f48bdc104e6201eca08a593e4083c4b71be5dc397811500cf31"
+    },
+    {
+      "name": "20260728130000_contract_takeover_department_confirmation",
+      "sha256": "61392ffd9c33d5a35985bda32893693636dd544ed2d844164f8ab11924128de9"
+    },
+    {
+      "name": "20260728131000_contract_takeover_activation_nullable_settlement",
+      "sha256": "354d6cd76dbf1267d08660e76009518bf0612fa8eda2ab1e91f5f4b40d77322f"
+    },
+    {
+      "name": "20260728132000_contract_takeover_correction_ledger",
+      "sha256": "517698803e85f4d535f1a4ebb85db22b014505fed6d1f4710da1672d81a8466a"
+    },
+    {
+      "name": "20260728133000_project_affiliate_subject_foundation",
+      "sha256": "bb8dfa4ce015eec57ad38d051768153ad0cca60b5b91fa6b69e6c5c3d248a12c"
+    },
+    {
+      "name": "20260728134000_project_affiliate_upstream_snapshots",
+      "sha256": "9d77dcf15edf61354a4bfa8261b9daa517a459d8be0566f1458b79068d4de04b"
+    },
+    {
+      "name": "20260728135000_project_external_upstream_facts",
+      "sha256": "43f750136a3adb3dac61b54c97eb8b161db27d4ccc4e3c833fdb699fd211533e"
+    },
+    {
+      "name": "20260728136000_project_upstream_fund_facts",
+      "sha256": "c69133e0e319e6475e255a65eb9544d1692007ee1975b02182b56d171133fe7d"
+    },
+    {
+      "name": "20260728137000_project_affiliate_business_facts",
+      "sha256": "06c1c0b4e99d4049c8ed85bc2b886000058c2a785ebf75aaa5b715cf7dfae27d"
+    },
+    {
+      "name": "20260728138000_project_affiliate_company_contract",
+      "sha256": "82749ae283ef1517d4cdedfa7d75ae8db84d7d16d355b81e8eae3c02a1d6c5fe"
+    },
+    {
+      "name": "20260728139000_payment_execution_idempotency",
+      "sha256": "e95d42ff64463872ab135552f64450b81d83a63cde1d900cbc5644fa54841522"
+    },
+    {
+      "name": "20260728140000_project_expense_execution_idempotency",
+      "sha256": "b18cb2fe11c734bf144bff12181c4179a0c30089cd517361f53c601bce9cd7fe"
+    },
+    {
+      "name": "20260728150000_project_expense_finance_idempotency",
+      "sha256": "3455616a471743268c4bf0ab7ef7ce06ba57d880d5033f90dcd4c25f0d2fe7e5"
+    },
+    {
+      "name": "20260728160000_project_expense_receipt_confirmation",
+      "sha256": "96c4e08921d9bca2e67fe3b2695ce2d7243865c00c66de1b22a48aec83ad7875"
+    },
+    {
+      "name": "20260728161000_spot_procurement_application_revision_status",
+      "sha256": "01c1163e5c7519c2f2884343ca742b1373fc48b8cd0574994bddaad3b6552784"
+    },
+    {
+      "name": "20260802010000_project_financing_quota_request_idempotency",
+      "sha256": "d3d0d07a6cc9a49da1cca1478822a873fad7c7324b9d189e2a55a4d3f57bfe61"
+    },
+    {
+      "name": "20260802020000_project_financing_quota_termination_idempotency",
+      "sha256": "a713473b527c5ba6201f35e11f27a54f62a15e72db5bc65a1f84094a0a276b03"
+    },
+    {
+      "name": "20260804030000_contract_takeover_initial_revision_receipt",
+      "sha256": "df1b0526d689eac6386c93cc166c27fed5e6edf11f49cdd4e7a85fd271221fae"
+    },
+    {
+      "name": "20260804031000_contract_takeover_allocation_zero_index",
+      "sha256": "801de5c5504a4b02eba000769e8efed19909125f92f0cf2d380e35dac6a57aca"
+    },
+    {
+      "name": "20260805090000_contract_draft_deleting_status",
+      "sha256": "8c5d5f14ec63443d8ff1e55a1a20eb197dc8baf5332739f7854b0ff1fedaaaf1"
+    },
+    {
+      "name": "20260808070000_contract_counterparty_signed_formal_files",
+      "sha256": "5c0b58929a5a8d53ff1858b4708b5f5aa9b9bdc5cb34c8cb92aadf0e4797ffce"
+    },
+    {
+      "name": "20260808100000_contract_pristine_draft_deletion",
+      "sha256": "e972df6b70c5ce881c5fee643b417799cc21dd7bcc5658b65309ca89d1c44e78"
+    },
+    {
+      "name": "20260808103000_contract_ended_application_retention",
+      "sha256": "c7590139e84c0e19c3c8ba9e4bc90a234fdb05f80bddbc10ee6ebd4b00204b90"
+    },
+    {
+      "name": "20260808110000_contract_ended_application_purge",
+      "sha256": "5a3ac7999f2310b0fab88e838bff50059771154502f03154a26847ee0f4c726a"
+    },
+    {
+      "name": "20260809150000_contract_retention_policy_timestamptz",
+      "sha256": "d68568c402656eb67c4175696f527aadce95f8dc06ef5bc8d51c7bfdd37d9b21"
+    },
+    {
+      "name": "20260811090000_contract_document_content_revision",
+      "sha256": "b5ae4c8050da3ea0eed3bdbed28bf3634c350fdf2c3d31624f34b56e0470a6fb"
+    },
+    {
+      "name": "20260814010000_project_operating_profile",
+      "sha256": "af512609e42dc1b2f026e3fb51c2cbafccd16d7e8b945e1281b725ca1acc9f4a"
+    },
+    {
+      "name": "20260814100000_operating_ledger",
+      "sha256": "9830b10c0955e48b19a99fc06a5bb6c806c4f3fbf03ffb603c39a0f4b09cf5cb"
+    },
+    {
+      "name": "20260814120000_operating_ledger_runtime_write_guard",
+      "sha256": "8330844c064c72bf72f6e4c85908ac1e92f2654db23766a88ba178f53ee4bf1a"
+    },
+    {
+      "name": "20260814130000_pol05_operating_source_subjects",
+      "sha256": "5df082ac47df6d210c89b3147056bed82e8ee5a7d01059f192a4d866dae92db1"
+    },
+    {
+      "name": "20260815150000_pol06_expense_employee_subjects",
+      "sha256": "fe7f2b9dc0d3c39ab6c86090493a826541bb4142e638007459157311edbbc1ae"
+    },
+    {
+      "name": "20260815170000_pol07_spot_procurement_operating_sources",
+      "sha256": "dc3647a75bd5c3919bbc43e9fd30e06d0750c0b85ed0c77be474d0178f6dbdbd"
+    },
+    {
+      "name": "20260815180000_pol08_construction_enterprise_operating_sources",
+      "sha256": "74db86017cb1510d3cc5b853510ed764f08a2167d35f396b8fa0860e5d436ec0"
+    },
+    {
+      "name": "20260815190000_pol08_remittance_lineage",
+      "sha256": "c10bfb5f1a4f5ee0f3d7ffe36adc2aefe6b187a8aba8d1c1dc28c2ac5360c961"
+    },
+    {
+      "name": "20260816100000_pol17_business_entry_submission_snapshots",
+      "sha256": "a6918a6a89eada69091cba925ce445ec4038cf424d4119504bed68dd7ab36dc4"
+    },
+    {
+      "name": "20260816110000_pol10_operating_takeover",
+      "sha256": "595c5adfb45af5475588f5ca263364c946d70d021c1626911c9ccf3419ab1314"
+    },
+    {
+      "name": "20260816120000_pol08_contract_lineage_operating_sources",
+      "sha256": "1eff5e501fd82a23e5912b02e07969fbd6f9d69750b960e1c84c073038a308b0"
+    },
+    {
+      "name": "20260823090000_business_party_creation_contract",
+      "sha256": "7a2de71afdc7a05f0b9a3cb25108faeccaa4f2f6461e33ade400ab3a4832c2f4"
+    },
+    {
+      "name": "20260826193000_pol11a_clearing_core",
+      "sha256": "3fbfffe15aab18978a8e8052de22725927b5a4257f007f42fb411d3d88046c98"
+    },
+    {
+      "name": "20260827110000_pol11b_global_invoice_header",
+      "sha256": "8c8e5e2cb7af27768b591f727b3e0c820c72f0fc77ccdb714a9d4e1d3fdbdee1"
+    },
+    {
+      "name": "20260827113000_pol11b_global_invoice_coordinates",
+      "sha256": "a8c8aae72ea203f13495f2ca1f9b831f1fa82a4cc477f4b989fad151c9e1ff92"
+    },
+    {
+      "name": "20260827114000_pol11b_global_invoice_idempotency",
+      "sha256": "1f4aa43816d44d4814d9e179e6303ef0cd11bd41e1c494ea14bc02261ca9af14"
+    },
+    {
+      "name": "20260827115000_pol11b_invoice_lifecycle",
+      "sha256": "156b225335f8a943b054477e18ca3ab0542cd4ea4e56c54da0981b11dffba15c"
+    },
+    {
+      "name": "20260827116000_pol11b_invoice_legal_fact_immutability",
+      "sha256": "fb4182dc66ab748d35b108066e0f837433d1c95d55b01d6d2665b392f057bb0a"
+    },
+    {
+      "name": "20260827117000_pol11b_other_voucher_identity",
+      "sha256": "880bb6ba972c20119e371741352cce3dd22e4b4623c533d260ddac1c89f0c940"
+    },
+    {
+      "name": "20260827270000_pol12a_wage_statement_source_and_versions",
+      "sha256": "c343c1cfc1ba331b51c55fdc31016d50d2a6601882170381130d0c9f5b508783"
+    },
+    {
+      "name": "20260827280000_pol12b_wage_operating_projection_foundation",
+      "sha256": "7633d61cd1d55aa7d26d8cd86d86dd220962f6682fe6bbbcd40a73ca3172dae0"
+    },
+    {
+      "name": "20260827300000_pol13a_payable_registry_settlement",
+      "sha256": "48fbde03dd64d903fbeeb4e760f90e9a20069ad05bbdfc29b0c2e2585b9dddcd"
+    },
+    {
+      "name": "20260828010000_pol13a_payment_execution_wage_binding",
+      "sha256": "23d0a50c864e411885524577036386b9dc6e8f1bc3dacf4d0ac7c3029b958b53"
+    },
+    {
+      "name": "20260828070000_pol13b_inter_entity_relationship",
+      "sha256": "9e250d48bf17300808ccb30683af7f035a481f632d8c49b4d56886eb3be19e50"
+    },
+    {
+      "name": "20260828071000_pol13b_proxy_scope_guards",
+      "sha256": "8ab8fe0ac58fdd8da80ebe01292de690098f6dfb5bbf55de2f4a4a2b7545d91e"
+    },
+    {
+      "name": "20260828072000_pol13b_inter_entity_relationship_file_binding",
+      "sha256": "25bbe8f14efc5ffbe0af8efbe36f1834695645cb57a8989d620fe933bd1329ab"
+    },
+    {
+      "name": "20260828073000_pol13b_payer_attestation_lineage",
+      "sha256": "c0c8eb7ea4b728e4e5ab04397cf4716ab0711df1b7f7c51a19b27efa5a6cc5b5"
+    },
+    {
+      "name": "20260828074000_pol13b_relationship_source_snapshot",
+      "sha256": "b1a83570734c3adf4699d3da4ed851aa1f14c255f6813f36d491e06f739b3d3f"
+    },
+    {
+      "name": "20260828080000_pol13b_payer_authority_and_relation_guards",
+      "sha256": "9d7aae81f62752499e0be7acb487116eab846bf12e5792291d9bf42b1f15f067"
+    },
+    {
+      "name": "20260829090000_pol13c_fund_movement",
+      "sha256": "37e03e23152830d31b7654d140a95500a5e23fd45507832d67222f74d5b8448b"
+    },
+    {
+      "name": "20260831120000_pol13d_fund_execution_v7",
+      "sha256": "a166b7105343f6a19b629de1ba64073a167106731e114eb273db2a848dc22378"
+    },
+    {
+      "name": "20260901090000_pol214_affiliate_clearing_authority",
+      "sha256": "df7ff728511f6101ba21c4e56b2636c535eeb651ff24c8d326fcc74025b41692"
+    },
+    {
+      "name": "20260902090000_pol215_authority_takeover_manifest",
+      "sha256": "9892d25460106cc07bcf6a152deb5656f1907521536a79d56db25c73c8b47ed5"
+    },
+    {
+      "name": "20260904090000_pol219_historical_wage_takeover",
+      "sha256": "9fcdf9455336bd9c14e3ddbb71645b57cbe08ef7cfb749ee784e0a8897415f86"
+    },
+    {
+      "name": "20260906090000_pol224_s1_wage_canonical_operating_guard",
+      "sha256": "d86efc4d37a72ca9693c6af758b37f0f6d842c8646fe739b12613fb58e66ddb8"
+    },
+    {
+      "name": "20260906120000_pol224_historical_financial_takeover",
+      "sha256": "76a7daf6df406c2aad8a50101b073f316fb3af6459792764de03419402fdb043"
+    },
+    {
+      "name": "20260906173000_pol255_formal_business_entry_target",
+      "sha256": "a55126958481e58c66bcbc8aaa74e9910a4e9bcf4b636e5dc3aab27c9edd60b2"
+    },
+    {
+      "name": "20260906180000_pol12a_wage_foundation_repair",
+      "sha256": "4f43509b3ebef6d881fbdd35770255f393941b1eab13159a795e76f469f2a1ea"
+    },
+    {
+      "name": "20260907090000_pol266_full_reversal_source_authority",
+      "sha256": "40a1d61bc78cf74e2a39617bdd624d46858c7dc4d24c23bece26671347c5fafb"
+    },
+    {
+      "name": "20260907130000_pol260_invoice_ledger_repair",
+      "sha256": "0686e4bb16744be49242db59a9ab36cd3edd72fb333f77447660f6a7a1853b75"
+    },
+    {
+      "name": "20260909100000_pol275_clearing_reconciliation_repair",
+      "sha256": "47d90c84c5e9a9f7cca8463ff3332c63ab43f0e96dff0296e00693bcc3e81903"
+    },
+    {
+      "name": "20260910170000_pol279_necessary_expense_reserve",
+      "sha256": "e4b3b2bb7552ba7f73f537e08b1a2796dd7ffb848327333367a72b575a7a82cc"
+    },
+    {
+      "name": "20260911140000_pol280_project_fund_dispute",
+      "sha256": "7633c0ce93b29d5709c6983655209236a4f8bc6f502c0d5e0911773cd6390e89"
+    },
+    {
+      "name": "20260912100000_pol284_participant_history_integrity",
+      "sha256": "514326323cbf9516067e27f9fec0760320acf5ea2b38f7e543b192e183acb11b"
+    },
+    {
+      "name": "20260917090000_pol115_domain_entry_snapshots",
+      "sha256": "3c7e022e14b3aa87c58c588d487741fb744a60c0b50c82857dbac3222496794f"
+    },
+    {
+      "name": "20260918170000_pol109_project_close_stages",
+      "sha256": "fd49fc3ddb72fa63a5826ad1be6193a13a339904d1ec20d81f9ba2da6d38ce7f"
+    },
+    {
+      "name": "20261008143000_settlement_template_entry_snapshots",
+      "sha256": "ed3721f95b9be83d8f6655619e50490767f0cc16a60ca7853e37b7005a9377d3"
+    },
+    {
+      "name": "20261015060000_employee_onboarding",
+      "sha256": "c8104c25cc2c4dbfc639a65bdfdf3d6b3ed094fb23b011386df924a2334d315a"
+    },
+    {
+      "name": "20261015150000_general_procurement",
+      "sha256": "d0291fd50b53e221ed7b5a92c7b2e92d80c0233ee836fa08d984bdb41181e302"
+    },
+    {
+      "name": "20261019120000_contract_relationship_amounts",
+      "sha256": "b250096459daa322af70259f4e8b7d90cc3cca6e74a6abb58526b1edc6922010"
+    },
+    {
+      "name": "20261019120000_operating_impact_created_at_return",
+      "sha256": "fd8fe068e6301b39bd004dda88092d9d1279682cd45794652182e1b778a22ff7"
+    },
+    {
+      "name": "20261019120000_unsubmitted_draft_deletion",
+      "sha256": "da89594599092186030a80c63c21cdd329b7c7a313d305ebc78026362abc5559"
+    },
+    {
+      "name": "20261019140000_operating_context_noop_update",
+      "sha256": "4f22018eed019478384ae27af7f768c6dc3fb745ea9d69cc41b2adc382b0d865"
+    },
+    {
+      "name": "20261019160000_draft_audit_source_backup_read",
+      "sha256": "8c8da21baa39476d19296f9b27cd60d71b973cf7ef2239d7aa0604d13d4ba501"
+    },
+    {
+      "name": "20261019200000_contract_economic_review",
+      "sha256": "65d6273b4255aa53ddec03418afae07220a35f4930179c546720595d280c2297"
+    },
+    {
+      "name": "20261019210000_contract_proxy_execution",
+      "sha256": "0067e3d587da650fbe7179eaf4887f279c64fea6987d12109551ecee2647f782"
+    },
+    {
+      "name": "20261019220000_contract_party_identity",
+      "sha256": "4f8cd835463fdad05795de6bef86997891d24dc49f5b7c22be1882cc15b07947"
+    },
+    {
+      "name": "20261019230000_upward_contract_amount_revision",
+      "sha256": "982f4f12ce0315f864093956c8f5164119fbeb0b2d0189d83ec5b90199452cce"
+    },
+    {
+      "name": "20261019233000_upward_receipt_match",
+      "sha256": "ed34ef16f45b6ab573c81e62274c5de9bf68f477de91d24adf0ca563f94a8874"
+    },
+    {
+      "name": "20261019234000_contract_proxy_bank_claim",
+      "sha256": "2d1ff01f000fc6e0e9bbf6f23d9f38f195d08d364df30b60ee69326fb807b525"
+    },
+    {
+      "name": "20261019235000_enterprise_bank_event_guard",
+      "sha256": "6c7411c49941613955736dc06082d042ea84a6cf2d23d04dd51c7ce3e2931c0c"
+    },
+    {
+      "name": "20261019235500_contract_bank_event",
+      "sha256": "74b6cdf561a46a1eb230faea1b062f5556ccabac1eb0314defa43da686ed1074"
+    },
+    {
+      "name": "20261020000000_contract_bank_verification_entry",
+      "sha256": "80a160374e4f0ab6963def2760177b10a04a52cba682f61bf980737600ab3c82"
+    },
+    {
+      "name": "20261020120000_approval_v6_direct_self_review",
+      "sha256": "0f599eec79771f274864277b934ce427b59a2398b86f0fb42816ed56366a261e"
+    },
+    {
+      "name": "20261020120000_company_transfer",
+      "sha256": "2afc9e06f49ab98cd7456b1388dd8401624e52843c9489f93d8f95ce05e48f6b"
+    },
+    {
+      "name": "20261020130000_company_transfer_repayment_ownership",
+      "sha256": "b388f99f9768f8ed794866e21edfdb2cd874abf9789892bb33b405b16a2a8217"
+    },
+    {
+      "name": "20261020140000_contract_bank_holder_execute_acl",
+      "sha256": "5c4c7a38ccb1d8a5569ed030111b4e63f5a5e434bcd897daa1e338092a2590cb"
+    },
+    {
+      "name": "20261020140000_direct_contract_stage_allocation",
+      "sha256": "e065b0c8cf5ffd4c56c13089ffe998602ca226f6b2b97198f3169644cdb06ae3"
+    },
+    {
+      "name": "20261020150000_contract_finance_runtime_boundary",
+      "sha256": "f165b9785ee308562cfeb3027c5cb80a5133d4481a863d71ec9a5490cdc14289"
+    },
+    {
+      "name": "20261020160000_approval_fund_identity_metadata",
+      "sha256": "462ec8eb021f7287043742e97a437b6d9b88cbed8373307ff1176a0708d740c6"
+    },
+    {
+      "name": "20261023090000_employee_registration_pending_phone_uniqueness",
+      "sha256": "75c28f9f0055f2adf98e4283c672946265aca9573d4b4afcbdafd7d90000b52e"
+    },
+    {
+      "name": "20261023100000_personnel_lifecycle",
+      "sha256": "3728120258fd924b194e8614760e5eac8d78c5c38c11b6ca6373c43c4945c662"
+    },
+    {
+      "name": "20261105100000_contract_decimal_v2_expand",
+      "sha256": "bd4099616b1b010ca8903ddac617e51435d7e8f90e8aeb803b7063b79428da81"
+    },
+    {
+      "name": "20261106001000_spot_material_request_v2",
+      "sha256": "402814facd525ede44f2a8b95ded55702cf24672ad615fc261c1b7c052525f50"
+    },
+    {
+      "name": "20261106010000_registered_fund_accounts",
+      "sha256": "7d166c653254955caefe874a868f30332a53caea2009e7018d84deb5f9e506cd"
+    },
+    {
+      "name": "20261106090000_enterprise_contract_v2_draft_subject",
+      "sha256": "bded1c6e85181ad958456cd432c550ccf00f6f5309307d04a854f95b377d1d66"
+    },
+    {
+      "name": "20261106090000_general_procurement_requests",
+      "sha256": "33c8e9c6050f53a911ec9db6ec357f1bebcb52bf5b39fd82430ebdfaa4328183"
+    },
+    {
+      "name": "20261108160000_operating_amount_protocol_v2",
+      "sha256": "fe704caae720736c7627975fe5754e3a5e279069e0fd9a7e1d60c2c98389a32f"
+    },
+    {
+      "name": "20261108220000_contract_archive_v2_authority",
+      "sha256": "6fe40b6d7777ad362c94e24f1681371e7581ec23106cb63058c800191c03baf7"
+    },
+    {
+      "name": "20261109100000_contract_direct_pending_input_v1",
+      "sha256": "6f93cf2d1f5516d1867aae5dc4d08edf06e132b35fffe6ed8a71a3f4db5bbdf7"
+    },
+    {
+      "name": "20261109110000_contract_direct_review_retention_v1",
+      "sha256": "df73ffa2861318e571c6c8bba5c4d226808f00f65684d2953a0d5937d6d4bb92"
+    },
+    {
+      "name": "20261109120000_contract_direct_archive_preparation_v1",
+      "sha256": "bac8bb1b453e3ad0f8d12004397ca2a4b7b81504d7863c1834d59df86e86f2b7"
+    },
+    {
+      "name": "20261109130000_contract_direct_archive_read_proof_v1",
+      "sha256": "9c5d1dc01d08486a0881d57644febb3e7e50c86f45e55ae302453341699bace3"
+    },
+    {
+      "name": "20261109140000_contract_direct_archive_retention_complete_v1",
+      "sha256": "ad5d75049352e45e9d4af7dc828e025c961d9ca9fd8d75c04b0e57e5cfb57be1"
+    },
+    {
+      "name": "20261109150000_contract_direct_archive_writer_kernel_v1",
+      "sha256": "6d15c996eca74334da3fd221ff35e3c398210db9bbb1400951b4883def06a205"
+    },
+    {
+      "name": "20261109160000_contract_direct_archive_parent_guard_source_v1",
+      "sha256": "3407fe3f60a3527ab0217b02ee7d432c6c3056a20c280c5b7849927bb4aafa85"
+    },
+    {
+      "name": "20261109170000_contract_direct_archive_version_slot_guard_source_v1",
+      "sha256": "92f8aa184fca1249ca33c58f25c02a576d3526a3d573df9b16ff320d41b93f5d"
+    },
+    {
+      "name": "20261109180000_contract_upward_pending_read_source_v1",
+      "sha256": "798ad9e96b4740518f82f6d980110ec8a44f37bd3ead70c8d63e2b693aa77b19"
+    },
+    {
+      "name": "20261109190000_contract_direct_archive_dispatch_install_v1",
+      "sha256": "f94f50291c098c12952b7ee8a18f156d648654de83f1724cd0df656dc37b5f27"
+    },
+    {
+      "name": "20261109200000_contract_upward_pending_create_source_v1",
+      "sha256": "152429e02599843f07d17f481d220f7c96f6c67fb6bd1ebc0d1273cf5f6f541f"
+    },
+    {
+      "name": "20261109210000_contract_upward_pending_create_dispatch_install_v1",
+      "sha256": "80a067aba026cf976923c11a6774c169684b02af6c8fbb90bb8442f710b93cfe"
+    },
+    {
+      "name": "20261109220000_contract_direct_archive_completion_dispatch_install_v1",
+      "sha256": "66044f9432773807a43a964e5da3e1385616cd5255494c9eeca15009080377b2"
+    },
+    {
+      "name": "20261110000000_contract_upward_pending_save_source_v1",
+      "sha256": "3b76983280e1d43c96660f8368df2892b1c75bc16cee97ba01d768c5d0e8082a"
+    },
+    {
+      "name": "20261110010000_contract_upward_pending_save_dispatch_install_v1",
+      "sha256": "2f1b5f5084d13ab0a6f1909eb4b39da8ad3880dcf9a5f7933756770cca3daef6"
+    },
+    {
+      "name": "20261110020000_contract_direct_archive_intent_source_v1",
+      "sha256": "b36c54c669ab126811e437f07ab8ce2b8cfb747940d0546987f314a296ea015c"
+    },
+    {
+      "name": "20261110030000_contract_direct_archive_generations_v1",
+      "sha256": "b03596ea3336bdeff6fb7db03cd625ebaa35166ee8c6decb0e6a4763d5fe6547"
+    },
+    {
+      "name": "20261110040000_contract_generated_upward_authority_v1",
+      "sha256": "95b425f7e7c03c4e9970d01c6274493d7512c58df835481d81889c8495aa04b0"
+    },
+    {
+      "name": "20261110050000_contract_generated_upward_seal_completion_v1",
+      "sha256": "944cc498512b33483f6cb770841dae409702704d9acb0ae98bc8446cd8ff2816"
+    },
+    {
+      "name": "20261110060000_contract_generated_archive_originals_v1",
+      "sha256": "61ab535c8c9020e9d7b10d994ecf27084f42dc0eebc6911f0dba2f2835650b5d"
+    },
+    {
+      "name": "20261110070000_contract_generated_archive_completion_v1",
+      "sha256": "88b748e7e7c4d718e1e5d3631154bd068df5998e6774646b4414c30810878b8e"
+    },
+    {
+      "name": "20261110080000_contract_generated_archive_activation_dispatch_v1",
+      "sha256": "3b2fbe74eefcbfdb5eac9723f9858dbc6d61f092b360c32128c9e57f7f911ba1"
+    },
+    {
+      "name": "20261110090000_contract_generated_archive_version_transition_v1",
+      "sha256": "242f2c45c49ee794ba529ba5a7d42b74f8df00485d9c13e810c962d687bfe101"
+    },
+    {
+      "name": "20261110100000_contract_generated_archive_write_authority_v1",
+      "sha256": "b6bd8a3d6e85cbefa0c29db034b9cda8450c4da05690be3f0a499dce48489c2a"
+    },
+    {
+      "name": "20261110110000_contract_generated_upward_operating_reference_v1",
+      "sha256": "338b334c978db5a67538e35ea0dcb44790a1df85b118d4d934cce605743a4dfc"
+    },
+    {
+      "name": "20261110120000_contract_generated_outside_commitment_v1",
+      "sha256": "92e8d8222b0a51ed37ab37e90db72bd4a48b36912a80b29876a6280ee1e8482d"
+    },
+    {
+      "name": "20261110130000_contract_generated_outside_append_v1",
+      "sha256": "28f415633d21fb172c8d23ad299523dc175d50a5eb2ff5a6c338d7ab94bd4998"
+    },
+    {
+      "name": "20261110140000_contract_generated_outside_assignment_instant_v1",
+      "sha256": "112730295233ceec97131d9b8d86a49cdc452a729e287fd62cb432d557837dcd"
+    },
+    {
+      "name": "20261110150000_contract_direct_archive_outside_execution_source_v1",
+      "sha256": "9c3d076165ee54bfe5faa7b99bfdbc9bd2cdafcc9d748ab4b34f76d5aa2ae7fa"
+    },
+    {
+      "name": "20261110160000_contract_direct_archive_outside_installation_v1",
+      "sha256": "d25d620ef8fb281d7a0e2b8a0c22b8ec435700af9cefd7a6d4d2faa6d956a54d"
+    },
+    {
+      "name": "20261110170000_contract_direct_archive_upward_intent_basis_v2",
+      "sha256": "536bd9f99a0c9a0252708ece7d39074c72fed28268b9a9eb378d94338a63c7f9"
+    },
+    {
+      "name": "20261110180000_contract_direct_archive_upward_intent_issuance_v2",
+      "sha256": "0cc77f1151129ed77a7be9c1d0afbde5e416c6065a4d7fc330028093681a4445"
+    },
+    {
+      "name": "20261110210000_contract_direct_archive_outside_participant_dispatch_v1",
+      "sha256": "c354e4057143d9bb2af7da42257fb24d97405dc5c261387bd778d8a73ef9c284"
+    },
+    {
+      "name": "20261110230000_contract_direct_archive_outside_operating_basis_v2",
+      "sha256": "95939a54b3dee4e34d62f34cc2ac9a751e7e8a87aee0006efed8d16d27f846c4"
+    },
+    {
+      "name": "20261111000000_contract_direct_archive_outside_operating_intent_v2",
+      "sha256": "7b40b9188c212577b48950be36aac83dd697b65de9ba037daa19031b7458e584"
+    },
+    {
+      "name": "20261111010000_contract_direct_archive_outside_review_scope_v2",
+      "sha256": "3527aff7edb03f77e7a0d94153483581427861991a6b977194fec4fa56874b0c"
+    },
+    {
+      "name": "20261111020000_contract_direct_archive_outside_operating_read_v2",
+      "sha256": "79d8358fac3044c3290020d1dbb604c178b506ae2e7bd23ccab46dc252475903"
+    },
+    {
+      "name": "20261111030000_contract_direct_archive_outside_operating_first_stage_v2",
+      "sha256": "1e8d3342e25d1a7a1d510e4d8d7f6e77a40c7b5fd24d6b2b754c422dfb803183"
+    },
+    {
+      "name": "20261111040000_contract_direct_archive_outside_operating_parent_dispatch_v2",
+      "sha256": "19f8165fedee274103f586aafd508de633d99835568855026a68c9496152bff1"
+    },
+    {
+      "name": "20261111050000_contract_direct_archive_outside_operating_slot_dispatch_v2",
+      "sha256": "b9d128ef5ec9422b0698519a8e20e8a4aff6cedbb5eb186c918930d14f1f8c00"
+    },
+    {
+      "name": "20261111060000_contract_direct_archive_outside_operating_version_dispatch_v2",
+      "sha256": "e058c64dcf754b33e5c8e9ff977bbbb962bf9e26281d702de442d79b473c729a"
+    },
+    {
+      "name": "20261111065000_contract_direct_archive_outside_operating_runtime_tls_v2",
+      "sha256": "187759a6c1681b126066d4bb44bf190894c707a725cc3e5e7c0c2a56bc89ee88"
+    },
+    {
+      "name": "20261111070000_contract_direct_archive_outside_operating_assignment_lock_v2",
+      "sha256": "6cee90e1755c6046e48fddb63a5dc4ac067c7a111afa6616955ba1e90c5ce06a"
+    },
+    {
+      "name": "20261111080000_contract_direct_archive_outside_operating_commit_payload_v2",
+      "sha256": "4dc368ee83713922a229cba014818e68df33867400e9e0179e31755e277f92fe"
+    },
+    {
+      "name": "20261111082000_contract_direct_outside_operating_reference_clock_v2",
+      "sha256": "a56a1f0f95956023890b6731b81def7b236a16f079705fa3965f4dd03c1dfdc6"
+    },
+    {
+      "name": "20261111084000_contract_direct_archive_outside_operating_pair_v2",
+      "sha256": "6c230032f9f49ed77b51fa536c2766c60001ce99f09263588a880946d66b9700"
+    },
+    {
+      "name": "20261111086000_contract_direct_outside_operating_archive_completion_v2",
+      "sha256": "a5e22753b0c6168e30f3bbcc9f13fd7e1324a81d3ea90ff02b8cc835ee5fed49"
+    },
+    {
+      "name": "20261111088000_contract_direct_archive_outside_operating_generation_dispatch_v2",
+      "sha256": "bd4ffec37fc4155727c05ec623c9ea1f2217b22735611ba646e9f45e1a376d7c"
+    },
+    {
+      "name": "20261111090000_contract_direct_archive_outside_operating_claim_completion_v2",
+      "sha256": "26707065952a07a0a573e876d807807b7e576a212fc33a4bb4dcaef83405fb70"
+    },
+    {
+      "name": "20261111092000_contract_direct_outside_operating_executor_v2",
+      "sha256": "8a7ad5ec1ea55b850ae7ee7b72b6fe337d1ebf952aa0bd61da5f1acc355231f3"
+    },
+    {
+      "name": "20261111094000_contract_direct_outside_operating_nonce_bridge_v2",
+      "sha256": "32fd18064f4e67809641cd2093afd0f6f9dc0ec8380eb9667b6f161d4631286c"
+    },
+    {
+      "name": "20261111096000_contract_direct_outside_operating_basis_bridge_v2",
+      "sha256": "2aede5525a3036dee74a66f11ed5033f5a6bfb7f222bce1933a25032bd3155de"
+    },
+    {
+      "name": "20261111100000_contract_direct_upward_execution_source_v2",
+      "sha256": "b08c7a1aea77f42acbcff060034d6eb68e844552365e29b8e709179efc9d1e3e"
+    },
+    {
+      "name": "20261111110000_contract_direct_upward_archive_guards_v2",
+      "sha256": "20b51c1d19f2c9736217f37d34dfff121f39a31ddc8eba8211510eb0673437e7"
+    },
+    {
+      "name": "20261111120000_contract_direct_upward_closure_source_v2",
+      "sha256": "0e6991d36f4d7561687d850542c1ab8020992fae142db4989fd98ccd1f79d741"
+    },
+    {
+      "name": "20261111130000_task07_frozen_original_payment_bank_claim",
+      "sha256": "876b632043e61b3587c08763b808486472ff2b042fa03bf4da30d639978772e0"
+    },
+    {
+      "name": "20261111140000_contract_direct_upward_retention_acl_source_v3",
+      "sha256": "0a14a573ccd1776014489cab241b7db9518c098b2c9b2ce6f40daa912a6d7fbe"
+    },
+    {
+      "name": "20261118120000_contract_upward_projection_source_forward",
+      "sha256": "5384abb38fecd0d394fcea7fdc54726b58e427533e4b2e72eebf692036b1834a"
+    },
+    {
+      "name": "20261118130000_contract_document_preview_pointer_publication",
+      "sha256": "03d7b5e1a37452504e02ebedef92bde9d164e942bbfb43e6ba2e5ebe3b51c96d"
+    },
+    {
+      "name": "20261118150000_registered_fund_account_transfers",
+      "sha256": "9c62772bed9eaa293db4e546485ffa1e1aa62ebcfccaa46231c55039e80deb8d"
+    },
+    {
+      "name": "20261118170000_public_cash_custody_handover",
+      "sha256": "4cf4830e08dd6e454ba7c085e6104b682eed00457f3a74c8a37a16959f7f996c"
+    },
+    {
+      "name": "20261118180000_project_owner_settlement_entry",
+      "sha256": "b516fcada701fd9c4c69c24df27956d264b1c6cbdfb5d7158b09a90be49d7589"
+    },
+    {
+      "name": "20261118185000_project_owner_settlement_voucher_binding",
+      "sha256": "b47da44e7716d1509bc1b9d82a42a269f86a3fb8df33c435891f12925cf40ebf"
+    },
+    {
+      "name": "20261118190000_registered_project_advance_funding",
+      "sha256": "a86aeff90956ed09f4c22d33aa16ed10c360263cb49d4f37704746493455b850"
+    },
+    {
+      "name": "20261118200000_registered_principal_returns",
+      "sha256": "c404812600e804d7af6b27eca74fe0522e409a569fd3568babb126a804405a99"
+    },
+    {
+      "name": "20261118210000_company_proxy_repayment_approval",
+      "sha256": "fba0eb8df4c8a53f99862679afd637588dc45348c7a964f736ad8d11dcf5f41c"
+    },
+    {
+      "name": "20261118211500_company_transfer_original_debt_corrections",
+      "sha256": "beda0ae69598ff2a82be3fc86560ccd5585d9b4eb949247a733551402f68b4ab"
+    },
+    {
+      "name": "20261118212000_company_transfer_canonical_debt_correction",
+      "sha256": "3d93d30ba8de42d90a1e2c83bc99f72c427258777ce60d032e2ca1988923e87b"
+    },
+    {
+      "name": "20261118213000_contract_direct_trigger_execute_minimum",
+      "sha256": "9114ab735bef8fd5c3331d5b22494021fc06a1a0ef39523ea7164882298a4d08"
+    },
+    {
+      "name": "20261118214000_spot_first_approved_debtor",
+      "sha256": "ced8e4224f5977f37852229053b9a781e775b08f80f87d7b4bd174c8b057ef98"
+    },
+    {
+      "name": "20261118220000_contract_outside_archive_check_execute",
+      "sha256": "4bd7e7ca1d3402f18e90b43b211f8e40e976b1226229d93b31c036129c8a8648"
+    },
+    {
+      "name": "20261118221000_contract_legacy_guard_relation_namespace",
+      "sha256": "6278ae7b5a52e6159d83c1c4e266c409a02c3f7ce3d80e909542b801e686c468"
+    },
+    {
+      "name": "20261118222000_contract_outside_non_operating_assignment_lock",
+      "sha256": "ff542e0a406a3da619ccbe7156cd950002c663980fbf2acee9945207a0c78d17"
+    },
+    {
+      "name": "20261118223000_contract_normal_generated_archive_assignment_lock",
+      "sha256": "444a186e0e4e56b1a1b6509893f421f85e34e7d8f176b3ae64ac0a43f25593ca"
+    },
+    {
+      "name": "20261118224000_contract_normal_archive_voucher_check",
+      "sha256": "d8a8662b65dce6fa232ec93ace1f5067427b3b6f6b9ea98c8a782406a8aade95"
+    },
+    {
+      "name": "20261118225000_contract_upward_draft_original_voucher_check",
+      "sha256": "01d926f9bbbac279f93eb49901e5c2a5182e8fc2f3f5b056a3fac31385db0f9f"
+    },
+    {
+      "name": "20261118230000_registered_payment_voucher_fixed_binding",
+      "sha256": "886246f88c22ee6aca2a25c675f6f2e620d0b90725692aa7d56d1c2b895a7083"
+    },
+    {
+      "name": "20261118231000_registered_payment_voucher_fixed_read",
+      "sha256": "e1ff36a191e8173a2cf06db3c20aa386db58360bfceba39eed010f9444da196e"
+    },
+    {
+      "name": "20261118232000_general_procurement_archive_fixed_binding",
+      "sha256": "25708858e825bcbe7ed6c73ffe278b25e94300396d9cffff3426bd71ab8bb1bf"
+    },
+    {
+      "name": "20261118233000_legacy_procurement_expense_voucher_fixed_binding",
+      "sha256": "cdbf2917d26fe4a2f8d3542b95d7da7371a6e21b32c67203506edb76fc591c66"
+    },
+    {
+      "name": "20261118234000_project_business_scope_archive_role",
+      "sha256": "10acf25324d27a533811e7899d39373362c8f8e4b5de7d9da6a6dbf2757076c5"
+    },
+    {
+      "name": "20261118235000_project_scope_initial_contract_draft",
+      "sha256": "f5d084548fe38948b205cb41b7dc1796df13540f6ef2f07f94b54f7975a63bd8"
+    },
+    {
+      "name": "20261118235500_project_scope_legacy_review_status",
+      "sha256": "600079c685c09b2828c4fc885e5bef177ac70988616928b09d1be5ee9d7ecf4b"
+    },
+    {
+      "name": "20261118235900_contract_outside_original_pair_voucher_check",
+      "sha256": "e0aa13a5bcea1ef541bbed39ca45d93d723287dcec69c71939294a85dad6a91d"
+    },
+    {
+      "name": "20261119000500_contract_outside_archive_evidence_voucher_check",
+      "sha256": "8c2ee753ff8b541f725ec99ef8b75fdb99b6e3d9cb10999ecc7ae66e0cd71378"
+    },
+    {
+      "name": "20261119000600_company_transfer_ordinary_loan_repayment_check",
+      "sha256": "b1259752480a229ef3c898d9b953759de0da23475d00a43a8416f2563ecba8bd"
+    },
+    {
+      "name": "20261119000700_company_transfer_ordinary_loan_repayment_approval",
+      "sha256": "341990cbd21419631b0751031fda54e57579e35a0d84d0c0cc1f790718cd1af0"
+    },
+    {
+      "name": "20261119003500_fund_balance_correction_controlled_round",
+      "sha256": "4c1a7530158511dde1b94db4dbbc1d2830bfd3ca683ff7e48320ffb9e513c6ed"
+    },
+    {
+      "name": "20261119003600_fund_balance_notice_lock",
+      "sha256": "aa71e660bcdb29f66a95f77100707b870e241fdb4a93326c82d1f8b0b3992986"
+    },
+    {
+      "name": "20261119003700_company_transfer_ordinary_loan_payout_checkpoints",
+      "sha256": "0060614fc78fc16eb0f0e223a36545fffc3ca0db76e563c087f52fdcdde4364a"
+    },
+    {
+      "name": "20261119003800_company_transfer_ordinary_loan_multi_witness",
+      "sha256": "e5b56cb299eb4a51eb094267fbf302b6fa6b40b31c0337c6dfcf628694d5de25"
+    },
+    {
+      "name": "20261119004000_contract_signed_change_review",
+      "sha256": "b9554a5c2ce0866a5edaf7a4984f630671acfcb599ecef594e83896b7c01b00a"
+    },
+    {
+      "name": "20261119004100_signed_contract_settlement_registration",
+      "sha256": "5a8cd27f0b84aba4f1e777ab3c4c8a5f9d3b46e5b1909703a74b5fd6dc5667ca"
+    },
+    {
+      "name": "20261119004200_signed_settlement_file_archive_manifest",
+      "sha256": "37055b924a804c0462e74644be852f3fc120f08c65f2df724b184db648e18290"
+    },
+    {
+      "name": "20261119004300_contract_change_detail_reads",
+      "sha256": "5765e2d781f5e3404dec8a20eca88fcae0d70e43c112f10793a2d8476e85c8b3"
+    },
+    {
+      "name": "20261119004400_signed_settlement_attachment_metadata",
+      "sha256": "6e8f1a7672d1f4b4c8a3959f88f8a1b589a6fe715f1608e47a7bfeb782bdc0d5"
+    },
+    {
+      "name": "20261119004500_signed_settlement_attachment_download",
+      "sha256": "21d5622ebc3448a76588b3ab06e18ec1957ebf0f6da9894d524624957b61b2e3"
+    },
+    {
+      "name": "20261119004600_contract_signed_change_list",
+      "sha256": "8ae74863f37e56ad59f9883637df42b83260a41722826a30503c85b2281482cc"
+    },
+    {
+      "name": "20261119004700_contract_signed_change_submit",
+      "sha256": "6b480f877c33fdf04e0959869f2cae56dd6a35a236193ca88eee8c5d0a0b9c14"
+    },
+    {
+      "name": "20261119004800_contract_signed_change_review_entry",
+      "sha256": "0970f403fec5863fc61128cf0e8d6ba8d23ed069f8d4b2bdba0585a94349a2af"
+    },
+    {
+      "name": "20261119004900_signed_settlement_draft_save",
+      "sha256": "a13f5d0745efd1ca340a8aeb756bbebb07884007fe5338d147342a56f7022002"
+    },
+    {
+      "name": "20261119005000_ordinary_contract_tax_entry",
+      "sha256": "b0c97106eabdbfefaa4fd88596334c03577024d6d442b1bee042b26b566983c9"
+    },
+    {
+      "name": "20261119005100_contract_work_completion",
+      "sha256": "c3ec94a7dd9ed9407a1cde0bfc3c15c9e293df4636af135a93fe02a2a1d3f68e"
+    },
+    {
+      "name": "20261119005200_signed_settlement_draft_submit",
+      "sha256": "5b00e92f9e8aab70d7bece11dc37b1d3979f7cd9b7670985cf56a33391fb7cf3"
+    },
+    {
+      "name": "20261119005300_signed_settlement_draft_review",
+      "sha256": "58a5a60ed604e7dd6bcb87fea6d78a47f9a73cce5c8394374f44441fdcb824dc"
+    },
+    {
+      "name": "20261119005400_contract_work_completion_approval",
+      "sha256": "831f618c1a8d626d614b4ea3892a17c892b5af24a6a22a12c6786d00cc3d991a"
+    },
+    {
+      "name": "20261119005500_signed_settlement_workbench_list",
+      "sha256": "224ab38cca63d964b7b52aba0394d30ee57c67e2239bd0696776789945adb434"
+    },
+    {
+      "name": "20261119005600_signed_settlement_confirmed_projection",
+      "sha256": "aa420e3a11bab73851490896e7af7b9abfd62bc470eb96bab3e4613bb14dce47"
+    },
+    {
+      "name": "20261119005700_contract_work_completion_view",
+      "sha256": "79de185efa4a247343ec2ceb48072f3bea712e5d5ad9a42b3ca8eb8b98140508"
+    },
+    {
+      "name": "20261119005800_contract_work_completion_cost",
+      "sha256": "ced5f99ea451a87819c53e97dc5fd496179a96cf0f419471c3a9a4d6548791be"
+    },
+    {
+      "name": "20261119005900_signed_settlement_contract_read",
+      "sha256": "981d3f64df9bd4e082feaf4ef05189aa4d806f92d5b28488adbab65814b48a95"
+    },
+    {
+      "name": "20261119006000_contract_work_completion_cost_posting",
+      "sha256": "1cd190da4898091f852568348e9dcfa9c6168e80d43912714c1d049d79fb3132"
+    },
+    {
+      "name": "20261119006100_payment_detail_activity_read",
+      "sha256": "99cecb9a02a821e36025c1e2eaf72f2113639bc98b499b84d95be1b44527b4a8"
+    },
+    {
+      "name": "20261119006200_payment_detail_frozen_projection",
+      "sha256": "14b316925f86844dd5dbe832d7290a198d0062fa2e46fd242eea7715020d5f6f"
+    },
+    {
+      "name": "20261119006300_signed_settlement_relationship_ledger",
+      "sha256": "d8a42532bf36cd195824830d2334049d567e0f03775fe94d895087e9b5920bc2"
+    },
+    {
+      "name": "20261119006400_contract_work_completion_original_subject",
+      "sha256": "3934fe52a90ff38df2a9560631d21e290b9efacdba84a7844d9e7978124465ae"
+    },
+    {
+      "name": "20261119006500_contract_work_completion_revision",
+      "sha256": "854bbde796c31ddcd6cf80078de11db0b25a8a737ccbdf172af3b3e6dc452178"
+    },
+    {
+      "name": "20261119007000_signed_settlement_payment_basis",
+      "sha256": "1bcb776ae3d82fd643667215ce88b5622441c7438e537385f0dde56bdcee6612"
+    },
+    {
+      "name": "20261119007500_signed_change_and_settlement_attachment_file_binding",
+      "sha256": "d8428099f94a7c9cc2ed685c8d71f28e909f2052462b7fc57303dc4abb96dbe5"
+    },
+    {
+      "name": "20261123010000_payment_execution_refund_and_correction",
+      "sha256": "72aef9e6677ba7c938e329125419460f4804864793f7de7803a2f732aa911abf"
+    },
+    {
+      "name": "20261123220000_actual_purchase_batch",
+      "sha256": "1aff0c01c89438df71867ae1646302411299af0ff01cacb16659392f991b2eaa"
+    },
+    {
+      "name": "20261124010000_expense_claim_line_quantity",
+      "sha256": "5b2cf1b8cf18644735e282a34a7d52bb1d380fa9d1fabd213c289d655ed1cb38"
+    },
+    {
+      "name": "20261125000000_company_transfer_third_party_repayment",
+      "sha256": "3f224de62140cbfdf80992108b486257bcae1a080f4f4f3864f5ace8bd728b4c"
+    },
+    {
+      "name": "20261126000000_operating_cost_attribution_confirmation",
+      "sha256": "362340da5d146e1113e6442ae1bc2646508a9739f2b4244e76abd27be5cf415c"
+    },
+    {
+      "name": "20261127000000_contract_takeover_pending_finance",
+      "sha256": "0bfe144cae30a7a29973c06dfb51737965fb9709e408db412f8d137d0663db4e"
+    },
+    {
+      "name": "20261128000000_text_agreement_direct_payment",
+      "sha256": "4d99963155b37e091f37db7a1648d2fed6e6464aee7c643002a3297b4120991c"
+    },
+    {
+      "name": "20261129000000_payment_remaining_withdrawal",
+      "sha256": "67593637957ba372cbba7633334fb9896ba6adf472b0c1b9b6f1482c0d645fc2"
+    },
+    {
+      "name": "20261129001000_contract_upward_archive_verifier_pin_forward",
+      "sha256": "c5f2799cbacb6c7d424e5e7ef98014196899d64e6f4ea00999dd7d6efd30d753"
+    },
+    {
+      "name": "20261129002000_contract_takeover_no_grade_handover_checks",
+      "sha256": "4e41179d32a8e46eae83685eb8c071a112de5426e9ec5f6a6e6d320b4ef95f77"
+    },
+    {
+      "name": "20261129003000_historical_signed_settlement_continuation",
+      "sha256": "9df6dc654b8b0ea21713cc1c1dbcc73a8a74fd49f0df84da3b1556e85215ad5f"
+    },
+    {
+      "name": "20261129004000_expense_public_cash_payment",
+      "sha256": "8c1e438816103a8922041a209db6893819bc138f8ac988b31e60a5b0e2206c62"
+    },
+    {
+      "name": "20261129005000_expense_public_cash_cost_link",
+      "sha256": "7bb057bcc186836bbc02ed24ec102dbf5523c33a63eb790fa2aa29c7bfcf82e0"
+    },
+    {
+      "name": "20261129006000_cash_transfer_successor_guard_scope",
+      "sha256": "a99cc089894e1def2e24abf1039c6c7f2c739f77daf3e9b774fc2f42158a1c1c"
+    },
+    {
+      "name": "20261129007000_expense_cost_bearing_company",
+      "sha256": "3f9a4712a9fbf7a7ab018248fb884185773d9e48bcf38f0829172ac5a1c3d406"
+    },
+    {
+      "name": "20261129008000_expense_cash_cost_attribution",
+      "sha256": "c3251d09443467f2faaee9f61f74893e3b60ff335cbcfa2499b77bc9c98cf5d5"
+    },
+    {
+      "name": "20261129009000_general_purchase_batch_claim_guard",
+      "sha256": "96f3eb48fc233b32a7f2af85e0f1813ef1e2b25a8dd52bc1bb6f373e98f8a4a6"
+    },
+    {
+      "name": "20261129010000_expense_standalone_assignment_lock",
+      "sha256": "3f4241e718c1b99456cb258eb9670a93f852658b4cfed630f0271a2294ce9ebe"
+    },
+    {
+      "name": "20261129011000_expense_pending_cost_bearer",
+      "sha256": "81beffcec338ecea7f16adf03f43e67fcc59ee1a67713485ff4c07936059fc19"
+    },
+    {
+      "name": "20261129012000_issue417_historical_expense_states",
+      "sha256": "924effc588fe48f9f4e63bd5187c2eb6a1a48b35d1749d699fccc4135ddaaecd"
+    },
+    {
+      "name": "20261129013000_expense_public_cash_voucher",
+      "sha256": "b35a305dbe45edd2822bf850f3ef8abcd6161820dd065db82b7b084463255106"
+    },
+    {
+      "name": "20261129014000_expense_non_project_witness",
+      "sha256": "aa7f4d3eaebf62a4d2e199665b0945828d934e551ad6fe72b2cb9e72a2964c8e"
+    },
+    {
+      "name": "20261129015000_expense_public_cash_operating_source",
+      "sha256": "d2f1419df6337020ad7dc5385b4b52a2997f276656dd3ff90f71d8c62f5c8b9a"
+    },
+    {
+      "name": "20261129016000_reimbursement_business_amount_precision",
+      "sha256": "d5a34145bce2ed278c214df066190106d455032939112eefe2ea5fb8a4d157a4"
+    },
+    {
+      "name": "20261129017000_reimbursement_exact_operating_cost",
+      "sha256": "8fc8227575264f2b262cc023636700e2a8b9479b144aa788c94a691de7d497de"
+    },
+    {
+      "name": "20261129018000_reimbursement_exact_cash_cost_links",
+      "sha256": "58b3cc0404a85a97dbb484654245d4bd042e5fb2014f32997244b2597cb5110b"
+    },
+    {
+      "name": "20261129019000_signed_settlement_exact_operating_cost",
+      "sha256": "86ad90ea7fad6231f1d8b24dd8e4eb25d5ba0b1696d3544f5999680ebaa4c6e4"
+    },
+    {
+      "name": "20261129020000_company_transfer_settled_return",
+      "sha256": "cbaf785b470e8e0de1d79256e9ed19b181bf875131c741d866754fd1277d8fff"
+    },
+    {
+      "name": "20261129021000_company_history_expense",
+      "sha256": "8cb43f1ae9a6fb6108280f1ea08df4d2d2edf7c060b39b37dfbeeaff7ae368e5"
+    },
+    {
+      "name": "20261129022000_payment_refund_effective_execution",
+      "sha256": "e56d7eca798345e8eae4b05a888b370e4b050389177d52b27aec64d5ce7d564a"
+    },
+    {
+      "name": "20261130010000_registered_payment_voucher_runtime_v2",
+      "sha256": "24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3"
+    }
+  ]
+}

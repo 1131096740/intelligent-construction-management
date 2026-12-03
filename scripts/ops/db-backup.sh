@@ -164,13 +164,26 @@ load_backup_env_file() {
   done < "$env_file"
 }
 
+maintenance_peer=false
+connection_directory=''
+require_role_preflight=false
+peer_args=(--dump)
+if (( $# != 0 )); then
+  [[ $1 == --maintenance-peer && $# -le 2 && $EUID == 0 ]] || exit 64
+  maintenance_peer=true
+  if (( $# == 2 )); then
+    [[ $2 =~ ^[a-f0-9]{64}$ ]] || exit 64
+    peer_args=(--frozen-dump "$2")
+  fi
+fi
+
 DB_BACKUP_READ_ONLY_ROLE_REQUIRED="${DB_BACKUP_READ_ONLY_ROLE_REQUIRED:-false}"
 if [[ "$DB_BACKUP_READ_ONLY_ROLE_REQUIRED" != true && "$DB_BACKUP_READ_ONLY_ROLE_REQUIRED" != false ]]; then
   echo "DB_BACKUP_READ_ONLY_ROLE_REQUIRED must be true or false" >&2
   exit 1
 fi
 
-if [[ -n "${DATABASE_ENV_FILE:-}" ]]; then
+if [[ $maintenance_peer == false && -n "${DATABASE_ENV_FILE:-}" ]]; then
   load_database_url_file "$DATABASE_ENV_FILE"
 fi
 if [[ -n "${BUSINESS_ENV_FILE:-}" ]]; then
@@ -180,7 +193,7 @@ if [[ -n "${DB_BACKUP_ENV_FILE:-}" ]]; then
   load_backup_env_file "$DB_BACKUP_ENV_FILE"
 fi
 
-: "${DATABASE_URL:?DATABASE_URL is required}"
+if [[ $maintenance_peer == false ]]; then : "${DATABASE_URL:?DATABASE_URL is required}"; fi
 
 DB_BACKUP_OFFSITE_REQUIRED="${DB_BACKUP_OFFSITE_REQUIRED:-false}"
 if [[ "$DB_BACKUP_OFFSITE_REQUIRED" != true && "$DB_BACKUP_OFFSITE_REQUIRED" != false ]]; then
@@ -277,27 +290,29 @@ normalize_libpq_url() {
   fi
 }
 
-if [[ "$DB_BACKUP_READ_ONLY_ROLE_REQUIRED" == true ]]; then
-  # The private database file is the authority; inherited libpq URLs cannot replace it.
-  PG_DATABASE_URL="$(normalize_libpq_url "$DATABASE_URL")"
-  role_preflight="$SCRIPT_DIR/db-backup-read-role.sql"
-  if [[ ! -f "$role_preflight" || -L "$role_preflight" ]]; then
-    echo "Database backup read-role preflight must be a regular non-symlink file" >&2
+if [[ $maintenance_peer == false ]]; then
+  if [[ "$DB_BACKUP_READ_ONLY_ROLE_REQUIRED" == true ]]; then
+    # The private database file is the authority; inherited libpq URLs cannot replace it.
+    PG_DATABASE_URL="$(normalize_libpq_url "$DATABASE_URL")"
+    role_preflight="$SCRIPT_DIR/db-backup-read-role.sql"
+    if [[ ! -f "$role_preflight" || -L "$role_preflight" ]]; then
+      echo "Database backup read-role preflight must be a regular non-symlink file" >&2
+      exit 1
+    fi
+    # Connection preparation below precedes the unchanged SQL role preflight.
+    require_role_preflight=true
+  else
+    PG_DATABASE_URL="${PG_DATABASE_URL:-$(normalize_libpq_url "$DATABASE_URL")}"
+  fi
+
+  private_connection_helper="$SCRIPT_DIR/private-libpq-service.mjs"
+  if [[ ! -f "$private_connection_helper" || -L "$private_connection_helper" ]]; then
+    echo "Private libpq connection helper must be a regular non-symlink file" >&2
     exit 1
   fi
-  # Connection preparation below precedes the unchanged SQL role preflight.
-  require_role_preflight=true
-else
-  PG_DATABASE_URL="${PG_DATABASE_URL:-$(normalize_libpq_url "$DATABASE_URL")}"
+  command -v node >/dev/null 2>&1 || { echo "Node.js is required for private libpq connection preparation" >&2; exit 1; }
+  connection_directory="$(printf '%s' "$PG_DATABASE_URL" | env -u DATABASE_URL -u PG_DATABASE_URL -u PGDATABASE -u PGPASSWORD node "$private_connection_helper")"
 fi
-
-private_connection_helper="$SCRIPT_DIR/private-libpq-service.mjs"
-if [[ ! -f "$private_connection_helper" || -L "$private_connection_helper" ]]; then
-  echo "Private libpq connection helper must be a regular non-symlink file" >&2
-  exit 1
-fi
-command -v node >/dev/null 2>&1 || { echo "Node.js is required for private libpq connection preparation" >&2; exit 1; }
-connection_directory="$(printf '%s' "$PG_DATABASE_URL" | env -u DATABASE_URL -u PG_DATABASE_URL -u PGDATABASE -u PGPASSWORD node "$private_connection_helper")"
 cleanup_connection() {
   if [[ -n "${connection_directory:-}" ]]; then
     rm -rf -- "$connection_directory"
@@ -393,12 +408,20 @@ upload_to_cos_with_retry() {
   return 1
 }
 
-run_database_client pg_dump --format=custom --no-owner --file "$backup_temp"
+if [[ $maintenance_peer == true ]]; then
+  /usr/bin/python3 -I -B "$SCRIPT_DIR/maintenance-peer-backup.py" "${peer_args[@]}" > "$backup_temp"
+else
+  run_database_client pg_dump --format=custom --no-owner --file "$backup_temp"
+fi
 if [[ ! -s "$backup_temp" ]]; then
   echo "Database backup is empty" >&2
   exit 1
 fi
-pg_restore --list "$backup_temp" >/dev/null
+if [[ $maintenance_peer == true ]]; then
+  /usr/lib/postgresql/16/bin/pg_restore --list "$backup_temp" >/dev/null
+else
+  pg_restore --list "$backup_temp" >/dev/null
+fi
 
 checksum="$(sha256_file "$backup_temp")"
 if [[ ! "$checksum" =~ ^[[:xdigit:]]{64}$ ]]; then

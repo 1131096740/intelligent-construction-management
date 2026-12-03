@@ -1,0 +1,3 @@
+.github/task12-install-295/**/*.patch whitespace=-blank-at-eol
+/docs/progress/evidence/2026-11-29-issue-427-pitr/invalid-false-pass.log -text -diff
+/docs/progress/evidence/2026-11-29-issue-427-pitr/passed.log -text -diff

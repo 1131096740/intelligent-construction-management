@@ -5,6 +5,10 @@ import io,contextlib,stat,sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('fixture',Path(__file__).with_name('controlled-cos-preflight.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class ReadonlyCosTests(unittest.TestCase):
+    def test_frozen_window_only_requests_controls_used_for_attachment_recovery(self):
+        self.assertEqual(m.controls_for(['backup-reader','frozen-controls']),
+                         ('backup-reader',('lifecycle','replication','versioning','uploads'),'completed-readonly-frozen-cos-controls'))
+        self.assertEqual(m.controls_for(['backup-reader'])[1][:2],('policy','acl'))
     def test_identity_only_cli_verifies_existing_backup_before_any_permission_install(self):
         raw=b'DB_BACKUP_COS_BUCKET=jiangkong-prod-db-backups-1438687719\nDB_BACKUP_COS_REGION=ap-chengdu\nDB_BACKUP_COS_SECRET_ID=fixture-id\nDB_BACKUP_COS_SECRET_KEY=fixture-key\n';machine=b'fixture-machine';seen=[]
         class Meta:st_mode=stat.S_IFREG|0o644;st_nlink=1;st_uid=0;st_size=32
@@ -20,7 +24,7 @@ class ReadonlyCosTests(unittest.TestCase):
         class Reply:
             status=404
             def getheader(self,key):return 'safe-cos-request-id'
-            def read(self,limit):return b'<Error><Code>NoSuchReplicationConfiguration</Code><Message>not configured</Message></Error>'
+            def read(self,limit):return b'<Error><Code>ReplicationConfigurationNotFoundError</Code><Message>not configured</Message></Error>'
         class Connection:
             def __init__(self,*args,**kwargs):pass
             def request(self,*args):pass
@@ -29,7 +33,7 @@ class ReadonlyCosTests(unittest.TestCase):
         m.START=time.monotonic();m.CALLS=0;m.FORBIDDEN=('fixture-id','fixture-key');m.OBSERVATIONS={};m.PHASE='cos-replication'
         with patch.object(m.http.client,'HTTPSConnection',Connection):
             result=m.cos_control(c,'replication',allow_absence=True)
-            self.assertEqual(result['httpStatus'],404);self.assertEqual(result['errorCode'],'NoSuchReplicationConfiguration')
+            self.assertEqual(result['httpStatus'],404);self.assertEqual(result['errorCode'],'ReplicationConfigurationNotFoundError')
             self.assertIn('<Error>',result['rawResponse']);self.assertNotIn('ReplicationConfiguration/>',result['rawResponse'])
             with self.assertRaises(ValueError):m.cos_control(c,'replication')
             with patch.object(Reply,'read',lambda self,limit:b'<Error><Code>AccessDenied</Code></Error>'):

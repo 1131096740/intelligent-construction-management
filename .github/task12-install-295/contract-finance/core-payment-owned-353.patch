@@ -1,0 +1,24 @@
+--- contract-finance-owned.test-support.ts
++++ contract-finance-owned.test-support.ts
+@@ -41,7 +41,7 @@
+   `;
+   const ledger = observed?.ledger.map(({ name, sha256, finished, rolledBack }) => ({ name, sha256, finished, rolledBack }));
+   const configured = process.env.JG_CONTRACT_FINANCE_LEDGER;
+-  if (configured !== undefined && configured !== "329" && configured !== "330" && configured !== "331" && configured !== "332" && configured !== "334" && configured !== "346" && configured !== "349" && configured !== "350" && configured !== "352") {
++  if (configured !== undefined && configured !== "329" && configured !== "330" && configured !== "331" && configured !== "332" && configured !== "334" && configured !== "346" && configured !== "349" && configured !== "350" && configured !== "352" && configured !== "353") {
+     throw new Error("CONTRACT_FINANCE_LEDGER_MODE");
+   }
+   const count = Number(configured ?? 295);
+@@ -72,8 +72,10 @@
+         "8bfe19831eeb7da7c38c8a4f8c4cda98b9b1a165bf4013f0e39816c0fd340679") ||
+       (count >= 350 && createHash("sha256").update(JSON.stringify(ledger.slice(0,350))).digest("hex") !==
+         "6dd4b8f7c484e4afeacd893991256275b087e2ae1ee2c940df87f812dc60a860") ||
+-      (count === 352 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==
+-        "155903a7032c978e10b8d73f48a0621bf9561ae69ef58a0128d2455f1ccfa5f8")) {
++      (count >= 352 && createHash("sha256").update(JSON.stringify(ledger.slice(0,352))).digest("hex") !==
++        "155903a7032c978e10b8d73f48a0621bf9561ae69ef58a0128d2455f1ccfa5f8") ||
++      (count === 353 && createHash("sha256").update(JSON.stringify(ledger)).digest("hex") !==
++        "c04b6e42e85d05c541085b39707c69c180098138978723da479d0e7e1c2fd520")) {
+     throw new Error("CONTRACT_FINANCE_OWNED_LEDGER_MISMATCH");
+   }
+   return true;

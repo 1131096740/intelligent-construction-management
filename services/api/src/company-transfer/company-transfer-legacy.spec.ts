@@ -45,15 +45,39 @@ describe('旧公司代付与新互转余额同源', () => {
   it('按原项目和双方分列旧债，只有到账归还减少余额，未来到账不倒灌', async () => {
     const { appendLegacyProxyBalances } = await import('./company-transfer-legacy-balances');
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ delta: 0n }]),
+      registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) },
       interEntityRelationshipEntry: { findMany: jest.fn().mockResolvedValue([{ id: 'root', projectId: 'p', originalDebtorCompanyId: 'b', creditorCompanyId: 'a', amountCents: 100n }]), aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 10n } }) },
       companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }]) },
       companyTransfer: { findMany: jest.fn().mockResolvedValue([{ id: 'repay', amountCents: 40n }]) },
       companyTransferEvent: { findMany: jest.fn().mockResolvedValue([{ kind: 'incoming', amountCents: 40n, occurredAt: new Date('2026-09-01') }]) }
     };
     const earlier = await appendLegacyProxyBalances(tx as never, [], new Date('2026-08-31'), { projectIds: ['p'] });
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('evidenceFileId');
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('idempotencyKey');
+    expect(tx.interEntityRelationshipEntry.findMany.mock.calls[0][0].select).not.toHaveProperty('debtorSnapshot');
+    expect(tx.companyTransfer.findMany.mock.calls[0][0].select).toEqual({ id: true, amountCents: true });
+    expect(tx.companyTransferEvent.findMany.mock.calls[0][0].select).toEqual({ transferId: true, kind: true, amountCents: true, occurredAt: true, returnedIncomingEventId: true });
     expect(earlier.find(b => b.companyId === 'a')).toMatchObject({ cashChangeCents: '0', legacyReceivableCents: '90', legacyPayableCents: '0' });
     expect(earlier.find(b => b.companyId === 'b')).toMatchObject({ legacyReceivableCents: '0', legacyPayableCents: '90' });
     const later = await appendLegacyProxyBalances(tx as never, [], new Date('2026-09-30'), { projectIds: ['p'], companyId: 'a' });
     expect(later).toHaveLength(1); expect(later[0].legacyReceivableCents).toBe('50');
+  });
+  it('旧代付根按原项目结算到账和已确认更正，不读取互转凭证或账号', async () => {
+    const { appendLegacyProxyBalances } = await import('./company-transfer-legacy-balances');
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ delta: 5n }]),
+      registeredOperationalPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      interEntityRelationshipEntry: { findMany: jest.fn().mockResolvedValue([{ id: 'root', projectId: 'p', originalDebtorCompanyId: 'b', creditorCompanyId: 'a', amountCents: 100n }]), aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: 10n } }) },
+      companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }]) },
+      companyTransfer: { findMany: jest.fn().mockResolvedValue([{ id: 'repay', amountCents: 40n }]) },
+      companyTransferEvent: { findMany: jest.fn().mockResolvedValue([{ transferId: 'repay', kind: 'incoming', amountCents: 40n, occurredAt: new Date('2026-09-01'), returnedIncomingEventId: null }]) }
+    };
+    const result = await appendLegacyProxyBalances(tx as never, [], new Date('2026-09-30'), { projectIds: ['p'] });
+    expect(result.find(b => b.companyId === 'a')).toMatchObject({ legacyReceivableCents: '45' });
+    expect(result.find(b => b.companyId === 'b')).toMatchObject({ legacyPayableCents: '45' });
+    expect(tx.companyTransfer.findMany.mock.calls[0][0]).toMatchObject({ where: { originalInterEntityRelationshipId: 'root' }, select: { id: true, amountCents: true } });
+    expect(tx.companyTransferEvent.findMany.mock.calls[0][0].select).not.toHaveProperty('idempotencyKey');
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
   });
 });

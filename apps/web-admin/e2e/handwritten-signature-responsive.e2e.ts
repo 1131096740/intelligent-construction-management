@@ -43,6 +43,9 @@ async function openSignatureSettings(page: Page, availableActions = ["upload_can
   await page.route("**/api/**", (route) => new URL(route.request().url()).pathname.startsWith("/api/")
     ? route.fulfill({ contentType: "application/json", body: "[]" })
     : route.continue());
+  await page.route("**/api/approval-rule-assignments**", (route) => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ projects: [], projectId: null, roles: [] })
+  }));
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({

@@ -70,7 +70,12 @@ BEGIN
       RAISE EXCEPTION 'Database backup role must not have executable security-definer application functions';
     END IF;
   END LOOP;
+END;
+$$;
 
+-- Complete table and sequence reads for a credentialed full dump.
+DO $$
+BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

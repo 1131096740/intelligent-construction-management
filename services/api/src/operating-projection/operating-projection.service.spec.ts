@@ -7,6 +7,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 
 import {
   OperatingProjectionReadLimiter,
@@ -20,10 +21,13 @@ function emptyProjectionTx(
 ) {
   return {
     $executeRawUnsafe: jest.fn().mockResolvedValue(0),
-    $queryRaw: jest.fn().mockResolvedValue([{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
+    $queryRaw: jest.fn().mockImplementation(async (query: { sql?: string }) =>
+      query.sql?.includes('FROM "PaymentExecutionRefund" refund') || query.sql?.includes('jg_find_payment_projection_correction_executions_v1') || query.sql?.includes('"sourceSnapshot" #>>')
+        ? [] : [{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n, factCount: 0n, snapshotBytes: 0n }]),
+    paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue([]) },
     project: { findMany: jest.fn().mockResolvedValue(projects) },
     projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-    interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+    interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
     companyEntityVersion: { findMany: jest.fn().mockResolvedValue([]) },
     clearingCase: { findMany: jest.fn().mockResolvedValue([]) },
@@ -58,6 +62,16 @@ function zeroRiskReader() {
   };
 }
 
+function mockNoRefundCandidates(tx: { $queryRaw: jest.Mock; paymentExecutionCorrection?: { findMany: jest.Mock } }) {
+  const original = tx.$queryRaw;
+  tx.$queryRaw = jest.fn((query: { strings?: readonly string[] }) => {
+    const sql = query.strings?.join(" ") ?? "";
+    if (!sql.includes('FROM "ProjectParticipatingCompany" AS membership') && (sql.includes('FROM "PaymentExecutionRefund" refund') || sql.includes('jg_find_payment_projection_correction_executions_v1') || sql.includes('"sourceSnapshot" #>>'))) return Promise.resolve([]);
+    return original(query);
+  });
+  tx.paymentExecutionCorrection ??= { findMany: jest.fn().mockResolvedValue([]) };
+}
+
 function overviewVisibility(projectIds: string[]) {
   return {
     visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(projectIds),
@@ -75,6 +89,259 @@ function overviewVisibility(projectIds: string[]) {
 describe("OperatingProjectionService", () => {
   const project = { id: "project-1", code: "XM-001", name: "一号项目" };
 
+  it("applies a linked cash slice to only its company and retains original cost and post-refund history", async () => {
+    const readAt = new Date("2026-11-26T02:00:00Z");
+    const occurredAt = new Date("2026-11-20T00:00:00Z");
+    const costFact = {
+      id: "approval-fact", projectId: project.id, sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-1", sourceBusinessCode: "BX-0001", sourceVersion: 1,
+      occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: "enterprise-v1",
+      affiliateNameSnapshot: "施工单位", factKind: "expense", operatingLevel: "project", evidenceLevel: "A",
+      amountCents: 800n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {},
+      subjectSnapshot: {}, entryKind: "original", costBearingCompanySubjectKind: null, costBearingCompanySubjectId: null
+    };
+    const originalImpact = {
+      id: "cost-1", factId: costFact.id, impactKind: "confirmed_cost", amountCents: 800n,
+      direction: "increase", numericProtocolVersion: 1, subjectKind: null, subjectId: null,
+      costCategoryCode: "project_daily_expense", fact: costFact
+    };
+    const link = {
+      id: "link-1", amountCents: 300n, costImpact: { id: originalImpact.id, fact: { ...costFact, adjustments: [] } },
+      operationalPayment: { amountCents: 300n, expensePublicCashCosts: [{ id: "link-1" }],
+        expenseExecution: { expenseClaimId: "claim-1", refunds: [] as Array<{ amountCents: bigint; receivedAt: Date }> } },
+      confirmations: [{ companyEntityVersionId: "bearing-v1", companyNameSnapshot: "承担公司", attributedAmountCents: 300n }]
+    };
+    const tx = {
+      ...emptyProjectionTx(readAt, [project]),
+      expensePublicCashCostLink: { findMany: jest.fn().mockResolvedValue([link]) }
+    };
+    tx.companyEntityVersion.findMany.mockResolvedValue([{ id: "bearing-v1", name: "承担公司" }]);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+    );
+    const prepareScan = () => {
+      tx.operatingFact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([costFact]);
+      tx.operatingImpactEntry.findMany.mockResolvedValueOnce([originalImpact]);
+    };
+    prepareScan();
+    const projectView = await service.getProjectView("finance", { projectId: project.id });
+    expect(projectView.operating.confirmedCostCents).toBe("800");
+    expect(projectView.costAttribution).toEqual({
+      byBearingCompany: [{ kind: "participating_company", id: "bearing-v1", name: "承担公司", costCents: "300" }],
+      unattributedCostCents: "500", publicCashCostCents: "300"
+    });
+    prepareScan();
+    const bearingView = await service.getProjectView("finance", { projectId: project.id, companyEntityId: "bearing-company" });
+    expect(bearingView.operating.confirmedCostCents).toBe("300");
+    expect(bearingView.costAttribution.unattributedCostCents).toBe("0");
+
+    link.operationalPayment.expenseExecution.refunds.push({ amountCents: 300n, receivedAt: new Date("2026-11-25") });
+    prepareScan();
+    const afterRefund = await service.getProjectView("finance", { projectId: project.id });
+    expect(afterRefund.operating.confirmedCostCents).toBe("800");
+    expect(afterRefund.costAttribution).toEqual({ ...projectView.costAttribution, publicCashCostCents: "0", needsReview: true });
+    expect(afterRefund.integrity.notices).toContain("原公共现金费用已有归属确认，后续退款或更正影响承担关系的范围待核对。");
+  });
+
+  it("nets a same-project refund from the original downstream payments without changing confirmed cost", async () => {
+    const readAt = new Date("2026-11-26T02:00:00.000Z");
+    const occurredAt = new Date("2026-11-20T00:00:00.000Z");
+    const paymentFacts = ["execution-1", "execution-2"].map((execution, index) => ({
+      id: `payment-fact-${index}`, projectId: project.id, sourceType: "payment_execution", sourceBusinessId: execution,
+      sourceVersion: 1, sourceBusinessCode: execution, occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: null,
+      affiliateNameSnapshot: null, factKind: "downstream_payment", operatingLevel: "project", evidenceLevel: "A",
+      amountCents: 6000n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {}, subjectSnapshot: {}, entryKind: "original",
+      payeeSubjectKind: "downstream_counterparty", payeeSubjectId: "supplier-1"
+    }));
+    const impacts = paymentFacts.map((row, index) => ({ id: `payment-impact-${index}`, factId: row.id,
+      sourceType: row.sourceType, sourceBusinessId: row.sourceBusinessId, impactKind: "company_project_funds_decrease",
+      amountCents: 6000n, numericProtocolVersion: 1, direction: "decrease", subjectKind: null, subjectId: null }));
+    const tx = { ...emptyProjectionTx(readAt, [project]),
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([{ id: "execution-1", paymentRequestId: "request-1", amountCents: 6000n, paidAt: occurredAt, createdAt: occurredAt }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "request-1", projectId: project.id }]) },
+      registeredFundAccount: { findMany: jest.fn().mockResolvedValue([{ id: "cash", kind: "public_cash", companyEntityId: null, createdAt: occurredAt }]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockImplementation(async (query: { where: { receivedAt: { lte: Date }; createdAt: { lte: Date } } }) => {
+        const row = { id: "refund-1", projectId: project.id, paymentExecutionId: "execution-1", accountId: "cash", amountCents: 2000n,
+          receivedAt: new Date("2026-11-25T00:00:00.000Z"), createdAt: occurredAt };
+        return row.receivedAt <= query.where.receivedAt.lte && row.createdAt <= query.where.createdAt.lte ? [row] : [];
+      }) }
+    };
+    let refundProject: string | null = project.id;
+    tx.$queryRaw.mockImplementation(async (query: { sql?: string; values?: unknown[] }) => {
+      if (query.sql?.includes("jg_read_payment_projection_corrections_v1") || query.sql?.includes("jg_find_payment_projection_correction_executions_v1")) return [];
+      const cutoffDay = query.values?.find((value): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      const eligible = !cutoffDay || "2026-11-25" <= cutoffDay;
+      if (query.sql?.includes('SUM("amountCents")::text AS "totalCents"')) return eligible ? [{ paymentExecutionId: "execution-1", totalCents: "2000", minimumCents: 2000n, firstReceivedAt: new Date("2026-11-25T00:00:00Z") }] : [];
+      if (query.sql?.includes('SELECT refund.id, refund."projectId"')) return eligible ? [{ id: "refund-1", projectId: refundProject, paymentExecutionId: "execution-1", accountId: "cash", amountCents: 2000n, receivedAt: new Date("2026-11-25T00:00:00Z"), createdAt: occurredAt }] : [];
+      if (query.sql?.includes('FROM "PaymentExecutionRefund" refund')) {
+        const times = query.values?.filter((value): value is Date => value instanceof Date) ?? [];
+        return eligible && times.every((value) => new Date("2026-11-25T00:00:00Z") <= value) ? [{ paymentExecutionId: "execution-1" }] : [];
+      }
+      if (query.sql?.includes('"sourceSnapshot" #>>') || query.sql?.includes('FROM "PaymentExecutionCorrection" correction')) return [];
+      if (query.sql?.includes('AS "factCount"')) return [{ factCount: 1n, snapshotBytes: 0n }];
+      if (query.sql?.includes('AS "impactCount"')) return [{ impactCount: 1n, snapshotBytes: 0n }];
+      return [{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n, snapshotBytes: 0n }];
+    });
+    tx.operatingFact.findMany.mockImplementation(async (query: { where: { sourceBusinessId?: { in: string[] }; sourceType?: unknown } }) => {
+      if (query.where.sourceBusinessId) return paymentFacts.filter((fact) => query.where.sourceBusinessId!.in.includes(fact.sourceBusinessId));
+      if (query.where.sourceType) return [];
+      return paymentFacts;
+    });
+    tx.operatingImpactEntry.findMany.mockImplementation(async (query: { where: { factId?: { in: string[] } } }) =>
+      query.where.factId ? impacts.filter((impact) => query.where.factId!.in.includes(impact.factId)) : impacts);
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, overviewVisibility([project.id]) as never,
+      zeroRiskReader() as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+    );
+    const beforeRefund = await service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-24" });
+    expect(beforeRefund.actualFunds.projectExternalPaidCents).toBe("12000");
+    const view = await service.getProjectView("finance", { projectId: project.id });
+    expect(view.operating.confirmedCostCents).toBe("0");
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    const refundRead = tx.$queryRaw.mock.calls.map(([query]) => query as { sql: string; values: unknown[] })
+      .find((query) => query.sql.includes('SELECT refund.id, refund."projectId"'));
+    expect(refundRead?.values).toEqual(expect.arrayContaining(["execution-1", readAt]));
+    expect(view.integrity.notices).toContain("项目对外支付已扣除关联退款；原付款和退款分别保留，其他收支和资金余额按各自口径显示。");
+    const projects = await service.getAsOfView("finance", { scopeKind: "projects", projectIds: [project.id] });
+    expect(projects.actualFunds.projectExternalPaidCents).toBe("10000");
+    const supplier = await service.getProjectView("finance", { projectId: project.id, counterpartyId: "supplier-1" });
+    expect(supplier.actualFunds.projectExternalPaidCents).toBe("10000");
+    const differentSupplier = await service.getProjectView("finance", { projectId: project.id, counterpartyId: "supplier-2" });
+    expect(differentSupplier.actualFunds.projectExternalPaidCents).toBe("0");
+    for (const badProject of [null, "other-project"]) {
+      refundProject = badProject;
+      await expect(service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("退款与原付款或读取时间不一致");
+    }
+  });
+
+  it("returns each exact reimbursement line and only the linked whole-cent cost in a company view", async () => {
+    const readAt = new Date("2026-11-26T02:00:00Z");
+    const occurredAt = new Date("2026-11-20T00:00:00Z");
+    const exact = (amountYuan: string) => ({ numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal(amountYuan) });
+    const costFact = {
+      ...exact("8.0051"), id: "approval-fact", projectId: project.id, sourceType: "expense_claim_approval",
+      sourceBusinessId: "claim-1", sourceBusinessCode: "BX-0001", sourceVersion: 1,
+      occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: "enterprise-v1", affiliateNameSnapshot: "施工单位",
+      factKind: "expense", operatingLevel: "project", evidenceLevel: "A", direction: "outflow", entryKind: "original",
+      costBearingCompanySubjectKind: null, costBearingCompanySubjectId: null, subjectSnapshot: {},
+      sourceSnapshot: {
+        formalStatus: "confirmed", claimType: "reimbursement", costBearingCompanyEntityId: null,
+        requestedAmountYuan: "8.0051", requestedAmountCents: "801", companyPayableAmountCents: "801", actualPurchaseBatchId: null,
+        numericFacts: { protocolVersion: 2, amountState: "known", amountYuan: "8.0051" },
+        reimbursementLines: [{ id: "line-1", sortOrder: "1", amountYuan: "8.0050" }, { id: "line-2", sortOrder: "2", amountYuan: "0.0001" }]
+      }
+    };
+    const impacts = [["8.0050", "1"], ["0.0001", "2"]].map(([amount, number]) => ({
+      ...exact(amount), id: `cost-${number}`, factId: costFact.id, fact: costFact,
+      sourceType: costFact.sourceType, sourceBusinessId: costFact.sourceBusinessId, sourceImpactKey: `confirmed_cost:${number}`,
+      impactKind: "confirmed_cost", direction: "increase", subjectRole: null, subjectKind: null, subjectId: null,
+      costCategoryCode: "project_daily_expense", fundPurpose: null,
+      impactSnapshot: { lineId: `line-${number}`, numericFacts: { protocolVersion: 2, amountState: "known", amountYuan: amount } }
+    }));
+    const payable = {
+      ...exact("8.0100"), id: "payable", factId: costFact.id, fact: costFact,
+      sourceType: costFact.sourceType, sourceBusinessId: costFact.sourceBusinessId, sourceImpactKey: "payable_increase",
+      impactKind: "payable_increase", direction: "increase", subjectRole: "payee", subjectKind: "employee", subjectId: "payee-1",
+      costCategoryCode: null, fundPurpose: null, impactSnapshot: { numericFacts: { protocolVersion: 2, amountState: "known", amountYuan: "8.0100" } }
+    };
+    const link = {
+      id: "link-1", amountCents: 300n, costImpact: { id: "cost-1", fact: { ...costFact, adjustments: [] } },
+      operationalPayment: { amountCents: 801n, expensePublicCashCosts: [{ id: "link-1" }],
+        expenseExecution: { expenseClaimId: "claim-1", refunds: [] } },
+      confirmations: [{ companyEntityVersionId: "bearing-v1", companyNameSnapshot: "承担公司", attributedAmountCents: 300n }]
+    };
+    const tx = {
+      ...emptyProjectionTx(readAt, [project]),
+      expensePublicCashCostLink: { findMany: jest.fn().mockResolvedValue([link]) }
+    };
+    tx.companyEntityVersion.findMany.mockResolvedValue([{ id: "bearing-v1", name: "承担公司" }]);
+    tx.operatingFact.findMany.mockImplementation(async (query) => query.where.sourceType ? [] : [costFact]);
+    tx.operatingImpactEntry.findMany.mockResolvedValue([...impacts, payable]);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+    );
+
+    await expect(service.readProjectInTransaction(tx as never, "finance", { projectId: project.id }))
+      .rejects.toThrow("报销成本含不足一分的金额");
+
+    const request = { projectId: project.id, numericProtocolVersion: 2 as const };
+    const overall = await service.getProjectDetailPage("finance", request);
+    expect(overall.projection.operating).toMatchObject({ confirmedCostYuan: "8.0051", payableCents: "801" });
+    expect(overall.items.map(item => item.signedImpactYuan)).toEqual(["8.0050", "0.0001", "8.0100"]);
+
+    const companyRequest = { ...request, companyEntityId: "bearing-company" };
+    const filtered = await service.getProjectDetailPage("finance", companyRequest);
+    expect(filtered.projection.operating).toMatchObject({ confirmedCostYuan: "3.0000" });
+    expect(filtered.items).toEqual([expect.objectContaining({ signedImpactYuan: "3.0000", signedImpactCents: null })]);
+
+    const exported = await service.exportView("finance", { ...companyRequest, scopeKind: "project" },
+      "current-password", "project_operating_ledger_detail");
+    const csv = await readUtf8Stream(exported.stream);
+    const rows = csv.split("\n").filter((row) => row.includes('"BX-0001"'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('"正式成本（四位元）"');
+    expect(rows[0]).toContain('"3.0000"');
+
+    link.amountCents = 801n;
+    link.confirmations[0].attributedAmountCents = 801n;
+    await expect(service.getProjectView("finance", request)).rejects.toThrow("公共现金归属金额超过原确认费用");
+  });
+
+  it("reads and exports the original signed settlement cost and the separate payable amount", async () => {
+    const readAt = new Date("2026-11-26T02:00:00Z");
+    const occurredAt = new Date("2026-11-20T00:00:00Z");
+    const fact = {
+      id: "settlement-fact", projectId: project.id, sourceType: "signed_contract_settlement",
+      sourceBusinessId: "signed-1", sourceBusinessCode: "JS-0001", sourceVersion: 1,
+      occurredAt, confirmedAt: occurredAt, affiliateBusinessPartyVersionId: "enterprise-v1", affiliateNameSnapshot: "施工单位",
+      factKind: "downstream_settlement", operatingLevel: "project", evidenceLevel: "A", direction: "neutral", entryKind: "original",
+      numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal("0.0050"), subjectSnapshot: {},
+      sourceSnapshot: {
+        formalStatus: "confirmed", contractKind: "downstream", relationship: "inside", contractId: "contract-1",
+        signedAmountYuan: "-0.0050", numericFacts: { protocolVersion: 2, amountState: "known", amountYuan: "0.0050" },
+        operatingNumericFacts: { protocolVersion: 2, cumulativeBeforeYuan: "1.0050", cumulativeAfterYuan: "1.0000", payableDeltaCents: "-1" }
+      }
+    };
+    const impacts = [["confirmed_cost", "0.0050"], ["payable_decrease", "0.0100"]].map(([impactKind, amount]) => ({
+      id: impactKind, factId: fact.id, fact, sourceType: fact.sourceType, sourceBusinessId: fact.sourceBusinessId,
+      sourceImpactKey: impactKind, impactKind, direction: "decrease", subjectRole: null, subjectKind: null,
+      subjectId: null, costCategoryCode: impactKind === "confirmed_cost" ? "material" : null, fundPurpose: null,
+      numericProtocolVersion: 2, amountCents: null, amountYuan: new Prisma.Decimal(amount), impactSnapshot: {}
+    }));
+    const tx = emptyProjectionTx(readAt, [project]);
+    tx.operatingFact.findMany.mockResolvedValue([fact]);
+    tx.operatingImpactEntry.findMany.mockResolvedValue(impacts);
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never, zeroRiskReader() as never,
+      { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never
+    );
+    await expect(service.readProjectInTransaction(tx as never, "finance", { projectId: project.id }))
+      .rejects.toThrow("已签结算含不足一分的金额");
+    const request = { projectId: project.id, numericProtocolVersion: 2 as const };
+    const read = await service.getProjectDetailPage("finance", request);
+    expect(read.projection.operating).toMatchObject({ confirmedCostYuan: "-0.0050", payableCents: "-1" });
+    expect(read.projection.profitAndLoss).toMatchObject({ currentOperatingProfitYuan: "0.0050" });
+    expect(read.items).toEqual([
+      expect.objectContaining({ amountYuan: "0.0050", signedImpactYuan: "-0.0050", signedImpactCents: null }),
+      expect.objectContaining({ amountYuan: "0.0100", signedImpactYuan: "-0.0100", signedImpactCents: null })
+    ]);
+    const exported = await service.exportView("finance", { ...request, scopeKind: "project" },
+      "current-password", "project_operating_ledger_detail");
+    const rows = (await readUtf8Stream(exported.stream)).split("\n").filter(row => row.includes('"JS-0001"'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('"正式成本（四位元）"');
+    expect(rows[0]).toContain('"-0.0050"');
+    expect(rows[1]).toContain('"-0.0100"');
+  });
+
   it.each([
     [20_000n, 100_000n, 67_108_864n, false],
     [20_001n, 1n, 1n, true],
@@ -86,6 +353,7 @@ describe("OperatingProjectionService", () => {
         const readAt = new Date("2026-09-11T01:02:03Z");
         const tx = emptyProjectionTx(readAt, [project]);
         tx.$queryRaw.mockResolvedValue([{ readAt, workFactCount, workImpactCount, workBytes, targetCount: 0n }]);
+        mockNoRefundCandidates(tx);
         const service = new OperatingProjectionService(
           { $transaction: jest.fn((work) => work(tx)) } as never,
           overviewVisibility([project.id]) as never, zeroRiskReader() as never,
@@ -134,7 +402,7 @@ describe("OperatingProjectionService", () => {
       additional: { marker: "same-snapshot" },
       canExportDetail: expected
     }));
-    expect(additional).toHaveBeenCalledWith(tx, [project.id]);
+    expect(additional).toHaveBeenCalledWith(tx, [project.id], expect.objectContaining({ numericProtocolVersion: 2 }));
   });
 
   it("limits per-actor concurrent and minute-rate projection reads", () => {
@@ -244,6 +512,154 @@ describe("OperatingProjectionService", () => {
     expect(detailQuery?.select).not.toHaveProperty("description");
   });
 
+  it.each([
+    {
+      scenario: "明确两来源匹配",
+      mixedHistory: true,
+      repeatSigned: false,
+      expectedCodes: ["SETTLEMENT-B", "SETTLEMENT-A"],
+      amount: "200",
+      suppressed: 1
+    },
+    {
+      scenario: "同一来源重复编号及负向冲减",
+      mixedHistory: false,
+      repeatSigned: true,
+      expectedCodes: ["SIGNED-CORRECTION", "SIGNED-REPEAT", "SIGNED-DUPLICATE", "SETTLEMENT-B"],
+      amount: "250",
+      suppressed: 0
+    },
+    {
+      scenario: "多来源且存在多笔同编号结算",
+      mixedHistory: true,
+      repeatSigned: true,
+      expectedCodes: ["SIGNED-CORRECTION", "SIGNED-REPEAT", "SIGNED-DUPLICATE", "SETTLEMENT-B", "SETTLEMENT-A"],
+      amount: null,
+      suppressed: 0
+    }
+  ])("明细分页和导出保留经营结算记录：$scenario", async ({
+    mixedHistory, repeatSigned, expectedCodes, amount, suppressed
+  }) => {
+    const tx = emptyProjectionTx(new Date("2026-09-11T01:02:03Z"), [project]);
+    const settlement = {
+      id: "fact-a", projectId: project.id, sourceType: "settlement",
+      sourceBusinessId: "settlement-a", sourceBusinessCode: "SETTLEMENT-A", sourceVersion: 1,
+      occurredAt: new Date("2026-09-01"), confirmedAt: new Date("2026-09-01"),
+      factKind: "downstream_settlement", operatingLevel: "project", evidenceLevel: "A",
+      amountCents: 100n, numericProtocolVersion: 1, direction: "neutral", entryKind: "original",
+      sourceSnapshot: { contractVersionId: "contract-v1", periodLabel: "第1期" }, subjectSnapshot: {}
+    };
+    const otherPeriod = {
+      ...settlement,
+      id: "fact-b", sourceBusinessId: "settlement-b", sourceBusinessCode: "SETTLEMENT-B",
+      occurredAt: new Date("2026-09-03"), confirmedAt: new Date("2026-09-03"),
+      sourceSnapshot: { contractVersionId: "contract-v1", periodLabel: "第2期" }
+    };
+    const duplicate = {
+      ...settlement,
+      id: "fact-c", sourceType: "signed_contract_settlement",
+      sourceBusinessId: "signed-settlement-c", sourceBusinessCode: "SIGNED-DUPLICATE",
+      occurredAt: new Date("2026-09-05"), confirmedAt: new Date("2026-09-05"),
+      sourceSnapshot: { contractVersionId: "contract-v1", contractKind: "downstream", settlementNumber: "第１期" }
+    };
+    const repeated = {
+      ...duplicate, id: "fact-d", sourceBusinessId: "signed-settlement-d",
+      sourceBusinessCode: "SIGNED-REPEAT",
+      occurredAt: new Date("2026-09-06"), confirmedAt: new Date("2026-09-06")
+    };
+    const correction = {
+      ...duplicate, id: "fact-e", sourceBusinessId: "signed-settlement-e",
+      sourceBusinessCode: "SIGNED-CORRECTION", amountCents: 50n,
+      occurredAt: new Date("2026-09-07"), confirmedAt: new Date("2026-09-07")
+    };
+    const facts = [
+      ...(mixedHistory ? [settlement] : []), otherPeriod, duplicate,
+      ...(repeatSigned ? [repeated, correction] : [])
+    ];
+    const ambiguous = mixedHistory && repeatSigned;
+    // Fill the first fact page so its apparent match precedes the two later signed facts.
+    const olderPageRows = ambiguous ? Array.from({ length: 497 }, (_, index) => ({
+      ...duplicate,
+      id: `fact-c-filler-${String(index).padStart(3, "0")}`,
+      sourceBusinessId: `signed-settlement-filler-${index}`,
+      sourceSnapshot: { ...duplicate.sourceSnapshot, settlementNumber: `其他期次-${index}` }
+    })) : [];
+    const aggregateRows = [...facts, ...olderPageRows].sort((left, right) => left.id.localeCompare(right.id));
+    const impacts = facts.map((fact) => ({
+      id: `impact-${fact.id}`, factId: fact.id, fact, impactKind: "confirmed_cost",
+      amountCents: fact.amountCents, numericProtocolVersion: 1, direction: fact.id === correction.id ? "decrease" : "increase",
+      subjectKind: null, subjectId: null, costCategoryCode: "material", fundPurpose: null
+    }));
+    tx.operatingFact.findMany.mockImplementation(async (query) => {
+      const eligible = query.where.sourceType
+        ? aggregateRows.filter((row) => query.where.sourceType.in.includes(row.sourceType))
+        : aggregateRows;
+      const first = eligible.findIndex(({ id }) => id === query.cursor?.id) + 1;
+      return eligible.slice(first, first + query.take);
+    });
+    tx.operatingImpactEntry.findMany.mockImplementation(async (query) => {
+      if (!query.select?.fact) return impacts.filter(({ factId }) => query.where.factId.in.includes(factId));
+      const detailOrder = [...impacts].reverse();
+      const cursorImpactId = query.where.OR?.[1].id.gt;
+      return detailOrder.slice(detailOrder.findIndex(({ id }) => id === cursorImpactId) + 1);
+    });
+    const visibility = overviewVisibility([project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const audit = { record: jest.fn() };
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never, visibility as never,
+      zeroRiskReader() as never, audit as never, { confirmPassword: jest.fn() } as never
+    );
+
+    const request = { projectId: project.id, pageSize: 1 };
+    const first = await service.getProjectDetailPage("finance", request);
+    expect(first.projection.operating.confirmedCostCents).toBe(amount);
+    expect(first.projection.integrity.moneyComplete).toBe(!ambiguous);
+    if (ambiguous) {
+      expect(first.projection.integrity.notices).toEqual(expect.arrayContaining([
+        expect.stringContaining("无法确定对应关系")
+      ]));
+      expect(first.projection.distribution.currentDistributableProfitCents).toBeNull();
+    }
+    expect(first.projection.asOf.crossSourceDedupedFactCount).toBe(suppressed);
+    const pagedCodes = first.items.map((item) => item.sourceBusinessCode);
+    if (repeatSigned) {
+      expect(first.items[0]).toMatchObject({ sourceBusinessCode: "SIGNED-CORRECTION", signedImpactCents: "-50" });
+    }
+    let cursor = first.page.nextCursor;
+    for (const expectedCode of expectedCodes.slice(1)) {
+      expect(cursor).toEqual(expect.any(String));
+      const page = await service.getProjectDetailPage("finance", { ...request, cursor: cursor! });
+      expect(page.items.map((item) => item.sourceBusinessCode)).toEqual([expectedCode]);
+      pagedCodes.push(...page.items.map((item) => item.sourceBusinessCode));
+      cursor = page.page.nextCursor;
+    }
+    expect(pagedCodes).toEqual(expectedCodes);
+    if (cursor) {
+      const terminalPage = await service.getProjectDetailPage("finance", { ...request, cursor });
+      expect(terminalPage.items).toEqual([]);
+      expect(terminalPage.page.nextCursor).toBeNull();
+    }
+
+    const exported = await service.exportView("finance", { scopeKind: "project", projectId: project.id },
+      "current-password", "project_operating_ledger_detail");
+    const csv = await readUtf8Stream(exported.stream);
+    for (const row of facts) {
+      if (expectedCodes.includes(row.sourceBusinessCode)) expect(csv).toContain(`"${row.sourceBusinessCode}"`);
+      else expect(csv).not.toContain(`"${row.sourceBusinessCode}"`);
+    }
+    if (repeatSigned) {
+      const correctionRow = csv.split("\n").find((line) => line.includes('"SIGNED-CORRECTION"'));
+      expect(correctionRow).toContain(`"'-0.50"`);
+    }
+    const pendingSettlementRows = csv.split("\n").filter(line => line.includes("同一期次多来源结算待核对"));
+    expect(pendingSettlementRows).toHaveLength(ambiguous ? 4 : 0);
+    expect(pendingSettlementRows.every(line => !line.includes('"SETTLEMENT-B"'))).toBe(true);
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: "operating_projection.export", metadata: expect.objectContaining({ rowCount: expectedCodes.length })
+    }));
+  });
+
   it("fails a subject-filtered detail page on snapshot bytes before ORM materialization", async () => {
     const readAt = new Date("2026-09-11T01:02:03.000Z");
     const tx = emptyProjectionTx(readAt, [project]);
@@ -256,6 +672,7 @@ describe("OperatingProjectionService", () => {
       }
       return [{ replacementCount: 0n, snapshotBytes: 0n, maxSnapshotBytes: 0n }];
     });
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       {
@@ -341,7 +758,7 @@ describe("OperatingProjectionService", () => {
       $queryRaw: jest.fn().mockResolvedValue([{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
       project: { findMany: jest.fn().mockResolvedValue([project]) },
       projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
       operatingFact: {
         count: jest.fn().mockResolvedValue(0),
@@ -377,6 +794,7 @@ describe("OperatingProjectionService", () => {
         items: []
       })
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       prisma as never,
       visibility as never,
@@ -710,7 +1128,7 @@ describe("OperatingProjectionService", () => {
           snapshotBytes: 0n,
           maxSnapshotBytes: 0n
         }]).mockResolvedValue([{ workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: {
         findMany: jest.fn().mockResolvedValue([{
           projectId: "project-1",
@@ -747,6 +1165,7 @@ describe("OperatingProjectionService", () => {
       },
       clearingCase: { findMany: jest.fn().mockResolvedValue([]) }
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
@@ -814,7 +1233,7 @@ describe("OperatingProjectionService", () => {
         )
       },
       projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
       operatingFact: {
         count: jest.fn(),
@@ -826,6 +1245,7 @@ describe("OperatingProjectionService", () => {
       },
       clearingCase: { findMany: jest.fn().mockResolvedValue([]) }
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(projectIds) as never,
@@ -852,7 +1272,7 @@ describe("OperatingProjectionService", () => {
       scope: { label: "多项目汇总口径", projectCount: 101 }
     }));
     expect(tx.project.findMany).toHaveBeenCalledTimes(3); // Two scoped batches plus transfer project labels.
-    expect(tx.operatingFact.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.operatingFact.findMany.mock.calls.filter(([query]) => !query.select)).toHaveLength(2);
   });
 
   it("resolves company membership across internal project batches", async () => {
@@ -879,7 +1299,7 @@ describe("OperatingProjectionService", () => {
           snapshotBytes: 0n,
           maxSnapshotBytes: 0n
         }]).mockResolvedValue([{ workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
       projectParticipatingCompany,
       projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
       companyEntityVersion: { findMany: jest.fn().mockResolvedValue([{ id: "company-v1" }]) },
@@ -905,6 +1325,7 @@ describe("OperatingProjectionService", () => {
         items: []
       })
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(visibleProjectIds) as never,
@@ -923,7 +1344,8 @@ describe("OperatingProjectionService", () => {
     ).strings?.join(" ") ?? "";
     expect(companyScopeSql).toContain('INNER JOIN "Project" project');
     expect(companyScopeSql).toContain('project."isActive" = TRUE');
-    expect(companyScopeSql).toContain('ORDER BY membership."projectId" ASC');
+    expect(companyScopeSql).toContain('ORDER BY candidate."projectId" ASC');
+    expect(companyScopeSql).toContain('LIMIT');
   });
 
   it("resolves a small company before applying the global project visibility budget", async () => {
@@ -947,6 +1369,7 @@ describe("OperatingProjectionService", () => {
         new Map([[project.id, ["project_manager"]]])
       )
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       visibility as never,
@@ -966,7 +1389,15 @@ describe("OperatingProjectionService", () => {
       "user-1",
       [project.id]
     );
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
+    const queries = tx.$queryRaw.mock.calls.map(([query]) => query as { strings: readonly string[]; values: unknown[] });
+    const refundCandidateQueries = queries.filter((query) => {
+      const sql = query.strings.join(" ");
+      return !sql.includes('FROM "ProjectParticipatingCompany" AS membership') && (sql.includes('FROM "PaymentExecutionRefund" refund') || sql.includes('jg_find_payment_projection_correction_executions_v1') || sql.includes('"sourceSnapshot" #>>'));
+    });
+    expect(refundCandidateQueries).toHaveLength(3);
+    expect(refundCandidateQueries.every((query) => query.values.includes(project.id))).toBe(true);
+    expect(queries.filter((query) => !refundCandidateQueries.includes(query))).toHaveLength(4);
+    expect(tx.paymentExecutionCorrection.findMany).not.toHaveBeenCalled();
   });
 
   it("keeps company scope resolution constant-time with 500 active and many inactive projects", async () => {
@@ -1044,7 +1475,7 @@ describe("OperatingProjectionService", () => {
         )
       },
       projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
       operatingFact: {
         count: jest.fn().mockResolvedValue(0),
@@ -1219,17 +1650,18 @@ describe("OperatingProjectionService", () => {
       costBearingCompanySubjectKind: null,
       costBearingCompanySubjectId: null
     });
-    const firstPage = Array.from({ length: 10_000 }, (_, index) => storedFact(index));
-    const finalPage = [storedFact(10_000)];
-    const findMany = jest.fn()
-      .mockResolvedValueOnce(firstPage)
-      .mockResolvedValueOnce(finalPage);
+    const rows = Array.from({ length: 10_001 }, (_, index) => storedFact(index));
+    const findMany = jest.fn().mockImplementation(async (query) => {
+      if (query.where.sourceType) return [];
+      const first = rows.findIndex(({ id }) => id === query.cursor?.id) + 1;
+      return rows.slice(first, first + query.take);
+    });
     const tx = {
       $executeRawUnsafe: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([{ readAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n }]),
       project: { findMany: jest.fn().mockResolvedValue([project]) },
       projectAffiliateAssignment: { findMany: jest.fn().mockResolvedValue([]) },
-      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
+      interEntityRelationshipEntry:{findMany:jest.fn().mockResolvedValue([])},registeredOperationalPayment:{findMany:jest.fn().mockResolvedValue([])},companyTransfer:{findMany:jest.fn().mockResolvedValue([])},companyTransferEvent:{findMany:jest.fn().mockResolvedValue([])},
     projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
       operatingFact: {
         count: jest.fn().mockResolvedValue(10_001),
@@ -1241,6 +1673,7 @@ describe("OperatingProjectionService", () => {
       },
       clearingCase: { findMany: jest.fn().mockResolvedValue([]) }
     };
+    mockNoRefundCandidates(tx);
     const service = new OperatingProjectionService(
       { $transaction: jest.fn((work) => work(tx)) } as never,
       overviewVisibility(["project-1"]) as never,
@@ -1267,7 +1700,7 @@ describe("OperatingProjectionService", () => {
       }));
     expect(tx.operatingFact.count).not.toHaveBeenCalled();
     expect(tx.operatingImpactEntry.count).not.toHaveBeenCalled();
-    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany.mock.calls.filter(([query]) => !query.select)).toHaveLength(21);
   });
 
   it("does not let a narrowed holder filter bypass the total aggregate work budget", async () => {
@@ -1657,3 +2090,506 @@ async function readUtf8Stream(stream: AsyncIterable<unknown>): Promise<string> {
   for await (const chunk of stream) result += String(chunk);
   return result;
 }
+
+describe("退款经营投影按实际账户收付", () => {
+  const project = { id: "p-cross", code: "P-CROSS", name: "合成项目" };
+  const readAt = new Date("2026-11-26T02:00:00.000Z");
+  const paidAt = new Date("2026-11-20T00:00:00.000Z");
+  const accounts = [
+    { id: "account-a", kind: "company", companyEntityId: "company-a", createdAt: paidAt },
+    { id: "account-b", kind: "company", companyEntityId: "company-b", createdAt: paidAt },
+    { id: "account-cash", kind: "public_cash", companyEntityId: null, createdAt: paidAt }
+  ];
+  const memberships = ["a", "b"].map((suffix) => ({ id: `membership-${suffix}`, projectId: project.id,
+    companyEntityId: `company-${suffix}`, companyEntityVersionId: `company-${suffix}-version`,
+    companyNameSnapshot: `公司${suffix}`, companyCreditCodeSnapshot: `SYNTHETIC-${suffix}`,
+    effectiveFrom: paidAt, endedAt: null, createdAt: paidAt }));
+  const payment = { id: "payment-fact", projectId: project.id, sourceType: "payment_execution", sourceBusinessId: "execution-a",
+    sourceVersion: 1, sourceBusinessCode: "PAY-A", occurredAt: paidAt, confirmedAt: paidAt, affiliateBusinessPartyVersionId: null,
+    affiliateNameSnapshot: null, factKind: "downstream_payment", operatingLevel: "project", evidenceLevel: "A",
+    amountCents: 12000n, numericProtocolVersion: 1, direction: "outflow", sourceSnapshot: {}, subjectSnapshot: {}, entryKind: "original",
+    actualPayerSubjectKind: "participating_company", actualPayerSubjectId: "company-a-version",
+    payeeSubjectKind: "downstream_counterparty", payeeSubjectId: "supplier-1" };
+  const impact = { id: "payment-impact", factId: payment.id, sourceType: payment.sourceType, sourceBusinessId: payment.sourceBusinessId,
+    impactKind: "company_project_funds_decrease", amountCents: 12000n, numericProtocolVersion: 1, direction: "decrease",
+    subjectKind: "participating_company", subjectId: "company-a-version" };
+  function fixture(accountId: string, options: { receivedAt?: Date; createdAt?: Date; allowed?: boolean; included?: boolean; historicalLink?: "valid" | "invalid"; correctedAmount?: bigint; correctedPaidAt?: Date; originalPaidAt?: Date; noRefund?: boolean; missingRefundProject?: boolean; originalAmount?: bigint; refundAmount?: bigint; snapshotReadAt?: Date } = {}) {
+    const effectiveReadAt = options.snapshotReadAt ?? readAt;
+    const actualPaidAt = options.originalPaidAt ?? paidAt;
+    const recordedAt = options.originalPaidAt ? effectiveReadAt : paidAt;
+    const originalAmount = options.originalAmount ?? 12000n;
+    const paymentRow = { ...payment, amountCents: originalAmount, occurredAt: actualPaidAt, confirmedAt: recordedAt, ...(options.included ? { sourceSnapshot: { paymentRequestId: "request-a", registeredFunding: { openingTreatment: "included", accountId: "account-a" }, actualPayerType: "our_company", actualPayerId: "company-a" } } : {}) };
+    const impactRow = options.included ? { ...impact, amountCents: originalAmount, impactKind: "payable_decrease", subjectKind: "downstream_counterparty", subjectId: "supplier-1" } : { ...impact, amountCents: originalAmount };
+    const targetSnapshot = { id: "execution-a", amountCents: "12000", paidAt: actualPaidAt.toISOString(), idempotencyKey: "synthetic-key", voucherFileId: "synthetic-voucher", payerCompanyEntityId: "company-a" };
+    const refund = { id: "refund-one", projectId: options.missingRefundProject ? null : project.id, paymentExecutionId: "execution-a", accountId, amountCents: options.refundAmount ?? 2000n,
+      receivedAt: options.receivedAt ?? new Date("2026-11-25T00:00:00.000Z"), createdAt: options.createdAt ?? options.receivedAt ?? new Date("2026-11-25T00:00:00.000Z") };
+    const tx = { ...emptyProjectionTx(effectiveReadAt, [project]),
+      registeredFundAccount: { findMany: jest.fn().mockResolvedValue(accounts), findUnique: jest.fn(async ({ where }: { where: { id: string } }) => accounts.find((account) => account.id === where.id) ?? null) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([{ id: "execution-a", paymentRequestId: "request-a", amountCents: originalAmount, paidAt: actualPaidAt, createdAt: recordedAt, idempotencyKey: "synthetic-key", voucherFileId: "synthetic-voucher", companyEntityIdSnapshot: "company-a", registeredVoucher: null }]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "request-a", projectId: project.id }]) },
+      historicalFinancialTakeoverRowMapping: { findMany: jest.fn().mockResolvedValue(options.historicalLink ? [{ targetRef: "execution-a", projectId: project.id, amountCents: 12000n, targetSnapshot, targetFingerprint: options.historicalLink === "valid" ? fingerprint(targetSnapshot) : "invalid", batch: { projectId: project.id, manifestFingerprint: "manifest", activation: { activatedAt: paidAt, manifestFingerprint: "manifest" }, compensation: null } }] : []) },
+      paymentExecutionCorrection: { findMany: jest.fn().mockResolvedValue(options.correctedAmount === undefined ? [] : [{ id: "correction-a", paymentExecutionId: "execution-a", originalAmountCents: originalAmount, correctedAmountCents: options.correctedAmount, originalPaidAt: actualPaidAt, correctedPaidAt: options.correctedPaidAt ?? actualPaidAt, confirmedAt: recordedAt }]) },
+      paymentExecutionRefund: { findMany: jest.fn().mockImplementation(async (query: { where: { receivedAt?: { lte: Date }; createdAt?: { lte: Date } } }) =>
+        !options.noRefund && (!query.where.receivedAt || refund.receivedAt <= query.where.receivedAt.lte) && (!query.where.createdAt || refund.createdAt <= query.where.createdAt.lte) ? [refund] : []) }
+    };
+    const refundEligible = (query: { values?: unknown[] }) => {
+      const day = query.values?.find((value): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      const dates = query.values?.filter((value): value is Date => value instanceof Date) ?? [];
+      return !options.noRefund && (!day || refund.receivedAt.toISOString().slice(0, 10) <= day) && dates.every((value) => refund.createdAt <= value);
+    };
+    tx.$queryRaw.mockImplementation(async (query: { sql?: string; values?: unknown[] }) => query.sql?.includes("jg_find_payment_projection_correction_executions_v1")
+      ? (options.correctedAmount === undefined ? [] : [{ execution_id: "execution-a" }])
+      : query.sql?.includes('SELECT execution.id AS "paymentExecutionId"') ? [{ paymentExecutionId: "execution-a" }]
+      : query.sql?.includes("jg_read_payment_projection_corrections_v1")
+      ? (await tx.paymentExecutionCorrection.findMany()).filter((row: { confirmedAt: Date }) => row.confirmedAt <= (query.values?.at(-1) as Date)).map((row: object) => ({ ...row, chainDigest: "a".repeat(64) })) : query.sql?.includes(') synthetic')
+      ? [
+          ...(query.sql.includes('FROM "PaymentExecutionRefund"') && !options.noRefund ? [{ source: "refund", id: refund.id, occurredAt: refund.receivedAt }] : []),
+          ...((query.values?.some((value) => typeof value === "string" && value.includes('correction-a:original')) && options.correctedAmount !== undefined) ? [{ source: "correction", id: "correction-a:original", occurredAt: actualPaidAt }] : []),
+          ...((query.values?.some((value) => typeof value === "string" && value.includes('correction-a:corrected')) && options.correctedAmount !== undefined) ? [{ source: "correction", id: "correction-a:corrected", occurredAt: options.correctedPaidAt ?? actualPaidAt }] : [])
+        ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || a.source.localeCompare(b.source) || a.id.localeCompare(b.id))
+      : query.sql?.includes('SUM("amountCents")::text AS "totalCents"')
+      ? (refundEligible(query)
+        ? [{ paymentExecutionId: "execution-a", totalCents: refund.amountCents.toString(), minimumCents: refund.amountCents, firstReceivedAt: refund.receivedAt }] : [])
+      : query.sql?.includes('SELECT refund.id, refund."projectId"')
+      ? (refundEligible(query) &&
+          (!query.sql.includes('account."companyEntityId" =') || query.values?.includes(accounts.find((account) => account.id === refund.accountId)?.companyEntityId)) ? [refund] : [])
+      : query.sql?.includes('FROM "PaymentExecutionRefund" refund')
+      ? (refundEligible(query) ? [{ paymentExecutionId: "execution-a" }] : [])
+      : query.sql?.includes('FROM "PaymentExecutionCorrection" correction') ? (options.correctedAmount === undefined ? [] : [{ paymentExecutionId: "execution-a" }])
+      : query.sql?.includes('"sourceSnapshot" #>>') ? (options.included ? [{ sourceBusinessId: "execution-a" }] : [])
+      : query.sql?.includes('AS "factCount"')
+      ? [{ factCount: 1n, snapshotBytes: 0n }]
+      : query.sql?.includes('AS "impactCount"')
+        ? [{ impactCount: 1n, snapshotBytes: 0n }]
+        : [{ readAt: effectiveReadAt, workFactCount: 0n, workImpactCount: 0n, workBytes: 0n, targetCount: 0n, snapshotBytes: 0n }]);
+    tx.projectParticipatingCompany.findMany.mockResolvedValue(memberships);
+    tx.companyEntityVersion.findMany.mockImplementation(async ({ where }: { where: { companyEntityId: string } }) => memberships.filter((member) => member.companyEntityId === where.companyEntityId).map((member) => ({ id: member.companyEntityVersionId, name: member.companyNameSnapshot, unifiedSocialCreditCode: member.companyCreditCodeSnapshot, isActive: true, action: "create", createdAt: paidAt })));
+    tx.operatingFact.findMany.mockImplementation(async (query: { where: { sourceSnapshot?: unknown; sourceBusinessId?: unknown; sourceType?: unknown; occurredAt?: { lte: Date }; OR?: Array<{ occurredAt: { lte: Date } }> } }) => {
+      if (query.where.sourceSnapshot) return options.included ? [{ sourceBusinessId: "execution-a" }] : [];
+      if (query.where.sourceBusinessId) return [paymentRow];
+      if (query.where.sourceType) return [];
+      return query.where.OR ? (query.where.OR.some((branch) => actualPaidAt <= branch.occurredAt.lte) ? [paymentRow] : []) : !query.where.occurredAt || actualPaidAt <= query.where.occurredAt.lte ? [paymentRow] : [];
+    });
+    tx.operatingImpactEntry.findMany.mockResolvedValueOnce([impactRow]).mockResolvedValueOnce([impactRow]);
+    const visibility = overviewVisibility(options.allowed === false ? [] : [project.id]);
+    visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["finance_staff"]]]));
+    const service = new OperatingProjectionService({ $transaction: jest.fn((work) => work(tx)) } as never, visibility as never,
+      zeroRiskReader() as never, { record: jest.fn() } as never, { confirmPassword: jest.fn() } as never);
+    return { service, refund, payment, accounts, tx, visibility };
+  }
+  it("甲实付120、乙账户收退20：项目净付100，甲支出120，乙收入20", async () => {
+    const projectView = await fixture("account-b").service.getProjectView("finance", { projectId: project.id });
+    const companyA = await fixture("account-b").service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-a" });
+    const companyB = await fixture("account-b").service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-b" });
+    expect(projectView.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(companyA.actualFunds.confirmedProjectOutflowsCents).toBe("12000");
+    expect(companyB.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+  it("已授权项目内非参与我方乙公司实际到账时归乙台账，不新增项目参与关系", async () => {
+    const data = fixture("account-b");
+    data.tx.projectParticipatingCompany.findMany.mockResolvedValue(memberships.filter((member) => member.companyEntityId === "company-a"));
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => query.sql?.includes('SELECT DISTINCT candidate."projectId"')
+      ? [{ projectId: project.id }] : raw(query));
+    const result = await data.service.getCompanyView("finance", { companyEntityId: "company-b" });
+    expect(result.scope.projectCount).toBe(1);
+    expect(result.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(result.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(data.tx.projectParticipatingCompany).not.toHaveProperty("create");
+    expect(data.visibility.visibleRequestedProjectIdsInTransaction).toHaveBeenCalledWith(data.tx, "finance", [project.id]);
+  });
+  it("公司范围按中国业务日判定参与任期，记录创建仍受读取时刻限制", async () => {
+    const clock = new Date("2026-11-27T17:00:00Z");
+    const data = fixture("account-b", { snapshotReadAt: clock, noRefund: true });
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => query.sql?.includes('SELECT DISTINCT candidate."projectId"')
+      ? [{ projectId: project.id }] : raw(query));
+    await data.service.getCompanyView("finance", { companyEntityId: "company-a" });
+    const scope = data.tx.$queryRaw.mock.calls.map(([query]) => query as { sql: string; values: unknown[] })
+      .find((query) => query.sql.includes('SELECT DISTINCT candidate."projectId"'))!;
+    expect(scope.sql).toMatch(/membership\."effectiveFrom" <= \?::date/);
+    expect(scope.sql).toMatch(/membership\."endedAt" > \?::date/);
+    expect(scope.sql).toContain('membership."createdAt" <=');
+    expect(scope.values).toEqual(expect.arrayContaining(["2026-11-28", clock]));
+  });
+  it("非参与我方乙公司退款明细使用公司名称并保留项目及敏感明细权限", async () => {
+    const data = fixture("account-b");
+    data.tx.projectParticipatingCompany.findMany.mockResolvedValue(memberships.filter((member) => member.companyEntityId === "company-a"));
+    data.tx.companyEntityVersion.findMany.mockResolvedValue([{ id: "company-b-version", companyEntityId: "company-b", versionNo: 1, name: "公司乙", createdAt: paidAt }]);
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_refund" });
+    expect(detail.items).toContainEqual(expect.objectContaining({ sourceTypeLabel: "付款退款", subjectLabel: "公司乙", signedImpactCents: "2000" }));
+    expect(JSON.stringify(detail.items)).not.toContain("account-b");
+    const unauthorized = fixture("account-b", { allowed: false });
+    unauthorized.tx.projectParticipatingCompany.findMany.mockResolvedValue(memberships.filter((member) => member.companyEntityId === "company-a"));
+    await expect(unauthorized.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow();
+    const overviewOnly = fixture("account-b");
+    overviewOnly.visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["project_manager"]]]));
+    await expect(overviewOnly.service.getProjectDetailPage("manager", { projectId: project.id, sourceType: "payment_execution_refund" })).rejects.toThrow();
+  });
+  it("正常已确认付款金额更正按更正金额反映现金支出，不因无退款而拒绝", async () => {
+    const projectView = await fixture("account-b", { correctedAmount: 10000n, noRefund: true }).service.getProjectView("finance", { projectId: project.id });
+    const companyA = await fixture("account-b", { correctedAmount: 10000n, noRefund: true }).service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-a" });
+    expect(projectView.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(companyA.actualFunds.confirmedProjectOutflowsCents).toBe("10000");
+  });
+  it("更正投影通过受控函数发现与读取，不直接查询隐藏更正表", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n });
+    await data.service.getProjectDetailPage("finance", { projectId: project.id });
+    const sql = data.tx.$queryRaw.mock.calls.map(([query]) => (query as { sql: string }).sql);
+    expect(sql.some((value) => value.includes("jg_find_payment_projection_correction_executions_v1"))).toBe(true);
+    expect(sql.some((value) => value.includes("jg_read_payment_projection_corrections_v1"))).toBe(true);
+    expect(sql.every((value) => !value.includes('"PaymentExecutionCorrection"') && !value.includes('"originalSnapshot"'))).toBe(true);
+    expect(sql.some((value) => value.includes("jsonb_to_recordset"))).toBe(true);
+  });
+  it("付款更正与退款都存在时按更正实付和原退款计算项目净额", async () => {
+    const view = await fixture("account-b", { correctedAmount: 10000n }).service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("8000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+  it("原付100更正为150后退款120按有效实付校验，项目净付30", async () => {
+    const data = fixture("account-b", { originalAmount: 10000n, correctedAmount: 15000n, refundAmount: 12000n });
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("3000");
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("15000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("12000");
+  });
+  it("原付款日更正提前后，实际退款晚于有效日但早于原日期仍正常入账", async () => {
+    const data = fixture("account-b", { originalPaidAt: new Date("2026-11-20T00:00:00Z"),
+      correctedPaidAt: new Date("2026-11-01T00:00:00Z"), correctedAmount: 12000n,
+      receivedAt: new Date("2026-11-05T00:00:00Z"), createdAt: readAt });
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    const cutoff = fixture("account-b", { originalPaidAt: new Date("2026-11-20T00:00:00Z"),
+      correctedPaidAt: new Date("2026-11-01T00:00:00Z"), correctedAmount: 12000n,
+      receivedAt: new Date("2026-11-05T00:00:00Z"), createdAt: readAt });
+    const historical = await cutoff.service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-07" });
+    expect(historical.actualFunds.projectExternalPaidCents).toBe("10000");
+  });
+  it("更正发现命中但受控读取未返回对应事实时不得静默当零", async () => {
+    const data = fixture("account-b", { correctedAmount: 15000n });
+    data.tx.paymentExecutionCorrection.findMany.mockResolvedValue([]);
+    await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("发现与受控读取结果不一致");
+  });
+  it("仅查付款更正不解析不展示的退款账户", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n });
+    data.tx.registeredFundAccount.findMany.mockResolvedValue([]);
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_correction" });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("-2000");
+    expect(data.tx.registeredFundAccount.findMany).not.toHaveBeenCalled();
+    const queries = data.tx.$queryRaw.mock.calls.map(([query]) => (query as { sql?: string }).sql ?? "");
+    expect(queries.some((sql) => sql.includes('FROM "PaymentExecutionRefund" refund') && sql.includes('INNER JOIN "PaymentExecution"'))).toBe(false);
+    expect(queries.some((sql) => sql.includes('"sourceSnapshot" #>>'))).toBe(false);
+    expect(detail.items.filter((row) => row.sourceTypeLabel === "付款更正")).toHaveLength(2);
+  });
+  it("仅筛选付款更正时显示筛选调整额而不冒充完整项目净付", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n });
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_correction" });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("-2000");
+    expect(detail.projection.integrity.notices).toContain("当前仅筛选付款更正，对外支付为筛选结果的调整额，不代表项目全部对外净支付。");
+    expect(detail.items.reduce((sum, row) => sum + BigInt(String(row.signedImpactCents)), 0n)).toBe(2000n);
+  });
+  it("更正与退款的明细和导出解释项目净额且保留原付款", async () => {
+    const prepare = () => {
+      const data = fixture("account-b", { correctedAmount: 10000n });
+      data.tx.operatingImpactEntry.findMany.mockResolvedValueOnce([{ ...impact, fact: payment }]);
+      return data;
+    };
+    const detail = await prepare().service.getProjectDetailPage("finance", { projectId: project.id });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("8000");
+    expect(detail.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceTypeLabel: "付款退款", signedImpactCents: "2000", subjectLabel: "公司b" }),
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原付款", signedImpactCents: "12000", subjectLabel: "公司a" }),
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后付款", signedImpactCents: "-10000", subjectLabel: "公司a" }),
+      expect.objectContaining({ sourceTypeLabel: "合同付款执行", signedImpactCents: "-12000" })
+    ]));
+    expect(detail.items.reduce((sum, row) => sum + BigInt(String(row.signedImpactCents)), 0n)).toBe(-8000n);
+    const exported = await prepare().service.exportView("finance", { scopeKind: "project", projectId: project.id }, "password", "project_operating_ledger_detail");
+    const csv = await readUtf8Stream(exported.stream);
+    for (const value of ["付款退款", "冲回原付款", "更正后付款", "PAY-A", "公司a", "公司b"]) expect(csv).toContain(value);
+  });
+  it("退款已到账但更正付款日移到退款之后时明确待核对", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n, correctedPaidAt: new Date("2026-11-23T00:00:00Z"), receivedAt: new Date("2026-11-21T00:00:00Z") });
+    await expect(data.service.getProjectView("finance", { projectId: project.id, asOf: "2026-11-22" })).rejects.toThrow("退款到账日期与更正后的付款日期不一致");
+  });
+  it("更正付款日移出截止时，原付款及冲回明细合计为零", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n, correctedPaidAt: new Date("2026-11-23T00:00:00Z"), noRefund: true });
+    data.tx.operatingImpactEntry.findMany.mockResolvedValueOnce([{ ...impact, fact: payment }]);
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, asOf: "2026-11-21" });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("0");
+    expect(detail.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原付款", signedImpactCents: "12000" }),
+      expect.objectContaining({ sourceTypeLabel: "合同付款执行", signedImpactCents: "-12000" })
+    ]));
+    expect(detail.items.some((row) => row.impactKindLabel === "更正后付款")).toBe(false);
+    expect(detail.items.reduce((sum, row) => sum + BigInt(String(row.signedImpactCents)), 0n)).toBe(0n);
+  });
+  it("更正付款日移入截止时，补入更正后的付款明细", async () => {
+    const data = fixture("account-b", { originalPaidAt: new Date("2026-11-23T00:00:00Z"), correctedAmount: 10000n, correctedPaidAt: paidAt, noRefund: true });
+    data.tx.operatingImpactEntry.findMany.mockReset().mockImplementation(async (query: { select?: { fact?: unknown } }) => query.select?.fact ? [] : [impact]);
+    const detail = await data.service.getProjectDetailPage("finance", { projectId: project.id, asOf: "2026-11-21" });
+    expect(detail.projection.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(detail.items).toEqual([expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后付款", signedImpactCents: "-10000" })]);
+  });
+  it("付款、退款及更正在同日和跨日 keyset 分页不重复或遗漏", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n });
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => {
+      if (!query.sql?.includes(") synthetic")) return raw(query);
+      let rows = [
+        { source: "refund", id: data.refund.id, occurredAt: data.refund.receivedAt },
+        { source: "correction", id: "correction-a:original", occurredAt: paidAt },
+        { source: "correction", id: "correction-a:corrected", occurredAt: paidAt }
+      ];
+      const values = query.values ?? [];
+      if (query.sql.includes('WHERE ("occurredAt" <')) {
+        const [date, , source, , id] = values.slice(-6) as [Date, Date, string, string, string, number];
+        rows = rows.filter((row) => row.occurredAt < date || (row.occurredAt.getTime() === date.getTime() &&
+          (row.source > source || (row.source === source && row.id > id))));
+      }
+      return rows.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || a.source.localeCompare(b.source) || a.id.localeCompare(b.id))
+        .slice(0, Number(values.at(-1)));
+    });
+    data.tx.operatingImpactEntry.findMany.mockImplementation(async (query: { select?: { fact?: unknown }; where: { OR?: Array<{ fact?: { occurredAt?: Date | { lt: Date } }; id?: { gt: string } }> } }) => {
+      if (!query.select?.fact) return [impact];
+      const after = query.where.OR;
+      const permitted = !after || after.some((clause) => {
+        const occurred = clause.fact?.occurredAt;
+        if (occurred instanceof Date) return occurred.getTime() === paidAt.getTime() && (!clause.id || impact.id > clause.id.gt);
+        return Boolean(occurred && "lt" in occurred && paidAt < occurred.lt);
+      });
+      return permitted ? [{ ...impact, fact: payment }] : [];
+    });
+    const items: Array<Record<string, unknown>> = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 8; page++) {
+      const result = await data.service.getProjectDetailPage("finance", { projectId: project.id, pageSize: 1, ...(cursor ? { cursor } : {}) });
+      items.push(...result.items);
+      cursor = result.page.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    expect(cursor).toBeUndefined();
+    expect(items.map((row) => `${row.sourceTypeLabel}:${row.impactKindLabel}`)).toEqual([
+      "付款退款:公司收到退款", "付款更正:更正后付款", "付款更正:冲回原付款", "合同付款执行:我方公司项目资金减少"
+    ]);
+    expect(items.reduce((sum, row) => sum + BigInt(String(row.signedImpactCents)), 0n)).toBe(-8000n);
+  });
+  it("北京时间凌晨同日付款、更正和退款在摘要及逐页明细一致", async () => {
+    const clock = new Date("2026-11-27T17:00:00Z"), day = new Date("2026-11-28T00:00:00Z");
+    const data = fixture("account-b", { snapshotReadAt: clock, originalPaidAt: day, correctedPaidAt: day,
+      correctedAmount: 10000n, receivedAt: day, createdAt: new Date("2026-11-27T16:59:00Z") });
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => {
+      if (query.sql?.includes('SUM("amountCents")::text AS "totalCents"')) return [{ paymentExecutionId: "execution-a", totalCents: "2000", minimumCents: 2000n, firstReceivedAt: day }];
+      if (query.sql?.includes('SELECT refund.id, refund."projectId"')) return [data.refund];
+      if (query.sql?.includes('FROM "PaymentExecutionRefund" refund') && !query.sql.includes('SELECT DISTINCT candidate')) return [{ paymentExecutionId: "execution-a" }];
+      if (!query.sql?.includes(") synthetic")) return raw(query);
+      let rows = [{ source: "refund", id: data.refund.id, occurredAt: day },
+        { source: "correction", id: "correction-a:original", occurredAt: day }, { source: "correction", id: "correction-a:corrected", occurredAt: day }];
+      const values = query.values ?? [];
+      if (query.sql.includes('WHERE ("occurredAt" <')) {
+        const [date, , source, , id] = values.slice(-6) as [Date, Date, string, string, string, number];
+        rows = rows.filter((row) => row.occurredAt < date || (row.occurredAt.getTime() === date.getTime() && (row.source > source || (row.source === source && row.id > id))));
+      }
+      return rows.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || a.source.localeCompare(b.source) || a.id.localeCompare(b.id)).slice(0, Number(values.at(-1)));
+    });
+    data.tx.operatingImpactEntry.findMany.mockImplementation(async (query: { select?: { fact?: unknown }; where: { OR?: Array<{ fact?: { occurredAt?: Date | { lt: Date } }; id?: { gt: string } }> } }) => {
+      if (!query.select?.fact) return [impact];
+      const after = query.where.OR;
+      const permitted = !after || after.some((clause) => {
+        const occurred = clause.fact?.occurredAt;
+        if (occurred instanceof Date) return occurred.getTime() === day.getTime() && (!clause.id || impact.id > clause.id.gt);
+        return Boolean(occurred && "lt" in occurred && day < occurred.lt);
+      });
+      return permitted ? [{ ...impact, fact: { ...payment, occurredAt: day, confirmedAt: clock } }] : [];
+    });
+    const rows: Array<Record<string, unknown>> = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 8; page++) {
+      const result = await data.service.getProjectDetailPage("finance", { projectId: project.id, pageSize: 1, ...(cursor ? { cursor } : {}) });
+      expect(result.projection.actualFunds.projectExternalPaidCents).toBe("8000");
+      rows.push(...result.items);
+      cursor = result.page.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    expect(cursor).toBeUndefined();
+    expect(rows.map((row) => row.sourceTypeLabel)).toEqual(["付款更正", "付款更正", "合同付款执行", "付款退款"]);
+    expect(rows.reduce((sum, row) => sum + BigInt(String(row.signedImpactCents)), 0n)).toBe(-8000n);
+    const exported = await data.service.exportView("finance", { scopeKind: "project", projectId: project.id }, "password", "project_operating_ledger_detail");
+    const csv = await readUtf8Stream(exported.stream);
+    for (const label of ["付款更正", "合同付款执行", "付款退款", "公司b"]) expect(csv).toContain(label);
+  });
+  it("已含期初但无同源历史链接的付款仍计入项目对外支付且不重复扣资金", async () => {
+    const view = await fixture("account-b", { included: true }).service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+  it("期初已含付款更正以对外支付依据呈现，不能伪装新增现金收支", async () => {
+    const summary = await fixture("account-b", { included: true, correctedAmount: 10000n }).service.getProjectView("finance", { projectId: project.id });
+    expect(summary.actualFunds.projectExternalPaidCents).toBe("8000");
+    expect(summary.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+    const detail = await fixture("account-b", { included: true, correctedAmount: 10000n }).service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_correction" });
+    expect(detail.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "冲回原对外付款依据（期初已含）", signedImpactCents: "12000" }),
+      expect.objectContaining({ sourceTypeLabel: "付款更正", impactKindLabel: "更正后对外付款依据（期初已含）", signedImpactCents: "-10000" })
+    ]));
+  });
+  it("期初更正的账户与付款主体不一致时不得展示或导出依据", async () => {
+    const data = fixture("account-b", { included: true, correctedAmount: 10000n });
+    data.tx.registeredFundAccount.findMany.mockResolvedValue([{ ...accounts[0], companyEntityId: "company-b" }]);
+    await expect(data.service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_correction" }))
+      .rejects.toThrow("期初付款账户与实际付款主体不一致");
+  });
+  it("已含期初且存在历史同源链接时要求核对，不重复累计", async () => {
+    await expect(fixture("account-b", { included: true, historicalLink: "invalid" }).service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("同源关联");
+  });
+  it("历史 LINK 可核对为同一付款时不产生第二笔支付，也不拒绝读取", async () => {
+    const view = await fixture("account-b", { included: true, historicalLink: "valid" }).service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("0");
+  });
+  it("历史 LINK 快照自洽但实际付款幂等键或公司不一致时拒绝", async () => {
+    for (const mismatch of [{ idempotencyKey: "different-key" }, { companyEntityIdSnapshot: "company-b" }]) {
+      const data = fixture("account-b", { included: true, historicalLink: "valid" });
+      const normal = { id: "execution-a", paymentRequestId: "request-a", amountCents: 12000n, paidAt, createdAt: paidAt,
+        idempotencyKey: "synthetic-key", voucherFileId: "synthetic-voucher", companyEntityIdSnapshot: "company-a", registeredVoucher: null };
+      data.tx.paymentExecution.findMany.mockImplementation(async (query: { select?: { idempotencyKey?: boolean } }) =>
+        [query.select?.idempotencyKey ? { ...normal, ...mismatch } : normal]);
+      await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("同源关联但来源不一致");
+    }
+  });
+  it("历史 LINK 的旧代付引用已有现金影响时，拒绝重复累计", async () => {
+    const data = fixture("account-b", { included: true, historicalLink: "valid" });
+    const [mapping] = await data.tx.historicalFinancialTakeoverRowMapping.findMany();
+    data.tx.historicalFinancialTakeoverRowMapping.findMany.mockResolvedValue([{ ...mapping, legacyProjectProxyPaymentId: "legacy-proxy" }]);
+    const findFacts = data.tx.operatingFact.findMany;
+    data.tx.operatingFact.findMany = jest.fn(async (query: { where: { OR?: unknown; sourceType?: unknown } }) =>
+      query.where.OR ? [{ id: "legacy-cash-fact" }] : findFacts(query));
+    await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("已投影的同源支付");
+  });
+  it("退款关联原付款但项目字段缺失时拒绝伪造项目或静默遗漏", async () => {
+    await expect(fixture("account-b", { missingRefundProject: true }).service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("原付款或读取时间不一致");
+  });
+  it("只筛选退款来源时仍能核对原付款，不因付款分录未展示而报错", async () => {
+    const result = await fixture("account-b").service.getProjectView("finance", { projectId: project.id, sourceType: "payment_execution_refund" });
+    expect(result.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(result.actualFunds.projectExternalPaidCents).toBe("-2000");
+    expect(result.integrity.notices).toContain("当前仅筛选付款退款，对外支付为筛选结果的净变化，负数表示退款流入，不代表项目全部对外净支付。");
+    const detail = await fixture("account-b").service.getProjectDetailPage("finance", { projectId: project.id, sourceType: "payment_execution_refund" });
+    expect(detail.items).toContainEqual(expect.objectContaining({ sourceTypeLabel: "付款退款", signedImpactCents: "2000" }));
+  });
+  it("外部或无效账户不能被当作我方到账并计入已确认退款净额", async () => {
+    for (const account of [
+      { id: "account-b", kind: "external", companyEntityId: null, createdAt: paidAt },
+      { id: "account-b", kind: "public_cash", companyEntityId: "company-b", createdAt: paidAt }
+    ]) {
+      const data = fixture("account-b");
+      data.tx.registeredFundAccount.findMany.mockResolvedValue([account]);
+      await expect(data.service.getProjectView("finance", { projectId: project.id })).rejects.toThrow("退款收款账户主体无法核对");
+    }
+  });
+  it("独立登记的结算抵扣不会被猜成退款现金", async () => {
+    const data = fixture("account-b", { noRefund: true });
+    const settlementRecoveryEntry = { findMany: jest.fn().mockResolvedValue([{ id: "offset", entryType: "offset", amountCents: 2000n }]) };
+    Object.assign(data.tx, { settlementRecoveryEntry });
+    const view = await data.service.getProjectView("finance", { projectId: project.id });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("12000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    expect(settlementRecoveryEntry.findMany).not.toHaveBeenCalled();
+  });
+  it("甲付款后乙有效退款、丙退款账户异常时乙视图只解析乙，同时核对全部退款上限", async () => {
+    const data = fixture("account-b");
+    const refundC = { ...data.refund, id: "refund-c", accountId: "account-c", amountCents: 3000n };
+    const accountOwners = new Map([["account-b", "company-b"], ["account-c", "company-c"]]);
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => {
+      if (query.sql?.includes('SUM("amountCents")::text AS "totalCents"')) return [{ paymentExecutionId: "execution-a", totalCents: "5000", minimumCents: 2000n, firstReceivedAt: data.refund.receivedAt }];
+      if (query.sql?.includes('SELECT refund.id, refund."projectId"')) return [data.refund, refundC].filter((row) => query.values?.includes(accountOwners.get(row.accountId)));
+      return raw(query);
+    });
+    const view = await data.service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-b" });
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+    expect(data.tx.registeredFundAccount.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["account-b"] } } }));
+    const aggregate = data.tx.$queryRaw.mock.calls.map(([query]) => query as { sql: string }).find((query) => query.sql.includes('SUM("amountCents")::text AS "totalCents"'));
+    expect(aggregate).toBeDefined();
+  });
+  it("只查一个供应商时，不把其他供应商退款计入候选预算", async () => {
+    const data = fixture("account-b");
+    const raw = data.tx.$queryRaw;
+    data.tx.$queryRaw = jest.fn(async (query: { sql?: string; values?: unknown[] }) => {
+      if (query.sql?.includes('FROM "PaymentExecutionRefund" refund') && !query.sql.includes('SELECT refund.id, refund."projectId"')) {
+        const restricted = query.sql.includes('fact."payeeSubjectId" =') && query.values?.includes("supplier-1");
+        return restricted ? [{ paymentExecutionId: "execution-a" }] : Array.from({ length: 20001 }, () => ({ paymentExecutionId: "other-execution" }));
+      }
+      return raw(query);
+    });
+    const view = await data.service.getProjectView("finance", { projectId: project.id, counterpartyId: "supplier-1" });
+    expect(view.actualFunds.projectExternalPaidCents).toBe("10000");
+    const query = data.tx.$queryRaw.mock.calls.map(([value]) => value as { sql: string; values: unknown[] })
+      .find((value) => value.sql.includes('FROM "PaymentExecutionRefund" refund'))!;
+    expect(query.sql).toContain('fact."payeeSubjectId" =');
+    expect(query.values).toEqual(expect.arrayContaining([project.id, "supplier-1"]));
+  });
+  it("公司筛选的候选预算按实际收款账户和付款主体约束，未知账户不被静默排除", async () => {
+    const data = fixture("account-b", { correctedAmount: 10000n });
+    await data.service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-b" });
+    const queries = data.tx.$queryRaw.mock.calls.map(([query]) => query as { sql: string; values: unknown[] });
+    const refundQuery = queries.find((query) => query.sql.includes('FROM "PaymentExecutionRefund" refund'))!;
+    const correctionQuery = queries.find((query) => query.sql.includes('SELECT execution.id AS "paymentExecutionId"'))!;
+    expect(refundQuery.sql).toContain('LEFT JOIN "RegisteredFundAccount" account');
+    expect(refundQuery.sql).toContain('account."companyEntityId" =');
+    expect(refundQuery.sql).toContain('account.id IS NULL');
+    expect(refundQuery.sql).toContain("account.kind = 'public_cash' AND account.\"companyEntityId\" IS NOT NULL");
+    expect(refundQuery.values).toEqual(expect.arrayContaining([project.id, "company-b"]));
+    expect(correctionQuery.sql).toContain('fact."actualPayerSubjectKind"');
+    expect(correctionQuery.values).toEqual(expect.arrayContaining([project.id, "company-b", "company-b-version"]));
+  });
+  it("原付款公司账户收退款时分别保留120元支出及20元收回", async () => {
+    const view = await fixture("account-a").service.getProjectView("finance", { projectId: project.id, companyEntityId: "company-a" });
+    expect(view.actualFunds.confirmedProjectOutflowsCents).toBe("12000");
+    expect(view.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+  it("公共现金收退款不能归给甲或乙", async () => {
+    for (const companyEntityId of ["company-a", "company-b"]) {
+      const view = await fixture("account-cash").service.getProjectView("finance", { projectId: project.id, companyEntityId });
+      expect(view.actualFunds.confirmedProjectInflowsCents).toBe("0");
+    }
+    const projectView = await fixture("account-cash").service.getProjectView("finance", { projectId: project.id });
+    expect(projectView.actualFunds.projectExternalPaidCents).toBe("10000");
+    expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("2000");
+  });
+  it("到账日在截止日后或记录晚于读取时点的退款不提前纳入", async () => {
+    for (const options of [{ receivedAt: new Date("2026-11-27T00:00:00Z") }, { createdAt: new Date("2026-11-27T00:00:00Z") }]) {
+      const view = await fixture("account-b", options).service.getProjectView("finance", { projectId: project.id });
+      expect(view.actualFunds.projectExternalPaidCents).toBe("12000");
+    }
+  });
+  it("无项目权限不得读取", async () => {
+    await expect(fixture("account-b", { allowed: false }).service.getProjectView("outsider", { projectId: project.id })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it("仅有项目概览权限的岗位不得读取退款明细或导出", async () => {
+    const detail = fixture("account-b");
+    detail.visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["project_manager"]]]));
+    await expect(detail.service.getProjectDetailPage("manager", { projectId: project.id })).rejects.toBeInstanceOf(ForbiddenException);
+    const exporting = fixture("account-b");
+    exporting.visibility.effectiveRoleKeysByProjectInTransaction.mockResolvedValue(new Map([[project.id, ["project_manager"]]]));
+    await expect(exporting.service.exportView("manager", { scopeKind: "project", projectId: project.id }, "password", "project_operating_ledger_detail")).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it("乙公司明细保留原付款关联且导出与明细一致", async () => {
+    const prepare = () => {
+      const data = fixture("account-b");
+      data.tx.operatingImpactEntry.findMany.mockResolvedValueOnce([{ ...impact, fact: payment }]);
+      return data;
+    };
+    const detail = prepare();
+    const result = await detail.service.getProjectDetailPage("finance", { projectId: project.id, companyEntityId: "company-b" });
+    expect(result.items).toContainEqual(expect.objectContaining({ sourceTypeLabel: "付款退款", sourceBusinessCode: "PAY-A", signedImpactCents: "2000" }));
+    const exporting = prepare();
+    const exported = await exporting.service.exportView("finance", { scopeKind: "project", projectId: project.id, companyEntityId: "company-b" }, "password", "project_operating_ledger_detail");
+    const csv = await readUtf8Stream(exported.stream);
+    expect(csv).toContain("付款退款");
+    expect(csv).toContain("PAY-A");
+    expect(csv).toContain("20.00");
+  });
+});

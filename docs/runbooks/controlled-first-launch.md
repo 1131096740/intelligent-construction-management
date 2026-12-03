@@ -23,7 +23,7 @@
 
 DB维护采用保存完整HBA→准确拒绝非维护入口→排空旧连接的既有本地验证方案；保留明确的备份/恢复只读路径。单次NOLOGIN不算持续停写。COS只控制实际业务写主体和业务桶；备份桶允许准确备份身份上传，不扩权应用，不依赖延后的辅助CAM读取身份。实际策略/ACL原文和当前写主体未固定之前不得执行拒写策略。
 
-正式备份使用`run-production-db-backup.sh`，独立root私有连接`/etc/jiangkong/db-backup-database.env`，不回退API连接、不排除受保护表。既有helper的PUBLIC EXECUTE最小权限修正及新备份身份必须在准确原权限核验后单列入本阶段批准。口令现场生成并仅留0600文件，不能写进argv、聊天或Git。
+#427 切换使用本机 PostgreSQL 16 peer 整库导出。真实副本完成升级、整库备份和第二次独立恢复后，再安装正式日备包。原 197 的只读连接仍用于受限文件清单及旧备份验证。见[正式数据库备份身份与恢复验证](production-db-backup-identity.md)。
 
 隔离DB恢复使用`db-restore-drill.sh`，目标必须`jiangkong_restore_*`且为空；dump/sha256核验、迁移状态和完整业务/安全表读取保留。附件用`private-object-backup.mjs capture-and-verify`，从完整实际清单取得对象内容，校验大小/摘要/版本并恢复至独立目录；失败不得把部分清单写成完成。恢复演练不覆盖生产DB或业务桶。完整内容可恢复及一致性成功后才能继续。
 

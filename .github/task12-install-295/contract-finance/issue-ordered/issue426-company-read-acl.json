@@ -1,0 +1,270 @@
+{
+  "scope": "synthetic-353-company-refund-owner-write-runtime-projection",
+  "status": "candidate-unverified",
+  "select": {
+    "User": [
+      "id",
+      "phone",
+      "name",
+      "departmentId",
+      "wxOpenid",
+      "passwordHash",
+      "mustChangePassword",
+      "sessionVersion",
+      "temporaryPasswordExpiresAt",
+      "recoveryCodeHash",
+      "requiresChairmanManagement",
+      "lastLoginAt",
+      "isActive",
+      "signatureFileId",
+      "createdAt",
+      "updatedAt"
+    ],
+    "UserPosition": [
+      "id",
+      "userId",
+      "positionId",
+      "projectId",
+      "createdAt"
+    ],
+    "Position": [
+      "id",
+      "key",
+      "name",
+      "createdAt",
+      "updatedAt"
+    ],
+    "ProjectMember": [
+      "id",
+      "projectId",
+      "userId",
+      "positionKey",
+      "createdAt"
+    ],
+    "OperatingFact": [
+      "id",
+      "projectId",
+      "sourceType",
+      "sourceBusinessId",
+      "sourceVersion",
+      "sourceBusinessCode",
+      "occurredAt",
+      "recordedAt",
+      "confirmedAt",
+      "affiliateAssignmentId",
+      "affiliateBusinessPartyVersionId",
+      "affiliateNameSnapshot",
+      "affiliateCreditCodeSnapshot",
+      "operatingLedgerEffectiveDateSnapshot",
+      "isBeforeOperatingLedgerEffectiveDate",
+      "historicalTakeoverBatchId",
+      "factKind",
+      "operatingLevel",
+      "evidenceLevel",
+      "amountCents",
+      "numericProtocolVersion",
+      "amountYuan",
+      "currencyCode",
+      "direction",
+      "debtorSubjectKind",
+      "debtorSubjectId",
+      "creditorSubjectKind",
+      "creditorSubjectId",
+      "approvedPayerSubjectKind",
+      "approvedPayerSubjectId",
+      "actualPayerSubjectKind",
+      "actualPayerSubjectId",
+      "payeeSubjectKind",
+      "payeeSubjectId",
+      "costBearingCompanySubjectKind",
+      "costBearingCompanySubjectId",
+      "subjectSnapshot",
+      "sourceSnapshot",
+      "basisSnapshot",
+      "entryKind",
+      "adjustsFactId",
+      "idempotencyKey",
+      "recordedByUserId",
+      "confirmedByUserId",
+      "status",
+      "paymentExecutionId",
+      "fundExecutionId",
+      "fundExecutionCaseId",
+      "createdAt"
+    ],
+    "OperatingImpactEntry": [
+      "id",
+      "factId",
+      "projectId",
+      "sourceType",
+      "sourceBusinessId",
+      "sourceImpactKey",
+      "idempotencyKey",
+      "impactKind",
+      "amountCents",
+      "numericProtocolVersion",
+      "amountYuan",
+      "direction",
+      "subjectRole",
+      "subjectKind",
+      "subjectId",
+      "costCategoryCode",
+      "fundPurpose",
+      "description",
+      "impactSnapshot",
+      "paymentExecutionId",
+      "fundExecutionId",
+      "fundExecutionCaseId",
+      "executionAllocationLineId",
+      "createdAt"
+    ],
+    "AuditLog": [
+      "id",
+      "actorUserId",
+      "action",
+      "businessType",
+      "businessId",
+      "ipAddress",
+      "userAgent",
+      "metadata",
+      "createdAt"
+    ],
+    "Project": [
+      "id",
+      "code",
+      "name",
+      "isActive"
+    ],
+    "ProjectRosterMember": [
+      "projectId",
+      "userId"
+    ],
+    "PaymentRequest": [
+      "id",
+      "projectId",
+      "createdAt"
+    ],
+    "PaymentExecution": [
+      "id",
+      "paymentRequestId",
+      "amountCents",
+      "paidAt",
+      "createdAt"
+    ],
+    "PaymentExecutionRefund": [
+      "id",
+      "executionType",
+      "paymentExecutionId",
+      "projectId",
+      "accountId",
+      "amountCents",
+      "receivedAt",
+      "createdAt"
+    ],
+    "RegisteredFundAccount": [
+      "id",
+      "kind",
+      "companyEntityId",
+      "createdAt"
+    ],
+    "OperatingCostAttributionConfirmation": [
+      "id",
+      "projectId",
+      "status",
+      "expenseCashCostLinkId",
+      "operatingFactId",
+      "companyEntityVersionId",
+      "companyNameSnapshot"
+    ],
+    "ExpensePublicCashCostLink": [
+      "id",
+      "amountCents",
+      "operationalPaymentId",
+      "costImpactId"
+    ],
+    "RegisteredOperationalPayment": [
+      "id",
+      "projectId",
+      "paidAt",
+      "createdAt",
+      "actualPayerCompanyId",
+      "originalDebtorCompanyId",
+      "amountCents"
+    ],
+    "CompanyEntityVersion": [
+      "id",
+      "companyEntityId",
+      "versionNo",
+      "name",
+      "unifiedSocialCreditCode",
+      "isActive",
+      "action",
+      "createdAt"
+    ],
+    "ProjectAffiliateAssignment": [
+      "id",
+      "projectId",
+      "businessPartyId",
+      "businessPartyVersionId",
+      "affiliateNameSnapshot",
+      "affiliateCreditCodeSnapshot",
+      "effectiveFrom",
+      "endedAt",
+      "createdAt"
+    ],
+    "ProjectParticipatingCompany": [
+      "id",
+      "projectId",
+      "companyEntityId",
+      "companyEntityVersionId",
+      "companyNameSnapshot",
+      "companyCreditCodeSnapshot",
+      "effectiveFrom",
+      "endedAt",
+      "createdAt"
+    ],
+    "ClearingCase": [
+      "id",
+      "projectId"
+    ],
+    "ProjectNecessaryExpenseReserveReplacement": [
+      "id",
+      "reserveEntryId",
+      "operatingImpactEntryId"
+    ],
+    "ProjectFundDisputeReplacement": [
+      "id",
+      "disputeEntryId",
+      "operatingImpactEntryId"
+    ],
+    "CompanyTransfer": [
+      "id", "kind", "sourceCompanyId", "destinationCompanyId", "sourceProjectId",
+      "destinationProjectId", "originalTransferId", "repaymentDebtorCompanyId", "frozenParties",
+      "amountCents", "status", "originalInterEntityRelationshipId", "originalOperationalPaymentId"
+    ],
+    "CompanyTransferEvent": [
+      "id", "transferId", "kind", "amountCents", "returnedIncomingEventId", "occurredAt", "outgoingEventId"
+    ],
+    "InterEntityRelationshipEntry": [
+      "id", "entryKind", "direction", "status", "adjustsEntryId", "originalDebtorCompanyId",
+      "creditorCompanyId", "amountCents", "projectId", "confirmedAt"
+    ],
+    "CompanyTransferOriginalDebtCorrection": [
+      "outgoingEventId", "status", "originalSource", "targetOriginalSource"
+    ],
+    "CompanyEntity": [
+      "id", "name"
+    ]
+  },
+  "insert": {
+    "AuditLog": [
+      "id",
+      "actorUserId",
+      "action",
+      "businessType",
+      "businessId",
+      "metadata",
+      "createdAt"
+    ]
+  }
+}

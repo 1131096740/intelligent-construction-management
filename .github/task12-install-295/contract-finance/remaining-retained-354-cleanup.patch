@@ -1,0 +1,110 @@
+--- a/installer.cjs
++++ b/installer.cjs
+@@ -227,10 +227,17 @@
+   }
+   roots.set(size,dir);
+  }
+- const baseUrl=new URL('postgresql://jg_task01_owner@127.0.0.1:'+port+'/'+database);baseUrl.password=password;
++ // The archived pre-206 installer needs its own bootstrap role. The
++ // primary owner's credentials and privileges are unchanged.
++ const nativeOwner=plan.stopAt205?'postgres':'jg_task01_owner';
++ const nativeOwnerOid=plan.stopAt205?'10':(plan.bootstrapOwner?.ownerOid??'10');
++ const legacyActor=text=>plan.stopAt205
++   ? text.replaceAll("'jg_task01_owner'","'postgres'").replaceAll('AUTHORIZATION jg_task01_owner;','AUTHORIZATION postgres;')
++   : text;
++ const baseUrl=new URL('postgresql://'+nativeOwner+'@127.0.0.1:'+port+'/'+database);baseUrl.password=password;
+  for(const [key,value]of Object.entries({schema:'public',connection_limit:'1',sslmode:'require',sslaccept:'strict',sslcert:path.join(root,'ca.crt'),connect_timeout:'5',pool_timeout:'5'}))baseUrl.searchParams.set(key,value);
+  const deploy=async(size,url=baseUrl,allowFailure=false)=>{enter('MIGRATE_'+size);return command(process.execPath,[cli,'migrate','deploy','--schema',path.join(roots.get(size),'schema.prisma')],{allowFailure,timeoutMs:plan.limits.migrationMs,extra:{DATABASE_URL:url.toString(),PRISMA_SCHEMA_ENGINE_BINARY:engine,PRISMA_HIDE_UPDATE_MESSAGE:'1',CHECKPOINT_DISABLE:'1'}});};
+- const identity=row=>{need(row.database===database&&row.ownerOid===(plan.bootstrapOwner?.ownerOid??'10')&&row.actorOid===row.ownerOid&&(!plan.bootstrapOwner||(row.systemIdentifier===plan.bootstrapOwner.systemIdentifier&&(database!==plan.bootstrapOwner.database||(row.databaseOid===plan.bootstrapOwner.databaseOid&&row.namespaceOid===plan.bootstrapOwner.namespaceOid))))&&row.actor==='jg_task01_owner'&&row.sessionActor==='jg_task01_owner'&&row.version===160015&&row.encoding==='UTF8'&&row.replication==='origin','NATIVE_DIRECT_MIGRATION_IDENTITY');return Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,row[k]]));};
++ const identity=row=>{need(row.database===database&&row.ownerOid===nativeOwnerOid&&row.actorOid===row.ownerOid&&(!plan.bootstrapOwner||(row.systemIdentifier===plan.bootstrapOwner.systemIdentifier&&(database!==plan.bootstrapOwner.database||(row.databaseOid===plan.bootstrapOwner.databaseOid&&row.namespaceOid===plan.bootstrapOwner.namespaceOid))))&&row.actor===nativeOwner&&row.sessionActor===nativeOwner&&row.version===160015&&row.encoding==='UTF8'&&row.replication==='origin','NATIVE_DIRECT_MIGRATION_IDENTITY');return Object.fromEntries(['database','databaseOid','namespaceOid','actorOid','ownerOid','systemIdentifier'].map(k=>[k,row[k]]));};
+  const checkLedger=(row,size)=>{need(equal(row.ledger,ledger.slice(0,size)),'NATIVE_DIRECT_MIGRATION_LEDGER');};
+  if(historicalNegative){
+   const {load,verifyPrefix}=require('/qualification/retained-payment.cjs');
+@@ -280,10 +287,10 @@
+  if(receipt?.retainedPayment) need(equal(bound,receipt.retainedPayment.identity),'PAYMENT_RETAINED_POST203_IDENTITY');
+  if(profileIdentity) need(equal(bound,profileIdentity),'REMAINING_PROFILE_HISTORY_IDENTITY');
+  const migrationPlan={...bound,runId:randomUUID(),nonce:randomBytes(32).toString('hex'),appName:'jg_fixture_app_'+randomBytes(12).toString('hex'),schemaName:'jg_fixture_'+randomBytes(12).toString('hex'),technicalProfile:'CURRENT259_OWNED_TECHNICAL_V1',resourceRunId:plan.runId,migrations:migrations.slice(0,205)};
+- const setup=await jsonSql(controls.setupSql(migrationPlan));controls.checkSetup(setup,migrationPlan);
++ const setup=await jsonSql(legacyActor(controls.setupSql(migrationPlan)));controls.checkSetup(setup,migrationPlan);
+  const qualified=new URL(baseUrl);qualified.searchParams.set('options','-c app.contract_archive_v2_application_role_oid='+setup.appOid+' -c app.contract_archive_v2_file_caller_oids='+JSON.stringify(setup.fileCallerOids)+' -c app.local_migration_nonce='+migrationPlan.nonce);
+  await deploy(205,qualified);const completed=controls.parseReadback((await sql(controls.readbackSql(migrationPlan,setup))).stdout);need(equal(identity(completed),bound),'NATIVE_DIRECT_MIGRATION_IDENTITY');checkLedger(completed,205);controls.checkCompletion(completed,migrationPlan,setup);
+- await sql(controls.cleanupSql(migrationPlan,setup));const clean=await jsonSql(controls.cleanReadSql(migrationPlan,setup));need(clean.schemaAbsent===true&&clean.eventAbsent===true&&clean.appOid===setup.appOid&&clean.applicationQualified===true,'NATIVE_DIRECT_QUALIFICATION_CLEANUP');
++ await sql(legacyActor(controls.cleanupSql(migrationPlan,setup)));const clean=await jsonSql(legacyActor(controls.cleanReadSql(migrationPlan,setup)));need(clean.schemaAbsent===true&&clean.eventAbsent===true&&clean.appOid===setup.appOid&&clean.applicationQualified===true,'NATIVE_DIRECT_QUALIFICATION_CLEANUP');
+  if(plan.stopAt205){
+   const pre206=await jsonSql(controls.inspectSql());
+   need(equal(identity(pre206),bound),'REMAINING_PRE206_IDENTITY');checkLedger(pre206,205);
+@@ -378,6 +385,8 @@
+     sourceAdmission:{mode:sourceAdmission.mode, ...(sourceAdmission.mode === sealedMode ?
+       {metadataRows:4134, verifiedFiles:318, subsetManifestSha256:subsetManifestSha} : {})}};
+   const runId = randomUUID(), database = 'jg_task01_' + runId.replaceAll('-',''), started = Math.floor(Date.now()/1000);
++  const legacyRunId=retainedCleanup?randomUUID():undefined;
++  const legacyDatabase=legacyRunId?'jg_task01_'+legacyRunId.replaceAll('-',''):undefined;
+   const root = fs.mkdtempSync('/tmp/jg394-'), data = path.join(root,'data');
+   const plan = {runId, database, historical, ...(candidate354?{migrationSource:product}:{}), source:{witness:{profile}}, prismaTools:{cli, engine}, limits:{migrationMs:180000},
+     ...(profileUpgrade?{profileUpgrade:receipt,profileSchema:schema.bytes}:{})};
+@@ -417,7 +426,7 @@
+       });
+     });
+     need(port > 1024 && port !== 5432, 'INVALID_POSTMASTER_PORT');
+-    const hba = `${separateOwner && receipt.scope==='NAMED_BANK_ORIGINAL_FULL_12' ? 'hostssl '+database+' finance_untrusted_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\n' : ''}${separateOwner && receipt.purpose==='ORIGINAL_FINANCE_ADJACENT_EXACT_354' && receipt.lane==='pol280' ? 'hostssl '+database+' pol280_probe_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\n' : ''}${separateOwner ? 'local postgres,'+database+' postgres peer\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\n' : ''}local all all reject
++    const hba = `${legacyDatabase ? 'hostssl '+legacyDatabase+' postgres 127.0.0.1/32 scram-sha-256\n' : ''}${separateOwner && receipt.scope==='NAMED_BANK_ORIGINAL_FULL_12' ? 'hostssl '+database+' finance_untrusted_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\n' : ''}${separateOwner && receipt.purpose==='ORIGINAL_FINANCE_ADJACENT_EXACT_354' && receipt.lane==='pol280' ? 'hostssl '+database+' pol280_probe_'+runId.replaceAll('-','')+' 127.0.0.1/32 scram-sha-256\n' : ''}${separateOwner ? 'local postgres,'+database+' postgres peer\nhostssl '+database+' postgres 127.0.0.1/32 scram-sha-256\n' : ''}local all all reject
+ hostnossl all all 127.0.0.1/32 reject
+ hostssl all ${owner} 127.0.0.1/32 scram-sha-256
+ hostssl ${database} jg_task01_runtime,jg_task01_observer 127.0.0.1/32 scram-sha-256
+@@ -871,25 +880,26 @@
+     if(retainedCleanup){
+       enter('REMAINING_PRE206_AFTER_PRIMARY_295_B7');
+       const primaryAcl=await jsonSql(cleanupPrimaryDatabaseAclSql(database));
+-      const legacyRunId=randomUUID(), legacyDatabase='jg_task01_'+legacyRunId.replaceAll('-','');
+-      need(legacyDatabase!==database,'REMAINING_LEGACY_DATABASE_DISTINCT');
+-      await sql(`CREATE DATABASE ${legacyDatabase} OWNER ${owner} ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';`,{database:'postgres'});
+-      await sql(`REVOKE ALL PRIVILEGES ON DATABASE ${legacyDatabase} FROM PUBLIC;`,{database:'postgres'});
+-      const legacySql=(text,options)=>sql(text,{...options,database:legacyDatabase});
+-      const legacyJson=(text,options)=>jsonSql(text,{...options,database:legacyDatabase});
++      need(separateOwner&&legacyDatabase&&legacyDatabase!==database,'REMAINING_LEGACY_DATABASE_DISTINCT');
++      await sql(`CREATE DATABASE ${legacyDatabase} OWNER postgres ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';`,{database:'postgres',extra:adminPeer});
++      await sql(`REVOKE ALL PRIVILEGES ON DATABASE ${legacyDatabase} FROM PUBLIC;`,{database:'postgres',extra:adminPeer});
++      const legacyTarget={database:legacyDatabase,extra:{PGUSER:'postgres',PGPASSWORD:credentials.admin}};
++      const legacySql=(text,options)=>sql(text,{...options,...legacyTarget});
++      const legacyJson=(text,options)=>jsonSql(text,{...options,...legacyTarget});
+       const legacyRoot=path.join(root,'cleanup-pre206-prefixes'); fs.mkdirSync(legacyRoot,{mode:0o700});
+       fs.mkdirSync(path.join(legacyRoot,'prefixes'),{mode:0o700});
+       fs.symlinkSync(path.join(root,'ca.crt'),path.join(legacyRoot,'ca.crt'));
+       cleanupLegacy=await migrateNativeTask16(
+-        {...plan,runId:legacyRunId,database:legacyDatabase,stopAt205:true},legacyRoot,port,credentials.owner,
++        {...plan,runId:legacyRunId,database:legacyDatabase,stopAt205:true},legacyRoot,port,credentials.admin,
+         legacySql,legacyJson,command,enter,fromHistory);
+       need(cleanupLegacy.pre206.ledger.length===205&&
+         cleanupLegacy.pre206.ledger.at(-1)?.name==='20261109100000_contract_direct_pending_input_v1'&&
+-        cleanupLegacy.pre206.ledger.at(-1)?.sha256==='2ca118b29e8e75745a1ac7d6f8de3fbfa70fa5774b3d95c48c6119caff8b316a',
++        cleanupLegacy.pre206.ledger.at(-1)?.sha256===ledger[204].sha256,
+         'REMAINING_PRE206_TERMINAL_WITNESS');
+       cleanupLegacy.database=legacyDatabase;
+       cleanupLegacy.runId=legacyRunId;
+       cleanupLegacy.primaryAcl=primaryAcl;
++      cleanupLegacy.inspect=legacyJson;
+     }
+     if(cleanupLegacy){
+       need(cleanupLegacy.pre206.databaseOid!==receipt.databaseIdentity.databaseOid&&
+@@ -1121,7 +1131,11 @@
+           ...(release.count === 280 ? {candidate:release.sha} :
+             {candidateTree,sourceBaseSha:stableRelease.sha}),
+           ...(combined ? {combinedSchemaPath:path.join(folder,'schema.prisma')} : {}),
+-          ...(cleanupLegacy?{legacyOwnerUrl:(()=>{const url=new URL(endpoint);url.pathname='/'+cleanupLegacy.database;return url.toString();})(),
++          ...(cleanupLegacy?{legacyOwnerUrl:(()=>{
++              const url=new URL(connection('postgres',credentials.admin));
++              url.pathname='/'+cleanupLegacy.database;
++              return url.toString();
++            })(),
+             legacyRunId:cleanupLegacy.runId}:{}),
+           runId, database, workDir:root,
+           ownerUrl:connection(owner, credentials.owner),
+@@ -1226,7 +1240,7 @@
+         }
+       }
+       if(cleanupLegacy){
+-        const legacy=await jsonSql(control.inspectSql(),{database:cleanupLegacy.database});
++        const legacy=await cleanupLegacy.inspect(control.inspectSql());
+         need(equal(legacy.ledger,cleanupLegacy.expectedLedger)&&
+           ['database','databaseOid','namespaceOid','systemIdentifier','ownerOid','actorOid','sessionActor'].every(
+             key=>legacy[key]===cleanupLegacy.pre206[key]),'REMAINING_PRE206_POSTCONSUME');

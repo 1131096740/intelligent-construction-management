@@ -1,4 +1,9 @@
 import { createRequire } from "node:module";
+import gate334 from "../../services/api/prisma/dynamic-gate-334.cjs";
+import gate346 from "../../services/api/prisma/dynamic-gate-346.cjs";
+import gate349 from "../../services/api/prisma/dynamic-gate-349.cjs";
+import gate352 from "../../services/api/prisma/dynamic-gate-352.cjs";
+import gate353 from "../../services/api/prisma/dynamic-gate-353.cjs";
 
 const requireFromApiWorkspace = createRequire(
   new URL("../../services/api/package.json", import.meta.url)
@@ -162,6 +167,41 @@ export function inspectPol21CrossDomainAcceptance({
   ) {
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
+  const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 354
+      ? { matchesBaseline: gate353.matchesBaseline354, unadmittedGroups: gate353.unadmittedGroups354 }
+      : migrationCount === 353
+      ? { matchesBaseline: gate353.matchesBaseline353, unadmittedGroups: gate353.unadmittedGroups353 }
+      : migrationCount === 352
+      ? { matchesBaseline: gate352.matchesBaseline352, unadmittedGroups: gate352.unadmittedGroups352 }
+      : migrationCount === 349
+      ? { matchesBaseline: gate349.matchesBaseline349, unadmittedGroups: gate349.unadmittedGroups349 }
+      : { matchesBaseline: gate346.matchesBaseline346, unadmittedGroups: gate346.unadmittedGroups346 };
+    const groups = dynamicGateManifest.coveredGroups ?? [];
+    const manualIds = new Set(["enterprise_task01_entry", "task426_sealed_project_chain"]);
+    const invalid353Classification = migrationCount >= 353 && (
+      groups.filter(group => !manualIds.has(group.id)).length !== 46 ||
+      new Set(groups.map(group => group.id)).size !== groups.length ||
+      groups.some(group => manualIds.has(group.id)
+        ? group.ciExecution !== "manual-only" || group.executionStatus !== "NOT_EXECUTED"
+        : group.ciExecution !== undefined && group.ciExecution !== "automatic") ||
+      [...manualIds].some(id => !groups.some(group => group.id === id))
+    );
+    if (!matchesBaseline(dynamicGateManifest.migrationBaseline) || invalid353Classification ||
+        unadmittedGroups(dynamicGateManifest.coveredGroups ?? []).length ||
+        !knownGroups.has(gate334.historicalTakeoverGroup) || !knownGroups.has("line_a_real_db")) {
+      blockers.push("POL21_DYNAMIC_FORWARD_ADMISSION_INCOMPLETE");
+    }
+  } else if (migrationCount > 334) {
+    blockers.push("POL21_DYNAMIC_FORWARD_ADMISSION_INCOMPLETE");
+  } else if (migrationCount === 334) {
+    const unadmitted = gate334.unadmittedGroups334(dynamicGateManifest.coveredGroups ?? []);
+    if (unadmitted.length || !knownGroups.has(gate334.historicalTakeoverGroup) ||
+        !knownGroups.has("line_a_real_db")) {
+      blockers.push("POL21_DYNAMIC_334_ADMISSION_INCOMPLETE");
+    }
+  }
   const declaredRequiredChecks = new Set(
     manifest?.requiredReleaseChecks ?? []
   );
@@ -246,6 +286,7 @@ export function inspectPol21CrossDomainAcceptance({
       const group = knownGroups.get(groupId);
       if (
         group?.state !== "executable_local_runner" ||
+        group?.ciExecution === "manual-only" ||
         !Number.isInteger(group.pendingTests) ||
         group.pendingTests < 1 ||
         !Array.isArray(group.testFiles) ||
@@ -276,6 +317,7 @@ export function inspectPol21CrossDomainAcceptance({
   return {
     status: blockers.length === 0 ? "ready" : "blocked",
     mainlineCount: mainlines.length,
+    ...(migrationCount === 353 || migrationCount === 354 ? { manualOnlyNotExecuted: ["enterprise_task01_entry", "task426_sealed_project_chain"] } : {}),
     blockers
   };
 }

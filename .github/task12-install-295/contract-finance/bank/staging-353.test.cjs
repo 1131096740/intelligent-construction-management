@@ -1,0 +1,23 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {tmpdir}=require('node:os');
+const {execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const plan=path.resolve(__dirname,'..'),root=path.resolve(plan,'../../..');
+test('353 bank overlay binds the exact current runtime and retains original twelve tests',()=>{
+ const dir=fs.mkdtempSync(path.join(tmpdir(),'jg-bank353-host-')),dest=path.join(dir,'overlay');
+ execFileSync('python3',[path.join(plan,'stage-overlays.py'),root,dest,'bank','--payment-refund-353']);
+ const files=JSON.parse(fs.readFileSync(path.join(dest,'bank/execution-files.json')));
+ assert.equal(files.length,1952);
+ const helper=fs.readFileSync(path.join(dest,'bank/overlay/services/api/src/database/contract-finance-owned.test-support.ts'),'utf8');
+ assert.match(helper,/ledger\.slice\(0,352\)/);assert.match(helper,/ledger\?\.length !== 353/);
+ assert.match(helper,/c04b6e42e85d05c541085b39707c69c180098138978723da479d0e7e1c2fd520/);
+ const spec=fs.readFileSync(path.join(dest,'bank/overlay/services/api/src/database/project-affiliate-company-contract-db.spec.ts'),'utf8');
+ assert.match(spec,/JG_BANK_EXACT_352!=="1" && process\.env\.JG_BANK_EXACT_353!=="1"/);
+ const titles=require('./original-titles.json');assert.equal(titles.length,12);
+ for(const title of titles) assert.ok(spec.includes(title),title);
+ assert.match(createHash('sha256').update(fs.readFileSync(path.join(dest,'bank/execution-files.json'))).digest('hex'),/^[a-f0-9]{64}$/);
+});

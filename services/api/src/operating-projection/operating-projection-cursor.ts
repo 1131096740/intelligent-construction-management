@@ -10,18 +10,18 @@ import { BadRequestException } from "@nestjs/common";
 
 import type { ProjectionFilters, ProjectionScopeInput } from "./operating-projection.reducer";
 
-const CURSOR_PURPOSE = "operating-projection-detail-cursor/V2";
+const CURSOR_PURPOSE = "operating-projection-detail-cursor/V4";
 const CURSOR_TTL_MS = 15 * 60 * 1_000;
 const CURSOR_MAX_LENGTH = 2_048;
 const CURSOR_TEXT_MAX_LENGTH = 256;
 
 export type OperatingProjectionCursorPosition =
-  | { phase: "facts"; occurredAt: string; impactId: string }
+  | { phase: "facts"; occurredAt: string; impactId: string; source?: "fact" | "refund" | "correction" }
   | { phase: "risks"; projectId?: string; clearingCaseId?: string; itemOffset?: number }
   | { phase: "done" };
 
 export interface OperatingProjectionCursorClaims {
-  version: 2;
+  version: 4;
   purpose: typeof CURSOR_PURPOSE;
   actorUserId: string;
   requestedAsOf: string | null;
@@ -68,7 +68,7 @@ export class OperatingProjectionCursorCodec {
     const { requestScope, scope, ...coordinates } = input;
     const claims: OperatingProjectionCursorClaims = {
       ...coordinates,
-      version: 2,
+      version: 4,
       purpose: CURSOR_PURPOSE,
       requestScopeFingerprint: projectionScopeFingerprint(requestScope),
       scopeFingerprint: projectionScopeFingerprint(scope),
@@ -125,7 +125,7 @@ export class OperatingProjectionCursorCodec {
       }
       return claims;
     } catch {
-      throw new BadRequestException("经营投影明细游标无效、已过期或与当前查询不匹配");
+      throw new BadRequestException("经营投影明细游标无效、已过期或与当前查询不匹配，请刷新第一页");
     }
   }
 }
@@ -133,7 +133,7 @@ export class OperatingProjectionCursorCodec {
 function validateClaims(value: unknown): asserts value is OperatingProjectionCursorClaims {
   if (!value || typeof value !== "object") throw new Error("游标声明错误");
   const claims = value as Partial<OperatingProjectionCursorClaims>;
-  if (claims.version !== 2 || claims.purpose !== CURSOR_PURPOSE ||
+  if (claims.version !== 4 || claims.purpose !== CURSOR_PURPOSE ||
       !validBoundedText(claims.actorUserId) ||
       !(claims.requestedAsOf === null ||
         (typeof claims.requestedAsOf === "string" &&
@@ -149,7 +149,8 @@ function validateClaims(value: unknown): asserts value is OperatingProjectionCur
   }
   if (claims.position.phase === "facts" &&
       (!validDate(claims.position.occurredAt) ||
-        !validBoundedText(claims.position.impactId))) {
+        !validBoundedText(claims.position.impactId) ||
+        (claims.position.source !== undefined && !["fact", "refund", "correction"].includes(claims.position.source)))) {
     throw new Error("游标事实位置错误");
   }
   if (claims.position.phase === "risks" &&

@@ -205,12 +205,14 @@ GRANT EXECUTE ON FUNCTION public.fixture_controlled_write() TO fixture_backup;`)
   sql('ALTER TABLE "BackupBusinessFixture" ENABLE ROW LEVEL SECURITY;');
   rejects("rls-does-not-produce-partial-backup", "fixture_backup", /row-level security/u);
   sql('ALTER TABLE "BackupBusinessFixture" DISABLE ROW LEVEL SECURITY;');
-  put("/tmp/capture-backup-env.sh", '#!/bin/bash\nprintf "%s|%s|%s|%s" "$DATABASE_ENV_FILE" "$BUSINESS_ENV_FILE" "$DB_BACKUP_READ_ONLY_ROLE_REQUIRED" "${PG_DATABASE_URL:-empty}"\n');
-  command(["docker", "exec", container, "chmod", "700", "/tmp/capture-backup-env.sh"]);
-  const routing = command(["docker", "exec", "--env", "BACKUP_SCRIPT=/tmp/capture-backup-env.sh", "--env", "PG_DATABASE_URL=must-not-survive", "--env", "DATABASE_ENV_FILE=/etc/jiangkong/api.env",
-    container, "bash", "/tmp/run-production-db-backup.sh"]).stdout;
-  assert.equal(routing, "/etc/jiangkong/db-backup-database.env|/etc/jiangkong/api.env|true|empty");
-  cases.push({ id: "production-entry-uses-separated-private-files", passed: true, routingOnly: true });
+  command(["docker","exec",container,"mkdir","-m","700","/tmp/production-backup-routing"]);
+  command(["docker","exec",container,"cp","/tmp/run-production-db-backup.sh","/tmp/production-backup-routing/run-production-db-backup.sh"]);
+  put("/tmp/production-backup-routing/db-backup.sh", '#!/bin/bash\nprintf "%s|%s|%s|%s|%s" "$1" "${DATABASE_ENV_FILE:-empty}" "$BUSINESS_ENV_FILE" "${DB_BACKUP_READ_ONLY_ROLE_REQUIRED:-empty}" "${PG_DATABASE_URL:-empty}"\n');
+  command(["docker", "exec", container, "chmod", "700", "/tmp/production-backup-routing/db-backup.sh"]);
+  const routing = command(["docker", "exec", "--env", "PG_DATABASE_URL=must-not-survive", "--env", "DATABASE_ENV_FILE=/etc/jiangkong/api.env",
+    container, "bash", "/tmp/production-backup-routing/run-production-db-backup.sh"]).stdout;
+  assert.equal(routing, "--maintenance-peer|empty|/etc/jiangkong/api.env|empty|empty");
+  cases.push({ id: "production-entry-uses-fixed-maintenance-peer", passed: true, routingOnly: true });
   assert.equal(command(["docker", "exec", container, "find", "/tmp", "-maxdepth", "1", "-name", "jgzg-private-libpq-*"]).stdout.trim(), "");
   cases.push({ id: "private-service-and-password-files-cleaned-after-success-and-failure", passed: true });
   const {buildBackupPermissionSql}=await import('./controlled-backup-permission-sql.mjs');
