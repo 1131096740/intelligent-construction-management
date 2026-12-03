@@ -1,7 +1,7 @@
 "use strict";
 
 const { spawnSync } = require("node:child_process");
-const { randomUUID, createHash } = require("node:crypto");
+const { randomUUID, randomBytes, createHash } = require("node:crypto");
 const { existsSync, mkdirSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const profiles = Object.freeze({
@@ -126,11 +126,24 @@ async function verify(scope, context, ledgerCount = 295, settlementReadKey) {
     }
     const report = path.join(context.workDir, file + ".json");
     const spec = "src/database/" + file;
-    command("CONTRACT_FINANCE_" + file.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_"), [
-      "jest", "--runInBand", "--runTestsByPath", spec,
-      ...(pattern ? ["--testNamePattern", pattern] : []),
-      "--json", "--outputFile", report,
-    ]);
+    const signedFixture = file === "contract-business-entry-http.spec.ts" ? context.fixtureRoles : undefined;
+    if (signedFixture) {
+      const password = randomBytes(32).toString("hex");
+      signedFixture.create("signed-settlement", password);
+      env.JG_SIGNED_SETTLEMENT_FIXTURE_PASSWORD = password;
+    }
+    try {
+      command("CONTRACT_FINANCE_" + file.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_"), [
+        "jest", "--runInBand", "--runTestsByPath", spec,
+        ...(pattern ? ["--testNamePattern", pattern] : []),
+        "--json", "--outputFile", report,
+      ]);
+    } finally {
+      if (signedFixture) {
+        delete env.JG_SIGNED_SETTLEMENT_FIXTURE_PASSWORD;
+        signedFixture.drop("signed-settlement");
+      }
+    }
     const jest = JSON.parse(readFileSync(report, "utf8"));
     if (!jest.success || jest.numPassedTestSuites !== 1 || jest.numPassedTests !== count ||
         (!pattern && jest.numPendingTests !== 0) || !jest.testResults[0]?.name.endsWith("/" + spec)) {

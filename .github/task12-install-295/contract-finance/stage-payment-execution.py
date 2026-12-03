@@ -663,7 +663,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
 };
 """
     core_runner=(Path(__file__).parent / 'core-payment-runner.cjs').read_bytes()
-    if hashlib.sha256(core_runner).hexdigest()!='32487096440c9f954e8c260c95673d10844255731d491c9cd10a547689d3ede8': raise SystemExit('CORE354_RUNNER_SOURCE')
+    if hashlib.sha256(core_runner).hexdigest()!='66afc507d85e9f5095f3e9226cfc14034f74cf7a2a6bd0ac3e513b0d4f33a1b0': raise SystemExit('CORE354_RUNNER_SOURCE')
     core_runner=core_runner.decode()
     for before,after in [('[295, 329, 330, 331, 332, 334, 346, 349, 350, 352, 353].includes(ledgerCount)', '[295, 329, 330, 331, 332, 334, 346, 349, 350, 352, 353, 354].includes(ledgerCount)'),('[346, 349, 350, 352, 353].includes(ledgerCount)', '[346, 349, 350, 352, 353, 354].includes(ledgerCount)')]:
         if core_runner.count(before)!=1: raise SystemExit('CORE354_RUNNER_ANCHOR')
