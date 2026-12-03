@@ -54,7 +54,7 @@ const freeze=x=>{if(x&&typeof x==='object'){for(const item of Object.values(x))f
 
 // These links are stored by the eight original binding installers. Read only the
 // fixed coordinates used to establish their continuity; retain full row digests.
-const callersSql=`'fileCallerOids',to_jsonb(ARRAY(SELECT v::text FROM unnest(r."fileCallerOids") AS caller(v) ORDER BY v))`;
+const callersSql=`'fileCallerOids',to_jsonb(ARRAY(SELECT v::text FROM unnest(r."fileCallerOids") AS caller(v) ORDER BY caller.v))`;
 const linkSql=(oid,sha)=>`jsonb_build_object('oid',${oid},'sha',${sha})`;
 const fieldLink=(oid,sha)=>linkSql(`b->>'${oid}'`,`b->>'${sha}'`);
 const nestedLink=(oid,sha)=>linkSql(`b->'links'->>'${oid}'`,`b->'links'->>'${sha}'`);
