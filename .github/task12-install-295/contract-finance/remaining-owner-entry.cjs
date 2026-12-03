@@ -87,6 +87,11 @@ async function consumeParticipantHistory(context){
   peer(`BEGIN;
     CREATE ROLE ${role} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
     GRANT ${role} TO jg_task01_owner WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+    GRANT USAGE ON SCHEMA public TO ${role};
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role};
+    GRANT UPDATE, DELETE ON TABLE public."ProjectParticipatingCompany" TO ${role};
+    GRANT EXECUTE ON FUNCTION public."serializeProjectParticipatingCompanyMutation"(TEXT),
+      public.jg_contract_archive_v2_ownership_day(TEXT), public.jg_assert_contract_archive_v2_manifest(TEXT) TO ${role};
     COMMIT;`);
   try {
     await consume({...context,participantHistoryRole:role},receipt,lane);

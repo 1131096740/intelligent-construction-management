@@ -99,7 +99,7 @@ elif [[ $count != 295 && $lane == payable-settlement ]]; then
 elif [[ $count == 354 && $lane == participant-history ]]; then
   spec=src/database/project-operating-profile-db.spec.ts
   fixture="$work/project-operating-profile-db.spec.ts"
-  expected=72602ade2a4d3de5cf5618e03dc597d0f64fb87403280ed96015a4e30d1bfd91
+  expected=da17f85337bf575df406eaea4446d9719a74852130d0b5da12c601afe4b494bb
   cp "$prior/remaining-fixtures/$spec" "$fixture"
   patch --batch --forward --fuzz=0 --silent "$fixture" < "$plan/participant-history-354.patch"
 fi
