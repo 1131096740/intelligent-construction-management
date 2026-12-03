@@ -256,7 +256,17 @@ function restoreNativeFrozenDatabase({root,token,dump,lines,catalog,dumpSha256,g
   const server=JSON.parse(sql("SELECT json_build_array(current_setting('cluster_name'),current_setting('data_directory'),inet_server_addr() IS NULL,current_setting('server_version_num')::int / 10000);",'postgres'));
   need(JSON.stringify(server)===JSON.stringify([cluster,'/work/db',true,16]),'TARGET');
   sql(lines.filter(line=>line!=='CREATE ROLE postgres;').join('\n')+'\nCREATE DATABASE rehearsal OWNER '+ident(catalog.owner)+';','postgres');
-  pg('pg_restore',[...connect,'-w','-d','rehearsal','--exit-on-error'],dump,300000);
+  // pg_restore can finish a custom archive before Node finishes writing its stdin.
+  const work=path.join(root,'work');
+  const archive=path.join(work,'frozen-backup.dump');
+  const {uid,gid}=fs.statSync(work);
+  fs.writeFileSync(archive,dump,{flag:'wx',mode:0o600});
+  try{
+   fs.chownSync(archive,uid,gid);
+   pg('pg_restore',[...connect,'-w','-d','rehearsal','--exit-on-error','/work/frozen-backup.dump'],undefined,300000);
+  }finally{
+   fs.unlinkSync(archive);
+  }
   const snapshot=JSON.parse(sql(frozenAclSnapshotSql(catalog.runtime)).split('\n').at(-1));
   const baseline=freeze({...snapshot,runtimeName:catalog.runtime,databaseOwnerName:catalog.owner,dumpSha256,globalsSha256,catalogSha256,
    sameSnapshot:false,scope:'FROZEN_RESTORE_OBSERVATION_ONLY',oidScope:'isolated restored instance only'});
