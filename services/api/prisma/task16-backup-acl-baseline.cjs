@@ -256,7 +256,18 @@ function restoreNativeFrozenDatabase({root,token,dump,lines,catalog,dumpSha256,g
   const server=JSON.parse(sql("SELECT json_build_array(current_setting('cluster_name'),current_setting('data_directory'),inet_server_addr() IS NULL,current_setting('server_version_num')::int / 10000);",'postgres'));
   need(JSON.stringify(server)===JSON.stringify([cluster,'/work/db',true,16]),'TARGET');
   sql(lines.filter(line=>line!=='CREATE ROLE postgres;').join('\n')+'\nCREATE DATABASE rehearsal OWNER '+ident(catalog.owner)+';','postgres');
-  pg('pg_restore',[...connect,'-w','-d','rehearsal','--exit-on-error'],dump,300000);
+  installFrozenCrypto(catalog,sql);
+  // pg_restore can finish a custom archive before Node finishes writing its stdin.
+  const work=path.join(root,'work');
+  const archive=path.join(work,'frozen-backup.dump');
+  const {uid,gid}=fs.statSync(work);
+  fs.writeFileSync(archive,dump,{flag:'wx',mode:0o600});
+  try{
+   fs.chownSync(archive,uid,gid);
+   pg('pg_restore',[...connect,'-w','-d','rehearsal','--exit-on-error','/work/frozen-backup.dump'],undefined,300000);
+  }finally{
+   fs.unlinkSync(archive);
+  }
   const snapshot=JSON.parse(sql(frozenAclSnapshotSql(catalog.runtime)).split('\n').at(-1));
   const baseline=freeze({...snapshot,runtimeName:catalog.runtime,databaseOwnerName:catalog.owner,dumpSha256,globalsSha256,catalogSha256,
    sameSnapshot:false,scope:'FROZEN_RESTORE_OBSERVATION_ONLY',oidScope:'isolated restored instance only'});
@@ -1617,6 +1628,37 @@ function normalizedRuntimeAcl(snapshot){
   normalize(snapshot.effectiveColumnPrivileges,['object','column','privilege','grantable'])];
 }
 const frozenRoleSnapshotSql=`SELECT json_build_object('roles',coalesce((SELECT json_agg(json_build_object('name',rolname,'super',rolsuper,'inherit',rolinherit,'createRole',rolcreaterole,'createDb',rolcreatedb,'login',rolcanlogin,'replication',rolreplication,'bypass',rolbypassrls,'limit',rolconnlimit,'until',rolvaliduntil::text) ORDER BY rolname COLLATE "C") FROM pg_roles WHERE left(rolname,3)<>'pg_'),'[]'::json),'memberships',coalesce((SELECT json_agg(json_build_object('role',r.rolname,'member',u.rolname,'grantor',g.rolname,'admin',m.admin_option,'inherit',m.inherit_option,'set',m.set_option) ORDER BY r.rolname COLLATE "C",u.rolname COLLATE "C",g.rolname COLLATE "C") FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles u ON u.oid=m.member JOIN pg_roles g ON g.oid=m.grantor),'[]'::json))`;
+const frozenExtensionsSql=`SELECT coalesce(json_agg(json_build_object(
+ 'name',e.extname,'schema',n.nspname,'version',e.extversion,'owner',owner.rolname,'routines',(
+  SELECT coalesce(json_agg(json_build_array(s.nspname,p.proname,pg_get_function_identity_arguments(p.oid),r.rolname)
+    ORDER BY s.nspname COLLATE "C",p.proname COLLATE "C",pg_get_function_identity_arguments(p.oid) COLLATE "C"),'[]'::json)
+  FROM pg_depend d JOIN pg_proc p ON d.classid='pg_proc'::regclass AND d.objid=p.oid
+  JOIN pg_namespace s ON s.oid=p.pronamespace JOIN pg_roles r ON r.oid=p.proowner
+  WHERE d.refclassid='pg_extension'::regclass AND d.refobjid=e.oid AND d.deptype='e'))
+ ORDER BY e.extname COLLATE "C"),'[]'::json)
+ FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace JOIN pg_roles owner ON owner.oid=e.extowner`;
+function installFrozenCrypto(catalog,sql){
+ if(catalog.extensionSource===undefined)return;
+ need(Array.isArray(catalog.extensionSource),'INPUT');
+ const crypto=catalog.extensionSource.find(extension=>extension.name==='pgcrypto');
+ if(!crypto)return;
+ need(typeof crypto.owner==='string'&&crypto.schema==='public'&&typeof crypto.version==='string'&&
+  Array.isArray(crypto.routines)&&crypto.routines.length>0,'INPUT');
+ sql(`BEGIN; SET LOCAL ROLE ${ident(crypto.owner)};
+ CREATE EXTENSION pgcrypto WITH SCHEMA public VERSION ${lit(crypto.version)};
+ RESET ROLE; COMMIT;`);
+ const installed=JSON.parse(sql(frozenExtensionsSql)).find(extension=>extension.name==='pgcrypto');
+ need(installed&&installed.owner===crypto.owner&&installed.version===crypto.version&&installed.schema===crypto.schema&&
+  installed.routines.length===crypto.routines.length,'ACL_MISMATCH');
+ const changes=[];
+ for(const [index,[schema,name,args,owner]] of installed.routines.entries()){
+  const prior=crypto.routines[index];
+  need(Array.isArray(prior)&&prior.length===4&&prior[0]===schema&&prior[1]===name&&prior[2]===args&&
+   typeof prior[3]==='string','ACL_MISMATCH');
+  if(prior[3]!==owner)changes.push(`ALTER ROUTINE ${ident(schema)}.${ident(name)}(${args}) OWNER TO ${ident(prior[3])};`);
+ }
+ if(changes.length)sql(`BEGIN; ${changes.join('\n')} COMMIT;`);
+}
 const frozenOtherAclSql=`WITH entries AS (
  SELECT 'relation'::text kind,c.relname::text object,NULL::text col,o.rolname::text owner,a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles o ON o.oid=c.relowner CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault(CASE WHEN c.relkind='S' THEN 's'::"char" ELSE 'r'::"char" END,c.relowner))) a WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f','S')
  UNION ALL SELECT 'column',c.relname::text,t.attname::text,o.rolname::text,a.grantor,a.grantee,a.privilege_type,a.is_grantable FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles o ON o.oid=c.relowner CROSS JOIN LATERAL aclexplode(t.attacl) a WHERE n.nspname='public' AND t.attnum>0 AND NOT t.attisdropped
@@ -1695,6 +1737,10 @@ function observeFrozenRestore(input){
   need(require('node:util').isDeepStrictEqual(capturedCatalog.otherAclSource,restoredOtherAcl),'ACL_MISMATCH');
   const restoredObjects=JSON.parse(runBackupAclTargetSql(baseline,identity,'admin',`BEGIN READ ONLY; ${frozenAclObjectsSql}; ROLLBACK;`));
   need(require('node:util').isDeepStrictEqual(capturedCatalog.aclObjectsSource,restoredObjects),'ACL_MISMATCH');
+  if(capturedCatalog.extensionSource!==undefined){
+   const restoredExtensions=JSON.parse(runBackupAclTargetSql(baseline,identity,'admin',`BEGIN READ ONLY; ${frozenExtensionsSql}; ROLLBACK;`));
+   need(require('node:util').isDeepStrictEqual(capturedCatalog.extensionSource,restoredExtensions),'ACL_MISMATCH');
+  }
   const query=`BEGIN READ ONLY; SELECT json_build_object('completed',count(*) FILTER (WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL),'unfinished',count(*) FILTER (WHERE finished_at IS NULL AND rolled_back_at IS NULL),'rolledBack',count(*) FILTER (WHERE rolled_back_at IS NOT NULL),'ledger',coalesce(json_agg(json_build_array(migration_name,checksum,finished_at IS NOT NULL,rolled_back_at IS NOT NULL) ORDER BY migration_name COLLATE "C",started_at,id),'[]'::json)) FROM public._prisma_migrations; ROLLBACK;`;
   const result=JSON.parse(runBackupAclTargetSql(baseline,identity,'admin',query));
   need(result&&Number.isSafeInteger(result.completed)&&result.completed>0&&result.unfinished===0&&result.rolledBack===0&&Array.isArray(result.ledger),'RESTORE_LEDGER');
@@ -1727,7 +1773,7 @@ if(require.main===module&&process.argv[2]==='--match-online-backup-role'){
   const value=JSON.parse(raw.toString('utf8'));
   if(process.argv[2]==='--source-acl-sql'){
    need(value&&Object.keys(value).length===1&&typeof value.runtime==='string'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(value.runtime),'INPUT');
-   process.stdout.write(JSON.stringify({aclSql:frozenAclSnapshotSql(value.runtime),roleSql:frozenRoleSnapshotSql,otherAclSql:frozenOtherAclSql,aclObjectsSql:frozenAclObjectsSql,referenceCatalogSql:require('./task16-readonly-cutover.cjs').referenceCatalogSql()}));
+   process.stdout.write(JSON.stringify({aclSql:frozenAclSnapshotSql(value.runtime),roleSql:frozenRoleSnapshotSql,otherAclSql:frozenOtherAclSql,aclObjectsSql:frozenAclObjectsSql,extensionSql:frozenExtensionsSql,referenceCatalogSql:require('./task16-readonly-cutover.cjs').referenceCatalogSql()}));
   }else process.stdout.write(JSON.stringify(observeFrozenRestore(value))+'\n');
  }catch(error){
   const allowed=new Set(['INPUT','FILE','DIGEST','ROLES','ROLES_MISMATCH','IMAGE','ISOLATED','TARGET','TARGET_SQL_UNKNOWN','OUTPUT','ACL_MISMATCH','RESTORE_LEDGER','REFERENCE_FAILED','REFERENCES_INCOMPLETE','CLEANUP_UNKNOWN']);

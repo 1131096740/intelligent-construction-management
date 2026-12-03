@@ -199,9 +199,26 @@ test('frozen restore checks references on its own target and rejects partial cov
   status='RECOVERED_PARTIAL_REFERENCES_NOT_ADMISSION';assert.throws(()=>m.exports.observeFrozenRestore(request),/REFERENCES_INCOMPLETE/u);assert.equal(closed,2);
  }finally{delete globalThis.__freezeBaseline;delete globalThis.__freezeIdentity;delete globalThis.__freezeClosed;}
 });
+test('frozen crypto restore binds routine ownership to extension membership',()=>{
+ const fs=require('node:fs'),path=require('node:path'),{runInThisContext}=require('node:vm');
+ const file=path.join(__dirname,'task16-backup-acl-baseline.cjs'),m={exports:{}};
+ runInThisContext(`(function(require,module,__dirname){${fs.readFileSync(file,'utf8')}\nmodule.exports={installFrozenCrypto};})`,{filename:file})(require,m,__dirname);
+ const extension={name:'pgcrypto',schema:'public',version:'1.3',owner:'fixture_owner',
+  routines:[['public','crypt','text, text','fixture_owner']]};
+ const statements=[];
+ let installed={...extension,routines:[['public','crypt','text, text','postgres']]};
+ const sql=query=>{statements.push(query);return JSON.stringify([installed]);};
+ m.exports.installFrozenCrypto({extensionSource:[extension]},sql);
+ assert.match(statements[0],/SET LOCAL ROLE "fixture_owner";\s+CREATE EXTENSION pgcrypto/u);
+ assert.match(statements[2],/ALTER ROUTINE "public"\."crypt"\(text, text\) OWNER TO "fixture_owner"/u);
+ installed={...installed,routines:[['public','unrelated','text, text','postgres']]};
+ statements.length=0;
+ assert.throws(()=>m.exports.installFrozenCrypto({extensionSource:[extension]},sql),/ACL_MISMATCH/u);
+ assert.equal(statements.length,2);
+});
 test('source reference catalog query is available when baseline is the real main module',()=>{
  const child=require('node:child_process').spawnSync(process.execPath,[require('node:path').join(__dirname,'task16-backup-acl-baseline.cjs'),'--source-acl-sql'],{input:JSON.stringify({runtime:'fixture_runtime'}),encoding:'utf8'});
- assert.equal(child.status,0);const queries=JSON.parse(child.stdout);assert.deepEqual(Object.keys(queries).sort(),['aclObjectsSql','aclSql','otherAclSql','referenceCatalogSql','roleSql']);
+ assert.equal(child.status,0);const queries=JSON.parse(child.stdout);assert.deepEqual(Object.keys(queries).sort(),['aclObjectsSql','aclSql','extensionSql','otherAclSql','referenceCatalogSql','roleSql']);
 });
 test('354 historical negative preflight binds the full candidate and rejects changed historical inputs',()=>{
  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{createHash}=require('node:crypto');
