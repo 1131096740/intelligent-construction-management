@@ -775,13 +775,14 @@ function createProductionArchiveSevenMaterial(text,nonce,isolation){
  const value=JSON.parse(text);
  need(value&&Object.getPrototypeOf(value)===Object.prototype&&equal(Object.keys(value).sort(),['completion','serverPort','source'].sort()),'PRODUCTION_INPUT');
  const {source,completion,serverPort}=value,id=completion?.databaseIdentity;
+ const frozen=isolation?.baseline?.scope==='FROZEN_BACKUP';
  const roleName=name=>typeof name==='string'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(name);
  need(id&&oid(id.ownerOid)&&oid(id.actorOid)&&oid(id.adminOid)&&id.ownerOid===id.actorOid&&id.adminOid!==id.ownerOid&&
   roleName(id.ownerName)&&id.actor===id.ownerName&&id.sessionActor===id.actor&&oid(id.databaseOid)&&oid(id.namespaceOid)&&xid(id.systemIdentifier)&&
   roleName(id.database)&&id.tls===true&&id.clientAddress==='127.0.0.1'&&id.serverAddress==='127.0.0.1'&&
   Number.isInteger(serverPort)&&serverPort>1024&&serverPort<=65535&&id.serverPort===serverPort,'PRODUCTION_INPUT');
  need(Array.isArray(completion.roles)&&completion.roles.length===9&&xid(completion.commitXid)&&Array.isArray(completion.databaseAcl?.after)&&
-  completion.databaseAcl.after.length>0&&completion.databaseAcl.after.length<=4,'PRODUCTION_INPUT');
+  completion.databaseAcl.after.length>0&&(frozen||completion.databaseAcl.after.length<=4),'PRODUCTION_INPUT');
  const role=name=>{need(roleName(name),'PRODUCTION_INPUT');const matches=completion.roles.filter(row=>row.name===name);need(matches.length===1&&oid(matches[0].oid),'PRODUCTION_INPUT');return matches[0];};
  const ordinary=completion.ordinary,runtime=role(completion.runtimeRoleName),observer=role(completion.observerRoleName),executor=role(completion.executorRoleName);
  const upwardIssuerOwner=role(completion.upwardIssuerOwnerRoleName),upwardIssuerLogin=role(completion.upwardIssuerLoginRoleName),outsideIssuerOwner=role(completion.outsideIssuerOwnerRoleName);
@@ -800,7 +801,7 @@ function createProductionArchiveSevenMaterial(text,nonce,isolation){
   ...completion.roles.map(row=>({name:row.name,oid:row.oid,login:row.login,limit:row.login?1:0,
    password:[runtime.name,observer.name].includes(row.name)?'scram':'absent',xmin:row.xmin}))];
  const roleCompletion={commitXid:completion.commitXid,databaseAcl:{after:completion.databaseAcl.after},roles:completion.roles,executorRoleName:completion.executorRoleName};
- let qualifiedMaterial=material(source,true,undefined,isolation?.baseline?.scope==='FROZEN_BACKUP'?undefined:isolation);
+ let qualifiedMaterial=material(source,true,undefined,frozen?undefined:isolation);
  if(isolation?.baseline?.syntheticExpenseMode==='recovery'){
   need(isolation.baseline.scope==='SYNTHETIC_TEST_ONLY'&&isolation.syntheticRecoverySource&&equal(isolation.syntheticRecoverySource,source),'PRODUCTION_INPUT');
   const ledger=require('./task16-backup-acl-baseline.cjs').syntheticRecoveryExpectedLedger(isolation.baseline,isolation.identity,isolation.syntheticRecoverySource,262);
@@ -808,7 +809,7 @@ function createProductionArchiveSevenMaterial(text,nonce,isolation){
  }
  const input={source,id,ordinary,runtime,observer,roleCompletion,competition:false,production:true,material:qualifiedMaterial,
   recoveryLedger:isolation?.baseline?.syntheticExpenseMode==='recovery'};
- if(isolation?.baseline?.scope==='FROZEN_BACKUP'){
+ if(frozen){
   need(isolation.baseline.runtimeName===ordinary.name&&isolation.identity.ownerOid===id.ownerOid&&
    isolation.identity.databaseOid===id.databaseOid&&isolation.identity.systemIdentifier===id.systemIdentifier,'PRODUCTION_INPUT');
   input.frozenBackupReaderOid=require('./task16-backup-acl-baseline.cjs').requireBackupReaderOid(isolation.readerProof,isolation.baseline,isolation.identity);
