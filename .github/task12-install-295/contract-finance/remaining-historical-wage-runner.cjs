@@ -23,8 +23,11 @@ async function runHistoricalWage(context,receipt,source){
    endpoint.pathname==='/'+database&&database==='jg_task01_'+runId.replaceAll('-','')&&
    endpoint.searchParams.get('sslmode')==='require'&&endpoint.searchParams.get('sslaccept')==='strict'&&
    endpoint.searchParams.get('sslcert')===path.join(workDir,'ca.crt'),'HISTORICAL_WAGE_295_IDENTITY');
+ const ownerPrivileges=count===354?`current_user::regrole::oid<>10 AND
+  EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))`
+  :'current_user::regrole::oid=10';
  const ownerProof=await context.sql(`SELECT (current_user=session_user AND current_user='jg_task01_owner'
-  AND current_user::regrole::oid=10 AND EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND datdba=10)
+  AND ${ownerPrivileges} AND EXISTS(SELECT 1 FROM pg_database WHERE datname=current_database() AND datdba=current_user::regrole::oid)
   AND (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()))::text`);
  assert.equal(ownerProof.stdout.trim(),'true','HISTORICAL_WAGE_295_OWNER_TLS');
  endpoint.searchParams.delete('connection_limit');

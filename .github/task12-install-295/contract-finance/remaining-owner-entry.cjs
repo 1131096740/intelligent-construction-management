@@ -1,7 +1,6 @@
 'use strict';
 
 const assert=require('node:assert/strict');
-const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {readFileSync}=require('node:fs');
 const {admitSource}=require('./install-only292.cjs');
@@ -30,21 +29,8 @@ const count=expense?expense.count:historicalSettlement?334:upwardArchive?332:pay
 const receipt={schemaVersion:1,purpose:'REMAINING_OWNER_EXACT_'+count,lane,sourceSha:source.sourceSha,
   migrationSha256:current?source.tails.at(-1).sha256:digest,business:'NOT_ENTERED',stages:['INPUTS'],status:'STOPPED'};
 
-function getFixturePeer(context){
-  const {database,ownerUrl,runId,workDir}=context;
-  const owner=new URL(ownerUrl);
-  assert.equal(database,'jg_task01_'+runId.replaceAll('-',''));
-  assert.equal(owner.pathname,'/'+database);
-  assert.equal(owner.username,'jg_task01_owner');
-  const peer=sql=>execFileSync('/usr/bin/psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1',
-    '-h',workDir+'/socket','-p',owner.port,'-U','postgres','-d',database],{
-    input:sql,encoding:'utf8',timeout:15_000,env:{PATH:'/usr/bin:/bin',LANG:'C'}
-  }).trim();
-  assert.equal(peer("SELECT system_user='peer:postgres' AND current_user::regrole::oid=10;"),'t');
-  return peer;
-}
-
 async function consumeOperatingLedger(context){
+  const {getFixturePeer}=require('./finance-adjacent-payment-353.cjs');
   const peer=getFixturePeer(context);
   const access=`SELECT pg_has_role('jg_task01_owner','jg_pol275_owner','MEMBER'),
     pg_has_role('jg_task01_owner','jg_pol275_runtime','MEMBER'),
@@ -67,6 +53,7 @@ async function consumeOperatingLedger(context){
 }
 
 async function consumePayableSettlement(context){
+  const {getFixturePeer}=require('./finance-adjacent-payment-353.cjs');
   const peer=getFixturePeer(context);
   const role='jg_payment_execution_payer_issuer';
   const access=`SELECT pg_has_role('jg_task01_owner','${role}','MEMBER');`;
@@ -81,6 +68,7 @@ async function consumePayableSettlement(context){
 }
 
 async function consumeParticipantHistory(context){
+  const {getFixturePeer}=require('./finance-adjacent-payment-353.cjs');
   const peer=getFixturePeer(context);
   const role='pol284_runtime_'+context.runId.replaceAll('-','').slice(0,16);
   assert.match(role,/^pol284_runtime_[a-f0-9]{16}$/u);
@@ -100,10 +88,17 @@ async function consumeParticipantHistory(context){
   }
 }
 
+async function consumeSeededHistory(context){
+  const {withFixtureReplicationRole}=require('./finance-adjacent-payment-353.cjs');
+  await withFixtureReplicationRole(context,()=>consume(context,receipt,lane));
+}
+
 const ownerFixtures={
+  'fund-movement':consumeSeededHistory,
   'operating-ledger':consumeOperatingLedger,
   'participant-history':consumeParticipantHistory,
   'payable-settlement':consumePayableSettlement,
+  pol215:consumeSeededHistory,
 };
 
 function assertExpenseForward(){

@@ -51,7 +51,12 @@ async function main(){
   if(upwardArchive) require('./upward-archive-332-profile.cjs').assertSource(source,source.sourceSha,final);
   historical?.assertSource(source,final);
   receipt.input=admitSource(root,root+'/source/services/api/prisma',root+'/source-seal.txt');
-  const consume=context=>runHistoricalWage(context,receipt,source);
+  const consume=context=>{
+    const run=()=>runHistoricalWage(context,receipt,source);
+    if(!voucher) return run();
+    const {withFixtureReplicationRole}=require('./finance-adjacent-payment-353.cjs');
+    return withFixtureReplicationRole(context,run);
+  };
   if(expense) {
     await expense.install(receipt,source,consume);
   } else if(current){

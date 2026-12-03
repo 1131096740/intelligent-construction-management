@@ -1,8 +1,36 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
 const fs=require('node:fs');
 const {createHash}=require('node:crypto');
 const {runPostBusinessChecks,runGuardedConsumer}=require('./issue-ordered/post-business-checks.cjs');
+
+function getFixturePeer({database,ownerUrl,runId,workDir}) {
+  const owner=new URL(ownerUrl);
+  assert.equal(database,'jg_task01_'+runId.replaceAll('-',''));
+  assert.equal(owner.pathname,'/'+database);
+  assert.equal(owner.username,'jg_task01_owner');
+  const peer=sql=>execFileSync('/usr/bin/psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1',
+    '-h',workDir+'/socket','-p',owner.port,'-U','postgres','-d',database],{
+    input:sql,encoding:'utf8',timeout:15_000,env:{PATH:'/usr/bin:/bin',LANG:'C'}
+  }).trim();
+  assert.equal(peer("SELECT system_user='peer:postgres' AND current_user::regrole::oid=10;"),'t');
+  return peer;
+}
+
+async function withFixtureReplicationRole(context,business) {
+  const peer=getFixturePeer(context);
+  const access="SELECT has_parameter_privilege('jg_task01_owner','session_replication_role','SET');";
+  assert.equal(peer(access),'f','FIXTURE_REPLICATION_ROLE_PREIMAGE');
+  peer('GRANT SET ON PARAMETER session_replication_role TO jg_task01_owner;');
+  try {
+    return await business();
+  } finally {
+    peer('REVOKE SET ON PARAMETER session_replication_role FROM jg_task01_owner;');
+    assert.equal(peer(access),'f','FIXTURE_REPLICATION_ROLE_RESTORED');
+  }
+}
+
 async function withPaymentRefund353(context,receipt,profile,business) {
   const sql=context.sql;
   let roleMayExist=false, grantsBefore, guardsBefore;
@@ -62,4 +90,4 @@ async function withPaymentRefund353(context,receipt,profile,business) {
     await runPostBusinessChecks(receipt,checks,()=>{});
   });
 }
-module.exports={withPaymentRefund353};
+module.exports={getFixturePeer,withFixtureReplicationRole,withPaymentRefund353};
