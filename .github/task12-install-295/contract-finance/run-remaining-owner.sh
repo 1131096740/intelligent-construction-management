@@ -161,6 +161,12 @@ if (( count >= 346 )); then
     --mount "type=bind,src=$plan/bank/migration-inputs-346.cjs,dst=/qualification/migration-inputs-346.cjs,readonly")
 fi
 while IFS=$'\t' read -r source relative; do
+  if [[ $count == 354 && ${7-} != --host-only && ${GITHUB_ACTIONS:-} == true && $(uname -s) == Linux && $relative == prisma/migrations/*/migration.sql ]]; then
+    archive_fixture="$work/$relative"
+    mkdir -p "$(dirname "$archive_fixture")"
+    sudo -n install -m 0644 -o root -g root -- "$source" "$archive_fixture"
+    source=$archive_fixture
+  fi
   args+=(--mount "type=bind,src=$source,dst=/qualification/workspace/services/api/$relative,readonly")
 done < "$work/fixture-mounts.tsv"
 if [[ ${7-} == --host-only ]]; then
