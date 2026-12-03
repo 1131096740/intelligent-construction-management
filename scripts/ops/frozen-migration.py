@@ -684,6 +684,10 @@ def capture_frozen_cos(guard, candidate, inventory, backup_root, restore_root, i
             'uniqueObjectCount': result['uniqueObjectCount']}
 
 
+class _RestoreInterrupted(Exception):
+    pass
+
+
 def interruptible_restore(fn):
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
@@ -698,11 +702,14 @@ def interruptible_restore(fn):
                 state['pending'] = True
                 return
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            raise InterruptedError('isolated restore interrupted; outcome unknown')
+            # subprocess selectors catch InterruptedError while polling pipes.
+            raise _RestoreInterrupted()
         signal.signal(signal.SIGTERM, interrupt)
         try:
             kwargs['_interrupt_state'] = state
             return fn(*args, **kwargs)
+        except _RestoreInterrupted:
+            raise InterruptedError('isolated restore interrupted; outcome unknown') from None
         finally:
             signal.signal(signal.SIGTERM, previous)
     return wrapped

@@ -903,16 +903,29 @@ from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('frozen',sys.argv[1]); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 real_popen=subprocess.Popen
+poll_factory=subprocess._PopenSelector._selector_cls
+class ReadyPoll:
+ def __init__(self):
+  self.inner=poll_factory()
+  self.ready=False
+ def __getattr__(self,name): return getattr(self.inner,name)
+ def poll(self,timeout):
+  if not self.ready:
+   self.ready=True
+   print('POLL_READY',flush=True)
+  return self.inner.poll(timeout)
 def launch(*args,**kwargs):
  p=real_popen(['/bin/sleep','60'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
  print(p.pid,flush=True); return p
-with patch.object(m.shutil,'which',return_value='/node'), patch.object(m,'private_file_sha256',return_value='a'*64), patch.object(m.subprocess,'Popen',side_effect=launch), patch.object(m.subprocess,'run',return_value=subprocess.CompletedProcess([],0,b'')):
+with patch.object(m.shutil,'which',return_value='/node'), patch.object(m,'private_file_sha256',return_value='a'*64), patch.object(m.subprocess,'Popen',side_effect=launch), patch.object(m.subprocess,'run',return_value=subprocess.CompletedProcess([],0,b'')), patch.object(subprocess._PopenSelector,'_selector_cls',ReadyPoll):
  try: m.observe_isolated_database_restore(lambda:None,'a'*40,'/dump','/globals','/catalog')
  except InterruptedError: print('INTERRUPTED_UNKNOWN',flush=True)
 '''
         parent = subprocess.Popen([sys.executable, '-c', program, str(Path(__file__).with_name('frozen-migration.py'))], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        child_pid = None
         try:
             child_pid = int(parent.stdout.readline().strip())
+            self.assertEqual(parent.stdout.readline().strip(), 'POLL_READY')
             os.kill(parent.pid, m.signal.SIGTERM)
             output, _ = parent.communicate(timeout=15)
             self.assertEqual(parent.returncode, 0)
@@ -922,6 +935,9 @@ with patch.object(m.shutil,'which',return_value='/node'), patch.object(m,'privat
             if parent.poll() is None:
                 parent.kill()
                 parent.wait()
+                if child_pid is not None:
+                    try: os.killpg(child_pid, m.signal.SIGKILL)
+                    except ProcessLookupError: pass
 
     def test_restore_real_timeout_terminates_child_and_reports_unknown(self):
         real_popen = subprocess.Popen
