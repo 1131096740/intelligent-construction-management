@@ -531,6 +531,13 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   const mobilePayment = page.locator("article.business-mobile-card").filter({ hasText: "LXFK-E2E-001" });
   await expect(mobilePayment).toBeVisible();
   await expect(mobilePayment.getByText("实付 ¥2,200.00 / 退款 ¥0.00 / 剩余 ¥2,200.00", { exact: true })).toBeVisible();
+  const paymentFilters = page.getByRole("button", { name: "筛选", exact: true });
+  await expect(paymentFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeHidden();
+  await paymentFilters.click();
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeVisible();
+  await page.getByRole("button", { name: "收起筛选", exact: true }).click();
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeHidden();
   await page.screenshot({
     path: path.join(testInfo.outputDir, "spot-procurement-payment-workbench-390x844.png"),
     fullPage: true

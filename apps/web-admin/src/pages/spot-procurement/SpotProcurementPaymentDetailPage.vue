@@ -5,6 +5,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   abandonSpotProcurementPaymentDraft,
@@ -1927,7 +1928,7 @@ watch(
     <template v-else-if="detail && payment">
       <header class="payment-detail-header">
         <div class="payment-detail-header__main">
-          <span class="payment-detail-header__code">{{ payment.code }}</span>
+          <span class="payment-detail-header__code">{{ payment.code }} · {{ payment.project.name }}</span>
           <div class="payment-detail-header__title-row">
             <h1>项目零星付款申请单</h1>
             <BusinessStatusText
@@ -1935,8 +1936,7 @@ watch(
               :semantic="spotPaymentStatusSemantic(payment.status)"
             />
           </div>
-          <dl class="payment-detail-header__facts">
-            <div><dt>审批金额</dt><dd>{{ money(payment.approvalAmountCents) }}</dd></div>
+          <dl class="payment-detail-header__context">
             <div><dt>责任人</dt><dd>{{ payment.handler.name }}</dd></div>
             <div><dt>当前节点</dt><dd>{{ detail.approval.currentNodeName }}</dd></div>
             <div><dt>下一步</dt><dd>{{ nextStepLabel }}</dd></div>
@@ -1957,6 +1957,12 @@ watch(
           </t-button>
         </div>
       </header>
+      <dl class="detail-grid payment-facts">
+        <div v-if="isRealPayment"><dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd></div>
+        <div><dt>审批金额</dt><dd>{{ money(payment.approvalAmountCents) }}</dd></div>
+        <div v-if="isRealPayment"><dt>累计实付</dt><dd>{{ money(payment.actualPaidAmountCents) }}</dd></div>
+        <div v-if="isRealPayment"><dt>剩余待付</dt><dd>{{ money(payment.remainingAmountCents) }}</dd></div>
+      </dl>
       <t-alert
         v-if="actionMessage"
         :theme="actionState"
@@ -1970,18 +1976,11 @@ watch(
         title="历史付款单据"
         message="此记录保留原历史口径供查阅。新的 A5 付款申请不再使用供应商余额抵扣或结构化票据字段。"
       />
-      <t-tabs
-        v-model="activeTab"
-        class="detail-tabs"
-        @change="selectPaymentTab"
-      >
-        <t-tab-panel
-          v-for="tab in spotPaymentDetailTabs"
-          :key="tab.value"
-          :value="tab.value"
-          :label="tab.label"
-        />
-      </t-tabs>
+      <JgDetailTabs
+        :model-value="activeTab"
+        :tabs="spotPaymentDetailTabs"
+        @update:model-value="selectPaymentTab"
+      />
 
       <section
         v-if="activeTab === 'current'"
@@ -2056,6 +2055,7 @@ watch(
         </dl>
         <section>
           <h3>付款材料明细</h3><t-table
+            class="jg-table-region jg-table-region--standard"
             v-if="detail.materials?.length"
             row-key="id"
             size="small"
@@ -2077,6 +2077,7 @@ watch(
         </section>
         <section>
           <h3>收款渠道（已脱敏）</h3><t-table
+            class="jg-table-region jg-table-region--standard"
             v-if="detail.paymentChannels?.length"
             row-key="id"
             size="small"
@@ -2197,6 +2198,7 @@ watch(
           <h3>逐笔实际付款</h3>
           <p>原债公司：{{ detail.originalDebtorCompanyName ?? "待核对" }}</p>
           <t-table
+            class="jg-table-region jg-table-region--standard"
             v-if="detail.executions.length"
             row-key="id"
             size="small"
@@ -2292,6 +2294,7 @@ watch(
             <div><dt>A4 审批时间</dt><dd>{{ dateTime(detail.procurementVersion.approvedAt) }}</dd></div>
           </dl>
           <t-table
+            class="jg-table-region jg-table-region--standard"
             v-if="detail.procurementMaterials?.length"
             row-key="id"
             size="small"
@@ -2347,6 +2350,7 @@ watch(
           下载付款审批单
         </t-button>
         <t-table
+            class="jg-table-region jg-table-region--standard"
           v-if="detail.archives?.length"
           row-key="id"
           size="small"
@@ -2573,8 +2577,122 @@ watch(
 </template>
 
 <style scoped>
-.payment-detail-header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--jg-space-xl);padding-bottom:var(--jg-space-lg);border-bottom:var(--jg-border-width-base) solid var(--jg-color-border)}.payment-detail-header__main{display:grid;min-width:0;flex:1;gap:var(--jg-space-xs)}.payment-detail-header__code{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta);font-weight:var(--jg-font-weight-semibold)}.payment-detail-header__title-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--jg-space-md)}.payment-detail-header__title-row h1{margin:0;color:var(--jg-color-text-primary);font-size:var(--jg-font-size-page-title);line-height:var(--jg-line-height-title)}.payment-detail-header__facts{display:flex;flex-wrap:wrap;gap:var(--jg-space-xl);margin:var(--jg-space-md) 0 0}.payment-detail-header__facts>div{display:grid;min-width:132px;gap:var(--jg-space-xs)}.payment-detail-header__facts dt{color:var(--jg-color-text-muted);font-size:var(--jg-font-size-meta)}.payment-detail-header__facts dd{margin:0;color:var(--jg-color-text-secondary);font-weight:var(--jg-font-weight-medium)}.payment-detail-header__actions{display:flex;flex:0 0 auto;flex-wrap:wrap;gap:var(--jg-space-sm)}
-.spot-payment-detail,.detail-panel,.edit-form,.edit-section{display:grid;gap:var(--jg-space-lg);min-width:0;color:var(--jg-color-text-primary)}.detail-tabs{margin-top:var(--jg-space-lg)}.detail-panel{padding-top:var(--jg-space-md)}.detail-panel>header h2,.detail-panel>header p,.detail-panel h3,.edit-section h3,.edit-section p{margin:0}.detail-panel>header p,.edit-section p{margin-top:var(--jg-space-xs);color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.detail-grid,.edit-form__grid,.payment-line__fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--jg-space-md)}.detail-grid{margin:0}.detail-grid>div,.payment-line,.payment-channel{display:grid;gap:var(--jg-space-xs);padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}.detail-grid dt,.edit-form label>span,.merchant-suggestions>span{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.detail-grid dd{margin:0}.detail-panel>section{display:grid;gap:var(--jg-space-md)}.action-buttons,.merchant-suggestions{display:flex;flex-wrap:wrap;gap:var(--jg-space-sm);align-items:center}.edit-section{padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel)}.payment-channel__head{display:flex;align-items:center;justify-content:space-between;gap:var(--jg-space-sm)}.edit-form label{display:grid;gap:var(--jg-space-xs)}small{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}
-.payment-review-confirmation__field{display:grid;gap:var(--jg-space-sm)}.payment-review-confirmation__field>span{color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-body);font-weight:var(--jg-font-weight-medium)}
-@media(max-width:720px){.payment-detail-header{flex-direction:column}.payment-detail-header__actions{width:100%}}
+.payment-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-lg);
+  padding-bottom: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.payment-detail-header__main {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: var(--jg-space-xs);
+}
+.payment-detail-header__code {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+.payment-detail-header__title-row,
+.payment-detail-header__context,
+.payment-detail-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+.payment-detail-header__title-row h1 {
+  margin: 0;
+  font-size: var(--jg-font-size-page-title);
+  line-height: var(--jg-line-height-title);
+  overflow-wrap: anywhere;
+}
+.payment-detail-header__context {
+  margin: var(--jg-space-sm) 0 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.payment-detail-header__context > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+.payment-detail-header__context dd { margin: 0; overflow-wrap: anywhere; }
+.payment-detail-header__context dt { color: var(--jg-color-text-tertiary); }
+
+.spot-payment-detail,
+.detail-panel,
+.detail-panel > section,
+.edit-form,
+.edit-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+}
+.detail-panel > header h2,
+.detail-panel > header p,
+.detail-panel h3,
+.edit-section h3,
+.edit-section p { margin: 0; }
+.detail-panel > header h2,
+.detail-panel h3 { font-size: var(--jg-font-size-section-title); }
+.detail-panel > header p,
+.edit-section p {
+  margin-top: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+.detail-grid > div,
+.edit-section {
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+.detail-grid dt,
+.edit-form label > span,
+small {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.detail-grid dd {
+  margin: var(--jg-space-xs) 0 0;
+  overflow-wrap: anywhere;
+}
+.payment-facts dd {
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  align-items: center;
+}
+.edit-form label { display: grid; gap: var(--jg-space-xs); }
+.payment-review-confirmation__field { display: grid; gap: var(--jg-space-sm); }
+.payment-review-confirmation__field > span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+@media (max-width: 720px) {
+  .payment-detail-header { flex-direction: column; }
+  .payment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>
