@@ -219,14 +219,15 @@ test("委托新建仍从当前服务端职责选择其受托人", async ({ page 
   await screenshot(page, "审批委托-新建临时委托-390");
 });
 
-test("员工抽屉维持岗位可见范围，搜索结果回原资料入口", async ({ page }) => {
-  await useOriginalRoutes(page, ["employee"]);
+test("财务员抽屉维持岗位可见范围，搜索结果回原资料入口", async ({ page }) => {
+  await useOriginalRoutes(page, ["finance_staff"]);
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "/首页");
   await page.getByRole("button", { name: "打开导航" }).click();
   const drawer = page.getByRole("dialog", { name: "业务导航" });
   await expect(drawer.getByRole("link", { name: "审计日志", exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole("link", { name: "系统配置", exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole("link", { name: "员工管理", exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole("link", { name: "系统配置", exact: true })).toBeVisible();
   await drawer.getByRole("link", { name: "全局搜索", exact: true }).click();
   await expect(page.getByText("资料 2 条", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "搜索关键词" }).fill("DA-001");
