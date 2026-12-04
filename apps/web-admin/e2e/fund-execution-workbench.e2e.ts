@@ -34,7 +34,10 @@ test("资金执行案件响应丢失重试复用幂等键", async ({ page }) => 
 
   await page.getByRole("button", { name: "创建待分类案件" }).click();
   await expect.poll(() => createRequests).toHaveLength(2);
-  await expect(page.getByText("资金案件 2026-09-01-001", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "资金案件 2026-09-01-001", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileCase = page.getByRole("article").filter({ hasText: "资金案件 2026-09-01-001" });
+  await expect(mobileCase.getByRole("button", { name: "查看案件" })).toBeVisible();
 
   expect(createRequests[0]?.idempotencyKey).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
