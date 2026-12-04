@@ -146,7 +146,7 @@ onMounted(load);
 </script>
 <template>
   <section class="procurement-detail">
-    <router-link to="/综合采购申请">
+    <router-link class="procurement-detail__back" to="/综合采购申请">
       返回综合采购申请
     </router-link>
     <JgResultState
@@ -241,17 +241,26 @@ onMounted(load);
           theme="error"
           :message="error"
         />
-        <t-card title="申请内容">
-          <p>所属项目：{{ detail.projectName }}</p><p>费用承担公司：{{ detail.companyName ?? "待明确" }}</p><p>类别：{{ detail.categoryLabel }}</p><p>用途：{{ detail.reason }}</p><p v-if="detail.currentNodeName">
-            当前办理：{{ detail.currentNodeName }}
-          </p>
+        <t-card class="procurement-panel">
+          <template #title><h2>申请内容</h2></template>
+          <dl class="procurement-facts">
+            <div><dt>所属项目</dt><dd>{{ detail.projectName }}</dd></div>
+            <div><dt>费用承担公司</dt><dd>{{ detail.companyName ?? "待明确" }}</dd></div>
+            <div><dt>类别</dt><dd>{{ detail.categoryLabel }}</dd></div>
+            <div v-if="detail.currentNodeName"><dt>当前办理</dt><dd>{{ detail.currentNodeName }}</dd></div>
+            <div class="procurement-facts__wide"><dt>用途</dt><dd>{{ detail.reason || "未填写" }}</dd></div>
+          </dl>
         </t-card>
         <t-card
           v-if="detail.requestProtocolVersion === 2"
-          title="采购需求清单"
+          class="procurement-panel"
         >
-          <p>以下为申请预计内容，未定项保持空白；实际采购数量和金额由人员核对，不因与预计不同而自动阻止。此申请不办理收货。</p>
-          <p>已知行预计小计：{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : `${detail.lineSummary.knownLineEstimatedSubtotal} 元` }}；未定 {{ detail.lineSummary?.unknownLineCount ?? "待核对" }} 行。整单独立预计金额单独填写，均仅供人员核对。</p>
+          <template #title><h2>采购需求清单</h2></template>
+          <p class="procurement-panel__description">预计内容供核对，未定项可留空。实际采购数量和金额通过采购批次登记。</p>
+          <dl class="procurement-facts procurement-facts--summary">
+            <div><dt>已知行预计小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : `${detail.lineSummary.knownLineEstimatedSubtotal} 元` }}</dd></div>
+            <div><dt>未定行数</dt><dd>{{ detail.lineSummary?.unknownLineCount ?? "待核对" }}</dd></div>
+          </dl>
           <GeneralProcurementRequestGrid
             :definition="detail.entryDefinition"
             :lines="detail.lines ?? []"
@@ -265,8 +274,9 @@ onMounted(load);
         </t-card>
         <t-card
           v-if="detail.archive"
-          title="归档资料"
+          class="procurement-panel"
         >
+          <template #title><h2>归档资料</h2></template>
           <p>{{ detail.archive.note }}</p><p>{{ detail.archive.fileName }} · {{ date(detail.archive.archivedAt) }}</p><t-button
             theme="default"
             @click="downloadVisible = true"
@@ -276,9 +286,14 @@ onMounted(load);
         </t-card>
         <t-card
           v-if="detail.status === 'archived'"
-          title="付款进度"
+          class="procurement-panel"
         >
-          <p>已申请付款：{{ money(detail.paymentSummary.reservedAmountCents) }} · 还可申请：{{ money(detail.paymentSummary.availableAmountCents) }}</p><p>付款申请通过后，由财务按原流程付款并登记凭证。</p><div
+          <template #title><h2>付款进度</h2></template>
+          <dl class="procurement-facts procurement-facts--summary">
+            <div><dt>已申请付款</dt><dd>{{ money(detail.paymentSummary.reservedAmountCents) }}</dd></div>
+            <div><dt>还可申请</dt><dd>{{ money(detail.paymentSummary.availableAmountCents) }}</dd></div>
+          </dl>
+          <p>付款审批通过后，由财务付款并登记凭证。</p><div
             v-for="item in detail.payments"
             :key="item.id"
             class="procurement-payment-row"
@@ -298,7 +313,8 @@ onMounted(load);
             </t-button>
           </div>
         </t-card>
-        <t-card title="审批与提交记录">
+        <t-card class="procurement-panel">
+          <template #title><h2>审批与提交记录</h2></template>
           <p v-if="!detail.approvals.length">
             尚未提交审批。
           </p><section
@@ -507,10 +523,47 @@ onMounted(load);
 .procurement-detail, .procurement-form { display: grid; min-width: 0; gap: var(--jg-space-md); }
 .procurement-detail { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
 .procurement-detail > * { min-width: 0; max-width: 100%; }
+.procurement-detail__back {
+  justify-self: start;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.procurement-detail :deep(.business-detail-header__title-row) { flex-wrap: wrap; }
+.procurement-detail :deep(.business-detail-header dd) { overflow-wrap: anywhere; }
 .procurement-detail :deep(.jg-result-state) { grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 100%; }
 .procurement-detail :deep(.jg-result-state > *) { min-width: 0; max-width: 100%; }
 .procurement-detail p { overflow-wrap: anywhere; }
+.procurement-panel h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+.procurement-panel__description {
+  margin: 0 0 var(--jg-space-md);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.procurement-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+.procurement-facts--summary { margin-bottom: var(--jg-space-md); }
+.procurement-facts > div {
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-secondary);
+}
+.procurement-facts__wide { grid-column: 1 / -1; }
+.procurement-facts dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.procurement-facts dd { margin: var(--jg-space-xs) 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .procurement-form label { display: grid; gap: var(--jg-space-xs); }
 .procurement-round, .procurement-payment-row { padding-block: var(--jg-space-sm); border-bottom: 1px solid var(--jg-color-border); overflow-wrap: anywhere; }
+.procurement-round h3 { margin: 0; font-size: var(--jg-font-size-body); }
 .procurement-payment-row { display: flex; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .procurement-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>
