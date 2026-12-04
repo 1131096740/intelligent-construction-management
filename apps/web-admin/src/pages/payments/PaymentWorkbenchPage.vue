@@ -2,7 +2,6 @@
   <section class="payment-workbench-page jg-responsive-flow">
     <BusinessPageHeader
       title="付款工作台"
-      description="选择有效付款来源，录入本次申请金额，并在提交前完成付款事实复核。"
     >
       <template #actions>
         <t-button
@@ -13,6 +12,12 @@
         </t-button>
       </template>
     </BusinessPageHeader>
+
+    <nav class="payment-workbench-nav" aria-label="付款申请分区">
+      <a href="#create-payment-title">付款依据</a>
+      <a href="#payment-request-fields">申请信息</a>
+      <a href="#payment-request-review">核对申请</a>
+    </nav>
 
     <BusinessFeedback
       v-if="message"
@@ -57,10 +62,10 @@
             :disabled="loadingProjects || projectSelectOptions.length === 0"
             @change="loadPaymentContracts"
           />
-          <small>仅显示当前账号有权发起付款的项目。</small>
+
         </label>
 
-        <label class="create-field create-field--wide">
+        <label class="create-field">
           <span>合同 <b aria-hidden="true">*</b></span>
           <t-select
             v-model="createForm.contractOptionValue"
@@ -163,6 +168,8 @@
           <small>{{ paymentStageHint }}</small>
         </label>
 
+        <h3 id="payment-request-fields" class="create-grid__section-heading">申请信息</h3>
+
         <template v-if="textAgreement">
           <label class="create-field create-field--wide">
             <span>付款事项 <b aria-hidden="true">*</b></span>
@@ -180,7 +187,7 @@
             v-model="createForm.code"
             placeholder="FK-2026-007"
           />
-          <small>编号将作为付款申请的业务识别码。</small>
+
         </label>
 
         <MoneyInput
@@ -332,7 +339,7 @@
       note="额度、已付与待付金额来自系统校验；提交时会再次核对。"
     />
 
-    <footer class="create-actions">
+    <footer id="payment-request-review" class="create-actions">
       <div>
         <strong>提交前检查</strong>
         <span>{{ submitDisabledReason || "信息已具备，可以提交并完成最终校验。" }}</span>
@@ -989,15 +996,49 @@ onMounted(() => {
   color: var(--jg-color-text-primary);
 }
 
-.create-panel,
 .payment-confirmation-summary {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
 }
 
+.payment-workbench-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.payment-workbench-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--jg-color-brand);
+  text-decoration: none;
+}
+
+.payment-workbench-nav a:hover {
+  text-decoration: underline;
+}
+
 .create-panel {
-  padding: var(--jg-space-lg);
+  min-width: 0;
+  padding-block: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.create-grid__section-heading {
+  grid-column: 1 / -1;
+  margin: var(--jg-space-sm) 0 0;
+  padding-block-start: var(--jg-space-lg);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-size: var(--jg-font-size-section-title);
+}
+
+#create-payment-title,
+#payment-request-fields,
+#payment-request-review {
+  scroll-margin-block-start: var(--jg-space-xl);
 }
 
 .section-heading {
@@ -1052,7 +1093,6 @@ onMounted(() => {
 }
 
 .create-field small {
-  min-height: var(--jg-space-lg);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   overflow-wrap: anywhere;
@@ -1081,6 +1121,7 @@ onMounted(() => {
 
 .signed-settlement-basis {
   display: grid;
+  grid-column: 1 / -1;
   gap: var(--jg-space-sm);
   margin-top: var(--jg-space-lg);
   padding: var(--jg-space-md);
@@ -1277,7 +1318,7 @@ onMounted(() => {
   outline-offset: var(--jg-space-xs);
 }
 
-@media (max-width: 1100px) {
+@container jg-page (max-width: 920px) {
   .create-grid,
   .capacity-explanation {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1288,7 +1329,7 @@ onMounted(() => {
   }
 }
 
-@container jg-page (max-width: 720px) {
+@container jg-page (max-width: 580px) {
   .create-grid {
     grid-template-columns: minmax(0, 1fr);
   }

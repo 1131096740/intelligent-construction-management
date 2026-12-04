@@ -172,10 +172,10 @@ export function emptySettlementLedgerFilters(): SettlementLedgerFilters {
   };
 }
 
-export function filterSettlementLedgerRows(
-  rows: readonly SettlementLedgerRow[],
+export function filterSettlementLedgerRows<Row extends SettlementLedgerRow>(
+  rows: readonly Row[],
   filters: SettlementLedgerFilters
-): SettlementLedgerRow[] {
+): Row[] {
   return rows.filter((row) => {
     const statusText = `${row.currentNode} ${row.nextAction} ${row.returnReason}`;
     const keywordText = [
