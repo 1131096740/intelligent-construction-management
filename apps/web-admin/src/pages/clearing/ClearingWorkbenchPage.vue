@@ -4,6 +4,7 @@ import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@j
 import { computed, onMounted, reactive, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -34,7 +35,8 @@ import {
   CLEARING_AUTHORITY_EVENT_ENTRY_DEFINITION,
   CLEARING_CASE_ENTRY_DEFINITION,
   CLEARING_CONFIRMATION_ENTRY_DEFINITION,
-  CLEARING_EVENT_ENTRY_DEFINITION
+  CLEARING_EVENT_ENTRY_DEFINITION,
+  clearingCategoryLabel
 } from "./clearing-entry-definitions";
 import {
   clearingEventActions,
@@ -226,6 +228,36 @@ const confirmationEntryPayload = computed<BusinessEntryDraftPayload>({
   set: (payload) => assignStringValues(confirmationForm, payload.values)
 });
 
+const workflowLabels: Record<string, string> = {
+  draft: "草稿",
+  submitted: "已提交",
+  confirmed: "已确认",
+  returned: "已退回"
+};
+
+const caseOptions = computed(() => cases.value.map((item) => ({
+  value: item.id,
+  label: displaySubject(item)
+})));
+const eventActionEntries = [
+  { key: "edit", label: "修订", theme: undefined },
+  { key: "submit", label: "提交", theme: undefined },
+  { key: "attest", label: "实名核验", theme: undefined },
+  { key: "confirm", label: "确认", theme: "primary" },
+  { key: "return", label: "退回", theme: "warning" },
+  { key: "reopen", label: "重开", theme: undefined }
+] as const;
+
+function availableEventActions(event: ClearingEventReadModel) {
+  const allowed = clearingEventActions(event, capabilities.value);
+  return eventActionEntries.filter(({ key }) => allowed[key]);
+}
+
+function selectEventAction(key: typeof eventActionEntries[number]["key"], event: ClearingEventReadModel) {
+  if (key === "edit") openEventRevision(event);
+  else requestAction(key, event);
+}
+
 const caseColumns = [
   { colKey: "subject", title: "受控事项", minWidth: 180 },
   { colKey: "category", title: "分类", width: 140 },
@@ -285,7 +317,9 @@ async function loadAuthorityOptions() {
 
 async function changeProject() {
   detail.value = null;
+  allocationOptions.value = [];
   loading.value = true;
+  errorMessage.value = "";
   try {
     await Promise.all([loadCases(), loadAuthorityOptions()]);
   } catch (error) {
@@ -295,11 +329,21 @@ async function changeProject() {
   }
 }
 
-async function openCase(row: ClearingCaseReadModel) {
+function openCaseRow({ row }: { row: ClearingCaseReadModel }) {
+  void openCase(row.id);
+}
+
+async function openCase(caseId: unknown) {
+  if (typeof caseId !== "string" || loading.value) return;
   loading.value = true;
+  errorMessage.value = "";
+  detail.value = null;
+  allocationOptions.value = [];
   try {
-    detail.value = await fetchClearingCase(row.id);
-    allocationOptions.value = (await fetchClearingAllocationOptions(row.id)).options;
+    detail.value = await fetchClearingCase(caseId);
+    allocationOptions.value = (await fetchClearingAllocationOptions(caseId)).options;
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "载入清分事项失败");
   } finally {
     loading.value = false;
   }
@@ -627,34 +671,16 @@ function formatDate(value: string | null) {
 </script>
 
 <template>
-  <ContractRelationshipLedger
-    :project-id="selectedProjectId"
-    initial-section="settlements"
-  />
   <section class="clearing-workbench jg-responsive-detail">
-    <header class="page-head">
-      <div>
-        <span class="page-eyebrow">项目经营 · POL-11A</span>
-        <h1>清分工作台</h1>
-        <p>稳定事项与事件标识，版本只追加；正式确认只消费显式分配并投影到经营账。</p>
-      </div>
-      <t-space>
-        <t-button
-          :loading="loading"
-          variant="outline"
-          @click="loadInitial"
-        >
-          刷新
-        </t-button>
-        <t-button
-          v-if="capabilities.prepare"
-          theme="primary"
-          @click="openCaseCreate"
-        >
-          新建清分事项
-        </t-button>
-      </t-space>
-    </header>
+    <BusinessPageHeader
+      title="清分工作台"
+      description="查阅清分事项、办理清分事件，并核对各版本的确认时间。"
+    >
+      <template #actions>
+        <t-button :loading="loading" variant="outline" @click="loadInitial">刷新</t-button>
+        <t-button v-if="capabilities.prepare" theme="primary" @click="openCaseCreate">新建清分事项</t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -668,25 +694,49 @@ function formatDate(value: string | null) {
       title="项目与清分事项"
     >
       <div class="filters">
-        <t-select
-          v-model="selectedProjectId"
-          :options="projectOptions"
-          placeholder="选择项目"
-          @change="changeProject"
-        />
+        <label>
+          <span>项目</span>
+          <t-select
+            v-model="selectedProjectId"
+            :options="projectOptions"
+            :disabled="loading"
+            placeholder="选择授权项目"
+            @change="changeProject"
+          />
+        </label>
+        <label>
+          <span>清分事项</span>
+          <t-select
+            :value="detail?.id || ''"
+            :options="caseOptions"
+            :loading="loading"
+            :disabled="loading"
+            placeholder="选择现有清分事项"
+            @change="openCase"
+          />
+        </label>
       </div>
-      <t-table
-        row-key="id"
-        :columns="caseColumns"
-        :data="cases"
-        :loading="loading"
-        empty="暂无清分事项"
-        @row-click="openCase"
-      >
-        <template #subject="{ row }">
-          {{ displaySubject(row) }}
-        </template>
-      </t-table>
+      <div class="jg-table-region desktop-tables">
+        <t-table
+          row-key="id"
+          :columns="caseColumns"
+          :data="cases"
+          :loading="loading"
+          empty="暂无清分事项"
+          @row-click="openCaseRow"
+        >
+          <template #subject="{ row }">
+            <t-link
+              theme="primary"
+              :disabled="loading"
+              @click.stop="openCase(row.id)"
+            >
+              {{ displaySubject(row) }}
+            </t-link>
+          </template>
+        </t-table>
+      </div>
+
     </t-card>
 
     <t-card
@@ -703,102 +753,79 @@ function formatDate(value: string | null) {
           新增事件草稿
         </t-button>
       </template>
-      <t-descriptions
-        bordered
-        :column="2"
-      >
-        <t-descriptions-item
-          v-if="!detail.sourceDiscriminator"
-          label="项目"
-        >
-          {{ projectOptions.find((option) => option.value === detail?.projectId)?.label || "当前项目" }}
-        </t-descriptions-item>
-        <t-descriptions-item
-          v-if="!detail.sourceDiscriminator"
-          label="施工企业档案"
-        >
-          已按当前项目档案确认
-        </t-descriptions-item>
-        <t-descriptions-item
-          v-if="detail.sourceDiscriminator"
-          label="权威依据"
-        >
-          已按系统权威资料冻结
-        </t-descriptions-item>
-        <t-descriptions-item
-          v-if="detail.sourceDiscriminator"
-          label="来源"
-        >
-          {{ detail.sourceDiscriminator === "construction_enterprise_guarantee" ? "保证金义务" : "派驻工资" }}
-        </t-descriptions-item>
-        <t-descriptions-item
-          v-if="detail.sourceDiscriminator"
-          label="覆盖方式"
-        >
-          {{ detail.coverageKind === "ROLE_SUMMARY" ? "岗位汇总（不含人员）" : "人员明细（系统核验）" }}
-        </t-descriptions-item>
-        <t-descriptions-item label="权威毛额（元）">
-          {{ centsTextToYuanText(detail.authoritativeGrossCapCents) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="事项修订">
-          {{ detail.revision }}
-        </t-descriptions-item>
-      </t-descriptions>
-      <t-table
-        row-key="id"
-        :columns="eventColumns"
-        :data="detail.events"
-        empty="暂无清分事件"
-      >
-        <template #kind="{ row }">
-          {{ clearingKindLabel(row.kind) }}
-        </template>
-        <template #amount="{ row }">
-          {{ currentAmount(row) }}
-        </template>
-        <template #actions="{ row }">
-          <t-space break-line>
-            <t-link
-              v-if="row.workflowStatus === 'draft' && capabilities.prepare"
-              @click="openEventRevision(row)"
+      <dl class="case-facts">
+        <div v-if="!detail.sourceDiscriminator">
+          <dt>项目</dt>
+          <dd>{{ projectOptions.find((option) => option.value === detail?.projectId)?.label || "当前项目" }}</dd>
+        </div>
+        <div v-if="!detail.sourceDiscriminator">
+          <dt>施工企业档案</dt>
+          <dd>已按当前项目档案确认</dd>
+        </div>
+        <div v-if="detail.sourceDiscriminator">
+          <dt>权威依据</dt>
+          <dd>已按系统权威资料冻结</dd>
+        </div>
+        <div v-if="detail.sourceDiscriminator">
+          <dt>来源</dt>
+          <dd>{{ detail.sourceDiscriminator === "construction_enterprise_guarantee" ? "保证金义务" : "派驻工资" }}</dd>
+        </div>
+        <div v-if="detail.sourceDiscriminator">
+          <dt>覆盖方式</dt>
+          <dd>{{ detail.coverageKind === "ROLE_SUMMARY" ? "岗位汇总（不含人员）" : "人员明细（系统核验）" }}</dd>
+        </div>
+        <div>
+          <dt>权威毛额（元）</dt>
+          <dd>{{ centsTextToYuanText(detail.authoritativeGrossCapCents) }}</dd>
+        </div>
+        <div>
+          <dt>事项修订</dt>
+          <dd>{{ detail.revision }}</dd>
+        </div>
+      </dl>
+      <div class="jg-table-region desktop-tables">
+        <t-table row-key="id" :columns="eventColumns" :data="detail.events" empty="暂无清分事件">
+          <template #kind="{ row }">{{ clearingKindLabel(row.kind) }}</template>
+          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
+          <template #amount="{ row }">{{ currentAmount(row) }}</template>
+          <template #actions="{ row }">
+            <t-space break-line>
+              <t-link
+                v-for="action in availableEventActions(row)"
+                :key="action.key"
+                :theme="action.theme"
+                @click="selectEventAction(action.key, row)"
+              >
+                {{ action.label }}
+              </t-link>
+            </t-space>
+          </template>
+        </t-table>
+      </div>
+      <section class="compact-items fact-list" aria-label="清分事件">
+        <t-empty v-if="!detail.events.length" description="暂无清分事件" />
+        <article v-for="event in detail.events" :key="event.id" class="fact-card">
+          <div class="fact-heading">
+            <h3>{{ clearingKindLabel(event.kind) }}</h3>
+            <t-tag variant="light">{{ workflowLabels[event.workflowStatus] ?? event.workflowStatus }}</t-tag>
+          </div>
+          <dl class="card-fields">
+            <div><dt>当前金额（元）</dt><dd>{{ currentAmount(event) }}</dd></div>
+            <div><dt>修订</dt><dd>{{ event.revision }}</dd></div>
+          </dl>
+          <div v-if="availableEventActions(event).length" class="jg-responsive-actions">
+            <t-button
+              v-for="action in availableEventActions(event)"
+              :key="action.key"
+              :theme="action.key === 'confirm' ? 'primary' : 'default'"
+              variant="outline"
+              @click="selectEventAction(action.key, event)"
             >
-              修订
-            </t-link>
-            <t-link
-              v-if="clearingEventActions(row, capabilities).submit"
-              @click="requestAction('submit', row)"
-            >
-              提交
-            </t-link>
-            <t-link
-              v-if="clearingEventActions(row, capabilities).attest"
-              @click="requestAction('attest', row)"
-            >
-              实名核验
-            </t-link>
-            <t-link
-              v-if="clearingEventActions(row, capabilities).confirm"
-              theme="primary"
-              @click="requestAction('confirm', row)"
-            >
-              确认
-            </t-link>
-            <t-link
-              v-if="clearingEventActions(row, capabilities).return"
-              theme="warning"
-              @click="requestAction('return', row)"
-            >
-              退回
-            </t-link>
-            <t-link
-              v-if="clearingEventActions(row, capabilities).reopen"
-              @click="requestAction('reopen', row)"
-            >
-              重开
-            </t-link>
-          </t-space>
-        </template>
-      </t-table>
+              {{ action.label }}
+            </t-button>
+          </div>
+        </article>
+      </section>
     </t-card>
 
     <t-card
@@ -806,20 +833,30 @@ function formatDate(value: string | null) {
       class="panel"
       title="不可变版本时间线"
     >
-      <t-table
-        row-key="key"
-        :columns="timelineColumns"
-        :data="timeline"
-        empty="暂无版本记录"
-      >
-        <template #createdAt="{ row }">
-          {{ formatDate(row.createdAt) }}
-        </template>
-        <template #confirmedAt="{ row }">
-          {{ formatDate(row.confirmedAt) }}
-        </template>
-      </t-table>
+      <div class="jg-table-region desktop-tables">
+        <t-table row-key="key" :columns="timelineColumns" :data="timeline" empty="暂无版本记录">
+          <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
+          <template #createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
+          <template #confirmedAt="{ row }">{{ formatDate(row.confirmedAt) }}</template>
+        </t-table>
+      </div>
+      <ol class="compact-items fact-list">
+        <li v-if="!timeline.length"><t-empty description="暂无版本记录" /></li>
+        <li v-for="version in timeline" :key="version.key" class="fact-card">
+          <div class="fact-heading">
+            <h3>{{ version.kindLabel }} · 第 {{ version.versionNo }} 版</h3>
+            <t-tag variant="light">{{ workflowLabels[version.workflowStatus] ?? version.workflowStatus }}</t-tag>
+          </div>
+          <dl class="card-fields">
+            <div><dt>金额（元）</dt><dd>{{ centsTextToYuanText(version.amountCents) }}</dd></div>
+            <div><dt>创建时间</dt><dd>{{ formatDate(version.createdAt) }}</dd></div>
+            <div><dt>确认时间</dt><dd>{{ formatDate(version.confirmedAt) }}</dd></div>
+          </dl>
+        </li>
+      </ol>
     </t-card>
+
+    <ContractRelationshipLedger :project-id="selectedProjectId" initial-section="settlements" />
 
     <t-dialog
       v-model:visible="caseDialogVisible"
@@ -888,48 +925,44 @@ function formatDate(value: string | null) {
 
 <style scoped>
 .clearing-workbench,
-.confirmation-fields,
-.confirmation-fields label {
+.confirmation-fields {
   display: grid;
-  gap: var(--jg-space-md);
-}
-
-.clearing-workbench {
-  gap: var(--jg-space-xl);
-}
-
-.page-head,
-.filters {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: var(--jg-space-lg);
 }
 
-.page-head h1,
-.page-head p {
-  margin: 0;
-}
-
-.page-eyebrow,
-.confirmation-fields span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+.filters,
+.case-facts {
+  display: grid;
+  gap: var(--jg-space-md);
+  margin: 0 0 var(--jg-space-md);
 }
 
 .filters {
-  margin-bottom: var(--jg-space-md);
-  max-width: 420px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: var(--jg-layout-form-max-width);
 }
-
-.panel {
+.filters label { display: grid; gap: var(--jg-space-xs); }
+.case-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.case-facts > div,
+.fact-card {
   min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
 }
+dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.panel { min-width: 0; }
+.compact-items { display: none; }
+.fact-list { list-style: none; margin: 0; padding: 0; }
+.fact-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--jg-space-xs); }
+.fact-heading h3 { margin: 0; font-size: var(--jg-font-size-section-title); }
+.card-fields { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-sm) 0; }
+.card-fields > div { display: flex; justify-content: space-between; gap: var(--jg-space-sm); }
 
-@media (max-width: 768px) {
-  .page-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
+@media (max-width: 720px) {
+  .desktop-tables { display: none; }
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .compact-items { display: grid; gap: var(--jg-space-sm); }
 }
 </style>
