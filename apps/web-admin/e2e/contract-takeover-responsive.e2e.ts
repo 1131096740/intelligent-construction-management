@@ -980,7 +980,8 @@ test("表外历史实付由合同员和财务接续，主管退回后重新核�
         const opening = supervisor.getByRole("region", { name: "接管期初" });
         await expect(opening.getByText("15,000.00 元", { exact: true })).toBeVisible();
         await opening.scrollIntoViewIfNeeded();
-        await supervisor.screenshot({ path: testInfo.outputPath("446-opening-390.png") });
+        await expect(supervisor.locator(".t-dialog:visible")).toHaveCount(0);
+        await supervisor.screenshot({ path: testInfo.outputPath("446-opening-390.png"), animations: "disabled" });
         expect(submissions).toBe(2);
         expect(confirmations).toBe(2);
       } finally {
