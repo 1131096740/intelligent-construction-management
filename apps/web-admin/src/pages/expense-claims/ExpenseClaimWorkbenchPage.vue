@@ -78,7 +78,7 @@ const exportError = ref("");
 let latestRequest = 0;
 let displayedPosition: Pick<ExpenseLedgerPosition, "query" | "sort"> | undefined;
 
-const viewOptions = [
+const viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }> = [
   { label: "当前", value: "all" },
   { label: "我的草稿", value: "drafts" },
   { label: "审批中", value: "in_progress" },
@@ -401,18 +401,23 @@ onMounted(async () => {
     </template>
 
     <template #filters>
-      <t-tabs
-        v-model="view"
+      <div
+        class="jg-responsive-actions expense-claim-workbench__views"
+        role="group"
         aria-label="办理视图"
-        class="expense-claim-workbench__views"
       >
-        <t-tab-panel
+        <t-button
           v-for="option in viewOptions"
           :key="option.value"
-          :value="option.value"
-          :label="option.label"
-        />
-      </t-tabs>
+          variant="text"
+          :theme="view === option.value ? 'primary' : 'default'"
+          :aria-pressed="view === option.value"
+          :disabled="loading"
+          @click="view = option.value"
+        >
+          {{ option.label }}
+        </t-button>
+      </div>
       <t-card
         class="expense-claim-workbench__filters"
         :bordered="true"
@@ -621,6 +626,12 @@ onMounted(async () => {
 <style scoped>
 .expense-claim-workbench__views {
   margin-bottom: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.expense-claim-workbench__views :deep([aria-pressed="true"]) {
+  border-bottom: var(--jg-border-width-accent) solid var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .expense-claim-workbench__filters :deep(.t-card__body) {
@@ -667,6 +678,10 @@ onMounted(async () => {
 @container jg-workbench-shell (max-width: 480px) {
   .expense-claim-workbench__quick-filters {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expense-claim-workbench__filter-actions :deep(.t-button) {
+    padding-inline: var(--jg-space-sm);
   }
 }
 </style>

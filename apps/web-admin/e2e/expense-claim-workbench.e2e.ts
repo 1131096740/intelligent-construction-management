@@ -45,7 +45,7 @@ test("费用与报销台账在桌面和手机尺寸读取新域个人事实并�
     await expect(page.getByRole("term").filter({ hasText: "实际付款主体" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`expense-claim-detail-${width}.png`) });
   }
-  await page.getByRole("tab", { name: "费用明细", exact: true }).click();
+  await page.getByText("费用明细", { exact: true }).click();
   await expect(page.getByText("项目现场交通费", { exact: true })).toBeVisible();
   await expect(page.getByText("¥1,234.56", { exact: true }).last()).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -53,7 +53,7 @@ test("费用与报销台账在桌面和手机尺寸读取新域个人事实并�
   await expect(page.getByRole("textbox", { name: "关键词" })).toHaveValue("项目现场交通费");
   await expect(rowLink).toBeFocused();
 
-  await page.getByRole("tab", { name: "审批中", exact: true }).click();
+  await page.getByRole("button", { name: "审批中", exact: true }).press("Enter");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByRole("cell", { name: "BX-20260723-002", exact: true })).toBeVisible();
   await expect(initialRow).toHaveCount(0);
@@ -691,7 +691,10 @@ test("其他项目付款在三端读回计费结果并回链原费用单", async
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("¥700.00", { exact: true })).toBeVisible();
     await expect(dialog.getByText("¥300.00", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("首笔付款", { exact: true })).toBeVisible();
+    const paymentNote = width === 390
+      ? dialog.getByLabel("分次实付记录").getByText("首笔付款", { exact: true })
+      : dialog.getByRole("cell", { name: "首笔付款", exact: true });
+    await expect(paymentNote).toBeVisible();
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
     await page.screenshot({ path: testInfo.outputPath(`other-project-payment-detail-${width}.png`) });

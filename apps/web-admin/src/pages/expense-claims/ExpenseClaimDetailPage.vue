@@ -850,13 +850,14 @@ onMounted(() => void loadDetail());
           </router-link>
         </p>
         <JgPageHeader
+          class="expense-claim-detail__header"
           :business-code="detail.code"
           :title="title"
           :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status)"
           :status-tone="tone(detail.status)"
           :owner="detail.handledByNameSnapshot"
           :current-node="detail.approval?.currentNodeName ?? (isRetiredLoanDraft ? '历史草稿' : detail.status === 'draft' ? '待提交' : '流程已结束')"
-          :next-step="!isRetiredLoanDraft && detail.status === 'draft' ? '经办人提交' : '查看资金或审批进度'"
+          :next-step="!isRetiredLoanDraft && detail.status === 'draft' ? '经办人提交' : ''"
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
         >
           <template #actions>
@@ -1734,8 +1735,23 @@ onMounted(() => void loadDetail());
 }
 
 @container jg-page (max-width: 840px) {
-  .expense-claim-detail__business-fields {
+  .expense-claim-detail__business-fields,
+  .expense-claim-detail__header :deep(.business-detail-header__facts) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .expense-claim-detail__header :deep(.business-detail-header__main) {
+    width: 100%;
+  }
+
+  .expense-claim-detail__header :deep(.business-detail-header__facts) {
+    display: grid;
+    gap: var(--jg-space-md);
+  }
+
+  .expense-claim-detail__header :deep(.business-detail-header__facts div) {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }
 .expense-claim-detail__attachments { display: grid; gap: var(--jg-space-md); min-width: 0; }
