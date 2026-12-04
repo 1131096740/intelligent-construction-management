@@ -1565,8 +1565,13 @@ test("saves a four-place lump sum and both current-contract party names without 
   await amount.fill("1.5340");
   await amount.blur();
   const parties = page.getByRole("group", { name: "合同关键资料" });
-  await parties.getByRole("textbox", { name: "甲方", exact: true }).fill("当前单甲方名称");
-  await parties.getByRole("textbox", { name: "乙方", exact: true }).fill("当前单乙方名称");
+  const partyA = parties.getByRole("textbox", { name: "甲方", exact: true });
+  const partyB = parties.getByRole("textbox", { name: "乙方", exact: true });
+  await expect(partyA).toBeEditable();
+  await partyA.pressSequentially("当前单甲方名称");
+  await partyA.press("Enter");
+  await expect(partyA).toHaveJSProperty("readOnly", true);
+  await partyB.fill("当前单乙方名称");
   await page.getByText("结算与付款约定", { exact: true }).click();
   const payment = page.getByPlaceholder("按实际约定填写付款时间、比例和条件，可留空待补充");
   await payment.fill("设备调试并由双方确认后支付，比例另行约定");
@@ -1611,13 +1616,19 @@ test("searches an existing unit name and only adds its snapshot to the current d
   const headers = { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" };
   expect((await request.post("/api/__grid_fixture/reset", { headers, data: { preset: "unit-search" } })).status()).toBe(200);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
+  const quickName = page.getByRole("group", { name: "合同关键资料" }).getByRole("textbox", { name: "乙方", exact: true });
+  await expect(quickName).toBeEditable();
   await page.getByRole("button", { name: "搜索乙方单位", exact: true }).click();
   const parties = page.locator('[data-section-id="parties"] .party-form');
   await parties.getByPlaceholder("输入单位名称或信用代码").fill("已有材料");
   await parties.getByRole("button", { name: "搜索已有单位", exact: true }).click();
   await parties.getByPlaceholder("选择后带入当前合同名称").click();
   await page.getByText("已有材料单位", { exact: true }).last().click();
-  await expect(page.getByRole("group", { name: "合同关键资料" }).getByRole("textbox", { name: "乙方", exact: true })).toHaveValue("已有材料单位");
+  await expect(quickName).toHaveValue("已有材料单位");
+  await expect(quickName).toHaveJSProperty("readOnly", true);
+  await quickName.press("End");
+  await quickName.pressSequentially("其他供应商");
+  await expect(quickName).toHaveValue("已有材料单位");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).parties.map((party: { snapshot: { name: string } }) => party.snapshot.name)).toEqual(["已有材料单位"]);
   const units = await request.get("/api/business-parties?query=已有材料", { headers });
   expect(units.status()).toBe(200);
@@ -1627,6 +1638,7 @@ test("searches an existing unit name and only adds its snapshot to the current d
   await page.getByRole("button", { name: "查看乙方主体资料", exact: true }).click();
   const existingName = partySection.locator('[data-party-field="name"] input');
   await expect(existingName).toBeFocused();
+  await expect(existingName).toBeEditable();
   await existingName.fill("原签约供应商");
   await partySection.locator('[data-party-field="openingBank"] input').fill("原供应商开户行");
   const readParty = async () => {
