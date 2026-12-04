@@ -301,7 +301,6 @@ test("CI fans out independent static and database gates behind one stable summar
   }
   const summary = jobBlock(workflow, "release-gates");
   assert.ok(dynamic.includes("          - contract_finance_acceptance\n"));
-  assert.ok(dynamic.includes("          - remaining_dynamic_postgresql16\n"));
   assert.doesNotMatch(workflow, /^  task12-install-28[9]:/mu);
   assert.doesNotMatch(workflow, /^  task12-install-290:/mu);
 
@@ -344,14 +343,18 @@ test("CI fans out independent static and database gates behind one stable summar
   assert.equal(ciGroups.reduce((n, group) => n + group.testFiles.length, 0), 112);
   assert.equal(ciGroups.reduce((n, group) => n + group.pendingTests, 0), 639);
   assert.doesNotMatch(workflow, /enterprise_task01_entry|run-enterprise-task01-local|--task01-(?:packet|inputs|confirm)/u);
+  const remaining = "remaining_dynamic_postgresql16";
   assert.deepEqual(
     [...configuredGroups].sort(),
-    ciGroups.filter(group => group.id !== pol113Pol115Shards.POL113_POL115_GROUP).map((group) => group.id).sort()
+    ciGroups.filter(group => group.id !== pol113Pol115Shards.POL113_POL115_GROUP && group.id !== remaining)
+      .map((group) => group.id).sort()
   );
   const matrixShards = [...dynamic.matchAll(/^ {10}- group: ([a-z0-9_]+)\n {12}shard: ([a-z0-9_]+)$/gmu)]
     .map(([, group, shard]) => [group, shard]);
-  assert.deepEqual(matrixShards, Object.keys(pol113Pol115Shards.SHARDS)
-    .map(shard => [pol113Pol115Shards.POL113_POL115_GROUP, shard]));
+  assert.deepEqual(matrixShards, [
+    [remaining, "core"], [remaining, "ledger"],
+    ...Object.keys(pol113Pol115Shards.SHARDS).map(shard => [pol113Pol115Shards.POL113_POL115_GROUP, shard])
+  ]);
   assert.match(dynamic, /name: PostgreSQL 16 dynamic gate \(\$\{\{ matrix\.shard && format\('\{0\}\/\{1\}', matrix\.group, matrix\.shard\) \|\| matrix\.group \}\}\)/u);
   assert.match(dynamic, /DYNAMIC_SHARD: \$\{\{ matrix\.shard \}\}[\s\S]*?shard_args=\(--pol113-pol115-shard "\$DYNAMIC_SHARD"\)[\s\S]*?--confirm LOCAL_PG16_DYNAMIC_GATE "\$\{shard_args\[@\]\}"/u);
   assert.match(dynamic, /fail-fast: false/u);
@@ -431,6 +434,35 @@ test("CI binds PR head, main push and manual target to verified checkouts", asyn
     assert.match(block, /if \[ "\$CI_REQUIRE_MAIN_ANCESTOR" = true \]; then\s+git merge-base --is-ancestor "\$CI_SOURCE_SHA" origin\/main\s+fi/u);
     assert.doesNotMatch(block, /(?:git checkout|git switch|git reset)/u);
   }
+});
+
+test("the remaining gate uses both 354 shards and preserves the full historical dispatch", async () => {
+  const workflow = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
+  const dynamic = jobBlock(workflow, "postgresql16-dynamic-gates");
+  const [, command] = /      - name: Run exact-SHA PostgreSQL dynamic gate shard\n[\s\S]*?        run: \|\n([\s\S]*?)(?=\n      - name:)/u.exec(dynamic);
+  const executable = command.replace(/^ {10}/gmu, "")
+    .replaceAll('exec bash "${exact_args[@]}"', 'printf "%s\\n" "${exact_args[@]}"; exit 0');
+  const sha = "d".repeat(40);
+  const full = [".github/task12-install-295/contract-finance/run-remaining.sh", sha, "--voucher-354"];
+  const run = (event, workflowSha, shard) => spawnSync("bash", ["-c", executable], {
+    cwd: root, encoding: "utf8",
+    env: { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_SHA: workflowSha, CI_SOURCE_SHA: sha,
+      DYNAMIC_GROUP: "remaining_dynamic_postgresql16", DYNAMIC_SHARD: shard }
+  });
+  for (const [event, workflowSha] of [["pull_request", "a".repeat(40)], ["push", sha], ["workflow_dispatch", sha]]) {
+    for (const shard of ["core", "ledger"]) {
+      const result = run(event, workflowSha, shard);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.stdout.trim().split("\n"), [...full, `--shard=${shard}`]);
+    }
+  }
+  const historicalCore = run("workflow_dispatch", "a".repeat(40), "core");
+  assert.equal(historicalCore.status, 0, historicalCore.stderr);
+  assert.deepEqual(historicalCore.stdout.trim().split("\n"), full);
+  const historicalLedger = run("workflow_dispatch", "a".repeat(40), "ledger");
+  assert.equal(historicalLedger.status, 0, historicalLedger.stderr);
+  assert.match(historicalLedger.stdout, /^Historical target: the core job runs the complete remaining gate\.\s*$/u);
+  assert.equal(run("pull_request", "a".repeat(40), "unknown").status, 65);
 });
 
 

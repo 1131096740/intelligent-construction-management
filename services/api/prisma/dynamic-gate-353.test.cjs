@@ -22,6 +22,12 @@ test('354 requires the exact baseline and dispatches only the adapted original r
  assert.deepEqual(gate.commandFor354('pol113_pol115_business_entries','candidate','pol115_workbench'),['.github/task12-install-295/named-pol113-pol114/run-matrix346.sh','candidate','pol115_workbench','--voucher-354']);
  assert.deepEqual(gate.commandFor354('pol113_pol115_business_entries','candidate'),['.github/task12-install-295/named-pol113-pol114/run-matrix346.sh','candidate','all','--voucher-354']);
  assert.equal(gate.commandFor354('pol113_pol115_business_entries','candidate','unknown'),undefined);
+ const remaining='remaining_dynamic_postgresql16';
+ const full=['.github/task12-install-295/contract-finance/run-remaining.sh','candidate','--voucher-354'];
+ assert.deepEqual(gate.commandFor354(remaining,'candidate'),full);
+ for(const shard of ['core','ledger'])
+  assert.deepEqual(gate.commandFor354(remaining,'candidate',shard),[...full,`--shard=${shard}`]);
+ assert.equal(gate.commandFor354(remaining,'candidate','unknown'),undefined);
  for(const group of automatic.filter(group=>!adapted.has(group.id))) assert.equal(gate.commandFor354(group.id,'a'.repeat(40),group.pol113Pol115Shard),undefined);
  const {resolveGroupCommand}=require('./run-database-dynamic-gate-local.cjs');
  assert.throws(()=>resolveGroupCommand({...automatic[0],id:'unknown_unported_group'},{candidateSha:'a'.repeat(40),migrationCount:354}),/354 PostgreSQL 动态组未接入/);
