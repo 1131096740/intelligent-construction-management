@@ -1071,14 +1071,18 @@ test("P0 mobile WebKit rejects payment without approved amount and one POST", as
     await page
       .getByPlaceholder("驳回时必须填写原因")
       .fill("  付款依据不足  ");
-    await page
-      .locator(".action-grid")
-      .getByRole("button", { name: "驳回", exact: true })
-      .click();
+    const reject = page.locator(".action-grid").getByRole("button", { name: "驳回", exact: true });
+    await reject.click();
 
     const rejectDialog = page
       .locator(".t-dialog")
       .filter({ hasText: "确认驳回付款审批？" });
+    await expect(rejectDialog).toBeVisible();
+    await rejectDialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(rejectDialog).toBeHidden();
+    await expect(reject).toBeFocused();
+    expect(requests.filter((request) => request.method === "POST")).toHaveLength(0);
+    await reject.press("Enter");
     await expect(rejectDialog).toBeVisible();
     const confirmReject = rejectDialog.getByRole("button", {
       name: "确认驳回",

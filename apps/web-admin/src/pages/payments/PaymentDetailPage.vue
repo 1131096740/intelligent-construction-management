@@ -372,7 +372,7 @@
                   :theme="buttonTheme('review_approval')"
                   :variant="buttonVariant('review_approval')"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('approve')"
+                  @click="requestApproval('approve', $event)"
                 >
                   通过
                 </t-button>
@@ -381,7 +381,7 @@
                   theme="danger"
                   variant="outline"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('reject')"
+                  @click="requestApproval('reject', $event)"
                 >
                   驳回
                 </t-button>
@@ -389,7 +389,7 @@
                   v-if="paymentReviewEnabled && paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision"
                   variant="outline"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('return_to_applicant')"
+                  @click="requestApproval('return_to_applicant', $event)"
                 >
                   退回修改
                 </t-button>
@@ -895,6 +895,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   reactive,
@@ -1050,6 +1051,7 @@ let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
 let paymentDetailEpoch = 0;
 let paymentReviewDialogGeneration = 0;
+let paymentReviewTrigger: HTMLElement | null = null;
 let paymentReviewOperationSequence = 0;
 let paymentReviewBusyOwnerId = 0;
 let paymentReviewComponentActive = true;
@@ -1542,6 +1544,7 @@ function clearPaymentReviewConfirmation() {
 function invalidatePaymentReviewDialog(close: boolean) {
   paymentReviewDialogGeneration += 1;
   clearPaymentReviewConfirmation();
+  paymentReviewTrigger = null;
   if (close && isPaymentReviewKind(sensitiveAction.kind)) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
@@ -1676,7 +1679,7 @@ function openSensitiveAction(
   });
 }
 
-function requestApproval(decision: PaymentApprovalReviewActionDecision) {
+function requestApproval(decision: PaymentApprovalReviewActionDecision, event: MouseEvent) {
   const paymentId = paymentApprovalCapability.value?.id;
   const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
   try {
@@ -1708,6 +1711,7 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision) {
     return;
   }
 
+  paymentReviewTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
   paymentReviewDialogGeneration += 1;
   Object.assign(paymentReviewConfirmation, {
     dialogGeneration: paymentReviewDialogGeneration,
@@ -2018,14 +2022,17 @@ function confirmPaymentApprovalReturn(values: {
   });
 }
 
-function cancelPaymentApprovalReview() {
+async function cancelPaymentApprovalReview() {
   if (paymentReviewBusyOwnerId !== 0) {
     sensitiveAction.visible = true;
     sensitiveAction.error =
       "当前审批正在提交，请等待本次操作完成";
     return;
   }
+  const trigger = paymentReviewTrigger;
   invalidatePaymentReviewDialog(true);
+  await nextTick();
+  if (trigger?.isConnected) trigger.focus();
 }
 
 function requestApprovalFormDownload() {
