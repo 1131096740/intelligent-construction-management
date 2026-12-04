@@ -678,7 +678,10 @@ test("财务经办从原入口核对历史接管分级及通用批次", async ({
     await expectNoDocumentHorizontalOverflow(page);
     await page.screenshot({ path: path.join(evidence, `历史经营接管-${width}.png`), fullPage: true });
   }
-  await page.getByRole("article").filter({ hasText: batch.batchNo }).getByRole("button", { name: "查看批次" }).click();
+  const record = page.getByRole("article").filter({ hasText: batch.batchNo });
+  await record.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(evidence, "历史经营接管-接管批次-390.png") });
+  await record.getByRole("button", { name: "查看批次" }).click();
   await expect(page.getByText("JC-2026-018 · 待复核 · 修订 2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /财务确认|合同确认|激活批次/u })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "新增页面业务行", exact: true })).toBeEnabled();

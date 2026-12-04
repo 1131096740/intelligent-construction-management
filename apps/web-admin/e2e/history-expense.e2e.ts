@@ -297,11 +297,15 @@ test("三端能读取原历史费用批次，手机打开相同的逐行核实",
     await expectNoDocumentHorizontalOverflow(page);
     await page.screenshot({ path: join(evidence, `历史费用核实入账-${width}.png`), fullPage: true });
   }
-  await page.getByRole("article").filter({ hasText: batchNo }).getByRole("button", { name: "查看批次" }).click();
+  const record = page.getByRole("article").filter({ hasText: batchNo });
+  await record.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, "历史费用核实入账-批次列表-390.png") });
+  await record.getByRole("button", { name: "查看批次" }).click();
   await expect(page.getByText(`批次 ${batchNo}`, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "核实", exact: true })).toBeVisible();
   await expectNoDocumentHorizontalOverflow(page);
-  await page.screenshot({ path: join(evidence, "历史费用核实入账-批次核实-390.png"), fullPage: true });
+  await page.getByRole("button", { name: "核实", exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, "历史费用核实入账-批次核实-390.png") });
   expect(fixture.writes).toEqual([]);
 });
 

@@ -122,6 +122,41 @@
         value="overview"
         label="项目概览"
       >
+        <div v-if="overview" class="overview-grid overview-metrics">
+          <section class="panel">
+            <h2>现金口径</h2>
+            <dl>
+              <div
+                v-for="item in cashItems"
+                :key="item.label"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="panel">
+            <h2>经营口径</h2>
+            <dl>
+              <div
+                v-for="item in businessItems"
+                :key="item.label"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+            <t-button
+              v-if="overview?.constructionEnterprisePaid"
+              variant="text"
+              @click="constructionPaidVisible = true"
+            >
+              查看施工企业已付明细
+            </t-button>
+          </section>
+        </div>
+
         <section
           v-if="canViewExecutiveOverview"
           class="panel executive-panel"
@@ -187,41 +222,6 @@
         </section>
 
         <template v-if="overview">
-          <div class="overview-grid overview-metrics">
-            <section class="panel">
-              <h2>现金口径</h2>
-              <dl>
-                <div
-                  v-for="item in cashItems"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section class="panel">
-              <h2>经营口径</h2>
-              <dl>
-                <div
-                  v-for="item in businessItems"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-              <t-button
-                v-if="overview?.constructionEnterprisePaid"
-                variant="text"
-                @click="constructionPaidVisible = true"
-              >
-                查看施工企业已付明细
-              </t-button>
-            </section>
-          </div>
-
           <div class="summary-strip">
             <div
               v-for="item in summaryItems"

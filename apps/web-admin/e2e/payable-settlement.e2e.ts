@@ -187,6 +187,8 @@ test.describe("工资应付历史与跨主体往来", () => {
     const relationship = page.getByRole("article").filter({ hasText: "实际付款公司" });
     await expect(relationship).toContainText("未结余额");
     await expectNoDocumentHorizontalOverflow(page);
+    await relationship.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(evidence, "历史工资应付核销-跨主体代付-390.png") });
     await relationship.getByRole("button", { name: "追加归还" }).click();
     await expect(page).toHaveURL((url) =>
       decodeURIComponent(url.pathname) === "/公司互转台账" &&
