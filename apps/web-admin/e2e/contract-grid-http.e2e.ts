@@ -1509,14 +1509,16 @@ test("fills independent contract relationship, business type and pending tax fac
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   const basic = page.locator('[data-section-id="basic"]');
   await expect(basic.locator(".business-entry-field__label").filter({ hasText: "合同关系" }).first()).toBeVisible();
-  async function select(label: string, option: string) {
-    await basic.locator(".business-entry-field").filter({ hasText: label }).locator(".t-select").click();
+  async function select(scope: ReturnType<Page["locator"]>, label: string, option: string) {
+    await scope.locator(".business-entry-field").filter({ hasText: label }).locator(".t-select").click();
     await page.getByText(option, { exact: true }).last().click();
   }
-  await select("合同关系", "对上合同（我方公司与施工企业）");
-  await select("业务类型", "其他");
-  await select("发票约定", "无发票");
-  const settlement = basic.locator('textarea');
+  await select(basic, "合同关系", "对上合同（我方公司与施工企业）");
+  await select(basic, "业务类型", "其他");
+  const pricing = page.locator('[data-section-id="bill_tax"]');
+  await pricing.getByText("计价与税务", { exact: true }).click();
+  await select(pricing, "发票约定", "无发票");
+  const settlement = pricing.getByPlaceholder("请填写结算约定");
   await settlement.fill("以双方真实确认的结算资料为准");
   await settlement.blur();
   await expect.poll(async () => {
@@ -1526,7 +1528,8 @@ test("fills independent contract relationship, business type and pending tax fac
   }).toMatchObject({ relationship: "upward", businessType: "other", invoiceStatus: "none", settlementText: "以双方真实确认的结算资料为准" });
   await page.reload();
   await expect(basic.getByPlaceholder("请填写合同关系", { exact: true })).toHaveValue("对上合同（我方公司与施工企业）");
-  await expect(basic.locator('textarea')).toHaveValue("以双方真实确认的结算资料为准");
+  await pricing.getByText("计价与税务", { exact: true }).click();
+  await expect(settlement).toHaveValue("以双方真实确认的结算资料为准");
 });
 
 
@@ -1552,18 +1555,16 @@ test("saves a four-place lump sum and both current-contract party names without 
   const unitsBefore = await (await request.get("/api/business-parties", { headers })).json();
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
   const pricing = page.locator('[data-section-id="bill_tax"]');
+  await pricing.getByText("计价与税务", { exact: true }).click();
   await pricing.getByText("计价性质", { exact: true }).locator("..").locator(".t-select").click();
   await page.getByText("固定总价", { exact: true }).last().click();
   const amount = pricing.getByPlaceholder("请输入含税合同金额，未知可留空", { exact: true });
   await amount.fill("1.5340");
   await amount.blur();
-  const parties = page.locator('[data-section-id="parties"] .party-form');
-  await parties.getByText("合同角色", { exact: true }).locator("..").locator(".t-select").click();
-  await page.getByText("甲方", { exact: true }).last().click();
-  await parties.getByPlaceholder("请输入公司名称", { exact: true }).fill("当前单甲方名称");
-  await parties.getByRole("button", { name: "加入合同草稿", exact: true }).click();
-  await parties.getByPlaceholder("请输入公司名称", { exact: true }).fill("当前单乙方名称");
-  await parties.getByRole("button", { name: "加入合同草稿", exact: true }).click();
+  const parties = page.getByRole("group", { name: "合同关键资料" });
+  await parties.getByRole("textbox", { name: "甲方", exact: true }).fill("当前单甲方名称");
+  await parties.getByRole("textbox", { name: "乙方", exact: true }).fill("当前单乙方名称");
+  await page.getByText("结算与付款约定", { exact: true }).click();
   const payment = page.getByPlaceholder("按实际约定填写付款时间、比例和条件，可留空待补充");
   await payment.fill("设备调试并由双方确认后支付，比例另行约定");
   await payment.blur();
@@ -1607,13 +1608,13 @@ test("searches an existing unit name and only adds its snapshot to the current d
   const headers = { authorization: `Bearer ${session.accessToken}`, "x-contract-numeric-protocol": "2" };
   expect((await request.post("/api/__grid_fixture/reset", { headers, data: { preset: "unit-search" } })).status()).toBe(200);
   await page.goto("/合同工作台/grid-contract?versionId=grid-version");
+  await page.getByRole("button", { name: "搜索乙方单位", exact: true }).click();
   const parties = page.locator('[data-section-id="parties"] .party-form');
   await parties.getByPlaceholder("输入单位名称或信用代码").fill("已有材料");
   await parties.getByRole("button", { name: "搜索已有单位", exact: true }).click();
   await parties.getByPlaceholder("选择后带入当前合同名称").click();
   await page.getByText("已有材料单位", { exact: true }).last().click();
-  await expect(parties.getByPlaceholder("请输入公司名称", { exact: true })).toHaveValue("已有材料单位");
-  await parties.getByRole("button", { name: "加入合同草稿", exact: true }).click();
+  await expect(page.getByRole("group", { name: "合同关键资料" }).getByRole("textbox", { name: "乙方", exact: true })).toHaveValue("已有材料单位");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).parties.map((party: { snapshot: { name: string } }) => party.snapshot.name)).toEqual(["已有材料单位"]);
   const units = await request.get("/api/business-parties?query=已有材料", { headers });
   expect(units.status()).toBe(200);

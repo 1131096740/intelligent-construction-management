@@ -361,7 +361,11 @@ async function editCell(rowIndex: number, columnProp: string, expectedClientKey?
   await gridRef.value?.$el?.setCellEdit(rowIndex, columnProp);
   return true;
 }
-defineExpose({ focusCell, editCell });
+defineExpose({
+  focusCell,
+  editCell,
+  clipboardAnchor: () => focusedCell.value
+});
 </script>
 
 <template>

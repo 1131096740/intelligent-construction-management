@@ -17,6 +17,7 @@ const props = withDefaults(defineProps<{
   errors?: Array<{ fieldKey?: string; message: string }>;
   readonly?: boolean;
   optionsByField?: Record<string, Array<{ label: string; value: string }>>;
+  fieldOrder?: readonly string[];
 }>(), {
   errors: () => [],
   readonly: false,
@@ -27,10 +28,10 @@ const emit = defineEmits<{ "update:modelValue": [value: BusinessEntryDraftPayloa
 const errorMap = computed(() => new Map(
   props.errors.flatMap((error) => error.fieldKey ? [[error.fieldKey, error.message] as const] : [])
 ));
-const visibleFields = computed(() => visibleBusinessEntryFields(
-  props.definition,
-  props.modelValue.values
-));
+const visibleFields = computed(() => {
+  const fields = visibleBusinessEntryFields(props.definition, props.modelValue.values);
+  return props.fieldOrder ? props.fieldOrder.flatMap(key => fields.filter(field => field.key === key)) : fields;
+});
 
 function updateField(key: string, value: unknown) {
   const values = visibleBusinessEntryValues(props.definition, normalizeBusinessEntryValues(
@@ -49,6 +50,7 @@ function updateField(key: string, value: unknown) {
     class="business-entry-form"
     :aria-label="`${definition.name}单条业务表单`"
   >
+    <slot name="leading" />
     <BusinessEntryFieldControl
       v-for="field in visibleFields"
       :key="field.key"
@@ -59,6 +61,7 @@ function updateField(key: string, value: unknown) {
       :options="optionsByField[field.key]"
       @update:model-value="updateField(field.key, $event)"
     />
+    <slot name="trailing" />
   </section>
 </template>
 

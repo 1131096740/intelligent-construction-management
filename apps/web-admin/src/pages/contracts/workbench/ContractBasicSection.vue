@@ -1,133 +1,156 @@
 <template>
   <div class="workbench-section">
-    <h2 class="section-title">
-      {{ mode === "settlement" ? "结算方式" : "基础信息" }}
-    </h2>
-
-    <p v-if="mode !== 'settlement'" class="field-help">金额口径按本合同约定选择；切换不会换算已填写单价，请逐项核对当前草稿价格。</p>
-    <div class="field-grid">
+    <div v-if="compact && basicDefinition" role="group" aria-label="合同关键资料">
       <BusinessEntryForm
-        v-if="mode !== 'settlement' && basicDefinition"
+        class="compact-form"
         :definition="basicDefinition"
         :model-value="basicEntry"
         :readonly="disabled"
-        :options-by-field="{ companyEntityId: companyOptions }"
+        :field-order="primaryFields"
         @update:model-value="updateBasicEntry"
-      />
-      <t-alert
-        v-else-if="mode !== 'settlement'"
-        theme="warning"
-        message="基础信息填写规则尚未加载，请刷新后再填写。"
-      />
-
-      <div
-        v-if="mode !== 'settlement'"
-        class="field"
       >
-        <span
-          v-if="displayCompany"
-          class="field-help"
-        >
-          {{ displayCompany.unifiedSocialCreditCode }}
-          <template v-if="displayCompany.registeredAddress">
-            · {{ displayCompany.registeredAddress }}
-          </template>
-        </span>
-        <t-alert
-          v-if="versionDrift"
-          theme="warning"
-          message="主体资料已更新，请同步最新版本后重新生成预览。"
-        >
-          <template #operation>
-            <t-button
-              size="small"
-              variant="text"
-              @click="syncCompany"
-            >
-              同步最新版本
-            </t-button>
-          </template>
-        </t-alert>
-        <t-alert
-          v-else-if="selectionUnavailable"
-          theme="warning"
-          message="已选主体已停用或资料不完整，请重新选择可用主体。"
-        />
-        <t-alert
-          v-if="loadError"
-          theme="error"
-          :message="loadError"
-        >
-          <template #operation>
-            <t-button
-              size="small"
-              variant="text"
-              @click="loadCandidates"
-            >
-              重试
-            </t-button>
-          </template>
-        </t-alert>
-        <t-alert
-          v-else-if="loaded && candidates.length === 0"
-          theme="info"
-          message="暂无可用的我方公司主体，请先到主体台账完善并启用资料。"
-        />
-      </div>
+        <template #leading>
+          <div class="compact-project">
+            <span class="field-label">所属项目</span>
+            <span class="compact-project-value">{{ projectLabel || "当前合同项目" }}</span>
+          </div>
+        </template>
+        <template #trailing>
+          <div id="draft-workbench-party-fields" />
+        </template>
+      </BusinessEntryForm>
+    </div>
+    <Teleport defer to="#draft-workbench-basic-details" :disabled="!compact">
+      <h2 v-if="!compact" class="section-title">
+        {{ mode === "settlement" ? "结算方式" : "基础信息" }}
+      </h2>
 
-      <div v-if="mode !== 'settlement' && (selectedCandidate || bankBinding)" class="field">
-        <strong>我方公司银行资料</strong>
-        <p class="field-help">资料随当前所选公司保存；切换公司后原资料会保留，需明确选择是否用于新公司。</p>
-        <template v-if="staleBankBinding">
-          <t-alert theme="warning" message="保留的银行资料属于此前选择的公司或版本，请核对后选择是否用于当前公司。" />
-          <p v-for="field in bankFields" :key="field.key" class="field-help">{{ field.label }}：{{ bankBinding?.values[field.key] || '未填写' }}</p>
-          <t-button :disabled="disabled || !selectedCandidate" size="small" @click="copyBankValues(bankBinding!.values)">将保留资料用于当前公司</t-button>
-        </template>
-        <template v-else>
-          <label v-for="field in bankFields" :key="field.key" class="field">
-            <span class="field-label">{{ field.label }}</span>
-            <t-input :value="bankBinding?.values[field.key] ?? ''" :disabled="disabled" @change="(value: string) => updateBankField(field.key, value)" />
-          </label>
-        </template>
-        <template v-for="(party, index) in legacyBankParties" :key="index">
-          <t-alert theme="warning" message="原甲方银行资料尚未绑定我方公司，原资料仍保留在合作单位中。" />
-          <p class="field-help">{{ typeof party.snapshot.name === 'string' ? party.snapshot.name : '未命名甲方' }}</p>
-          <p v-for="field in bankFields" :key="field.key" class="field-help">{{ field.label }}：{{ party.snapshot[field.key] || '未填写' }}</p>
-          <t-button :disabled="disabled || staleBankBinding" size="small" @click="copyBankValues(party.snapshot)">将此甲方资料用于当前公司</t-button>
-        </template>
-      </div>
-
-      <div
-        v-if="mode !== 'basic'"
-        class="field"
-      >
+      <p v-if="mode !== 'settlement'" class="field-help">金额口径按本合同约定选择；切换不会换算已填写单价，请逐项核对当前草稿价格。</p>
+      <div class="field-grid">
         <BusinessEntryForm
-          v-if="settlementDefinition"
-          :definition="settlementDefinition"
-          :model-value="settlementEntry"
-          :readonly="disabled || !settlementMode.canConfirm || settlementModeBusy"
-          @update:model-value="updateSettlementEntry"
+          v-if="mode !== 'settlement' && basicDefinition"
+          :definition="basicDefinition"
+          :model-value="basicEntry"
+          :readonly="disabled"
+          :options-by-field="{ companyEntityId: companyOptions }"
+          :field-order="compact ? remainingFields : undefined"
+          @update:model-value="updateBasicEntry"
         />
         <t-alert
-          v-else
+          v-else-if="mode !== 'settlement'"
           theme="warning"
-          message="结算方式填写规则尚未加载，请刷新后再确认。"
+          message="基础信息填写规则尚未加载，请刷新后再填写。"
         />
-        <span class="field-help">
-          <template v-if="settlementMode.confirmationRequired">
-            系统已给出建议，需由合同部主管确认后才能提交审批、开结算或按合同发起应付款。
+
+        <div
+          v-if="mode !== 'settlement'"
+          class="field"
+        >
+          <span
+            v-if="displayCompany"
+            class="field-help"
+          >
+            {{ displayCompany.unifiedSocialCreditCode }}
+            <template v-if="displayCompany.registeredAddress">
+              · {{ displayCompany.registeredAddress }}
+            </template>
+          </span>
+          <t-alert
+            v-if="versionDrift"
+            theme="warning"
+            message="主体资料已更新，请同步最新版本后重新生成预览。"
+          >
+            <template #operation>
+              <t-button
+                size="small"
+                variant="text"
+                @click="syncCompany"
+              >
+                同步最新版本
+              </t-button>
+            </template>
+          </t-alert>
+          <t-alert
+            v-else-if="selectionUnavailable"
+            theme="warning"
+            message="已选主体已停用或资料不完整，请重新选择可用主体。"
+          />
+          <t-alert
+            v-if="loadError"
+            theme="error"
+            :message="loadError"
+          >
+            <template #operation>
+              <t-button
+                size="small"
+                variant="text"
+                @click="loadCandidates"
+              >
+                重试
+              </t-button>
+            </template>
+          </t-alert>
+          <t-alert
+            v-else-if="loaded && candidates.length === 0"
+            theme="info"
+            message="暂无可用的我方公司主体，请先到主体台账完善并启用资料。"
+          />
+        </div>
+
+        <div v-if="mode !== 'settlement' && (selectedCandidate || bankBinding)" class="field">
+          <strong>我方公司银行资料</strong>
+          <p class="field-help">资料随当前所选公司保存；切换公司后原资料会保留，需明确选择是否用于新公司。</p>
+          <template v-if="staleBankBinding">
+            <t-alert theme="warning" message="保留的银行资料属于此前选择的公司或版本，请核对后选择是否用于当前公司。" />
+            <p v-for="field in bankFields" :key="field.key" class="field-help">{{ field.label }}：{{ bankBinding?.values[field.key] || '未填写' }}</p>
+            <t-button :disabled="disabled || !selectedCandidate" size="small" @click="copyBankValues(bankBinding!.values)">将保留资料用于当前公司</t-button>
           </template>
           <template v-else>
-            已由合同部主管确认；审批后如需变更，请通过合同变更版本处理。
+            <label v-for="field in bankFields" :key="field.key" class="field">
+              <span class="field-label">{{ field.label }}</span>
+              <t-input :value="bankBinding?.values[field.key] ?? ''" :disabled="disabled" @change="(value: string) => updateBankField(field.key, value)" />
+            </label>
           </template>
-        </span>
-        <t-alert
-          v-if="settlementMode.confirmationRequired"
-          theme="warning"
-          message="结算方式待合同部主管确认"
-        />
+          <template v-for="(party, index) in legacyBankParties" :key="index">
+            <t-alert theme="warning" message="原甲方银行资料尚未绑定我方公司，原资料仍保留在合作单位中。" />
+            <p class="field-help">{{ typeof party.snapshot.name === 'string' ? party.snapshot.name : '未命名甲方' }}</p>
+            <p v-for="field in bankFields" :key="field.key" class="field-help">{{ field.label }}：{{ party.snapshot[field.key] || '未填写' }}</p>
+            <t-button :disabled="disabled || staleBankBinding" size="small" @click="copyBankValues(party.snapshot)">将此甲方资料用于当前公司</t-button>
+          </template>
+        </div>
+
+        <div
+          v-if="mode !== 'basic'"
+          class="field"
+        >
+          <BusinessEntryForm
+            v-if="settlementDefinition"
+            :definition="settlementDefinition"
+            :model-value="settlementEntry"
+            :readonly="disabled || !settlementMode.canConfirm || settlementModeBusy"
+            @update:model-value="updateSettlementEntry"
+          />
+          <t-alert
+            v-else
+            theme="warning"
+            message="结算方式填写规则尚未加载，请刷新后再确认。"
+          />
+          <span class="field-help">
+            <template v-if="settlementMode.confirmationRequired">
+              系统已给出建议，需由合同部主管确认后才能提交审批、开结算或按合同发起应付款。
+            </template>
+            <template v-else>
+              已由合同部主管确认；审批后如需变更，请通过合同变更版本处理。
+            </template>
+          </span>
+          <t-alert
+            v-if="settlementMode.confirmationRequired"
+            theme="warning"
+            message="结算方式待合同部主管确认"
+          />
+        </div>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>
 
@@ -158,6 +181,8 @@ const props = withDefaults(defineProps<{
   definition?: BusinessEntrySceneDefinition;
   settlementDefinition?: BusinessEntrySceneDefinition;
   disabled: boolean;
+  compact?: boolean;
+  projectLabel?: string;
   mode?: "all" | "basic" | "settlement";
   nameDisabled?: boolean;
   companyDisabled?: boolean;
@@ -184,6 +209,9 @@ const basicDefinition = computed(() => props.definition ? {
       : field.key === "companyEntityId" ? props.companyDisabled ?? props.disabled : props.disabled)
   }))
 } : null);
+const primaryFields = ["contractName", "businessType", "relationship"];
+const remainingFields = computed(() => props.definition?.fields
+  .filter(field => !primaryFields.includes(field.key)).map(field => field.key));
 const basicEntry = computed<BusinessEntryDraftPayload>(() => ({
   sceneKey: props.definition?.key ?? "contract_basic",
   definitionVersion: props.definition?.version,
@@ -338,5 +366,59 @@ onMounted(() => {
 .field-help {
   color: var(--jg-text-muted);
   font-size: var(--jg-font-meta);
+}
+
+.compact-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-md) var(--jg-space-xl);
+}
+
+#draft-workbench-party-fields {
+  display: contents;
+}
+
+.compact-project {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-xs);
+}
+
+.compact-project .field-label {
+  color: var(--jg-color-text-secondary);
+  font-weight: var(--jg-font-weight-regular);
+}
+
+.compact-project-value {
+  display: flex;
+  align-items: center;
+  min-height: var(--jg-layout-control-height);
+  padding-inline: var(--jg-space-sm);
+  background: var(--jg-color-bg-subtle);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  overflow-wrap: anywhere;
+}
+
+@container jg-page (max-width: 530px) {
+  .compact-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .compact-form > :deep(.business-entry-field),
+  .compact-form :deep(.quick-party-field > label),
+  .compact-project {
+    display: grid;
+    grid-template-columns: minmax(80px, 2fr) minmax(0, 3fr);
+    align-items: center;
+  }
+
+  .compact-form > :deep(.business-entry-field),
+  .compact-form :deep(.quick-party-field),
+  .compact-project {
+    align-items: center;
+    padding-block: var(--jg-space-xs);
+    border-block-end: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
 }
 </style>

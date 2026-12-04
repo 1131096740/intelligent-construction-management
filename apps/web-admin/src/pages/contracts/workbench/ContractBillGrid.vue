@@ -35,7 +35,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import JgBusinessGrid from "../../../components/JgBusinessGrid.vue";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
 import JgBusinessGridSelectionCell from "../../../components/JgBusinessGridSelectionCell.vue";
-import { JG_BUSINESS_SEARCH_SELECT_EDITOR, type JgBusinessGridRow } from "../../../components/jg-business-grid.config";
+import {
+  JG_BUSINESS_SEARCH_SELECT_EDITOR,
+  parseJgBusinessGridClipboardText,
+  type JgBusinessGridRow
+} from "../../../components/jg-business-grid.config";
 import {
   billColumns,
   inheritedTaxRateText,
@@ -77,6 +81,7 @@ const emit = defineEmits<{
   "select-rows": [all: boolean];
 }>();
 const businessGridRef = ref<InstanceType<typeof JgBusinessGrid> | null>(null);
+const clipboardMessage = ref("");
 
 interface EditableColumn extends WorkbenchBillColumn {
   size: number;
@@ -283,8 +288,28 @@ function toGridRow(row: ContractBillCandidateRow): JgBusinessGridRow {
   };
 }
 
+async function pasteFromClipboard() {
+  if (props.readonly) return;
+  const grid = businessGridRef.value;
+  const anchor = grid?.clipboardAnchor() ?? {
+    rowIndex: 0, colIndex: columns.value.findIndex(column => column.prop === "itemCode")
+  };
+  clipboardMessage.value = "";
+  try {
+    const cells = parseJgBusinessGridClipboardText(await navigator.clipboard.readText());
+    if (!cells) {
+      clipboardMessage.value = "剪贴板没有可粘贴的清单内容。";
+      return;
+    }
+    if (grid && grid === businessGridRef.value) pasteCells({ ...anchor, cells });
+  } catch {
+    clipboardMessage.value = "无法读取剪贴板。请将光标移到目标格，使用系统的粘贴操作。";
+  }
+}
+
 function pasteCells(paste: { rowIndex: number; colIndex: number; cells: string[][] }) {
-  if (props.readonly || !Number.isInteger(paste.rowIndex) || paste.rowIndex < 0 || paste.rowIndex >= props.rows.length) return;
+  if (props.readonly || !Number.isInteger(paste.rowIndex) || paste.rowIndex < 0 || paste.rowIndex > props.rows.length) return;
+  clipboardMessage.value = "";
   const beforeRows = new Map(props.rows.slice(paste.rowIndex, paste.rowIndex + paste.cells.length)
     .map(row => [row.clientRowKey, row]));
   const afterRows = new Map<string, ContractBillCandidateRow>();
@@ -648,7 +673,15 @@ function cellKey(clientRowKey: string, field: string) {
 
 <template>
   <section class="contract-bill-grid">
-    <div v-if="isMobile || lastPaste" class="contract-bill-grid__actions">
+    <div class="contract-bill-grid__actions">
+      <t-button
+        v-if="!readonly && (!isMobile || !mobileCards)"
+        size="small"
+        variant="outline"
+        @click="pasteFromClipboard"
+      >
+        粘贴 Excel
+      </t-button>
       <t-button v-if="isMobile" size="small" variant="outline" @click="togglePresentation">
         {{ mobileCards ? '切换表格填写' : '切换逐行填写' }}
       </t-button>
@@ -656,6 +689,7 @@ function cellKey(clientRowKey: string, field: string) {
         撤销本次粘贴
       </t-button>
     </div>
+    <p v-if="clipboardMessage" class="contract-bill-grid__clipboard-message" role="status">{{ clipboardMessage }}</p>
     <details v-if="temporaryPasteCells.length" class="contract-bill-grid__temporary">
       <summary>临时粘贴值（{{ temporaryPasteCells.length }} 项）</summary>
       <p>以下值的位置对应只读格或模板之外的列，仅供本次核对。保存草稿时不写入这些值。</p>
@@ -971,6 +1005,11 @@ function cellKey(clientRowKey: string, field: string) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.contract-bill-grid__clipboard-message {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
 }
 
 .contract-bill-grid__temporary {

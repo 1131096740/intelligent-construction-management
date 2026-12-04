@@ -52,7 +52,7 @@
     <!-- Draft-creation flow for /contracts/new ------------------------------->
     <div
       v-if="isNewDraft"
-      class="create-panel"
+      class="create-panel create-panel--new"
     >
       <h1>新建合同</h1>
       <p class="create-hint">
@@ -191,6 +191,9 @@
             {{ workbench?.contract.name || "合同工作台" }}
           </h1>
           <span class="contract-code">{{ workbench?.contract.temporaryCode ?? "" }}</span>
+          <small v-if="draftWorkbenchLayout && workbench?.version.signingSubjectType === 'draft_unconfirmed'" class="contract-code">
+            待补充（未提交草稿）
+          </small>
         </div>
         <div class="status-right">
           <div
@@ -217,7 +220,7 @@
             >
               {{ manualSaveMessage }}
             </small>
-            <small v-if="saveError" class="manual-save-message" data-testid="contract-draft-save-error">{{ saveError }}</small>
+            <small v-if="saveError" class="save-error" data-testid="contract-draft-save-error">{{ saveError }}</small>
           </div>
           <t-button
             v-if="canTransfer"
@@ -519,40 +522,47 @@
               id="contract-workbench-sections"
               class="workbench-sections"
             >
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('inspection')"
                 class="workbench-section-card"
                 data-section-id="inspection"
+                :open="draftWorkbenchLayout ? mobileWorkbenchPane === 'progress' : undefined"
               >
+                <summary v-if="draftWorkbenchLayout">资料检查</summary>
                 <ContractWorkbenchIssueList
                   :readiness="workbench?.readiness ?? emptyReadiness"
                   :location-message="issueLocationMessage"
                   @locate="locateReadinessIssue"
                 />
-              </section>
+              </component>
 
               <section
                 :id="contractWorkbenchSectionAnchorId('basic')"
                 class="workbench-section-card"
                 data-section-id="basic"
               >
-                <div
-                  v-if="workbench && !isChangeVersion"
-                  class="migration-control"
-                >
-                  <span class="migration-label">变更合同类型</span>
-                  <t-select
-                    :value="workbench.contract.contractTypeKey"
-                    :options="contractTypeOptions"
-                    :disabled="editorDisabled || migrationBusy || !contractDraftOperationAvailableActions.includes('preview_contract_type_change')"
-                    placeholder="切换合同类型"
-                    @change="onExistingTypeChange"
-                  />
-                  <span class="migration-hint">切换前先预览数据迁移，确认后才会应用。</span>
-                </div>
-                <ContractOverviewSection :workbench="workbench" />
+                <Teleport defer to="#draft-workbench-basic-details" :disabled="!draftWorkbenchLayout">
+                  <div
+                    v-if="workbench && !isChangeVersion"
+                    class="migration-control"
+                  >
+                    <span class="migration-label">变更合同类型</span>
+                    <t-select
+                      :value="workbench.contract.contractTypeKey"
+                      :options="contractTypeOptions"
+                      :disabled="editorDisabled || migrationBusy || !contractDraftOperationAvailableActions.includes('preview_contract_type_change')"
+                      placeholder="切换合同类型"
+                      @change="onExistingTypeChange"
+                    />
+                    <span class="migration-hint">切换前先预览数据迁移，确认后才会应用。</span>
+                  </div>
+                </Teleport>
+                <ContractOverviewSection v-if="!draftWorkbenchLayout" :workbench="workbench" />
                 <ContractBasicSection
                   mode="basic"
+                  :compact="compactDraftHeader"
+                  :project-label="draftProjectLabel"
                   :parties="aggregateModel.parties"
                   :definition="workbench?.businessEntry?.definition"
                   :model="model"
@@ -566,27 +576,37 @@
                 />
               </section>
 
-              <div v-if="draftWorkbenchLayout && focusedBill" id="draft-workbench-bill" />
+              <div v-if="draftWorkbenchLayout" id="draft-workbench-bill">
+                <template v-if="!focusedBill">
+                  <h2 class="empty-bill-title">合同清单</h2>
+                  <p class="section-empty">当前合同模板未定义清单。</p>
+                </template>
+              </div>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('parties')"
                 class="workbench-section-card"
                 data-section-id="parties"
               >
+                <summary v-if="draftWorkbenchLayout">签约主体</summary>
                 <ContractPartySection
                   :parties="aggregateModel.parties"
+                  :quick-fields="compactDraftHeader"
                   :contract-version-id="workbench?.version.id ?? ''"
                   :disabled="editorDisabled || isChangeVersion"
                   @update:parties="updateParties"
                   @edited="markDirty('parties')"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('professional')"
                 class="workbench-section-card"
                 data-section-id="professional"
               >
+                <summary v-if="draftWorkbenchLayout">专业资料</summary>
                 <ContractProfessionalFieldsSection
                   :model="model"
                   :workbench="workbench"
@@ -594,13 +614,16 @@
                   :editable-keys="isChangeVersion ? changePolicy.editableFieldKeys : undefined"
                   @update="applyPatch"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('bill_tax')"
                 class="workbench-section-card pricing-sections"
                 data-section-id="bill_tax"
               >
+                <summary v-if="draftWorkbenchLayout">计价与税务</summary>
+                <div v-if="draftWorkbenchLayout" id="draft-workbench-basic-details" />
                 <ContractTaxFactsSection
                   :model="model"
                   :workbench="workbench"
@@ -615,7 +638,7 @@
                 />
                 <ContractBillsSection
                   :workbench="billWorkbench"
-                  :show-heading="!draftWorkbenchLayout || !focusedBill"
+                  :show-heading="!draftWorkbenchLayout"
                   :disabled="editorDisabled"
                   @edit="openBillFocus($event)"
                   @import="openBillFocus($event, true)"
@@ -629,13 +652,15 @@
                   :can-confirm="contractDraftOperationAvailableActions.includes('confirm_contract_bill_transitions')"
                   @changed="reloadCurrent"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('settlement_payment')"
                 class="workbench-section-card"
                 data-section-id="settlement_payment"
               >
+                <summary v-if="draftWorkbenchLayout">结算与付款约定</summary>
                 <ContractBasicSection
                   mode="settlement"
                   :settlement-definition="workbench?.settlementModeEntry?.definition"
@@ -653,13 +678,15 @@
                   :disabled="editorDisabled || isChangeVersion"
                   @update="applyPatch($event, 'payment_terms')"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('clauses')"
                 class="workbench-section-card"
                 data-section-id="clauses"
               >
+                <summary v-if="draftWorkbenchLayout">原草稿条款</summary>
                 <ContractClausesSection
                   :model="model"
                   :readiness="workbench?.readiness"
@@ -667,13 +694,15 @@
                   :editable-keys="isChangeVersion ? changePolicy.editableClauseKeys : undefined"
                   @update="applyPatch"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('attachments')"
                 class="workbench-section-card document-governance-flow"
                 data-section-id="attachments"
               >
+                <summary v-if="draftWorkbenchLayout">附件资料</summary>
                 <ContractAuthorizationSection
                   v-if="governedWorkbench"
                   :workbench="governedWorkbench"
@@ -714,13 +743,15 @@
                     </t-tag>
                   </div>
                 </div>
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('negotiation_documents')"
                 class="workbench-section-card document-governance-flow"
                 data-section-id="negotiation_documents"
               >
+                <summary v-if="draftWorkbenchLayout">文档与办理要求</summary>
                 <Teleport defer to="#draft-workbench-files" :disabled="!draftWorkbenchLayout">
                   <ContractDocumentsSection
                     :workbench="workbench"
@@ -743,7 +774,7 @@
                   </div>
                   <span>保存仅保留草稿，不发起审批或形成正式业务；正式编号在首次提交审批时生成。</span>
                 </section>
-              </section>
+              </component>
 
               <section
                 :id="contractWorkbenchSectionAnchorId('flow_history')"
@@ -751,6 +782,7 @@
                 data-section-id="flow_history"
               >
                 <h2>流程记录</h2>
+                <ContractOverviewSection v-if="draftWorkbenchLayout" :workbench="workbench" />
                 <dl class="flow-history-facts">
                   <div>
                     <dt>当前状态</dt>
@@ -1931,6 +1963,8 @@ const draftWorkbenchLayout = computed(() =>
   workbench.value.version.numericProtocolVersion === 2 &&
   !isChangeVersion.value
 );
+const compactDraftHeader = computed(() => draftWorkbenchLayout.value && Boolean(workbench.value?.businessEntry?.definition));
+const draftProjectLabel = computed(() => projectOptions.value.find(option => option.value === workbench.value?.contract.projectId)?.label);
 const changeMeta = computed(() => normalizeWorkbenchChange(workbench.value));
 const approvalRouteText = computed(() => {
   const change = changeMeta.value;
@@ -1981,6 +2015,7 @@ async function scrollWorkbenchSection(
   const section = document.getElementById(
     draftWorkbenchLayout.value && id === "negotiation_documents" ? "draft-workbench-files" : contractWorkbenchSectionAnchorId(id)
   );
+  if (section instanceof HTMLDetailsElement) section.open = true;
   section?.scrollIntoView({ behavior: "smooth", block: "start" });
   return Boolean(section);
 }
@@ -3223,8 +3258,15 @@ function stringMessages(value: unknown) {
 
 .create-panel h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--jg-font-size-page-title);
+  font-weight: var(--jg-font-weight-bold);
+}
+
+.create-panel--new {
+  margin-inline: auto;
+  padding: var(--jg-space-lg) 0;
+  background: transparent;
+  border: 0;
 }
 
 .create-hint {
@@ -3387,7 +3429,8 @@ function stringMessages(value: unknown) {
 }
 
 .save-receipt,
-.manual-save-message {
+.manual-save-message,
+.save-error {
   color: var(--jg-text-muted);
   font-size: var(--jg-font-meta);
   line-height: 1.3;
@@ -3396,6 +3439,10 @@ function stringMessages(value: unknown) {
 .manual-save-message {
   color: var(--jg-success);
   font-weight: 600;
+}
+
+.save-error {
+  color: var(--jg-color-danger);
 }
 
 .tone-success {
@@ -3933,6 +3980,66 @@ function stringMessages(value: unknown) {
 .draft-workbench-layout .workbench-section-card,
 #draft-workbench-files {
   scroll-margin-block-end: 110px;
+}
+
+
+.draft-workbench-layout .business-sidebar > :deep(.section-navigation) {
+  order: 1;
+  position: static;
+  display: flex;
+  overflow-x: auto;
+  border: 0;
+  padding-inline: 0;
+}
+
+.draft-workbench-layout .business-sidebar > :deep(.section-navigation .section-link) {
+  flex: 0 0 auto;
+}
+
+.draft-workbench-layout .workbench-sections {
+  gap: 0;
+}
+
+.draft-workbench-layout [data-section-id="basic"] {
+  order: -3;
+  border: 0;
+  padding-block: 0 var(--jg-space-xl);
+}
+
+#draft-workbench-bill {
+  order: -2;
+  margin-block-end: var(--jg-space-lg);
+}
+
+.progress-pane #draft-workbench-bill {
+  display: none;
+}
+
+.empty-bill-title {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: var(--jg-font-size-section-title);
+}
+
+.draft-workbench-layout details.workbench-section-card {
+  display: block;
+  padding: 0;
+  border-block-start: var(--jg-border-width-base) solid var(--jg-border);
+}
+
+.draft-workbench-layout details.workbench-section-card > summary {
+  padding-block: var(--jg-space-md);
+  cursor: pointer;
+  color: var(--jg-text-strong);
+  font-size: var(--jg-font-size-body);
+}
+
+.draft-workbench-layout details[open].workbench-section-card > :not(summary) {
+  margin-block-end: var(--jg-space-md);
+}
+
+#draft-workbench-basic-details {
+  display: grid;
+  gap: var(--jg-space-lg);
 }
 
 @container jg-page (max-width: 620px) {
