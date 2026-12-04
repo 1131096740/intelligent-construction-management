@@ -849,6 +849,7 @@ const props = defineProps<{
   bill: WorkbenchBill;
   contractVersionId: string;
   disabled: boolean;
+  inline?: boolean;
   actionDisabled?: boolean;
   remoteDisabled?: boolean;
   actionHandler?: (
@@ -858,6 +859,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  expand: [];
+  "temporary-values": [count: number];
   "update:rows": [rows: ContractBillCandidateRow[]];
   "editor-input": [state: { pending: boolean; edited: boolean }];
   edited: [];
@@ -1125,19 +1128,22 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 </script>
 
 <template>
-  <section class="bill-focus-editor">
+  <section class="bill-focus-editor" :class="{ 'bill-focus-editor--inline': inline }">
     <header class="focus-head">
       <div>
         <t-button
+          v-if="!inline"
           variant="text"
           data-testid="bill-focus-close"
           @click="requestClose"
         >
           返回合同
         </t-button>
-        <h2>{{ billSnapshot.name }}</h2>
-        <span class="save-status">清单修改由顶部统一保存</span>
+        <h2>{{ inline ? "合同清单" : billSnapshot.name }}</h2>
+        <span v-if="inline" class="bill-row-count">{{ rows.length }} 行</span>
+        <span v-else class="save-status">清单修改随草稿统一保存</span>
       </div>
+      <t-button v-if="inline" size="small" variant="outline" @click="emit('expand')">放大编辑</t-button>
     </header>
 
     <div class="focus-toolbar">
@@ -1312,6 +1318,8 @@ defineExpose({ openImportPicker, focusReadinessIssue });
       :errors="errors"
       :readonly="disabled || busy"
       :selected-keys="selectedKeys"
+      :compact="inline"
+      @temporary-values="emit('temporary-values', $event)"
       @toggle-selection="toggleSelection"
       @select-rows="selectedKeys = $event ? rows.map(row => row.clientRowKey) : []"
       @copy-row="copyRow"
@@ -1455,6 +1463,21 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 
 .focus-summary strong {
   color: var(--jg-color-text-primary);
+}
+
+.bill-row-count {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.bill-focus-editor--inline .focus-summary {
+  position: static;
+}
+
+.bill-focus-editor--inline .focus-toolbar {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .error-summary {

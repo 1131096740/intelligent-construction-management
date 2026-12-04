@@ -14,6 +14,8 @@ async function openWorkbench(page: Page, options: {
   recoveryRevision?: number;
   relationship?: "outside" | "upward";
   paperVersion?: "mechanical-contact-layout-v2";
+  openBody?: boolean;
+  withBill?: boolean;
 } = {}) {
   if (options.recoveryRevision !== undefined) {
     await page.addInitScript(({ revision, versionId, plan }) => {
@@ -53,7 +55,13 @@ async function openWorkbench(page: Page, options: {
       taxFacts: { invoiceType: "pending", taxMode: "single_rate", defaultTaxRatePercent: null, status: "draft", source: "contract_document", revision: 0, frozenAt: null },
       draftData: { contractName: "当前正文提交合同", documentBody: plan, contractBasics: { relationship: options.relationship ?? "inside", businessType: "material_purchase" } },
       clauseSnapshot: [], templateSnapshot: { fieldSchema: [], billSchema: [], clauseSchema: [], attachmentSchema: [], validationSchema: [] } },
-    parties: [], bills: [], paymentTerms: { originalText: "按实际约定办理", stages: [] }, draft: {}, attachments: [], documents: [document],
+    parties: [],
+    bills: options.withBill ? [{
+      id: "bill-submit", billKey: "main", name: "材料清单", revision: 1,
+      numericProtocolVersion: 2, pricingMode: "tax_inclusive", schemaSnapshot: { columns: [] },
+      rows: [{ rowKey: "first-row", sortOrder: 0, itemName: "原清单项目", unit: "项", quantity: "1", unitPrice: "2", taxRateSource: "version_default", customData: {} }]
+    }] : [],
+    paymentTerms: { originalText: "按实际约定办理", stages: [] }, draft: {}, attachments: [], documents: [document],
     lease: { state: "available", holderDisplayName: null, expiresAt: null, canTakeOver: false },
     draftOperationAvailableActions: ["acquire_contract_draft_edit_lease", "heartbeat_contract_draft_edit_lease", "release_contract_draft_edit_lease", "save_contract_draft", "submit_contract_draft", "check_contract_submission_readiness", "queue_contract_document", "queue_contract_draft_preview"],
     settlementMode: { value: "settlement_required", source: "contract_director", confirmedAt: "2026-11-08T01:00:00.000Z", confirmedByUserId: "director", confirmationRequired: false, canConfirm: false },
@@ -102,11 +110,72 @@ async function openWorkbench(page: Page, options: {
   await page.getByPlaceholder("请输入密码").fill("Synthetic@2026");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("heading", { name: "当前正文提交合同" }).last()).toBeVisible();
-  await page.getByText("合同正文", { exact: true }).click();
   const editor = page.getByRole("region", { name: "完整合同正文", exact: true });
-  await expect(editor).toBeVisible();
+  if (options.openBody !== false) {
+    await page.getByText("合同正文", { exact: true }).click();
+    await expect(editor).toBeVisible();
+  }
   return { submissions, editor, workbench, document, documents, outcome, paperCapabilities };
 }
+
+test("合同填写、正文及办理进度可在不同屏宽切换，保存反馈始终可达", async ({ page }) => {
+  const { editor, submissions } = await openWorkbench(page);
+  const panes = page.getByRole("group", { name: "合同工作台视图" });
+  const save = page.getByRole("button", { name: "保存草稿", exact: true });
+  const status = page.getByTestId("contract-draft-save-status");
+
+  for (const width of [1280, 820, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    await panes.getByText("填写信息", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "合同清单", exact: true })).toBeVisible();
+    await expect(editor).toBeHidden();
+    await panes.getByText("合同正文", { exact: true }).click();
+    await expect(editor).toBeVisible();
+    await expect(page.getByRole("heading", { name: "合同文档", exact: true })).toBeVisible();
+    await panes.getByText("办理进度", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "流程记录", exact: true })).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect(save).toBeInViewport();
+    await expect(status).toBeInViewport();
+  }
+  expect(submissions).toEqual([]);
+});
+
+test("可直接在合同填写页粘贴80行，并整块撤销后在窄屏继续编辑", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openWorkbench(page, { openBody: false, withBill: true, code: null });
+  const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+  const original = grid.getByRole("gridcell", { name: "原清单项目", exact: true });
+  await original.dblclick();
+  const entries = Array.from({ length: 80 }, (_, index) =>
+    [`第${index + 1}行项目`, index === 0 ? "待定" : "", "项", "1.2345", index === 1 ? "0" : "1.2345", "临时核对值"].join("\t")
+  );
+  await page.evaluate(value => navigator.clipboard.writeText(value), entries.join("\n"));
+  await grid.locator("revogr-edit input").press("ControlOrMeta+v");
+  await expect(page.getByText("80 行", { exact: true })).toBeVisible();
+  await expect(grid.getByRole("gridcell", { name: "第1行项目", exact: true })).toBeVisible();
+  await page.getByText("临时粘贴值（80 项）", { exact: true }).click();
+  await expect(page.getByText("临时核对值", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: "合同工作台", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("还有 80 项临时粘贴值");
+  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await page.getByRole("button", { name: "撤销本次粘贴", exact: true }).click();
+  await expect(original).toBeVisible();
+  await expect(page.getByText("1 行", { exact: true })).toBeVisible();
+  await expect(page.getByText("临时粘贴值（80 项）", { exact: true })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await original.dblclick();
+  const input = grid.locator("revogr-edit input");
+  await expect(input).toBeFocused();
+  await input.fill("软键盘下仍可编辑");
+  await page.setViewportSize({ width: 390, height: 420 });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("软键盘下仍可编辑");
+  await expect(input).toBeInViewport();
+  await expect(page.getByRole("button", { name: "保存草稿", exact: true })).toBeInViewport();
+  await expect(page.getByTestId("contract-draft-save-status")).toBeInViewport();
+});
 
 test("纸面检查不复用同正文旧排版，并选择新版PDF", async ({ page }) => {
   const fixture=await openWorkbench(page,{paperVersion:"mechanical-contact-layout-v2"});

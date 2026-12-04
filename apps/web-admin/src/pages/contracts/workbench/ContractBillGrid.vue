@@ -31,7 +31,7 @@ import {
   isContractBillCustomColumn,
   normalizeContractBillBoolean
 } from "@jiangkong/shared-domain";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import JgBusinessGrid from "../../../components/JgBusinessGrid.vue";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
 import JgBusinessGridSelectionCell from "../../../components/JgBusinessGridSelectionCell.vue";
@@ -61,11 +61,13 @@ const props = defineProps<{
   readonly: boolean;
   selectedKeys?: string[];
   presentation?: "grid" | "cards";
+  compact?: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:rows": [rows: ContractBillCandidateRow[]];
   "update:presentation": [presentation: "grid" | "cards"];
+  "temporary-values": [count: number];
   "editor-input": [state: { pending: boolean; edited: boolean }];
   "copy-row": [rowIndex: number];
   "delete-row": [rowIndex: number];
@@ -116,6 +118,15 @@ function togglePresentation() {
 const nextErrorIndex = ref(0);
 const errorListSignature = ref("");
 const editorErrors = ref<ContractBillCellError[]>([]);
+interface TemporaryPasteCell { row: number; column: string; value: string }
+const temporaryPasteCells = shallowRef<TemporaryPasteCell[]>([]);
+const lastPaste = shallowRef<{
+  beforeRows: Map<string, ContractBillCandidateRow>;
+  afterRows: Map<string, ContractBillCandidateRow>;
+  editorErrors: ContractBillCellError[];
+  temporaryCells: TemporaryPasteCell[];
+} | null>(null);
+watch(() => temporaryPasteCells.value.length, count => emit("temporary-values", count));
 let mobileQuery: MediaQueryList | null = null;
 
 const configuredColumns = computed(() => billColumns(props.bill));
@@ -230,6 +241,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   mobileQuery?.removeEventListener("change", updateMobileMode);
   mobileQuery = null;
+  if (temporaryPasteCells.value.length) emit("temporary-values", 0);
 });
 
 watch(
@@ -273,22 +285,73 @@ function toGridRow(row: ContractBillCandidateRow): JgBusinessGridRow {
 
 function pasteCells(paste: { rowIndex: number; colIndex: number; cells: string[][] }) {
   if (props.readonly || !Number.isInteger(paste.rowIndex) || paste.rowIndex < 0 || paste.rowIndex >= props.rows.length) return;
-  let next = props.rows.map(row => ({ ...row, customData: { ...row.customData } }));
-  const nextErrors: ContractBillCellError[] = [];
+  const beforeRows = new Map(props.rows.slice(paste.rowIndex, paste.rowIndex + paste.cells.length)
+    .map(row => [row.clientRowKey, row]));
+  const afterRows = new Map<string, ContractBillCandidateRow>();
+  const previousTemporaryCells = temporaryPasteCells.value;
+  const temporaryCells = [...previousTemporaryCells];
+  const previousErrors = editorErrors.value;
+  const nextErrors = previousErrors.filter(error => !beforeRows.has(error.clientRowKey));
+  let next = [...props.rows];
   while (next.length < paste.rowIndex + paste.cells.length) next = addBillCandidateRow(next);
   paste.cells.forEach((cells, offset) => {
     const index = paste.rowIndex + offset;
     const current = next[index]!;
     const gridRow = toGridRow(current);
     cells.forEach((value, columnOffset) => {
-      const column = columns.value[paste.colIndex + columnOffset];
-      if (!column || typeof column.prop !== "string" || column.readonly === true || isReadonlyCell(column.prop, gridRow)) return;
-      gridRow[column.prop] = value;
+      const columnIndex = paste.colIndex + columnOffset;
+      const column = columns.value[columnIndex];
+      if (!column || typeof column.prop !== "string" || column.readonly === true || isReadonlyCell(column.prop, gridRow)) {
+        if (value !== "") temporaryCells.push({
+          row: index + 1, column: String(column?.name ?? `第 ${columnIndex + 1} 列`), value
+        });
+      } else {
+        gridRow[column.prop] = value;
+      }
     });
-    next[index] = candidateFromGridRow(current, gridRow, nextErrors);
+    const updated = candidateFromGridRow(current, gridRow, nextErrors);
+    next[index] = updated;
+    afterRows.set(updated.clientRowKey, updated);
   });
+  lastPaste.value = { beforeRows, afterRows, editorErrors: previousErrors, temporaryCells: previousTemporaryCells };
+  temporaryPasteCells.value = temporaryCells;
   editorErrors.value = nextErrors;
   emit("update:rows", next);
+}
+
+function clearTemporaryPasteCells() {
+  temporaryPasteCells.value = [];
+  if (lastPaste.value) lastPaste.value.temporaryCells = [];
+}
+
+function undoPaste() {
+  const paste = lastPaste.value;
+  if (props.readonly || !paste) return;
+  const rows = props.rows.flatMap(row => {
+    const after = paste.afterRows.get(row.clientRowKey);
+    if (!after) return [row];
+    const before = paste.beforeRows.get(row.clientRowKey);
+    if (!before) return [];
+    const { customData: beforeCustom, ...beforeFields } = before;
+    const { customData: afterCustom, ...afterFields } = after;
+    const restored = Object.fromEntries(Object.entries(beforeFields).filter(
+      ([key, value]) => !Object.is(value, afterFields[key as keyof typeof afterFields])
+    ));
+    const customData = { ...row.customData };
+    for (const key of new Set([...Object.keys(beforeCustom), ...Object.keys(afterCustom)])) {
+      if (Object.is(beforeCustom[key], afterCustom[key])) continue;
+      if (Object.hasOwn(beforeCustom, key)) customData[key] = beforeCustom[key];
+      else delete customData[key];
+    }
+    return [{ ...row, ...restored, customData }];
+  });
+  editorErrors.value = [
+    ...editorErrors.value.filter(error => !paste.afterRows.has(error.clientRowKey)),
+    ...paste.editorErrors.filter(error => paste.beforeRows.has(error.clientRowKey))
+  ];
+  temporaryPasteCells.value = paste.temporaryCells;
+  lastPaste.value = null;
+  emit("update:rows", rows);
 }
 
 function onGridRowsChanged(value: JgBusinessGridRow[]) {
@@ -585,14 +648,25 @@ function cellKey(clientRowKey: string, field: string) {
 
 <template>
   <section class="contract-bill-grid">
-    <t-button
-      v-if="isMobile"
-      size="small"
-      variant="outline"
-      @click="togglePresentation"
-    >
-      {{ mobileCards ? '切换表格填写' : '切换逐行填写' }}
-    </t-button>
+    <div v-if="isMobile || lastPaste" class="contract-bill-grid__actions">
+      <t-button v-if="isMobile" size="small" variant="outline" @click="togglePresentation">
+        {{ mobileCards ? '切换表格填写' : '切换逐行填写' }}
+      </t-button>
+      <t-button v-if="lastPaste" size="small" variant="outline" :disabled="readonly" @click="undoPaste">
+        撤销本次粘贴
+      </t-button>
+    </div>
+    <details v-if="temporaryPasteCells.length" class="contract-bill-grid__temporary">
+      <summary>临时粘贴值（{{ temporaryPasteCells.length }} 项）</summary>
+      <p>以下值的位置对应只读格或模板之外的列，仅供本次核对。保存草稿时不写入这些值。</p>
+      <dl>
+        <div v-for="(entry, index) in temporaryPasteCells" :key="index">
+          <dt>第 {{ entry.row }} 行 · {{ entry.column }}</dt>
+          <dd>{{ entry.value }}</dd>
+        </div>
+      </dl>
+      <t-button size="small" variant="outline" @click="clearTemporaryPasteCells">清除临时值</t-button>
+    </details>
     <t-alert
       v-if="displayErrors.length"
       theme="error"
@@ -633,7 +707,7 @@ function cellKey(clientRowKey: string, field: string) {
       :source="gridRows"
       :columns="columns"
       :readonly="readonly"
-      :min-height="520"
+      :min-height="compact ? 300 : 520"
       managed-paste
       row-selection-keyboard
       @toggle-focused-row="toggleSelection($event, false)"
@@ -891,5 +965,41 @@ function cellKey(clientRowKey: string, field: string) {
   .contract-bill-grid__card-fields {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.contract-bill-grid__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.contract-bill-grid__temporary {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-color-text-primary);
+  border-radius: var(--jg-radius-control);
+  overflow-wrap: anywhere;
+}
+
+.contract-bill-grid__temporary summary {
+  cursor: pointer;
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.contract-bill-grid__temporary dl {
+  max-block-size: 180px;
+  overflow-y: auto;
+}
+
+.contract-bill-grid__temporary dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--jg-space-md);
+  padding-block: var(--jg-space-xs);
+}
+
+.contract-bill-grid__temporary dd {
+  margin: 0;
+  white-space: pre-wrap;
 }
 </style>

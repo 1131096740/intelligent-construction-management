@@ -1,6 +1,6 @@
 <template>
   <div class="workbench-section">
-    <h2 class="section-title">
+    <h2 v-if="showHeading" class="section-title">
       合同清单
     </h2>
 
@@ -107,10 +107,11 @@ import { downloadBillExcelTemplate, exportContractDraftBill } from "../../../api
 import { centsTextToYuanText } from "../../../lib/money";
 import type { WorkbenchBill } from "./contract-bill-editor";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   workbench: ContractWorkbenchReadModel | null;
   disabled: boolean;
-}>();
+  showHeading?: boolean;
+}>(), { showHeading: true });
 
 const emit = defineEmits<{
   edit: [billKey: string];
