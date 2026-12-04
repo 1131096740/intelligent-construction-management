@@ -1,0 +1,142 @@
+[
+  {
+    "path": "apps/web-admin/e2e/contract-grid-http.e2e.ts",
+    "expected": "73121ea29fa725a68ab593bc4c1b6c07117db05b8046f4f780b033679f53a44f",
+    "candidate": "f0e3643917e7a1d0edf2f0b9f03cc55a53f7585b34efe526e281d69868952878"
+  },
+  {
+    "path": "apps/web-admin/e2e/contract-takeover-responsive.e2e.ts",
+    "expected": "a1cfbf7ecfc2a943edab5c1c95fb4e2e55f0de3f595c5f66fb83cbcb3554591f",
+    "candidate": "7753c21e6b58533ea557e53856315aefaf96b0c4a978102fc2cebe75565f742c"
+  },
+  {
+    "path": "apps/web-admin/e2e/helpers/contract-grid-synthetic-server.cjs",
+    "expected": "e607d332a42c6bc36e9cd5096d3e585eda6b5ee0cdc4b0eba0cf10158fb8fbfd",
+    "candidate": "0e1f2c5e61eedf37af41509428ac7eb8cb32d8bb839c2765c1c63b3b7959e3b1"
+  },
+  {
+    "path": "apps/web-admin/e2e/payment-workbench.e2e.ts",
+    "expected": "529fe0fda777cd0927b0be7c968726da1de0d5c76cfef0102843d1cc4d4c7d36",
+    "candidate": "1bf6fa4286bae76b60fefe936caaa2050b325ef21c9f4c8231e6c303de395c59"
+  },
+  {
+    "path": "apps/web-admin/e2e/registered-payment-http.e2e.ts",
+    "expected": "003ec677bdb8e986e2424a8d39e931e74934a12a93ce3a4178a753dd734e9efd",
+    "candidate": "030bff83eb388992edb438ff061b125a50eb17dc4a18116b72aec01eff20eaa4"
+  },
+  {
+    "path": "apps/web-admin/e2e/task12-submit-consumer.e2e.ts",
+    "expected": "516c9431bd22af800d359158594306faa7c3b9c0298ec90ee7cf7a808b584653",
+    "candidate": "ab9574eccd464c647761530bdfc6f5275b408c07ef5dfa55beee785dbf85844b"
+  },
+  {
+    "path": "apps/web-admin/e2e/ui-p0-visual.e2e.ts",
+    "expected": "c907e725182806b4816a84310f40f77e474a702db1003664190ac1344b2a0705",
+    "candidate": "18b12f76cc16d149474787bd6648c5b4831c90938bf1ab5aca00a1809a6b5d51"
+  },
+  {
+    "path": "apps/web-admin/src/components/BusinessEntryForm.vue",
+    "expected": "565b775dbc76d9ab75e9050cd97695cca8ad3a430b21aafa5acec81de8d07b5c",
+    "candidate": "69f797d945de3da5d6f3a3023bf64164411f2cd3532818858e85ec8cf5f7d7ad"
+  },
+  {
+    "path": "apps/web-admin/src/components/EvidenceFileCards.vue",
+    "expected": "0021a18a416789711015269947f4928eddad2598b56aa0153c8155d6833332de",
+    "candidate": "74f914e1080a6e96cbdf6f8fd044898f3f2a4504fc6af484b6337607a05d25d4"
+  },
+  {
+    "path": "apps/web-admin/src/components/JgBusinessGrid.vue",
+    "expected": "fbd66a01f76ee1e0d8dc1e647862a74ed89f3fcd0023d37a00a174955af5de9b",
+    "candidate": "9698734522fca16f1f97819581434c2b2ec27b3a0f669aa7e49e5dc3441bbcd4"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+    "expected": "5a8a9089ee2fac4aa07a36c0ce2a6c3081a92c41b1b1b69bdb7133a5d38cb470",
+    "candidate": "69e39329db80f11e82ab92dfde522a7cb2f9fecfd4a8937e2c4e47b469e54609"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
+    "expected": "56ce06d90cc483c434da09647c7d1cb97df3aa3e61123e28c4f397cb64ad4584",
+    "candidate": "d176ce2566c96a97f0499fbf0c1bdfea5889b92c3b347b3b6a8ce394af46c270"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/components/ContractTakeoverFinanceSidePanel.vue",
+    "expected": "a51c3021b4ea64d87d338f6e9aa3c29f2b4ad5c0b7b73dc4a8d1c0649a354b60",
+    "candidate": "368acca700e0264d59c193f731f76f00c82dee69986540e9d647d583de45ee82"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/components/HistoricalCompanyEntityMatchPanel.vue",
+    "expected": "ae07ce9c6aaac41b2163af164bbb2ab8558e3f41b9069a2774edc6f478a179ad",
+    "candidate": "f835aa28b87a418c25f9b9fe1840f3e5780f0ce52fe0589186e90ac4b68b2e8e"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/contract-workbench-canvas.structure.test.ts",
+    "expected": "eeb9153ff2b8fcf00c13c6d5ae633dde6484cca08376c1abe7e049aacc72795b",
+    "candidate": "d5391656e4be2a3bd3ec3803402c6c08a9fc8ab263bd9d2a536c2cebf6d2b7a2"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractBasicSection.vue",
+    "expected": "dad135cce72532d2eb1b45d71581a9e3a892e2a362bd773190497b804c74a996",
+    "candidate": "486ebaea1efdfa27b6a9450f477d8fa73fa4f2e5b550ae8c5851406912c5a811"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.test.ts",
+    "expected": "f76290af85bde7c9bc25c38f8d300f458ee6e2f748290f1394397fe5c279a2f5",
+    "candidate": "82de5b81fc2c6173e80a9ae35e1af0b2611e91287a518d6fa2597ebccd98750c"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
+    "expected": "b2a0df0d0b957c45607923f2701251596ecfd52e2b34b63099c24963a52fe60b",
+    "candidate": "d34ccae91ece784f61f53d13a6db322323075e1c96386608e590ed29f021200a"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractBillGrid.vue",
+    "expected": "1c4cd7fc69da43fe5684870d8a4f08385f1270c20ac81867bce50904f862593a",
+    "candidate": "dc72bf669ae4a09b45c3b02881465746f06b329ae3953778a01c74e333ef91ac"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractBillsSection.vue",
+    "expected": "57ba3b30e53b4ce9d5a374e36038eaf971a6fd125a1edddab8b44276cd48651b",
+    "candidate": "75ad39a178f882fc0d36eb8634f0c916e15fbe03fa3d821f95ca051c5b34fa80"
+  },
+  {
+    "path": "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+    "expected": "811878112c5ca96aa0fa659407909d4364b8681679a2435dca1562b0ac3f1bab",
+    "candidate": "ef55829b48f9810974e64d80b9ac140c1393c168258c0213581ec6cb17aafbcc"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+    "expected": "e59191cb43679ab0564d1fd0ebc1f13b2db9f2163e7ebb62e03a08f9195ab715",
+    "candidate": "f3995d474605a24b98a97b6a2e1df1110074e28859300834dfd478f423da17fa"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/PaymentListPage.vue",
+    "expected": "1321a56fbf589506fd3dd92617f6dcc3b655ca106b78edc4ee9a762102c88f8b",
+    "candidate": "135d012fb1ef67f62dbf73bf75eeb1675c8d33acc913137a6fd8417db414c33e"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/payment-detail.config.test.ts",
+    "expected": "cf514f76bc66a62361528269ba3b932237d36b8d5e840d8a6b2258b48aca26b9",
+    "candidate": "1d4a98764efb6c8c859ad1b250818b359fc064d6835436ddf9e8d9dd72ebf8d7"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/payment-detail.config.ts",
+    "expected": "dbd3b9aecb511c28b48f1b6ab9e27f32cbc968f46cf711a55acc5145f5d2b206",
+    "candidate": "d037345727c5f617fa8a55e854bda5d5c821833b451284f6e3a84e57bbb95339"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/payment-list.config.test.ts",
+    "expected": "ebf98de0e9c6495366def5a6151144bfb38b4d42c1cd5d7eea15fa57f1aad8ca",
+    "candidate": "95b284ee34350637e5480ea7e54fe5a1c8069a2d14e56cb6aa7399f793650405"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/payment-list.config.ts",
+    "expected": "540ac3df3549a14889fc86a40fd9d3f8833c2633d4f18f6890eed982e05a9d33",
+    "candidate": "f0c4d5ca90908534431c2891288275d48b8996d479191916e8a5d0db70990094"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payments/payment-workbench.structure.test.ts",
+    "expected": "c5a1d2e250f572698ca24b7fb7821770156d2ac55e129878d46c5507e8aed0e7",
+    "candidate": "47f233e97b53e823948f89db65fb17437b0eb2d335bbd4fe2e29b473c0310c8d"
+  }
+]
