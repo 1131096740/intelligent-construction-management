@@ -906,7 +906,12 @@ onBeforeUnmount(() => {
       </t-card>
 
       <t-card title="物资主管复核">
-        <p v-if="!receipt.reviews.length" class="receipt-detail__empty">暂无复核记录。</p>
+        <p
+          v-if="!receipt.reviews.length"
+          class="receipt-detail__empty"
+        >
+          暂无复核记录。
+        </p>
         <div class="reviews">
           <p
             v-for="review in receipt.reviews"

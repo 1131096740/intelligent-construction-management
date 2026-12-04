@@ -1841,7 +1841,10 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="spot-procurement-detail">
-    <router-link class="procurement-detail-back" to="/零星采购工作台">
+    <router-link
+      class="procurement-detail-back"
+      to="/零星采购工作台"
+    >
       返回零星采购工作台
     </router-link>
     <BusinessFeedback
@@ -1898,7 +1901,10 @@ onBeforeUnmount(() => {
         :description="actionMessage"
       />
 
-      <JgDetailTabs v-model="activeTab" :tabs="detailTabs" />
+      <JgDetailTabs
+        v-model="activeTab"
+        :tabs="detailTabs"
+      />
 
       <section
         v-if="activeTab === 'overview'"
@@ -1963,7 +1969,9 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2>材料明细</h2>
-          <p v-if="detail.currentVersion.requestProtocolVersion === 2">需求数量、预计单价和预计金额供实际采购核对。</p>
+          <p v-if="detail.currentVersion.requestProtocolVersion === 2">
+            需求数量、预计单价和预计金额供实际采购核对。
+          </p>
         </header>
         <t-table
           v-if="detail.lines.length"
@@ -1975,21 +1983,38 @@ onBeforeUnmount(() => {
           :data="detail.lines"
           :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
         >
-          <template v-for="field in materialFields" :key="field.colKey" #[field.colKey]="{ row }">
+          <template
+            v-for="field in materialFields"
+            :key="field.colKey"
+            #[field.colKey]="{ row }"
+          >
             {{ row[field.colKey] ?? "—" }}
           </template>
         </t-table>
-        <div v-if="detail.lines.length" class="material-cards jg-mobile-record-list">
-          <article v-for="line in detail.lines" :key="line.id" class="material-card">
+        <div
+          v-if="detail.lines.length"
+          class="material-cards jg-mobile-record-list"
+        >
+          <article
+            v-for="line in detail.lines"
+            :key="line.id"
+            class="material-card"
+          >
             <h3>{{ line.materialName }}</h3>
             <dl>
-              <div v-for="field in materialFields" :key="field.colKey">
+              <div
+                v-for="field in materialFields"
+                :key="field.colKey"
+              >
                 <dt>{{ field.title }}</dt><dd>{{ line[field.colKey] ?? "—" }}</dd>
               </div>
             </dl>
           </article>
         </div>
-        <t-empty v-else description="暂无采购材料明细" />
+        <t-empty
+          v-else
+          description="暂无采购材料明细"
+        />
         <section><h3>申请附件</h3><EvidenceFileCards :files="detail.attachments" /></section>
       </section>
 

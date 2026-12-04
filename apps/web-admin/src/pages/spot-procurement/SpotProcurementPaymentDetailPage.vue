@@ -1928,7 +1928,10 @@ watch(
     <template v-else-if="detail && payment">
       <header class="payment-detail-header">
         <div class="payment-detail-header__main">
-          <span class="payment-detail-header__code">{{ payment.code }} · {{ payment.project.name }}</span>
+          <div class="payment-detail-header__identifier">
+            <span>{{ payment.code }}</span>
+            <span>· {{ payment.project.name }}</span>
+          </div>
           <div class="payment-detail-header__title-row">
             <h1>项目零星付款申请单</h1>
             <BusinessStatusText
@@ -1958,10 +1961,16 @@ watch(
         </div>
       </header>
       <dl class="detail-grid payment-facts">
-        <div v-if="isRealPayment"><dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd></div>
+        <div v-if="isRealPayment">
+          <dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd>
+        </div>
         <div><dt>审批金额</dt><dd>{{ money(payment.approvalAmountCents) }}</dd></div>
-        <div v-if="isRealPayment"><dt>累计实付</dt><dd>{{ money(payment.actualPaidAmountCents) }}</dd></div>
-        <div v-if="isRealPayment"><dt>剩余待付</dt><dd>{{ money(payment.remainingAmountCents) }}</dd></div>
+        <div v-if="isRealPayment">
+          <dt>累计实付</dt><dd>{{ money(payment.actualPaidAmountCents) }}</dd>
+        </div>
+        <div v-if="isRealPayment">
+          <dt>剩余待付</dt><dd>{{ money(payment.remainingAmountCents) }}</dd>
+        </div>
       </dl>
       <t-alert
         v-if="actionMessage"
@@ -2350,7 +2359,7 @@ watch(
           下载付款审批单
         </t-button>
         <t-table
-            class="jg-table-region jg-table-region--standard"
+          class="jg-table-region jg-table-region--standard"
           v-if="detail.archives?.length"
           row-key="id"
           size="small"
@@ -2591,7 +2600,10 @@ watch(
   flex: 1;
   gap: var(--jg-space-xs);
 }
-.payment-detail-header__code {
+.payment-detail-header__identifier {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-semibold);

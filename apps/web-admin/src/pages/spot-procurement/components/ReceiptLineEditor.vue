@@ -30,12 +30,21 @@ function update(lines: SpotProcurementReceiptLineReadModel[], index: number, key
         <strong>{{ line.sortOrder }}. {{ line.materialName }}</strong>
         <span>{{ line.specification || "无规格" }} · 采购申请数量 {{ line.approvedQuantity }} {{ line.unit }}</span>
       </header>
-      <dl v-if="readonly" class="line-facts">
-        <div v-for="field in receiptFields" :key="field.key">
+      <dl
+        v-if="readonly"
+        class="line-facts"
+      >
+        <div
+          v-for="field in receiptFields"
+          :key="field.key"
+        >
           <dt>{{ field.label }}</dt><dd>{{ line[field.key] ?? "—" }}</dd>
         </div>
       </dl>
-      <div v-else class="line-fields">
+      <div
+        v-else
+        class="line-fields"
+      >
         <label><span>实际到货数量</span><t-input
           :value="line.qualifiedQuantity ?? '0'"
           @change="update(lines, index, 'qualifiedQuantity', String($event))"
