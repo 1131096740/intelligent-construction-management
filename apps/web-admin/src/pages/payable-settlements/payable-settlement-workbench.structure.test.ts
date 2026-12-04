@@ -21,8 +21,8 @@ describe("payable settlement workbench structure", () => {
 
   it("preserves current relationship entry and authorization independent of retired wage confirmation", () => {
     expect(page).toContain('path: "/公司互转台账"');
-    expect(page).toContain("row.status === 'open' && capabilities.returnRelationship");
-    expect(page).toContain("originalInterEntityRelationshipId: row.relationshipEntryId");
+    expect(page).toContain('row.status === "open" && capabilities.value.returnRelationship');
+    expect(page).toContain("originalInterEntityRelationshipId: relationshipId");
     expect(page).not.toContain("上传代付往来凭证");
     expect(api).not.toContain('method: "POST"');
   });

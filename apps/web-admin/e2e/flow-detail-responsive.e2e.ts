@@ -561,3 +561,129 @@ test("350 对上四位应收和合并应收分别展示，保留零与待核对"
     await expect(balances.getByText(`对外应收：${consolidatedReceivableYuan} 元`, { exact: false })).toBeVisible();
   }
 });
+
+test("项目经营三端显示原口径，无权设置深链保持空项目", async ({ page }, testInfo) => {
+  const unexpectedRequests = await mockSession(page);
+  await login(page);
+  const evidence = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/项目经营?projectId=project-responsive", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("经营基准日", { exact: true }).locator("+ dd")).toHaveText(projection.asOf.businessDate);
+    const cash = page.locator("section").filter({ has: page.getByRole("heading", { name: "现金口径", exact: true }) }).last();
+    const operating = page.locator("section").filter({ has: page.getByRole("heading", { name: "经营口径", exact: true }) }).last();
+    await expect(cash.getByText("已实付", { exact: true }).locator("+ dd")).toHaveText("¥90,000.00");
+    await expect(operating.getByText("经营收入", { exact: true }).locator("+ dd")).toHaveText("¥360,000.00");
+    await expect(cash).toBeVisible();
+    await expect(operating).toBeVisible();
+    await assertPageShell(page);
+    await expectHorizontalScrollOwnerIfNeeded(page.locator(".executive-panel .jg-workspace-scroll"));
+    await page.screenshot({ path: path.join(evidence, `项目经营-${width}.png`), fullPage: true });
+    await page.getByText("资金办理", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "支出明细", exact: true })).toBeVisible();
+    const tables = page.locator(".receipt-panel .expense-table-wrap.jg-workspace-scroll:visible");
+    await expect(tables).toHaveCount(2);
+    for (const table of await tables.all()) await expectHorizontalScrollOwnerIfNeeded(table);
+    await assertPageShell(page);
+    if (width === 390) await page.screenshot({ path: path.join(evidence, "项目经营-资金办理-390.png"), fullPage: true });
+  }
+
+  await page.goto("/项目经营?projectId=unavailable-project&tab=settings", { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("指定项目已停用或无权查看，请重新选择项目", { exact: true })).toBeVisible();
+  await expect(page.locator(".project-picker input")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "绑定唯一施工企业", exact: true })).toHaveCount(0);
+  expect(unexpectedRequests).toEqual([]);
+  await page.screenshot({ path: path.join(evidence, "项目经营-无权设置深链-390.png") });
+
+  const ledgerRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/contract-relationship-ledger" &&
+      url.searchParams.get("projectId") === projectOverview.project.id;
+  });
+  await page.locator(".project-picker input").click();
+  await page.locator(".t-select-option:visible").getByText("XM-001 · 科技园项目", { exact: true }).click();
+  await ledgerRequest;
+  await expect(page.locator(".project-picker input")).toHaveValue("XM-001 · 科技园项目");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toBeVisible();
+});
+
+test("项目经营深链等待授权项目清单并在读取失败时保留空项目", async ({ page }) => {
+  const unexpectedRequests = await mockSession(page);
+  await login(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const ledgerProjects: Array<string | null> = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/contract-relationship-ledger") ledgerProjects.push(url.searchParams.get("projectId"));
+  });
+  let releaseProjects: () => void = () => {};
+  const pendingProjects = new Promise<void>(resolve => { releaseProjects = resolve; });
+  await page.route("**/api/projects", async (route) => {
+    await pendingProjects;
+    return route.fulfill({ json: [projectOverview.project] });
+  });
+  await page.goto("/项目经营?projectId=project-responsive", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".project-picker input")).toBeDisabled();
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toHaveCount(0);
+  expect(ledgerProjects).toEqual([]);
+  releaseProjects();
+  await expect(page.locator(".project-picker input")).toHaveValue("XM-001 · 科技园项目");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toBeVisible();
+  await expect.poll(() => ledgerProjects).toEqual([projectOverview.project.id]);
+
+  await page.route("**/api/projects", (route) => route.fulfill({
+    status: 503,
+    json: { message: "暂时无法读取授权项目清单" }
+  }));
+  await page.goto("/项目经营?projectId=project-responsive&tab=settings", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".project-operating-page > .message")).toBeVisible();
+  await expect(page.locator(".project-picker input")).toHaveValue("");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toHaveCount(0);
+  expect(ledgerProjects).toEqual([projectOverview.project.id]);
+  expect(unexpectedRequests).toEqual([]);
+});
+
+test("财务经办从原入口核对历史接管分级及通用批次", async ({ page }, testInfo) => {
+  const unexpectedRequests = await mockSession(page);
+  const api = "**/api/projects/project-responsive/operating-takeovers";
+  const batch = {
+    id: "generic-takeover",
+    batchNo: "JC-2026-018",
+    status: "under_review",
+    revision: 2,
+    totalRows: 2,
+    blockedRows: 0,
+    warningRows: 1
+  };
+  await page.route(api + "/capability", (route) => route.fulfill({
+    json: { scenes: [fundDefinition], actions: { create: true, confirm: false, activate: false }, confirmationProfessions: { contract: false, finance: false } }
+  }));
+  await page.route(api + "/historical-financial/manifests", (route) => route.fulfill({
+    json: [{ id: "financial-takeover", asOfDate: "2026-10-23", status: "applied_inactive", revision: 2, totalRows: 5, levelARows: 1, levelBRows: 2, gapRows: 1, blockedRows: 1 }]
+  }));
+  await page.route(api, (route) => route.fulfill({ json: [batch] }));
+  await page.route(api + "/" + batch.id, (route) => route.fulfill({
+    json: { ...batch, rows: [], confirmations: [], activation: null }
+  }));
+  await login(page);
+  await page.goto("/历史经营接管?projectId=project-responsive", { waitUntil: "domcontentloaded" });
+  const evidence = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const record = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: batch.batchNo });
+    await expect(record).toBeVisible();
+    await expect(page.getByText("已导入待激活", { exact: true })).toBeVisible();
+    await expect(page.getByText("C 级缺口", { exact: true })).toBeVisible();
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(evidence, `历史经营接管-${width}.png`), fullPage: true });
+  }
+  const record = page.getByRole("article").filter({ hasText: batch.batchNo });
+  await record.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(evidence, "历史经营接管-接管批次-390.png") });
+  await record.getByRole("button", { name: "查看批次" }).click();
+  await expect(page.getByText("JC-2026-018 · 待复核 · 修订 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /财务确认|合同确认|激活批次/u })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "新增页面业务行", exact: true })).toBeEnabled();
+  expect(unexpectedRequests).toEqual([]);
+});
