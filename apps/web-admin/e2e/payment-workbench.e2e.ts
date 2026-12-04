@@ -783,7 +783,7 @@ test("separates the payment ledger from the contract-linked creation workbench",
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 
   await page.goto("/付款管理");
-  await expect(page.getByRole("heading", { name: "付款台账" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "付款台账", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "付款记录", exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("payment-ledger-1440.png"),
