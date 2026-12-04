@@ -945,7 +945,10 @@ test("keeps clipboard columns aligned across computed cells and retains rejected
   await page.getByRole("button", { name: "放大编辑", exact: true }).click();
   const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
   if (isMobile) await swipeToBillColumn(page, context, "含税单价 *");
-  await grid.getByRole("gridcell", { name: "1.534", exact: true }).first().dblclick();
+  await grid.evaluate((element: HTMLElement & {
+    setCellEdit: (rowIndex: number, prop: string) => Promise<void>;
+  }) => element.setCellEdit(0, "unitPrice"));
+  await expect(grid.locator("revogr-edit input")).toHaveValue("1.534");
   await page.evaluate(value => navigator.clipboard.writeText(value), "2.0000\t999.9999\trow_override\t99.9999\ttrue\t粘贴列保持原位");
   await grid.locator("revogr-edit input").press("ControlOrMeta+v");
   await expect.poll(async () => (await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json()).bills[0].rows[0].settlementBasis).toBe("粘贴列保持原位");
@@ -1619,6 +1622,27 @@ test("searches an existing unit name and only adds its snapshot to the current d
   const units = await request.get("/api/business-parties?query=已有材料", { headers });
   expect(units.status()).toBe(200);
   expect((await units.json()).map((unit: { name: string }) => unit.name)).toEqual(["已有材料单位"]);
+
+  const partySection = page.locator('[data-section-id="parties"]');
+  await page.getByRole("button", { name: "查看乙方主体资料", exact: true }).click();
+  const existingName = partySection.locator('[data-party-field="name"] input');
+  await expect(existingName).toBeFocused();
+  await existingName.fill("原签约供应商");
+  await partySection.locator('[data-party-field="openingBank"] input').fill("原供应商开户行");
+  const readParty = async () => {
+    const draft = await (await request.get("/api/contract-drafts/grid-version/workbench", { headers })).json();
+    return draft.parties.find((party: { roleKey: string }) => party.roleKey === "party_b");
+  };
+  await expect.poll(readParty).toMatchObject({ snapshot: { name: "原签约供应商", openingBank: "原供应商开户行" } });
+  const beforeLookup = await readParty();
+  await page.getByRole("button", { name: "查看乙方主体资料", exact: true }).click();
+  await parties.getByPlaceholder("输入单位名称或信用代码").fill("已有材料");
+  await parties.getByRole("button", { name: "搜索已有单位", exact: true }).click();
+  await parties.getByPlaceholder("选择后带入当前合同名称").click();
+  await page.getByText("已有材料单位", { exact: true }).last().click();
+  await expect(parties.locator('[data-field-key="counterparty"] input')).toHaveValue("已有材料单位");
+  await expect(existingName).toHaveValue("原签约供应商");
+  expect(await readParty()).toEqual(beforeLookup);
 });
 
 

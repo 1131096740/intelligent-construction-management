@@ -474,7 +474,7 @@ describe("SettlementReadService", () => {
         findFirst: jest.fn().mockResolvedValue({
           id: "settlement-1",
           contractId: "contract-1",
-          contractVersionId: "contract-version-2",
+          contractVersionId: "contract-version-1",
           paymentTermsVersionId: "terms-version-2",
           code: "JS-2026-031",
           periodLabel: "2026-06",
@@ -491,13 +491,14 @@ describe("SettlementReadService", () => {
         findUnique: jest.fn().mockResolvedValue({
           id: "contract-1",
           code: "HT-2026-009",
-          name: "幕墙分包合同"
+          name: "幕墙分包合同",
+          currentVersionId: "contract-version-2"
         })
       },
       contractVersion: {
         findUnique: jest.fn().mockResolvedValue({
-          id: "contract-version-2",
-          versionNo: 2,
+          id: "contract-version-1",
+          versionNo: 1,
           invoiceType: "vat_general",
           taxMode: "single_rate",
           defaultTaxRatePercent: new Decimal("9"),
@@ -745,8 +746,9 @@ describe("SettlementReadService", () => {
         disabledReason: null
       }
     ]);
+    expect(prisma.contractVersion.findUnique).toHaveBeenCalledWith({ where: { id: "contract-version-1" } });
     expect(detail.chainLinks.map((link) => link.to)).toEqual([
-      "/contracts/HT-2026-009",
+      "/contracts/HT-2026-009?versionId=contract-version-1&sourceDocument=1",
       "/payments/FK-2026-011",
       "/archives",
       "/audit"

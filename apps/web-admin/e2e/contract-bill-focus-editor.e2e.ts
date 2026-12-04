@@ -177,6 +177,80 @@ test.describe("合同清单全宽专注编辑", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test("撤销粘贴保留后续手改，返回合同时确认清除临时值", async ({ page }) => {
+    await installContractBillRoutes(page);
+    await loginAndOpenWorkbench(page);
+    await openBillSection(page);
+    await page.getByRole("button", { name: "放大编辑", exact: true }).click();
+    await expect(page.getByRole("button", { name: "粘贴 Excel" })).toBeEnabled();
+    const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
+    const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
+    const paste = async (anchor: string, value: string) => {
+      const anchorCell = cell(anchor);
+      await anchorCell.click();
+      await anchorCell.evaluate((element, value) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", value);
+        element.dispatchEvent(new ClipboardEvent("paste", {
+          clipboardData: data, bubbles: true, cancelable: true
+        }));
+      }, value);
+    };
+    const edit = async (name: string, value: string) => {
+      const input = grid.locator("revogr-edit input");
+      if (!(await input.count()) || await input.inputValue() !== name) await cell(name).dblclick();
+      await expect(input).toHaveValue(name);
+      await input.fill(value);
+      await input.press("Enter");
+      await expect(cell(value)).toBeVisible();
+    };
+    const pasteRows = [
+      "覆盖钢筋\t粘贴规格\t吨\t1\t2\t只读格临时值",
+      "粘贴新增甲\t规格甲\t吨\t1\t3",
+      "粘贴新增乙\t规格乙\t吨\t1\t4"
+    ].join("\n");
+    const undo = page.getByRole("button", { name: "撤销本次粘贴", exact: true });
+    const temporaryValues = page.getByText("临时粘贴值（1 项）", { exact: true });
+
+    await paste("钢筋", pasteRows);
+    await expect(cell("粘贴新增乙")).toBeVisible();
+    await expect(temporaryValues).toBeVisible();
+    await undo.click();
+    await expect(cell("钢筋")).toBeVisible();
+    await expect(cell("粘贴新增甲")).toHaveCount(0);
+    await expect(temporaryValues).toHaveCount(0);
+
+    await paste("钢筋", pasteRows);
+    await expect(cell("覆盖钢筋")).toBeVisible();
+    await edit("覆盖钢筋", "手改钢筋");
+    await edit("粘贴新增甲", "手改新增甲");
+    await undo.click();
+    await expect(cell("手改钢筋")).toBeVisible();
+    await expect(cell("HRB400")).toBeVisible();
+    await expect(cell("手改新增甲")).toBeVisible();
+    await expect(cell("规格甲")).toBeVisible();
+    await expect(cell("粘贴新增乙")).toHaveCount(0);
+
+    await paste("手改钢筋", "手改钢筋\tHRB400\t吨\t2000\t375.00\t只读格临时值");
+    await expect(temporaryValues).toBeVisible();
+    const returnToContract = page.getByTestId("bill-focus-close");
+    await returnToContract.click();
+    const dialog = page.getByRole("dialog", { name: "返回合同" });
+    await expect(dialog).toContainText("还有 1 项临时粘贴值");
+    await dialog.getByRole("button", { name: "继续编辑" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(temporaryValues).toBeVisible();
+    await returnToContract.click();
+    await dialog.getByRole("button", { name: "清除临时值并返回合同" }).click();
+    await expect(grid).toHaveCount(0);
+    await expectWorkbenchRoute(page);
+    await openBillSection(page);
+    await page.getByRole("button", { name: "放大编辑", exact: true }).click();
+    await expect(cell("手改钢筋")).toBeVisible();
+    await expect(cell("手改新增甲")).toBeVisible();
+    await expect(temporaryValues).toHaveCount(0);
+  });
+
   for (const viewport of [
     { label: "960", width: 960, height: 900, mode: "grid" as const },
     { label: "640", width: 640, height: 900, mode: "cards" as const }
@@ -581,6 +655,7 @@ function workbenchReadModel(
       id: versionId,
       versionNo: 1,
       status: "draft",
+      numericProtocolVersion: 1,
       changeType: "original",
       draftRevision,
       amountCents: "75000000",
@@ -642,6 +717,10 @@ function workbenchReadModel(
       confirmationRequired: false,
       canConfirm: false
     },
+    draftOperationAvailableActions: [
+      "acquire_contract_draft_edit_lease", "heartbeat_contract_draft_edit_lease",
+      "release_contract_draft_edit_lease", "save_contract_draft"
+    ],
     checkpoints: [],
     documents: [],
     readiness: { ready: false, blockingMessages: [], warningMessages: [] }
