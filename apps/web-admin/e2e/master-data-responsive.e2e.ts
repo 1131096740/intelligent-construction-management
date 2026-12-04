@@ -66,6 +66,9 @@ async function mockSession(page: Page, role = "super_admin") {
       projectPositionNames: ["合同员"]
     }])
   }));
+  await page.route("**/api/projects", (route) => route.fulfill({
+    json: [{ id: "project-responsive", code: "XM-001", name: "科技园项目" }]
+  }));
   await page.route("**/api/organization/directory", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
@@ -150,7 +153,7 @@ test("主数据台账和员工目录在六档桌面窗口中保持局部滚动",
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
   const pages = [
     { path: "/合作单位档案", heading: "合作单位档案", slug: "business-parties", scrollAt: 1180 },
-    { path: "/项目花名册", heading: "项目花名册", slug: "project-roster", scrollAt: 1280 },
+    { path: "/项目花名册", heading: "项目花名册", slug: "project-roster", scrollAt: 1180 },
     { path: "/组织权限", heading: "员工目录与办理", slug: "organization", scrollAt: 1280 }
   ] as const;
 
