@@ -701,6 +701,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     for before,after in [
         ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
         ("const refund=args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;", "const voucher=args[0]==='--voucher-354';\nconst refund=voucher?require('./voucher-354-profile.cjs'):args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;"),
+        ('files.length,company?1952:', 'files.length,voucher?1953:company?1952:'),
         ("activeProfile.assertSource(source,require('./multi-witness.cjs').final);", "activeProfile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);"),
         ('),activeProfile.installerSha256,', "),voucher?'a11d985cc87a3259fb693f58db8f83442bc6e7357cb6e5d60f2b2d67b014081d':activeProfile.installerSha256,"),
         ("const exact=require('./exact-353.cjs');", "const exact=voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs');"),

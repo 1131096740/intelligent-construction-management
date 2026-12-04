@@ -2,6 +2,7 @@ from pathlib import Path
 from hashlib import sha256
 import gzip
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,8 @@ voucher_changed_delta = frozenset(('package.json','services/api/prisma/database-
     'services/api/src/file/file-business-binding.ts'))
 voucher_migrations = {}
 if voucher:
+    verify_cash_inputs = runpy.run_path(str(plan.parent / 'cash_restriction_354_inputs.py'))['cash_restriction_inputs']
+    cash_inputs = verify_cash_inputs(repo, workspace, source['sourceSha'])
     changes=json.loads((repo/'services/api/prisma/production-install-changes.json').read_bytes())
     if changes.get('baseCommit')!='37da07d23d38f55ab7395d0ca7667cba4fa7524d':raise ValueError('PROCUREMENT_354_MIGRATIONS')
     voucher_migrations={f"services/api/prisma/migrations/{row['migration']}/migration.sql":row['candidateSha256'] for row in changes['migrations']}
@@ -126,10 +129,18 @@ current_test_fixtures = {
     ),
 } if forward else {}
 staged_role = set()
+checked_cash = set()
 for row in json.loads(manifest)['files']:
     relative, expected = row['file'], row['sha256']
     current = workspace / relative
     tested = digest(read(current)) if current.is_file() else None
+    if voucher and relative in cash_inputs:
+        entry = cash_inputs[relative]
+        if (entry['historicalSha256'] != expected or entry['candidateSha256'] != tested
+                or relative in delta or relative in original['overlays']):
+            raise ValueError(f'PROCUREMENT_354_CASH_RESTRICTION_PIN {relative}')
+        checked_cash.add(relative)
+        continue
     if voucher and relative in voucher_runtime_files:
         committed = subprocess.check_output(['git', '-C', str(repo), 'show', source['sourceSha'] + ':' + relative])
         if tested is None or read(current) != committed:
@@ -193,6 +204,8 @@ if staged_role != role_material:
     raise ValueError('PROCUREMENT_295_ROLE_MATERIAL_CLOSURE')
 if seen != set(delta):
     raise ValueError('PROCUREMENT_295_DELTA_CLOSURE')
+if voucher and checked_cash != {name for name, entry in cash_inputs.items() if entry['historicalSha256'] is not None}:
+    raise ValueError('PROCUREMENT_354_CASH_RESTRICTION_CLOSURE')
 
 if voucher and lane == 'project11':
     fixture = out / 'workspace/services/api/src/database/procurement-owned.test-support.ts'

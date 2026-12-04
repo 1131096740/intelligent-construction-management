@@ -1,0 +1,26 @@
+{
+  "reviewedCommit": "d0f00f1b481ad83a4f99cc6e459f3deb9156438f",
+  "historicalCommit": "37da07d23d38f55ab7395d0ca7667cba4fa7524d",
+  "files": {
+    "services/api/src/necessary-expense-reserve/necessary-expense-reserve.domain.ts": {
+      "historicalSha256": "62b81d8b257a6a6ec8c0af9bf0db234fde0ea5ac01782fad9b804832b2f22e2e",
+      "candidateSha256": "276421744eb896688e4fa9eabb8114dd69cf560e876dd6e151a257efe81a4805"
+    },
+    "services/api/src/necessary-expense-reserve/necessary-expense-reserve.service.ts": {
+      "historicalSha256": "f3050a4c07ef43f26236810955d1f93bf500f20315721f568fdc49a2d116c0dd",
+      "candidateSha256": "4b8a3b9dbd1965fcc1b1bc69eef954adececf6ca76077606d43fe76e56c909ff"
+    },
+    "services/api/src/project-fund-dispute/project-fund-dispute.domain.ts": {
+      "historicalSha256": "2e0f3b533310544ef3ff5a087151098c2c4083d1f8460ef25cb1fe0200d4ec3b",
+      "candidateSha256": "f1173c4c526244d7296b29f62ef67bc0c6fa9e732e12b099c5b6733bb126d61d"
+    },
+    "services/api/src/project-fund-dispute/project-fund-dispute.service.ts": {
+      "historicalSha256": "98a587496517998be9d550a445b37f0fd66369dc53aedeaa30eab0372b7f8f74",
+      "candidateSha256": "196634a5ffbe4b1b21bb9fcbd4f9a547cab4518fc1fdbdf95d7a3305d1485951"
+    },
+    "services/api/src/project/project-cash-restriction.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "f22f2075b6188eb7a7b3934e3dc1312288b2db8703b4c66527e8728267f8dee9"
+    }
+  }
+}
