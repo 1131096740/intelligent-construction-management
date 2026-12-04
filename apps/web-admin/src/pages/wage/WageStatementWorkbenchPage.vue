@@ -12,13 +12,32 @@ import {
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
 const loading = ref(false);
 const detailLoading = ref(false);
 const loadError = ref("");
 const detailError = ref("");
 const rows = ref<WageStatementWorkbenchItem[]>([]);
+const mobile = usePersonnelMobile();
+const mobileRows = computed<BusinessMobileCard[]>(() => rows.value.map(row => ({
+  id: row.statementId,
+  title: row.wageMonth,
+  meta: row.employmentCompanyName,
+  status: row.statusLabel,
+  tone: statusTone(row.status),
+  facts: [
+    { label: "来源版本", value: row.sourceLabel },
+    { label: "修订", value: String(row.revision) },
+    { label: "人员记录数", value: String(row.personLineCount) },
+    { label: "岗位类别数", value: String(row.positionCategoryCount) },
+    { label: "项目分配记录数", value: String(row.projectAllocationCount) },
+    { label: "更新时间", value: dateTime(row.updatedAt) }
+  ],
+  nextAction: "查看汇总"
+})));
 const listMeta = ref({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
 const selected = ref<WageStatementWorkbenchItem | null>(null);
 const summary = ref<WageStatementSummaryReadModel | null>(null);
@@ -86,6 +105,11 @@ async function openDetail(row: WageStatementWorkbenchItem) {
   await refreshSelectedDetail();
 }
 
+function openMobileDetail(statementId: string) {
+  const row = rows.value.find(item => item.statementId === statementId);
+  if (row) void openDetail(row);
+}
+
 async function refreshSelectedDetail() {
   if (!selected.value) return;
   detailLoading.value = true;
@@ -133,7 +157,14 @@ onMounted(() => void loadWorkbench());
       empty-title="当前暂无月度工资承担记录"
       @retry="loadWorkbench()"
     >
-      <t-card class="jg-table-region jg-table-region--wide" :bordered="true">
+      <div v-if="mobile" class="wage-statement-workbench__mobile">
+        <BusinessMobileCards
+          :items="mobileRows"
+          :loading="loading"
+          @open="openMobileDetail"
+        />
+      </div>
+      <t-card v-else class="jg-table-region jg-table-region--wide" :bordered="true">
         <t-table
           row-key="statementId"
           size="small"
@@ -152,20 +183,20 @@ onMounted(() => void loadWorkbench());
             <t-link theme="primary" @click="openDetail(row)">查看汇总</t-link>
           </template>
         </t-table>
-        <t-pagination
-          v-if="listMeta.total > listMeta.pageSize"
-          :current="listMeta.page"
-          :page-size="listMeta.pageSize"
-          :total="listMeta.total"
-          @current-change="changePage"
-        />
       </t-card>
+      <t-pagination
+        v-if="listMeta.total > listMeta.pageSize"
+        :current="listMeta.page"
+        :page-size="listMeta.pageSize"
+        :total="listMeta.total"
+        @current-change="changePage"
+      />
     </JgResultState>
 
     <t-drawer
       v-model:visible="drawerVisible"
       header="月度汇总详情"
-      size="560px"
+      :size="mobile ? '100%' : '560px'"
       :footer="false"
       @close="closeDetail"
     >
@@ -196,7 +227,20 @@ onMounted(() => void loadWorkbench());
           />
 
           <h3 class="wage-statement-workbench__section-title">岗位汇总</h3>
+          <div v-if="mobile" class="wage-statement-workbench__categories">
+            <t-descriptions
+              v-for="category in summary.categories"
+              :key="category.positionCategoryLabel"
+              bordered
+              :column="1"
+            >
+              <t-descriptions-item label="岗位类别">{{ category.positionCategoryLabel }}</t-descriptions-item>
+              <t-descriptions-item label="人员记录数">{{ category.personLineCount }}</t-descriptions-item>
+              <t-descriptions-item label="项目分配记录数">{{ category.projectAllocationCount }}</t-descriptions-item>
+            </t-descriptions>
+          </div>
           <t-table
+            v-else
             row-key="positionCategoryLabel"
             size="small"
             :columns="categoryColumns"
@@ -219,10 +263,15 @@ onMounted(() => void loadWorkbench());
 
 <style scoped>
 .wage-statement-workbench__section-title {
-  margin: 24px 0 12px;
+  margin: var(--jg-space-section) 0 var(--jg-space-md);
   color: var(--jg-text-primary);
-  font-size: 16px;
+  font-size: var(--jg-font-size-section-title);
 }
 
-.wage-statement-workbench__notice { margin-top: 16px; }
+.wage-statement-workbench__notice { margin-top: var(--jg-space-lg); }
+.wage-statement-workbench__categories,
+.wage-statement-workbench__mobile :deep(.business-mobile-cards) {
+  display: grid;
+  gap: var(--jg-space-md);
+}
 </style>

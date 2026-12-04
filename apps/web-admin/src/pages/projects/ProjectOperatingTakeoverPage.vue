@@ -1,6 +1,5 @@
 <template>
   <section class="operating-takeover-page jg-responsive-detail">
-    <ContractRelationshipLedger :project-id="selectedProjectId" />
     <div class="page-head">
       <div>
         <span class="page-eyebrow">项目经营</span>
@@ -31,13 +30,6 @@
       :close="false"
     >
       {{ message }}
-    </t-alert>
-
-    <t-alert
-      theme="warning"
-      :close="false"
-    >
-      通用历史经营接管可在本页办理；历史应付与资金 manifest 的导入、inactive apply、复核、激活与补偿仍未在页面开放。
     </t-alert>
 
     <t-card
@@ -73,19 +65,42 @@
 
     <t-card
       v-if="selectedProjectId"
-      class="panel"
-      title="历史应付与资金 manifest"
+      class="panel jg-table-region"
+      title="历史应付与资金资料"
     >
       <p class="helper-text">
-        仅展示已入库批次和 A/B/C 分级结果；未激活批次不进入正式投影，C 级永远只保留为缺口。
+        可查已入库批次、证据分级和冲突。激活后，符合条件的 A、B 级资料进入正式经营账。C 级资料保留为缺口。
       </p>
+      <t-alert
+        class="financial-notice"
+        theme="info"
+        message="历史应付与资金资料在本页只供查询。"
+      />
+      <div v-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
+        <article v-for="row in financialBatches" :key="row.id" class="financial-card">
+          <header>
+            <strong>截止日 {{ row.asOfDate }}</strong>
+            <t-tag variant="light">{{ financialBatchStatusLabel(row.status) }}</t-tag>
+          </header>
+          <dl>
+            <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
+            <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
+            <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
+            <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
+            <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
+            <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
+          </dl>
+        </article>
+      </div>
+      <t-empty v-else-if="mobile && !loading" title="暂无历史应付与资金资料" />
       <t-table
+        v-if="!mobile"
         row-key="id"
         :columns="financialBatchColumns"
         :data="financialBatches"
         :loading="loading"
         size="small"
-        empty="暂无历史应付与资金 manifest"
+        empty="暂无历史应付与资金资料"
       >
         <template #status="{ row }">
           {{ financialBatchStatusLabel(row.status) }}
@@ -95,7 +110,7 @@
 
     <t-card
       v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
-      class="panel"
+      class="panel jg-table-region"
       title="页面录入 / 粘贴 / Excel 预检"
     >
       <div class="form-actions">
@@ -114,6 +129,7 @@
         :data="draftRows"
         size="small"
         class="draft-table"
+        :scroll="{ x: 670 }"
       >
         <template #sceneKey="{ row }">
           {{ sceneLabel(row.sceneKey) }}
@@ -196,10 +212,19 @@
 
     <t-card
       v-if="selectedProjectId"
-      class="panel"
+      class="panel jg-table-region"
       title="接管批次"
     >
+      <div v-if="mobile" class="batch-mobile-list">
+        <BusinessMobileCards
+          :items="mobileBatches"
+          :loading="loading"
+          empty-text="暂无历史经营接管批次"
+          @open="openBatchById"
+        />
+      </div>
       <t-table
+        v-else
         row-key="id"
         :columns="batchColumns"
         :data="batches"
@@ -211,12 +236,15 @@
         <template #status="{ row }">
           {{ batchStatusLabel(row.status) }}
         </template>
+        <template #actions="{ row }">
+          <t-button size="small" variant="text" theme="primary" @click.stop="openBatchById(row.id)">查看批次</t-button>
+        </template>
       </t-table>
     </t-card>
 
     <t-card
       v-if="detail"
-      class="panel"
+      class="panel jg-table-region"
       title="批次行复核"
     >
       <div class="detail-head">
@@ -273,6 +301,7 @@
         :columns="rowColumns"
         :data="detail.rows"
         size="small"
+        :scroll="{ x: 1160 }"
         :horizontal-scroll-affixed-bottom="true"
         empty="暂无接管行"
       >
@@ -376,6 +405,7 @@
         </ul>
       </t-card>
     </t-card>
+    <ContractRelationshipLedger :project-id="selectedProjectId" />
   </section>
 
   <t-dialog
@@ -462,6 +492,8 @@ import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -495,6 +527,18 @@ const projects = ref<ProjectOptionReadModel[]>([]);
 const scenes = ref<OperatingTakeoverSceneReadModel[]>([]);
 const batches = ref<OperatingTakeoverBatchReadModel[]>([]);
 const financialBatches = ref<HistoricalFinancialTakeoverBatchReadModel[]>([]);
+const mobile = usePersonnelMobile();
+const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row => ({
+  id: row.id,
+  title: row.batchNo,
+  status: batchStatusLabel(row.status),
+  facts: [
+    { label: "总行数", value: String(row.totalRows) },
+    { label: "阻断", value: String(row.blockedRows) },
+    { label: "警告", value: String(row.warningRows) }
+  ],
+  nextAction: "查看批次"
+})));
 const detail = ref<OperatingTakeoverDetailReadModel | null>(null);
 const route = useRoute();
 const selectedProjectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
@@ -570,7 +614,8 @@ const batchColumns = [
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "totalRows", title: "总行数", width: 90 },
   { colKey: "blockedRows", title: "阻断", width: 90 },
-  { colKey: "warningRows", title: "警告", width: 90 }
+  { colKey: "warningRows", title: "警告", width: 90 },
+  { colKey: "actions", title: "操作", width: 110 }
 ];
 const financialBatchColumns = [
   { colKey: "asOfDate", title: "截止日", width: 120 },
@@ -755,8 +800,12 @@ async function deleteBatchDraft() {
   } finally { actionSubmitting.value = false; }
 }
 
-async function openBatch({ row }: { row: OperatingTakeoverBatchReadModel }) {
-  detail.value = await fetchOperatingTakeoverDetail(selectedProjectId.value, row.id);
+function openBatch({ row }: { row: OperatingTakeoverBatchReadModel }) {
+  return openBatchById(row.id);
+}
+
+async function openBatchById(batchId: string) {
+  detail.value = await fetchOperatingTakeoverDetail(selectedProjectId.value, batchId);
 }
 
 function canConfirmProfession(profession: OperatingTakeoverProfession) {
@@ -1049,7 +1098,7 @@ function batchStatusLabel(status: string) {
 function financialBatchStatusLabel(status: HistoricalFinancialTakeoverBatchReadModel["status"]) {
   return {
     prepared: "已准备",
-    applied_inactive: "已 inactive apply",
+    applied_inactive: "已导入待激活",
     attested: "已复核",
     activated: "已激活",
     compensated: "已补偿撤销"
@@ -1076,8 +1125,21 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 .page-eyebrow { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 h1 { margin: var(--jg-space-xs) 0; font-size: var(--jg-font-size-page-title); }
 .page-head p, .scene-description { margin: 0; color: var(--td-text-color-secondary); }
-.filters { justify-content: flex-start; align-items: flex-end; }
-.filters label { min-width: var(--jg-layout-list-filter-field-min-width); display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: flex-end; }
+.filters label { min-width: 0; display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.scene-description, .financial-notice { margin-block: var(--jg-space-md); }
+.financial-cards, .batch-mobile-list :deep(.business-mobile-cards) { display: grid; gap: var(--jg-space-md); }
+.financial-card {
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-md);
+  overflow-wrap: anywhere;
+}
+.financial-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-sm); }
+.financial-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-sm); margin-bottom: 0; }
+.financial-card dt { color: var(--jg-color-text-secondary); }
+.financial-card dd { margin: 0; font-variant-numeric: tabular-nums; }
 .form-actions { justify-content: flex-start; margin-top: var(--jg-space-md); }
 .precheck-result { margin-top: var(--jg-space-md); }
 .helper-text { margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
@@ -1086,5 +1148,9 @@ h1 { margin: var(--jg-space-xs) 0; font-size: var(--jg-font-size-page-title); }
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-md) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
+@container jg-page (max-width: 620px) {
+  .page-head, .filters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .actions, .form-actions { justify-content: flex-start; }
+}
 @media (max-width: 720px) { .page-head, .detail-head { align-items: stretch; } .actions, .actions .t-button { width: 100%; } .filters label { min-width: 100%; } }
 </style>

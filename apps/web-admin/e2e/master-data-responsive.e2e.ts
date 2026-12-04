@@ -17,7 +17,7 @@ const viewports = [
 
 test.setTimeout(60_000);
 
-async function mockSession(page: Page) {
+async function mockSession(page: Page, role = "super_admin") {
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
@@ -26,8 +26,8 @@ async function mockSession(page: Page) {
         name: "系统管理员",
         phone: "13900000000",
         mustChangePassword: false,
-        roleKeys: ["super_admin"],
-        globalRoleKeys: ["super_admin"]
+        roleKeys: [role],
+        globalRoleKeys: [role]
       },
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
@@ -187,4 +187,39 @@ test("主数据台账和组织权限在六档桌面窗口中保持局部滚动",
   await expectNoDocumentHorizontalOverflow(page);
   await expectNoNestedHorizontalScrollers(page);
   await page.screenshot({ path: path.join(screenshotDir, "organization-role-drawer-900x768.png"), fullPage: true });
+});
+
+test("项目花名册三端读回任职，综合部主管仍按人员维护范围办理", async ({ page }, testInfo) => {
+  await mockSession(page, "comprehensive_director");
+  const project = { id: "project-responsive", code: "XM-001", name: "科技园项目" };
+  await page.route("**/api/projects", (route) => route.fulfill({ json: [project] }));
+  await page.route("**/api/organization/project-roster/options", (route) => route.fulfill({
+    json: {
+      canManageRoster: true,
+      projects: [project],
+      users: [{ id: "contract-responsive", name: "合同经办人", phone: "13800000001", canManage: false }]
+    }
+  }));
+  await login(page);
+  await page.waitForURL((url) => url.pathname !== "/login");
+  await page.goto("/项目花名册");
+  const evidence = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const row = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: "合同经办人" });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("合同员");
+    await expect(row.getByText("由董事长或其他有权管理员维护")).toBeVisible();
+    await expect(row.getByRole("button", { name: "调出项目" })).toHaveCount(0);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(evidence, `项目花名册-${width}.png`), fullPage: true });
+  }
+  const join = page.getByRole("button", { name: "调入人员", exact: true });
+  await expect(join).toBeDisabled();
+  await page.getByPlaceholder("全部可见项目").click();
+  await page.locator(".t-select__dropdown:visible .t-select-option").getByText("XM-001 · 科技园项目").click();
+  await expect(join).toBeEnabled();
+  await join.click();
+  await expect(page.getByRole("button", { name: "预览调整", exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(evidence, "项目花名册-调入人员-390.png") });
 });

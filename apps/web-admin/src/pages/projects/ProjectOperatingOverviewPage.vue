@@ -7,7 +7,7 @@
         <p>先看项目资金与业务全貌，再按权限进入具体办理事项</p>
       </div>
       <div class="project-tools">
-        <div class="project-picker">
+        <label class="project-picker">
           <span>当前项目</span>
           <t-select
             v-model="selectedProjectId"
@@ -16,7 +16,11 @@
             :popup-props="projectSelectPopupProps"
             @change="handleProjectChange"
           />
-        </div>
+        </label>
+        <dl v-if="overview?.operatingProjection.asOf.businessDate" class="project-as-of">
+          <dt>经营基准日</dt>
+          <dd>{{ overview.operatingProjection.asOf.businessDate }}</dd>
+        </dl>
         <t-button
           v-if="canRegisterProjectAdvance && selectedProjectId"
           variant="outline"
@@ -108,7 +112,6 @@
       正在加载项目经营数据
     </div>
 
-    <ContractRelationshipLedger :project-id="selectedProjectId" />
     <t-tabs
       v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense) && selectedProjectId)"
       v-model="activeTab"
@@ -184,6 +187,41 @@
         </section>
 
         <template v-if="overview">
+          <div class="overview-grid overview-metrics">
+            <section class="panel">
+              <h2>现金口径</h2>
+              <dl>
+                <div
+                  v-for="item in cashItems"
+                  :key="item.label"
+                >
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section class="panel">
+              <h2>经营口径</h2>
+              <dl>
+                <div
+                  v-for="item in businessItems"
+                  :key="item.label"
+                >
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+              <t-button
+                v-if="overview?.constructionEnterprisePaid"
+                variant="text"
+                @click="constructionPaidVisible = true"
+              >
+                查看施工企业已付明细
+              </t-button>
+            </section>
+          </div>
+
           <div class="summary-strip">
             <div
               v-for="item in summaryItems"
@@ -308,41 +346,6 @@
               :message="operatingProjectionExportMessage"
             />
           </section>
-
-          <div class="overview-grid">
-            <section class="panel">
-              <h2>现金口径</h2>
-              <dl>
-                <div
-                  v-for="item in cashItems"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section class="panel">
-              <h2>经营口径</h2>
-              <dl>
-                <div
-                  v-for="item in businessItems"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-              <t-button
-                v-if="overview?.constructionEnterprisePaid"
-                variant="text"
-                @click="constructionPaidVisible = true"
-              >
-                查看施工企业已付明细
-              </t-button>
-            </section>
-          </div>
 
           <div class="overview-grid projection-grid">
             <OperatingMetricPanel
@@ -1118,6 +1121,10 @@
         <ProjectOperatingProfilePanel :project-id="selectedProjectId" />
       </t-tab-panel>
     </t-tabs>
+    <ContractRelationshipLedger
+      v-if="typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId"
+      :project-id="selectedProjectId"
+    />
 
     <SensitiveActionDialog
       v-if="overview?.canExportOperatingProjection"
@@ -3610,6 +3617,38 @@ dt,
   width: 100%;
 }
 
+.project-as-of {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+}
+
+.overview-metrics {
+  margin-bottom: var(--jg-space-md);
+}
+
+.overview-metrics dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+}
+
+.overview-metrics dl div {
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-md);
+  background: var(--jg-color-surface-muted);
+  overflow-wrap: anywhere;
+}
+
+.overview-metrics dd {
+  font-variant-numeric: tabular-nums;
+}
+
 .project-maintenance {
   border: 1px solid var(--jg-border);
   border-radius: var(--jg-radius-md);
@@ -4030,12 +4069,16 @@ dd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .overview-grid {
+  .overview-grid:not(.overview-metrics) {
     grid-template-columns: 1fr;
   }
 }
 
 @container jg-page (max-width: 620px) {
+  .overview-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .panel-actions,
   .expense-ledger-switcher {
     align-items: stretch;

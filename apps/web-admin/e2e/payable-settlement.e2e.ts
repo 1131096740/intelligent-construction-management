@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { join } from "node:path";
+import { expectNoDocumentHorizontalOverflow } from "./helpers/responsive-assertions";
 
 type CapturedRequest = {
   method: string;
@@ -32,7 +34,7 @@ function workbenchRow(status: WorkbenchStatus) {
   };
 }
 
-async function installHarness(page: Page, staleWageCapabilities = false) {
+async function installHarness(page: Page, staleWageCapabilities = false, returnRelationship = true) {
   const requests: CapturedRequest[] = [];
 
   await page.addInitScript(() => {
@@ -86,7 +88,7 @@ async function installHarness(page: Page, staleWageCapabilities = false) {
         submit: staleWageCapabilities,
         confirm: staleWageCapabilities,
         return: staleWageCapabilities,
-        returnRelationship: true
+        returnRelationship
       });
     }
     if (pathname === "/payable-settlements/wage-payable-cases") {
@@ -164,5 +166,40 @@ test.describe("工资应付历史与跨主体往来", () => {
       decodeURIComponent(url.pathname) === "/公司互转台账" &&
       url.searchParams.get("originalInterEntityRelationshipId") === "relationship-e2e"
     );
+  });
+
+  test("三端可读回历史工资余额，手机从同一代付往来进入归还", async ({ page }, testInfo) => {
+    await installHarness(page);
+    await page.goto("/工资应付核销工作台");
+
+    const evidence = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+    for (const width of [1366, 820, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const record = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: "XM-01 · 工资代发机构" });
+      await expect(record).toBeVisible();
+      await expectNoDocumentHorizontalOverflow(page);
+      await page.screenshot({ path: join(evidence, `历史工资应付核销-${width}.png`), fullPage: true });
+    }
+    const payable = page.getByRole("article").filter({ hasText: "XM-01 · 工资代发机构" });
+    await expect(payable).toBeVisible();
+    await expect(payable).toContainText("债务主体");
+    await expect(payable).toContainText("100.00");
+    const relationship = page.getByRole("article").filter({ hasText: "实际付款公司" });
+    await expect(relationship).toContainText("未结余额");
+    await expectNoDocumentHorizontalOverflow(page);
+    await relationship.getByRole("button", { name: "追加归还" }).click();
+    await expect(page).toHaveURL((url) =>
+      decodeURIComponent(url.pathname) === "/公司互转台账" &&
+      url.searchParams.get("originalInterEntityRelationshipId") === "relationship-e2e"
+    );
+  });
+
+  test("手机按跨主体代付归还权限隐藏操作", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installHarness(page, true, false);
+    await page.goto("/工资应付核销工作台");
+    const relationship = page.getByRole("article").filter({ hasText: "实际付款公司" });
+    await expect(relationship).toBeVisible();
+    await expect(relationship.getByRole("button", { name: "追加归还" })).toHaveCount(0);
   });
 });
