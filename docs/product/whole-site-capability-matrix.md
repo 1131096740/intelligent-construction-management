@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | nestRoutes | ready | `01060ccf0d9cafbc45ff8d2af696887f8ae5c61385a70df417136bd446ccc8f3` |
 | webApiWrappers | ready | `535100c1b03bb086200bc8873bf2285f37f0212f686e24f01cb356096a6190f2` |
-| webPageActions | ready | `ece01fdb73e2a7348a0993465066cd40094fc32ae86d244d772046b32c8488a2` |
+| webPageActions | ready | `570f36a6aa3bb2d02730229be57db7125bd0b48a2bffde144eab5f20f8a9ccc6` |
 | routeUsage | ready | `15efedad0ee53879ec8782bd60d5dcd71ac31919f7a258c72b49866c361aa0e3` |
 
 ## 汇总

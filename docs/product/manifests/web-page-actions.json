@@ -17,7 +17,7 @@
     "totalVueFileCount": 257,
     "parsedVueFileCount": 257,
     "reachableProductionModuleCount": 408,
-    "templateEventDirectiveCount": 1561,
+    "templateEventDirectiveCount": 1565,
     "propCallbackDirectiveCount": 8,
     "coveredProductionMutationConsumerCount": 426,
     "candidateProductionMutationConsumerCount": 426,
@@ -20186,7 +20186,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 812,
+        "sourceLine": 864,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -20251,7 +20251,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 827,
+        "sourceLine": 879,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -20316,7 +20316,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 842,
+        "sourceLine": 894,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -20585,7 +20585,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2410,
+        "sourceLine": 2482,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20650,7 +20650,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2434,
+        "sourceLine": 2506,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20717,7 +20717,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2422,
+        "sourceLine": 2494,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20782,7 +20782,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2507,
+        "sourceLine": 2579,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20847,7 +20847,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2457,
+        "sourceLine": 2529,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20912,7 +20912,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2469,
+        "sourceLine": 2541,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21013,7 +21013,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2448,
+        "sourceLine": 2520,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21078,7 +21078,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2398,
+        "sourceLine": 2470,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21143,7 +21143,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2486,
+        "sourceLine": 2558,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21208,7 +21208,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2498,
+        "sourceLine": 2570,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21273,7 +21273,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2386,
+        "sourceLine": 2458,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21338,7 +21338,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 857,
+        "sourceLine": 909,
         "sourceColumn": 6
       },
       "semantic": "business_write",
