@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { defineAsyncComponent, nextTick, onBeforeUnmount, ref } from "vue";
-import { downloadPrivateFileByTicket } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 
 const LayoutPdfPreview = defineAsyncComponent(() => import("../../../components/files/LayoutPdfPreview.vue"));
-const props = defineProps<{ fileId: string; fileName: string }>();
+const props = defineProps<{
+  fileId: string;
+  fileName: string;
+  loadPdf: (fileId: string) => Promise<Blob>;
+}>();
 const visible = ref(false);
 const loading = ref(false);
 const error = ref("");
@@ -36,10 +39,8 @@ async function readOriginal(event: MouseEvent) {
   if (request !== attempt) return;
   reader.value?.querySelector("button")?.focus();
   try {
-    const result = await downloadPrivateFileByTicket(
-      props.fileId, { accessMode: "preview" }, "pdf-blob"
-    );
-    if (request === attempt && result) url.value = URL.createObjectURL(result.blob);
+    const pdf = await props.loadPdf(props.fileId);
+    if (request === attempt) url.value = URL.createObjectURL(pdf);
   } catch (cause) {
     if (request === attempt) error.value = formatUnknownApiError(cause, "原件读取失败，请关闭后重试。");
   } finally {

@@ -1075,6 +1075,7 @@
                 v-if="file.canDownload && file.mimeType === 'application/pdf'"
                 :file-id="file.fileId"
                 :file-name="file.fileName"
+                :load-pdf="readOriginalPdf"
               />
               <span v-else-if="!file.canDownload">{{ file.disabledReason || "当前岗位无权查看" }}</span>
               <t-button v-else variant="outline" size="small" @click="openEvidenceDownloadConfirmation(file.fileId)">
@@ -1901,6 +1902,7 @@ import {
   confirmContractTakeoverFinanceSide,
   confirmContractTakeoverChangeBaseline,
   createPrivateFileDownloadTicket,
+  downloadPrivateFileByTicket,
   createContractTakeover,
   createContractTakeoverDraftsFromImport,
   downloadContractTakeoverDetailExport,
@@ -4648,6 +4650,12 @@ function openEvidenceDownloadConfirmation(fileId = evidenceDownloadFileId.value)
   }
   evidenceDownloadConfirmError.value = "";
   evidenceDownloadConfirmVisible.value = true;
+}
+
+async function readOriginalPdf(fileId: string): Promise<Blob> {
+  const result = await downloadPrivateFileByTicket(fileId, { accessMode: "preview" }, "pdf-blob");
+  if (!result) throw new Error("原件读取失败，请关闭后重试。");
+  return result.blob;
 }
 
 async function submitEvidenceFileDownload() {
