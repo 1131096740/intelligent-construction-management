@@ -880,7 +880,7 @@ test("财务从付款原单返回已筛选和排序的台账，并在原行移�
 
   await loginForPaymentApproval(page);
   await page.goto("/付款管理");
-  await expect(page.getByText(firstRow.paymentNo, { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: firstRow.paymentNo, exact: true })).toBeVisible();
   const keyword = page.getByPlaceholder("编号/合同/相对方");
   await keyword.fill("海川材料");
   await page.getByRole("button", { name: "查询", exact: true }).click();
@@ -906,10 +906,23 @@ test("财务从付款原单返回已筛选和排序的台账，并在原行移�
   await page.getByRole("button", { name: "返回付款台账", exact: true }).click();
   await expect(keyword).toBeFocused();
   await expect(keyword).toHaveValue("海川材料");
-  await expect(page.getByText(firstRow.paymentNo, { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: firstRow.paymentNo, exact: true })).toBeVisible();
   await expect(row).toHaveCount(0);
   expect(queries.at(-1)?.get("page")).toBe("1");
   expect(queries.at(-1)?.get("sort")).toBe(sort);
+
+  for (const width of [1280, 820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoDocumentHorizontalOverflow(page);
+    const record = width === 390
+      ? page.getByRole("article", { name: firstRow.paymentNo })
+      : page.getByRole("row").filter({ hasText: firstRow.paymentNo });
+    await expect(record).toContainText("海川材料");
+    await expect(record).toContainText("¥500.00");
+    await expect(record).toContainText("¥0.00");
+    await expect(record).toContainText("未付款");
+    await expect(record.getByRole("button", { name: "查看详情" })).toBeVisible();
+  }
 });
 
 test("P0 desktop Chromium approves payment with a fresh four-coordinate preflight and one POST", async ({
