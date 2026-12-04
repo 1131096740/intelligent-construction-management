@@ -182,11 +182,16 @@ const statements = {
   contractReviewResultUnknown = false;
   contractWithdrawalResultUnknown = false;
   detailLoading.value = true;
+  const requestedVersionId = routeVersionId();
+  const requiresSourceVersion = route.query.sourceDocument === "1";
   try {
     const serverDetail = await fetchContractDetail(contractId, {
-      versionId: routeVersionId() || undefined
+      versionId: requestedVersionId || undefined
     });
     if (requestId !== detailRequestId || contractId !== routeContractId()) return false;
+    if (requiresSourceVersion && (!requestedVersionId || serverDetail.contractVersionId !== requestedVersionId)) {
+      throw new Error("当前账号无法读取该业务单据绑定的合同版本");
+    }
     const detail = structuredClone(serverDetail);
     const versions = normalizeContractChangeVersions(
       (detail as unknown as { changeVersions?: unknown }).changeVersions
