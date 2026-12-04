@@ -506,6 +506,7 @@
           :class="{ 'mobile-pane-hidden': mobileWorkbenchPane === 'document' }"
         >
           <ContractWorkbenchSectionNav
+            :class="{ 'jg-workspace-scroll': draftWorkbenchLayout }"
             :active-id="activeSection"
             @select="selectWorkbenchSection"
           />
@@ -525,7 +526,7 @@
               <component
                 :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('inspection')"
-                class="workbench-section-card"
+                class="workbench-section-card inspection-section"
                 data-section-id="inspection"
                 :open="draftWorkbenchLayout ? mobileWorkbenchPane === 'progress' : undefined"
               >
@@ -539,7 +540,7 @@
 
               <section
                 :id="contractWorkbenchSectionAnchorId('basic')"
-                class="workbench-section-card"
+                class="workbench-section-card basic-section"
                 data-section-id="basic"
               >
                 <Teleport defer to="#draft-workbench-basic-details" :disabled="!draftWorkbenchLayout">
@@ -3967,13 +3968,13 @@ function stringMessages(value: unknown) {
   padding: 0;
 }
 
-.draft-workbench-layout .workbench-sections > [data-section-id="flow_history"],
-.draft-workbench-layout .progress-pane .workbench-sections > :not([data-section-id="flow_history"], [data-section-id="inspection"]),
+.draft-workbench-layout .workbench-sections > .flow-history,
+.draft-workbench-layout .progress-pane .workbench-sections > :not(.flow-history, .inspection-section),
 .draft-workbench-layout .progress-pane .business-sidebar > nav {
   display: none;
 }
 
-.draft-workbench-layout .progress-pane .workbench-sections > [data-section-id="flow_history"] {
+.draft-workbench-layout .progress-pane .workbench-sections > .flow-history {
   display: grid;
 }
 
@@ -3987,7 +3988,6 @@ function stringMessages(value: unknown) {
   order: 1;
   position: static;
   display: flex;
-  overflow-x: auto;
   border: 0;
   padding-inline: 0;
 }
@@ -4000,7 +4000,7 @@ function stringMessages(value: unknown) {
   gap: 0;
 }
 
-.draft-workbench-layout [data-section-id="basic"] {
+.draft-workbench-layout .basic-section {
   order: -3;
   border: 0;
   padding-block: 0 var(--jg-space-xl);

@@ -512,7 +512,7 @@ describe("Contract bill workbench surfaces", () => {
     expect(html).toContain("新增行");
     expect(html).toContain("复制行");
     expect(html).not.toContain("保存全部");
-    expect(html).toContain("由顶部统一保存");
+    expect(html).toContain("随草稿统一保存");
     expect(html).toContain("accept=\".xlsx");
     expect(html.match(/data-testid="contract-bill-grid"/gu)).toHaveLength(1);
   });

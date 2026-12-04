@@ -533,7 +533,7 @@ function resetForm() {
   }
 }
 
-function addPartySnapshot(roleKey: string, snapshot: ContractDraftPartyModel["snapshot"]) {
+function addPartySnapshot(roleKey: string, snapshot: Record<string, unknown>) {
   const displayOrder =
     props.parties.reduce(
       (highest, party) => Math.max(highest, party.displayOrder),
