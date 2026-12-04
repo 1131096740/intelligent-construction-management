@@ -124,6 +124,7 @@ const props = defineProps<{
   canManage: boolean;
 }>();
 
+const emit = defineEmits<{ "contract-read": [model: ContractTakeoverHandoverReadModel] }>();
 const dutyRows: Array<{
   key: ContractTakeoverHandoverDuty;
   label: string;
@@ -186,9 +187,12 @@ async function load() {
   if (!props.projectId || !props.takeover.id) return;
   error.value = "";
   try {
-    applyModel(
-      await getContractTakeoverHandover(props.projectId, props.takeover.id)
-    );
+    const projectId = props.projectId;
+    const takeoverId = props.takeover.id;
+    const next = await getContractTakeoverHandover(projectId, takeoverId);
+    if (projectId !== props.projectId || takeoverId !== props.takeover.id) return;
+    applyModel(next);
+    emit("contract-read", next);
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "接管分工读取失败");
   }

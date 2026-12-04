@@ -284,7 +284,16 @@ onMounted(() => run(async () => {
   if (row) {
     show(row);
     await readOverview();
+    return;
   }
+  if (typeof route.query.contractId !== "string") return;
+  const contract = contracts.value.find((option) => option.id === route.query.contractId);
+  if (!contract) {
+    notice.value = "原合同当前无法继续结算，请核对接管状态及签约主体。";
+    return;
+  }
+  contractKey.value = key(contract);
+  await readOverview();
 }));
 
 async function run(operation: () => Promise<void>) {
