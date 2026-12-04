@@ -107,8 +107,8 @@
           </div>
         </t-form-item>
       </section>
-      <div v-if="overview?.canRegister && !readOnly" class="signed-settlements__actions">
-        <t-form-item>
+      <div v-if="!readOnly" class="signed-settlements__actions">
+        <t-form-item v-if="overview?.canRegister">
           <t-space break-line>
             <t-button
               :disabled="!contractKey"
