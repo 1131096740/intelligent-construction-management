@@ -40,9 +40,9 @@ test("费用与报销台账在桌面和手机尺寸读取新域个人事实并�
     await page.setViewportSize({ width, height: 900 });
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
-    await expect(page.getByText("成本承担公司", { exact: true })).toBeVisible();
-    await expect(page.getByText("使用单位", { exact: true })).toBeVisible();
-    await expect(page.getByText("实际付款主体", { exact: true })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "成本承担公司" })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "使用单位" })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "实际付款主体" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`expense-claim-detail-${width}.png`) });
   }
   await page.getByRole("tab", { name: "费用明细", exact: true }).click();

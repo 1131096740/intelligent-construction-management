@@ -51,6 +51,7 @@ const columns = [
   { colKey: "code", title: "正式编号", width: 170, fixed: "left" as const },
   { colKey: "project", title: "项目", minWidth: 180 },
   { colKey: "category", title: "类别", width: 150 },
+  { colKey: "reason", title: "付款事由", minWidth: 180 },
   { colKey: "payee", title: "收款对象", width: 160 },
   { colKey: "amount", title: "确认金额", width: 130, align: "right" as const },
   { colKey: "funded", title: "已付", width: 130, align: "right" as const },
@@ -232,7 +233,7 @@ onMounted(() => void load());
             {{ categoryLabel(row.incidentalExpenseCategory) }}
           </template>
           <template #payee="{ row }">
-            {{ row.reason }}
+            {{ row.payeeNameSnapshot || "未填写" }}
           </template>
           <template #amount="{ row }">
             {{ amount(row.companyPayableAmountCents) }}
@@ -264,6 +265,9 @@ onMounted(() => void load());
     <t-dialog
       v-model:visible="detailVisible"
       header="其他项目付款详情"
+      role="dialog"
+      aria-modal="true"
+      aria-label="其他项目付款详情"
       width="720px"
       :footer="false"
       @closed="restoreDetailTrigger"

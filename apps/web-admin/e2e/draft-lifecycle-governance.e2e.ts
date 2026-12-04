@@ -608,6 +608,11 @@ test("P0 项目支出审批在 Chromium 桌面通过并在 WebKit 390 驳回", a
   page
 }, testInfo) => {
   await installSession(page);
+  await page.route(url => url.pathname === "/api/projects", route => route.fulfill({ json: [] }));
+  await page.route(
+    "**/api/approval-progress?businessType=project_expense_request&businessId=expense-review",
+    route => route.fulfill({ json: { items: [], nextCursor: null } })
+  );
   const approve = browserName === "chromium";
   await page.setViewportSize(
     approve

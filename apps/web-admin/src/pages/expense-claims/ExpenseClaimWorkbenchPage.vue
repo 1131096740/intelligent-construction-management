@@ -24,7 +24,6 @@ import {
   writePersonalTablePreferences,
   type PersonalTableSort
 } from "../../app/personal-table-preferences";
-import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -47,6 +46,7 @@ const returnPosition = historyPosition?.userId === auth.user?.id ? historyPositi
 const returnQuery = returnPosition?.query;
 const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
 const results = ref<HTMLElement | null>(null);
+const mobileResults = ref<HTMLElement | null>(null);
 const searchField = ref<HTMLElement | null>(null);
 let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
@@ -76,6 +76,7 @@ const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 let latestRequest = 0;
+let displayedPosition: Pick<ExpenseLedgerPosition, "query" | "sort"> | undefined;
 
 const viewOptions = [
   { label: "当前", value: "all" },
@@ -179,9 +180,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   facts: [
     { label: "报销单位", value: row.companyName },
     { label: "报销人 / 借款人", value: row.applicantName },
-    { label: "收款对象", value: row.payeeName },
-    { label: "已付款/冲销", value: settledAmount(row) },
-    { label: "待付金额", value: outstandingAmount(row) }
+    { label: "收款对象", value: row.payeeName }
   ],
   nextAction: row.status === "draft" && row.claimType !== "loan" ? "继续填写" : "查看办理进度"
 })));
@@ -214,8 +213,8 @@ function openDetail(claimId: string) {
     const expenseLedgerPosition: ExpenseLedgerPosition = {
       userId: auth.user.id,
       claimId,
-      query: queryParams(),
-      sort: tableSort.value ? { ...tableSort.value } : null,
+      query: displayedPosition?.query ?? queryParams(),
+      sort: displayedPosition ? displayedPosition.sort : tableSort.value,
       filtersExpanded: filtersExpanded.value
     };
     window.history.replaceState({ ...window.history.state, expenseLedgerPosition }, "");
@@ -245,10 +244,12 @@ function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
 
 async function loadWorkbench(page = 1) {
   const request = ++latestRequest;
+  const query = queryParams(page);
+  const sort = tableSort.value;
   loading.value = true;
   loadError.value = "";
   try {
-    const result = await fetchExpenseClaimLedger(queryParams(page));
+    const result = await fetchExpenseClaimLedger(query);
     if (request !== latestRequest) return;
     const lastPage = Math.max(1, result.pagination.totalPages);
     if (page > lastPage) {
@@ -259,6 +260,7 @@ async function loadWorkbench(page = 1) {
     total.value = result.pagination.total;
     currentPage.value = result.pagination.page;
     summary.value = result.summary;
+    displayedPosition = { query: { ...query, page: result.pagination.page }, sort };
   } catch (error) {
     if (request !== latestRequest) return;
     loadError.value = formatUnknownApiError(error, "费用与报销台账读取失败");
@@ -270,8 +272,11 @@ async function loadWorkbench(page = 1) {
   if (request !== latestRequest) return;
   const rowLink = Array.from(results.value?.querySelectorAll<HTMLElement>("[data-expense-claim-id]") ?? [])
     .find(link => link.dataset.expenseClaimId === pendingReturnFocus && link.getClientRects().length);
+  const rowIndex = rows.value.findIndex(row => row.id === pendingReturnFocus);
+  const mobileAction = rowIndex === -1 ? undefined : mobileResults.value?.querySelectorAll("article button")[rowIndex];
   pendingReturnFocus = undefined;
-  (rowLink ?? searchField.value?.querySelector("input"))?.focus();
+  (rowLink ?? (mobileAction instanceof HTMLElement && mobileAction.getClientRects().length ? mobileAction : undefined)
+    ?? searchField.value?.querySelector("input"))?.focus();
 }
 
 function resetFilters() {
@@ -408,7 +413,10 @@ onMounted(async () => {
           :label="option.label"
         />
       </t-tabs>
-      <JgFilterBar title="台账筛选">
+      <t-card
+        class="expense-claim-workbench__filters"
+        :bordered="true"
+      >
         <div class="expense-claim-workbench__quick-filters">
           <label
             ref="searchField"
@@ -491,7 +499,7 @@ onMounted(async () => {
             {{ showColumnSettings ? "收起列设置" : "列设置" }}
           </t-button>
         </div>
-      </JgFilterBar>
+      </t-card>
       <LedgerColumnSettings
         v-if="showColumnSettings"
         :columns="visibleColumnOptions"
@@ -501,13 +509,6 @@ onMounted(async () => {
         @update:visible-column-keys="onColumnsChange"
         @update:column-order="onColumnOrderChange"
         @update:column-widths="onColumnWidthsChange"
-      />
-    </template>
-
-    <template #summary>
-      <BusinessStatusSummary
-        :items="summaryItems"
-        appearance="metrics"
       />
     </template>
 
@@ -567,11 +568,16 @@ onMounted(async () => {
           </template>
         </t-table>
       </div>
-      <BusinessMobileCards
-        :items="mobileRows"
-        :loading="loading"
-        @open="openDetail"
-      />
+      <div
+        ref="mobileResults"
+        class="jg-mobile-record-list"
+      >
+        <BusinessMobileCards
+          :items="mobileRows"
+          :loading="loading"
+          @open="openDetail"
+        />
+      </div>
       <t-pagination
         v-if="total > pageSize"
         :current="currentPage"
@@ -580,6 +586,11 @@ onMounted(async () => {
         @current-change="loadWorkbench"
       />
     </JgResultState>
+
+    <BusinessStatusSummary
+      :items="summaryItems"
+      appearance="metrics"
+    />
 
     <p
       v-if="exportError"
@@ -610,6 +621,12 @@ onMounted(async () => {
 <style scoped>
 .expense-claim-workbench__views {
   margin-bottom: var(--jg-space-md);
+}
+
+.expense-claim-workbench__filters :deep(.t-card__body) {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md);
 }
 
 .expense-claim-workbench__quick-filters,

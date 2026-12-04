@@ -79,6 +79,21 @@
           <div>
             <dt>付款主体</dt><dd>{{ detail.paymentSubject }}</dd>
           </div>
+          <div class="summary-amount">
+            <dt>申请金额</dt><dd>{{ formatCents(detail.requestedAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>批准金额</dt><dd>{{ detail.approvedAmountCents ? formatCents(detail.approvedAmountCents) : "待终审" }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>累计实付</dt><dd>{{ formatCents(detail.paidAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>已入账金额</dt><dd>{{ formatCents(detail.financeRecordedAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>待入账金额</dt><dd>{{ formatCents(detail.financeRemainingAmountCents) }}</dd>
+          </div>
           <div v-if="detail.receiptConfirmedAt">
             <dt>收货状态</dt><dd>已确认 · {{ formatDateTime(detail.receiptConfirmedAt) }}</dd>
           </div>
@@ -87,16 +102,6 @@
           </div>
         </dl>
       </t-card>
-      <BusinessStatusSummary
-        :items="[
-          { label: '申请金额', value: formatCents(detail.requestedAmountCents), tone: 'primary' },
-          { label: '批准金额', value: detail.approvedAmountCents ? formatCents(detail.approvedAmountCents) : '待终审' },
-          { label: '累计实付', value: formatCents(detail.paidAmountCents) },
-          { label: '已入账金额', value: formatCents(detail.financeRecordedAmountCents) },
-          { label: '待入账金额', value: formatCents(detail.financeRemainingAmountCents) }
-        ]"
-        appearance="metrics"
-      />
 
       <t-card
         v-if="withdrawalEnabled || nonWithdrawalLifecycleActions.length || detail.blockedReasons.length"
@@ -399,7 +404,6 @@ import {
 import { useRoute } from "vue-router";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
@@ -2131,6 +2135,17 @@ onBeforeUnmount(() => {
   color: var(--jg-color-text-primary);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.summary-amount {
+  padding: var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.summary-amount dd {
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-wide {
