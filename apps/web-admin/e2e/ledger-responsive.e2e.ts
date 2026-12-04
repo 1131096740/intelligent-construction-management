@@ -196,23 +196,26 @@ test("五类业务台账在手机、平板和电脑中只由数据区横向滚�
   await login(page);
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
   const ledgers = [
-    { path: "/审批中心", heading: "审批中心", slug: "approval-center", table: false },
-    { path: "/资料库", heading: "资料库", slug: "archives", table: true },
-    { path: "/审计日志", heading: "审计日志", slug: "audit", table: true },
-    { path: "/委托台账", heading: "审批委托台账", slug: "delegations", table: true },
-    { path: "/全局搜索", heading: "全局搜索", slug: "global-search", table: true }
+    { path: "/审批中心", heading: "审批中心", slug: "approval-center", cards: ".approval-list" },
+    { path: "/资料库", heading: "资料库", slug: "archives", cards: ".record-cards" },
+    { path: "/审计日志", heading: "审计日志", slug: "audit", cards: ".audit-cards" },
+    { path: "/委托台账", heading: "审批委托台账", slug: "delegations", cards: ".delegation-records" },
+    { path: "/全局搜索", heading: "全局搜索", slug: "global-search", cards: ".search-result-cards" }
   ] as const;
 
   for (const viewport of responsiveViewports) {
     await page.setViewportSize(viewport);
     for (const ledger of ledgers) {
       await page.goto(ledger.path);
-      await expect(page.getByRole("heading", { name: ledger.heading })).toBeVisible();
+      await expect(page.getByRole("heading", { name: ledger.heading, exact: true })).toBeVisible();
       await expectNoDocumentHorizontalOverflow(page);
       await expectNoNestedHorizontalScrollers(page);
       await expectBusinessContentWithinViewport(page);
-      if (ledger.table) {
-        await expectHorizontalScrollOwnerIfNeeded(page.locator(".jg-table-region .t-table__content").first());
+      const table = page.locator(".jg-table-region:visible .t-table__content:visible").first();
+      if (await table.count()) {
+        await expectHorizontalScrollOwnerIfNeeded(table);
+      } else {
+        await expect(page.locator(ledger.cards).first()).toBeVisible();
       }
       await page.screenshot({
         path: path.join(screenshotDir, `${ledger.slug}-${viewport.width}x${viewport.height}.png`),

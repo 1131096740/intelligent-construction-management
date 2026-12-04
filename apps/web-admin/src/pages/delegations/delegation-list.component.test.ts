@@ -35,12 +35,18 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
   return exports.default;
 }
 
-const page = compile("./DelegationListPage.vue", {"../../api/core-flow-read.api": api, "../../api/error-message": errors, "../../auth/auth.store": {useAuthStore}, "./delegation-list.config": config});
+const page = compile("./DelegationListPage.vue", {
+  "../../api/core-flow-read.api": api,
+  "../../api/error-message": errors,
+  "../../auth/auth.store": { useAuthStore },
+  "../../components/BusinessPageHeader.vue": { default: compile("../../components/BusinessPageHeader.vue", {}) },
+  "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
+  "./delegation-list.config": config
+});
 const cleanup: Array<() => void> = [];
 function mount() {
  const root=node("root");const app=renderer.createApp(page);
- for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TCard","card"],["TTag","tag"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
- app.component("TTable",defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h("table",{},(attrs.columns as Array<{colKey:string}>).map(column=>h("column",{columnKey:column.colKey},(attrs.data as Array<unknown>).flatMap(row=>slots[column.colKey]?.({row})??[]))))}));
+ for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
  app.mount(root);cleanup.push(()=>app.unmount());return root;
 }
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}
@@ -69,7 +75,7 @@ it("从委托台账选择具体职责、受托人及期限后只提交该范围"
  expect(text(root)).toContain("委托已保存");
 });
 
-it("委托表实际按列渲染时仅有一个撤销入口，点击只提交一次撤销",async()=>{
+it("委托记录仅有一个撤销入口，点击只提交一次撤销",async()=>{
  let revoked=false;const deletes:string[]=[];
  vi.stubGlobal("fetch",async(url:string,init?:RequestInit)=>{
   if(init?.method==="DELETE"){deletes.push(url);revoked=true;return new Response("{}",{status:200});}
@@ -77,7 +83,6 @@ it("委托表实际按列渲染时仅有一个撤销入口，点击只提交一�
   return new Response(JSON.stringify(value),{status:200});
  });
  const root=mount();await flush();
- expect(all(root).filter(n=>n.tag==="column"&&n.props.columnKey==="actions")).toHaveLength(1);
  const buttons=all(root).filter(n=>n.tag==="button"&&text(n).includes("撤销委托"));expect(buttons).toHaveLength(1);
  (buttons[0]!.props.onClick as()=>void)();await flush();
  expect(deletes).toHaveLength(1);
