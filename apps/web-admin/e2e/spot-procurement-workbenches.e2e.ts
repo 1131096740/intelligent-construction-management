@@ -559,6 +559,49 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   await expect(page.getByText("发票是整张付款申请的可选附件", { exact: true })).toBeVisible();
 });
 
+test("returns from a historical receipt to the same ledger page and filter on mobile", async ({ page }, testInfo) => {
+  await mockLogin(page);
+  await page.route("**/api/spot-procurements**", (route) => {
+    const url = new URL(route.request().url());
+    const pageNumber = Number(url.searchParams.get("page"));
+    const body = url.pathname.endsWith("/receipt")
+      ? receiptDetail()
+      : url.pathname.endsWith("/procurement-1")
+        ? procurementDetail()
+        : {
+            items: [procurementListRow()],
+            pagination: { page: pageNumber || 1, pageSize: 20, total: 21, totalPages: 2 }
+          };
+    return route.fulfill({ json: body });
+  });
+  await page.route("**/api/spot-procurement-payments/payment-1", (route) => route.fulfill({ json: paymentDetail() }));
+  await page.goto("/login");
+  await page.getByPlaceholder("请输入手机号").fill("13900000000");
+  await page.getByPlaceholder("请输入密码").fill("Spot@2026");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/收货确认工作台?status=approved_in_progress&page=2");
+  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "LXCG-E2E-001" }).getByText("批准数量")).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await testInfo.attach("历史收货列表手机", { body: await page.screenshot(), contentType: "image/png" });
+  await page.getByRole("button", { name: "查看历史收货" }).click();
+  await expect(page.getByRole("heading", { name: /一号项目.*历史收货/u })).toBeVisible();
+  await expect(page.getByText("历史收货明细", { exact: true })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await testInfo.attach("历史收货详情手机", { body: await page.screenshot(), contentType: "image/png" });
+  const ledgerRead = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/spot-procurements") && url.searchParams.get("surface") === "receipt"
+      && url.searchParams.get("status") === "approved_in_progress" && url.searchParams.get("page") === "2";
+  });
+  await page.getByRole("link", { name: "返回历史收货记录" }).click();
+  await ledgerRead;
+  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
+});
+
 test("renders the seven trial roles from server tasks without privileged cross-role actions", async ({ browser }) => {
   test.slow();
   const matrix = [
