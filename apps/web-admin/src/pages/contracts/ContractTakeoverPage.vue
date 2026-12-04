@@ -1902,7 +1902,7 @@ import {
   confirmContractTakeoverFinanceSide,
   confirmContractTakeoverChangeBaseline,
   createPrivateFileDownloadTicket,
-  downloadPrivateFileByTicket,
+  readPrivatePdfFromTicket,
   createContractTakeover,
   createContractTakeoverDraftsFromImport,
   downloadContractTakeoverDetailExport,
@@ -4653,9 +4653,8 @@ function openEvidenceDownloadConfirmation(fileId = evidenceDownloadFileId.value)
 }
 
 async function readOriginalPdf(fileId: string): Promise<Blob> {
-  const result = await downloadPrivateFileByTicket(fileId, { accessMode: "preview" }, "pdf-blob");
-  if (!result) throw new Error("原件读取失败，请关闭后重试。");
-  return result.blob;
+  const ticket = await createContractTakeoverFileDownloadTicketWithCapability(fileId, { accessMode: "preview" });
+  return readPrivatePdfFromTicket(fileId, ticket);
 }
 
 async function submitEvidenceFileDownload() {
