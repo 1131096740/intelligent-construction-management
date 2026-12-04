@@ -191,7 +191,10 @@
             {{ workbench?.contract.name || "合同工作台" }}
           </h1>
           <span class="contract-code">{{ workbench?.contract.temporaryCode ?? "" }}</span>
-          <small v-if="draftWorkbenchLayout && workbench?.version.signingSubjectType === 'draft_unconfirmed'" class="contract-code">
+          <small
+            v-if="draftWorkbenchLayout && mobileWorkbenchPane !== 'progress' && workbench?.version.signingSubjectType === 'draft_unconfirmed'"
+            class="contract-code"
+          >
             待补充（未提交草稿）
           </small>
         </div>
@@ -786,7 +789,7 @@
                 data-section-id="flow_history"
               >
                 <h2>流程记录</h2>
-                <ContractOverviewSection v-if="draftWorkbenchLayout" :workbench="workbench" />
+                <ContractOverviewSection v-if="draftWorkbenchLayout && mobileWorkbenchPane === 'progress'" :workbench="workbench" />
                 <dl class="flow-history-facts">
                   <div>
                     <dt>当前状态</dt>
