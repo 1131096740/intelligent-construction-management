@@ -127,7 +127,7 @@
           :value="tableSort ? `${tableSort.key}:${tableSort.direction}` : ''"
           :options="mobileSortOptions"
           size="small"
-          @change="(value) => changeMobileSort(String(value))"
+          @change="changeMobileSort"
         />
       </label>
     </BusinessTableToolbar>
@@ -581,8 +581,8 @@ function onSortChange(context: { sortBy?: string; descending?: boolean }) {
   void loadPaymentLedger();
 }
 
-function changeMobileSort(value: string) {
-  const [sortBy, direction] = value.split(":");
+function changeMobileSort(value: unknown) {
+  const [sortBy, direction] = String(value).split(":");
   onSortChange({ sortBy, descending: direction === "desc" });
 }
 
