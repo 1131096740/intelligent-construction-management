@@ -7,8 +7,11 @@
           <t-input
             :value="quickPartyNames[role]"
             :disabled="disabled || busy"
+            :readonly="establishedPartyRoles.has(role)"
             placeholder="填写单位名称"
-            @change="(name: string) => updatePrimaryPartyName(role, name)"
+            @change="(name: string) => setQuickPartyName(role, name)"
+            @blur="commitQuickPartyName(role)"
+            @enter="commitQuickPartyName(role)"
           />
         </label>
         <t-button
@@ -270,9 +273,11 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const primaryPartyRoles = ["party_a", "party_b"] as const;
+type PrimaryPartyRole = typeof primaryPartyRoles[number];
+const quickPartyNameInputs = reactive({ party_a: "", party_b: "" });
 const quickPartyNames = computed(() => Object.fromEntries(primaryPartyRoles.map(role => {
   const party = props.parties.find(candidate => candidate.roleKey === role);
-  return [role, party ? partyValue(party, "name") : ""];
+  return [role, party ? partyValue(party, "name") : quickPartyNameInputs[role]];
 })));
 const establishedPartyRoles = computed(() => new Set(props.parties.map(party => party.roleKey)));
 const partySearchField = ref<HTMLElement | null>(null);
@@ -557,11 +562,17 @@ function addPartySnapshot(roleKey: string, snapshot: Record<string, unknown>) {
   emit("edited");
 }
 
-function updatePrimaryPartyName(role: string, name: string) {
-  if (props.disabled || busy.value) return;
-  const index = props.parties.findIndex(party => party.roleKey === role);
-  if (index >= 0) updateExistingParty(index, "name", name);
-  else if (name.trim()) addPartySnapshot(role, { name });
+function setQuickPartyName(role: PrimaryPartyRole, name: string) {
+  if (props.disabled || busy.value || establishedPartyRoles.value.has(role)) return;
+  quickPartyNameInputs[role] = name;
+}
+
+function commitQuickPartyName(role: PrimaryPartyRole) {
+  if (props.disabled || busy.value || establishedPartyRoles.value.has(role)) return;
+  const name = quickPartyNameInputs[role];
+  if (!name.trim()) return;
+  quickPartyNameInputs[role] = "";
+  addPartySnapshot(role, { name });
 }
 
 function openPrimaryPartyDetails(role: string) {
