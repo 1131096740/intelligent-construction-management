@@ -115,6 +115,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
@@ -171,7 +172,7 @@ async function loadDetail() {
   try {
     detail.value = await getSettlementTemplate(templateId, true);
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "加载结算模板失败。";
+    message.value = formatUnknownApiError(error, "加载结算模板失败。");
   } finally {
     loading.value = false;
   }

@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { useRouter } from "vue-router";
@@ -120,7 +121,7 @@ async function loadRules() {
   try {
     rules.value = (await listContractNumberRules()) as RuleRow[];
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "加载合同编号规则失败。";
+    message.value = formatUnknownApiError(error, "加载合同编号规则失败。");
   } finally {
     loading.value = false;
   }
