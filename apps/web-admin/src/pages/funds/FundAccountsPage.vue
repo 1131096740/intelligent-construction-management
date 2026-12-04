@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchFundAccounts, registerFundOpening, requestFundCorrection, confirmFundCorrection, returnFundCorrection, withdrawFundCorrection, type FundAccount, type FundAccountSource, type FundRegisteredPayment, type FundAccountsReadModel, type FundBalanceRegistration } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import FundAccountAdvanceReceipt from "./FundAccountAdvanceReceipt.vue";
@@ -15,6 +16,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const isTargetReview = computed(() => typeof route.params.registrationId === "string");
 const processedTarget = ref(false);
+const targetReview = ref<FundBalanceRegistration | null>(null);
 const data = ref<FundAccountsReadModel>({ accounts: [], projects: [], notice: "" });
 const loading = ref(false);
 const error = ref("");
@@ -44,7 +46,18 @@ const withdrawalCommandKey = ref("");
 const evidence = ref<FundBalanceRegistration | null>(null);
 const password = ref("");
 const shownAccounts = computed(() => data.value.accounts.filter(account => activeView.value === "cash" ? account.kind === "public_cash" : account.kind === "company"));
-const history = computed(() => data.value.accounts.flatMap(account => account.history.map(row => ({ account, row }))));
+const history = computed(() => data.value.accounts.flatMap(account =>
+  account.history.filter(row => row.id !== targetReview.value?.id).map(row => ({ account, row }))
+));
+const targetMetrics = computed(() => {
+  const row = targetReview.value;
+  return row ? [
+    { label: "本次核对余额", value: amount(row.balanceYuan) },
+    { label: "核对日期", value: row.asOfDate },
+    { label: "核对依据", value: row.evidenceReference },
+    { label: "来源状态", value: !row.sources.length ? "未列明来源" : row.sources.some(source => source.sourceStatus === "pending") ? "来源待核对" : "已列明来源" }
+  ] : [];
+});
 const projectOptions = computed(() => data.value.projects.map(project => ({ label: project.name, value: project.id })));
 const projectName = (source: Pick<FundAccountSource, "projectStatus" | "projectId">) => source.projectStatus === "project" ? data.value.projects.find(project => project.id === source.projectId)?.name ?? "原登记项目" : source.projectStatus === "company_daily" ? "公司日常（不属于项目）" : "项目归属待核对";
 const amount = (value: string | null) => value === null ? "余额待核对（未知）" : `¥${value}`;
@@ -59,6 +72,7 @@ async function load() {
       const receipt = await fetchFundReview(targetRegistrationId);
       if (ownLoad !== loadRevision || route.params.registrationId !== targetRegistrationId) return;
       if (!receipt.account) throw new Error("本次复核资料不完整，请刷新后重试");
+      targetReview.value = receipt;
       data.value = { accounts: [receipt.account], projects: receipt.projects ?? [], notice: "本页仅显示本次复核和所需原有效登记，其他账户及无关历史不在本次办理范围内。" };
     } else {
       const response = await fetchFundAccounts();
@@ -178,14 +192,16 @@ async function refreshAfterReview() {
 function closeWithdrawal() { if (!saving.value) { reviewRevision++; withdrawal.value = null; } }
 function closeEditing() { if (!saving.value) { selectionRevision++; editing.value = null; } }
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
-watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; review.value = null; withdrawal.value = null; processedTarget.value = false; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
+watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
 onMounted(load);
 </script>
 
 <template>
   <JgWorkbenchShell
     :title="isTargetReview ? '本次余额核对复核' : '资金账户'"
-    description="每公司一个系统登记余额，公共现金不属于任何公司；余额、来源和项目归属分别核对。"
+    :description="isTargetReview
+      ? targetReview?.account?.name
+      : '余额、来源和项目归属分别核对。公共现金不属于任何公司。'"
   >
     <template #actions>
       <t-button
@@ -207,6 +223,7 @@ onMounted(load);
       :message="success"
     />
     <t-alert
+      v-if="!isTargetReview || processedTarget"
       theme="info"
       :message="data.notice || '未知余额请留空，不填零；已知余额但来源或项目未明可分别标为待核对。'"
     />
@@ -267,6 +284,89 @@ onMounted(load);
     >
       已保存本次处理结果。需要核对回执时，请保留原办理凭据使用原内容重试。
     </t-card>
+    <section
+      v-if="isTargetReview && targetReview && !processedTarget"
+      class="fund-accounts__review"
+      aria-label="本次核对资料"
+    >
+      <BusinessStatusSummary
+        :items="targetMetrics"
+        appearance="metrics"
+      />
+      <p v-if="targetReview.status === 'pending_review'">
+        {{ targetReview.pendingConfiguration ? '财务主管待配置，保留原登记等待补岗复核' : '余额更正待复核' }}
+      </p>
+      <h2>本次已包含的实付</h2>
+      <t-card
+        v-for="payment in targetReview.coveredPayments ?? []"
+        :key="payment.executionId"
+        bordered
+      >
+        <div class="fund-accounts__payment">
+          <strong>{{ payment.code }}</strong>
+          <strong>¥{{ payment.amountYuan }}</strong>
+        </div>
+        <p>{{ payment.paidAt }} · {{ payment.registeredByName }} · {{ payment.openingEvidence }}</p>
+      </t-card>
+      <p v-if="!targetReview.coveredPayments?.length">
+        本次核对未列入实付。
+      </p>
+      <t-alert
+        theme="info"
+        message="核对通过后保留原登记。来源快照不计为新增到账或收入。"
+      />
+      <div
+        v-if="targetReview.canConfirm || targetReview.canWithdraw"
+        class="fund-accounts__actions"
+      >
+        <t-button
+          v-if="targetReview.canConfirm"
+          @click="openReview(targetReview)"
+        >
+          复核余额更正
+        </t-button>
+        <t-button
+          v-if="targetReview.canWithdraw"
+          variant="outline"
+          @click="openWithdrawal(targetReview)"
+        >
+          撤回本次更正
+        </t-button>
+      </div>
+      <t-card
+        v-if="targetReview.sources.length"
+        title="本次登记来源与项目归属"
+        bordered
+      >
+        <ul class="fund-accounts__sources">
+          <li
+            v-for="(source, index) in targetReview.sources"
+            :key="source.id || index"
+          >
+            ¥{{ source.amountYuan }} · {{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}
+          </li>
+        </ul>
+      </t-card>
+      <p>登记人：{{ targetReview.createdByName || '原登记人员' }}</p>
+      <p v-if="targetReview.confirmedByName">
+        核对人：{{ targetReview.confirmedByName }}
+      </p>
+      <p v-if="targetReview.confirmedAt">
+        核对登记时间（北京）：{{ chinaDateTimeInput(new Date(targetReview.confirmedAt)) }}
+      </p>
+      <p v-if="targetReview.reconciliationNote">
+        核对说明：{{ targetReview.reconciliationNote }}
+      </p>
+      <p v-if="targetReview.reason">
+        更正原因：{{ targetReview.reason }}
+      </p>
+      <p v-if="targetReview.reviewNote">
+        复核结论：{{ targetReview.reviewNote }}
+      </p>
+      <p v-if="targetReview.closeReason">
+        处理原因：{{ targetReview.closeReason }} · {{ targetReview.closedByName }}
+      </p>
+    </section>
     <div
       v-if="activeView === 'cash' || activeView === 'company'"
       class="fund-accounts__cards"
@@ -277,9 +377,14 @@ onMounted(load);
         :title="account.name"
         :data-account="account.scopeKey"
       >
-        <p>系统登记余额：<strong>{{ amount(account.balanceYuan) }}</strong></p>
         <p>{{ account.kind === 'public_cash' ? '无所属公司 · ' : '' }}{{ account.custodianLabel }}{{ account.active ? '' : ' · 公司已停用，历史继续保留' }}</p>
-        <p>核对日期：{{ account.asOfDate || '尚未登记' }}</p>
+        <BusinessStatusSummary
+          :items="[
+            { label: '系统登记余额', value: amount(account.balanceYuan) },
+            { label: '最近核对', value: account.asOfDate || '尚未登记' }
+          ]"
+          appearance="metrics"
+        />
         <p v-if="account.history.some(row => row.status === 'pending_review')">
           有待复核更正，当前余额仍按原有效登记显示
         </p>
@@ -298,8 +403,8 @@ onMounted(load);
             核对更正余额
           </t-button>
         </div>
-        <h3>项目归属金额</h3>
-        <ul class="fund-accounts__sources">
+        <h3 v-if="account.projectBalances.length">项目归属金额</h3>
+        <ul v-if="account.projectBalances.length" class="fund-accounts__sources">
           <li
             v-for="(project, index) in account.projectBalances"
             :key="index"
@@ -309,7 +414,7 @@ onMounted(load);
         </ul>
         <h3>来源与项目归属</h3>
         <p v-if="account.sources.length === 0">
-          {{ account.balanceYuan === null ? '余额未知，来源金额暂不登记' : '已核余额为零，无来源金额' }}
+          {{ account.balanceYuan === null ? '余额未知，来源金额暂不登记' : Number(account.balanceYuan) === 0 ? '已核余额为零，无来源金额' : '尚无可查看的来源金额' }}
         </p>
         <ul
           v-else
@@ -329,10 +434,13 @@ onMounted(load);
       </t-card>
     </div>
     <section
-      v-else-if="activeView === 'history' && !processedTarget"
+      v-else-if="activeView === 'history' && !processedTarget && (!isTargetReview || history.length)"
       class="fund-accounts__cards"
       aria-label="登记流水与核对记录"
     >
+      <h2 v-if="isTargetReview">
+        原有效登记
+      </h2>
       <t-button
         v-if="!isTargetReview"
         variant="outline"
@@ -562,31 +670,60 @@ onMounted(load);
         :business-id="review.id"
         :expected-approval-instance-id="review.approvalInstanceId"
       />
-      <p>核对余额：{{ amount(review?.balanceYuan ?? null) }}。确认后保留原登记，来源快照不作为新到账或收入。</p>
-      <p>仅下列冻结实付已包含在本次核对金额内，待审新增实付仍扣减；未选择表示没有覆盖。</p>
-      <ul><li v-for="payment in review?.coveredPayments ?? []" :key="payment.executionId">{{ coveragePaymentLabel(payment) }}</li></ul>
-      <t-textarea
-        v-model="reviewNote"
-        aria-label="复核结论"
-        placeholder="请填写复核依据、差异原因与结论"
-      />
-      <t-textarea
-        v-if="review?.requiresSelfPassword"
-        v-model="selfReviewReason"
-        aria-label="自审原因"
-        placeholder="本人发起本次更正，请另行说明自审原因"
-      />
-      <t-alert
-        theme="info"
-        message="批准使用办理人本人当前有效的手写签名；临时受托人使用自己的签名，并保留所代表的职责身份。"
-      />
-      <t-input
-        v-if="review?.requiresSelfPassword"
-        v-model="password"
-        type="password"
-        aria-label="本人当前密码"
-        placeholder="本人发起更正，须核验当前密码"
-      />
+      <div class="fund-accounts__review">
+        <t-alert
+          theme="info"
+          :message="`核对余额 ${amount(review.balanceYuan)}。仅下列冻结实付已包含在本次核对金额内，待审新增实付仍扣减。`"
+        />
+        <t-card
+          v-for="payment in review.coveredPayments ?? []"
+          :key="payment.executionId"
+          bordered
+        >
+          <div class="fund-accounts__payment">
+            <strong>{{ payment.code }}</strong>
+            <strong>¥{{ payment.amountYuan }}</strong>
+          </div>
+          <p>{{ payment.paidAt }} · {{ payment.registeredByName }} · {{ payment.openingEvidence }}</p>
+        </t-card>
+        <p v-if="!review.coveredPayments?.length">
+          本次核对未列入实付。
+        </p>
+        <t-form label-align="top">
+          <t-form-item label="复核结论">
+            <t-textarea
+              v-model="reviewNote"
+              aria-label="复核结论"
+              placeholder="请填写复核依据、差异原因与结论"
+            />
+          </t-form-item>
+          <t-form-item
+            v-if="review.requiresSelfPassword"
+            label="自审原因"
+          >
+            <t-textarea
+              v-model="selfReviewReason"
+              aria-label="自审原因"
+              placeholder="本人发起本次更正，请另行说明自审原因"
+            />
+          </t-form-item>
+          <t-form-item
+            v-if="review.requiresSelfPassword"
+            label="本人当前密码"
+          >
+            <t-input
+              v-model="password"
+              type="password"
+              aria-label="本人当前密码"
+              placeholder="本人发起更正，须核验当前密码"
+            />
+          </t-form-item>
+        </t-form>
+        <t-alert
+          theme="info"
+          message="批准使用办理人本人当前有效的手写签名；临时受托人使用自己的签名，并保留所代表的职责身份。"
+        />
+      </div>
       <t-alert
         v-if="formError"
         theme="error"
@@ -677,5 +814,10 @@ onMounted(load);
 .fund-accounts__cards, .fund-accounts__form { display: grid; gap: var(--jg-space-lg); margin-top: var(--jg-space-lg); min-width: 0; }
 .fund-accounts__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .fund-accounts__sources { padding-left: var(--jg-space-lg); }
+.fund-accounts__review { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.fund-accounts__review h2, .fund-accounts__review p { margin: 0; }
+.fund-accounts__review h2 { font-size: var(--jg-font-size-section-title); }
+.fund-accounts__payment { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-sm); }
+.fund-accounts__payment strong { overflow-wrap: anywhere; }
 p, li { overflow-wrap: anywhere; }
 </style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -14,6 +15,7 @@ import {
 import { centsTextToYuanText } from "../../lib/money";
 
 const rows = ref<FundMovementListItem[]>([]);
+const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
 const errorMessage = ref("");
 
@@ -54,6 +56,23 @@ function statusTone(status: string) {
 function dateTime(value: string) {
   return value.replace("T", " ").slice(0, 16);
 }
+const mobileRows = computed(() => rows.value.map((row) => ({
+  id: row.id,
+  title: kindLabel(row.kind),
+  meta: `来源项目与受益项目已冻结 · ${row.legs.length} 条项目腿`,
+  status: statusLabels[row.status] ?? "待处理",
+  tone: statusTone(row.status),
+  amount: amount(row.paymentAmountCents),
+  facts: [
+    { label: "项目资金", value: amount(row.projectFundUsedCents) },
+    { label: "公司垫资", value: amount(row.companyAdvanceCents) },
+    { label: "创建时间", value: dateTime(row.createdAt) }
+  ],
+  nextAction: "查看详情"
+})));
+function openMovement(id: string) {
+  selectedMovement.value = rows.value.find((row) => row.id === id) ?? null;
+}
 function loadError(error: unknown) {
   errorMessage.value = formatUnknownApiError(error, "读取资金移动工作台失败");
 }
@@ -77,7 +96,6 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page">
-    <router-link to="/公司互转台账">办理公司互转审批及查询资金台账</router-link>
     <BusinessPageHeader
       title="项目与公司资金移动"
       description="每条资金移动按项目分腿形成经营事实；确认前会重新核验余额、往来和职责分离。"
@@ -87,6 +105,9 @@ onMounted(() => void load());
         <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
       </template>
     </BusinessPageHeader>
+    <router-link to="/公司互转台账">
+      办理公司互转审批及查询资金台账
+    </router-link>
 
     <JgResultState
       :loading="loading"
@@ -96,7 +117,10 @@ onMounted(() => void load());
       empty-description="资金移动由受控来源流程产生，本页不创建银行付款事实。"
       @retry="load"
     >
-      <t-card class="jg-table-region jg-table-region--wide" :bordered="true">
+      <t-card
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        :bordered="true"
+      >
         <t-table
           row-key="id"
           size="small"
@@ -128,6 +152,43 @@ onMounted(() => void load());
           </template>
         </t-table>
       </t-card>
+      <BusinessMobileCards
+        :items="mobileRows"
+        :loading="loading"
+        @open="openMovement"
+      />
     </JgResultState>
+    <t-dialog
+      v-if="selectedMovement"
+      :visible="true"
+      :header="kindLabel(selectedMovement.kind)"
+      :footer="false"
+      @close="selectedMovement = null"
+    >
+      <dl class="fund-movement-page__facts">
+        <div><dt>状态</dt><dd>{{ statusLabels[selectedMovement.status] ?? "待处理" }}</dd></div>
+        <div><dt>移动金额</dt><dd>{{ amount(selectedMovement.paymentAmountCents) }}</dd></div>
+        <div><dt>项目资金</dt><dd>{{ amount(selectedMovement.projectFundUsedCents) }}</dd></div>
+        <div><dt>公司垫资</dt><dd>{{ amount(selectedMovement.companyAdvanceCents) }}</dd></div>
+        <div><dt>项目范围</dt><dd>来源与受益项目已冻结 · {{ selectedMovement.legs.length }} 条项目腿</dd></div>
+      </dl>
+      <p
+        v-for="debt in selectedMovement.repaymentBalances ?? []"
+        :key="debt.originalId"
+      >
+        未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }}
+        <router-link :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }">
+          申请归还
+        </router-link>
+      </p>
+    </t-dialog>
   </section>
 </template>
+
+<style scoped>
+.fund-movement-page { display: grid; gap: var(--jg-space-lg); min-width: 0; }
+.fund-movement-page__facts { display: grid; gap: var(--jg-space-sm); margin: 0; }
+.fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }
+.fund-movement-page__facts dt { color: var(--jg-color-text-tertiary); }
+.fund-movement-page__facts dd { margin: 0; overflow-wrap: anywhere; }
+</style>

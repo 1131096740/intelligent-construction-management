@@ -4,6 +4,8 @@ import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
 import {useRoute} from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
+import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
@@ -32,6 +34,39 @@ const companyOptions=computed(()=>(data.value?.companies??[]).map(c=>({value:c.i
 const payerCompanyOptions=computed(()=>(data.value?.payerCompanies??data.value?.companies??[]).map(c=>({value:c.id,label:c.name})));
 const originals=computed(()=>[...(data.value?.legacyOptions??[]).map(r=>({value:`${r.legacyType}:${r.id}`,approvalFlow:r.approvalFlow,label:`${r.reference} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`})),...(data.value?.originalLoans??[]).map(r=>({value:`loan:${r.id}`,approvalFlow:undefined,label:`${r.code} · ${r.sourceCompany} → ${r.destinationCompany} · 未清 ${money(r.remainingCents)} · 可申请 ${money(r.availableCents)}`})),...(data.value?.originalProxies??[]).map(r=>({value:`proxy:${r.id}`,approvalFlow:r.approvalFlow,label:`代付 ${r.source.reference} · ${r.source.actualPayer.name}`}))]);
 const money=centsTextToYuanText;
+const balanceColumns = [
+  { colKey: "cashChangeCents", title: "实际资金净变动" },
+  { colKey: "inTransitCents", title: "在途" },
+  { colKey: "receivableCents", title: "借款应收" },
+  { colKey: "payableCents", title: "借款应还" },
+  { colKey: "legacyReceivableCents", title: "代付应收" },
+  { colKey: "legacyPayableCents", title: "代付应还" },
+  { colKey: "onBehalfReceivableCents", title: "第三家代还应收" },
+  { colKey: "onBehalfPayableCents", title: "第三家代还应还" }
+] as const;
+const desktopBalanceColumns = [
+  { colKey: "scope", title: "公司与资金归属", width: 220, fixed: "left" as const },
+  ...balanceColumns.map((column) => ({ ...column, width: 135, align: "right" as const }))
+];
+const balanceRows = computed(() => (data.value?.balances ?? []).map((balance) => {
+  const projectName = balance.projectId
+    ? data.value?.projects.find(item => item.id === balance.projectId)?.name ?? "项目资料待核对"
+    : "公司自有资金";
+  const facts = balanceColumns.map(({ colKey, title }) => ({
+    colKey,
+    label: title,
+    value: balance[colKey] === undefined ? "待核对" : `¥${money(balance[colKey])}`
+  }));
+  return {
+    id: `${balance.companyId}:${balance.projectId}`,
+    scope: `${balance.companyName} · ${projectName}`,
+    facts,
+    ...Object.fromEntries(facts.map(({ colKey, value }) => [colKey, value]))
+  };
+}));
+function transferLocation(row: TransferRow) {
+  return { query: { ...route.query, projectId: project.value || undefined, companyId: company.value || undefined, asOf: asOf.value || undefined, transferId: row.id } };
+}
 const transferSelectPopupProps = { overlayInnerStyle: (trigger: HTMLElement) => ({ width: `${trigger.offsetWidth}px`, maxWidth: "calc(100vw - 32px)" }) };
 async function exportLedger(){try{await exportCompanyTransfers({...(project.value?{projectId:project.value}:{}),...(company.value?{companyId:company.value}:{}),...(asOf.value?{asOf:asOf.value}:{})});}catch(e){error.value=formatUnknownApiError(e,"互转台账导出失败");}}
 const sourceQueryKeys = {
@@ -276,57 +311,144 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 </script>
 <template>
   <section class="company-transfer-page">
-    <BusinessPageHeader title="公司互转审批与台账" description="查看互转申请、实际出款、到账及往来核销。项目代付归还按原往来办理。" />
+    <BusinessPageHeader
+      title="公司互转审批与台账"
+      description="查看互转申请、实际出款、到账及往来核销。项目代付归还按原往来办理。"
+    >
+      <template
+        v-if="!isTransferDetail"
+        #actions
+      >
+        <t-button
+          variant="outline"
+          @click="load"
+        >
+          刷新台账
+        </t-button>
+        <t-button
+          variant="outline"
+          @click="exportLedger"
+        >
+          导出互转台账
+        </t-button>
+        <t-button
+          v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink"
+          @click="start('create')"
+        >
+          发起公司互转
+        </t-button>
+      </template>
+    </BusinessPageHeader>
     <t-alert v-if="error" theme="error" :message="error" />
     <template v-if="isTransferDetail">
       <router-link :to="ledgerLink">返回公司互转台账</router-link>
       <p v-if="detailLoading" role="status">正在读取互转记录</p>
       <t-alert v-else-if="detailError" theme="error" :message="detailError" />
     </template>
-    <div v-if="!isTransferDetail">
-    <router-link v-if="hasOriginalLink" to="/公司互转台账">返回全部互转台账</router-link>
-    <div class="transfer-filters">
-      <t-select v-model="project" :options="[{value:'',label:'全部授权项目及资金'},...(data?.projects??[]).map(p=>({value:p.id,label:p.name}))]" aria-label="筛选互转项目" />
-      <t-select v-model="company" :options="[{value:'',label:'全部公司'},...companyOptions]" aria-label="筛选互转公司" />
-      <t-date-picker v-model="asOf" placeholder="台账基准日" />
-      <t-button @click="load">刷新台账</t-button><t-button @click="exportLedger">导出互转台账</t-button><t-button v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink" @click="start('create')">发起公司互转</t-button>
-    </div>
-    <p>{{ data?.notice }}</p>
-    <h3>资金变动与未清往来（元）</h3>
-    <article v-for="b in data?.balances??[]" :key="`${b.companyId}:${b.projectId}`">
-      <strong>{{ b.companyName }} · {{ b.projectId?data?.projects.find(p=>p.id===b.projectId)?.name:'公司自有资金' }}</strong>
-      <p>实际资金净变动 {{ money(b.cashChangeCents) }} · 在途 {{ money(b.inTransitCents) }} · 借款应收 {{ money(b.receivableCents) }} · 借款应还 {{ money(b.payableCents) }} · 代付应收 {{ money(b.legacyReceivableCents ?? "0") }} · 代付应还 {{ money(b.legacyPayableCents ?? "0") }} · 第三家代还应收 {{ money(b.onBehalfReceivableCents ?? "0") }} · 第三家代还应还 {{ money(b.onBehalfPayableCents ?? "0") }}</p>
-    </article>
-    <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
-    <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
-    <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
-    <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
-    <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
+    <div
+      v-if="!isTransferDetail"
+      class="transfer-ledger"
+    >
+      <router-link v-if="hasOriginalLink" to="/公司互转台账">返回全部互转台账</router-link>
+      <div
+        class="transfer-filters"
+        aria-label="互转台账筛选"
+        role="group"
+      >
+        <label>
+          互转项目
+          <t-select
+            v-model="project"
+            :options="[{ value: '', label: '全部授权项目及资金' }, ...(data?.projects ?? []).map(p => ({ value: p.id, label: p.name }))]"
+            aria-label="筛选互转项目"
+          />
+        </label>
+        <label>
+          互转公司
+          <t-select
+            v-model="company"
+            :options="[{ value: '', label: '全部公司' }, ...companyOptions]"
+            aria-label="筛选互转公司"
+          />
+        </label>
+        <label>
+          台账基准日
+          <t-date-picker v-model="asOf" placeholder="选择台账基准日" />
+        </label>
+      </div>
+      <p v-if="data?.notice">
+        {{ data.notice }}
+      </p>
+      <h3>资金变动与未清往来（元）</h3>
+      <t-card
+        v-if="balanceRows.length"
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        bordered
+      >
+        <t-table
+          row-key="id"
+          size="small"
+          :columns="desktopBalanceColumns"
+          :data="balanceRows"
+          :scroll="{ x: 1300 }"
+          horizontal-scroll-affixed-bottom
+        />
+      </t-card>
+      <div class="jg-mobile-record-list">
+        <section
+          v-for="balance in balanceRows"
+          :key="balance.id"
+          class="transfer-balances"
+        >
+          <h4>{{ balance.scope }}</h4>
+          <BusinessStatusSummary
+            :items="balance.facts"
+            appearance="metrics"
+          />
+        </section>
+      </div>
+      <h3>{{ hasOriginalLink ? '原往来归还记录' : '互转申请与执行' }}</h3>
+      <t-button v-if="hasOriginalLink && data?.canCreate" @click="openOriginalApplication">申请归还该往来</t-button>
+      <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
+      <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
+      <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
     </div>
     <article v-for="r in visibleRows" :key="r.id">
-      <h4>{{ r.code }} · {{ r.kindLabel }} · {{ r.statusLabel }}</h4>
+      <header class="transfer-row-heading">
+        <h4>{{ r.code }} · {{ r.kindLabel }}</h4>
+        <JgStatusTag :label="r.statusLabel" />
+        <strong>¥{{ money(r.amountCents) }}</strong>
+      </header>
       <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
+      <router-link
+        v-if="!isTransferDetail"
+        :to="transferLocation(r)"
+      >
+        查看记录
+      </router-link>
       <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
       <p>申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元</p>
       <p>{{ r.reason }}</p>
       <p v-if="r.originalReference">归还原往来：{{ r.originalReference }}</p>
       <router-link v-if="!hasOriginalLink && originalHistoryLocation(r)" :to="originalHistoryLocation(r)!">查看原往来归还记录</router-link>
       <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
-      <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
-      <t-button v-if="r.evidenceFileId" variant="text" @click="start('evidence',r)">查看申请依据</t-button>
-      <template v-if="r.approvalFlow === 'proxy_repayment_parallel'">
-        <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
-          <t-button @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
-          <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
+      <div class="transfer-row-actions">
+        <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
+        <t-button v-if="r.evidenceFileId" variant="text" @click="start('evidence',r)">查看申请依据</t-button>
+        <template v-if="r.approvalFlow === 'proxy_repayment_parallel'">
+          <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
+            <t-button @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
+            <t-button variant="outline" @click="startDuty('reject', r, duty)">驳回（{{ dutyName(duty) }}）</t-button>
+          </template>
         </template>
-      </template>
-      <template v-else>
-      <t-button v-if="r.canApprove" @click="start('approve',r)">终审通过</t-button><t-button v-if="r.canApprove" variant="outline" @click="start('reject',r)">退回申请</t-button>
-      </template>
-      <t-button v-if="r.canWithdraw" variant="outline" @click="start('withdraw',r)">撤回申请</t-button>
-      <template v-if="r.canExecute"><t-button v-if="BigInt(r.sentCents)<BigInt(r.amountCents)" @click="start('outgoing',r)">登记实际出款</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" @click="start('incoming',r)">独立确认到账</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('returned',r)">登记未到账退回</t-button>
-        <t-button v-if="r.events.some(e=>e.canRefund&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('settled_return',r)">登记到账后退回</t-button>
-      </template>
+        <template v-else>
+        <t-button v-if="r.canApprove" @click="start('approve',r)">终审通过</t-button><t-button v-if="r.canApprove" variant="outline" @click="start('reject',r)">退回申请</t-button>
+        </template>
+        <t-button v-if="r.canWithdraw" variant="outline" @click="start('withdraw',r)">撤回申请</t-button>
+        <template v-if="r.canExecute"><t-button v-if="BigInt(r.sentCents)<BigInt(r.amountCents)" @click="start('outgoing',r)">登记实际出款</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" @click="start('incoming',r)">独立确认到账</t-button><t-button v-if="r.events.some(e=>e.canReconcile&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('returned',r)">登记未到账退回</t-button>
+          <t-button v-if="r.events.some(e=>e.canRefund&&BigInt(e.remainingCents)>0n)" variant="outline" @click="start('settled_return',r)">登记到账后退回</t-button>
+        </template>
+      </div>
       <MultiDutySmsStatusPanel
         v-if="auth.user?.id && (r.canApprove || r.canExecute)"
         :key="`${auth.user.id}:${r.id}:${r.status}:${r.sentCents}:${r.inTransitCents}`"
@@ -408,8 +530,17 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 </template>
 <style scoped>
 .company-transfer-page {display:grid;gap:var(--jg-space-4);min-width:0;}
-.transfer-filters {display:flex;flex-wrap:wrap;gap:var(--jg-space-3);}
-.transfer-filters>* {max-width:100%;}
+.transfer-ledger, .transfer-balances { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-ledger :is(h3, h4, p) { margin: 0; }
+.transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
+.transfer-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-sm); }
+.transfer-filters label { display: grid; gap: var(--jg-space-xs); min-width: 0; font-size: var(--jg-font-size-meta); }
+.transfer-row-heading, .transfer-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); }
+.transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
+.transfer-row-actions { margin-top: var(--jg-space-md); }
+@media (max-width: 720px) {
+  .transfer-filters { grid-template-columns: 1fr; }
+}
 .transfer-hint {color:var(--jg-text-secondary);font-size:var(--jg-font-size-sm);margin:0;}
 article {padding:var(--jg-space-4);border:1px solid var(--jg-border);border-radius:var(--jg-radius-md);overflow-wrap:anywhere;}
 </style>

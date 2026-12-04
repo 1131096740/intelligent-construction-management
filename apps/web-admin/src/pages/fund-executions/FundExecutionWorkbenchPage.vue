@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
@@ -600,6 +601,26 @@ function dateTime(value: string) {
       }).format(date);
 }
 
+const createPurpose = ref<HTMLElement | null>(null);
+const mobileCases = computed(() => cases.value.map((row) => ({
+  id: row.caseRef,
+  title: row.caseLabel,
+  meta: row.observationSummary,
+  status: row.statusLabel,
+  tone: statusTone(row),
+  amount: amountText(row.amountCents),
+  facts: [
+    { label: "流水方向", value: row.directionLabel },
+    { label: "发生时间", value: dateTime(row.occurredAt) },
+    { label: "案件归类", value: row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }
+  ],
+  nextAction: "查看案件"
+})));
+function openMobileCase(caseRef: string) {
+  const row = cases.value.find((item) => item.caseRef === caseRef);
+  if (row) void openCase(row);
+}
+
 function statusTone(row: FundExecutionCaseListItem) {
   if (row.status === "confirmed") return "success" as const;
   if (row.status === "submitted") return "warning" as const;
@@ -613,10 +634,19 @@ function statusTone(row: FundExecutionCaseListItem) {
     title="资金执行案件"
     description="银行流水先形成不可变资金执行事实和待办案件；正式归类只选择服务端签发的中文业务方案。"
   >
-    <ContractRelationshipLedger initial-section="payments" />
-
     <template #actions>
-<ApprovalDocumentDownload v-if="selectedCase" business-type="fund_execution_case" :business-id="selectedCase.caseRef" :refresh-key="selectedCase.approvalStatusLabel" />
+      <t-button
+        theme="primary"
+        @click="createPurpose?.focus()"
+      >
+        新建资金执行案件
+      </t-button>
+      <ApprovalDocumentDownload
+        v-if="selectedCase"
+        business-type="fund_execution_case"
+        :business-id="selectedCase.caseRef"
+        :refresh-key="selectedCase.approvalStatusLabel"
+      />
       <t-button
         variant="outline"
         :loading="loading"
@@ -650,6 +680,76 @@ function statusTone(row: FundExecutionCaseListItem) {
       :message="errorMessage"
     />
 
+    <JgResultState
+      :loading="loading"
+      :has-results="cases.length > 0"
+      :error="''"
+      empty-title="暂无资金执行案件"
+      empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
+      @retry="loadWorkbench"
+    >
+      <t-card
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        :bordered="true"
+      >
+        <t-table
+          row-key="caseRef"
+          size="small"
+          table-layout="fixed"
+          :columns="columns"
+          :data="cases"
+          :loading="loading"
+          :scroll="{ x: 1460 }"
+          horizontal-scroll-affixed-bottom
+        >
+          <template #caseLabel="{ row }">
+            <t-link
+              theme="primary"
+              @click="openCase(row)"
+            >
+              {{ row.caseLabel }}
+            </t-link>
+          </template>
+          <template #observationSummary="{ row }">
+            <div class="fund-execution-workbench__observation">
+              <span>{{ row.observationSummary }}</span>
+              <small>{{ row.directionLabel }} · {{ amountText(row.amountCents) }} · {{ dateTime(row.occurredAt) }}</small>
+            </div>
+          </template>
+          <template #classificationSummary="{ row }">
+            {{ row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }}
+          </template>
+          <template #status="{ row }">
+            <JgStatusTag
+              :label="row.statusLabel"
+              :tone="statusTone(row)"
+            />
+          </template>
+          <template #updatedAt="{ row }">
+            {{ dateTime(row.updatedAt) }}
+          </template>
+          <template #actions="{ row }">
+            <t-link
+              theme="primary"
+              @click="openCase(row)"
+            >
+              查看办理
+            </t-link>
+          </template>
+        </t-table>
+      </t-card>
+      <BusinessMobileCards
+        :items="mobileCases"
+        :loading="loading"
+        @open="openMobileCase"
+      />
+    </JgResultState>
+
+    <section
+      ref="createPurpose"
+      tabindex="-1"
+      aria-label="新建资金执行案件"
+    >
     <t-card
       class="fund-execution-workbench__create"
       title="新建资金执行案件"
@@ -719,66 +819,8 @@ function statusTone(row: FundExecutionCaseListItem) {
         </t-button>
       </t-form>
     </t-card>
-
-    <JgResultState
-      :loading="loading"
-      :has-results="cases.length > 0"
-      :error="''"
-      empty-title="暂无资金执行案件"
-      empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
-      @retry="loadWorkbench"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide"
-        :bordered="true"
-      >
-        <t-table
-          row-key="caseRef"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="cases"
-          :loading="loading"
-          :scroll="{ x: 1460 }"
-          horizontal-scroll-affixed-bottom
-        >
-          <template #caseLabel="{ row }">
-            <t-link
-              theme="primary"
-              @click="openCase(row)"
-            >
-              {{ row.caseLabel }}
-            </t-link>
-          </template>
-          <template #observationSummary="{ row }">
-            <div class="fund-execution-workbench__observation">
-              <span>{{ row.observationSummary }}</span>
-              <small>{{ row.directionLabel }} · {{ amountText(row.amountCents) }} · {{ dateTime(row.occurredAt) }}</small>
-            </div>
-          </template>
-          <template #classificationSummary="{ row }">
-            {{ row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }}
-          </template>
-          <template #status="{ row }">
-            <JgStatusTag
-              :label="row.statusLabel"
-              :tone="statusTone(row)"
-            />
-          </template>
-          <template #updatedAt="{ row }">
-            {{ dateTime(row.updatedAt) }}
-          </template>
-          <template #actions="{ row }">
-            <t-link
-              theme="primary"
-              @click="openCase(row)"
-            >
-              查看办理
-            </t-link>
-          </template>
-        </t-table>
-      </t-card>
-    </JgResultState>
+    </section>
+    <ContractRelationshipLedger initial-section="payments" />
 
     <t-drawer
       v-model:visible="caseDrawerVisible"
@@ -1046,6 +1088,7 @@ function statusTone(row: FundExecutionCaseListItem) {
 .fund-execution-workbench__meta dd {
   margin: 0;
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .fund-execution-workbench__plans {
@@ -1087,6 +1130,10 @@ function statusTone(row: FundExecutionCaseListItem) {
   .fund-execution-workbench__form-grid,
   .fund-execution-workbench__meta {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fund-execution-workbench__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .fund-execution-workbench__line > div,

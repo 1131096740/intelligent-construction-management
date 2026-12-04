@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -29,7 +30,7 @@ const source = ref<FundsWorkbenchSource>("all");
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<FundsWorkbenchItem[]>([]);
-const counts = ref<Record<FundsWorkbenchView, number>>({ all: 0, pending_action: 0, in_progress: 0, pending_funds: 0, partial_payment: 0, pending_refund: 0, pending_evidence: 0, completed: 0 });
+const counts = ref<Record<FundsWorkbenchView, number> | null>(null);
 
 const viewOptions = [
   { label: "全部", value: "all" },
@@ -60,7 +61,10 @@ const columns = [
   { colKey: "status", title: "状态", width: 130 },
   { colKey: "updatedAt", title: "更新时间", width: 165 }
 ];
-const summary = computed(() => `待我办理 ${counts.value.pending_action} 条 · 审批中 ${counts.value.in_progress} 条 · 已批待付 ${counts.value.pending_funds} 条 · 部分支付 ${counts.value.partial_payment} 条 · 待退款 ${counts.value.pending_refund} 条 · 待补票据 ${counts.value.pending_evidence} 条 · 已完成 ${counts.value.completed} 条`);
+const summary = computed(() => {
+  const value = counts.value;
+  return value ? `当前 ${value.all} 条 · 待我办理 ${value.pending_action} 条 · 审批中 ${value.in_progress} 条 · 已批待付 ${value.pending_funds} 条 · 部分支付 ${value.partial_payment} 条 · 待退款 ${value.pending_refund} 条 · 待补票据 ${value.pending_evidence} 条 · 已完成 ${value.completed} 条` : "";
+});
 
 function sourceLabel(value: FundsWorkbenchItem["source"]) {
   return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "零星费用实际付款", loan_disbursement: "借款放款" } as Record<string, string>)[value];
@@ -71,9 +75,29 @@ function statusTone(row: FundsWorkbenchItem) {
   return "default" as const;
 }
 function amount(value: string | null) {
-  return value === null ? "—" : `¥${centsTextToYuanText(value)}`;
+  return value === null ? "待核对" : `¥${centsTextToYuanText(value)}`;
 }
 function projectText(row: FundsWorkbenchItem) { return row.project ? `${row.project.code} · ${row.project.name} · ${row.sourceDocument}` : row.sourceDocument; }
+const mobileRows = computed(() => rows.value.map((row) => ({
+  id: row.id,
+  title: `${row.code} · ${sourceLabel(row.source)}`,
+  meta: projectText(row),
+  status: row.statusLabel,
+  tone: statusTone(row),
+  facts: [
+    { label: "付款事由", value: row.reason },
+    { label: "付款主体", value: row.payerName ?? "来源单据补全" },
+    { label: "收款对象", value: row.payeeName ?? "未登记" },
+    { label: "应付", value: amount(row.requestedAmountCents) },
+    { label: "已付", value: amount(row.paidAmountCents) },
+    { label: "待办金额", value: amount(row.remainingAmountCents) }
+  ],
+  nextAction: "查看原单"
+})));
+function openMobileSource(id: string) {
+  const row = rows.value.find((item) => item.id === id);
+  if (row) openSource(row);
+}
 function dateTime(value: string) { return value.replace("T", " ").slice(0, 16); }
 function openSource(row: FundsWorkbenchItem) {
   const path = row.source === "contract_payment"
@@ -107,8 +131,6 @@ onMounted(() => void loadWorkbench());
     title="统一资金办理工作台"
     description="汇集合同付款、零星材料付款、费用报销补付、零星费用实际付款和借款放款；本页只读投影，实际付款仍在各来源的受控流程中办理。"
   >
-    <ContractRelationshipLedger initial-section="payments" />
-
     <template #actions>
       <t-button
         v-if="canRegisterConstructionPayment"
@@ -161,9 +183,12 @@ onMounted(() => void loadWorkbench());
         </label>
       </JgFilterBar>
     </template>
-    <template #summary>
-      <t-card :bordered="true">
-        当前 {{ counts.all }} 条 · {{ summary }}
+    <template
+      v-if="summary && !loading && !loadError"
+      #summary
+    >
+      <t-card bordered>
+        {{ summary }}
       </t-card>
     </template>
     <JgResultState
@@ -175,7 +200,7 @@ onMounted(() => void loadWorkbench());
       @retry="loadWorkbench"
     >
       <t-card
-        class="jg-table-region jg-table-region--wide"
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
         :bordered="true"
       >
         <t-table
@@ -222,6 +247,12 @@ onMounted(() => void loadWorkbench());
           </template>
         </t-table>
       </t-card>
+      <BusinessMobileCards
+        :items="mobileRows"
+        :loading="loading"
+        @open="openMobileSource"
+      />
     </JgResultState>
+    <ContractRelationshipLedger initial-section="payments" />
   </JgWorkbenchShell>
 </template>
