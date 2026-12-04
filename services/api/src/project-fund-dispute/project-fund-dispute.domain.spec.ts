@@ -40,7 +40,9 @@ describe("project fund dispute domain", () => {
   it("accepts an A/B positive CNY draft and produces a stable frozen fingerprint", () => {
     const validated = assertProjectFundDisputeDraft(draft);
     expect(validated.amountCents).toBe(120000n);
-    expect(buildProjectFundDisputeFingerprint(validated)).toMatch(/^[0-9a-f]{64}$/u);
+    expect(buildProjectFundDisputeFingerprint(validated)).toBe(
+      "8f095edc98e02e85c3908f5dcb8ff385dd4c8a3d502fce22d42f2bf214fc3f6b"
+    );
   });
 
   it("builds a stable cross-source identity with strict JCS rules", () => {

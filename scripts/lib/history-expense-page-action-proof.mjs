@@ -13,6 +13,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
+import {
+  capabilityPinsAreProven,
+  containsPin,
+  dialogOpenerMatches,
+  expressionMatches,
+  identity,
+  localDefinition,
+  sourceHasPin,
+  wrapperListMatches
+} from "./page-action-proof-helpers.mjs";
+
 const WEB = "apps/web-admin/src";
 const PAGE = `${WEB}/pages/projects/HistoryExpensePage.vue`;
 const API = `${WEB}/api/history-expense.api.ts`;
@@ -208,33 +219,6 @@ export const HISTORY_EXPENSE_PAGE_ACTION_IDS = new Set(Object.keys(ACTIONS));
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-function identity(syntax, wrapper) {
-  return syntax.wrapperIdentity(wrapper.apiFile, wrapper.name);
-}
-
-function localDefinition(context, name, syntax) {
-  const bindings = syntax.topLevelScopeVariables(context.symbols.scopeManager, name);
-  if (bindings.length !== 1) return null;
-  return syntax.uniqueIndexedNode(context.symbols.definitionsByBinding, bindings[0]) ?? null;
-}
-
-function containsPin(definition, source, syntax) {
-  let found = false;
-  syntax.walkEstree(definition, (node) => {
-    if (found || !node) return;
-    if (syntax.matches(node, source)) found = true;
-  });
-  return found;
-}
-
-function normalizedSource(source) {
-  return typeof source === "string" ? source.replace(/\s+/g, " ").trim() : "";
-}
-
-function sourceHasPin(source, pin) {
-  return normalizedSource(source).includes(normalizedSource(pin));
-}
-
 function readIsTrusted(context, read, syntax) {
   const wrapper = context.wrapperIndex.get(identity(syntax, read));
   if (!wrapper || wrapper.returnProvenance !== "transparent_main_response") return null;
@@ -251,23 +235,6 @@ function readIsTrusted(context, read, syntax) {
   return wrapper;
 }
 
-function wrapperListMatches(action, expected, syntax) {
-  if (!Array.isArray(action.wrappers) || action.wrappers.length !== expected.length) return false;
-  const declared = new Set(action.wrappers.map(wrapper =>
-    `${identity(syntax, wrapper)}\u0000${wrapper.variant ?? ""}`));
-  return expected.every(wrapper =>
-    declared.has(`${identity(syntax, wrapper)}\u0000`)) && action.wrappers.length === declared.size;
-}
-
-function expressionMatches(node, expected, syntax) {
-  const expression = node?.type === "VOnExpression"
-    ? node.body?.length === 1 && node.body[0]?.type === "ExpressionStatement"
-      ? node.body[0].expression
-      : null
-    : node;
-  return Boolean(expression) && syntax.sameExpression(expression, expected);
-}
-
 function ancestorGateMatches(candidate, expected, syntax) {
   let current = candidate?.elementNode ?? null;
   while (current?.type === "VElement") {
@@ -277,34 +244,6 @@ function ancestorGateMatches(candidate, expected, syntax) {
     current = current.parent?.type === "VElement" ? current.parent : null;
   }
   return false;
-}
-
-function openerMatches({ action, context, spec, syntax }) {
-  const ast = context.asts?.get(action.sourceFile);
-  if (!ast) return false;
-  let opener = null;
-  syntax.walkEstree(ast, (node) => {
-    if (opener || node?.type !== "VElement") return;
-    const name = node.rawName ?? node.name;
-    if (name !== "t-button") return;
-    const clickDirective = syntax.elementDirective(node, "on", "click");
-    if (!clickDirective?.value?.expression) return;
-    if (expressionMatches(clickDirective.value.expression, spec.opener.handler, syntax)) opener = node;
-  });
-  if (!opener) return false;
-  const ifDirective = syntax.elementDirective(opener, "if");
-  if (!ifDirective?.value?.expression) return false;
-  if (!expressionMatches(ifDirective.value.expression, spec.opener.gate, syntax)) return false;
-  const openerHandler = localDefinition(context, spec.opener.handlerName, syntax);
-  return Boolean(openerHandler) && containsPin(openerHandler, spec.opener.visiblePin, syntax);
-}
-
-function capabilityPinsAreProven({ context, spec }) {
-  for (const [file, pin] of spec.capabilityPins ?? []) {
-    const source = context.sources?.get(file);
-    if (!source || !sourceHasPin(source, pin)) return false;
-  }
-  return true;
 }
 
 function serverPinsAreProven(spec) {
@@ -352,7 +291,7 @@ export function proveHistoryExpensePageAction({ action, wrapper, context, syntax
   if (syntax.importedWrapperCalls([loader], READ, context).length !== 1) return debugFail(action, "read calls");
 
   if (spec.opener) {
-    if (!openerMatches({ action, context, spec, syntax })) return debugFail(action, "opener");
+    if (!dialogOpenerMatches({ action, context, spec, syntax })) return debugFail(action, "opener");
   } else if (!ancestorGateMatches(candidate, spec.triggerGate, syntax)) {
     return debugFail(action, "trigger gate");
   }
