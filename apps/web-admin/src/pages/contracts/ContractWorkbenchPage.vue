@@ -1112,7 +1112,7 @@
             继续编辑
           </t-button>
           <t-button
-            v-if="canLeaveDirectPending"
+            v-if="!billFocusClosePending && canLeaveDirectPending"
             variant="outline"
             :disabled="navigationFlushBusy"
             @click="leaveWithDirectPending"
@@ -1120,7 +1120,14 @@
             保留本机输入并离开
           </t-button>
           <t-button
-            v-if="temporaryBillValueCount && !contractWorkbenchShouldBlockUnload(navigationState)"
+            v-if="billFocusClosePending"
+            theme="primary"
+            @click="confirmBillFocusClose"
+          >
+            清除临时值并返回合同
+          </t-button>
+          <t-button
+            v-else-if="temporaryBillValueCount && !contractWorkbenchShouldBlockUnload(navigationState)"
             theme="primary"
             @click="confirmPendingNavigation"
           >
@@ -1501,6 +1508,7 @@ const leaseTakeoverBusy = ref(false);
 const leaseTakeoverError = ref("");
 
 const navigationConfirmVisible = ref(false);
+const billFocusClosePending = ref(false);
 const navigationFlushBusy = ref(false);
 const navigationBypass = ref(false);
 let resolvePendingNavigation: ((decision: boolean) => void) | null = null;
@@ -1510,7 +1518,15 @@ const navigationState = computed(() => ({
   saveState: saveState.value,
   error: saveError.value
 }));
-const navigationPrompt = computed(() => directPending.value && pendingSaveResult.value
+const navigationPrompt = computed(() => billFocusClosePending.value
+  ? {
+      title: "返回合同",
+      message: "请确认是否结束此次清单编辑。",
+      actionLabel: "",
+      canFlush: false,
+      tone: "warning" as const
+    }
+  : directPending.value && pendingSaveResult.value
   ? {
       title: "已签合同保存结果待核对",
       message: saveError.value || "可保留本机输入，返回这份草稿后核对原请求。",
@@ -1561,11 +1577,13 @@ useUnsavedChangesGuard({
   confirmLeave: () => new Promise<boolean>((resolve) => {
     resolvePendingNavigation?.(false);
     resolvePendingNavigation = resolve;
+    billFocusClosePending.value = false;
     navigationConfirmVisible.value = true;
   })
 });
 
 function cancelPendingNavigation() {
+  billFocusClosePending.value = false;
   navigationConfirmVisible.value = false;
   navigationFlushBusy.value = false;
   const resolve = resolvePendingNavigation;
@@ -2193,7 +2211,20 @@ function openBillFocus(billKey: string, openImport = false) {
 }
 
 function requestBillFocusClose() {
-  if (focusedBill.value) closeBillFocus();
+  if (!focusedBill.value) return;
+  const inlineBillKey = draftWorkbenchLayout.value ? billWorkbench.value?.bills[0]?.billKey : undefined;
+  if (temporaryBillValueCount.value && focusedBillKey.value !== inlineBillKey) {
+    billFocusClosePending.value = true;
+    navigationConfirmVisible.value = true;
+    return;
+  }
+  closeBillFocus();
+}
+
+function confirmBillFocusClose() {
+  billFocusClosePending.value = false;
+  navigationConfirmVisible.value = false;
+  closeBillFocus();
 }
 
 function closeBillFocus() {

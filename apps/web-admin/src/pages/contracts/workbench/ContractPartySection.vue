@@ -15,9 +15,9 @@
           variant="text"
           size="small"
           :disabled="disabled || busy"
-          :aria-label="`搜索${roleLabel(role)}单位`"
-          @click="openPrimaryPartySearch(role)"
-        >搜索</t-button>
+          :aria-label="establishedPartyRoles.has(role) ? `查看${roleLabel(role)}主体资料` : `搜索${roleLabel(role)}单位`"
+          @click="openPrimaryPartyDetails(role)"
+        >{{ establishedPartyRoles.has(role) ? "资料" : "搜索" }}</t-button>
       </div>
     </Teleport>
     <h2 class="section-title">
@@ -274,6 +274,7 @@ const quickPartyNames = computed(() => Object.fromEntries(primaryPartyRoles.map(
   const party = props.parties.find(candidate => candidate.roleKey === role);
   return [role, party ? partyValue(party, "name") : ""];
 })));
+const establishedPartyRoles = computed(() => new Set(props.parties.map(party => party.roleKey)));
 const partySearchField = ref<HTMLElement | null>(null);
 const roleOptions = Object.entries(ROLE_LABELS)
   .map(([value, label]) => ({ label, value }));
@@ -404,6 +405,7 @@ const partyOptions = computed(() => partyCandidates.value.map(party => ({ value:
 async function searchParties() {
   searching.value = true;
   searchMessage.value = "";
+  partyCandidates.value = [];
   try {
     const result = await listBusinessParties(partySearch.value);
     partyCandidates.value = result.flatMap(value => {
@@ -418,14 +420,16 @@ async function searchParties() {
 }
 function useSearchedParty(value: string) {
   const party = partyCandidates.value.find(party => party.id === value);
-  if (!party || props.disabled) return;
+  if (!party || props.disabled || busy.value) return;
   if (primarySearchRole.value && primarySearchRole.value === form.roleKey) {
     const role = primarySearchRole.value;
     primarySearchRole.value = "";
     const snapshot = { name: party.name, unifiedSocialCreditCode: party.unifiedSocialCreditCode ?? "" };
-    const index = props.parties.findIndex(candidate => candidate.roleKey === role);
-    if (index < 0) addPartySnapshot(role, snapshot);
-    else updatePartySnapshot(index, snapshot);
+    if (establishedPartyRoles.value.has(role)) {
+      searchMessage.value = "合同主体已有资料，请在主体明细中核对和修改。";
+      return;
+    }
+    addPartySnapshot(role, snapshot);
   } else {
     form.name = party.name;
     form.unifiedSocialCreditCode = party.unifiedSocialCreditCode ?? "";
@@ -560,12 +564,21 @@ function updatePrimaryPartyName(role: string, name: string) {
   else if (name.trim()) addPartySnapshot(role, { name });
 }
 
-function openPrimaryPartySearch(role: string) {
+function openPrimaryPartyDetails(role: string) {
+  const field = partySearchField.value;
+  const section = field?.closest("details");
+  if (section) section.open = true;
+  const index = props.parties.findIndex(party => party.roleKey === role);
+  if (index >= 0) {
+    primarySearchRole.value = "";
+    const nameField = section?.querySelector(`[data-party-field="name"][data-party-index="${index}"]`);
+    const input = nameField instanceof HTMLInputElement ? nameField : nameField?.querySelector("input");
+    input?.focus();
+    return;
+  }
   primarySearchRole.value = role;
   form.roleKey = role;
   partySearch.value = quickPartyNames.value[role] ?? "";
-  const field = partySearchField.value;
-  field?.closest("details")?.setAttribute("open", "");
   field?.querySelector("input")?.focus();
 }
 

@@ -114,7 +114,7 @@
             <div>
               <h2>原单与附件</h2>
               <p v-if="paymentSourceDocumentLinks.some((link) => link.label === '关联结算')">
-                结算详情的「关联与审计」可继续打开关联合同原件。
+                结算详情的「关联与审计」可继续查看关联合同。
               </p>
             </div>
           </header>
@@ -125,7 +125,7 @@
               variant="outline"
               @click="openChainLink(link.to)"
             >
-              {{ link.label === "关联合同" ? "查看关联合同原件" : "查看关联结算文件" }}
+              {{ link.actionLabel }}
             </t-button>
             <t-button
               v-if="paymentEvidenceFilesView.length"
@@ -1221,7 +1221,12 @@ const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLin
 const paymentSourceDocumentLinks = computed(() =>
   paymentDetailChainLinksView.value.filter((link) =>
     ["关联合同", "关联结算", "关联已签结算"].includes(link.label)
-  )
+  ).map(link => {
+    if (link.label !== "关联合同") return { ...link, actionLabel: "查看关联结算文件" };
+    const { versionId, sourceDocument } = router.resolve(link.to).query;
+    const hasSourceVersion = typeof versionId === "string" && versionId && sourceDocument === "1";
+    return { ...link, actionLabel: hasSourceVersion ? "查看关联合同原件" : "查看关联合同" };
+  })
 );
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
