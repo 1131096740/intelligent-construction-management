@@ -68,6 +68,7 @@ const emit = defineEmits<{ open: [id: string] }>();
           v-if="item.amount"
           class="business-mobile-card__amount"
         >{{ item.amount }}</strong>
+        <slot name="actions" :item="item" />
         <t-button
           variant="outline"
           theme="primary"

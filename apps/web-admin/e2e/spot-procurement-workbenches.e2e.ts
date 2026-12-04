@@ -457,6 +457,23 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
     fullPage: true
   });
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileProcurement = page.getByRole("article").filter({ hasText: "LXCG-E2E-001" });
+  await expect(mobileProcurement.getByRole("button", { name: "填写付款申请" })).toBeVisible();
+  await mobileProcurement.getByRole("link", { name: "查看采购详情" }).click();
+  await expect(page.getByRole("heading", { name: "一号项目", exact: true })).toBeVisible();
+  await page.locator(".t-tabs").getByText("材料与附件", { exact: true }).click();
+  const material = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "免烧砖", exact: true }) });
+  await expect(material.getByText("数量", { exact: true })).toBeVisible();
+  await expect(material.getByText("1000", { exact: true })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await page.screenshot({ path: path.join(testInfo.outputDir, "spot-procurement-detail-materials-390x844.png"), fullPage: true });
+  await page.getByRole("link", { name: "返回零星采购工作台" }).click();
+  await mobileProcurement.getByRole("button", { name: "填写付款申请" }).click();
+  await expect(page.getByRole("heading", { name: "项目零星付款申请单" })).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/零星采购工作台");
+
   await page.getByRole("button", { name: "新建采购申请" }).click();
   await page.getByRole("button", { name: "采购申请填写说明" }).hover();
   await expect(page.getByText("采购申请单号会在保存草稿时由系统自动生成。")).toBeVisible();
