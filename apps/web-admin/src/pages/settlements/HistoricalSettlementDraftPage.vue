@@ -8,31 +8,48 @@
     <BusinessFeedback v-if="error" state="error" title="历史草稿暂时无法读取" :description="error" />
     <t-loading v-else :loading="loading">
       <template v-if="draft">
-        <t-descriptions :column="2" bordered>
-          <t-descriptions-item label="结算编号">{{ draft.code || "—" }}</t-descriptions-item>
-          <t-descriptions-item label="结算期间">{{ draft.periodLabel || "—" }}</t-descriptions-item>
-          <t-descriptions-item label="项目">{{ projectLabel }}</t-descriptions-item>
-          <t-descriptions-item label="历史状态">{{ statusLabels[draft.status] || '历史记录' }}</t-descriptions-item>
-          <t-descriptions-item label="结算类型">{{ draft.isFinal ? "最终结算" : "过程结算" }}</t-descriptions-item>
-          <t-descriptions-item v-if="draft.abandonReason" label="放弃原因">{{ draft.abandonReason }}</t-descriptions-item>
-        </t-descriptions>
-        <t-link
-          v-if="draft.submittedSettlementId"
-          theme="primary"
-          @click="router.push(`/settlements/${draft.submittedSettlementId}`)"
-        >查看正式结算</t-link>
-        <h2>历史结算明细</h2>
-        <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" />
-        <h2>历史文件</h2>
-        <t-alert v-if="fileError" theme="warning" :message="fileError" />
-        <t-alert v-if="downloadError" theme="warning" :message="downloadError" />
-        <p v-if="!historyFiles.length && !fileError">暂无历史文件</p>
-        <ul v-else-if="historyFiles.length">
-          <li v-for="file in historyFiles" :key="file.id">
-            <span>{{ file.label }} · {{ file.fileName }}</span>
-            <t-button size="small" variant="text" :loading="downloadingFile === file.id" :disabled="downloadingFile !== null" @click="downloadHistoryFile(file)">下载</t-button>
-          </li>
-        </ul>
+        <nav class="history-nav" aria-label="历史结算草稿分区">
+          <a href="#settlement-history-summary">历史草稿</a>
+          <a href="#settlement-history-lines">历史结算明细</a>
+          <a href="#settlement-history-files">历史文件</a>
+        </nav>
+
+        <section class="history-section" aria-labelledby="settlement-history-summary">
+          <h2 id="settlement-history-summary">历史草稿</h2>
+          <dl class="history-facts">
+            <div><dt>结算编号</dt><dd>{{ draft.code || "—" }}</dd></div>
+            <div><dt>结算期间</dt><dd>{{ draft.periodLabel || "—" }}</dd></div>
+            <div><dt>项目</dt><dd>{{ projectLabel }}</dd></div>
+            <div><dt>历史状态</dt><dd>{{ statusLabels[draft.status] || "历史记录" }}</dd></div>
+            <div><dt>结算类型</dt><dd>{{ draft.isFinal ? "最终结算" : "过程结算" }}</dd></div>
+            <div v-if="draft.abandonReason"><dt>放弃原因</dt><dd>{{ draft.abandonReason }}</dd></div>
+          </dl>
+          <RouterLink v-if="draft.submittedSettlementId" :to="`/settlements/${draft.submittedSettlementId}`">
+            查看正式结算
+          </RouterLink>
+        </section>
+
+        <section class="history-section" aria-labelledby="settlement-history-lines">
+          <h2 id="settlement-history-lines">历史结算明细</h2>
+          <div class="jg-table-region">
+            <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" />
+          </div>
+        </section>
+
+        <section class="history-section" aria-labelledby="settlement-history-files">
+          <h2 id="settlement-history-files">历史文件</h2>
+          <t-alert v-if="fileError" theme="warning" :message="fileError" />
+          <t-alert v-if="downloadError" theme="warning" :message="downloadError" />
+          <p v-if="!historyFiles.length && !fileError">暂无历史文件</p>
+          <ul v-else-if="historyFiles.length" class="history-files">
+            <li v-for="file in historyFiles" :key="file.id">
+              <span>{{ file.label }} · {{ file.fileName }}</span>
+              <t-button size="small" variant="text" :loading="downloadingFile === file.id" :disabled="downloadingFile !== null" @click="downloadHistoryFile(file)">
+                下载
+              </t-button>
+            </li>
+          </ul>
+        </section>
       </template>
     </t-loading>
   </section>
@@ -184,9 +201,97 @@ async function downloadHistoryFile(file: HistoryFile) {
 <style scoped>
 .historical-settlement-draft {
   display: grid;
-  gap: var(--jg-space-4);
+  gap: var(--jg-space-lg);
+  min-width: 0;
+  container-type: inline-size;
 }
-.historical-settlement-draft h2 {
-  font-size: var(--jg-text-lg);
+
+.history-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.history-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--jg-color-brand);
+  text-decoration: none;
+}
+
+.history-nav a:hover {
+  text-decoration: underline;
+}
+
+.history-section {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  padding-block: var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.history-section h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  scroll-margin-block-start: var(--jg-space-xl);
+}
+
+.history-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+
+.history-facts > div {
+  min-width: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+.history-facts dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.history-facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.history-files {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-files li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding-block: var(--jg-space-xs);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 800px) {
+  .history-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 320px) {
+  .history-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
