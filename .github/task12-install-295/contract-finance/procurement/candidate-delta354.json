@@ -27,7 +27,7 @@
   {
     "path": "apps/web-admin/e2e/contract-grid-http.e2e.ts",
     "expected": "73121ea29fa725a68ab593bc4c1b6c07117db05b8046f4f780b033679f53a44f",
-    "candidate": "45e03818c545eac82d9ea260ffd4192035ddcb475f6ba4e7456e0bf18595e42a"
+    "candidate": "f3848fc836c3b4ec914c83f4565caa2929dfe094d8927b8dd0ebbf28dadec5d6"
   },
   {
     "path": "apps/web-admin/e2e/contract-takeover-responsive.e2e.ts",
@@ -387,7 +387,7 @@
   {
     "path": "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
     "expected": "811878112c5ca96aa0fa659407909d4364b8681679a2435dca1562b0ac3f1bab",
-    "candidate": "5ec923fcbf4bef0654b3570e4c4df8679d287eea54ed1f0b95d713b9f720e406"
+    "candidate": "3d8318c17b9190a9659a21bb63fdb9b12b231637c1da6bed136a9b568980cc23"
   },
   {
     "path": "apps/web-admin/src/pages/delegations/DelegationListPage.vue",
@@ -493,6 +493,11 @@
     "path": "apps/web-admin/src/pages/login/LoginPage.vue",
     "expected": "3a85c76f0ed2046cb7bc587dd1d4a1b5e4f6e5fb246b463a81b8b4fef9792a8c",
     "candidate": "a2a841978eb4ee507ab63fce6122e07b28e76f490c4fd4a5c7cbf738ab6f86f7"
+  },
+  {
+    "path": "apps/web-admin/src/pages/master-data-responsive.structure.test.ts",
+    "expected": "3be868eebcb7e5c237df0e5177f0aa7c321fb2d6c6e68c9caf3771fb45777c19",
+    "candidate": "021f18780df5acce67382555cf2314349a99cc4742df1fbe2da929c3bd5da733"
   },
   {
     "path": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",

@@ -48,7 +48,7 @@
   "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue": "d34ccae91ece784f61f53d13a6db322323075e1c96386608e590ed29f021200a",
   "apps/web-admin/src/pages/contracts/workbench/ContractBillGrid.vue": "96a5fc85fac1a84ec1e9cfb5e295d306df8e5b54fd00941e17f7cdca0da8d8c2",
   "apps/web-admin/src/pages/contracts/workbench/ContractBillsSection.vue": "75ad39a178f882fc0d36eb8634f0c916e15fbe03fa3d821f95ca051c5b34fa80",
-  "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue": "5ec923fcbf4bef0654b3570e4c4df8679d287eea54ed1f0b95d713b9f720e406",
+  "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue": "3d8318c17b9190a9659a21bb63fdb9b12b231637c1da6bed136a9b568980cc23",
   "apps/web-admin/src/pages/delegations/DelegationListPage.vue": "a2d8c3b778c0cebce391a59ebdad1e3f0d140fe5f8c6a9f2134907f8659c6e23",
   "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue": "bf36777cf266585b3ddef11a504f60b0a23152b74b436c096fcc59e0be517ee1",
   "apps/web-admin/src/pages/funds/FundAccountsPage.vue": "6ccc55d7978ab862333040519cf1696c05f9ecadd10df02193b818daf629055a",
