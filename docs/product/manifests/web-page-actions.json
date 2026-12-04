@@ -17,7 +17,7 @@
     "totalVueFileCount": 257,
     "parsedVueFileCount": 257,
     "reachableProductionModuleCount": 408,
-    "templateEventDirectiveCount": 1550,
+    "templateEventDirectiveCount": 1561,
     "propCallbackDirectiveCount": 8,
     "coveredProductionMutationConsumerCount": 426,
     "candidateProductionMutationConsumerCount": 426,
@@ -4080,8 +4080,8 @@
         "event": "action-handler",
         "handler": "executeFocusedBillRemainderCancellation",
         "kind": "prop_callback",
-        "sourceLine": 438,
-        "sourceColumn": 8
+        "sourceLine": 834,
+        "sourceColumn": 10
       },
       "semantic": "business_write",
       "capability": {
@@ -4848,7 +4848,7 @@
         "event": "confirm",
         "handler": "confirmAbandonApplication",
         "kind": "event",
-        "sourceLine": 999,
+        "sourceLine": 1063,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -5274,7 +5274,7 @@
         "event": "confirm",
         "handler": "confirmDeletePristineDraft",
         "kind": "event",
-        "sourceLine": 966,
+        "sourceLine": 1030,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -5783,7 +5783,7 @@
         "event": "call",
         "handler": "transferContractDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1195,
+        "sourceLine": 1272,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6819,7 +6819,7 @@
         "event": "call",
         "handler": "uploadContractPartyFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 211,
+        "sourceLine": 232,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10309,7 +10309,7 @@
         "event": "call",
         "handler": "applyContractTypeChangeWithCapability",
         "kind": "background_call",
-        "sourceLine": 1179,
+        "sourceLine": 1256,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10375,7 +10375,7 @@
         "event": "call",
         "handler": "confirmContractSettlementModeWithCapability",
         "kind": "background_call",
-        "sourceLine": 1150,
+        "sourceLine": 1227,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10441,7 +10441,7 @@
         "event": "call",
         "handler": "previewContractTypeChangeWithCapability",
         "kind": "background_call",
-        "sourceLine": 1163,
+        "sourceLine": 1240,
         "sourceColumn": 0
       },
       "semantic": "business_write",
