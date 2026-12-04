@@ -1,7 +1,9 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import type { BusinessEntryFieldDefinition } from "@jiangkong/shared-domain";
 import {
-  expectHorizontalScrollOwner,
+  expectBusinessContentWithinViewport,
+  expectHorizontalScrollOwnerIfNeeded,
   expectNoDocumentHorizontalOverflow,
   expectNoNestedHorizontalScrollers
 } from "./helpers/responsive-assertions";
@@ -12,10 +14,34 @@ const responsiveViewports = [
   { width: 1280, height: 800 },
   { width: 1180, height: 820 },
   { width: 1024, height: 768 },
-  { width: 900, height: 768 }
+  { width: 900, height: 768 },
+  { width: 820, height: 1180 },
+  { width: 390, height: 844 }
 ] as const;
 
 const templateId = "settlement-template-1";
+const fields: BusinessEntryFieldDefinition[] = [
+  ["name", "模板名称"],
+  ["code", "模板编码"],
+  ["compatibleContractTypeKeys", "兼容合同类型"],
+  ["compatibleAmountRoles", "兼容金额角色"],
+  ["compatiblePricingModes", "兼容计价模式"],
+  ["requiredColumns", "明细必填列"],
+  ["evidenceRequiredColumns", "证据必填列"]
+].map(([key, label], index) => ({
+  key, label,
+  description: label,
+  example: "",
+  type: index < 2 ? "text" : "multi_select",
+  scope: "header",
+  unit: "",
+  precision: 0,
+  required: index < 2,
+  permissions: { view: ["contract_director"], edit: ["contract_director"] },
+  bulk: { enabled: false, strategy: "replace" },
+  excel: { column: label, paste: "single", errorLocation: "cell" },
+  display: { formHint: label, gridColumn: label, mobilePriority: 1, readonlyText: label }
+}));
 const inspectionReport = {
   sheetName: "本期结算明细",
   columns: ["本期选择", "清单名称", "本期数量", "证据说明"],
@@ -40,6 +66,11 @@ function templateVersion(
     versionNo,
     status,
     draftRevision: versionNo,
+    workbenchActions: {
+      draft: ["save_draft", "inspect"],
+      submitted: ["publish", "download_preview"],
+      published: ["stop", "clone", "download_preview"]
+    }[status],
     compatibleContractTypeKeys: ["material_purchase"],
     compatibleAmountRoles: ["included"],
     compatiblePricingModes: ["tax_inclusive"],
@@ -130,6 +161,27 @@ async function mockGovernanceSession(page: Page) {
       body: JSON.stringify([{ ...template, versions }])
     })
   );
+  await page.route("**/api/settlement-template-workbench/capability", (route) =>
+    route.fulfill({
+      json: {
+        availableActions: ["create_template"],
+        definition: {
+          key: "settlement_template_version",
+          entityType: "settlement_template_version",
+          version: 2,
+          name: "结算模板版本",
+          rules: [],
+          fields
+        }
+      }
+    })
+  );
+  await page.route("**/api/settlement-template-workbench/templates?includeHistory=true", (route) =>
+    route.fulfill({ json: [{ ...template, versions }] })
+  );
+  await page.route(`**/api/settlement-template-workbench/templates/${templateId}?includeHistory=true`, (route) =>
+    route.fulfill({ json: { template, versions } })
+  );
 }
 
 async function login(page: Page) {
@@ -137,26 +189,46 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
 }
 
 test("全局合同主管可治理结算模板且敏感标识、动作门禁和响应式约束符合要求", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
   await mockGovernanceSession(page);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await login(page);
 
-  await page.getByText("结算模板库", { exact: true }).click();
+  await page.goto("/结算模板库");
   await expect(page.getByRole("heading", { name: "结算模板库" })).toBeVisible();
   expect(decodeURIComponent(new URL(page.url()).pathname)).toBe("/结算模板库");
 
+  await page.getByRole("link", { name: "查看版本" }).click();
+  await expect(page.getByRole("heading", { name: "材料采购月度结算模板" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "V1", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "V3", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /生成 XLSX|下载|发布版本/u })).toHaveCount(0);
+  await page.getByRole("button", { name: "返回模板库" }).click();
+  await expect(page.getByRole("heading", { name: "结算模板库" })).toBeVisible();
+
+  await page.goto("/结算模板库/新建");
+  await expect(page.getByText("首次上线期间不开放新建结算模板。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "创建草稿" })).toHaveCount(0);
+  await page.getByRole("button", { name: "返回模板库" }).click();
+  const workbenchList = page.waitForResponse("**/api/settlement-template-workbench/templates?includeHistory=true");
+  await page.getByRole("button", { name: "进入模板工作台" }).click();
+  await workbenchList;
+  await expect(page.getByRole("heading", { name: "结算模板工作台" })).toBeVisible();
+
   await page.getByRole("button", { name: "新建结算模板" }).click();
   await expect(page.getByRole("heading", { name: "新建结算模板" })).toBeVisible();
+  await expect(page.getByPlaceholder("模板名称", { exact: true })).toBeVisible();
   await expect(page.getByText(/fileId|downloadUrl|previewXlsxFileId|previewPdfFileId/u)).toHaveCount(0);
   await expect(page.locator('a[href*="/files/"]')).toHaveCount(0);
   await expect(page.getByText("选择 XLSX 模板源文件", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "返回模板库" }).click();
-  await expect(page.getByRole("heading", { name: "结算模板库" })).toBeVisible();
-  await page.getByText("治理版本", { exact: true }).click();
+  await page.getByRole("button", { name: "返回模板工作台" }).click();
+  await expect(page.getByRole("heading", { name: "结算模板工作台" })).toBeVisible();
+  await page.getByRole("link", { name: "治理版本" }).click();
   await expect(page.getByRole("heading", { name: "结算模板治理" })).toBeVisible();
   await expect(page.getByText("草稿修订 R3", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "保存新修订" })).toBeVisible();
@@ -171,7 +243,7 @@ test("全局合同主管可治理结算模板且敏感标识、动作门禁和�
     fullPage: true
   });
 
-  const versionSelect = page.locator(".form-grid .t-select");
+  const versionSelect = page.locator(".version-picker .t-select");
   await versionSelect.click();
   await page.locator(".t-select__dropdown:visible").getByText("V2 · 待发布", { exact: true }).click();
   await expect(page.getByRole("button", { name: "发布版本" })).toBeDisabled();
@@ -191,26 +263,69 @@ test("全局合同主管可治理结算模板且敏感标识、动作门禁和�
     await expect(page.getByRole("heading", { name: "结算模板治理" })).toBeVisible();
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
-    if (viewport.width <= 1024) {
-      await expectHorizontalScrollOwner(page.locator(".inspection-workspace"));
-    }
+    await expectBusinessContentWithinViewport(page);
     await page.screenshot({
       path: path.join(screenshotDir, `settlement-template-editor-${viewport.width}x${viewport.height}.png`),
       fullPage: true
     });
+    if ([1280, 820, 390].includes(viewport.width)) {
+      const inspection = page.locator(".inspection-layout");
+      const contentFits = await inspection.evaluate(region => region.scrollWidth <= region.clientWidth + 1);
+      expect(contentFits).toBe(true);
+      await inspection.screenshot({
+        path: path.join(screenshotDir, `settlement-template-preview-controls-${viewport.width}x${viewport.height}.png`)
+      });
+    }
 
-    await page.goto("/结算模板库");
-    await expect(page.getByRole("heading", { name: "结算模板库" })).toBeVisible();
+    await page.goto("/结算模板工作台");
+    await expect(page.getByRole("heading", { name: "结算模板工作台" })).toBeVisible();
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
-    if (viewport.width <= 1180) {
-      await expectHorizontalScrollOwner(page.locator(".jg-table-region .t-table__content"));
+    const table = page.locator(".jg-table-region .t-table__content");
+    if (await table.isVisible()) {
+      await expectHorizontalScrollOwnerIfNeeded(table);
     }
     await page.screenshot({
       path: path.join(screenshotDir, `settlement-template-list-${viewport.width}x${viewport.height}.png`),
       fullPage: true
     });
 
-    await page.getByText("治理版本", { exact: true }).click();
+    if ([1280, 820, 390].includes(viewport.width)) {
+      await page.goto("/结算模板工作台/新建");
+      await expect(page.getByRole("heading", { name: "新建结算模板" })).toBeVisible();
+      await expect(page.getByPlaceholder("模板名称", { exact: true })).toBeVisible();
+      await expectBusinessContentWithinViewport(page);
+      await page.screenshot({
+        path: path.join(screenshotDir, `settlement-template-create-${viewport.width}x${viewport.height}.png`),
+        fullPage: true
+      });
+
+      await page.goto("/结算模板库/新建");
+      await expect(page.getByText("首次上线期间不开放新建结算模板。")).toBeVisible();
+      await expectBusinessContentWithinViewport(page);
+      await page.screenshot({
+        path: path.join(screenshotDir, `settlement-template-legacy-create-${viewport.width}x${viewport.height}.png`),
+        fullPage: true
+      });
+
+      await page.goto("/结算模板库");
+      const readonlyTemplateLink = page.getByRole("link", { name: "查看版本" });
+      await expect(readonlyTemplateLink).toBeVisible();
+      await expectBusinessContentWithinViewport(page);
+      await page.screenshot({
+        path: path.join(screenshotDir, `settlement-template-library-${viewport.width}x${viewport.height}.png`),
+        fullPage: true
+      });
+      await readonlyTemplateLink.click();
+      await expect(page.getByRole("heading", { name: "材料采购月度结算模板" })).toBeVisible();
+      await expect(page.getByText("XLSX/PDF 均已留存", { exact: true }).filter({ visible: true })).toBeVisible();
+      await expectBusinessContentWithinViewport(page);
+      await page.screenshot({
+        path: path.join(screenshotDir, `settlement-template-library-detail-${viewport.width}x${viewport.height}.png`),
+        fullPage: true
+      });
+      await page.goto("/结算模板工作台");
+    }
+    await page.getByRole("link", { name: "治理版本" }).click();
   }
 });

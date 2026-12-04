@@ -34,13 +34,13 @@ describe("settlement template governance structure", () => {
     expect(editorPage).not.toContain("previewXlsxFileId");
   });
 
-  it("keeps the list table and inspection workspace as the only horizontal scroll owners", () => {
+  it("keeps horizontal table scrolling local and stacks the inspection and preview cards", () => {
     expect(listPage).toContain("jg-responsive-ledger");
     expect(listPage).toContain("jg-table-region--standard");
     expect(listPage).toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(editorPage).toContain("jg-responsive-workspace");
-    expect(editorPage).toContain("inspection-workspace jg-workspace-scroll");
-    expect(editorPage).toContain("jg-workspace-scroll__content--compact");
+    expect(editorPage).toContain('class="inspection-layout jg-workspace-scroll"');
+    expect(editorPage).not.toContain("jg-workspace-scroll__content--compact");
     expect(listPage).not.toContain("@media (max-width:");
     expect(editorPage).not.toContain("@media (max-width:");
   });
