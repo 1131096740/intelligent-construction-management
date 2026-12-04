@@ -642,6 +642,9 @@ test("P0 项目支出审批在 Chromium 桌面通过并在 WebKit 390 驳回", a
     reason: "现场协调差旅",
     requestedAmountCents: "100000",
     approvedAmountCents: reviewed && approve ? "80000" : null,
+    paidAmountCents: "0",
+    financeRecordedAmountCents: "0",
+    financeRemainingAmountCents: "0",
     currentNodeName: reviewed ? null : "财务审核",
     lifecycleKind: "formal_record",
     ledgerView: reviewed && !approve ? "ended" : "formal_ledger",
@@ -709,6 +712,14 @@ test("P0 项目支出审批在 Chromium 桌面通过并在 WebKit 390 驳回", a
   await expect(
     page.getByRole("heading", { name: "项目支出审批详情" })
   ).toBeVisible();
+  for (const viewport of [{ width: 1366, height: 768 }, { width: 834, height: 1112 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByText("ZC-REVIEW-001", { exact: true })).toBeVisible();
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    await page.screenshot({ path: testInfo.outputPath(`project-expense-approval-detail-${viewport.width}.png`) });
+  }
+  if (approve) await page.setViewportSize({ width: 1366, height: 768 });
   const comment = approve ? "同意按核定金额支付" : "资料不足，请补充凭证";
   await page
     .getByPlaceholder("审批意见；驳回时必填")

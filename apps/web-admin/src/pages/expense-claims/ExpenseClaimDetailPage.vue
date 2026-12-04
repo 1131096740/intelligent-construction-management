@@ -2,7 +2,7 @@
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { chinaDateOnly, GENERAL_PROCUREMENT_CATEGORIES, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
@@ -46,12 +46,17 @@ import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-
 const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
-const mobileQuery = typeof window !== "undefined" && typeof window.matchMedia === "function"
-  ? window.matchMedia("(max-width: 767px)") : null;
-const isMobile = ref(mobileQuery?.matches ?? false);
-function updateMobileMode(event: MediaQueryListEvent) { isMobile.value = event.matches; }
-onMounted(() => mobileQuery?.addEventListener("change", updateMobileMode));
-onBeforeUnmount(() => mobileQuery?.removeEventListener("change", updateMobileMode));
+const expenseWorkbenchPath = "/费用与报销工作台";
+const otherProjectPaymentPath = "/其他项目付款";
+const previousPage = router.options.history.state.back;
+const previousPath = typeof previousPage === "string" ? router.resolve(previousPage).path : undefined;
+const returnPath = previousPath === otherProjectPaymentPath ? otherProjectPaymentPath : expenseWorkbenchPath;
+
+function returnToLedger() {
+  if (previousPath === returnPath) router.back();
+  else void router.push(returnPath);
+}
+
 const loading = ref(false);
 const loadError = ref("");
 const actionError = ref("");
@@ -817,7 +822,16 @@ onMounted(() => void loadDetail());
 </script>
 
 <template>
-  <section class="expense-claim-detail">
+  <section class="expense-claim-detail jg-responsive-detail">
+    <div class="jg-responsive-actions">
+      <t-button
+        theme="primary"
+        variant="text"
+        @click="returnToLedger"
+      >
+        {{ returnPath === otherProjectPaymentPath ? "返回其他项目付款" : "返回费用与报销工作台" }}
+      </t-button>
+    </div>
     <JgResultState
       :loading="loading"
       :has-results="Boolean(detail)"
@@ -827,7 +841,10 @@ onMounted(() => void loadDetail());
       @retry="loadDetail"
     >
       <template v-if="detail">
-        <p v-if="detail.generalProcurement">
+        <p
+          v-if="detail.generalProcurement"
+          class="expense-claim-detail__source-link"
+        >
           <router-link :to="`/综合采购申请/${encodeURIComponent(detail.generalProcurement.id)}`">
             查看采购申请 {{ detail.generalProcurement.code }}
           </router-link>
@@ -843,6 +860,14 @@ onMounted(() => void loadDetail());
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
         >
           <template #actions>
+            <t-button
+              v-if="frozenPayment || detail.fundsPermissions?.canRecordPublicCashPayment || detail.fundsPermissions?.canRecordReimbursementPayment ||
+                (canReadFunding && detail.claimType === 'incidental_expense' && detail.fundsPermissions?.canRecordPayment)"
+              theme="primary"
+              @click="openPayment"
+            >
+              {{ frozenPayment ? '核对原实际付款' : detail.claimType === 'incidental_expense' ? '登记实际付款' : cashOnly ? '登记公共现金补付' : '登记公司补付' }}
+            </t-button>
             <ApprovalDocumentDownload
               business-type="expense_claim"
               :business-id="detail.id"
@@ -902,15 +927,6 @@ onMounted(() => void loadDetail());
               @click="openReview"
             >
               办理审批
-            </t-button>
-            <t-button
-              v-if="frozenPayment || detail.fundsPermissions?.canRecordPublicCashPayment || detail.fundsPermissions?.canRecordReimbursementPayment ||
-                (canReadFunding && detail.claimType === 'incidental_expense' && detail.fundsPermissions?.canRecordPayment)"
-              theme="primary"
-              variant="outline"
-              @click="openPayment"
-            >
-              {{ frozenPayment ? '核对原实际付款' : detail.claimType === 'incidental_expense' ? '登记实际付款' : cashOnly ? '登记公共现金补付' : '登记公司补付' }}
             </t-button>
             <t-button
               v-if="detail.claimType === 'reimbursement' && detail.fundsPermissions?.canGenerateFinalPaymentPdf && !detail.finalPaymentPdf"
@@ -1274,60 +1290,65 @@ onMounted(() => void loadDetail());
         />
         <t-card
           v-if="tab === 'business'"
+          title="费用信息"
           :bordered="true"
         >
-          <t-descriptions
-            class="expense-claim-detail__business-fields"
-            :column="isMobile ? 1 : 2"
-            bordered
-          >
-            <t-descriptions-item label="使用单位">
-              {{ detail.companyEntityNameSnapshot }}
-            </t-descriptions-item>
-            <t-descriptions-item v-if="detail.projectId && detail.claimType !== 'loan' && !detail.actualPurchaseBatchId && !detail.generalProcurement" label="成本承担公司">
-              {{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}
-            </t-descriptions-item>
-            <t-descriptions-item label="实际付款主体">
-              <div class="expense-claim-detail__payment-subject">
-                <span>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</span>
-                <t-button
-                  v-if="detail.paymentSubjectPermissions.canAdjust"
-                  variant="text"
-                  theme="primary"
-                  @click="openPaymentSubjectAdjustment"
-                >
-                  调整
-                </t-button>
-              </div>
-              <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
-            </t-descriptions-item>
-            <t-descriptions-item label="项目">
-              {{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}
-            </t-descriptions-item>
-            <t-descriptions-item
-              v-if="detail.claimType === 'incidental_expense'"
-              label="零星费用分类"
-            >
-              {{ incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory) }}
-            </t-descriptions-item>
-            <t-descriptions-item label="报销人 / 借款人">
-              {{ detail.applicantNameSnapshot }}
-            </t-descriptions-item>
-            <t-descriptions-item label="经办人">
-              {{ detail.handledByNameSnapshot }}
-            </t-descriptions-item>
-            <t-descriptions-item label="事实证明人">
-              {{ detail.factWitnessNameSnapshot ?? (detail.project ? '由项目经理审核' : '未记录') }}
-            </t-descriptions-item>
-            <t-descriptions-item label="提交时间">
-              {{ date(detail.submittedAt) }}
-            </t-descriptions-item>
-            <t-descriptions-item
+          <dl class="expense-claim-detail__business-fields">
+            <div>
+              <dt>使用单位</dt>
+              <dd>{{ detail.companyEntityNameSnapshot }}</dd>
+            </div>
+            <div v-if="detail.projectId && detail.claimType !== 'loan' && !detail.actualPurchaseBatchId && !detail.generalProcurement">
+              <dt>成本承担公司</dt>
+              <dd>{{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}</dd>
+            </div>
+            <div>
+              <dt>实际付款主体</dt>
+              <dd>
+                <div class="expense-claim-detail__payment-subject">
+                  <span>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</span>
+                  <t-button
+                    v-if="detail.paymentSubjectPermissions.canAdjust"
+                    variant="text"
+                    theme="primary"
+                    @click="openPaymentSubjectAdjustment"
+                  >
+                    调整
+                  </t-button>
+                </div>
+                <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
+              </dd>
+            </div>
+            <div>
+              <dt>项目</dt>
+              <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}</dd>
+            </div>
+            <div v-if="detail.claimType === 'incidental_expense'">
+              <dt>零星费用分类</dt>
+              <dd>{{ incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory) }}</dd>
+            </div>
+            <div>
+              <dt>报销人 / 借款人</dt>
+              <dd>{{ detail.applicantNameSnapshot }}</dd>
+            </div>
+            <div>
+              <dt>经办人</dt>
+              <dd>{{ detail.handledByNameSnapshot }}</dd>
+            </div>
+            <div>
+              <dt>事实证明人</dt>
+              <dd>{{ detail.factWitnessNameSnapshot ?? (detail.project ? '由项目经理审核' : '未记录') }}</dd>
+            </div>
+            <div>
+              <dt>提交时间</dt>
+              <dd>{{ date(detail.submittedAt) }}</dd>
+            </div>
+            <div
               v-if="detail.sourcePurchase"
-              label="原采购来源"
-              :span="isMobile ? 1 : 2"
+              class="expense-claim-detail__wide-field"
             >
-              <div class="expense-claim-detail__source-purchase">
+              <dt>原采购来源</dt>
+              <dd class="expense-claim-detail__source-purchase">
                 <router-link
                   v-if="detail.sourcePurchase.procurementCode"
                   :to="detail.sourcePurchase.kind === 'general'
@@ -1349,15 +1370,13 @@ onMounted(() => void loadDetail());
                 </span>
                 <span v-else>原采购附件：未上传</span>
                 <small>垫付报销只清偿员工垫付部分，不重复计采购成本。</small>
-              </div>
-            </t-descriptions-item>
-            <t-descriptions-item
-              label="事由"
-              :span="isMobile ? 1 : 2"
-            >
-              {{ detail.reason }}
-            </t-descriptions-item>
-          </t-descriptions>
+              </dd>
+            </div>
+            <div class="expense-claim-detail__wide-field">
+              <dt>事由</dt>
+              <dd class="expense-claim-detail__reason">{{ detail.reason }}</dd>
+            </div>
+          </dl>
         </t-card>
         <t-card
           v-else-if="tab === 'lines'"
@@ -1365,6 +1384,7 @@ onMounted(() => void loadDetail());
           :bordered="true"
         >
           <t-table
+            class="jg-desktop-record-list"
             row-key="id"
             size="small"
             :columns="columns"
@@ -1379,6 +1399,38 @@ onMounted(() => void loadDetail());
               {{ evidenceType(row.evidenceType) }}
             </template>
           </t-table>
+          <div
+            class="jg-mobile-record-list"
+            aria-label="费用明细"
+          >
+            <t-empty
+              v-if="!detail.lines.length"
+              description="暂无费用明细"
+            />
+            <t-card
+              v-for="line in detail.lines"
+              :key="line.id"
+              class="expense-claim-detail__line-card"
+              size="small"
+              :bordered="true"
+            >
+              <div class="expense-claim-detail__line-heading">
+                <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
+                <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
+              </div>
+              <p>{{ line.purpose }}</p>
+              <dl class="expense-claim-detail__business-fields">
+                <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
+                <div><dt>数量</dt><dd>{{ line.quantity ?? "—" }}</dd></div>
+                <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
+                <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
+                <div
+                  v-if="line.remark"
+                  class="expense-claim-detail__wide-field"
+                ><dt>备注</dt><dd>{{ line.remark }}</dd></div>
+              </dl>
+            </t-card>
+          </div>
         </t-card>
         <t-card
           v-else-if="tab === 'attachments'"
@@ -1612,6 +1664,7 @@ onMounted(() => void loadDetail());
       :business-id="detail.id"
     />
     <ApprovalProgressPanel
+      id="expense-claim-progress"
       business-type="expense_claim"
       :business-id="detail?.id"
       :refresh-key="JSON.stringify(detail)"
@@ -1621,7 +1674,70 @@ onMounted(() => void loadDetail());
 
 <style scoped>
 .expense-claim-detail { display: grid; gap: var(--jg-space-lg); min-width: 0; }
-.expense-claim-detail__business-fields { overflow-wrap: anywhere; }
+.expense-claim-detail__source-link {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.expense-claim-detail__business-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.expense-claim-detail__business-fields > div {
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.expense-claim-detail__business-fields dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-detail__business-fields dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+}
+
+.expense-claim-detail__wide-field {
+  grid-column: 1 / -1;
+}
+
+.expense-claim-detail__reason {
+  padding: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  white-space: pre-wrap;
+}
+
+.expense-claim-detail__line-card + .expense-claim-detail__line-card {
+  margin-top: var(--jg-space-md);
+}
+
+.expense-claim-detail__line-card p {
+  margin: var(--jg-space-xs) 0 var(--jg-space-md);
+  overflow-wrap: anywhere;
+}
+
+.expense-claim-detail__line-heading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@container jg-page (max-width: 840px) {
+  .expense-claim-detail__business-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .expense-claim-detail__attachments { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .expense-claim-detail__attachment-cards { display: none; }
 @media (max-width: 767px) {
@@ -1631,9 +1747,9 @@ onMounted(() => void loadDetail());
   .expense-claim-detail__attachment-cards dd { margin: 0; }
 }
 .expense-claim-detail__review-form { display: grid; gap: var(--jg-space-md); }
-.expense-claim-detail__source-purchase { display: grid; gap: 4px; }
+.expense-claim-detail__source-purchase { display: grid; gap: var(--jg-space-xs); }
 .expense-claim-detail__source-purchase small { color: var(--jg-color-text-tertiary); }
-.expense-claim-detail__payment-subject { display: flex; align-items: center; gap: var(--jg-space-xs); }
+.expense-claim-detail__payment-subject { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 .expense-claim-detail__payment-list { display: grid; gap: var(--jg-space-xs); }
 .expense-claim-detail__repayment-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 </style>
