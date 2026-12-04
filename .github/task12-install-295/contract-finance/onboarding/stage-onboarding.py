@@ -96,6 +96,12 @@ if voucher:
         'services/api/prisma/task16-schema205-scope.cjs','services/api/prisma/testdata/historical-qualification-schema.cjs',
         'services/api/src/clearing/clearing.service.ts',
         'services/api/src/contract/contract-direct-archive-runtime.ts'))
+    ui_drift=json.loads((plan/'onboarding-354-source-drift.json').read_text())
+    for name,expected in ui_drift.items():
+        if (not name.startswith('apps/web-admin/') or name not in old['files'] or
+                name in original_353_drift or name.endswith(('.test.cjs','.test.ts','.spec.ts')) or
+                not re.fullmatch('[0-9a-f]{64}',expected) or candidate_values[name]!=expected):
+            raise SystemExit('ONBOARDING_354_CANDIDATE_PIN '+name)
     for name,value in candidate_values.items():
         if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=original_353_drift.get(name,old['files'][name]):
             preserved=subprocess.check_output(['git','-C',str(root),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+name])
@@ -105,7 +111,8 @@ if voucher:
             test_overrides[name]=preserved
             candidate_values[name]=expected
             value=expected
-        if value!=old['files'][name] and name not in original_353_drift and name not in runtime_files and migrations.get(name)!=value:
+        if (value!=old['files'][name] and name not in original_353_drift and name not in ui_drift and
+                name not in runtime_files and migrations.get(name)!=value):
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
     expected_drift={name:value for name,previous in old['files'].items() if (value:=candidate_values[name])!=previous}
     for name,expected in list(additional.items()):

@@ -1,0 +1,15 @@
+{
+  "apps/web-admin/e2e/registered-payment-http.e2e.ts": "030bff83eb388992edb438ff061b125a50eb17dc4a18116b72aec01eff20eaa4",
+  "apps/web-admin/e2e/task12-submit-consumer.e2e.ts": "ab9574eccd464c647761530bdfc6f5275b408c07ef5dfa55beee785dbf85844b",
+  "apps/web-admin/e2e/ui-p0-visual.e2e.ts": "18b12f76cc16d149474787bd6648c5b4831c90938bf1ab5aca00a1809a6b5d51",
+  "apps/web-admin/src/components/BusinessEntryForm.vue": "69f797d945de3da5d6f3a3023bf64164411f2cd3532818858e85ec8cf5f7d7ad",
+  "apps/web-admin/src/components/EvidenceFileCards.vue": "74f914e1080a6e96cbdf6f8fd044898f3f2a4504fc6af484b6337607a05d25d4",
+  "apps/web-admin/src/components/JgBusinessGrid.vue": "9698734522fca16f1f97819581434c2b2ec27b3a0f669aa7e49e5dc3441bbcd4",
+  "apps/web-admin/src/pages/contracts/components/HistoricalCompanyEntityMatchPanel.vue": "f835aa28b87a418c25f9b9fe1840f3e5780f0ce52fe0589186e90ac4b68b2e8e",
+  "apps/web-admin/src/pages/contracts/workbench/ContractBasicSection.vue": "486ebaea1efdfa27b6a9450f477d8fa73fa4f2e5b550ae8c5851406912c5a811",
+  "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue": "d34ccae91ece784f61f53d13a6db322323075e1c96386608e590ed29f021200a",
+  "apps/web-admin/src/pages/contracts/workbench/ContractBillGrid.vue": "dc72bf669ae4a09b45c3b02881465746f06b329ae3953778a01c74e333ef91ac",
+  "apps/web-admin/src/pages/contracts/workbench/ContractBillsSection.vue": "75ad39a178f882fc0d36eb8634f0c916e15fbe03fa3d821f95ca051c5b34fa80",
+  "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue": "ef55829b48f9810974e64d80b9ac140c1393c168258c0213581ec6cb17aafbcc",
+  "apps/web-admin/src/pages/payments/payment-detail.config.ts": "d037345727c5f617fa8a55e854bda5d5c821833b451284f6e3a84e57bbb95339"
+}
