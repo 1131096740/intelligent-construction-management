@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -268,7 +268,8 @@ async function loadWorkbench(page = 1) {
     if (request === latestRequest) loading.value = false;
   }
   if (request !== latestRequest || !pendingReturnFocus || loadError.value) return;
-  await nextTick();
+  // The router focuses main content first after navigation.
+  await new Promise<void>((ready) => window.setTimeout(ready, 0));
   if (request !== latestRequest) return;
   const rowLink = Array.from(results.value?.querySelectorAll<HTMLElement>("[data-expense-claim-id]") ?? [])
     .find(link => link.dataset.expenseClaimId === pendingReturnFocus && link.getClientRects().length);
@@ -543,6 +544,7 @@ onMounted(async () => {
           <template #code="{ row }">
             <t-link
               :data-expense-claim-id="row.id"
+              tabindex="0"
               :href="router.resolve(`/费用与报销/${encodeURIComponent(row.id)}`).href"
               theme="primary"
               @click.exact.prevent="openDetail(row.id)"

@@ -46,8 +46,9 @@ test("费用与报销台账在桌面和手机尺寸读取新域个人事实并�
     await page.screenshot({ path: testInfo.outputPath(`expense-claim-detail-${width}.png`) });
   }
   await page.getByText("费用明细", { exact: true }).click();
-  await expect(page.getByText("项目现场交通费", { exact: true })).toBeVisible();
-  await expect(page.getByText("¥1,234.56", { exact: true }).last()).toBeVisible();
+  const mobileLines = page.getByLabel("费用明细", { exact: true });
+  await expect(mobileLines.getByText("项目现场交通费", { exact: true })).toBeVisible();
+  await expect(mobileLines.getByText("¥1,234.56", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "返回费用与报销工作台" }).click();
   await expect(page.getByRole("textbox", { name: "关键词" })).toHaveValue("项目现场交通费");
