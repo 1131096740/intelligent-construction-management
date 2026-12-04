@@ -134,7 +134,7 @@ watch([currentPage, status], load, { immediate: true });
           收货档案
         </h2>
         <label class="receipt-ledger__filter">
-          <span>生命周期</span>
+          <span>记录状态</span>
           <t-select
             :value="status"
             :options="lifecycleOptions"
@@ -225,5 +225,8 @@ watch([currentPage, status], load, { immediate: true });
 }
 .receipt-ledger__link {
   color: var(--jg-color-brand);
+}
+@media (max-width: 720px) {
+  .receipt-ledger__filter { display: grid; width: 100%; }
 }
 </style>
