@@ -734,6 +734,9 @@ function formatDate(value: string | null) {
               {{ displaySubject(row) }}
             </t-link>
           </template>
+          <template #category="{ row }">
+            {{ clearingCategoryLabel(row.category) }}
+          </template>
         </t-table>
       </div>
 
