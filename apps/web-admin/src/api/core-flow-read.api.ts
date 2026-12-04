@@ -5725,8 +5725,7 @@ export async function readPrivatePdfFromTicket(
   if (!ticket.downloadUrl.startsWith(prefix) || /[\\#]/u.test(ticket.downloadUrl)) {
     throw new Error("原件访问地址不正确，请重新申请");
   }
-  const query = ticket.downloadUrl.slice(prefix.length);
-  const response = await apiFetch(`/files/${encodedFileId}/download?${query}`);
+  const response = await apiFetch(ticket.downloadUrl);
   await ensureOk(response, "读取原件失败");
   if (!/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
     throw new Error("原件格式不正确，请联系合同部核对");
