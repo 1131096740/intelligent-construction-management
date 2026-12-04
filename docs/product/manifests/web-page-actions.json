@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 435,
+    "registeredActionCount": 436,
     "pageActionCount": 108,
-    "backgroundActionCount": 327,
-    "reachableVueFileCount": 237,
+    "backgroundActionCount": 328,
+    "reachableVueFileCount": 238,
     "routeRootCount": 82,
-    "totalVueFileCount": 257,
-    "parsedVueFileCount": 257,
-    "reachableProductionModuleCount": 408,
-    "templateEventDirectiveCount": 1565,
+    "totalVueFileCount": 258,
+    "parsedVueFileCount": 258,
+    "reachableProductionModuleCount": 409,
+    "templateEventDirectiveCount": 1577,
     "propCallbackDirectiveCount": 8,
-    "coveredProductionMutationConsumerCount": 426,
-    "candidateProductionMutationConsumerCount": 426,
-    "acceptedProductionMutationConsumerCount": 426,
-    "productionMutationConsumerPairCount": 426,
+    "coveredProductionMutationConsumerCount": 427,
+    "candidateProductionMutationConsumerCount": 427,
+    "acceptedProductionMutationConsumerCount": 427,
+    "productionMutationConsumerPairCount": 427,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 439,
-    "reachableProductionModuleCount": 408,
-    "totalVueFileCount": 257,
-    "parsedVueFileCount": 257
+    "totalProductionModuleCount": 440,
+    "reachableProductionModuleCount": 409,
+    "totalVueFileCount": 258,
+    "parsedVueFileCount": 258
   },
   "actions": [
     {
@@ -7582,7 +7582,7 @@
         "event": "call",
         "handler": "abandonContractTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 2016,
+        "sourceLine": 2172,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7647,7 +7647,7 @@
         "event": "call",
         "handler": "applyContractTakeoverBatchAbandonmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1974,
+        "sourceLine": 2130,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7712,7 +7712,7 @@
         "event": "call",
         "handler": "applyContractTakeoverExcelImportWithCapability",
         "kind": "background_call",
-        "sourceLine": 1935,
+        "sourceLine": 2091,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7777,7 +7777,7 @@
         "event": "call",
         "handler": "attachContractTakeoverEvidenceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2080,
+        "sourceLine": 2236,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7842,7 +7842,7 @@
         "event": "call",
         "handler": "attachHistoricalPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 2093,
+        "sourceLine": 2249,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7907,7 +7907,7 @@
         "event": "call",
         "handler": "confirmContractTakeoverChangeBaselineWithCapability",
         "kind": "background_call",
-        "sourceLine": 2067,
+        "sourceLine": 2223,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7972,7 +7972,7 @@
         "event": "call",
         "handler": "confirmContractTakeoverContractSideWithCapability",
         "kind": "background_call",
-        "sourceLine": 2132,
+        "sourceLine": 2288,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8037,7 +8037,7 @@
         "event": "call",
         "handler": "confirmContractTakeoverFinanceSideWithCapability",
         "kind": "background_call",
-        "sourceLine": 2145,
+        "sourceLine": 2301,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8102,7 +8102,7 @@
         "event": "call",
         "handler": "createContractTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 1887,
+        "sourceLine": 2043,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8167,7 +8167,7 @@
         "event": "call",
         "handler": "createContractTakeoverDraftsFromImportWithCapability",
         "kind": "background_call",
-        "sourceLine": 1911,
+        "sourceLine": 2067,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8232,7 +8232,7 @@
         "event": "call",
         "handler": "createContractTakeoverFileDownloadTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 2251,
+        "sourceLine": 2407,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8297,7 +8297,7 @@
         "event": "call",
         "handler": "returnContractTakeoverForFinanceSupplementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2054,
+        "sourceLine": 2210,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8348,6 +8348,123 @@
       ]
     },
     {
+      "id": "contract-takeover.original-pdf-preview",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "ownerRoutePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "readOriginalPdf",
+        "kind": "background_call",
+        "sourceLine": 4655,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "readOriginalPdf",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5709,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "readOriginalPdf",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5709,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "contract-takeover.precheck-import",
       "usage": "background",
       "routePaths": [
@@ -8362,7 +8479,7 @@
         "event": "call",
         "handler": "precheckContractTakeoverImportWithCapability",
         "kind": "background_call",
-        "sourceLine": 1899,
+        "sourceLine": 2055,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8427,7 +8544,7 @@
         "event": "call",
         "handler": "previewContractTakeoverBatchAbandonmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1960,
+        "sourceLine": 2116,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8492,7 +8609,7 @@
         "event": "call",
         "handler": "previewContractTakeoverExcelImportWithCapability",
         "kind": "background_call",
-        "sourceLine": 1923,
+        "sourceLine": 2079,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8557,7 +8674,7 @@
         "event": "call",
         "handler": "saveContractTakeoverHandoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 197,
+        "sourceLine": 201,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8622,7 +8739,7 @@
         "event": "call",
         "handler": "returnContractTakeoverForSupplementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2041,
+        "sourceLine": 2197,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8687,7 +8804,7 @@
         "event": "call",
         "handler": "reviewContractTakeoverCompanyEntityCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2230,
+        "sourceLine": 2386,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8752,7 +8869,7 @@
         "event": "call",
         "handler": "reviewContractTakeoverCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2201,
+        "sourceLine": 2357,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8817,7 +8934,7 @@
         "event": "call",
         "handler": "reviewContractTakeoverImportBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 1947,
+        "sourceLine": 2103,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8882,7 +8999,7 @@
         "event": "call",
         "handler": "saveContractTakeoverContractSideWithCapability",
         "kind": "background_call",
-        "sourceLine": 2106,
+        "sourceLine": 2262,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8947,7 +9064,7 @@
         "event": "call",
         "handler": "saveContractTakeoverFinanceSideWithCapability",
         "kind": "background_call",
-        "sourceLine": 2119,
+        "sourceLine": 2275,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9012,7 +9129,7 @@
         "event": "call",
         "handler": "submitContractTakeoverCompanyEntityCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2215,
+        "sourceLine": 2371,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9077,7 +9194,7 @@
         "event": "call",
         "handler": "submitContractTakeoverCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 2188,
+        "sourceLine": 2344,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9142,7 +9259,7 @@
         "event": "call",
         "handler": "submitContractTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 2029,
+        "sourceLine": 2185,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9207,7 +9324,7 @@
         "event": "call",
         "handler": "updateContractTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 2003,
+        "sourceLine": 2159,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9272,7 +9389,7 @@
         "event": "call",
         "handler": "uploadContractTakeoverPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1989,
+        "sourceLine": 2145,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9339,7 +9456,7 @@
         "event": "call",
         "handler": "withdrawContractTakeoverContractSideConfirmationWithCapability",
         "kind": "background_call",
-        "sourceLine": 2158,
+        "sourceLine": 2314,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9404,7 +9521,7 @@
         "event": "call",
         "handler": "withdrawContractTakeoverFinanceSideConfirmationWithCapability",
         "kind": "background_call",
-        "sourceLine": 2173,
+        "sourceLine": 2329,
         "sourceColumn": 0
       },
       "semantic": "business_write",

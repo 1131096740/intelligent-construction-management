@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "535100c1b03bb086200bc8873bf2285f37f0212f686e24f01cb356096a6190f2",
+      "sha256": "ef94c33ff38f3705211732ce4bb26e5b68e161ce85e214042848bc0b1778fb09",
       "status": "ready",
       "summary": {
         "apiModuleCount": 56,
@@ -42,29 +42,29 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "570f36a6aa3bb2d02730229be57db7125bd0b48a2bffde144eab5f20f8a9ccc6",
+      "sha256": "38d29c2d05d51aca0e1489585cc9ae3854fc2b51bb5000031876e0c208ca6dc5",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 435,
+        "registeredActionCount": 436,
         "pageActionCount": 108,
-        "backgroundActionCount": 327,
-        "reachableVueFileCount": 237,
+        "backgroundActionCount": 328,
+        "reachableVueFileCount": 238,
         "routeRootCount": 82,
-        "totalVueFileCount": 257,
-        "parsedVueFileCount": 257,
-        "reachableProductionModuleCount": 408,
-        "templateEventDirectiveCount": 1565,
+        "totalVueFileCount": 258,
+        "parsedVueFileCount": 258,
+        "reachableProductionModuleCount": 409,
+        "templateEventDirectiveCount": 1577,
         "propCallbackDirectiveCount": 8,
-        "coveredProductionMutationConsumerCount": 426,
-        "candidateProductionMutationConsumerCount": 426,
-        "acceptedProductionMutationConsumerCount": 426,
-        "productionMutationConsumerPairCount": 426,
+        "coveredProductionMutationConsumerCount": 427,
+        "candidateProductionMutationConsumerCount": 427,
+        "acceptedProductionMutationConsumerCount": 427,
+        "productionMutationConsumerPairCount": 427,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "15efedad0ee53879ec8782bd60d5dcd71ac31919f7a258c72b49866c361aa0e3",
+      "sha256": "cd2d66d6876670a1746f394c65a25c84f40a18d1b41fbc1316f75a46a64fc1aa",
       "status": "ready",
       "summary": {
         "routeCount": 898,
@@ -104,12 +104,12 @@
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 435,
-    "actionBindingCount": 537,
-    "acceptedActionBindingCount": 493,
+    "registeredActionCount": 436,
+    "actionBindingCount": 539,
+    "acceptedActionBindingCount": 494,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 426,
-    "coveredProductionMutationConsumerPairCount": 426,
+    "productionMutationConsumerPairCount": 427,
+    "coveredProductionMutationConsumerPairCount": 427,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -5867,6 +5867,7 @@
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
@@ -6029,6 +6030,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+          ],
+          "causalVerified": true,
+          "accepted": false,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "contract-takeover.original-pdf-preview",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.original-pdf-preview\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000GET\u0000GET /files/:param/download-ticket-capability\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],
           "causalVerified": true,
           "accepted": false,
@@ -29538,6 +29565,7 @@
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
@@ -29776,6 +29804,32 @@
           },
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "contract-takeover.original-pdf-preview",
+          "bindingIndex": 1,
+          "identity": "contract-takeover.original-pdf-preview\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000POST\u0000POST /files/:param/download-ticket\u00001",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
           "productionConsumers": [
             "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],
