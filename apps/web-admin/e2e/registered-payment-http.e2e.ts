@@ -434,8 +434,7 @@ test("a registered payment refreshes its existing detail overview from the forma
  let posted=0,detailReads=0;
  page.on("request",request=>{const path=new URL(request.url()).pathname;if(request.method()==="POST"&&path.endsWith("/registrations"))posted++;if(request.method()==="GET"&&path==="/api/payments/FK-16-01")detailReads++;});
  await page.goto("/首页");
- const row=page.getByRole("region",{name:"工作项台账"}).getByRole("row").filter({hasText:"FK-16-01"});
- await row.getByText("实际付款后登记，凭证可后补",{exact:true}).click();
+ await page.getByRole("button",{name:"登记实际付款 甲项目 · FK-16-01",exact:true}).click();
  await expect.poll(()=>decodeURIComponent(new URL(page.url()).pathname)).toBe("/付款管理/FK-16-01");
  const panel=page.getByRole("region",{name:"共享实付待办"});
  await panel.getByRole("button",{name:"办理实付登记",exact:true}).click();
@@ -462,7 +461,7 @@ test("a registered payment refreshes its existing detail overview from the forma
  expect(formal).toMatchObject({status:"recorded",execution:{amountCents:"4000",paidAt:"2026-11-04"}});
  const freshDetail=await get("/payments/FK-16-01");
  expect(freshDetail.baseInfo.find((field:{label:string})=>field.label==="已付金额").value).toBe("¥40.00");
- await page.getByRole("navigation",{name:"付款详情分区"}).getByText("概览",{exact:true}).click();
+ await page.getByRole("navigation",{name:"付款详情分区"}).getByText("原单与附件",{exact:true}).click();
  const overview=page.getByRole("region",{name:"付款概览"});
  const paid=overview.locator("dt").filter({hasText:/^已付金额$/}).locator("xpath=following-sibling::dd[1]");
  writeFileSync(testInfo.outputPath("formal-versus-current-overview-before-assert.json"),JSON.stringify({formal,freshDetailPaid:"¥40.00",visiblePaid:await paid.innerText(),posted,browserDetailReads:detailReads},null,2));

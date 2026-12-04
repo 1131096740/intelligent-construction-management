@@ -511,7 +511,7 @@ test("captures the UI P0 enterprise sample and reproducible states", async ({ pa
   await captureRequiredViewports(page, "home", "home-normal");
 
   await page.goto("/付款管理");
-  await expect(page.getByRole("heading", { name: "付款管理" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "付款台账" })).toBeVisible();
   await expect(page.getByText(/当前页由服务端按权限范围分页返回/)).toBeVisible();
   await captureRequiredViewports(page, "payment-ledger", "payment-ledger-normal");
 

@@ -39,28 +39,6 @@
     </BusinessDetailHeader>
 
     <section
-      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false"
-      id="registered-payment-entry"
-      aria-label="统一实付办理"
-    >
-      <t-alert
-        v-if="registeredExecutionCapability?.supportedDomain && registeredExecutionCapability.blockedReason"
-        theme="warning"
-        :message="registeredExecutionCapability.blockedReason"
-      />
-      <t-alert
-        v-if="registeredDetailRefreshWarning"
-        theme="warning"
-        :message="registeredDetailRefreshWarning"
-      />
-      <RegisteredPaymentExecutionPanel
-        :key="routePaymentId()"
-        :payment-reference="routePaymentId()"
-        @recorded="refreshRegisteredPaymentDetail"
-      />
-    </section>
-
-    <section
       v-if="detailLoading && !paymentDetail"
       class="detail-loading-skeleton"
       aria-label="正在读取付款详情"
@@ -127,6 +105,38 @@
         class="tab-content"
         aria-label="付款概览"
       >
+        <section
+          v-if="paymentSourceDocumentLinks.length || paymentEvidenceFilesView.length"
+          class="content-panel"
+          aria-label="付款原单与附件"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>原单与附件</h2>
+              <p v-if="paymentSourceDocumentLinks.some((link) => link.label === '关联结算')">
+                结算详情的「关联与审计」可继续打开关联合同原件。
+              </p>
+            </div>
+          </header>
+          <div class="chain-links">
+            <t-button
+              v-for="link in paymentSourceDocumentLinks"
+              :key="link.to"
+              variant="outline"
+              @click="openChainLink(link.to)"
+            >
+              {{ link.label === "关联合同" ? "查看关联合同原件" : "查看关联结算文件" }}
+            </t-button>
+            <t-button
+              v-if="paymentEvidenceFilesView.length"
+              variant="outline"
+              @click="activeTab = 'evidence'"
+            >
+              查看付款凭证资料
+            </t-button>
+          </div>
+        </section>
+
         <section
           v-if="paymentDetail.businessEntryHistory?.length"
           class="content-panel"
@@ -618,7 +628,7 @@
               <t-button
                 variant="outline"
                 :loading="actionBusy === 'download'"
-                @click="requestPaymentFileDownload"
+                @click="requestPaymentFileDownload()"
               >
                 下载文件
               </t-button>
@@ -697,7 +707,20 @@
               <p>文件下载须校验权限、当前密码和下载原因，并记录审计。</p>
             </div>
           </header>
-          <EvidenceFileCards :files="paymentEvidenceFilesView" />
+          <EvidenceFileCards :files="paymentEvidenceFilesView">
+            <template #actions="{ file }">
+              <t-button
+                v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
+                size="small"
+                variant="outline"
+                :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
+                :disabled="Boolean(actionBusy)"
+                @click="requestPaymentFileDownload(file.fileId)"
+              >
+                下载文件
+              </t-button>
+            </template>
+          </EvidenceFileCards>
         </section>
       </section>
 
@@ -793,6 +816,28 @@
         </section>
       </section>
     </template>
+
+    <section
+      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false"
+      id="registered-payment-entry"
+      aria-label="统一实付办理"
+    >
+      <t-alert
+        v-if="registeredExecutionCapability?.supportedDomain && registeredExecutionCapability.blockedReason"
+        theme="warning"
+        :message="registeredExecutionCapability.blockedReason"
+      />
+      <t-alert
+        v-if="registeredDetailRefreshWarning"
+        theme="warning"
+        :message="registeredDetailRefreshWarning"
+      />
+      <RegisteredPaymentExecutionPanel
+        :key="routePaymentId()"
+        :payment-reference="routePaymentId()"
+        @recorded="refreshRegisteredPaymentDetail"
+      />
+    </section>
 
     <t-dialog
       v-model:visible="remainderConfirmationVisible"
@@ -1117,7 +1162,8 @@ const paymentRevisionForm = reactive({ amountYuan: "", paymentMatter: "", amount
 const paymentDetailMetaView = computed(() => paymentDetail.value?.meta ?? []);
 const paymentBaseInfoView = computed(() => paymentDetail.value?.baseInfo ?? []);
 const paymentOverviewMetaView = computed(() => paymentDetailMetaView.value.filter((item) =>
-  !["实付状态", "责任部门", "下一步动作"].includes(item.label)
+  !["责任部门", "下一步动作"].includes(item.label) &&
+  !(["审批状态", "实付状态"].includes(item.label) && item.value === paymentDetailHeaderView.value.status)
 ));
 const paymentBaseInfoUniqueView = computed(() => paymentBaseInfoView.value.filter((item) =>
   !["付款编号", "申请金额"].includes(item.label)
@@ -1172,6 +1218,11 @@ const paymentExecutionBlockMessageView = computed(
   () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
 );
 const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLinks ?? []);
+const paymentSourceDocumentLinks = computed(() =>
+  paymentDetailChainLinksView.value.filter((link) =>
+    ["关联合同", "关联结算", "关联已签结算"].includes(link.label)
+  )
+);
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
@@ -1679,7 +1730,7 @@ function openSensitiveAction(
   });
 }
 
-function requestApproval(decision: PaymentApprovalReviewActionDecision, event: MouseEvent) {
+function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: MouseEvent) {
   const paymentId = paymentApprovalCapability.value?.id;
   const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
   try {
@@ -1711,7 +1762,8 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision, event: M
     return;
   }
 
-  paymentReviewTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  const trigger = event?.currentTarget;
+  paymentReviewTrigger = trigger && trigger instanceof HTMLElement ? trigger : null;
   paymentReviewDialogGeneration += 1;
   Object.assign(paymentReviewConfirmation, {
     dialogGeneration: paymentReviewDialogGeneration,
@@ -2325,9 +2377,10 @@ function requestPaymentAssignment(kind: "transfer" | "delegate") {
   });
 }
 
-function requestPaymentFileDownload() {
+function requestPaymentFileDownload(fileId = paymentActionForm.downloadFileId) {
+  if (!isPaymentActionEnabled("download_file")) return;
   try {
-    requiredText(paymentActionForm.downloadFileId, "付款文件");
+    paymentActionForm.downloadFileId = requiredText(fileId, "付款文件");
   } catch (error) {
     setActionError(error, "请选择付款文件后重试。");
     return;

@@ -132,7 +132,7 @@ describe("payment detail page configuration", () => {
 
   it("organizes the long detail into the six requested business sections", () => {
     expect(paymentDetailTabs.map((tab) => tab.label)).toEqual([
-      "概览",
+      "原单与附件",
       "流程",
       "凭证资料",
       "实付与入账",

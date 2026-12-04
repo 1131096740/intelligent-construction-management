@@ -1,7 +1,10 @@
 <template>
-  <section ref="paymentPage" class="payment-page jg-responsive-ledger">
+  <section
+    ref="paymentPage"
+    class="payment-page jg-responsive-ledger"
+  >
     <BusinessPageHeader
-      title="付款管理"
+      title="付款台账"
       description="查询付款记录，分别核对审批与实付状态。"
     >
       <template #actions>
@@ -121,7 +124,10 @@
           @change="applyPaymentFilters"
         />
       </label>
-      <label v-if="showFilters" class="filter-field mobile-sort jg-mobile-record-list">
+      <label
+        v-if="showFilters"
+        class="filter-field mobile-sort jg-mobile-record-list"
+      >
         <span>排序</span>
         <t-select
           :value="tableSort ? `${tableSort.key}:${tableSort.direction}` : ''"
@@ -132,8 +138,16 @@
       </label>
     </BusinessTableToolbar>
 
-    <div v-if="exportFilters.length" class="applied-filters" aria-label="当前筛选">
-      <t-tag v-for="filter in exportFilters" :key="filter.label" variant="outline">
+    <div
+      v-if="exportFilters.length"
+      class="applied-filters"
+      aria-label="当前筛选"
+    >
+      <t-tag
+        v-for="filter in exportFilters"
+        :key="filter.label"
+        variant="outline"
+      >
         {{ filter.label }} · {{ filter.value }}
       </t-tag>
     </div>
@@ -156,7 +170,7 @@
     >
       <header class="ledger-heading">
         <div>
-          <h2>付款台账</h2>
+          <h2>付款记录</h2>
         </div>
         <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredPaymentLedgerRows.length} 条` }}</span>
       </header>
@@ -172,55 +186,59 @@
       />
 
       <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-      <t-table
-        v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="visiblePaymentLedgerColumns"
-        :data="filteredPaymentLedgerRows"
-        :loading="ledgerLoading"
-        :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-        horizontal-scroll-affixed-bottom
-        @sort-change="onSortChange"
-      >
-        <template #paidAmountCents="{ row }">
-          {{ formatPaidAmount(row.paidAmountCents) }}
-        </template>
-        <template #approvalStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.approvalTone)"
-            variant="light"
-          >
-            {{ row.approvalStatus }}
-          </t-tag>
-        </template>
-        <template #paymentStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.paymentTone)"
-            variant="light"
-          >
-            {{ row.paymentStatus }}
-          </t-tag>
-        </template>
-        <template #operation="{ row }">
-          <t-button
-            size="small"
-            variant="text"
-            theme="primary"
-            :data-payment-detail-id="row.id"
-            :disabled="ledgerLoading"
-            @click="openDetail(row.id)"
-          >
-            查看详情
-          </t-button>
-        </template>
-      </t-table>
+        <t-table
+          v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="visiblePaymentLedgerColumns"
+          :data="filteredPaymentLedgerRows"
+          :loading="ledgerLoading"
+          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+          horizontal-scroll-affixed-bottom
+          @sort-change="onSortChange"
+        >
+          <template #paidAmountCents="{ row }">
+            {{ formatPaidAmount(row.paidAmountCents) }}
+          </template>
+          <template #approvalStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.approvalTone)"
+              variant="light"
+            >
+              {{ row.approvalStatus }}
+            </t-tag>
+          </template>
+          <template #paymentStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.paymentTone)"
+              variant="light"
+            >
+              {{ row.paymentStatus }}
+            </t-tag>
+          </template>
+          <template #operation="{ row }">
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :data-payment-detail-id="row.id"
+              :disabled="ledgerLoading"
+              @click="openDetail(row.id)"
+            >
+              查看详情
+            </t-button>
+          </template>
+        </t-table>
       </div>
 
-      <div v-if="!errorMessage" class="jg-mobile-record-list" :aria-busy="ledgerLoading">
+      <div
+        v-if="!errorMessage"
+        class="jg-mobile-record-list"
+        :aria-busy="ledgerLoading"
+      >
         <article
           v-for="row in filteredPaymentLedgerRows"
           :key="row.id"
@@ -240,10 +258,18 @@
           </div>
           <div class="payment-record__actions">
             <div class="payment-record__statuses">
-              <t-tag size="small" :theme="statusTagTheme(row.approvalTone)" variant="light">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.approvalTone)"
+                variant="light"
+              >
                 {{ row.approvalStatus }}
               </t-tag>
-              <t-tag size="small" :theme="statusTagTheme(row.paymentTone)" variant="light">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.paymentTone)"
+                variant="light"
+              >
                 {{ row.paymentStatus }}
               </t-tag>
             </div>
@@ -301,7 +327,10 @@
     </section>
 
     <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
-    <ContractRelationshipLedger ref="relationshipLedger" initial-section="payments" />
+    <ContractRelationshipLedger
+      ref="relationshipLedger"
+      initial-section="payments"
+    />
 
     <section
       class="payment-rules"
