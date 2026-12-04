@@ -51,6 +51,9 @@ if voucher_sha:
       'services/api/src/contract/contract-upward-archive-catalog.ts',
       'services/api/src/contract/contract-upward-direct-archive-native.ts',
       'services/api/src/contract/contract-upward-direct-source-pins.ts','services/api/src/file/file-business-binding.ts'))
+if voucher_bank:
+    history_expense_page='apps/web-admin/src/pages/projects/HistoryExpensePage.vue'
+    approved_history_digest=json.loads((plan/'onboarding'/'onboarding-354-source-drift.json').read_bytes()).get(history_expense_page)
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
     if not name.startswith(lane + '/'):
         continue
@@ -103,7 +106,7 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
                                 actual=old
                             elif relative in fixed_runtime:
                                 changed_runtime.add(relative)
-                            else:
+                            elif relative!=history_expense_page or sha256(actual).hexdigest()!=approved_history_digest:
                                 raise RuntimeError('BANK354_UNEXPECTED_INPUT '+relative)
                     historical.append([relative,sha256(old).hexdigest()]);candidate.append([relative,sha256(actual).hexdigest()])
                 if changed_runtime!=fixed_runtime: raise RuntimeError('BANK354_INPUT_CLOSURE')
