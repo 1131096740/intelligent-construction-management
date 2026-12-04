@@ -12,7 +12,10 @@ test("四类版式真实预览、下载及 V1 历史只读回读", async ({ page
   for (const fixture of fixtures) {
     await page.goto(`/合同模板库/版式/${fixture.templateId}`);
     await expect(page.getByRole("heading", { name: fixture.name, exact: true })).toBeVisible();
-    const v2 = page.locator("tbody tr").filter({ hasText: "V2" });
+    const version = (label: string) => testInfo.project.name === "mobile"
+      ? page.locator(".t-card").filter({ has: page.getByText(label, { exact: true }) })
+      : page.locator("tbody tr").filter({ has: page.getByText(label, { exact: true }) });
+    const v2 = version("V2");
     await expect(v2).toBeVisible();
     for (const mode of ["preview", "download"] as const) {
       const [response, download] = await Promise.all([
@@ -65,7 +68,7 @@ test("四类版式真实预览、下载及 V1 历史只读回读", async ({ page
         expect(createHash("sha256").update(readFileSync((await saved.path())!)).digest("hex")).toBe(fixture.sha);
       }
     }
-    await expect(page.locator("tbody tr").filter({ hasText: "V1" })).toBeVisible();
+    await expect(version("V1")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
