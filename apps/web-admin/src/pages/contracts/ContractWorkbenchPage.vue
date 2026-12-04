@@ -439,9 +439,12 @@
 
       <div
         v-if="!exactVersionError && (draftWorkbenchLayout || !focusedBill)"
-        v-show="!focusedBillKey"
+        v-show="draftWorkbenchLayout || !focusedBillKey"
         class="shell-body"
-        :class="{ 'progress-pane': draftWorkbenchLayout && mobileWorkbenchPane === 'progress' }"
+        :class="{
+          'progress-pane': draftWorkbenchLayout && mobileWorkbenchPane === 'progress',
+          'bill-focus-pane': draftWorkbenchLayout && focusedBillKey
+        }"
       >
         <div
           class="mobile-pane-switch"
@@ -813,7 +816,7 @@
           </section>
         </aside>
       </div>
-      <Teleport defer to="#draft-workbench-bill" :disabled="!inlineBill">
+      <Teleport defer to="#draft-workbench-bill" :disabled="!draftWorkbenchLayout">
         <ContractBillFocusEditor
           v-if="!exactVersionError && focusedBill"
           :inline="inlineBill"
@@ -2013,12 +2016,16 @@ async function scrollWorkbenchSection(
     mobileWorkbenchPane.value = id === "negotiation_documents" ? "document" : id === "flow_history" ? "progress" : "data";
   }
   await nextTick();
-  const section = document.getElementById(
-    draftWorkbenchLayout.value && id === "negotiation_documents" ? "draft-workbench-files" : contractWorkbenchSectionAnchorId(id)
-  );
+  const section = workbenchSectionElement(id);
   if (section instanceof HTMLDetailsElement) section.open = true;
   section?.scrollIntoView({ behavior: "smooth", block: "start" });
   return Boolean(section);
+}
+
+function workbenchSectionElement(id: ContractWorkbenchSectionId) {
+  return document.getElementById(
+    draftWorkbenchLayout.value && id === "negotiation_documents" ? "draft-workbench-files" : contractWorkbenchSectionAnchorId(id)
+  );
 }
 
 async function focusWorkbenchField(
@@ -2026,11 +2033,12 @@ async function focusWorkbenchField(
 ): Promise<boolean> {
   if (!location.fieldKey) return false;
   await nextTick();
-  const section = document.getElementById(
-    contractWorkbenchSectionAnchorId(location.sectionId)
-  );
-  const hosts = [...(section?.querySelectorAll<HTMLElement>("[data-field-key]") ?? [])]
-    .filter((candidate) => candidate.dataset["fieldKey"] === location.fieldKey);
+  const sections = [workbenchSectionElement(location.sectionId)];
+  if (compactDraftHeader.value && location.sectionId === "basic") {
+    sections.push(document.getElementById("draft-workbench-basic-details"));
+  }
+  const hosts = sections.flatMap(section => [...(section?.querySelectorAll<HTMLElement>("[data-field-key], [data-field]") ?? [])])
+    .filter(candidate => (candidate.dataset["fieldKey"] ?? candidate.dataset["field"]) === location.fieldKey);
   const focusTarget = hosts
     .flatMap((host) => host.matches("input, textarea, button, [tabindex]")
       ? [host]
@@ -2040,6 +2048,7 @@ async function focusWorkbenchField(
       candidate.getAttribute("aria-disabled") !== "true"
     );
   if (!focusTarget) return false;
+  focusTarget.closest("details")?.setAttribute("open", "");
   focusTarget.focus();
   focusTarget.scrollIntoView({ block: "center" });
   return document.activeElement === focusTarget ||
@@ -2173,6 +2182,7 @@ function openBillFocus(billKey: string, openImport = false) {
     (bill) => bill.billKey === billKey
   );
   if (!exists) return;
+  if (draftWorkbenchLayout.value) mobileWorkbenchPane.value = "data";
   focusedBillKey.value = billKey;
   if (openImport) {
     void nextTick(() => billFocusEditorRef.value?.openImportPicker());
@@ -4011,7 +4021,10 @@ function stringMessages(value: unknown) {
   margin-block-end: var(--jg-space-lg);
 }
 
-.progress-pane #draft-workbench-bill {
+.progress-pane #draft-workbench-bill,
+.bill-focus-pane .mobile-pane-switch,
+.bill-focus-pane .workbench-section-card,
+.bill-focus-pane .business-sidebar > :deep(.section-navigation) {
   display: none;
 }
 

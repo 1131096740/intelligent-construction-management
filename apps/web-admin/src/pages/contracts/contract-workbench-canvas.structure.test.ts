@@ -113,7 +113,7 @@ describe("contract workbench document canvas structure", () => {
   });
 
   it("replaces the two-column shell with focus editing governed by the aggregate draft", () => {
-    expect(pageSource).toMatch(/v-show="!focusedBillKey"\s+class="shell-body"/u);
+    expect(pageSource).toMatch(/v-show="draftWorkbenchLayout \|\| !focusedBillKey"\s+class="shell-body"/u);
     expect(pageSource).toContain('v-if="!exactVersionError && focusedBill"');
     expect(pageSource).toContain("dirty: isDirty.value");
     expect(pageSource).toContain("saveState: saveState.value");
