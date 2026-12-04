@@ -820,10 +820,9 @@ test("separates the payment ledger from the contract-linked creation workbench",
   for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1024 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
     await expect(page.getByPlaceholder("请输入申请金额")).toBeVisible();
-    await page.evaluate(() => new Promise<void>(resolve => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    }));
-    await expectNoDocumentHorizontalOverflow(page);
+    await expect.poll(() => page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )).toBeLessThanOrEqual(1);
     await page.screenshot({
       path: testInfo.outputPath(`payment-workbench-${viewport.width}.png`),
       fullPage: true
