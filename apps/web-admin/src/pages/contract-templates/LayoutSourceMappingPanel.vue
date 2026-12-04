@@ -1,5 +1,5 @@
 <template>
-  <t-card title="原文自动填写位置" class="panel">
+  <t-card title="原文自动填写位置">
     <p>逐项选择原文段落，输入其中需自动填写的准确文字。系统不自动猜测；重复文字请明确选择第几处，并核对前后文。</p>
     <t-alert v-if="message" theme="error" :message="message" />
     <t-loading :loading="loading">
@@ -15,11 +15,11 @@
         <t-button v-if="!row.required" variant="text" :disabled="!editable || busy" @click="rows = rows.filter(value => value.rowId !== row.rowId)">移除此位置</t-button>
       </section>
     </t-loading>
-    <t-space v-if="editable" class="mapping-actions">
+    <t-space v-if="editable" class="mapping-actions" break-line>
       <t-select v-model="additionalField" :options="fieldOptions" placeholder="选择其他字段或增加重复位置" />
       <t-button :disabled="!additionalField || busy" @click="addPosition">增加填写位置</t-button>
     </t-space>
-    <t-space class="mapping-actions">
+    <t-space class="mapping-actions" break-line>
       <t-button :disabled="!editable || !source?.availableActions.some(action => action.key === 'map_source' && action.enabled) || busy" :loading="busy" @click="save">保存填写位置</t-button>
       <t-button theme="primary" :disabled="!editable || !source?.availableActions.some(action => action.key === 'confirm_source' && action.enabled) || dirty || !source?.mappingFingerprint || !inspectionCurrent || !previewSucceeded || busy" @click="confirm">确认当前原文、位置和真实预览</t-button>
       <span>{{ confirmed ? '当前修订填写位置已由主管确认' : '尚未确认当前修订，不可提交发布' }}</span>
@@ -167,7 +167,6 @@ function previewSampleData() {
 defineExpose({ previewSampleData });
 </script>
 <style scoped>
-.panel { margin-top: var(--jg-space-lg); }
 .source-text { max-height: min(50vh, 24rem); overflow: auto; border: 1px solid var(--jg-color-border); padding: var(--jg-space-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mapping-row { display: grid; gap: var(--jg-space-sm); margin-block: var(--jg-space-lg); grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .mapping-row h3 { grid-column: 1 / -1; margin: 0; font-size: var(--jg-font-size-body); }
