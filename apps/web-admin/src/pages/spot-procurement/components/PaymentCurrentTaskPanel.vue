@@ -48,6 +48,22 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
       <p>{{ presentation.description }}</p>
     </div>
 
+    <div
+      v-if="presentation.actions.length"
+      class="payment-current-task__actions"
+    >
+      <t-button
+        v-for="item in presentation.actions"
+        :key="item.key"
+        :theme="item.kind === 'danger' ? 'danger' : item.kind === 'primary' ? 'primary' : 'default'"
+        :variant="item.kind === 'normal' ? 'outline' : 'base'"
+        :loading="busy"
+        @click="emitAction(item.key, $event)"
+      >
+        {{ item.label }}
+      </t-button>
+    </div>
+
     <dl class="payment-current-task__summary">
       <div>
         <dt>付款状态</dt>
@@ -80,22 +96,6 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
         {{ item }}
       </li>
     </ul>
-
-    <div
-      v-if="presentation.actions.length"
-      class="payment-current-task__actions"
-    >
-      <t-button
-        v-for="item in presentation.actions"
-        :key="item.key"
-        :theme="item.kind === 'danger' ? 'danger' : item.kind === 'primary' ? 'primary' : 'default'"
-        :variant="item.kind === 'normal' ? 'outline' : 'base'"
-        :loading="busy"
-        @click="emitAction(item.key, $event)"
-      >
-        {{ item.label }}
-      </t-button>
-    </div>
   </section>
 </template>
 
@@ -145,6 +145,7 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
 
 .payment-current-task__summary dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .payment-current-task__focus {

@@ -1,124 +1,232 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
-import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
-import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { fetchSpotProcurements, type SpotProcurementListItemReadModel, type SpotProcurementReceiptSummaryReadModel } from "../../api/spot-procurement.api";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 
-const router=useRouter(); const rows=ref<SpotProcurementListItemReadModel[]>([]); const loading=ref(false); const error=ref("");
-const listMeta=ref({page:1,pageSize:20,total:0,totalPages:0});
-const status=ref<""|"approved_in_progress"|"closed">("");
-const receiptSummary=(row: SpotProcurementListItemReadModel) => row.receipt as SpotProcurementReceiptSummaryReadModel;
-const receiptStatus=(row:SpotProcurementListItemReadModel)=>{
-  if (row.status === "closed") return "已办结";
-  const receipt = receiptSummary(row);
-  return receipt.statusLabel;
-};
-const paymentStatus=(row:SpotProcurementListItemReadModel)=>row.payment.statusLabel ?? "付款事实待读取";
-const money=(value:string|null)=>value===null?"待读取":`¥${centsTextToYuanText(value)}`;
-const receiptResponsible=(row:SpotProcurementListItemReadModel)=>{
-  const { receiptResponsible, receiptDelegate }=row.receiptWorkbench;
-  return receiptDelegate
-    ? `${receiptResponsible.name}（委托：${receiptDelegate.name}）`
-    : receiptResponsible.name;
-};
-const updatedAt=(value:string)=>value.replace("T"," ").slice(0,16);
-const tableRows=computed(()=>rows.value.map(row=>({
-  ...row,
-  projectName:row.project.name,
-  materialSummary:row.receiptWorkbench.materialSummary,
-  actualPaidText:money(row.receiptWorkbench.actualPaidAmountCents),
-  approvedQuantitySummary:row.receiptWorkbench.approvedQuantitySummary,
-  receiptResponsible:receiptResponsible(row),
-  updatedAtText:updatedAt(row.receiptWorkbench.updatedAt),
-  paymentStatus:paymentStatus(row),
-  receiptStatus:receiptStatus(row)
-})));
-let latestRequest = 0;
-async function load(page = 1) {
-  const request = ++latestRequest;
-  loading.value = true; error.value = "";
-  try {
-    const result = await fetchSpotProcurements({ surface: "receipt", view: "active", status: status.value || undefined, page, pageSize: listMeta.value.pageSize });
-    if (request !== latestRequest) return;
-    rows.value = result.items; listMeta.value = result.pagination;
-  } catch (cause) {
-    if (request === latestRequest) error.value = cause instanceof Error ? cause.message : "读取收货工作台失败";
-  } finally { if (request === latestRequest) loading.value = false; }
-}
-function changePage(page:number){void load(page);}
+const route = useRoute();
+const router = useRouter();
+const rows = ref<SpotProcurementListItemReadModel[]>([]);
+const loading = ref(true);
+const error = ref("");
+const listMeta = ref({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
+const lifecycleOptions = [
+  { label: "全部收货记录", value: "" },
+  { label: "尚未办结", value: "approved_in_progress" },
+  { label: "已办结", value: "closed" }
+];
+const columns = [
+  { colKey: "code", title: "采购/付款编号", width: 150 },
+  { colKey: "projectName", title: "项目", width: 140 },
+  { colKey: "materialSummary", title: "材料摘要", minWidth: 220 },
+  { colKey: "actualPaidText", title: "已付金额", width: 120 },
+  { colKey: "approvedQuantitySummary", title: "批准数量", minWidth: 150 },
+  { colKey: "receiptResponsible", title: "收货责任人/受托人", minWidth: 180 },
+  { colKey: "receiptStatus", title: "状态", width: 120 },
+  { colKey: "updatedAtText", title: "更新时间", width: 150 },
+  { colKey: "operation", title: "操作", width: 140 }
+];
+const status = computed(() => (
+  route.query.status === "approved_in_progress" || route.query.status === "closed" ? route.query.status : ""
+));
+const currentPage = computed(() => {
+  const page = Number(route.query.page);
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+});
+const ledgerQuery = (page: number, selectedStatus: string) => ({
+  status: selectedStatus || undefined,
+  page: page > 1 ? String(page) : undefined
+});
+const detailLocation = (id: string) => ({
+  path: `/零星采购收货/${encodeURIComponent(id)}`,
+  query: ledgerQuery(currentPage.value, status.value)
+});
+
+const tableRows = computed(() => rows.value.map((row) => {
+  const receipt = row.receipt as SpotProcurementReceiptSummaryReadModel;
+  const workbench = row.receiptWorkbench;
+  return {
+    ...row,
+    projectName: row.project.name,
+    materialSummary: workbench.materialSummary,
+    actualPaidText: workbench.actualPaidAmountCents === null ? "待读取" : `¥${centsTextToYuanText(workbench.actualPaidAmountCents)}`,
+    approvedQuantitySummary: workbench.approvedQuantitySummary,
+    receiptResponsible: workbench.receiptDelegate
+      ? `${workbench.receiptResponsible.name}（委托：${workbench.receiptDelegate.name}）`
+      : workbench.receiptResponsible.name,
+    updatedAtText: workbench.updatedAt.replace("T", " ").slice(0, 16),
+    paymentStatus: row.payment.statusLabel ?? "付款事实待读取",
+    receiptStatus: row.status === "closed" ? "已办结" : receipt.statusLabel
+  };
+}));
 const mobileRows = computed(() => tableRows.value.map((row) => ({
-  id: row.id, title: row.materialSummary, code: row.code, meta: row.projectName,
-  status: row.receiptStatus, amount: `已实付 ${row.actualPaidText}`,
-  facts: [{ label: "批准数量", value: row.approvedQuantitySummary }, { label: "收货责任", value: row.receiptResponsible }, { label: "付款状态", value: row.paymentStatus }],
+  id: row.id,
+  title: row.materialSummary,
+  code: row.code,
+  meta: row.projectName,
+  status: row.receiptStatus,
+  amount: `已实付 ${row.actualPaidText}`,
+  facts: [
+    { label: "批准数量", value: row.approvedQuantitySummary },
+    { label: "收货责任", value: row.receiptResponsible },
+    { label: "付款状态", value: row.paymentStatus },
+    { label: "更新时间", value: row.updatedAtText }
+  ],
   nextAction: "查看历史收货"
 })));
-onMounted(load);
+
+let latestRequest = 0;
+async function load() {
+  const request = ++latestRequest;
+  loading.value = true;
+  error.value = "";
+  try {
+    const result = await fetchSpotProcurements({
+      surface: "receipt",
+      view: "active",
+      status: status.value || undefined,
+      page: currentPage.value,
+      pageSize: listMeta.value.pageSize
+    });
+    if (request !== latestRequest) return;
+    rows.value = result.items;
+    listMeta.value = result.pagination;
+  } catch (cause) {
+    if (request === latestRequest) error.value = cause instanceof Error ? cause.message : "读取收货工作台失败";
+  } finally {
+    if (request === latestRequest) loading.value = false;
+  }
+}
+
+function updateLedger(page: number, selectedStatus: string) {
+  void router.replace({ query: ledgerQuery(page, selectedStatus) });
+}
+
+watch([currentPage, status], load, { immediate: true });
 </script>
+
 <template>
-  <section class="page">
-    <BusinessPageHeader
-      title="历史收货记录"
-      description="查询已有收货记录及相关档案。"
-    />
+  <JgWorkbenchShell
+    title="历史收货记录"
+    description="查询历史收货明细、复核与随单档案。"
+  >
+    <template #actions>
+      <t-button
+        variant="outline"
+        :loading="loading"
+        @click="load"
+      >
+        刷新
+      </t-button>
+    </template>
+
     <ProcurementBusinessNav />
-    <BusinessTableToolbar
-      title="收货档案"
+    <section
+      class="receipt-ledger"
+      aria-labelledby="receipt-ledger-heading"
     >
-      <template #actions>
-        <t-button
-          variant="outline"
+      <header class="receipt-ledger__header">
+        <h2 id="receipt-ledger-heading">
+          收货档案
+        </h2>
+        <label class="receipt-ledger__filter">
+          <span>记录状态</span>
+          <t-select
+            :value="status"
+            :options="lifecycleOptions"
+            @change="updateLedger(1, String($event ?? ''))"
+          />
+        </label>
+      </header>
+      <JgResultState
+        :loading="loading"
+        :error="error"
+        :has-results="!error && tableRows.length > 0"
+        empty-title="当前条件下没有收货记录"
+        @retry="load"
+      >
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="tableRows"
+            :loading="loading"
+          >
+            <template #operation="{ row }">
+              <router-link
+                class="receipt-ledger__link"
+                :to="detailLocation(row.id)"
+              >
+                查看
+              </router-link>
+            </template>
+          </t-table>
+        </div>
+        <BusinessMobileCards
+          :items="mobileRows"
           :loading="loading"
-          @click="load(1)"
-        >
-          刷新
-        </t-button>
-      </template>
-      <label class="filter-field"><span>生命周期</span><t-select
-        v-model="status"
-        :options="[{label:'全部收货记录',value:''},{label:'尚未办结',value:'approved_in_progress'},{label:'已办结',value:'closed'}]"
-        @change="load(1)"
-      /></label>
-    </BusinessTableToolbar><BusinessFeedback
-      v-if="error"
-      state="permission"
-      title="收货工作台暂不可用"
-      :description="error"
-    /><t-table
-      v-else
-      class="jg-desktop-record-list"
-      row-key="id"
-      :loading="loading"
-      :columns="[{colKey:'code',title:'采购/付款编号',width:150},{colKey:'projectName',title:'项目',width:140},{colKey:'materialSummary',title:'材料摘要',minWidth:220},{colKey:'actualPaidText',title:'已付金额',width:120},{colKey:'approvedQuantitySummary',title:'批准数量',minWidth:150},{colKey:'receiptResponsible',title:'收货责任人/受托人',minWidth:180},{colKey:'receiptStatus',title:'状态',width:120},{colKey:'updatedAtText',title:'更新时间',width:150},{colKey:'operation',title:'操作',width:90}]"
-      :data="tableRows"
-    >
-      <template #operation="{row}">
-        <t-link
-          theme="primary"
-          @click="router.push(`/零星采购收货/${row.id}`)"
-        >
-          查看
-        </t-link>
-      </template>
-    </t-table>
-    <BusinessMobileCards
-      v-if="!error"
-      :items="mobileRows"
-      :loading="loading"
-      empty-text="当前没有收货记录"
-      @open="router.push(`/零星采购收货/${encodeURIComponent($event)}`)"
-    />
-    <t-pagination
-      v-if="listMeta.total>listMeta.pageSize"
-      :current="listMeta.page"
-      :page-size="listMeta.pageSize"
-      :total="listMeta.total"
-      @current-change="changePage"
-    />
-  </section>
+          @open="router.push(detailLocation($event))"
+        />
+      </JgResultState>
+      <div
+        v-if="listMeta.total > listMeta.pageSize"
+        class="receipt-ledger__pagination"
+      >
+        <span>共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} 页</span>
+        <t-pagination
+          :current="listMeta.page"
+          :page-size="listMeta.pageSize"
+          :total="listMeta.total"
+          :show-total="false"
+          :show-page-size="false"
+          @current-change="updateLedger($event, status)"
+        />
+      </div>
+    </section>
+  </JgWorkbenchShell>
 </template>
-<style scoped>.page{display:grid;gap:var(--jg-space-lg)}.filter-field{display:grid;gap:var(--jg-space-xs);min-width:180px}.filter-field span{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}</style>
+
+<style scoped>
+.receipt-ledger {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  margin-top: var(--jg-space-lg);
+}
+.receipt-ledger__header,
+.receipt-ledger__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+.receipt-ledger__header h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+.receipt-ledger__filter {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--jg-space-sm);
+}
+.receipt-ledger__filter span,
+.receipt-ledger__pagination span {
+  flex-shrink: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.receipt-ledger__link {
+  color: var(--jg-color-brand);
+}
+@media (max-width: 720px) {
+  .receipt-ledger__filter { display: grid; width: 100%; }
+}
+</style>
