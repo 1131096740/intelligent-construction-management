@@ -127,7 +127,7 @@
   {
     "path": "apps/web-admin/src/components/JgDocumentPreview.vue",
     "expected": "2a2eb711e926f773be178e3e1b67fd04d3ad45a59fb451087cf86e8bba7918ac",
-    "candidate": "a734c5d3c1510e344ae35023d015af69a1adaab3f712314b6415c714918decb4"
+    "candidate": "7980dc820b81016322f74a466ce6a19481915cbb2df00d69eba85fd19660dc9d"
   },
   {
     "path": "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue",
@@ -137,7 +137,7 @@
   {
     "path": "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
     "expected": "0b15d710e5d1fe23a0d0226e3000b77a5fedb492b8139c715d2d5311ea9578dd",
-    "candidate": "a4eef1fd8591b78db49283990f19c62fecb7a554ad46af13188e9a8e60f89ae3"
+    "candidate": "bfaf2677e33c5430969f87615b40bd18d16a76f8fbe4f10b9e62a67890f5874c"
   },
   {
     "path": "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
@@ -147,17 +147,17 @@
   {
     "path": "apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue",
     "expected": "f7c2079d461c498f5f77e13721f26d99bb96d991f22e6b445fc4982598846610",
-    "candidate": "3e81716e9cd6b776678a4ca21fa476f9761fd1c7d05ed5ea397f2f4c8c4ad06a"
+    "candidate": "c6e997525942a44c01f8aba9f05aeb0074fb392789d9b9440db93126c76ecafc"
   },
   {
     "path": "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue",
     "expected": "e3f0625f0e56b8ce3dfffa49374b7f86c10afbea34ccb673c157ff5708bf2845",
-    "candidate": "bc1a8e3167a7bc95a36518733c78fcf10043556664429c92cc54f2ed29a957f9"
+    "candidate": "f5b9390719abd005acad2dd3c349c1f71122a9baa07719e5a74c0fec85aeea1c"
   },
   {
     "path": "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue",
     "expected": "f1dc1a70c0806a0cfca81a9b70827c49f44f059ada6c53edc92b2860cbcb5d04",
-    "candidate": "dc7e1680ff570ee9462e6e5870e9c24d6390d03e9fbc3d0b409c838fd5e6d80b"
+    "candidate": "20a0f10a30a41cc55c5630043c1199bd9f10311095f6a583b346980861638a89"
   },
   {
     "path": "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyListPage.vue",
@@ -187,7 +187,7 @@
   {
     "path": "apps/web-admin/src/pages/contract-templates/StandardClauseReadonlyPage.vue",
     "expected": "9fda73badeaca71a322a3b809b6292c7ff6285a42575ce3b0405224fe9a362cf",
-    "candidate": "08c932c46e7f6562b18aa592597ad93b4c90c17d2e8d6940fc4d245af3ffbbe4"
+    "candidate": "a03bfa58f6dff2f2fec388c0af33ea188044c3f57c417874d36d1269a102f584"
   },
   {
     "path": "apps/web-admin/src/pages/contract-templates/contract-template-usage-preview.structure.test.ts",
@@ -352,7 +352,7 @@
   {
     "path": "apps/web-admin/src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue",
     "expected": "e67a9851a6f0fe0024b3bcf253bcdec2c1411bc99a008450eca4b568b7091514",
-    "candidate": "1780d5cecc45bb543ec21cf1829cb8a21ee2117256d0e17f5048727ec7d463d9"
+    "candidate": "b49cb857e9f182d1496367f684ab564592c2a29188d0b982e8f1d1f646821463"
   },
   {
     "path": "apps/web-admin/src/pages/settlement-templates/settlement-template.structure.test.ts",
