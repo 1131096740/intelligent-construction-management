@@ -1,19 +1,48 @@
 <template>
   <section class="project-expense-approval-detail-page jg-responsive-detail">
-    <div class="page-head">
-      <div>
-        <h1>项目支出审批详情</h1>
-        <p>{{ detail?.title ?? "正在读取项目支出审批详情" }}</p>
-      </div>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        :disabled="executionSubmitting || financeSubmitting || reviewSubmitting || withdrawalSubmitting"
-        @click="loadDetail"
-      >
-        刷新
-      </t-button>
-    </div>
+    <BusinessPageHeader
+      title="项目支出审批详情"
+      :description="detail?.title"
+    >
+      <template #actions>
+        <t-button
+          v-if="projectExpenseExecutionEnabled"
+          href="#project-expense-execution"
+          theme="primary"
+        >
+          办理实付
+        </t-button>
+        <t-button
+          v-else-if="projectExpenseFinanceEnabled"
+          href="#project-expense-finance"
+          theme="primary"
+        >
+          办理入账
+        </t-button>
+        <t-button
+          v-else-if="projectExpenseReviewEnabled"
+          href="#project-expense-review"
+          theme="primary"
+        >
+          办理审批
+        </t-button>
+        <t-button
+          v-if="detail"
+          href="#project-expense-progress"
+          variant="outline"
+        >
+          查看审批进度
+        </t-button>
+        <t-button
+          variant="outline"
+          :loading="loading"
+          :disabled="executionSubmitting || financeSubmitting || reviewSubmitting || withdrawalSubmitting"
+          @click="loadDetail"
+        >
+          刷新
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -31,28 +60,47 @@
     <template v-else>
       <t-card
         class="section-card"
-        title="支出摘要"
+        title="支出信息"
         :bordered="true"
       >
-        <div class="summary-grid">
-          <div><span>单号</span><strong>{{ detail.code }}</strong></div>
-          <div><span>状态</span><strong>{{ detail.statusLabel }}</strong></div>
-          <div><span>费用类型</span><strong>{{ detail.expenseTypeLabel }} · {{ detail.expenseSubtypeLabel }}</strong></div>
-          <div><span>付款主体</span><strong>{{ detail.paymentSubject }}</strong></div>
-          <div><span>申请金额</span><strong>{{ formatCents(detail.requestedAmountCents) }}</strong></div>
-          <div><span>批准金额</span><strong>{{ detail.approvedAmountCents ? formatCents(detail.approvedAmountCents) : "待终审" }}</strong></div>
-          <div><span>累计实付</span><strong>{{ formatCents(detail.paidAmountCents) }}</strong></div>
-          <div><span>已入账金额</span><strong>{{ formatCents(detail.financeRecordedAmountCents) }}</strong></div>
-          <div><span>待入账金额</span><strong>{{ formatCents(detail.financeRemainingAmountCents) }}</strong></div>
+        <dl class="summary-grid">
+          <div>
+            <dt>单号</dt><dd>{{ detail.code }}</dd>
+          </div>
+          <div>
+            <dt>状态</dt><dd><JgStatusTag :label="detail.statusLabel" /></dd>
+          </div>
+          <div>
+            <dt>当前节点</dt><dd>{{ detail.currentNodeName ?? "流程已结束" }}</dd>
+          </div>
+          <div>
+            <dt>费用类型</dt><dd>{{ detail.expenseTypeLabel }} · {{ detail.expenseSubtypeLabel }}</dd>
+          </div>
+          <div>
+            <dt>付款主体</dt><dd>{{ detail.paymentSubject }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>申请金额</dt><dd>{{ formatCents(detail.requestedAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>批准金额</dt><dd>{{ detail.approvedAmountCents ? formatCents(detail.approvedAmountCents) : "待终审" }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>累计实付</dt><dd>{{ formatCents(detail.paidAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>已入账金额</dt><dd>{{ formatCents(detail.financeRecordedAmountCents) }}</dd>
+          </div>
+          <div class="summary-amount">
+            <dt>待入账金额</dt><dd>{{ formatCents(detail.financeRemainingAmountCents) }}</dd>
+          </div>
           <div v-if="detail.receiptConfirmedAt">
-            <span>收货状态</span>
-            <strong>已确认 · {{ formatDateTime(detail.receiptConfirmedAt) }}</strong>
+            <dt>收货状态</dt><dd>已确认 · {{ formatDateTime(detail.receiptConfirmedAt) }}</dd>
           </div>
-          <div><span>当前节点</span><strong>{{ detail.currentNodeName ?? "流程已结束" }}</strong></div>
           <div class="summary-wide">
-            <span>付款事由</span><strong>{{ detail.reason }}</strong>
+            <dt>付款事由</dt><dd>{{ detail.reason }}</dd>
           </div>
-        </div>
+        </dl>
       </t-card>
 
       <t-card
@@ -96,7 +144,9 @@
       <t-card
         v-if="projectExpenseExecutionEnabled"
         class="section-card"
+        id="project-expense-execution"
         title="实付办理"
+        tabindex="-1"
         :bordered="true"
       >
         <div class="execution-form">
@@ -161,7 +211,9 @@
       <t-card
         v-if="projectExpenseFinanceEnabled"
         class="section-card"
+        id="project-expense-finance"
         title="财务入账"
+        tabindex="-1"
         :bordered="true"
       >
         <div class="execution-form">
@@ -211,7 +263,9 @@
 
       <t-card
         class="section-card"
+        id="project-expense-review"
         title="审批办理"
+        tabindex="-1"
         :bordered="true"
       >
         <BusinessActionPanel :actions="reviewActionView ? [reviewActionView] : []" />
@@ -224,15 +278,24 @@
           v-else
           class="review-form"
         >
-          <t-textarea
-            v-model="form.comment"
-            placeholder="审批意见；驳回时必填"
-          />
-          <t-input
+          <label class="execution-field">
+            <span>审批意见</span>
+            <t-textarea
+              v-model="form.comment"
+              placeholder="审批意见；驳回时必填"
+            />
+          </label>
+          <label
             v-if="detail.canSetApprovedAmount"
-            v-model="form.approvedAmountYuan"
-            placeholder="终审批准金额（元，不填则按申请金额）"
-          />
+            class="execution-field"
+          >
+            <span>终审批准金额</span>
+            <t-input
+              v-model="form.approvedAmountYuan"
+              inputmode="decimal"
+              placeholder="终审批准金额（元，不填则按申请金额）"
+            />
+          </label>
           <div
             v-if="requiresProjectExpenseSelfReviewConfirmation"
             class="approval-self-review-fields"
@@ -242,10 +305,13 @@
               title="本人申请审批二次确认"
               message="当前单据由您本人发起，请说明独立复核依据；当前密码将在确认对话框中输入。"
             />
-            <t-textarea
-              v-model="form.selfReviewReason"
-              placeholder="请填写独立的自审原因"
-            />
+            <label class="execution-field">
+              <span>独立复核依据</span>
+              <t-textarea
+                v-model="form.selfReviewReason"
+                placeholder="请填写独立的自审原因"
+              />
+            </label>
           </div>
           <div class="review-buttons">
             <t-button
@@ -312,6 +378,8 @@
       </t-card>
     </template>
     <ApprovalProgressPanel
+      id="project-expense-progress"
+      tabindex="-1"
       business-type="project_expense_request"
       :business-id="String(route.params.expenseRequestId ?? '')"
       :refresh-key="JSON.stringify(detail)"
@@ -335,6 +403,8 @@ import {
 } from "vue";
 import { useRoute } from "vue-router";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
@@ -2034,54 +2104,54 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-lg);
 }
 
-.page-head,
 .review-buttons {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.page-head h1 {
-  margin: 0;
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-page-title);
-}
-
-.page-head p {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-text-subtle);
-}
-
-.section-card {
-  border-radius: var(--jg-radius-sm);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+  margin: 0;
 }
 
 .summary-grid div {
   display: grid;
+  align-content: start;
+  min-width: 0;
   gap: var(--jg-space-xs);
-  padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-muted);
 }
 
-.summary-grid span {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+.summary-grid dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
-.summary-grid strong {
-  color: var(--jg-text-strong);
+.summary-grid dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.summary-amount {
+  padding: var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.summary-amount dd {
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .summary-wide {
   grid-column: 1 / -1;
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .execution-form {
@@ -2109,21 +2179,20 @@ onBeforeUnmount(() => {
   margin-top: var(--jg-space-md);
 }
 
+@container jg-page (max-width: 840px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @container jg-page (max-width: 620px) {
-  .page-head,
-  .review-buttons {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .summary-grid,
   .execution-form {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .summary-wide,
-  .execution-field--wide {
-    grid-column: auto;
+  .review-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .execution-actions {
