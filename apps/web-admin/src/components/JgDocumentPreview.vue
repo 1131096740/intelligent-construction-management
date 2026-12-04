@@ -47,7 +47,7 @@ function requestPreview() {
     <header class="jg-document-preview__heading">
       <div>
         <h3>正式 PDF 预览</h3>
-        <p>选择已留存版本后需再次确认当前密码；预览链接五分钟失效并单独留痕。</p>
+        <p>选择已留存版本并确认预览。系统会校验访问权限，预览链接五分钟失效并单独留痕。</p>
       </div>
       <div class="jg-document-preview__actions">
         <t-button
@@ -103,7 +103,7 @@ function requestPreview() {
       theme="info"
       class="jg-document-preview__placeholder"
     >
-      当前未加载预览内容；预览和下载均会重新校验权限、当前密码及操作原因。
+      确认预览后将在此处显示所选版本。
     </t-alert>
   </section>
 </template>

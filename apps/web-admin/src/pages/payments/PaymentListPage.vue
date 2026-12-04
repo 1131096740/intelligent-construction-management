@@ -1,8 +1,11 @@
 <template>
-  <section class="payment-page jg-responsive-ledger">
+  <section
+    ref="paymentPage"
+    class="payment-page jg-responsive-ledger"
+  >
     <BusinessPageHeader
-      title="付款管理"
-      description="按付款来源、审批状态、实付状态和付款凭证管理已创建申请。"
+      title="付款台账"
+      description="查询付款记录，分别核对审批与实付状态。"
     >
       <template #actions>
         <t-button
@@ -14,6 +17,7 @@
         </t-button>
         <t-button
           variant="outline"
+          :disabled="ledgerLoading || Boolean(errorMessage)"
           @click="showExport = true"
         >
           导出当前筛选
@@ -26,10 +30,6 @@
         </t-button>
       </template>
     </BusinessPageHeader>
-    <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
-    <ContractRelationshipLedger ref="relationshipLedger" initial-section="payments" />
-
-
     <t-tabs v-model="activeView">
       <t-tab-panel
         value="formal_ledger"
@@ -56,9 +56,280 @@
       message="付款工作台中的内容仅在当前页面填写；提交成功前不会形成付款台账记录。"
     />
 
-    <BusinessStatusSummary
-      :items="summaryValues"
-      appearance="metrics"
+    <BusinessTableToolbar
+      title="付款台账筛选"
+      appearance="plain"
+    >
+      <template #actions>
+        <t-button
+          size="small"
+          variant="outline"
+          :aria-expanded="showFilters"
+          @click="showFilters = !showFilters"
+        >
+          {{ showFilters ? "收起筛选" : "筛选" }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="text"
+          class="jg-desktop-record-list"
+          @click="showColumnSettings = !showColumnSettings"
+        >
+          {{ showColumnSettings ? "收起列设置" : "列设置" }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="outline"
+          :loading="ledgerLoading"
+          @click="applyPaymentFilters"
+        >
+          查询
+        </t-button>
+        <t-button
+          size="small"
+          variant="text"
+          @click="resetPaymentFilters"
+        >
+          重置筛选
+        </t-button>
+      </template>
+
+      <label
+        v-for="field in paymentFilterFields"
+        v-show="field.type === 'keyword' || showFilters"
+        :key="field.key"
+        :class="['filter-field', { 'filter-field--keyword': field.type === 'keyword' }]"
+      >
+        <span>{{ field.label }}</span>
+        <t-input
+          v-if="field.type === 'keyword'"
+          v-model="paymentFilters[field.key]"
+          :placeholder="field.placeholder"
+          size="small"
+          clearable
+          @enter="applyPaymentFilters"
+        />
+        <t-date-picker
+          v-else-if="field.type === 'date'"
+          v-model="paymentFilters[field.key]"
+          value-type="YYYY-MM-DD"
+          size="small"
+          clearable
+        />
+        <t-select
+          v-else
+          v-model="paymentFilters[field.key]"
+          :options="optionsForFilter(field.key)"
+          size="small"
+          @change="applyPaymentFilters"
+        />
+      </label>
+      <label
+        v-if="showFilters"
+        class="filter-field mobile-sort jg-mobile-record-list"
+      >
+        <span>排序</span>
+        <t-select
+          :value="tableSort ? `${tableSort.key}:${tableSort.direction}` : ''"
+          :options="mobileSortOptions"
+          size="small"
+          @change="changeMobileSort"
+        />
+      </label>
+    </BusinessTableToolbar>
+
+    <div
+      v-if="exportFilters.length"
+      class="applied-filters"
+      aria-label="当前筛选"
+    >
+      <t-tag
+        v-for="filter in exportFilters"
+        :key="filter.label"
+        variant="outline"
+      >
+        {{ filter.label }} · {{ filter.value }}
+      </t-tag>
+    </div>
+
+    <LedgerColumnSettings
+      v-if="showColumnSettings"
+      class="jg-desktop-record-list"
+      :columns="paymentColumnOptions.map((option) => ({ key: option.key, label: option.title, required: exportColumns.find((column) => column.key === exportColumnKey(option.key))?.required }))"
+      :visible-column-keys="visiblePaymentColumnKeys"
+      :column-order="preferences.columnOrder"
+      :column-widths="preferences.columnWidths"
+      @update:visible-column-keys="onPaymentColumnsChange"
+      @update:column-order="onPaymentColumnOrderChange"
+      @update:column-widths="onPaymentColumnWidthsChange"
+    />
+
+    <section
+      class="ledger-section"
+      aria-label="付款台账"
+    >
+      <header class="ledger-heading">
+        <div>
+          <h2>付款记录</h2>
+        </div>
+        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredPaymentLedgerRows.length} 条` }}</span>
+      </header>
+
+      <BusinessFeedback
+        v-if="errorMessage"
+        class="ledger-error"
+        state="error"
+        title="付款记录暂时无法读取"
+        :description="errorMessage"
+        action-label="重新加载"
+        @action="loadPaymentLedger"
+      />
+
+      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <t-table
+          v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="visiblePaymentLedgerColumns"
+          :data="filteredPaymentLedgerRows"
+          :loading="ledgerLoading"
+          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+          horizontal-scroll-affixed-bottom
+          @sort-change="onSortChange"
+        >
+          <template #paidAmountCents="{ row }">
+            {{ formatPaidAmount(row.paidAmountCents) }}
+          </template>
+          <template #approvalStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.approvalTone)"
+              variant="light"
+            >
+              {{ row.approvalStatus }}
+            </t-tag>
+          </template>
+          <template #paymentStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.paymentTone)"
+              variant="light"
+            >
+              {{ row.paymentStatus }}
+            </t-tag>
+          </template>
+          <template #operation="{ row }">
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :data-payment-detail-id="row.id"
+              :disabled="ledgerLoading"
+              @click="openDetail(row.id)"
+            >
+              查看详情
+            </t-button>
+          </template>
+        </t-table>
+      </div>
+
+      <div
+        v-if="!errorMessage"
+        class="jg-mobile-record-list"
+        :aria-busy="ledgerLoading"
+      >
+        <article
+          v-for="row in filteredPaymentLedgerRows"
+          :key="row.id"
+          class="payment-record"
+          :aria-label="row.paymentNo"
+        >
+          <div class="payment-record__summary">
+            <div>
+              <strong>{{ row.counterparty || row.paymentNo }}</strong>
+              <span v-if="row.counterparty">{{ row.paymentNo }}</span>
+              <span>{{ row.project }}</span>
+            </div>
+            <dl class="payment-record__amounts">
+              <div><dt>申请金额</dt><dd>{{ row.requestedAmount }}</dd></div>
+              <div><dt>已实付金额</dt><dd>{{ formatPaidAmount(row.paidAmountCents) }}</dd></div>
+            </dl>
+          </div>
+          <div class="payment-record__actions">
+            <div class="payment-record__statuses">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.approvalTone)"
+                variant="light"
+              >
+                {{ row.approvalStatus }}
+              </t-tag>
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.paymentTone)"
+                variant="light"
+              >
+                {{ row.paymentStatus }}
+              </t-tag>
+            </div>
+            <t-button
+              size="small"
+              variant="text"
+              theme="primary"
+              :data-payment-detail-id="row.id"
+              :disabled="ledgerLoading"
+              @click="openDetail(row.id)"
+            >
+              查看详情
+            </t-button>
+          </div>
+        </article>
+      </div>
+
+      <t-pagination
+        v-if="!errorMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
+        :current="lifecycleMeta.page"
+        :page-size="lifecycleMeta.pageSize"
+        :total="lifecycleMeta.total"
+        @current-change="changeLifecyclePage"
+      />
+
+      <EmptyBusinessState
+        v-if="!errorMessage && !ledgerLoading && !filteredPaymentLedgerRows.length"
+        title="当前条件下暂无付款记录"
+        description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
+        :actions="[{ label: '新建付款申请', to: '/付款工作台' }]"
+      />
+
+      <p
+        v-if="exportError"
+        class="ledger-export-error"
+        role="alert"
+      >
+        {{ exportError }}
+      </p>
+
+      <BusinessStatusSummary
+        class="ledger-summary"
+        :items="summaryValues"
+        appearance="metrics"
+      />
+
+      <footer class="ledger-footer">
+        <span>数据范围</span>
+        <p>
+          {{ errorMessage
+            ? "数据成功加载后，将在此说明本次展示范围。"
+            : paymentPaginationBlockReason }}
+        </p>
+      </footer>
+    </section>
+
+    <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
+    <ContractRelationshipLedger
+      ref="relationshipLedger"
+      initial-section="payments"
     />
 
     <section
@@ -86,182 +357,13 @@
       </ul>
     </section>
 
-    <BusinessTableToolbar
-      title="付款台账筛选"
-      description="筛选作用于当前页记录；翻页与各视图数量由服务端返回。"
-      appearance="plain"
-    >
-      <template #actions>
-        <t-button
-          size="small"
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-        <t-button
-          size="small"
-          variant="outline"
-          :loading="ledgerLoading"
-          @click="loadPaymentLedger"
-        >
-          查询
-        </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          @click="resetPaymentFilters"
-        >
-          重置筛选
-        </t-button>
-      </template>
-
-      <label
-        v-for="field in paymentFilterFields"
-        :key="field.key"
-        :class="['filter-field', { 'filter-field--keyword': field.type === 'keyword' }]"
-      >
-        <span>{{ field.label }}</span>
-        <t-input
-          v-if="field.type === 'keyword'"
-          v-model="paymentFilters[field.key]"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-          @enter="loadPaymentLedger"
-        />
-        <t-date-picker
-          v-else-if="field.type === 'date'"
-          v-model="paymentFilters[field.key]"
-          value-type="YYYY-MM-DD"
-          size="small"
-          clearable
-        />
-        <t-select
-          v-else
-          v-model="paymentFilters[field.key]"
-          :options="optionsForFilter(field.key)"
-          size="small"
-          @change="loadPaymentLedger"
-        />
-      </label>
-    </BusinessTableToolbar>
-
-    <LedgerColumnSettings
-      v-if="showColumnSettings"
-      :columns="paymentColumnOptions.map((option) => ({ key: option.key, label: option.title, required: exportColumns.find((column) => column.key === option.key)?.required }))"
-      :visible-column-keys="visiblePaymentColumnKeys"
-      :column-order="preferences.columnOrder"
-      :column-widths="preferences.columnWidths"
-      @update:visible-column-keys="onPaymentColumnsChange"
-      @update:column-order="onPaymentColumnOrderChange"
-      @update:column-widths="onPaymentColumnWidthsChange"
-    />
-
-    <section
-      class="ledger-section"
-      aria-label="付款台账"
-    >
-      <header class="ledger-heading">
-        <div>
-          <h2>付款台账</h2>
-          <p>金额右对齐，操作列固定在右侧；审批通过与实际付款继续分开表达。</p>
-        </div>
-        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredPaymentLedgerRows.length} 条` }}</span>
-      </header>
-
-      <BusinessFeedback
-        v-if="errorMessage"
-        class="ledger-error"
-        state="error"
-        title="付款记录暂时无法读取"
-        :description="errorMessage"
-        action-label="重新加载"
-        @action="loadPaymentLedger"
-      />
-
-      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-      <t-table
-        v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="visiblePaymentLedgerColumns"
-        :data="filteredPaymentLedgerRows"
-        :loading="ledgerLoading"
-        :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-        horizontal-scroll-affixed-bottom
-        @sort-change="onSortChange"
-      >
-        <template #approvalStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.approvalTone)"
-            variant="light"
-          >
-            {{ row.approvalStatus }}
-          </t-tag>
-        </template>
-        <template #paymentStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.paymentTone)"
-            variant="light"
-          >
-            {{ row.paymentStatus }}
-          </t-tag>
-        </template>
-        <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="openDetail(row.id)"
-          >
-            查看详情
-          </t-link>
-        </template>
-      </t-table>
-      </div>
-
-      <t-pagination
-        v-if="!errorMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
-        :current="lifecycleMeta.page"
-        :page-size="lifecycleMeta.pageSize"
-        :total="lifecycleMeta.total"
-        @current-change="changeLifecyclePage"
-      />
-
-      <EmptyBusinessState
-        v-if="!errorMessage && !ledgerLoading && !filteredPaymentLedgerRows.length"
-        title="当前条件下暂无付款记录"
-        description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-        :actions="[{ label: '新建付款申请', to: '/付款工作台' }]"
-      />
-
-      <p
-        v-if="exportError"
-        class="ledger-export-error"
-        role="alert"
-      >
-        {{ exportError }}
-      </p>
-
-      <footer class="ledger-footer">
-        <span>数据范围</span>
-        <p>
-          {{ errorMessage
-            ? "数据成功加载后，将在此说明本次展示范围。"
-            : paymentPaginationBlockReason }}
-        </p>
-      </footer>
-    </section>
-
     <LedgerExportDialog
       v-model:visible="showExport"
       title="导出付款台账"
       :row-count="lifecycleMeta.total"
       :filters="exportFilters"
       :columns="exportColumns"
-      :visible-column-keys="visiblePaymentColumnKeys"
+      :visible-column-keys="visibleExportColumnKeys"
       :busy="exporting"
       @confirm="confirmExport"
     />
@@ -273,7 +375,7 @@ import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.v
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import type { DraftLedgerView } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   downloadPaymentLedgerExport,
@@ -300,6 +402,7 @@ import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import type {
   PaymentFilterKey,
+  PaymentLedgerFilters,
   PaymentLedgerRow,
   PaymentTone
 } from "./payment-list.config";
@@ -319,15 +422,36 @@ const auth = useAuthStore();
 const errorMessage = ref("");
 const paymentLedgerRows = ref<(PaymentLedgerRow & PaymentLifecycleLedgerRow)[]>([]);
 const paymentFilters = reactive(emptyPaymentLedgerFilters());
+const paymentPage = ref<HTMLElement | null>(null);
+interface PaymentLedgerPosition {
+  userId: string;
+  paymentId: string;
+  filters: PaymentLedgerFilters;
+  sort: PersonalTableSort | null;
+  page: number;
+}
+
+const historyPosition = window.history.state?.paymentLedgerPosition as PaymentLedgerPosition | undefined;
+const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
+let pendingReturnFocus = returnPosition?.paymentId;
+const displayedFilters = ref({ ...paymentFilters });
 const ledgerLoading = ref(false);
 let ledgerGeneration = 0;
 const relationshipLedger = ref<{ refresh: () => Promise<void> } | null>(null);
 const showColumnSettings = ref(false);
+const showFilters = ref(false);
 const showPaymentRules = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 const tableSort = ref<PersonalTableSort | null>(null);
+const mobileSortOptions = [
+  { value: "", label: "默认排序" },
+  { value: "updatedAt:desc", label: "最近更新优先" },
+  { value: "updatedAt:asc", label: "最早更新优先" },
+  { value: "requestedAmount:desc", label: "申请金额从高到低" },
+  { value: "requestedAmount:asc", label: "申请金额从低到高" }
+];
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const preferences = ref({
   columnOrder: [] as string[],
@@ -406,23 +530,26 @@ const visiblePaymentLedgerColumns = computed(() => {
   const operation = paymentLedgerColumns.find((column) => column.colKey === "operation");
   return operation ? [...ordered, { ...operation }] : ordered;
 });
-const exportColumns = computed(() =>
-  paymentLedgerColumns
-    .filter((column) => column.colKey !== "operation")
-    .map((column) => ({
-      key: String(column.colKey),
-      label: String(column.title),
-      required: ["paymentNo", "project", "requestedAmount"].includes(String(column.colKey))
-    }))
-);
+const serverExportColumns = ref<Array<{ key: string; header: string; required: boolean }>>([]);
+const exportColumns = computed(() => serverExportColumns.value.map((column) => ({
+  key: column.key,
+  label: column.header,
+  required: column.required
+})));
+function exportColumnKey(key: string) {
+  if (key === "requestedAmount") return "requestedAmountYuan";
+  if (key === "paidAmountCents") return "paidAmountYuan";
+  return key;
+}
+const visibleExportColumnKeys = computed(() => visiblePaymentColumnKeys.value.map(exportColumnKey));
 const exportFilters = computed(() => {
   const filters: Array<{ label: string; value: string }> = [];
-  const project = projectOptions.value.find((option) => option.value === paymentFilters.projectId);
+  const project = projectOptions.value.find((option) => option.value === displayedFilters.value.projectId);
   if (project) filters.push({ label: "项目", value: project.label });
-  if (paymentFilters.dateFrom) filters.push({ label: "开始日期", value: paymentFilters.dateFrom });
-  if (paymentFilters.dateTo) filters.push({ label: "结束日期", value: paymentFilters.dateTo });
-  if (paymentFilters.status) filters.push({ label: "审批/实付状态", value: paymentFilters.status });
-  if (paymentFilters.keyword.trim()) filters.push({ label: "关键词", value: paymentFilters.keyword.trim() });
+  if (displayedFilters.value.dateFrom) filters.push({ label: "开始日期", value: displayedFilters.value.dateFrom });
+  if (displayedFilters.value.dateTo) filters.push({ label: "结束日期", value: displayedFilters.value.dateTo });
+  if (displayedFilters.value.status) filters.push({ label: "审批/实付状态", value: displayedFilters.value.status });
+  if (displayedFilters.value.keyword.trim()) filters.push({ label: "关键词", value: displayedFilters.value.keyword.trim() });
   return filters;
 });
 
@@ -431,7 +558,12 @@ function optionsForFilter(key: PaymentFilterKey) {
   if (key === "projectId") {
     return [{ label: "全部项目", value: "" }, ...projectOptions.value];
   }
-  return filterOptions.value.status;
+  const options = filterOptions.value.status;
+  const selected = paymentFilters.status;
+  if (selected && !options.some((option) => option.value === selected)) {
+    return [...options, { label: selected, value: selected }];
+  }
+  return options;
 }
 
 function openCreateWorkbench() {
@@ -442,7 +574,24 @@ function openCreateWorkbench() {
 }
 
 function openDetail(paymentId: string) {
-  void router.push(`/payments/${paymentId}`);
+  if (!auth.user) return;
+  const paymentLedgerPosition: PaymentLedgerPosition = {
+    userId: auth.user.id,
+    paymentId,
+    filters: { ...displayedFilters.value },
+    sort: tableSort.value && { ...tableSort.value },
+    page: lifecycleMeta.value.page
+  };
+  window.history.replaceState({ ...window.history.state, paymentLedgerPosition }, "");
+  void router.push({
+    path: `/payments/${encodeURIComponent(paymentId)}`,
+    state: { paymentLedgerOrigin: paymentId }
+  });
+}
+
+function applyPaymentFilters() {
+  lifecycleMeta.value.page = 1;
+  void loadPaymentLedger();
 }
 
 function resetPaymentFilters() {
@@ -461,13 +610,22 @@ function onSortChange(context: { sortBy?: string; descending?: boolean }) {
   void loadPaymentLedger();
 }
 
-function ledgerQueryParams() {
+function changeMobileSort(value: unknown) {
+  const [sortBy, direction] = String(value).split(":");
+  onSortChange({ sortBy, descending: direction === "desc" });
+}
+
+function formatPaidAmount(amountCents: string) {
+  return amountCents == null ? "—" : `¥${centsTextToYuanText(amountCents)}`;
+}
+
+function ledgerQueryParams(filters: PaymentLedgerFilters) {
   return {
-    projectId: paymentFilters.projectId || undefined,
-    dateFrom: paymentFilters.dateFrom || undefined,
-    dateTo: paymentFilters.dateTo || undefined,
-    status: paymentFilters.status || undefined,
-    keyword: paymentFilters.keyword.trim() || undefined,
+    projectId: filters.projectId || undefined,
+    dateFrom: filters.dateFrom || undefined,
+    dateTo: filters.dateTo || undefined,
+    status: filters.status || undefined,
+    keyword: filters.keyword.trim() || undefined,
     sort: tableSort.value
       ? `${tableSort.value.key === "requestedAmount" ? "requestedAmountCents" : tableSort.value.key}:${tableSort.value.direction}`
       : undefined
@@ -479,8 +637,8 @@ async function confirmExport() {
   exportError.value = "";
   try {
     await downloadPaymentLedgerExport(activeView.value, {
-      ...ledgerQueryParams(),
-      columns: visiblePaymentColumnKeys.value.join(",")
+      ...ledgerQueryParams(displayedFilters.value),
+      columns: visibleExportColumnKeys.value.join(",")
     });
     showExport.value = false;
   } catch (cause) {
@@ -564,6 +722,7 @@ function applyRouteProjectFilter(value: unknown) {
 
 async function loadPaymentLedger() {
   const request = ++ledgerGeneration;
+  const filters = { ...paymentFilters };
   ledgerLoading.value = true;
   errorMessage.value = "";
   try {
@@ -571,9 +730,17 @@ async function loadPaymentLedger() {
       activeView.value,
       lifecycleMeta.value.page,
       lifecycleMeta.value.pageSize,
-      ledgerQueryParams()
+      ledgerQueryParams(filters)
     );
     if (request !== ledgerGeneration) return;
+    const lastPage = Math.max(1, result.pagination.totalPages);
+    if (result.pagination.page > lastPage) {
+      lifecycleMeta.value.page = lastPage;
+      await loadPaymentLedger();
+      return;
+    }
+    displayedFilters.value = filters;
+    serverExportColumns.value = result.columns ?? [];
     paymentLedgerRows.value = result.rows;
     ledgerSummary.value = result.statistics;
     lifecycleSummary.value = result.viewCounts;
@@ -585,6 +752,15 @@ async function loadPaymentLedger() {
   } finally {
     if (request === ledgerGeneration) ledgerLoading.value = false;
   }
+  if (request !== ledgerGeneration || !pendingReturnFocus) return;
+  await nextTick();
+  if (request !== ledgerGeneration || !paymentPage.value) return;
+  const rowAction = Array.from(
+    paymentPage.value.querySelectorAll<HTMLButtonElement>("[data-payment-detail-id]")
+  ).find((button) => button.dataset.paymentDetailId === pendingReturnFocus && button.offsetParent);
+  pendingReturnFocus = undefined;
+  const keyword = paymentPage.value.querySelector<HTMLInputElement>(".filter-field--keyword input");
+  (rowAction ?? keyword)?.focus();
 }
 
 onBeforeUnmount(() => { ledgerGeneration++; });
@@ -628,7 +804,13 @@ onMounted(async () => {
   } catch {
     projectOptions.value = [];
   }
-  applyRouteProjectFilter(route.query.project);
+  if (returnPosition) {
+    Object.assign(paymentFilters, returnPosition.filters);
+    tableSort.value = returnPosition.sort;
+    lifecycleMeta.value.page = returnPosition.page;
+  } else {
+    applyRouteProjectFilter(route.query.project);
+  }
   void loadPaymentLedger();
 });
 </script>
@@ -736,21 +918,14 @@ onMounted(async () => {
   line-height: var(--jg-line-height-title);
 }
 
-.ledger-heading p,
-.ledger-heading > span,
-.ledger-export-error {
-  margin: var(--jg-space-md) var(--jg-space-lg) 0;
-  color: var(--jg-color-danger);
+.ledger-heading > span {
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
 .ledger-footer {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-}
-
-.ledger-heading p {
-  margin-top: var(--jg-space-xs);
 }
 
 .ledger-error {
@@ -801,11 +976,95 @@ onMounted(async () => {
   outline-offset: var(--jg-space-xs);
 }
 
+.mobile-sort {
+  display: none;
+}
+
+.applied-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.ledger-summary {
+  margin: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.payment-record {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.payment-record__summary,
+.payment-record__actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--jg-space-md);
+}
+
+.payment-record__summary > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.payment-record__summary span {
+  display: block;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-record__amounts {
+  display: grid;
+  flex-shrink: 0;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-record__amounts dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-record__amounts dd {
+  margin: 0;
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.payment-record__actions {
+  align-items: center;
+}
+
+.payment-record__actions .t-button {
+  flex-shrink: 0;
+}
+
+.payment-record__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+@media (max-width: 720px) {
+  .mobile-sort.jg-mobile-record-list {
+    display: grid;
+  }
+  .filter-field,
+  .filter-field--keyword {
+    min-width: 0;
+  }
+}
+
 @media (max-width: 1100px) {
   .filter-field,
   .filter-field--keyword {
-    min-width: 180px;
-    flex: 1 1 180px;
+    min-width: 0;
+    flex: 1 1 var(--jg-layout-form-field-min-width-compact);
   }
 }
 </style>

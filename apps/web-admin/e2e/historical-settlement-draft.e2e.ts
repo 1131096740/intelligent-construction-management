@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { expectNoDocumentHorizontalOverflow } from "./helpers/responsive-assertions";
 
-test("旧结算草稿链接只读保留明细与历史文件", async ({ page }) => {
+test("旧结算草稿链接只读保留明细与历史文件", async ({ page }, testInfo) => {
   const mutations: string[] = [];
   const downloads: string[] = [];
   await page.route("**/api/auth/login", route => route.fulfill({ json: {
@@ -65,6 +66,11 @@ test("旧结算草稿链接只读保留明细与历史文件", async ({ page }) 
   await expect(page.getByText("计量凭证 · 历史计量资料.pdf")).toBeVisible();
   await expect(page.getByRole("button", { name: /保存草稿|删除草稿|提交审批/u })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "下载", exact: true })).toHaveCount(2);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1024 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`settlement-history-${viewport.width}.png`), fullPage: true });
+  }
   await page.getByRole("button", { name: "下载", exact: true }).first().click();
   await expect(page.locator("html")).toHaveAttribute("data-historical-download", "/api/files/file-1/download?expiresAt=fixture");
   expect(downloads).toEqual(["ticket"]);

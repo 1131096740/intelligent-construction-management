@@ -1,6 +1,6 @@
 <template>
   <div class="historical-company-match">
-    <label>
+    <label v-if="showOriginalName">
       <span>原合同载明的我方主体</span>
       <t-input
         :value="originalName"
@@ -48,10 +48,11 @@ const props = withDefaults(
     companyEntityId: string;
     originalName: string;
     candidates: HistoricalCompanyEntityCandidateReadModel[];
+    showOriginalName?: boolean;
     loading?: boolean;
     disabled?: boolean;
   }>(),
-  { loading: false, disabled: false }
+  { showOriginalName: true, loading: false, disabled: false }
 );
 
 const emit = defineEmits<{

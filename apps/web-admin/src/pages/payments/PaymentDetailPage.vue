@@ -15,6 +15,13 @@
     >
       <template #actions>
         <t-button
+          v-if="openedFromPaymentLedger"
+          variant="outline"
+          @click="router.back()"
+        >
+          返回付款台账
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadPaymentDetail"
@@ -30,28 +37,6 @@
         </t-button>
       </template>
     </BusinessDetailHeader>
-
-    <section
-      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false"
-      id="registered-payment-entry"
-      aria-label="统一实付办理"
-    >
-      <t-alert
-        v-if="registeredExecutionCapability?.supportedDomain && registeredExecutionCapability.blockedReason"
-        theme="warning"
-        :message="registeredExecutionCapability.blockedReason"
-      />
-      <t-alert
-        v-if="registeredDetailRefreshWarning"
-        theme="warning"
-        :message="registeredDetailRefreshWarning"
-      />
-      <RegisteredPaymentExecutionPanel
-        :key="routePaymentId()"
-        :payment-reference="routePaymentId()"
-        @recorded="refreshRegisteredPaymentDetail"
-      />
-    </section>
 
     <section
       v-if="detailLoading && !paymentDetail"
@@ -120,6 +105,38 @@
         class="tab-content"
         aria-label="付款概览"
       >
+        <section
+          v-if="paymentSourceDocumentLinks.length || paymentEvidenceFilesView.length"
+          class="content-panel"
+          aria-label="付款原单与附件"
+        >
+          <header class="section-heading">
+            <div>
+              <h2>原单与附件</h2>
+              <p v-if="paymentSourceDocumentLinks.some((link) => link.label === '关联结算')">
+                结算详情的「关联与审计」可继续打开关联合同原件。
+              </p>
+            </div>
+          </header>
+          <div class="chain-links">
+            <t-button
+              v-for="link in paymentSourceDocumentLinks"
+              :key="link.to"
+              variant="outline"
+              @click="openChainLink(link.to)"
+            >
+              {{ link.label === "关联合同" ? "查看关联合同原件" : "查看关联结算文件" }}
+            </t-button>
+            <t-button
+              v-if="paymentEvidenceFilesView.length"
+              variant="outline"
+              @click="activeTab = 'evidence'"
+            >
+              查看付款凭证资料
+            </t-button>
+          </div>
+        </section>
+
         <section
           v-if="paymentDetail.businessEntryHistory?.length"
           class="content-panel"
@@ -365,7 +382,7 @@
                   :theme="buttonTheme('review_approval')"
                   :variant="buttonVariant('review_approval')"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('approve')"
+                  @click="requestApproval('approve', $event)"
                 >
                   通过
                 </t-button>
@@ -374,7 +391,7 @@
                   theme="danger"
                   variant="outline"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('reject')"
+                  @click="requestApproval('reject', $event)"
                 >
                   驳回
                 </t-button>
@@ -382,7 +399,7 @@
                   v-if="paymentReviewEnabled && paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision"
                   variant="outline"
                   :loading="actionBusy === 'approval'"
-                  @click="requestApproval('return_to_applicant')"
+                  @click="requestApproval('return_to_applicant', $event)"
                 >
                   退回修改
                 </t-button>
@@ -611,7 +628,7 @@
               <t-button
                 variant="outline"
                 :loading="actionBusy === 'download'"
-                @click="requestPaymentFileDownload"
+                @click="requestPaymentFileDownload()"
               >
                 下载文件
               </t-button>
@@ -690,7 +707,20 @@
               <p>文件下载须校验权限、当前密码和下载原因，并记录审计。</p>
             </div>
           </header>
-          <EvidenceFileCards :files="paymentEvidenceFilesView" />
+          <EvidenceFileCards :files="paymentEvidenceFilesView">
+            <template #actions="{ file }">
+              <t-button
+                v-if="file.fileId && file.canDownload && isPaymentActionEnabled('download_file')"
+                size="small"
+                variant="outline"
+                :loading="actionBusy === 'download' && paymentActionForm.downloadFileId === file.fileId"
+                :disabled="Boolean(actionBusy)"
+                @click="requestPaymentFileDownload(file.fileId)"
+              >
+                下载文件
+              </t-button>
+            </template>
+          </EvidenceFileCards>
         </section>
       </section>
 
@@ -786,6 +816,28 @@
         </section>
       </section>
     </template>
+
+    <section
+      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false"
+      id="registered-payment-entry"
+      aria-label="统一实付办理"
+    >
+      <t-alert
+        v-if="registeredExecutionCapability?.supportedDomain && registeredExecutionCapability.blockedReason"
+        theme="warning"
+        :message="registeredExecutionCapability.blockedReason"
+      />
+      <t-alert
+        v-if="registeredDetailRefreshWarning"
+        theme="warning"
+        :message="registeredDetailRefreshWarning"
+      />
+      <RegisteredPaymentExecutionPanel
+        :key="routePaymentId()"
+        :payment-reference="routePaymentId()"
+        @recorded="refreshRegisteredPaymentDetail"
+      />
+    </section>
 
     <t-dialog
       v-model:visible="remainderConfirmationVisible"
@@ -888,6 +940,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   reactive,
@@ -1019,6 +1072,11 @@ interface PaymentExecutionSelection {
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const openedFromPaymentLedger = computed(() => {
+  const state = window.history.state;
+  return state?.paymentLedgerOrigin === routePaymentId() &&
+    typeof state.back === "string" && state.back.split("?")[0] === "/付款管理";
+});
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
 const paymentApprovalCapability =
@@ -1038,6 +1096,7 @@ let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
 let paymentDetailEpoch = 0;
 let paymentReviewDialogGeneration = 0;
+let paymentReviewTrigger: HTMLElement | null = null;
 let paymentReviewOperationSequence = 0;
 let paymentReviewBusyOwnerId = 0;
 let paymentReviewComponentActive = true;
@@ -1103,7 +1162,8 @@ const paymentRevisionForm = reactive({ amountYuan: "", paymentMatter: "", amount
 const paymentDetailMetaView = computed(() => paymentDetail.value?.meta ?? []);
 const paymentBaseInfoView = computed(() => paymentDetail.value?.baseInfo ?? []);
 const paymentOverviewMetaView = computed(() => paymentDetailMetaView.value.filter((item) =>
-  !["实付状态", "责任部门", "下一步动作"].includes(item.label)
+  !["责任部门", "下一步动作"].includes(item.label) &&
+  !(["审批状态", "实付状态"].includes(item.label) && item.value === paymentDetailHeaderView.value.status)
 ));
 const paymentBaseInfoUniqueView = computed(() => paymentBaseInfoView.value.filter((item) =>
   !["付款编号", "申请金额"].includes(item.label)
@@ -1158,6 +1218,11 @@ const paymentExecutionBlockMessageView = computed(
   () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
 );
 const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLinks ?? []);
+const paymentSourceDocumentLinks = computed(() =>
+  paymentDetailChainLinksView.value.filter((link) =>
+    ["关联合同", "关联结算", "关联已签结算"].includes(link.label)
+  )
+);
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
@@ -1530,6 +1595,7 @@ function clearPaymentReviewConfirmation() {
 function invalidatePaymentReviewDialog(close: boolean) {
   paymentReviewDialogGeneration += 1;
   clearPaymentReviewConfirmation();
+  paymentReviewTrigger = null;
   if (close && isPaymentReviewKind(sensitiveAction.kind)) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
@@ -1664,7 +1730,7 @@ function openSensitiveAction(
   });
 }
 
-function requestApproval(decision: PaymentApprovalReviewActionDecision) {
+function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: MouseEvent) {
   const paymentId = paymentApprovalCapability.value?.id;
   const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
   try {
@@ -1696,6 +1762,8 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision) {
     return;
   }
 
+  const trigger = event?.currentTarget;
+  paymentReviewTrigger = trigger && trigger instanceof HTMLElement ? trigger : null;
   paymentReviewDialogGeneration += 1;
   Object.assign(paymentReviewConfirmation, {
     dialogGeneration: paymentReviewDialogGeneration,
@@ -2006,14 +2074,17 @@ function confirmPaymentApprovalReturn(values: {
   });
 }
 
-function cancelPaymentApprovalReview() {
+async function cancelPaymentApprovalReview() {
   if (paymentReviewBusyOwnerId !== 0) {
     sensitiveAction.visible = true;
     sensitiveAction.error =
       "当前审批正在提交，请等待本次操作完成";
     return;
   }
+  const trigger = paymentReviewTrigger;
   invalidatePaymentReviewDialog(true);
+  await nextTick();
+  if (trigger?.isConnected) trigger.focus();
 }
 
 function requestApprovalFormDownload() {
@@ -2306,9 +2377,10 @@ function requestPaymentAssignment(kind: "transfer" | "delegate") {
   });
 }
 
-function requestPaymentFileDownload() {
+function requestPaymentFileDownload(fileId = paymentActionForm.downloadFileId) {
+  if (!isPaymentActionEnabled("download_file")) return;
   try {
-    requiredText(paymentActionForm.downloadFileId, "付款文件");
+    paymentActionForm.downloadFileId = requiredText(fileId, "付款文件");
   } catch (error) {
     setActionError(error, "请选择付款文件后重试。");
     return;

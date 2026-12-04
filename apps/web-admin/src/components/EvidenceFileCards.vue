@@ -48,6 +48,10 @@
             {{ toEvidenceFileCardView(file).disabledReason }}
           </span>
         </div>
+        <slot
+          name="actions"
+          :file="file"
+        />
       </article>
     </template>
   </div>
@@ -58,6 +62,7 @@ import { toEvidenceFileCardView } from "./evidence-file-cards.config";
 
 interface EvidenceFileCardItem {
   recordId: string;
+  fileId?: string;
   fileName: string;
   businessRef?: string;
   purpose: string;

@@ -237,7 +237,7 @@ async function main() {
   const app = module.createNestApplication();
   app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, db), new PermissionGuard(new Reflector(), db), new RetiredWriteEntryGuard());
   app.useGlobalPipes(req(path.join(root, "services/api/dist/validation/api-validation.js")).createApiValidationPipe());
-  app.use(req("express").json());
+  app.useBodyParser("json");
   app.use((request, response, next) => {
     if (request.method === "GET" && request.path === "/__grid_fixture/health") return response.json({ status: "synthetic_http_only", pid: process.pid });
     if (request.method === "GET" && request.path === "/__grid_fixture/session") return response.json(request.query.actor === "prior-owner" ? otherSession : session);

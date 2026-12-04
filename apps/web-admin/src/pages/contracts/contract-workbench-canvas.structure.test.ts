@@ -46,7 +46,7 @@ describe("contract workbench document canvas structure", () => {
     expect(pageSource).toMatch(/<t-radio-button\s+value="document">/u);
     expect(pageSource).toMatch(/<t-radio-button\s+value="data">/u);
     expect(pageSource).toContain("'mobile-pane-hidden': mobileWorkbenchPane !== 'document'");
-    expect(pageSource).toContain("'mobile-pane-hidden': mobileWorkbenchPane !== 'data'");
+    expect(pageSource).toContain("'mobile-pane-hidden': mobileWorkbenchPane === 'document'");
     expect(pageSource).not.toMatch(/v-if="mobileWorkbenchPane === '(?:document|data)'"/u);
     expect(pageSource).toMatch(
       /@container jg-page \(max-width: 840px\)[\s\S]*\.mobile-pane-switch[\s\S]*\.mobile-pane-hidden/u
@@ -113,9 +113,8 @@ describe("contract workbench document canvas structure", () => {
   });
 
   it("replaces the two-column shell with focus editing governed by the aggregate draft", () => {
-    expect(pageSource).toMatch(
-      /ContractBillFocusEditor[\s\S]*v-else-if="!exactVersionError"[\s\S]*class="shell-body"/u
-    );
+    expect(pageSource).toMatch(/v-show="draftWorkbenchLayout \|\| !focusedBillKey"\s+class="shell-body"/u);
+    expect(pageSource).toContain('v-if="!exactVersionError && focusedBill"');
     expect(pageSource).toContain("dirty: isDirty.value");
     expect(pageSource).toContain("saveState: saveState.value");
     expect(pageSource).not.toContain("billEditorDirty");

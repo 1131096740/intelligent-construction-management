@@ -18,8 +18,8 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain('title="付款工作台"');
     expect(workbench).toContain('id="create-payment-title"');
     expect(workbench).toContain("新建付款申请");
-    expect(ledger).toContain('title="付款管理"');
-    expect(ledger).toContain("<h2>付款台账</h2>");
+    expect(ledger).toContain('title="付款台账"');
+    expect(ledger).toContain("<h2>付款记录</h2>");
     expect(ledger).toContain('path: "/付款工作台"');
     expect(ledger).not.toContain("createPaymentRequest");
     expect(ledger).not.toContain("createForm");

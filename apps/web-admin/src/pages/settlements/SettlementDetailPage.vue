@@ -1,5 +1,5 @@
 <template>
-  <section class="settlement-detail-page">
+  <section class="settlement-detail-page jg-responsive-flow">
     <BusinessDetailHeader
       :business-code="settlementDetailHeaderView.businessCode"
       :title="settlementDetailHeaderView.title"
@@ -93,6 +93,53 @@
         class="tab-content"
         aria-label="结算概览"
       >
+        <section class="content-panel content-panel--plain overview-grid">
+          <div class="overview-section">
+            <header class="section-heading">
+              <div>
+                <h2>结算摘要</h2>
+              </div>
+            </header>
+            <dl class="info-list">
+              <div
+                v-for="item in settlementBaseInfoUniqueView"
+                :key="item.label"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="overview-section">
+            <header class="section-heading">
+              <div>
+                <h2>生效进度</h2>
+              </div>
+            </header>
+            <div class="flow-list">
+              <div
+                v-for="step in settlementEffectivenessStepsView"
+                :key="step.label"
+                class="flow-row"
+              >
+                <span
+                  :class="['flow-dot', `flow-dot--${step.tone}`]"
+                  aria-hidden="true"
+                />
+                <span>{{ step.label }}</span>
+                <t-tag
+                  size="small"
+                  :theme="tagTheme(step.tone)"
+                  variant="light"
+                >
+                  {{ step.status }}
+                </t-tag>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="content-panel content-panel--plain">
           <header class="section-heading">
             <div>
@@ -145,55 +192,6 @@
                 :readonly="true"
               />
             </section>
-          </div>
-        </section>
-
-        <section class="content-panel overview-grid">
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>基础信息</h2>
-                <p>展示关联合同、结算性质和创建信息。</p>
-              </div>
-            </header>
-            <dl class="info-list">
-              <template
-                v-for="item in settlementBaseInfoUniqueView"
-                :key="item.label"
-              >
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </template>
-            </dl>
-          </div>
-
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>生效进度</h2>
-                <p>审批、签章上传、主管确认与生效分开记录。</p>
-              </div>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in settlementEffectivenessStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  :class="['flow-dot', `flow-dot--${step.tone}`]"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -1311,6 +1309,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .settlement-detail-page {
   display: grid;
+  container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   min-width: 0;
@@ -1404,7 +1403,7 @@ onBeforeUnmount(() => {
 
 .overview-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--jg-space-xl);
 }
 
@@ -1431,9 +1430,20 @@ onBeforeUnmount(() => {
 
 .info-list {
   display: grid;
-  grid-template-columns: var(--jg-layout-detail-info-label-width) 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--jg-space-md) var(--jg-space-lg);
   margin: 0;
+}
+
+.info-list > div {
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+}
+
+.info-list dd,
+.meta-grid dd {
+  overflow-wrap: anywhere;
 }
 
 .flow-list {
@@ -1725,9 +1735,25 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 980px) {
+@container (max-width: 850px) {
   .meta-grid,
-  .overview-grid,
+  .info-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 580px) {
+  .meta-grid,
+  .info-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 980px) {
   .payable-calculation,
   .rule-list,
   .detail-loading-skeleton__grid {

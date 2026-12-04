@@ -96,6 +96,17 @@ if voucher:
         'services/api/prisma/task16-schema205-scope.cjs','services/api/prisma/testdata/historical-qualification-schema.cjs',
         'services/api/src/clearing/clearing.service.ts',
         'services/api/src/contract/contract-direct-archive-runtime.ts'))
+    ui_drift=json.loads((plan/'onboarding-354-source-drift.json').read_text())
+    history_expense_page='apps/web-admin/src/pages/projects/HistoryExpensePage.vue'
+    for name,expected in ui_drift.items():
+        sealed_ui=name in old['files'] and name not in original_353_drift
+        reviewed_additional_ui=name==history_expense_page and name in additional
+        if (not name.startswith('apps/web-admin/') or not (sealed_ui or reviewed_additional_ui) or
+                name.endswith(('.test.cjs','.test.ts','.spec.ts')) or not re.fullmatch('[0-9a-f]{64}',expected)):
+            raise SystemExit('ONBOARDING_354_CANDIDATE_PIN '+name)
+        value=candidate_values[name] if sealed_ui else candidate_digest(name)
+        if value!=expected:
+            raise SystemExit('ONBOARDING_354_CANDIDATE_PIN '+name)
     for name,value in candidate_values.items():
         if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=original_353_drift.get(name,old['files'][name]):
             preserved=subprocess.check_output(['git','-C',str(root),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+name])
@@ -105,10 +116,12 @@ if voucher:
             test_overrides[name]=preserved
             candidate_values[name]=expected
             value=expected
-        if value!=old['files'][name] and name not in original_353_drift and name not in runtime_files and migrations.get(name)!=value:
+        if (value!=old['files'][name] and name not in original_353_drift and name not in ui_drift and
+                name not in runtime_files and migrations.get(name)!=value):
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
     expected_drift={name:value for name,previous in old['files'].items() if (value:=candidate_values[name])!=previous}
-    for name,expected in list(additional.items()):
+    for name,historical_digest in list(additional.items()):
+        expected=ui_drift.get(name,historical_digest)
         value=candidate_digest(name)
         if name.endswith(('.test.cjs','.test.ts','.spec.ts')) and value!=expected:
             preserved=subprocess.check_output(['git','-C',str(root),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+name])

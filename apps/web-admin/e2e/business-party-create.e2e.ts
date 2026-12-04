@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { expectNoDocumentHorizontalOverflow } from "./helpers/responsive-assertions";
 
 const RECOVERY_STORAGE_KEY = "jgzg.business-party.create.recovery.v1";
 const VALID_CODE = "91350211M000100Y46";
@@ -37,7 +38,7 @@ function json(route: Route, body: unknown, status = 200) {
   });
 }
 
-async function installApiHarness(page: Page, scenario: Scenario = {}, roleKeys = ["contract_staff"]) {
+async function installApiHarness(page: Page, scenario: Scenario = {}, roleKeys = ["comprehensive_director"]) {
   const requests: RecordedRequest[] = [];
   let probeCount = 0;
   let createCount = 0;
@@ -103,9 +104,18 @@ async function installApiHarness(page: Page, scenario: Scenario = {}, roleKeys =
     }
 
     if (pathname === "/business-parties/create-capability") {
-      return roleKeys.some((role) => role === "contract_staff" || role === "contract_director")
+      return roleKeys.some((role) => role === "comprehensive_director" || role === "chairman")
         ? json(route, { availableActions: ["business_party.create"] })
         : json(route, { message: "当前账号无权创建合作单位" }, 403);
+    }
+
+    if (pathname === "/business-parties/party-e2e/maintenance-capability") {
+      return roleKeys.some((role) => role === "comprehensive_director" || role === "chairman")
+        ? json(route, {
+            availableActions: ["update_business_party", "update_business_party_status"],
+            definition: definition()
+          })
+        : json(route, { message: "当前账号无权维护合作单位" }, 403);
     }
 
     if (pathname === "/business-parties/creation-result") {
@@ -115,7 +125,14 @@ async function installApiHarness(page: Page, scenario: Scenario = {}, roleKeys =
     }
 
     if (pathname === "/business-parties" && request.method() === "GET") {
-      return json(route, []);
+      return json(route, [{
+        id: "party-e2e",
+        name: "验收合作单位",
+        unifiedSocialCreditCode: VALID_CODE,
+        createdAt: "2026-08-25T00:00:00.000Z",
+        updatedAt: "2026-08-26T00:00:00.000Z",
+        status: "active"
+      }]);
     }
 
     if (pathname === "/business-entry-definitions/business_party") {
@@ -227,9 +244,17 @@ async function installApiHarness(page: Page, scenario: Scenario = {}, roleKeys =
           id: "party-e2e",
           name: "验收合作单位",
           unifiedSocialCreditCode: VALID_CODE,
-          createdByName: "合同经办人"
+          status: "active",
+          createdByName: "合同经办人",
+          createdAt: "2026-08-25T00:00:00.000Z"
         },
-        versions: []
+        versions: [{
+          id: "party-e2e-v1",
+          versionNo: 1,
+          snapshot: { name: "验收合作单位", unifiedSocialCreditCode: VALID_CODE },
+          createdByName: "合同经办人",
+          createdAt: "2026-08-25T00:00:00.000Z"
+        }]
       });
     }
 
@@ -277,12 +302,20 @@ function requestNames(requests: RecordedRequest[]) {
 test.describe("#210 合作单位创建非生产动态验收", () => {
   test.setTimeout(60_000);
 
-  test("允许角色按 probe、submission、validate、freeze、create 顺序提交", async ({ page }) => {
+  test("允许角色按 probe、submission、validate、freeze、create 顺序提交", async ({ page }, testInfo) => {
     const requests = await installApiHarness(page, { createResult: "success" });
     await openCreatePage(page);
     await fillValidForm(page);
+    for (const width of [1366, 820, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoDocumentHorizontalOverflow(page);
+      await page.screenshot({ path: testInfo.outputPath(`business-party-create-${width}.png`), fullPage: true });
+    }
     await confirmCreate(page);
     await page.waitForURL("**/business-parties/party-e2e");
+    await expect(page.getByRole("button", { name: "修改资料" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "停用", exact: true })).toBeEnabled();
+    await expect(page.getByRole("heading", { name: "版本历史" })).toBeVisible();
 
     const names = requestNames(requests);
     expect(names.filter((name) => name === "POST /business-entry-definitions/business-party/create/probe"))
@@ -318,6 +351,46 @@ test.describe("#210 合作单位创建非生产动态验收", () => {
     await expect(page.getByRole("heading", { name: "合作单位档案" })).toBeVisible();
     await expect(page.getByRole("button", { name: "新建合作单位" })).toHaveCount(0);
     expect(requestNames(requests)).toContain("GET /business-parties/create-capability");
+  });
+
+  test("中英文合作单位入口在手机可核对信用代码和版本", async ({ page }, testInfo) => {
+    await installApiHarness(page, {}, ["finance_staff"]);
+    for (const width of [1366, 820, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const path of ["/合作单位档案", "/business-parties"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { name: "合作单位档案" })).toBeVisible();
+        await page.getByPlaceholder("名称 / 统一社会信用代码").fill(VALID_CODE);
+        const lookup = page.waitForResponse((response) => new URL(response.url()).searchParams.get("query") === VALID_CODE);
+        await page.getByRole("button", { name: "查询" }).click();
+        expect((await lookup).ok()).toBe(true);
+        await expect(page.getByText(VALID_CODE, { exact: true })).toBeVisible();
+        await expectNoDocumentHorizontalOverflow(page);
+        if (path === "/合作单位档案") {
+          await page.screenshot({ path: testInfo.outputPath(`business-party-list-${width}.png`), fullPage: true });
+        }
+        if (width === 390) {
+          const mobileRow = page.getByRole("listitem").filter({ hasText: "验收合作单位" });
+          await expect(mobileRow).toContainText("启用");
+          await mobileRow.getByRole("link", { name: "验收合作单位" }).click();
+          await expect(page).toHaveURL(/business-parties\/party-e2e$/);
+        }
+      }
+      for (const path of ["/合作单位档案/party-e2e", "/business-parties/party-e2e"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { name: "验收合作单位" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "企业资料" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "版本历史" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "修改资料" })).toHaveCount(0);
+        await expectNoDocumentHorizontalOverflow(page);
+        await page.getByRole("button", { name: "返回档案" }).click();
+        await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname))
+          .toBe(path.slice(0, path.lastIndexOf("/")));
+      }
+      await page.goto("/business-parties/party-e2e");
+      await expect(page.getByRole("heading", { name: "版本历史" })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`business-party-detail-${width}.png`), fullPage: true });
+    }
   });
 
   test("无效资料零写入", async ({ page }) => {

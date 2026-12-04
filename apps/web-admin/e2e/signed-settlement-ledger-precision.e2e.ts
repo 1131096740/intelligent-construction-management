@@ -36,6 +36,7 @@ const rows = [
 
 for (const [label, viewport] of [
   ["电脑", { width: 1440, height: 900 }],
+  ["平板", { width: 820, height: 1024 }],
   ["手机", { width: 390, height: 844 }]
 ] as const) {
   test(`${label}结算台账显示已复核负数四位金额并按查询条件下载`, async ({ page }, testInfo) => {
@@ -70,6 +71,8 @@ for (const [label, viewport] of [
     await expect(page.getByRole("heading", { name: "结算台账" })).toBeVisible();
     const search = page.getByPlaceholder("结算编号、合同或业务双方");
     await search.fill(keyword);
+    await expect(page.getByText("排序", { exact: true })).toBeHidden();
+    await page.getByRole("button", { name: "筛选", exact: true }).click();
     await page.locator("label").filter({ hasText: "排序" }).locator(".t-select").click();
     await page.getByText("复核日期从早到晚", { exact: true }).click();
     const listRequest = page.waitForRequest(request => {
@@ -84,8 +87,14 @@ for (const [label, viewport] of [
     await expect(offsetRow.getByText("已复核", { exact: true })).toBeVisible();
     const amount = offsetRow.getByText("¥-25.5001", { exact: true });
     await expect(amount).toBeVisible();
-    await amount.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("confirmed-offset.png") });
+    if (label === "手机") {
+      await expect(amount).toBeInViewport({ ratio: 1 });
+      await expect(offsetRow.getByText("JS-421-PRECISION-OFFSET")).toBeInViewport({ ratio: 1 });
+      await expect(offsetRow.getByText("已复核", { exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("row").filter({ hasText: /JS-421-PRECISION(?!-OFFSET)/ })
+        .getByText("¥1234567890123456.7890", { exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    await page.screenshot({ path: testInfo.outputPath(`signed-ledger-${viewport.width}.png`), fullPage: true });
 
     // An unsubmitted edit must not replace the filter whose rows are on screen.
     await search.fill("未提交的筛选");

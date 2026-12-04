@@ -89,7 +89,7 @@ describe("settlement creation workbench structure", () => {
     expect(routes).toContain('path: "结算工作台"');
     expect(routes).toContain('/HistoricalSettlementDraftPage.vue');
     expect(page).toContain("<h1>结算工作台</h1>");
-    expect(ledger).toMatch(/id="settlement-ledger-title">\s*结算台账\s*<\/h2>/);
+    expect(ledger).toMatch(/id="settlement-ledger-title">\s*结算记录\s*<\/h2>/);
     expect(ledger).toContain("router.push('/结算工作台/已签登记')");
     expect(ledger).not.toContain("amountYuan");
   });

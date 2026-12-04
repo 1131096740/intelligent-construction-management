@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { expectNoDocumentHorizontalOverflow } from "./helpers/responsive-assertions";
 
 const { Workbook } = createRequire(new URL("../../../services/api/package.json", import.meta.url))(
   "exceljs"
@@ -248,7 +250,7 @@ test("历史费用原粘贴预检、逐行核实、主管复核、入账和更�
   expect(fixture.pasteRequests()).toBe(1);
   expect(fixture.writes).toEqual([]);
 
-  await page.getByRole("cell", { name: batchNo, exact: true }).click();
+  await page.getByRole("button", { name: "查看批次", exact: true }).click();
   await expect(page.getByText(`批次 ${batchNo}`, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "核实", exact: true }).click();
   const dialog = page.locator(".t-dialog:visible");
@@ -283,6 +285,28 @@ test("历史费用原粘贴预检、逐行核实、主管复核、入账和更�
     } }
   ]);
   expect(fixture.unknownRequests).toEqual([]);
+});
+
+test("三端能读取原历史费用批次，手机打开相同的逐行核实", async ({ page }, testInfo) => {
+  const fixture = await openHistoryExpense(page, { startsWithDraft: true });
+  const evidence = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const record = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: batchNo });
+    await expect(record).toBeVisible();
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: join(evidence, `历史费用核实入账-${width}.png`), fullPage: true });
+  }
+  const record = page.getByRole("article").filter({ hasText: batchNo });
+  await record.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, "历史费用核实入账-批次列表-390.png") });
+  await record.getByRole("button", { name: "查看批次" }).click();
+  await expect(page.getByText(`批次 ${batchNo}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "核实", exact: true })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await page.getByRole("button", { name: "核实", exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, "历史费用核实入账-批次核实-390.png") });
+  expect(fixture.writes).toEqual([]);
 });
 
 

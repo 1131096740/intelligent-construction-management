@@ -7,7 +7,7 @@
     <template #header>
       <div class="panel-head">
         <div>
-          <strong>财务侧资料</strong>
+          <strong>{{ moneySummary?.relationship === "upward" ? "历史实收核对" : "历史实付核对" }}</strong>
           <span>财务侧修订 v{{ revision }} · 依据合同 v{{ basedOnContractRevision }}/基线 v{{ basedOnFinanceBasisRevision }}</span>
         </div>
         <t-tag :theme="basisTone">
@@ -21,9 +21,9 @@
       class="money-summary"
       data-testid="contract-takeover-money-summary"
     >
-      <span>历史已付合计：{{ centsTextToYuanText(moneySummary.historicalPaidTotalCents) }} 元</span>
+      <span v-if="moneySummary.relationship !== 'upward'">历史已付合计：{{ centsTextToYuanText(moneySummary.historicalPaidTotalCents) }} 元</span>
       <span>历史累计结算：{{ centsTextToYuanText(moneySummary.historicalSettledCents) }} 元</span>
-      <span>超付/预付：{{ centsTextToYuanText(moneySummary.historicalOverpaidCents) }} 元（{{ moneySummary.historicalOverpaymentLabel }}）</span>
+      <span v-if="moneySummary.relationship !== 'upward'">超付/预付：{{ centsTextToYuanText(moneySummary.historicalOverpaidCents) }} 元（{{ moneySummary.historicalOverpaymentLabel }}）</span>
       <span v-if="moneySummary.relationship === 'upward'">
         对上历史实收：{{ centsTextToYuanText(moneySummary.historicalReceiptsCents) }} 元；
         超收：{{ centsTextToYuanText(moneySummary.historicalOverReceivedCents) }} 元

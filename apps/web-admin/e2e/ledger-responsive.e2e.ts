@@ -275,12 +275,16 @@ test("合同与结算正式台账在各视口独立查询", async ({ page }) => 
 
     await page.goto("/结算台账");
     await expect(page.getByRole("heading", { name: "结算台账" })).toBeVisible();
-    await expect(page.getByText("JS-2026-018", { exact: true })).toBeVisible();
-    await expect(page.getByText("¥1200.0050", { exact: true })).toBeVisible();
+    const formalRow = page.getByRole("row").filter({ hasText: "JS-2026-018" });
+    await expect(formalRow.getByText("JS-2026-018", { exact: true })).toBeVisible();
+    await expect(formalRow.getByText("¥1200.0050", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "已签结算登记" })).toHaveCount(0);
+    await expect(formalRow.getByRole("link", { name: "查看原单" })).toHaveCount(0);
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
-    await expectHorizontalScrollOwnerIfNeeded(page.locator(".jg-table-region .t-table__content"));
+    if (viewport.width > 720) {
+      await expectHorizontalScrollOwnerIfNeeded(page.locator(".jg-table-region .t-table__content"));
+    }
   }
   expect(contractQueries).toHaveLength(responsiveViewports.length);
   expect(contractQueries.every(query => query.get("view") === "formal_ledger" &&

@@ -46,6 +46,7 @@ const dateTo = ref("");
 const keyword = ref("");
 const tableSort = ref<PersonalTableSort | null>(null);
 const showColumnSettings = ref(false);
+const advancedFiltersOpen = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
@@ -310,14 +311,21 @@ onMounted(() => void load());
   <JgWorkbenchShell
     class="jg-responsive-ledger general-procurement-ledger"
     title="综合采购台账"
-    description="按项目、日期、状态和关键字查看综合采购；草稿留在申请办理，已提交单据按状态进入台账。导出与列表使用同一筛选与可见范围。"
+    description="查看综合采购申请、实际采购和历史归档进度。"
   >
     <template #actions>
       <t-button
         v-if="canCreate"
+        theme="primary"
         @click="createVisible = true"
       >
         新建综合采购申请
+      </t-button>
+      <t-button
+        variant="outline"
+        @click="openExport"
+      >
+        导出当前筛选
       </t-button>
       <t-button
         theme="default"
@@ -325,12 +333,6 @@ onMounted(() => void load());
         @click="load(currentPage)"
       >
         刷新
-      </t-button>
-      <t-button
-        variant="outline"
-        @click="openExport"
-      >
-        导出当前筛选
       </t-button>
     </template>
 
@@ -342,30 +344,6 @@ onMounted(() => void load());
             v-model="projectFilter"
             :options="[{ label: '全部项目', value: '' }, ...(options?.projects ?? []).map((project) => ({ label: project.name, value: project.id }))]"
             placeholder="全部项目"
-          />
-        </label>
-        <label>
-          <span>状态</span>
-          <t-select
-            v-model="statusFilter"
-            :options="statusOptions"
-            aria-label="申请状态"
-          />
-        </label>
-        <label>
-          <span>开始日期</span>
-          <t-date-picker
-            v-model="dateFrom"
-            value-type="YYYY-MM-DD"
-            clearable
-          />
-        </label>
-        <label>
-          <span>结束日期</span>
-          <t-date-picker
-            v-model="dateTo"
-            value-type="YYYY-MM-DD"
-            clearable
           />
         </label>
         <label class="procurement-filters__keyword">
@@ -384,6 +362,15 @@ onMounted(() => void load());
           查询
         </t-button>
         <t-button
+          class="procurement-filters__toggle"
+          variant="outline"
+          :aria-expanded="advancedFiltersOpen"
+          aria-controls="general-procurement-advanced-filters"
+          @click="advancedFiltersOpen = !advancedFiltersOpen"
+        >
+          {{ advancedFiltersOpen ? "收起筛选" : "筛选" }}
+        </t-button>
+        <t-button
           variant="text"
           @click="resetFilters"
         >
@@ -395,6 +382,36 @@ onMounted(() => void load());
         >
           {{ showColumnSettings ? "收起列设置" : "列设置" }}
         </t-button>
+        <div
+          id="general-procurement-advanced-filters"
+          class="procurement-filters__advanced"
+          :class="{ 'procurement-filters__advanced--collapsed': !advancedFiltersOpen }"
+        >
+          <label>
+            <span>状态</span>
+            <t-select
+              v-model="statusFilter"
+              :options="statusOptions"
+              aria-label="申请状态"
+            />
+          </label>
+          <label>
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="dateFrom"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+          <label>
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="dateTo"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+        </div>
       </div>
       <LedgerColumnSettings
         v-if="showColumnSettings"
@@ -413,7 +430,10 @@ onMounted(() => void load());
       theme="info"
       message="当前账号暂不能发起采购申请，请联系综合部核对账号状态。"
     />
-    <p>共 {{ total }} 条 · 第 {{ currentPage }} 页</p>
+    <header class="procurement-results-heading">
+      <h2>采购记录</h2>
+      <p>共 {{ total }} 条 · 第 {{ currentPage }} 页</p>
+    </header>
 
     <JgResultState
       :loading="loading"
@@ -472,6 +492,7 @@ onMounted(() => void load());
 
     <t-space
       v-if="total > pageSize"
+      class="procurement-pagination"
       break-line
     >
       <t-button
@@ -523,40 +544,52 @@ onMounted(() => void load());
   min-width: 0;
 }
 
-.procurement-filters {
+.procurement-filters,
+.procurement-filters__advanced {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm) var(--jg-space-md);
   align-items: flex-end;
 }
-
+.procurement-filters__advanced {
+  flex-basis: 100%;
+  min-width: 0;
+}
 .procurement-filters label {
   display: grid;
   gap: var(--jg-space-xs);
   flex: 1 1 var(--jg-control-width-md);
-  min-width: 140px;
+  min-width: 0;
 }
-
-.procurement-filters label > span {
+.procurement-filters label > span,
+.procurement-results-heading p {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
 }
-
-.procurement-filters__keyword {
-  flex: 2 1 260px;
-}
-
-.procurement-columns {
+.procurement-filters .procurement-filters__keyword { flex: 2 1 var(--jg-layout-list-filter-keyword-min-width); }
+.procurement-filters__toggle { display: none; }
+.procurement-results-heading {
   display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-lg);
 }
+.procurement-results-heading h2,
+.procurement-results-heading p { margin: 0; }
+.procurement-results-heading h2 { font-size: var(--jg-font-size-section-title); }
+.procurement-pagination { margin-top: var(--jg-space-md); }
 
 .procurement-error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 720px) {
+  .procurement-filters .procurement-filters__keyword,
+  .procurement-filters label { flex-basis: 100%; }
+  .procurement-filters__toggle { display: inline-flex; }
+  .procurement-filters__advanced--collapsed { display: none; }
 }
 </style>

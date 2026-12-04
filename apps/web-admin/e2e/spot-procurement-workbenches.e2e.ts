@@ -9,6 +9,7 @@ import {
 
 const now = "2026-07-18T08:00:00.000Z";
 const project = { id: "project-1", code: "XM-001", name: "一号项目" };
+const procurementViewports = [{ width: 1366, height: 900 }, { width: 820, height: 960 }, { width: 390, height: 844 }];
 const handler = { id: "handler-1", name: "物资员甲" };
 const applicant = { id: "applicant-1", name: "申请人甲" };
 const approval = {
@@ -457,6 +458,35 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
     fullPage: true
   });
 
+  for (const viewport of procurementViewports.slice(1)) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `spot-procurement-workbench-${viewport.width}.png`), fullPage: true });
+  }
+  const mobileProcurement = page.getByRole("article").filter({ hasText: "LXCG-E2E-001" });
+  await expect(mobileProcurement.getByRole("button", { name: "填写付款申请" })).toBeVisible();
+  await mobileProcurement.getByRole("link", { name: "查看采购详情" }).click();
+  await expect(page.getByRole("heading", { name: "一号项目", exact: true })).toBeVisible();
+  await page.locator(".t-tabs").getByText("材料与附件", { exact: true }).click();
+  const material = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "免烧砖", exact: true }) });
+  await expect(material.getByText("数量", { exact: true })).toBeVisible();
+  await expect(material.getByText("1000", { exact: true })).toBeVisible();
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `spot-procurement-detail-materials-${viewport.width}.png`), fullPage: true });
+  }
+  await page.getByRole("link", { name: "返回零星采购工作台" }).click();
+  await mobileProcurement.getByRole("button", { name: "填写付款申请" }).click();
+  await expect(page.getByRole("heading", { name: "项目零星付款申请单" })).toBeVisible();
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `spot-procurement-payment-detail-${viewport.width}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/零星采购工作台");
+
   await page.getByRole("button", { name: "新建采购申请" }).click();
   await page.getByRole("button", { name: "采购申请填写说明" }).hover();
   await expect(page.getByText("采购申请单号会在保存草稿时由系统自动生成。")).toBeVisible();
@@ -531,6 +561,13 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   const mobilePayment = page.locator("article.business-mobile-card").filter({ hasText: "LXFK-E2E-001" });
   await expect(mobilePayment).toBeVisible();
   await expect(mobilePayment.getByText("实付 ¥2,200.00 / 退款 ¥0.00 / 剩余 ¥2,200.00", { exact: true })).toBeVisible();
+  const paymentFilters = page.getByRole("button", { name: "筛选", exact: true });
+  await expect(paymentFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeHidden();
+  await paymentFilters.click();
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeVisible();
+  await page.getByRole("button", { name: "收起筛选", exact: true }).click();
+  await expect(page.getByPlaceholder("付款编号、采购编号或商户")).toBeHidden();
   await page.screenshot({
     path: path.join(testInfo.outputDir, "spot-procurement-payment-workbench-390x844.png"),
     fullPage: true
@@ -557,6 +594,107 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   await page.goto("/零星采购收货/procurement-1");
   await expect(page.getByText("历史收货明细", { exact: true })).toBeVisible();
   await expect(page.getByText("发票是整张付款申请的可选附件", { exact: true })).toBeVisible();
+});
+
+test("returns from a historical receipt to the same ledger page and filter on mobile", async ({ page }, testInfo) => {
+  await mockLogin(page);
+  await page.route("**/api/spot-procurements**", (route) => {
+    const url = new URL(route.request().url());
+    const pageNumber = Number(url.searchParams.get("page"));
+    const body = url.pathname.endsWith("/receipt")
+      ? receiptDetail()
+      : url.pathname.endsWith("/procurement-1")
+        ? procurementDetail()
+        : {
+            items: [procurementListRow()],
+            pagination: { page: pageNumber || 1, pageSize: 20, total: 21, totalPages: 2 }
+          };
+    return route.fulfill({ json: body });
+  });
+  await page.route("**/api/spot-procurement-payments/payment-1", (route) => route.fulfill({ json: paymentDetail() }));
+  await page.goto("/login");
+  await page.getByPlaceholder("请输入手机号").fill("13900000000");
+  await page.getByPlaceholder("请输入密码").fill("Spot@2026");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/收货确认工作台?status=approved_in_progress&page=2");
+  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "LXCG-E2E-001" }).getByText("批准数量")).toBeVisible();
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `receipt-ledger-${viewport.width}.png`), fullPage: true });
+  }
+  await page.getByRole("button", { name: "查看历史收货" }).click();
+  await expect(page.getByRole("heading", { name: /一号项目.*历史收货/u })).toBeVisible();
+  await expect(page.getByText("历史收货明细", { exact: true })).toBeVisible();
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `receipt-detail-${viewport.width}.png`), fullPage: true });
+  }
+  await expect(page.getByRole("link", { name: "返回历史收货记录" })).toBeVisible();
+  const ledgerRead = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/spot-procurements") && url.searchParams.get("surface") === "receipt"
+      && url.searchParams.get("status") === "approved_in_progress" && url.searchParams.get("page") === "2";
+  });
+  await page.getByRole("link", { name: "返回历史收货记录" }).click();
+  await ledgerRead;
+  await expect(page.getByRole("heading", { name: "历史收货记录" })).toBeVisible();
+});
+
+test("opens the current general procurement request from its responsive ledger", async ({ page }, testInfo) => {
+  await mockLogin(page);
+  const request = {
+    id: "general-1", code: "ZHC-E2E-001", projectId: project.id, projectName: project.name,
+    companyEntityId: "company-1", companyName: "测试承担公司", applicantName: "申请人甲",
+    categoryLabel: "运输服务", reason: "临时运输服务", requestProtocolVersion: 2,
+    status: "approved_pending_procurement", statusLabel: "待综合部采购", currentNodeName: "综合部采购",
+    requestedAmountCents: null, estimatedAmount: "0", updatedAt: now, approvals: [], submissions: [], payments: []
+  };
+  await page.route("**/api/general-procurements?*", (route) => route.fulfill({
+    json: { items: [request], total: 1, page: 1, pageSize: 20 }
+  }));
+  await page.route("**/api/general-procurements/create-options", (route) => route.fulfill({
+    json: { canCreate: true, projects: [project], companies: [] }
+  }));
+  await page.route("**/api/general-procurements/general-1", (route) => route.fulfill({ json: request }));
+  await page.route("**/api/actual-purchase-batches?*", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/approval-forms/general_procurement/general-1/capability", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.goto("/login");
+  await page.getByPlaceholder("请输入手机号").fill("13900000000");
+  await page.getByPlaceholder("请输入密码").fill("Spot@2026");
+  await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/u);
+
+  await page.goto("/综合采购申请");
+  await expect(page.getByRole("heading", { name: "综合采购台账" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "新建综合采购申请" })).toBeVisible();
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `general-procurement-ledger-${viewport.width}.png`), fullPage: true });
+  }
+  const mobileFilters = page.getByRole("button", { name: "筛选", exact: true });
+  await expect(mobileFilters).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("开始日期", { exact: true })).toBeHidden();
+  await mobileFilters.click();
+  await expect(page.getByText("开始日期", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "查看申请", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "综合采购申请", exact: true })).toBeVisible();
+  await expect(page.getByText("采购需求清单", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 元", { exact: true })).toBeVisible();
+  await expect(page.getByText("付款进度", { exact: true })).toHaveCount(0);
+  for (const viewport of procurementViewports) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(testInfo.outputDir, `general-procurement-detail-${viewport.width}.png`), fullPage: true });
+  }
+  await page.getByRole("link", { name: "返回综合采购申请" }).click();
+  await expect(page.getByRole("heading", { name: "综合采购台账" })).toBeVisible();
 });
 
 test("renders the seven trial roles from server tasks without privileged cross-role actions", async ({ browser }) => {

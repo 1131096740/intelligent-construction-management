@@ -29,6 +29,8 @@ import {
   type HistoryExpenseRowReadModel
 } from "../../api/history-expense.api";
 import { centsTextToYuanText } from "../../lib/money";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
 const auth = useAuthStore();
 const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role =>
@@ -47,6 +49,20 @@ const companyOptions = computed(() => companies.value.map(company => ({
 })));
 const capability = ref<HistoryExpenseCapability | null>(null);
 const batches = ref<HistoryExpenseBatchListItem[]>([]);
+const mobile = usePersonnelMobile();
+const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row => ({
+  id: row.id,
+  title: row.batchNo,
+  status: row.statusLabel,
+  tone: statusTone(row.status),
+  facts: [
+    { label: "总行数", value: String(row.totalRows) },
+    { label: "已入账", value: String(row.activatedRows) },
+    { label: "待核对", value: String(row.pendingRows) },
+    { label: "创建时间", value: row.createdAt ?? "—" }
+  ],
+  nextAction: "查看批次"
+})));
 const detail = ref<HistoryExpenseBatchReadModel | null>(null);
 const precheck = ref<HistoryExpensePrecheckResult | null>(null);
 const pasteText = ref("");
@@ -148,7 +164,8 @@ const batchColumns = [
   { colKey: "totalRows", title: "总行数", width: 90, align: "right" as const },
   { colKey: "activatedRows", title: "已入账", width: 90, align: "right" as const },
   { colKey: "pendingRows", title: "待核对", width: 90, align: "right" as const },
-  { colKey: "createdAt", title: "创建时间", width: 170 }
+  { colKey: "createdAt", title: "创建时间", width: 170 },
+  { colKey: "actions", title: "操作", width: 110 }
 ];
 
 function amount(cents: string | null | undefined) {
@@ -610,7 +627,7 @@ onMounted(loadProjects);
       </p>
     </t-card>
 
-    <t-card v-if="selectedScope && capability?.actions.manage" class="panel" title="批量登记历史费用">
+    <t-card v-if="selectedScope && capability?.actions.manage" class="panel jg-table-region" title="批量登记历史费用">
       <p class="helper-text">
         每行一条，列顺序：业务编号 / 发生日期 / 用途 / 类别 / 金额 / 付款情况 / 已付金额 / 付款公司 / 收款方 / 承担公司 / 已有依据。
         可使用 Excel 模板或直接粘贴（Tab 分隔）。付款公司可留空，待核对不影响费用与实付确认。
@@ -659,6 +676,8 @@ onMounted(loadProjects);
           :columns="columns"
           :data="precheck.rows"
           :loading="actionLoading"
+          :scroll="{ x: 1680 }"
+          :horizontal-scroll-affixed-bottom="true"
         >
           <template #rowNo="{ row }">{{ excelPreview?.worksheetRows[row.rowNo - 1] ?? row.rowNo }}</template>
           <template #purpose="{ row }">{{ row.values.purpose }}</template>
@@ -690,8 +709,17 @@ onMounted(loadProjects);
       </div>
     </t-card>
 
-    <t-card class="panel" title="历史费用批次">
+    <t-card class="panel jg-table-region" title="历史费用批次">
+      <div v-if="mobile" class="batch-mobile-list">
+        <BusinessMobileCards
+          :items="mobileBatches"
+          :loading="loading"
+          empty-text="暂无历史费用批次"
+          @open="openBatch"
+        />
+      </div>
       <t-table
+        v-else
         row-key="id"
         size="small"
         :columns="batchColumns"
@@ -703,10 +731,13 @@ onMounted(loadProjects);
         <template #statusLabel="{ row }">
           <t-tag :theme="statusTone(row.status)" variant="light">{{ row.statusLabel }}</t-tag>
         </template>
+        <template #actions="{ row }">
+          <t-button size="small" variant="text" theme="primary" @click.stop="openBatch(row.id)">查看批次</t-button>
+        </template>
       </t-table>
     </t-card>
 
-    <t-card v-if="detail" class="panel" :title="`批次 ${detail.batchNo}`">
+    <t-card v-if="detail" class="panel jg-table-region" :title="`批次 ${detail.batchNo}`">
       <div class="summary">
         <div><span>总行数</span><strong>{{ detail.totalRows }}</strong></div>
         <div><span>已入账</span><strong>{{ detail.activatedRows }}</strong></div>
@@ -733,6 +764,8 @@ onMounted(loadProjects);
         :columns="columns"
         :data="detail.rows"
         :loading="loading"
+        :scroll="{ x: 1680 }"
+        :horizontal-scroll-affixed-bottom="true"
       >
         <template #purpose="{ row }">{{ row.values.purpose }}</template>
         <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
@@ -845,54 +878,75 @@ onMounted(loadProjects);
 
 <style scoped>
 .history-expense {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
 }
 .panel {
   width: 100%;
+  min-width: 0;
+}
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+}
+.page-head h1, .page-head p {
+  margin: 0;
+}
+.page-head p, .page-eyebrow {
+  color: var(--jg-color-text-secondary);
+}
+.batch-mobile-list :deep(.business-mobile-cards) {
+  display: grid;
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-md);
 }
 .form-actions {
   display: flex;
-  gap: 10px;
-  margin: 12px 0;
+  gap: var(--jg-space-sm);
+  margin: var(--jg-space-md) 0;
   flex-wrap: wrap;
 }
 .helper-text {
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
-  margin: 6px 0;
+  font-size: var(--jg-font-size-meta);
+  margin: var(--jg-space-xs) 0;
 }
 .summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin-bottom: var(--jg-space-sm);
 }
 .summary div {
   background: var(--jg-color-surface-muted);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: var(--jg-radius-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--jg-space-xs);
+  overflow-wrap: anywhere;
 }
 .summary span {
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
 }
 .note {
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-  margin-top: 4px;
+  margin-top: var(--jg-space-xs);
 }
 .precheck {
-  margin-top: 12px;
+  margin-top: var(--jg-space-md);
+}
+@container jg-page (max-width: 620px) {
+  .page-head { flex-direction: column; }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

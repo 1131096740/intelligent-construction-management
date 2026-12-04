@@ -849,6 +849,7 @@ const props = defineProps<{
   bill: WorkbenchBill;
   contractVersionId: string;
   disabled: boolean;
+  inline?: boolean;
   actionDisabled?: boolean;
   remoteDisabled?: boolean;
   actionHandler?: (
@@ -858,6 +859,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  expand: [];
+  "temporary-values": [count: number];
   "update:rows": [rows: ContractBillCandidateRow[]];
   "editor-input": [state: { pending: boolean; edited: boolean }];
   edited: [];
@@ -1125,106 +1128,112 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 </script>
 
 <template>
-  <section class="bill-focus-editor">
+  <section class="bill-focus-editor" :class="{ 'bill-focus-editor--inline': inline }">
     <header class="focus-head">
       <div>
         <t-button
+          v-if="!inline"
           variant="text"
           data-testid="bill-focus-close"
           @click="requestClose"
         >
           返回合同
         </t-button>
-        <h2>{{ billSnapshot.name }}</h2>
-        <span class="save-status">清单修改由顶部统一保存</span>
+        <h2>{{ inline ? "合同清单" : billSnapshot.name }}</h2>
+        <span v-if="inline" class="bill-row-count">{{ rows.length }} 行</span>
+        <span v-else class="save-status">清单修改随草稿统一保存</span>
       </div>
+      <t-button v-if="inline" size="small" variant="outline" @click="emit('expand')">放大编辑</t-button>
     </header>
 
-    <div class="focus-toolbar">
-      <t-button
-        data-testid="bill-add-row"
-        :disabled="disabled || busy"
-        @click="addRowAndFocus"
-      >
-        新增行
-      </t-button>
-      <t-button
-        data-testid="bill-copy-row"
-        :disabled="disabled || busy || !selectedClientRowKey"
-        @click="copySelectedRowAndFocus"
-      >
-        复制行
-      </t-button>
-      <t-button
-        data-testid="bill-delete-row"
-        :disabled="disabled || busy || !selectedClientRowKey || selectedRowHasRemainderCancellationCapability"
-        @click="controller.deleteSelectedRow"
-      >
-        删除行
-      </t-button>
-      <t-button
-        v-if="selectedRowHasRemainderCancellationCapability"
-        theme="danger"
-        data-testid="bill-cancel-remainder"
-        :disabled="disabled || actionDisabled || busy || remainderCancellationBusy || remainderCancellationRetryLocked || !selectedRowCapability?.action.enabled"
-        :title="remainderCancellationRetryLocked ? message : selectedRowCapability?.action.disabledReason ?? undefined"
-        @click="controller.openRemainderCancellation"
-      >
-        {{ selectedRowCapability?.action.label ?? "取消未实施余量" }}
-      </t-button>
-      <t-button
-        data-testid="bill-move-up"
-        :disabled="disabled || busy || !selectedClientRowKey"
-        @click="controller.moveSelectedRow(-1)"
-      >
-        上移
-      </t-button>
-      <t-button
-        data-testid="bill-move-down"
-        :disabled="disabled || busy || !selectedClientRowKey"
-        @click="controller.moveSelectedRow(1)"
-      >
-        下移
-      </t-button>
-      <t-button
-        variant="outline"
-        :disabled="disabled || remoteDisabled || busy"
-        @click="controller.downloadTemplate"
-      >
-        下载标准模板
-      </t-button>
-      <t-upload
-        ref="uploadRef"
-        v-model="importFiles"
-        theme="file-input"
-        data-testid="bill-import-input"
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        :auto-upload="false"
-        :max="1"
-        :disabled="disabled || remoteDisabled || busy"
-        :loading="busy"
-        placeholder="导入 Excel"
-        @change="onFileSelected"
-        @remove="cancelImportFileSelection"
-      />
-      <template v-if="retainedImportFile && messageDanger">
+    <component :is="inline ? 'details' : 'div'" class="bill-row-tools">
+      <summary v-if="inline">行列操作与文件</summary>
+      <div class="focus-toolbar">
         <t-button
-          data-testid="bill-import-retry"
+          data-testid="bill-add-row"
+          :disabled="disabled || busy"
+          @click="addRowAndFocus"
+        >
+          新增行
+        </t-button>
+        <t-button
+          data-testid="bill-copy-row"
+          :disabled="disabled || busy || !selectedClientRowKey"
+          @click="copySelectedRowAndFocus"
+        >
+          复制行
+        </t-button>
+        <t-button
+          data-testid="bill-delete-row"
+          :disabled="disabled || busy || !selectedClientRowKey || selectedRowHasRemainderCancellationCapability"
+          @click="controller.deleteSelectedRow"
+        >
+          删除行
+        </t-button>
+        <t-button
+          v-if="selectedRowHasRemainderCancellationCapability"
+          theme="danger"
+          data-testid="bill-cancel-remainder"
+          :disabled="disabled || actionDisabled || busy || remainderCancellationBusy || remainderCancellationRetryLocked || !selectedRowCapability?.action.enabled"
+          :title="remainderCancellationRetryLocked ? message : selectedRowCapability?.action.disabledReason ?? undefined"
+          @click="controller.openRemainderCancellation"
+        >
+          {{ selectedRowCapability?.action.label ?? "取消未实施余量" }}
+        </t-button>
+        <t-button
+          data-testid="bill-move-up"
+          :disabled="disabled || busy || !selectedClientRowKey"
+          @click="controller.moveSelectedRow(-1)"
+        >
+          上移
+        </t-button>
+        <t-button
+          data-testid="bill-move-down"
+          :disabled="disabled || busy || !selectedClientRowKey"
+          @click="controller.moveSelectedRow(1)"
+        >
+          下移
+        </t-button>
+        <t-button
+          variant="outline"
           :disabled="disabled || remoteDisabled || busy"
-          @click="retryImportFileSelection"
+          @click="controller.downloadTemplate"
         >
-          重试预检已选文件
+          下载标准模板
         </t-button>
-        <t-button
-          data-testid="bill-import-file-cancel"
-          variant="text"
-          :disabled="busy"
-          @click="cancelImportFileSelection"
-        >
-          取消已选文件
-        </t-button>
-      </template>
-    </div>
+        <t-upload
+          ref="uploadRef"
+          v-model="importFiles"
+          theme="file-input"
+          data-testid="bill-import-input"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          :auto-upload="false"
+          :max="1"
+          :disabled="disabled || remoteDisabled || busy"
+          :loading="busy"
+          placeholder="导入 Excel"
+          @change="onFileSelected"
+          @remove="cancelImportFileSelection"
+        />
+        <template v-if="retainedImportFile && messageDanger">
+          <t-button
+            data-testid="bill-import-retry"
+            :disabled="disabled || remoteDisabled || busy"
+            @click="retryImportFileSelection"
+          >
+            重试预检已选文件
+          </t-button>
+          <t-button
+            data-testid="bill-import-file-cancel"
+            variant="text"
+            :disabled="busy"
+            @click="cancelImportFileSelection"
+          >
+            取消已选文件
+          </t-button>
+        </template>
+      </div>
+    </component>
 
     <t-alert
       v-if="message"
@@ -1270,40 +1279,43 @@ defineExpose({ openImportPicker, focusReadinessIssue });
     <p class="bill-precision-note">
       数量、{{ enteredBasisLabel }}单价最多填写4位小数；空白表示待确定，0表示已约定零值。历史原值保留，需核对后再修改。
     </p>
-    <div class="focus-toolbar">
-      <span>{{ selectedKeys.length ? `已选择 ${selectedKeys.length} 行` : '勾选行后可批量操作；单元格焦点不改变勾选' }}</span>
-      <span data-testid="bill-selected-total">所选{{ enteredBasisLabel }}已知金额 {{ selectedTotal }}</span>
-      <t-button
-        :disabled="disabled || busy || !selectedKeys.length"
-        @click="copySelection"
-      >
-        复制所选
-      </t-button>
-      <t-button
-        :disabled="disabled || busy || !selectedKeys.length"
-        @click="deleteSelection"
-      >
-        删除所选
-      </t-button>
-      <t-button
-        :disabled="!selectedKeys.length"
-        @click="selectedKeys = []"
-      >
-        取消选择
-      </t-button>
-      <t-button
-        :disabled="disabled || busy || !deletedRows"
-        @click="undoDeletion"
-      >
-        撤销删除
-      </t-button>
-      <t-button
-        :disabled="disabled || busy || !importUndoAvailable"
-        @click="controller.undoImport"
-      >
-        撤销本次导入
-      </t-button>
-    </div>
+    <component :is="inline ? 'details' : 'div'" class="bill-selection-tools" :open="inline && selectedKeys.length > 0 ? true : undefined">
+      <summary v-if="inline">批量选择与撤销</summary>
+      <div class="focus-toolbar">
+        <span>{{ selectedKeys.length ? `已选择 ${selectedKeys.length} 行` : '勾选行后可批量操作；单元格焦点不改变勾选' }}</span>
+        <span data-testid="bill-selected-total">所选{{ enteredBasisLabel }}已知金额 {{ selectedTotal }}</span>
+        <t-button
+          :disabled="disabled || busy || !selectedKeys.length"
+          @click="copySelection"
+        >
+          复制所选
+        </t-button>
+        <t-button
+          :disabled="disabled || busy || !selectedKeys.length"
+          @click="deleteSelection"
+        >
+          删除所选
+        </t-button>
+        <t-button
+          :disabled="!selectedKeys.length"
+          @click="selectedKeys = []"
+        >
+          取消选择
+        </t-button>
+        <t-button
+          :disabled="disabled || busy || !deletedRows"
+          @click="undoDeletion"
+        >
+          撤销删除
+        </t-button>
+        <t-button
+          :disabled="disabled || busy || !importUndoAvailable"
+          @click="controller.undoImport"
+        >
+          撤销本次导入
+        </t-button>
+      </div>
+    </component>
     <ContractBillGrid
       ref="billGridRef"
       data-testid="contract-bill-grid"
@@ -1312,6 +1324,8 @@ defineExpose({ openImportPicker, focusReadinessIssue });
       :errors="errors"
       :readonly="disabled || busy"
       :selected-keys="selectedKeys"
+      :compact="inline"
+      @temporary-values="emit('temporary-values', $event)"
       @toggle-selection="toggleSelection"
       @select-rows="selectedKeys = $event ? rows.map(row => row.clientRowKey) : []"
       @copy-row="copyRow"
@@ -1324,6 +1338,7 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 
     <t-button
       data-testid="bill-add-bottom"
+      :variant="inline ? 'text' : 'base'"
       :disabled="disabled || busy"
       @click="addRowAndFocus"
     >
@@ -1426,7 +1441,7 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 .focus-head h2 {
   margin: 0;
   color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-title);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .save-status {
@@ -1455,6 +1470,36 @@ defineExpose({ openImportPicker, focusReadinessIssue });
 
 .focus-summary strong {
   color: var(--jg-color-text-primary);
+}
+
+.bill-row-count {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.bill-focus-editor--inline .focus-summary {
+  position: static;
+  order: 3;
+}
+
+.bill-focus-editor--inline :is(.bill-row-tools, .bill-selection-tools, .bill-precision-note) {
+  order: 2;
+}
+
+.bill-focus-editor--inline :is(.bill-row-tools, .bill-selection-tools) > summary {
+  width: fit-content;
+  color: var(--jg-color-text-secondary);
+  cursor: pointer;
+}
+
+.bill-focus-editor--inline [data-testid="bill-add-bottom"] {
+  justify-self: start;
+}
+
+.bill-focus-editor--inline .focus-toolbar {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .error-summary {

@@ -360,9 +360,9 @@ async function loginWithMocks(
     }
     const body = url.pathname.endsWith("/capability")
       ? { projectId, availableActions: [
-          ...(roleKeys.some((role) => ["contract_staff", "contract_director"].includes(role)) ? ["save_contract_side", "create_takeover", "update_takeover", "submit_correction"] : []),
-          ...(roleKeys.some((role) => ["finance_staff", "finance_director"].includes(role)) ? ["save_finance_side"] : []),
-          ...(roleKeys.includes("contract_director") ? ["confirm_contract_side", "confirm_change_baseline", "review_correction"] : []),
+          ...(roleKeys.some((role) => ["contract_staff", "contract_director"].includes(role)) ? ["save_contract_side", "create_takeover", "update_takeover", "submit_correction", "submit_review"] : []),
+          ...(roleKeys.some((role) => ["finance_staff", "finance_director"].includes(role)) ? ["save_finance_side", "confirm_finance_side"] : []),
+          ...(roleKeys.includes("contract_director") ? ["confirm_contract_side", "confirm_change_baseline", "review_correction", "return_for_supplement"] : []),
           ...(roleKeys.includes("finance_director") ? ["confirm_finance_side", "review_correction"] : [])
         ] }
       : url.pathname.endsWith("/company-entity-candidates")
@@ -460,6 +460,49 @@ async function expectTakeoverContainerLayout(page: Page) {
     expect(Math.abs(detailBox!.width - ledgerBox!.width)).toBeLessThanOrEqual(1);
     expect(detailBox!.y).toBeGreaterThan(ledgerBox!.y + ledgerBox!.height);
   }
+}
+
+test("手机新增接管草稿的选填清单折叠后保留输入", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginWithMocks(page);
+  await page.goto("/历史合同接管");
+  await page.getByRole("button", { name: "新增接管合同" }).click();
+  for (const viewport of [{ width: 1280, height: 864 }, { width: 820, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expectNoDocumentHorizontalOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`446-draft-${viewport.width}.png`) });
+  }
+  const listToggle = page.getByText("合同清单", { exact: true });
+  await expect(listToggle).toBeVisible();
+  const add = page.getByRole("button", { name: "新增计价项目" });
+  await expect(add).toBeHidden();
+  await listToggle.click();
+  await add.click();
+  const name = page.getByText("项目名称", { exact: true }).locator("..").getByRole("textbox");
+  await name.fill("桥面铺装");
+  await listToggle.click();
+  await expect(name).toBeHidden();
+  await listToggle.click();
+  await expect(name).toHaveValue("桥面铺装");
+  await expect(page.getByRole("button", { name: "保存接管草稿" })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+});
+
+for (const entry of [{ label: "表外", relationship: "outside" }, { label: "对上", relationship: "upward" }]) {
+  test(`历史合同接管保留${entry.label}原办理入口`, async ({ page }) => {
+    await loginWithMocks(page);
+    await page.goto("/历史合同接管");
+    await page.getByRole("button", { name: "新增接管合同" }).click();
+    const relationship = page.getByRole("region", { name: "填写历史合同接管" }).getByText("合同关系", { exact: true }).locator("..");
+    await relationship.getByRole("textbox").click();
+    await page.getByText(entry.label, { exact: true }).last().click();
+    await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe("/合同工作台");
+    const query = new URL(page.url()).searchParams;
+    expect(query.get("projectId")).toBe("project-1");
+    expect(query.get("contractHandling")).toBe(entry.relationship);
+    expect(query.get("entryMode")).toBe("takeover");
+    await expect(page.getByText(`${entry.label}合同历史接管`, { exact: true })).toBeVisible();
+  });
 }
 
 test("历史接管未保存表单在站内离开时要求明确确认", async ({ page }) => {
@@ -787,6 +830,197 @@ test("双主管基于同一口径确认后才显示历史接管已激活", async
       .locator("..")
       .getByRole("textbox")
   ).toBeDisabled();
+});
+
+test("期初核对区分已确认零金额和待核对金额", async ({ page }) => {
+  const verified = {
+    ...departmentTakeover,
+    id: "verified-zero",
+    contractNo: "LS-已知零",
+    takeoverStatus: "confirmed",
+    historicalFactStatus: "confirmed",
+    historicalFactStatusLabel: "已确认",
+    confirmedAt: "2026-07-18T10:00:00.000Z",
+    contractSide: {
+      ...departmentTakeover.contractSide,
+      historicalSettledCents: "0",
+      contractFacts: { ...departmentTakeover.contractSide.contractFacts, zeroSettlementDeclared: true }
+    },
+    financeSide: { ...departmentTakeover.financeSide, zeroPaymentDeclared: true, payments: [] }
+  };
+  const unchecked = { ...takeover, id: "unchecked", contractNo: "LS-金额待核对" };
+  await loginWithMocks(page, verified, { takeoversByProject: { "project-1": [verified, unchecked] } });
+  await page.goto("/历史合同接管");
+  const row = (code: string) => page.getByRole("row").filter({ hasText: code });
+  const opening = page.getByRole("region", { name: "接管期初" });
+  await row("LS-已知零").getByText("详情", { exact: true }).click();
+  await expect(opening.getByText("0.00 元", { exact: true })).toHaveCount(2);
+  await expect(opening.getByRole("link", { name: "前往已签结算登记" })).toHaveAttribute("href", /contractId=contract-responsive/u);
+  await row("LS-金额待核对").getByText("详情", { exact: true }).click();
+  await expect(opening.getByText("金额待核对", { exact: true })).toHaveCount(2);
+  await expect(opening.getByRole("link", { name: "前往已签结算登记" })).toHaveCount(0);
+
+  await page.route("**/api/projects/project-1/signed-contract-settlements", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/projects/project-1/signed-contract-settlements/contracts", (route) =>
+    route.fulfill({ json: [
+      { kind: "downstream", id: "other-contract", label: "其他合同", relationship: "inside" },
+      { kind: "downstream", id: "contract-responsive", label: verified.contractName, relationship: "inside" }
+    ] })
+  );
+  await page.route("**/api/projects/project-1/signed-contract-settlements/contract-overview?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("contractId")).toBe("contract-responsive");
+    expect(query.get("contractKind")).toBe("downstream");
+    return route.fulfill({ json: {
+      name: verified.contractName, party: verified.companyEntityName, counterparty: verified.counterparty,
+      confirmedYuan: "0.0000", canRegister: true
+    } });
+  });
+  await row("LS-已知零").getByText("详情", { exact: true }).click();
+  await opening.getByRole("link", { name: "前往已签结算登记" }).click();
+  await expect(page.getByText("已确认累计：0.0000 元", { exact: true })).toBeVisible();
+});
+
+test("表外历史实付由合同员和财务接续，主管退回后重新核对并生效", async ({ browser, baseURL }, testInfo) => {
+  const detail = {
+    ...structuredClone(departmentTakeover),
+    takeoverLevel: "NONE",
+    relationship: "outside",
+    relationshipLabel: "表外",
+    responsibleUserId: "contract-staff-1",
+    responsibleUserName: "合同制单人"
+  };
+  async function openAs(userId: string, role: string) {
+    const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+    await loginWithMocks(page, detail, { userId, roleKeys: [role] });
+    await page.goto("/历史合同接管?projectId=project-1&takeoverId=takeover-responsive");
+    await expect(page.getByRole("region", { name: "当前办理" })).toBeVisible();
+    return page;
+  }
+  async function confirmSide(page: Page, side: "合同" | "财务") {
+    await page.getByRole("button", { name: `确认${side}侧`, exact: true }).click();
+    const dialog = page.locator(".t-dialog").filter({ hasText: `确认${side}侧当前修订` });
+    await dialog.getByPlaceholder("用于确认当前操作者身份").fill("E2e@2026");
+    await dialog.getByRole("button", { name: "确认当前修订" }).click();
+  }
+
+  const contract = await openAs("contract-staff-1", "contract_staff");
+  let submissions = 0;
+  await contract.route("**/review-submission", (route) => {
+    submissions += 1;
+    expect(detail.takeoverStatus).toBe(submissions === 1 ? "draft" : "needs_supplement");
+    detail.takeoverStatus = "pending_finance";
+    detail.financeSide.confirmedRevision = null;
+    return route.fulfill({ status: 201, json: detail });
+  });
+  try {
+    const task = (page: Page) => page.getByRole("region", { name: "当前办理" });
+    await task(contract).getByRole("button", { name: "提交财务填写", exact: true }).click();
+    await expect(task(contract).getByRole("heading", { name: "财务核对历史实付" })).toBeVisible();
+
+    const finance = await openAs("finance-1", "finance_staff");
+    let confirmations = 0;
+    await finance.route("**/finance-side/confirmation", (route) => {
+      expect(detail.takeoverStatus).toBe("pending_finance");
+      expect(route.request().postDataJSON()).toMatchObject({
+        expectedRevision: 3, basedOnContractRevision: 2, basedOnFinanceBasisRevision: 1
+      });
+      confirmations += 1;
+      detail.financeSide.confirmedRevision = 3;
+      detail.takeoverStatus = "pending_review";
+      return route.fulfill({ status: 201, json: { confirmed: true, activated: false } });
+    });
+
+    try {
+      await task(finance).getByRole("button", { name: "核对历史实付" }).click();
+      await expect(finance.getByText("实付金额（元）", { exact: true })).toBeVisible();
+      await expect(finance.getByRole("button", { name: "确认合同侧" })).toHaveCount(0);
+      await task(finance).scrollIntoViewIfNeeded();
+      await finance.screenshot({ path: testInfo.outputPath("446-finance-390.png") });
+      await confirmSide(finance, "财务");
+      await expect(task(finance).getByRole("heading", { name: "合同部主管复核" })).toBeVisible();
+
+      const supervisor = await openAs("contract-director-1", "contract_director");
+      try {
+        await supervisor.route("**/supplement-return", (route) => {
+          expect(route.request().postDataJSON()).toEqual({ reason: "请补齐原签文件核对说明" });
+          detail.takeoverStatus = "needs_supplement";
+          detail.financeSide.confirmedRevision = null;
+          return route.fulfill({ status: 201, json: detail });
+        });
+        await supervisor.route("**/contract-side/confirmation", (route) => {
+          expect(detail.takeoverStatus).toBe("pending_review");
+          expect(detail.financeSide.confirmedRevision).toBe(3);
+          detail.takeoverStatus = "confirmed";
+          detail.historicalFactStatus = "confirmed";
+          detail.historicalPaidTotalCents = "1500000";
+          detail.historicalSettledCents = "2000000";
+          detail.confirmedAt = "2026-07-18T10:00:00.000Z";
+          return route.fulfill({ status: 201, json: { confirmed: true, activated: true } });
+        });
+        await task(supervisor).scrollIntoViewIfNeeded();
+        await supervisor.screenshot({ path: testInfo.outputPath("446-supervisor-390.png") });
+        await task(supervisor).getByRole("button", { name: "退回补充" }).click();
+        const dialog = supervisor.locator(".t-dialog").filter({ hasText: "退回补充接管资料" });
+        await dialog.getByPlaceholder("说明本次操作原因").fill("请补齐原签文件核对说明");
+        await supervisor.screenshot({ path: testInfo.outputPath("446-return-390.png") });
+        await dialog.getByRole("button", { name: "确认退回补充" }).click();
+        await expect(task(supervisor).getByText(/接管责任人 合同制单人/u)).toBeVisible();
+
+        await contract.reload();
+        await expect(contract.getByRole("button", { name: "确认财务侧" })).toHaveCount(0);
+        await task(contract).getByRole("button", { name: "重新提交财务填写" }).click();
+        await expect(task(contract).getByRole("heading", { name: "财务核对历史实付" })).toBeVisible();
+        await finance.reload();
+        await confirmSide(finance, "财务");
+        await expect(task(finance).getByRole("heading", { name: "合同部主管复核" })).toBeVisible();
+        await supervisor.reload();
+        await confirmSide(supervisor, "合同");
+        await expect(task(supervisor).getByRole("heading", { name: "已完成接管" })).toBeVisible();
+        const opening = supervisor.getByRole("region", { name: "接管期初" });
+        await expect(opening.getByText("15,000.00 元", { exact: true })).toBeVisible();
+        await opening.scrollIntoViewIfNeeded();
+        await expect(supervisor.locator(".t-dialog:visible")).toHaveCount(0);
+        await supervisor.screenshot({ path: testInfo.outputPath("446-opening-390.png"), animations: "disabled" });
+        expect(submissions).toBe(2);
+        expect(confirmations).toBe(2);
+      } finally {
+        await supervisor.close();
+      }
+    } finally {
+      await finance.close();
+    }
+  } finally {
+    await contract.close();
+  }
+});
+
+test("对上接管财务读取历史实收并保留超收待核对", async ({ page }, testInfo) => {
+  const receipt = {
+    ...structuredClone(departmentTakeover),
+    takeoverLevel: "NONE",
+    takeoverStatus: "pending_finance",
+    relationship: "upward",
+    relationshipLabel: "对上",
+    historicalReceiptsCents: "1500000",
+    historicalOverReceivedCents: "1000",
+    historicalOverReceivedPendingVerification: true
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginWithMocks(page, receipt, { roleKeys: ["finance_staff"] });
+  await page.goto("/历史合同接管?projectId=project-1&takeoverId=takeover-responsive");
+  const task = page.getByRole("region", { name: "当前办理" });
+  await expect(task.getByRole("heading", { name: "财务核对历史实收" })).toBeVisible();
+  const opening = page.getByRole("region", { name: "接管期初" });
+  await expect(opening.getByText("历史实收", { exact: true })).toBeVisible();
+  await expect(opening.getByText("15,000.00 元", { exact: true })).toBeVisible();
+  await task.getByRole("button", { name: "核对历史实收" }).click();
+  const finance = page.getByTestId("contract-takeover-finance-side");
+  await expect(finance.getByText("实收金额（元）", { exact: true })).toBeVisible();
+  await expect(finance.getByText("实付金额（元）", { exact: true })).toHaveCount(0);
+  await expect(finance.getByText(/超收：10.00 元/u)).toBeVisible();
+  await finance.getByText("实收金额（元）", { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("446-upward-receipt-390.png") });
 });
 
 test("激活后更正展示 before delta after 并由主管复核应用", async ({ page }) => {
@@ -1190,6 +1424,51 @@ test("shows the contract confirmation action only after finance review passed", 
     path: path.join(testInfo.outputDir, "contract-tax-review-pending-contract-1440x900.png"),
     fullPage: true
   });
+});
+
+test("手机从原件条目通过文件票据阅读 PDF，权限变化时显示拒绝", async ({ page }, testInfo) => {
+  const file = {
+    ...takeoverWithDownloadableEvidence.evidenceFiles[0],
+    fileName: "原合同签章件.pdf"
+  };
+  const photo = { ...file, recordId: "archive-photo", fileId: "file-photo", fileName: "签章照片.png", mimeType: "image/png" };
+  await page.setContent("<main><h1>Synthetic signed original</h1><p>Contract takeover PDF fixture</p></main>");
+  const pdf = await page.pdf({ format: "A4" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginWithMocks(page, { ...takeoverWithDownloadableEvidence, evidenceFiles: [file, photo] });
+  let permitted = true;
+  let previewRequests = 0;
+  await page.route("**/api/files/file-downloadable-1/download-ticket-capability", (route) =>
+    route.fulfill({ json: { availableActions: permitted ? ["create_private_file_download_ticket"] : [] } })
+  );
+  await page.route("**/api/files/file-downloadable-1/download-ticket", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ accessMode: "preview" });
+    previewRequests += 1;
+    return route.fulfill({ json: { fileName: file.fileName, downloadUrl: "/files/file-downloadable-1/download?token=fixture" } });
+  });
+  await page.route("**/api/files/file-downloadable-1/download?*", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: pdf })
+  );
+  await page.goto("/历史合同接管");
+  await page.locator(".ledger-panel").getByText("详情", { exact: true }).click();
+  const trigger = page.getByRole("button", { name: "查看原件" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "阅读原件" });
+  await expect(dialog.getByRole("button", { name: "关闭原件阅读" })).toBeFocused();
+  await expect(dialog.getByRole("img", { name: `${file.fileName}第 1 页` })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("446-original-390.png") });
+  await dialog.getByRole("button", { name: "关闭原件阅读" }).click();
+  await expect(trigger).toBeFocused();
+
+  permitted = false;
+  await trigger.click();
+  await expect(dialog.getByText("当前用户不能访问该文件", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("img", { name: `${file.fileName}第 1 页` })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "关闭原件阅读" }).click();
+  await expect(page.getByRole("button", { name: "下载原件", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "查看原件", exact: true })).toHaveCount(1);
+  expect(previewRequests).toBe(1);
+  await expectNoDocumentHorizontalOverflow(page);
 });
 
 test("申请私有资料下载被拒时保留登录状态且无需密码", async ({

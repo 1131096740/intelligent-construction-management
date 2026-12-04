@@ -12,7 +12,7 @@
     >
       <t-alert
         theme="info"
-        title="这里展示已发布业务模板会带入草稿的结构，不展示 Word 正文或版式 PDF。"
+        title="这里展示已发布业务模板的字段、清单、条款和附件要求。"
         :close="false"
       />
 
@@ -203,7 +203,7 @@
           theme="primary"
           @click="emit('use', template)"
         >
-          用此模板建合同
+          前往新建合同
         </t-button>
       </div>
     </div>

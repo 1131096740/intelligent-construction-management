@@ -32,7 +32,7 @@ export interface PaymentDetailHeaderViewModel {
 }
 
 export const paymentDetailTabs = [
-  { value: "overview", label: "概览" },
+  { value: "overview", label: "原单与附件" },
   { value: "process", label: "流程" },
   { value: "evidence", label: "凭证资料" },
   { value: "execution", label: "实付与入账" },
@@ -121,6 +121,9 @@ export function buildPaymentDetailHeader(
 ): PaymentDetailHeaderViewModel {
   const paymentStatus = pickMetaItem(meta, "实付状态");
   const approvalStatus = pickMetaItem(meta, "审批状态");
+  const visibleStatus = approvalStatus.value === "审批中" || paymentStatus.value === "-"
+    ? approvalStatus
+    : paymentStatus;
   const nextStep = pickMetaItem(meta, "下一步动作");
   const owner = pickMetaItem(meta, "责任部门");
   const currentStep = executionSteps.find((step) =>
@@ -133,8 +136,8 @@ export function buildPaymentDetailHeader(
   return {
     businessCode,
     title: normalizedTitle || "付款详情",
-    status: paymentStatus.value !== "-" ? paymentStatus.value : approvalStatus.value,
-    statusTone: paymentStatus.tone ?? approvalStatus.tone ?? "default",
+    status: visibleStatus.value,
+    statusTone: visibleStatus.tone ?? "default",
     owner: owner.value,
     currentNode: currentStep?.label ?? nextStep.value,
     nextStep: nextStep.value
