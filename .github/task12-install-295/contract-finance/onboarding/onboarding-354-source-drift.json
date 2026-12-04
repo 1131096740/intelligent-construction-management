@@ -45,6 +45,7 @@
   "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": "05e2837e86ed976d856aba27a7d8f84d296d164ea549311999ee9185f1b3aa58",
   "apps/web-admin/src/pages/payments/payment-detail.config.ts": "d037345727c5f617fa8a55e854bda5d5c821833b451284f6e3a84e57bbb95339",
   "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue": "508f8f791847ca1785276f9ce9aa7d347c6be41242a1176735e538527dc3edeb",
+  "apps/web-admin/src/pages/projects/HistoryExpensePage.vue": "de542f56918ac803dce57d1607749d899b0f01433d58c426eee1a342aa18218c",
   "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue": "4329062a637766df86eb87f840a33c066ae0af7791cf73841baf1fb72f1c3065",
   "apps/web-admin/src/pages/projects/ProjectRosterPage.vue": "a55a6f30cba6014ec04cd57cce2b8cafa743e8ec0cc667a887ef9f8cd6ad7d41",
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue": "4149c2d42924944bcb4422cd03aaba5e66d366f46cc87bd9d9290d536262cd51",
