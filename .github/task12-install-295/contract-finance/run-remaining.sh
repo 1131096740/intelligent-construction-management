@@ -2,6 +2,14 @@
 set -euo pipefail
 umask 077
 
+shard=all
+if [[ ${3-} == --shard=* ]]; then
+  [[ ${2-} == --voucher-354 ]] || exit 64
+  shard=${3#--shard=}
+  [[ $shard == core || $shard == ledger ]] || exit 64
+  set -- "$1" "$2" "${@:4}"
+fi
+
 signed_350=false
 case $#:${2-}:${3-} in
   2:--signed-settlement-350:|3:--signed-settlement-350:--host-only|2:--company-history-352:|3:--company-history-352:--host-only|2:--payment-refund-353:|3:--payment-refund-353:--host-only|2:--voucher-354:|3:--voucher-354:--host-only)
@@ -46,22 +54,26 @@ if [[ ${2:-} == --expense-witness-34[69] || $signed_350 == true ]]; then
   expense_args=("$2" ${host_args[@]+"${host_args[@]}"})
 fi
 
-bash "$plan/run-remaining-cleanup.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
-for lane in project-funding takeover-task1; do
-  bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
-done
-if [[ ( ${2-} != --payment-refund-353 && ${2-} != --voucher-354 ) || ${3-} != --host-only ]]; then
-  bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$build" bank "${@:2}"
+if [[ $shard != ledger ]]; then
+  bash "$plan/run-remaining-cleanup.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
+  for lane in project-funding takeover-task1; do
+    bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
+  done
+  if [[ ( ${2-} != --payment-refund-353 && ${2-} != --voucher-354 ) || ${3-} != --host-only ]]; then
+    bash "$plan/run-bank-restore.sh" "$work/source" "$sha" "$build" bank "${@:2}"
+  fi
+  bash "$plan/run-remaining-owner.sh" "${args[@]}" spot-material "${@:2}"
+  bash "$plan/run-remaining-direct-capacity.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
+  for lane in takeover-correction file-binding-manifest; do
+    bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
+  done
+  if [[ ${2:-} == --expense-witness-34[69] || $signed_350 == true ]]; then
+    bash "$plan/run-file-binding-catalog.sh" "${args[@]}" "${expense_args[@]}"
+  fi
+  bash "$plan/run-profile.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
 fi
-bash "$plan/run-remaining-owner.sh" "${args[@]}" spot-material "${@:2}"
-bash "$plan/run-remaining-direct-capacity.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
-for lane in takeover-correction file-binding-manifest; do
-  bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
-done
-if [[ ${2:-} == --expense-witness-34[69] || $signed_350 == true ]]; then
-  bash "$plan/run-file-binding-catalog.sh" "${args[@]}" "${expense_args[@]}"
-fi
-bash "$plan/run-profile.sh" "${args[@]}" ${expense_args[@]+"${expense_args[@]}"}
+[[ $shard != core ]] || exit 0
+
 for lane in generic-batch operating-ledger pol215 affiliate-subject business-definition participant-history payable-settlement; do
   bash "$plan/run-remaining-owner.sh" "${args[@]}" "$lane" "${@:2}"
 done

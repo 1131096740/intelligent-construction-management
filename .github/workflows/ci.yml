@@ -255,7 +255,6 @@ jobs:
           - operating_projection_pol108_facts
           - operating_projection_pol108_impacts
           - project_close_profit_pol109
-          - remaining_dynamic_postgresql16
           - employee_onboarding
           - general_procurement
           - contract_finance_acceptance
@@ -284,6 +283,10 @@ jobs:
           - issue421b_four_ledger
           - historical_takeover_a28
         include:
+          - group: remaining_dynamic_postgresql16
+            shard: core
+          - group: remaining_dynamic_postgresql16
+            shard: ledger
           - group: pol113_pol115_business_entries
             shard: pol113_pol114
           - group: pol113_pol115_business_entries
@@ -412,6 +415,13 @@ jobs:
           TASK12_289_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 428 }}
         run: |
           count=$(node -p "require('./services/api/prisma/database-dynamic-gate-manifest.json').migrationBaseline.expectedDirectoryCount")
+          if [[ "$DYNAMIC_GROUP" == remaining_dynamic_postgresql16 &&
+                "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "$CI_SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            case "$DYNAMIC_SHARD" in
+              core) export DYNAMIC_SHARD="" ;;
+              ledger) echo "Historical target: the core job runs the complete remaining gate."; exit 0 ;;
+            esac
+          fi
           if [[ "$count" == 346 ]]; then
             dispatch=$(node -e "const gate=require('./services/api/prisma/dynamic-gate-346.cjs'); const {migrationBaseline}=require('./services/api/prisma/database-dynamic-gate-manifest.json'); if(!gate.matchesBaseline346(migrationBaseline)) process.exit(65); console.log((gate.commandFor346(process.env.DYNAMIC_GROUP, process.env.CI_SOURCE_SHA, process.env.DYNAMIC_SHARD) ?? []).join(' '));")
             if [[ -z "$dispatch" ]]; then

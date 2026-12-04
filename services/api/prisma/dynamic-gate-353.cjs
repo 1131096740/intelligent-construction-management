@@ -43,9 +43,14 @@ function commandFor354(groupId,sha,shard) {
     if(shard!==undefined && shard!=='pol113_pol114' && shard!=='pol115_workbench') return undefined;
     return ['.github/task12-install-295/named-pol113-pol114/run-matrix346.sh',sha,shard??'all','--voucher-354'];
   }
+  if(groupId==='remaining_dynamic_postgresql16') {
+    const command=['.github/task12-install-295/contract-finance/run-remaining.sh',sha,'--voucher-354'];
+    if(!shard) return command;
+    if(shard==='core'||shard==='ledger') return [...command,`--shard=${shard}`];
+    return undefined;
+  }
   if(shard) return undefined;
   if(groupId==='issue400_funded_correction') return ['.github/task12-install-295/contract-finance/run-funded-353-ci.sh',sha,'--voucher-354'];
-  if(groupId==='remaining_dynamic_postgresql16') return ['.github/task12-install-295/contract-finance/run-remaining.sh',sha,'--voucher-354'];
   if(groupId==='contract_finance_acceptance') return ['.github/task12-install-295/contract-finance/run.sh',sha,'--voucher-354','a187dc73a133114e1cfbbc891a4aec923abe2545'];
   if(groupId==='clearing_reconciliation_pol275') return ['.github/task12-install-295/contract-finance/run-contract-adjacent-ci.sh',sha,'pol275','--voucher-354','a187dc73a133114e1cfbbc891a4aec923abe2545'];
   const lanes={task398_shared_standard:'task398-standard',task398_browser:'browser-partial',task398_browser_completion:'browser-completion',employee_onboarding:'onboarding',general_procurement:'procurement',line_a_real_db:'line-a',historical_takeover_a28:'historical-takeover-a28',issue417_history_expense:'issue417',task410_company_proxy_repayment:'company-proxy',task407_public_cash_handover:'cash-handover',task409_principal_return:'principal-return',project_expense_execution:'expense-execution',project_expense_finance:'expense-finance',project_expense_receipt:'expense-receipt',contract_template_scenario:'template',contract_settlement_v2:'settlement',settlement_draft_lifecycle:'draft',project_financing_quota:'pfq',payment_execution:'payment-execution',fund_execution_v7:'v7',invoice_ledger_pol260:'invoice',
