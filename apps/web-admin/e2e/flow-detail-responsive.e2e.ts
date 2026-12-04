@@ -442,15 +442,15 @@ async function assertPageShell(page: Page) {
   await expectBusinessContentWithinViewport(page);
 }
 
-test("普通表单、费用详情、项目概览和设置页在手机、平板和电脑中正确重排", async ({ page }, testInfo) => {
-  const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  const unexpectedRequests = await mockSession(page);
-  await login(page);
-  const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
-  mkdirSync(screenshotDir, { recursive: true });
+for (const viewport of responsiveViewports) {
+  test(`普通表单、费用详情、项目概览和设置页在手机、平板和电脑中正确重排（${viewport.width} × ${viewport.height}）`, async ({ page }, testInfo) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const unexpectedRequests = await mockSession(page);
+    await login(page);
+    const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
+    mkdirSync(screenshotDir, { recursive: true });
 
-  for (const viewport of responsiveViewports) {
     await page.setViewportSize(viewport);
 
     await page.goto("/合作单位档案/party-responsive");
@@ -500,7 +500,17 @@ test("普通表单、费用详情、项目概览和设置页在手机、平板�
       path: path.join(screenshotDir, `project-operations-${viewport.width}x${viewport.height}.png`),
       fullPage: true
     });
-  }
+
+    expect(pageErrors).toEqual([]);
+    expect(unexpectedRequests).toEqual([]);
+  });
+}
+
+test("系统配置重新排布时保留窗口变化前的输入", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const unexpectedRequests = await mockSession(page);
+  await login(page);
 
   await page.setViewportSize({ width: 1512, height: 982 });
   await page.goto("/系统配置");
