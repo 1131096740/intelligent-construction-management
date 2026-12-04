@@ -2,7 +2,6 @@
   <section class="home-page">
     <BusinessPageHeader
       title="工作台"
-      description="先看待办与草稿，再新建业务；项目、独立台账、资金与管理入口在左侧固定分组。"
     >
       <template #actions>
         <t-button
@@ -47,6 +46,7 @@
       <BusinessStatusSummary
         :items="summaryItems"
         appearance="metrics"
+        class="home-metrics"
       />
 
       <HomeActionGroups
@@ -64,73 +64,6 @@
       />
 
       <template v-else>
-        <BusinessTableToolbar
-          id="work-items-panel"
-          title="工作项"
-          description="筛选与排序作用于当前已加载的工作项；未提交草稿单独列示，不计入待审批。"
-          appearance="plain"
-        >
-          <template #actions>
-            <t-button
-              size="small"
-              variant="text"
-              @click="resetFilters"
-            >
-              重置筛选
-            </t-button>
-          </template>
-
-          <label class="filter-field">
-            <span>分组</span>
-            <t-select
-              v-model="filters.group"
-              :options="filterOptions.group"
-              size="small"
-            />
-          </label>
-          <label class="filter-field">
-            <span>项目</span>
-            <t-select
-              v-model="filters.project"
-              :options="filterOptions.project"
-              size="small"
-            />
-          </label>
-          <label class="filter-field">
-            <span>业务类型</span>
-            <t-select
-              v-model="filters.businessType"
-              :options="filterOptions.businessType"
-              size="small"
-            />
-          </label>
-          <label class="filter-field">
-            <span>状态</span>
-            <t-select
-              v-model="filters.status"
-              :options="filterOptions.status"
-              size="small"
-            />
-          </label>
-          <label class="filter-field filter-field--keyword">
-            <span>关键词</span>
-            <t-input
-              v-model="filters.keyword"
-              size="small"
-              clearable
-              placeholder="编号、项目、节点或下一步"
-            />
-          </label>
-          <label class="filter-field">
-            <span>排序</span>
-            <t-select
-              v-model="filters.sort"
-              :options="sortOptions"
-              size="small"
-            />
-          </label>
-        </BusinessTableToolbar>
-
         <section
           class="work-items-panel"
           aria-label="工作项台账"
@@ -147,6 +80,92 @@
             />
           </t-tabs>
 
+          <BusinessTableToolbar
+            id="work-items-panel"
+            title="工作项"
+            appearance="plain"
+          >
+            <template #actions>
+              <t-button
+                size="small"
+                variant="text"
+                :aria-expanded="showAllFilters"
+                @click="showAllFilters = !showAllFilters"
+              >
+                {{ showAllFilters ? "收起筛选" : "更多筛选" }}
+              </t-button>
+              <t-button
+                size="small"
+                variant="text"
+                @click="resetFilters"
+              >
+                重置筛选
+              </t-button>
+            </template>
+
+            <label class="filter-field">
+              <span>项目</span>
+              <t-select
+                v-model="filters.project"
+                :options="filterOptions.project"
+                size="small"
+              />
+            </label>
+            <label class="filter-field">
+              <span>业务类型</span>
+              <t-select
+                v-model="filters.businessType"
+                :options="filterOptions.businessType"
+                size="small"
+              />
+            </label>
+            <label class="filter-field filter-field--keyword">
+              <span>关键词</span>
+              <t-input
+                v-model="filters.keyword"
+                size="small"
+                clearable
+                placeholder="编号、项目、节点或下一步"
+              />
+            </label>
+            <label
+              v-if="showAllFilters || filters.group"
+              class="filter-field"
+            >
+              <span>分组</span>
+              <t-select
+                v-model="filters.group"
+                :options="filterOptions.group"
+                size="small"
+              />
+            </label>
+            <label
+              v-if="showAllFilters || filters.status"
+              class="filter-field"
+            >
+              <span>状态</span>
+              <t-select
+                v-model="filters.status"
+                :options="filterOptions.status"
+                size="small"
+              />
+            </label>
+            <label
+              v-if="showAllFilters || filters.sort !== 'blocker'"
+              class="filter-field"
+            >
+              <span>排序</span>
+              <t-select
+                v-model="filters.sort"
+                :options="sortOptions"
+                size="small"
+              />
+            </label>
+          </BusinessTableToolbar>
+
+          <h2 class="work-items-heading">
+            工作项台账
+          </h2>
           <t-alert
             v-if="activeQueueModel?.truncated"
             theme="info"
@@ -174,7 +193,7 @@
 
           <t-table
             v-else
-            class="jg-desktop-record-list"
+            class="jg-desktop-record-list jg-table-region"
             row-key="id"
             size="small"
             :columns="columns"
@@ -267,6 +286,7 @@ const workItems = ref<WorkItemsReadModel | null>(null);
 const activeQueue = ref(initialState.queue);
 const showStaleDrafts = ref(initialState.showStaleDrafts);
 const filters = reactive({ ...initialState.filters });
+const showAllFilters = ref(false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const projectsLoading = ref(false);
 const projectsError = ref("");
@@ -398,20 +418,37 @@ onMounted(() => {
 <style scoped>
 .home-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   min-width: 0;
+}
+
+.home-metrics { border: none; }
+.home-metrics :deep(.t-card__body) { gap: var(--jg-space-sm); }
+.home-metrics :deep(.business-status-summary__item) {
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  min-height: var(--jg-layout-header-height);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.home-metrics :deep(.business-status-summary__value) {
+  font-size: var(--jg-font-size-section-title);
 }
 
 .filter-field {
   display: grid;
   gap: var(--jg-space-xs);
-  min-width: 150px;
+  min-width: 0;
 }
 
-.filter-field--keyword {
-  min-width: 240px;
-  flex: 1;
+.work-items-panel :deep(.business-table-toolbar__filters) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+.filter-field :deep(.t-select__wrap),
+.filter-field :deep(.t-input__wrap) { min-width: 0; width: 100%; }
 
 .filter-field > span {
   color: var(--jg-color-text-tertiary);
@@ -420,11 +457,20 @@ onMounted(() => {
 }
 
 .work-items-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
   min-width: 0;
-  overflow: hidden;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+}
+
+.work-items-heading {
+  margin: var(--jg-space-sm) 0 0;
+  font-size: var(--jg-font-size-section-title);
+}
+
+.work-items-panel :deep(.business-mobile-card) {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
 }
 
 .draft-aging-filter {
@@ -438,8 +484,7 @@ onMounted(() => {
 }
 
 .work-items-tabs {
-  padding: 0 var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  min-width: 0;
 }
 
 .work-items-panel :deep(.t-table__content) {
@@ -470,11 +515,13 @@ onMounted(() => {
   outline-offset: var(--jg-space-xs);
 }
 
-@media (max-width: 1100px) {
-  .filter-field,
-  .filter-field--keyword {
-    min-width: 180px;
-    flex: 1 1 180px;
-  }
+@container jg-content (max-width: 840px) {
+  .work-items-panel .jg-desktop-record-list { display: none; }
+  .work-items-panel :deep(.business-mobile-cards) { display: grid; gap: var(--jg-space-sm); }
+}
+
+@container jg-content (max-width: 620px) {
+  .work-items-panel :deep(.business-table-toolbar__filters) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-field--keyword { grid-column: 1 / -1; }
 }
 </style>
