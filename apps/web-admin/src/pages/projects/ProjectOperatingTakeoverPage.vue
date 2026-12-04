@@ -76,7 +76,8 @@
         theme="info"
         message="历史应付与资金资料在本页只供查询。"
       />
-      <div v-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
+      <p v-if="mobile && loading" class="helper-text" role="status">正在读取历史应付与资金资料…</p>
+      <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
         <article v-for="row in financialBatches" :key="row.id" class="financial-card">
           <header>
             <strong>截止日 {{ row.asOfDate }}</strong>
@@ -92,7 +93,7 @@
           </dl>
         </article>
       </div>
-      <t-empty v-else-if="mobile && !loading" title="暂无历史应付与资金资料" />
+      <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
       <t-table
         v-if="!mobile"
         row-key="id"
