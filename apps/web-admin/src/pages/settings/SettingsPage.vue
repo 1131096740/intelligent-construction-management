@@ -1,10 +1,21 @@
 <template>
   <div class="settings-page jg-responsive-flow">
+    <BusinessPageHeader title="系统配置" />
     <t-card
       title="我的账号"
       :bordered="true"
       class="settings-card account-settings-card"
     >
+      <dl v-if="auth.user" class="account-facts">
+        <div>
+          <dt>当前账号</dt>
+          <dd>{{ auth.user.name }}</dd>
+        </div>
+        <div v-if="auth.user.globalRoleKeys.length">
+          <dt>公司岗位</dt>
+          <dd>{{ roleNames(auth.user.globalRoleKeys) }}</dd>
+        </div>
+      </dl>
       <p class="hint">
         维护本人真实姓名和登录手机号。保存资料、修改密码都需要当前密码确认，并会记录安全审计。
       </p>
@@ -14,7 +25,7 @@
           class="account-form"
           @submit.prevent="submitProfile"
         >
-          <h3>基本资料</h3>
+          <h2>基本资料</h2>
           <BusinessEntryForm
             v-if="loadedDefinition?.key === 'user_self_profile'"
             v-model="profileDraft"
@@ -22,13 +33,15 @@
             :errors="profileErrors"
             :readonly="profileBusy"
           />
-          <t-input
-            v-model="profileForm.currentPassword"
-            label="当前密码"
-            type="password"
-            placeholder="用于确认是本人操作"
-            autocomplete="current-password"
-          />
+          <label class="settings-field">
+            <span>当前密码</span>
+            <t-input
+              v-model="profileForm.currentPassword"
+              type="password"
+              placeholder="用于确认是本人操作"
+              autocomplete="current-password"
+            />
+          </label>
           <SmsCodeField
             v-if="phoneVerificationRequired"
             v-model="profileForm.code"
@@ -60,28 +73,34 @@
           class="account-form"
           @submit.prevent="submitPassword"
         >
-          <h3>修改登录密码</h3>
-          <t-input
-            v-model="passwordForm.currentPassword"
-            label="当前密码"
-            type="password"
-            placeholder="请输入当前密码"
-            autocomplete="current-password"
-          />
-          <t-input
-            v-model="passwordForm.newPassword"
-            label="新密码"
-            type="password"
-            placeholder="至少 8 位"
-            autocomplete="new-password"
-          />
-          <t-input
-            v-model="passwordForm.confirmPassword"
-            label="确认新密码"
-            type="password"
-            placeholder="请再次输入新密码"
-            autocomplete="new-password"
-          />
+          <h2>修改登录密码</h2>
+          <label class="settings-field">
+            <span>当前密码</span>
+            <t-input
+              v-model="passwordForm.currentPassword"
+              type="password"
+              placeholder="请输入当前密码"
+              autocomplete="current-password"
+            />
+          </label>
+          <label class="settings-field">
+            <span>新密码</span>
+            <t-input
+              v-model="passwordForm.newPassword"
+              type="password"
+              placeholder="至少 8 位"
+              autocomplete="new-password"
+            />
+          </label>
+          <label class="settings-field">
+            <span>确认新密码</span>
+            <t-input
+              v-model="passwordForm.confirmPassword"
+              type="password"
+              placeholder="请再次输入新密码"
+              autocomplete="new-password"
+            />
+          </label>
           <t-alert
             v-if="passwordMessage"
             :theme="passwordTone"
@@ -237,8 +256,10 @@
       />
       <t-table
         v-if="retentionPreview"
+        class="jg-table-region"
         row-key="key"
         size="small"
+        :horizontal-scroll-affixed-bottom="true"
         :columns="retentionColumns"
         :data="retentionPreview.categories"
       />
@@ -262,6 +283,7 @@ import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { updateProfile } from "../../lib/user-self-profile";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -279,6 +301,7 @@ import { fetchAccountOptions } from "../../api/employee-onboarding.api";
 import JgSignaturePanel from "../../components/JgSignaturePanel.vue";
 import JgSignatureHandoff from "../../components/JgSignatureHandoff.vue";
 import ApprovalFlowReadonlyPanel from "./ApprovalFlowReadonlyPanel.vue";
+import { roleNames } from "./approval-flow-readonly.config";
 import {
   readonlyConfigGroups,
   readonlyDictionaryGroups
@@ -585,7 +608,7 @@ function submitCanvasSignature(signature: File) {
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  gap: 16px;
+  gap: var(--jg-space-lg);
 }
 
 .settings-card {
@@ -599,22 +622,58 @@ function submitCanvasSignature(signature: File) {
 .account-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--jg-space-lg);
+}
+
+.account-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+  margin: 0 0 var(--jg-space-md);
+}
+
+.account-facts > div {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  overflow-wrap: anywhere;
+}
+
+.account-facts dt {
+  color: var(--jg-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.account-facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .account-form {
   display: grid;
+  min-width: 0;
   align-content: start;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--td-border-level-1-color, #ddd);
-  border-radius: 8px;
-  background: var(--td-bg-color-container-hover, #f7f8fa);
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-md);
+  background: var(--jg-color-bg-subtle);
 }
 
-.account-form h3 {
+.account-form h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--jg-font-size-section-title);
+}
+
+.account-form > .t-button {
+  justify-self: start;
+}
+
+.settings-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
 }
 
 .account-session-actions {

@@ -120,6 +120,12 @@ async function mockSession(page: Page, role = "super_admin") {
       issues: []
     })
   }));
+  await page.route("**/api/organization/management-capabilities", (route) => route.fulfill({
+    json: {
+      canCreateUser: true, canManageUsers: true, canManageDepartments: role === "super_admin",
+      manageableDepartmentIds: ["department-responsive"], manageableUserIds: [], manageableRoleKeys: ["contract_staff"]
+    }
+  }));
 }
 
 async function login(page: Page) {
@@ -138,14 +144,14 @@ async function expectDrawerSettled(page: Page) {
   })).toBe(true);
 }
 
-test("主数据台账和组织权限在六档桌面窗口中保持局部滚动", async ({ page }, testInfo) => {
+test("主数据台账和员工目录在六档桌面窗口中保持局部滚动", async ({ page }, testInfo) => {
   await mockSession(page);
   await login(page);
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
   const pages = [
     { path: "/合作单位档案", heading: "合作单位档案", slug: "business-parties", scrollAt: 1180 },
     { path: "/项目花名册", heading: "项目花名册", slug: "project-roster", scrollAt: 1280 },
-    { path: "/组织权限", heading: "组织权限", slug: "organization", scrollAt: 1280 }
+    { path: "/组织权限", heading: "员工目录与办理", slug: "organization", scrollAt: 1280 }
   ] as const;
 
   for (const viewport of viewports) {
@@ -167,7 +173,7 @@ test("主数据台账和组织权限在六档桌面窗口中保持局部滚动",
 
   await page.setViewportSize({ width: 900, height: 768 });
   await page.goto("/组织权限");
-  await page.getByRole("button", { name: "新增人员" }).click();
+  await page.getByRole("button", { name: "新增人员和账号", exact: true }).click();
   const initialPasswordPolicyAlert = page.getByText(
     "新账号使用公司统一初始密码。请通过线下安全渠道告知本人，并提醒其首次登录立即修改。",
     { exact: true }
@@ -180,13 +186,20 @@ test("主数据台账和组织权限在六档桌面窗口中保持局部滚动",
   await page.locator(".t-drawer__close-btn:visible").click();
   await expect(initialPasswordPolicyAlert).toBeHidden();
 
-  await page.getByRole("button", { name: "岗位管理" }).click();
-  await expect(page.getByRole("heading", { name: "已有岗位" })).toBeVisible();
-  await expectDrawerSettled(page);
-  await expectHorizontalScrollOwner(page.locator(".t-drawer .jg-table-region .t-table__content").first());
-  await expectNoDocumentHorizontalOverflow(page);
-  await expectNoNestedHorizontalScrollers(page);
-  await page.screenshot({ path: path.join(screenshotDir, "organization-role-drawer-900x768.png"), fullPage: true });
+  await expect(page.getByText("固定岗位字典（只读）", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "岗位管理", exact: true })).toHaveCount(0);
+  await expect(page.getByText("岗位数据预检（只读）", { exact: true })).toBeVisible();
+
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const record = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: "合同经办人" });
+    await expect(record).toContainText("13800000001");
+    await expect(record).toContainText("合同员");
+    await expect(record.getByRole("button", { name: "重置密码", exact: true })).toHaveCount(0);
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    await page.screenshot({ path: path.join(screenshotDir, `organization-${width}x900.png`), fullPage: true });
+  }
 });
 
 test("项目花名册三端读回任职，综合部主管仍按人员维护范围办理", async ({ page }, testInfo) => {
