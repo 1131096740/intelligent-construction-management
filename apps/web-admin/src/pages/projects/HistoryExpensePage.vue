@@ -59,7 +59,7 @@ const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row
     { label: "总行数", value: String(row.totalRows) },
     { label: "已入账", value: String(row.activatedRows) },
     { label: "待核对", value: String(row.pendingRows) },
-    { label: "创建时间", value: row.createdAt }
+    { label: "创建时间", value: row.createdAt ?? "—" }
   ],
   nextAction: "查看批次"
 })));

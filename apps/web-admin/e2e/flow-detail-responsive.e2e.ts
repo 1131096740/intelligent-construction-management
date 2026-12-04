@@ -594,6 +594,54 @@ test("项目经营三端显示原口径，无权设置深链保持空项目", as
   await expect(page.getByRole("button", { name: "绑定唯一施工企业", exact: true })).toHaveCount(0);
   expect(unexpectedRequests).toEqual([]);
   await page.screenshot({ path: path.join(evidence, "项目经营-无权设置深链-390.png") });
+
+  const ledgerRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/contract-relationship-ledger" &&
+      url.searchParams.get("projectId") === projectOverview.project.id;
+  });
+  await page.locator(".project-picker input").click();
+  await page.locator(".t-select-option:visible").getByText("XM-001 · 科技园项目", { exact: true }).click();
+  await ledgerRequest;
+  await expect(page.locator(".project-picker input")).toHaveValue("XM-001 · 科技园项目");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toBeVisible();
+});
+
+test("项目经营深链等待授权项目清单并在读取失败时保留空项目", async ({ page }) => {
+  const unexpectedRequests = await mockSession(page);
+  await login(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const ledgerProjects: Array<string | null> = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/contract-relationship-ledger") ledgerProjects.push(url.searchParams.get("projectId"));
+  });
+  let releaseProjects: () => void = () => {};
+  const pendingProjects = new Promise<void>(resolve => { releaseProjects = resolve; });
+  await page.route("**/api/projects", async (route) => {
+    await pendingProjects;
+    return route.fulfill({ json: [projectOverview.project] });
+  });
+  await page.goto("/项目经营?projectId=project-responsive", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".project-picker input")).toBeDisabled();
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toHaveCount(0);
+  expect(ledgerProjects).toEqual([]);
+  releaseProjects();
+  await expect(page.locator(".project-picker input")).toHaveValue("XM-001 · 科技园项目");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toBeVisible();
+  await expect.poll(() => ledgerProjects).toEqual([projectOverview.project.id]);
+
+  await page.route("**/api/projects", (route) => route.fulfill({
+    status: 503,
+    json: { message: "暂时无法读取授权项目清单" }
+  }));
+  await page.goto("/项目经营?projectId=project-responsive&tab=settings", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".project-operating-page > .message")).toBeVisible();
+  await expect(page.locator(".project-picker input")).toHaveValue("");
+  await expect(page.getByRole("region", { name: "签约关系分类台账" })).toHaveCount(0);
+  expect(ledgerProjects).toEqual([projectOverview.project.id]);
+  expect(unexpectedRequests).toEqual([]);
 });
 
 test("财务经办从原入口核对历史接管分级及通用批次", async ({ page }, testInfo) => {
