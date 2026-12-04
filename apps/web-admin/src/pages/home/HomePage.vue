@@ -219,11 +219,46 @@
               </t-link>
             </template>
           </t-table>
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileRow"
-          />
+          <div
+            class="home-item-cards"
+            :aria-busy="loading"
+          >
+            <BusinessRecordCard
+              v-for="row in visibleRows"
+              :key="row.id"
+              :title="row.title"
+              :context="[row.projectName, row.currentNode].filter(Boolean).join(' · ')"
+            >
+              <template #status>
+                <t-tag
+                  size="small"
+                  :theme="row.statusTone"
+                  variant="light"
+                >
+                  {{ row.statusLabel }}
+                </t-tag>
+              </template>
+              <template #details>
+                <dl>
+                  <dt>单号</dt><dd>{{ row.businessCode }}</dd>
+                  <dt>业务类型</dt><dd>{{ row.businessTypeLabel }}</dd>
+                  <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel ?? "非合同事项" }}</dd>
+                  <dt>签约主体</dt><dd>{{ row.signingParty ?? "—" }}</dd>
+                  <dt>停留时间</dt><dd>{{ row.stayedText }}</dd>
+                </dl>
+              </template>
+              <template #actions>
+                <strong v-if="row.amountText">{{ row.amountText }}</strong>
+                <t-button
+                  theme="primary"
+                  variant="text"
+                  @click="go(row.targetPath)"
+                >
+                  {{ row.nextAction }}
+                </t-button>
+              </template>
+            </BusinessRecordCard>
+          </div>
         </section>
       </template>
 
@@ -255,7 +290,7 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessLauncher from "../../components/BusinessLauncher.vue";
-import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
@@ -332,17 +367,6 @@ const visibleRows = computed(() =>
     filters
   )
 );
-
-const mobileRows = computed(() => visibleRows.value.map((row) => ({
-  id: row.id, title: row.title, code: row.businessCode, meta: row.projectName,
-  status: row.statusLabel, tone: row.statusTone, amount: row.amountText,
-  facts: [{label:"合同分类",value:row.contractRelationshipLabel??"非合同事项"},{label:"签约主体",value:row.signingParty??"—"},{ label: "当前办理", value: row.currentNode }, { label: "停留时间", value: row.stayedText }],
-  nextAction: row.nextAction
-})));
-function openMobileRow(id: string) {
-  const row = visibleRows.value.find((item) => item.id === id);
-  if (row) go(row.targetPath);
-}
 
 // 队列、筛选与分组写入 query：办理后浏览器后退回到首页仍保持原筛选（G7）。
 watch(
@@ -425,7 +449,7 @@ onMounted(() => {
 
 .home-metrics { border: none; }
 .home-metrics :deep(.t-card__body) { gap: var(--jg-space-sm); }
-.home-metrics :deep(.business-status-summary__item) {
+.home-metrics.business-status-summary :deep(.business-status-summary__item) {
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
   min-height: var(--jg-layout-header-height);
@@ -468,10 +492,7 @@ onMounted(() => {
   font-size: var(--jg-font-size-section-title);
 }
 
-.work-items-panel :deep(.business-mobile-card) {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border-radius: var(--jg-radius-control);
-}
+.home-item-cards { display: none; }
 
 .draft-aging-filter {
   display: flex;
@@ -517,7 +538,7 @@ onMounted(() => {
 
 @container jg-content (max-width: 840px) {
   .work-items-panel .jg-desktop-record-list { display: none; }
-  .work-items-panel :deep(.business-mobile-cards) { display: grid; gap: var(--jg-space-sm); }
+  .home-item-cards { display: grid; gap: var(--jg-space-sm); }
 }
 
 @container jg-content (max-width: 620px) {

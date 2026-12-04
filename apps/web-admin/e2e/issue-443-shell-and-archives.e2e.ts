@@ -258,6 +258,13 @@ test("三种尺寸核对七个原入口与移动抽屉", async ({ page }) => {
       await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
       await expect(page.locator("#main-content").getByText(content, { exact: true }).filter({ visible: true }).first()).toBeVisible();
       await expectNoDocumentHorizontalOverflow(page);
+      if (path === "/首页" && width < 1000) {
+        const record = page.getByRole("article").filter({
+          has: page.getByRole("heading", { name: content, exact: true })
+        });
+        await expect(record).toHaveCSS("border-top-style", "solid");
+        await expect(record.getByRole("button", { name: "办理审批", exact: true })).toBeVisible();
+      }
       await screenshot(page, path.slice(1) + "-" + width);
     }
   }
