@@ -12,12 +12,12 @@
     "registeredActionCount": 436,
     "pageActionCount": 108,
     "backgroundActionCount": 328,
-    "reachableVueFileCount": 238,
+    "reachableVueFileCount": 239,
     "routeRootCount": 82,
-    "totalVueFileCount": 258,
-    "parsedVueFileCount": 258,
-    "reachableProductionModuleCount": 410,
-    "templateEventDirectiveCount": 1581,
+    "totalVueFileCount": 259,
+    "parsedVueFileCount": 259,
+    "reachableProductionModuleCount": 411,
+    "templateEventDirectiveCount": 1582,
     "propCallbackDirectiveCount": 8,
     "coveredProductionMutationConsumerCount": 427,
     "candidateProductionMutationConsumerCount": 427,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 440,
-    "reachableProductionModuleCount": 410,
-    "totalVueFileCount": 258,
-    "parsedVueFileCount": 258
+    "totalProductionModuleCount": 441,
+    "reachableProductionModuleCount": 411,
+    "totalVueFileCount": 259,
+    "parsedVueFileCount": 259
   },
   "actions": [
     {
@@ -17771,7 +17771,7 @@
         "event": "call",
         "handler": "cloneCurrentWithCapability",
         "kind": "background_call",
-        "sourceLine": 496,
+        "sourceLine": 500,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17838,7 +17838,7 @@
         "event": "call",
         "handler": "createLayoutWithCapability",
         "kind": "background_call",
-        "sourceLine": 432,
+        "sourceLine": 436,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -17945,7 +17945,7 @@
         "event": "call",
         "handler": "inspectWithCapability",
         "kind": "background_call",
-        "sourceLine": 452,
+        "sourceLine": 456,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18146,7 +18146,7 @@
         "event": "call",
         "handler": "queuePreviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 463,
+        "sourceLine": 467,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18213,7 +18213,7 @@
         "event": "call",
         "handler": "publishCurrentWithCapability",
         "kind": "background_call",
-        "sourceLine": 485,
+        "sourceLine": 489,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18280,7 +18280,7 @@
         "event": "call",
         "handler": "saveDraftSourceWithCapability",
         "kind": "background_call",
-        "sourceLine": 440,
+        "sourceLine": 444,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18388,7 +18388,7 @@
         "event": "call",
         "handler": "stopCurrentVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 507,
+        "sourceLine": 511,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18455,7 +18455,7 @@
         "event": "call",
         "handler": "submitCurrentWithCapability",
         "kind": "background_call",
-        "sourceLine": 474,
+        "sourceLine": 478,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31751,7 +31751,7 @@
         "event": "call",
         "handler": "cloneTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 562,
+        "sourceLine": 564,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31821,7 +31821,7 @@
         "event": "call",
         "handler": "createTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 495,
+        "sourceLine": 497,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31891,7 +31891,7 @@
         "event": "call",
         "handler": "createTemplateWithSourceCapability",
         "kind": "background_call",
-        "sourceLine": 502,
+        "sourceLine": 504,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32002,7 +32002,7 @@
         "event": "call",
         "handler": "discardTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 576,
+        "sourceLine": 578,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32071,7 +32071,7 @@
         "event": "call",
         "handler": "downloadTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 569,
+        "sourceLine": 571,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32196,7 +32196,7 @@
         "event": "call",
         "handler": "inspectTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 527,
+        "sourceLine": 529,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32266,7 +32266,7 @@
         "event": "call",
         "handler": "previewTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 534,
+        "sourceLine": 536,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32336,7 +32336,7 @@
         "event": "call",
         "handler": "publishTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 548,
+        "sourceLine": 550,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32406,7 +32406,7 @@
         "event": "call",
         "handler": "saveTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 511,
+        "sourceLine": 513,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32476,7 +32476,7 @@
         "event": "call",
         "handler": "saveTemplateWithSourceCapability",
         "kind": "background_call",
-        "sourceLine": 518,
+        "sourceLine": 520,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32587,7 +32587,7 @@
         "event": "call",
         "handler": "stopTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 555,
+        "sourceLine": 557,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32657,7 +32657,7 @@
         "event": "call",
         "handler": "submitTemplateWithCapability",
         "kind": "background_call",
-        "sourceLine": 541,
+        "sourceLine": 543,
         "sourceColumn": 0
       },
       "semantic": "business_write",
