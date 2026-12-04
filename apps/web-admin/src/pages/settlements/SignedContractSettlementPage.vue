@@ -11,41 +11,52 @@
       theme="info"
       :message="notice"
     />
-    <t-card>
-      <t-form label-align="top">
-        <t-form-item label="项目">
-          <t-select
-            v-model="projectId"
-            :options="projectOptions"
-            :disabled="busy"
-            @change="changeProject"
-          />
-        </t-form-item>
-        <t-form-item label="合同">
-          <t-select
-            v-model="contractKey"
-            :options="contractOptions"
-            :disabled="!projectId || busy || !!selected"
-            @change="loadOverview"
-          />
-        </t-form-item>
-        <template v-if="overview">
+    <nav class="signed-settlements__nav" aria-label="已签结算分区">
+      <a href="#signed-settlement-basis">关联单据</a>
+      <a href="#signed-settlement-files">双方已签附件</a>
+      <a href="#signed-settlement-records">已签结算单</a>
+    </nav>
+    <t-form label-align="top">
+      <section class="signed-settlements__section" aria-labelledby="signed-settlement-basis">
+        <h2 id="signed-settlement-basis">关联单据</h2>
+        <div class="signed-settlements__fields">
+          <t-form-item label="项目">
+            <t-select
+              v-model="projectId"
+              :options="projectOptions"
+              :disabled="busy"
+              @change="changeProject"
+            />
+          </t-form-item>
+          <t-form-item label="合同">
+            <t-select
+              v-model="contractKey"
+              :options="contractOptions"
+              :disabled="!projectId || busy || !!selected"
+              @change="loadOverview"
+            />
+          </t-form-item>
+          <t-form-item label="手填结算编号">
+            <t-input
+              v-model="number"
+              :disabled="busy || readOnly"
+            />
+          </t-form-item>
+          <t-form-item label="本期金额（元）">
+            <t-input
+              v-model="amount"
+              placeholder="最多四位小数，可填负数"
+              :disabled="busy || readOnly"
+            />
+          </t-form-item>
+        </div>
+        <div v-if="overview" class="signed-settlements__facts">
           <p>签约双方：{{ overview.party }}、{{ overview.counterparty }}</p>
           <p>已确认累计：{{ overview.confirmedYuan }} 元<span v-if="expectedYuan"> · 预计累计：{{ expectedYuan }} 元</span></p>
-        </template>
-        <t-form-item label="手填结算编号">
-          <t-input
-            v-model="number"
-            :disabled="busy || readOnly"
-          />
-        </t-form-item>
-        <t-form-item label="本期金额（元）">
-          <t-input
-            v-model="amount"
-            placeholder="最多四位小数，可填负数"
-            :disabled="busy || readOnly"
-          />
-        </t-form-item>
+        </div>
+      </section>
+      <section class="signed-settlements__section" aria-labelledby="signed-settlement-files">
+        <h2 id="signed-settlement-files">签署文件</h2>
         <t-form-item label="双方已签附件">
           <div class="signed-settlements__files">
             <!-- ui-rules-ignore: native-file-input - 本地 PDF 与照片的多选上传。 -->
@@ -95,8 +106,10 @@
             </ul>
           </div>
         </t-form-item>
+      </section>
+      <div v-if="!readOnly" class="signed-settlements__actions">
         <t-form-item v-if="overview?.canRegister">
-          <t-space>
+          <t-space break-line>
             <t-button
               :disabled="!contractKey"
               :loading="busy"
@@ -114,46 +127,48 @@
             </t-button>
           </t-space>
         </t-form-item>
-        <template v-if="selected?.canReview">
-          <t-form-item :label="selected.selfReview ? '自审原因' : '驳回原因'">
-            <t-textarea
-              v-model="reason"
-              :disabled="busy"
-            />
-          </t-form-item>
-          <t-form-item
-            v-if="selected.selfReview"
-            label="当前登录密码"
-          >
-            <t-input
-              v-model="password"
-              type="password"
-              :disabled="busy"
-            />
-          </t-form-item>
-          <t-form-item>
-            <t-space>
-              <t-button
-                theme="primary"
-                :loading="busy"
-                @click="review('confirm')"
-              >
-                通过并入账
-              </t-button>
-              <t-button
-                variant="outline"
-                :loading="busy"
-                @click="review('return')"
-              >
-                驳回
-              </t-button>
-            </t-space>
-          </t-form-item>
-        </template>
-      </t-form>
-    </t-card>
-    <t-card title="已签结算单">
-      <template #actions>
+      </div>
+      <section v-if="selected?.canReview" class="signed-settlements__section" aria-label="主管复核">
+        <h2>主管复核</h2>
+        <t-form-item :label="selected.selfReview ? '自审原因' : '驳回原因'">
+          <t-textarea
+            v-model="reason"
+            :disabled="busy"
+          />
+        </t-form-item>
+        <t-form-item
+          v-if="selected.selfReview"
+          label="当前登录密码"
+        >
+          <t-input
+            v-model="password"
+            type="password"
+            :disabled="busy"
+          />
+        </t-form-item>
+        <t-form-item>
+          <t-space break-line>
+            <t-button
+              theme="primary"
+              :loading="busy"
+              @click="review('confirm')"
+            >
+              通过并入账
+            </t-button>
+            <t-button
+              variant="outline"
+              :loading="busy"
+              @click="review('return')"
+            >
+              驳回
+            </t-button>
+          </t-space>
+        </t-form-item>
+      </section>
+    </t-form>
+    <section class="signed-settlements__section" aria-labelledby="signed-settlement-records">
+      <header class="signed-settlements__records-heading">
+        <h2 id="signed-settlement-records">已签结算单</h2>
         <t-button
           variant="text"
           :disabled="!projectId || busy"
@@ -161,7 +176,7 @@
         >
           新建
         </t-button>
-      </template>
+      </header>
       <ul
         v-if="rows.length"
         class="signed-settlements__records"
@@ -183,7 +198,7 @@
       <p v-else>
         暂无结算单
       </p>
-    </t-card>
+    </section>
     <SensitiveActionDialog
       v-model="fileAccessOpen"
       :title="fileAccessMode === 'preview' ? '预览已签结算附件' : '下载已签结算附件'"
@@ -440,8 +455,125 @@ function review(decision: "confirm" | "return") {
 </script>
 
 <style scoped>
-.signed-settlements, .signed-settlements__files { display: grid; gap: var(--jg-space-md); }
-.signed-settlements__records { display: grid; gap: var(--jg-space-sm); padding-inline-start: var(--jg-space-lg); }
-.signed-settlements__records li { overflow-wrap: anywhere; }
-.signed-settlements__preview { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
+.signed-settlements,
+.signed-settlements__files,
+.signed-settlements__section {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.signed-settlements {
+  container-type: inline-size;
+}
+
+.signed-settlements__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.signed-settlements__nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--jg-color-brand);
+  text-decoration: none;
+}
+
+.signed-settlements__nav a:hover {
+  text-decoration: underline;
+}
+
+.signed-settlements__section {
+  padding-block: var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.signed-settlements__section h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  scroll-margin-block-start: var(--jg-space-xl);
+}
+
+.signed-settlements__section :deep(.t-form__item) {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.signed-settlements__fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-md);
+}
+
+.signed-settlements__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-xl);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+}
+
+.signed-settlements__facts p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.signed-settlements__actions {
+  margin-block-start: var(--jg-space-md);
+}
+
+.signed-settlements__files input {
+  max-width: 100%;
+}
+
+.signed-settlements__files ul,
+.signed-settlements__records {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signed-settlements__files li,
+.signed-settlements__records li,
+.signed-settlements__records-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  overflow-wrap: anywhere;
+}
+
+.signed-settlements__records li,
+.signed-settlements__records-heading {
+  justify-content: space-between;
+}
+
+.signed-settlements__records li {
+  padding-block: var(--jg-space-xs);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.signed-settlements__preview {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin-inline: auto;
+}
+
+@container (max-width: 800px) {
+  .signed-settlements__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 580px) {
+  .signed-settlements__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

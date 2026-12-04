@@ -1,8 +1,7 @@
 <template>
-  <section class="settlement-page">
+  <section class="settlement-page jg-responsive-ledger">
     <BusinessPageHeader
       title="结算工作台"
-      description="查看结算台账、历史草稿和待处理事项。"
     >
       <template #actions>
         <t-button
@@ -29,9 +28,6 @@
         </t-button>
       </template>
     </BusinessPageHeader>
-    <ContractRelationshipLedger initial-section="settlements" />
-
-
     <t-tabs v-model="activeView">
       <t-tab-panel
         value="pending_action"
@@ -61,6 +57,198 @@
       />
     </t-tabs>
 
+    <BusinessTableToolbar
+      title="结算查询"
+      appearance="plain"
+    >
+      <template #actions>
+        <t-button
+          size="small"
+          variant="outline"
+          :aria-expanded="showFilters"
+          @click="showFilters = !showFilters"
+        >
+          {{ showFilters ? "收起筛选" : "筛选" }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="text"
+          @click="showColumnSettings = !showColumnSettings"
+        >
+          {{ showColumnSettings ? "收起列设置" : "列设置" }}
+        </t-button>
+        <t-button
+          size="small"
+          variant="text"
+          @click="resetSettlementFilters"
+        >
+          重置筛选
+        </t-button>
+      </template>
+
+      <label
+        v-for="field in settlementFilterFields"
+        v-show="field.type === 'keyword' || showFilters"
+        :key="field.key"
+        :class="['filter-field', { 'filter-field--keyword': field.type === 'keyword' }]"
+      >
+        <span>{{ field.label }}</span>
+        <t-input
+          v-if="field.type === 'keyword'"
+          v-model="settlementFilters[field.key]"
+          :placeholder="field.placeholder"
+          size="small"
+          clearable
+        />
+        <t-select
+          v-else
+          v-model="settlementFilters[field.key]"
+          :options="optionsForFilter(field.key)"
+          size="small"
+        />
+      </label>
+    </BusinessTableToolbar>
+
+    <section
+      v-if="showColumnSettings"
+      class="column-settings"
+      aria-label="结算台账列设置"
+    >
+      <strong>显示列</strong>
+      <t-checkbox
+        v-for="option in settlementColumnOptions"
+        :key="option.key"
+        :checked="visibleSettlementColumnKeys.includes(option.key)"
+        @change="toggleSettlementColumn(option.key)"
+      >
+        {{ option.title }}
+      </t-checkbox>
+    </section>
+
+    <section
+      class="ledger-section"
+      aria-labelledby="settlement-ledger-title"
+    >
+      <header class="ledger-heading">
+        <div>
+          <h2 id="settlement-ledger-title">
+            结算记录
+          </h2>
+        </div>
+        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredSettlementLedgerRows.length} 条` }}</span>
+      </header>
+
+      <BusinessFeedback
+        v-if="errorMessage"
+        class="ledger-error"
+        state="error"
+        title="结算记录暂时无法读取"
+        :description="errorMessage"
+        action-label="重新加载"
+        @action="loadSettlementLedger"
+      />
+
+      <div class="jg-table-region jg-desktop-record-list">
+        <t-table
+          v-if="!errorMessage && (ledgerLoading || filteredSettlementLedgerRows.length)"
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="visibleSettlementLedgerColumns"
+          :data="filteredSettlementLedgerRows"
+          :loading="ledgerLoading"
+        >
+          <template #currentNode="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.nodeTone)"
+              variant="light"
+            >
+              {{ row.currentNode }}
+            </t-tag>
+          </template>
+          <template #returnReason="{ row }">
+            {{ activeView === 'all' ? (row.abandonReason || row.returnReason || '—') : row.returnReason }}
+          </template>
+          <template #operation="{ row }">
+            <t-link
+              theme="primary"
+              @click="openLifecycleRow(row)"
+            >
+              {{ row.lifecycleKind !== 'formal_record'
+                ? '查看历史'
+                : activeView === 'pending_action' ? '查看并处理' : '查看详情' }}
+            </t-link>
+          </template>
+        </t-table>
+      </div>
+
+      <div v-if="!errorMessage" class="jg-mobile-record-list" :aria-busy="ledgerLoading">
+        <BusinessFeedback v-if="ledgerLoading" state="loading" title="正在读取结算记录" description="" />
+        <t-table
+          v-else-if="filteredSettlementLedgerRows.length"
+          class="settlement-compact"
+          aria-label="结算记录"
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="compactColumns"
+          :data="filteredSettlementLedgerRows"
+        >
+          <template #settlementNo="{ row }">
+            <strong>{{ row.settlementNo }}</strong>
+            <span v-if="visibleSettlementColumnKeys.includes('project')" class="settlement-compact__meta">{{ row.project }}</span>
+            <span v-if="visibleSettlementColumnKeys.includes('contractNo')" class="settlement-compact__meta">{{ row.contractNo }}</span>
+            <details v-if="compactDetailColumns.length">
+              <summary>办理信息</summary>
+              <dl>
+                <div v-for="column in compactDetailColumns" :key="column.colKey">
+                  <dt>{{ column.title }}</dt>
+                  <dd>{{ column.colKey === 'returnReason'
+                    ? (activeView === 'all' ? row.abandonReason || row.returnReason || '—' : row.returnReason)
+                    : row[column.colKey as keyof SettlementLedgerRow] ?? '—' }}</dd>
+                </div>
+              </dl>
+            </details>
+          </template>
+          <template #amount="{ row }">
+            <strong>{{ row.amount }}</strong>
+            <span v-if="visibleSettlementColumnKeys.includes('currentNode')" class="settlement-compact__meta">{{ row.currentNode }}</span>
+            <t-button size="small" variant="text" theme="primary" @click="openLifecycleRow(row)">
+              {{ row.lifecycleKind !== 'formal_record'
+                ? '查看历史'
+                : activeView === 'pending_action' ? '查看并处理' : '查看详情' }}
+            </t-button>
+          </template>
+        </t-table>
+      </div>
+
+      <t-pagination
+        v-if="!errorMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
+        :current="lifecycleMeta.page"
+        :page-size="lifecycleMeta.pageSize"
+        :total="lifecycleMeta.total"
+        @current-change="changeLifecyclePage"
+      />
+
+      <EmptyBusinessState
+        v-if="!errorMessage && !ledgerLoading && !filteredSettlementLedgerRows.length"
+        title="当前条件下暂无结算记录"
+        :description="canRegisterSignedSettlement
+          ? '可以调整筛选条件；如需登记新结算，请选择“已签结算登记”。'
+          : '可以调整筛选条件，或刷新后再次查看当前权限范围内的结算记录。'"
+        :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
+      />
+
+      <footer class="ledger-footer">
+        <span>数据范围</span>
+        <p>
+          {{ errorMessage
+            ? "数据成功加载后，将在此说明本次展示范围。"
+            : settlementPaginationBlockReason }}
+        </p>
+      </footer>
+    </section>
     <BusinessStatusSummary
       :items="summaryValues"
       appearance="metrics"
@@ -111,149 +299,7 @@
       </ul>
     </section>
 
-    <BusinessTableToolbar
-      title="结算台账筛选"
-      description="筛选作用于当前已加载记录；列设置按当前用户保存在本机。"
-      appearance="plain"
-    >
-      <template #actions>
-        <t-button
-          size="small"
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          @click="resetSettlementFilters"
-        >
-          重置筛选
-        </t-button>
-      </template>
-
-      <label
-        v-for="field in settlementFilterFields"
-        :key="field.key"
-        :class="['filter-field', { 'filter-field--keyword': field.type === 'keyword' }]"
-      >
-        <span>{{ field.label }}</span>
-        <t-input
-          v-if="field.type === 'keyword'"
-          v-model="settlementFilters[field.key]"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-        />
-        <t-select
-          v-else
-          v-model="settlementFilters[field.key]"
-          :options="optionsForFilter(field.key)"
-          size="small"
-        />
-      </label>
-    </BusinessTableToolbar>
-
-    <section
-      v-if="showColumnSettings"
-      class="column-settings"
-      aria-label="结算台账列设置"
-    >
-      <strong>显示列</strong>
-      <t-checkbox
-        v-for="option in settlementColumnOptions"
-        :key="option.key"
-        :checked="visibleSettlementColumnKeys.includes(option.key)"
-        @change="toggleSettlementColumn(option.key)"
-      >
-        {{ option.title }}
-      </t-checkbox>
-    </section>
-
-    <section
-      class="ledger-section"
-      aria-labelledby="settlement-ledger-title"
-    >
-      <header class="ledger-heading">
-        <div>
-          <h2 id="settlement-ledger-title">
-            结算台账
-          </h2>
-          <p>金额右对齐，操作列固定在右侧；审批、归档和生效继续分开表达。</p>
-        </div>
-        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredSettlementLedgerRows.length} 条` }}</span>
-      </header>
-
-      <BusinessFeedback
-        v-if="errorMessage"
-        class="ledger-error"
-        state="error"
-        title="结算记录暂时无法读取"
-        :description="errorMessage"
-        action-label="重新加载"
-        @action="loadSettlementLedger"
-      />
-
-      <t-table
-        v-if="!errorMessage && (ledgerLoading || filteredSettlementLedgerRows.length)"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="visibleSettlementLedgerColumns"
-        :data="filteredSettlementLedgerRows"
-        :loading="ledgerLoading"
-      >
-        <template #currentNode="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.nodeTone)"
-            variant="light"
-          >
-            {{ row.currentNode }}
-          </t-tag>
-        </template>
-        <template #returnReason="{ row }">
-          {{ activeView === 'all' ? (row.abandonReason || row.returnReason || '—') : row.returnReason }}
-        </template>
-        <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="openLifecycleRow(row)"
-          >
-            {{ row.lifecycleKind !== 'formal_record'
-              ? '查看历史'
-              : activeView === 'pending_action' ? '查看并处理' : '查看详情' }}
-          </t-link>
-        </template>
-      </t-table>
-
-      <t-pagination
-        v-if="!errorMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
-        :current="lifecycleMeta.page"
-        :page-size="lifecycleMeta.pageSize"
-        :total="lifecycleMeta.total"
-        @current-change="changeLifecyclePage"
-      />
-
-      <EmptyBusinessState
-        v-else-if="!errorMessage"
-        title="当前条件下暂无结算记录"
-        :description="canRegisterSignedSettlement
-          ? '可以调整筛选条件；如需登记新结算，请选择“已签结算登记”。'
-          : '可以调整筛选条件，或刷新后再次查看当前权限范围内的结算记录。'"
-        :actions="canRegisterSignedSettlement ? [{ label: '已签结算登记', to: '/结算工作台/已签登记' }] : []"
-      />
-
-      <footer class="ledger-footer">
-        <span>数据范围</span>
-        <p>
-          {{ errorMessage
-            ? "数据成功加载后，将在此说明本次展示范围。"
-            : settlementPaginationBlockReason }}
-        </p>
-      </footer>
-    </section>
+    <ContractRelationshipLedger initial-section="settlements" />
   </section>
 </template>
 
@@ -341,6 +387,7 @@ const signedLedgerExporting = ref(false);
 const signedLedgerSummary = ref<SignedSettlementLedgerPage["summary"] | null>(null);
 const signedLedgerError = ref("");
 const showColumnSettings = ref(false);
+const showFilters = ref(false);
 const showSettlementRules = ref(false);
 const configurableSettlementColumnKeys = settlementLedgerColumns
   .map((column) => String(column.colKey))
@@ -398,15 +445,28 @@ const settlementColumnOptions = computed(() =>
 );
 const visibleSettlementLedgerColumns = computed(() => {
   const visible = new Set(visibleSettlementColumnKeys.value);
-  return settlementLedgerColumns.filter((column) =>
+  const columns = settlementLedgerColumns.filter((column) =>
     column.colKey === "operation" || column.colKey === "contractRelationshipLabel" || visible.has(String(column.colKey))
   );
+  const primaryKeys = ["settlementNo", "project", "contractNo", "amount"];
+  return [
+    ...primaryKeys.flatMap(key => columns.filter(column => column.colKey === key)),
+    ...columns.filter(column => !primaryKeys.includes(column.colKey ?? ""))
+  ];
 });
 
 function optionsForFilter(key: SettlementFilterKey) {
   if (key === "keyword") return [];
   return filterOptions.value[key];
 }
+
+const compactColumns = [
+  { colKey: "settlementNo", title: "结算编号" },
+  { colKey: "amount", title: "结算金额", align: "right" as const }
+];
+const compactDetailColumns = computed(() => visibleSettlementLedgerColumns.value.filter(column =>
+  !["settlementNo", "project", "contractNo", "amount", "currentNode", "operation"].includes(column.colKey ?? "")
+));
 
 function openLifecycleRow(row: SettlementLedgerRow & SettlementLifecycleLedgerRow) {
   if (row.lifecycleKind !== "formal_record") {
@@ -586,7 +646,6 @@ onMounted(() => {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 16px;
-  margin-bottom: 12px;
   border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
@@ -675,12 +734,9 @@ onMounted(() => {
   padding: var(--jg-space-xs) 0 0 var(--jg-space-lg);
 }
 
-.draft-section,
 .ledger-section {
   min-width: 0;
-  overflow: hidden;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
+  border-block: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
 }
 
@@ -782,5 +838,63 @@ onMounted(() => {
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.settlement-compact :deep(table) {
+  border-collapse: separate;
+  border-spacing: 0 var(--jg-space-xs);
+}
+
+.settlement-compact :deep(td) {
+  border-block: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.settlement-compact :deep(td:first-child) {
+  border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel) 0 0 var(--jg-radius-panel);
+}
+
+.settlement-compact :deep(td:last-child) {
+  border-inline-end: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: 0 var(--jg-radius-panel) var(--jg-radius-panel) 0;
+}
+
+.settlement-compact :deep(td) {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-compact :deep(th) {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.settlement-compact__meta {
+  display: block;
+  margin-top: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.settlement-compact details {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+}
+
+.settlement-compact summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.settlement-compact dl {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+}
+
+.settlement-compact dd {
+  margin: 0;
 }
 </style>
