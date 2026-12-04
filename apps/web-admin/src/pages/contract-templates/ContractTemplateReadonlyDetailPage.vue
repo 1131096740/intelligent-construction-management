@@ -103,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { computed, onMounted, ref } from "vue";
@@ -146,7 +147,7 @@ async function loadDetail() {
   try {
     detail.value = await getContractTemplate(templateId, true);
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "加载合同模板失败。";
+    message.value = formatUnknownApiError(error, "加载合同模板失败。");
   } finally {
     loading.value = false;
   }
