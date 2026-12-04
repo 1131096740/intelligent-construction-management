@@ -112,7 +112,7 @@ async function mockPaymentDetailReaders(page: Page) {
     route.fulfill({ json: { available: false } }));
 }
 
-async function mockPaymentApprovalShell(page: Page) {
+async function mockPaymentApprovalShell(page: Page, role = "general_manager") {
   await mockPaymentDetailReaders(page);
   await page.route("**/api/auth/login", (route) =>
     route.fulfill({
@@ -123,8 +123,8 @@ async function mockPaymentApprovalShell(page: Page) {
           name: "付款审批验收用户",
           phone: "13900000000",
           mustChangePassword: false,
-          roleKeys: ["general_manager"],
-          globalRoleKeys: ["general_manager"]
+          roleKeys: [role],
+          globalRoleKeys: [role]
         },
         tokens: {
           accessToken: "payment-approval-e2e-access-token",
@@ -827,6 +827,89 @@ test("separates the payment ledger from the contract-linked creation workbench",
     requestedAmountCents: "5000000",
     settlementId: "settlement-1"
   });
+});
+
+test("财务从付款原单返回已筛选和排序的台账，并在原行移出后回到筛选", async ({ page }) => {
+  await mockPaymentApprovalShell(page, "finance_staff");
+  await mockPaymentApprovalRequests(page, []);
+  await page.route("**/api/payment-executions/recorded-items", (route) => route.fulfill({
+    json: { items: [], total: 0 }
+  }));
+  await page.route("**/api/contract-relationship-ledger?*", (route) => route.fulfill({
+    json: { readAt: "2026-11-25T01:00:00.000Z", rows: [], totals: [], notice: "" }
+  }));
+
+  const firstRow = {
+    id: "finance-payment-first",
+    paymentNo: "FK-445-001",
+    project: "科技园项目",
+    projectId: "project-1",
+    contractNo: "HT-445",
+    settlementNo: "JS-445",
+    counterparty: "海川材料",
+    approvalStatus: "审批中",
+    approvalTone: "warning",
+    paymentStatus: "未付款",
+    paymentTone: "default",
+    requestedAmount: "¥500.00",
+    requestedAmountCents: "50000",
+    paidAmountCents: "0",
+    updatedAt: "2026-11-25 09:00"
+  };
+  const lastRow = { ...firstRow, id: "payment-review-approve", paymentNo: "FK-P0-APPROVE" };
+  const queries: URLSearchParams[] = [];
+  let visibleLastRow = true;
+  await page.route((url) => url.pathname === "/api/payments", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const number = Number(query.get("page"));
+    const filtered = query.get("keyword") === "海川材料";
+    const total = visibleLastRow ? 21 : 20;
+    return route.fulfill({
+      json: {
+        rows: number === 1 ? [firstRow] : filtered && visibleLastRow && query.get("sort") ? [lastRow] : [],
+        pagination: { page: number, pageSize: 20, total, totalPages: Math.ceil(total / 20) },
+        viewCounts: { formal_ledger: total, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        statistics: {
+          formalRequestedAmountCents: "100000", formalPaidAmountCents: "0",
+          pendingApproval: total, pendingPayment: 0, paid: 0
+        }
+      }
+    });
+  });
+
+  await loginForPaymentApproval(page);
+  await page.goto("/付款管理");
+  await expect(page.getByText(firstRow.paymentNo, { exact: true })).toBeVisible();
+  const keyword = page.getByPlaceholder("编号/合同/相对方");
+  await keyword.fill("海川材料");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get("keyword")).toBe("海川材料");
+  await page.getByRole("columnheader", { name: "申请金额" }).locator(".t-table__sort-icon").first().click();
+  await expect.poll(() => queries.at(-1)?.get("sort")).toMatch(/^requestedAmountCents:(asc|desc)$/);
+  const sort = queries.at(-1)?.get("sort");
+  await page.locator(".t-pagination").getByText("2", { exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: lastRow.paymentNo });
+  const detail = row.getByRole("button", { name: "查看详情" });
+  await detail.click();
+  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
+
+  await page.goBack();
+  await expect(keyword).toHaveValue("海川材料");
+  await expect(detail).toBeFocused();
+  expect(queries.at(-1)?.get("page")).toBe("2");
+  expect(queries.at(-1)?.get("sort")).toBe(sort);
+
+  await detail.press("Enter");
+  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
+  visibleLastRow = false;
+  await page.getByRole("button", { name: "返回付款台账", exact: true }).click();
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveValue("海川材料");
+  await expect(page.getByText(firstRow.paymentNo, { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(queries.at(-1)?.get("page")).toBe("1");
+  expect(queries.at(-1)?.get("sort")).toBe(sort);
 });
 
 test("P0 desktop Chromium approves payment with a fresh four-coordinate preflight and one POST", async ({

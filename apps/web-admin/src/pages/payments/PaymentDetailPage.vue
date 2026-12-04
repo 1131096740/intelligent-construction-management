@@ -15,6 +15,13 @@
     >
       <template #actions>
         <t-button
+          v-if="openedFromPaymentLedger"
+          variant="outline"
+          @click="router.back()"
+        >
+          返回付款台账
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadPaymentDetail"
@@ -1019,6 +1026,11 @@ interface PaymentExecutionSelection {
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const openedFromPaymentLedger = computed(() => {
+  const state = window.history.state;
+  return state?.paymentLedgerOrigin === routePaymentId() &&
+    typeof state.back === "string" && state.back.split("?")[0] === "/付款管理";
+});
 const currentPaymentRouteId = computed(routePaymentId);
 const paymentDetail = ref<PaymentLifecycleDetailReadModel | null>(null);
 const paymentApprovalCapability =

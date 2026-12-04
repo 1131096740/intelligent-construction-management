@@ -1,5 +1,5 @@
 <template>
-  <section class="payment-page jg-responsive-ledger">
+  <section ref="paymentPage" class="payment-page jg-responsive-ledger">
     <BusinessPageHeader
       title="付款管理"
       description="按付款来源、审批状态、实付状态和付款凭证管理已创建申请。"
@@ -212,12 +212,16 @@
           </t-tag>
         </template>
         <template #operation="{ row }">
-          <t-link
+          <t-button
+            size="small"
+            variant="text"
             theme="primary"
+            :data-payment-detail-id="row.id"
+            :disabled="ledgerLoading"
             @click="openDetail(row.id)"
           >
             查看详情
-          </t-link>
+          </t-button>
         </template>
       </t-table>
       </div>
@@ -273,7 +277,7 @@ import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.v
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import type { DraftLedgerView } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   downloadPaymentLedgerExport,
@@ -300,6 +304,7 @@ import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import type {
   PaymentFilterKey,
+  PaymentLedgerFilters,
   PaymentLedgerRow,
   PaymentTone
 } from "./payment-list.config";
@@ -319,6 +324,19 @@ const auth = useAuthStore();
 const errorMessage = ref("");
 const paymentLedgerRows = ref<(PaymentLedgerRow & PaymentLifecycleLedgerRow)[]>([]);
 const paymentFilters = reactive(emptyPaymentLedgerFilters());
+const paymentPage = ref<HTMLElement | null>(null);
+interface PaymentLedgerPosition {
+  userId: string;
+  paymentId: string;
+  filters: PaymentLedgerFilters;
+  sort: PersonalTableSort | null;
+  page: number;
+}
+
+const historyPosition = window.history.state?.paymentLedgerPosition as PaymentLedgerPosition | undefined;
+const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
+let pendingReturnFocus = returnPosition?.paymentId;
+let displayedFilters = { ...paymentFilters };
 const ledgerLoading = ref(false);
 let ledgerGeneration = 0;
 const relationshipLedger = ref<{ refresh: () => Promise<void> } | null>(null);
@@ -442,7 +460,19 @@ function openCreateWorkbench() {
 }
 
 function openDetail(paymentId: string) {
-  void router.push(`/payments/${paymentId}`);
+  if (!auth.user) return;
+  const paymentLedgerPosition: PaymentLedgerPosition = {
+    userId: auth.user.id,
+    paymentId,
+    filters: displayedFilters,
+    sort: tableSort.value && { ...tableSort.value },
+    page: lifecycleMeta.value.page
+  };
+  window.history.replaceState({ ...window.history.state, paymentLedgerPosition }, "");
+  void router.push({
+    path: `/payments/${encodeURIComponent(paymentId)}`,
+    state: { paymentLedgerOrigin: paymentId }
+  });
 }
 
 function resetPaymentFilters() {
@@ -564,6 +594,7 @@ function applyRouteProjectFilter(value: unknown) {
 
 async function loadPaymentLedger() {
   const request = ++ledgerGeneration;
+  const filters = { ...paymentFilters };
   ledgerLoading.value = true;
   errorMessage.value = "";
   try {
@@ -574,6 +605,13 @@ async function loadPaymentLedger() {
       ledgerQueryParams()
     );
     if (request !== ledgerGeneration) return;
+    const lastPage = Math.max(1, result.pagination.totalPages);
+    if (result.pagination.page > lastPage) {
+      lifecycleMeta.value.page = lastPage;
+      await loadPaymentLedger();
+      return;
+    }
+    displayedFilters = filters;
     paymentLedgerRows.value = result.rows;
     ledgerSummary.value = result.statistics;
     lifecycleSummary.value = result.viewCounts;
@@ -585,6 +623,15 @@ async function loadPaymentLedger() {
   } finally {
     if (request === ledgerGeneration) ledgerLoading.value = false;
   }
+  if (request !== ledgerGeneration || !pendingReturnFocus) return;
+  await nextTick();
+  if (request !== ledgerGeneration || !paymentPage.value) return;
+  const rowAction = Array.from(
+    paymentPage.value.querySelectorAll<HTMLButtonElement>("[data-payment-detail-id]")
+  ).find((button) => button.dataset.paymentDetailId === pendingReturnFocus && button.offsetParent);
+  pendingReturnFocus = undefined;
+  const keyword = paymentPage.value.querySelector<HTMLInputElement>(".filter-field--keyword input");
+  (rowAction ?? keyword)?.focus();
 }
 
 onBeforeUnmount(() => { ledgerGeneration++; });
@@ -628,7 +675,13 @@ onMounted(async () => {
   } catch {
     projectOptions.value = [];
   }
-  applyRouteProjectFilter(route.query.project);
+  if (returnPosition) {
+    Object.assign(paymentFilters, returnPosition.filters);
+    tableSort.value = returnPosition.sort;
+    lifecycleMeta.value.page = returnPosition.page;
+  } else {
+    applyRouteProjectFilter(route.query.project);
+  }
   void loadPaymentLedger();
 });
 </script>
