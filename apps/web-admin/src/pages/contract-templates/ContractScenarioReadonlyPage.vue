@@ -107,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { useRouter } from "vue-router";
@@ -156,7 +157,7 @@ async function loadGovernance() {
     scenarios.value = normalizeContractScenarioGovernance(governance);
     templates.value = normalizePublishedContractTemplates(published);
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "加载合同业务场景失败。";
+    message.value = formatUnknownApiError(error, "加载合同业务场景失败。");
   } finally {
     loading.value = false;
   }

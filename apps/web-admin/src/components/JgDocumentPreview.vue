@@ -47,7 +47,7 @@ function requestPreview() {
     <header class="jg-document-preview__heading">
       <div>
         <h3>正式 PDF 预览</h3>
-        <p>选择已留存版本并确认预览。系统校验访问权限，签发五分钟有效的预览链接并记录审计。</p>
+        <p>选择已留存版本并确认预览。系统会校验访问权限，预览链接五分钟失效并单独留痕。</p>
       </div>
       <div class="jg-document-preview__actions">
         <t-button
