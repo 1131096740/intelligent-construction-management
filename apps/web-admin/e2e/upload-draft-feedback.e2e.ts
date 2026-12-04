@@ -66,7 +66,9 @@ for (const width of [1280, 390]) {
       return route.fulfill({ json: path.endsWith("/batch-1") ? batch : [batch] });
     });
     await harness(page, "operating");
-    await page.getByText("本地合成批次", { exact: true }).click();
+    await page.getByRole("article").or(page.getByRole("row"))
+      .filter({ has: page.getByText(batch.batchNo, { exact: true }) })
+      .getByRole("button", { name: "查看批次", exact: true }).click();
     const panel = page.locator(".attachment-panel");
     await panel.getByPlaceholder("附件用途，例如：付款凭据、对账单").fill("现场原始资料");
     await panel.locator('input[type="file"]').setInputFiles([file, { ...file, name: "历史资料二.pdf" }]);
@@ -95,7 +97,9 @@ for (const width of [1280, 390]) {
       return route.fulfill({ json: path.endsWith("/batch-1") ? batch : [batch] });
     });
     await harness(page, "operating");
-    await page.getByText(batch.batchNo, { exact: true }).click();
+    await page.getByRole("article").or(page.getByRole("row"))
+      .filter({ has: page.getByText(batch.batchNo, { exact: true }) })
+      .getByRole("button", { name: "查看批次", exact: true }).click();
     await page.getByRole("button", { name: "删除批次草稿", exact: true }).click();
     await page.getByRole("button", { name: "确认删除", exact: true }).click();
     await expect(page.locator('[role="alert"]').filter({ hasText: "草稿已变化" })).toBeVisible();
