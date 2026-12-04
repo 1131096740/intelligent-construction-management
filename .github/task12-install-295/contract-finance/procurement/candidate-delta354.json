@@ -40,6 +40,21 @@
     "candidate": "92bea3cd696cc55f9425d97868002675cc7caaec5a8c81e2f8c1876a3c7084b2"
   },
   {
+    "path": "apps/web-admin/e2e/flow-detail-responsive.e2e.ts",
+    "expected": "e51effd249755ff5fe4c0a9694e984fd626248cc0ac7f1aee51febf4a08ef8a7",
+    "candidate": "ad6a502de0d9ef801122f4f38b966a7e406965675eb97f6df1f2277b93b6d00b"
+  },
+  {
+    "path": "apps/web-admin/e2e/fund-execution-workbench.e2e.ts",
+    "expected": "f86ed82631c7e337120fb1d087bf5e69ed47172835e0330aa1bf23f3eb52fcb8",
+    "candidate": "74fd5c58f48b88f19041b93d03bde19daef0403b70997eef9b59c19228cbddfe"
+  },
+  {
+    "path": "apps/web-admin/e2e/funds-workbench.e2e.ts",
+    "expected": "20837eee3cde860ddde794915ad2161d61c9e25857b8e2f4da73e0f2c4c14a43",
+    "candidate": "0db2ef0cf4de73bb0b3d24a1b445e03d973d3b49c255e0504db976cc245aa083"
+  },
+  {
     "path": "apps/web-admin/e2e/helpers/contract-grid-synthetic-server.cjs",
     "expected": "e607d332a42c6bc36e9cd5096d3e585eda6b5ee0cdc4b0eba0cf10158fb8fbfd",
     "candidate": "0e1f2c5e61eedf37af41509428ac7eb8cb32d8bb839c2765c1c63b3b7959e3b1"
@@ -48,6 +63,16 @@
     "path": "apps/web-admin/e2e/ledger-responsive.e2e.ts",
     "expected": "be644574039198ed42581962f42f73a4f7966d8ab717a5138c5137fd8c0f8c54",
     "candidate": "23d799e20490360e39f2358e20c05ec71b217d32f8fb67826bfc97aa75a782b3"
+  },
+  {
+    "path": "apps/web-admin/e2e/master-data-responsive.e2e.ts",
+    "expected": "449b4de466c018419edf496b2a54e27907341dd0eb6e5a404600503e21899723",
+    "candidate": "43a4895aa5b551f6526a22a2f02f1fb7e032fc1265666e284413ecd5e017d22c"
+  },
+  {
+    "path": "apps/web-admin/e2e/payable-settlement.e2e.ts",
+    "expected": "a97500ef62ca2f31be28391f9ee2e37cbb160b0f9e6e33751af6eb9e54ecd9bf",
+    "candidate": "84919d752e07b6a3f73226ca8a7fb3c45220140076a888f0acb8ae193d726c92"
   },
   {
     "path": "apps/web-admin/e2e/payment-workbench.e2e.ts",
@@ -143,6 +168,21 @@
     "path": "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
     "expected": "8899b09ebe9c786961d6cecb2e48fcfa9fcdfb37e031dc0aa5a4e5176d2898c2",
     "candidate": "016e9509abae325deea794499620a4bdce0162e0ffeb6be87728188dcec52edf"
+  },
+  {
+    "path": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+    "expected": "92a416048daf6fdb34f19b9dd05534fd95556a850eff6a526e335fd5314f7d92",
+    "candidate": "9122235d64653bbb2b97de071482f5f8ca49d7444b19c50a10afdcfc82aea902"
+  },
+  {
+    "path": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
+    "expected": "5705facb98f083a3247bd0154efd0cbf841b12aea64e1f323ecb7c4684bf9aaf",
+    "candidate": "ba90ea3ad72bb00e702a699d33450807e74568fb3580878f3b4e088f45c201d9"
+  },
+  {
+    "path": "apps/web-admin/src/pages/clearing/clearing-entry-definitions.ts",
+    "expected": "528b60b4968e3593947b305ff4469a7adc078edf6e19376ceb24d513bd50b7b4",
+    "candidate": "6aac09b8c375b4dc120cb64046003d344e99810f4a7b6a95001f4c0a30417e54"
   },
   {
     "path": "apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue",
@@ -285,6 +325,36 @@
     "candidate": "c283605abe961226002ff6308225bee34adfaca93451acb4bae521e9a54d5411"
   },
   {
+    "path": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
+    "expected": "37e92470121e100e2d86c04ffdbe4575e5f25e399ae15c48a5831d4c0dc3a2a5",
+    "candidate": "ad4fa412b86fc0dabe301abec065adeb59cc7d728191bb82569acd1cbd7a43a5"
+  },
+  {
+    "path": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+    "expected": "6f755eccb31a22d998f1901bd055f0fdf015bca65631aa043f85ea95c1d44152",
+    "candidate": "440575612eeb0df9b716c15352066792bd57ce4d7f7604cf0fca2d04b6f7bbee"
+  },
+  {
+    "path": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
+    "expected": "1482be991bd3ae55938ca0b8e73c04038ae9530bea768e8fe3908fcd25c4f9be",
+    "candidate": "bf36777cf266585b3ddef11a504f60b0a23152b74b436c096fcc59e0be517ee1"
+  },
+  {
+    "path": "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+    "expected": "b8d7a201cc43520df632624b148c17f1fd60c3f064d658e0d7f2fa3a77026361",
+    "candidate": "6ccc55d7978ab862333040519cf1696c05f9ecadd10df02193b818daf629055a"
+  },
+  {
+    "path": "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
+    "expected": "2ac06e916e5eaf6f69f7eb72c29cc45de38a2f5048a94e8d21da4917964bcfbb",
+    "candidate": "7655386985932e100df5a7512f94fcaa20a5fc523b507d4d1a0c7d8f32b3e9f5"
+  },
+  {
+    "path": "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
+    "expected": "86252f0442ff5b6fe676342bc574934c055290dc03554cb08a0ad4e5ed25b3a8",
+    "candidate": "cb6d82b25e9b4e78869d7751ffacb89813d5bfcc8cbfb4a0dd1c9ff2b834f08d"
+  },
+  {
     "path": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
     "expected": "c9db34b4f8b7ad593a11a9f00e525e9fe0538b1560bd9c84e3ecb20091afc6a8",
     "candidate": "cbbf901114a01497bf36a66cbd99cb1f73d1231b78d56b2313bffe6e512124ab"
@@ -293,6 +363,21 @@
     "path": "apps/web-admin/src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
     "expected": "ed73ee9453f7ebe472bef898fdb5c08f426563288a6508d45253634a4e805abd",
     "candidate": "c8e24f04212d4e76a49f00d9b36840a3bd947bae4e9a443898aab58eee3a852a"
+  },
+  {
+    "path": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+    "expected": "1ef57c14a99972d651347f4bb7e74c45a22f0d2c0056bee252eba0fa4fe30432",
+    "candidate": "05e2837e86ed976d856aba27a7d8f84d296d164ea549311999ee9185f1b3aa58"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue",
+    "expected": "9cfb2fb0a0d5dfa5e1186f35d0349d0a170ac21fe1097a1b001d3665a0cf64ff",
+    "candidate": "450b6d6d036add1f6abcdad074dc2884f39720a4fc71e451015c5ad57026a963"
+  },
+  {
+    "path": "apps/web-admin/src/pages/payable-settlements/payable-settlement-workbench.structure.test.ts",
+    "expected": "7c56d9664c61e358f0c0d49b43a65eaa120f38fd96d53a5fbe98fdec305b6c13",
+    "candidate": "a10bd532bba18bd9eecd980e95f97be99aceaeea01b03fe090bf6352505b437e"
   },
   {
     "path": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
@@ -335,9 +420,34 @@
     "candidate": "47f233e97b53e823948f89db65fb17437b0eb2d335bbd4fe2e29b473c0310c8d"
   },
   {
+    "path": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+    "expected": "870fc2868bc14522ea508c33820d465cc8c8d779769f161ecf29ee41940193a9",
+    "candidate": "508f8f791847ca1785276f9ce9aa7d347c6be41242a1176735e538527dc3edeb"
+  },
+  {
     "path": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
     "expected": "a14c57098081263a17e5751d222f796c5f16a048bba7dd314a0a6de8bfe97c51",
     "candidate": "47090efe7c6ab589b2ba48dadda840c51646987a55a3523a60d09ef3b90ec754"
+  },
+  {
+    "path": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
+    "expected": "d407ee01a3f21c2a94805c9b6a0c1be27187170a73965b521c57267a4c81cde6",
+    "candidate": "fa2bc674f6a19971d73e5e478144892dab281d43d1ca0d012255738676daafaf"
+  },
+  {
+    "path": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
+    "expected": "2409e8f3b96e23b31104cc90f99fad62f40404760d0c91160b395d39cad7d5ec",
+    "candidate": "4329062a637766df86eb87f840a33c066ae0af7791cf73841baf1fb72f1c3065"
+  },
+  {
+    "path": "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
+    "expected": "4afbd8bbad079e3ed4d551f848dca53c55723bc65c900f359105950f17d2f8d1",
+    "candidate": "a55a6f30cba6014ec04cd57cce2b8cafa743e8ec0cc667a887ef9f8cd6ad7d41"
+  },
+  {
+    "path": "apps/web-admin/src/pages/projects/project-operating-takeover-historical-financial.structure.test.ts",
+    "expected": "cb5084bc6005c1b63e21139fad916a8e70dfc54c87e8e2de6f1e4853164aa103",
+    "candidate": "ddfbc1bfb0edfa26e773d5e1fd818de27f4b300f7470945e37fed8f1e79f0d50"
   },
   {
     "path": "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue",
@@ -418,5 +528,10 @@
     "path": "apps/web-admin/src/pages/spot-procurement/components/ReceiptLineEditor.vue",
     "expected": "b63960192aa180dc0d13cc3226493fc21dcbe3f97a19dd9811057c35eedda76f",
     "candidate": "82d364996acef777541eb76eb3bae6d3074c74516014cd272de15e282dfa608e"
+  },
+  {
+    "path": "apps/web-admin/src/pages/wage/WageStatementWorkbenchPage.vue",
+    "expected": "cd2b4536aa5e5c49b409d8fd2c30ccaf3c5f1107ae014fe1267b6ba5cf76af85",
+    "candidate": "2996179a514e5754b06eb495660abe95820e7034b3e26dd7bd1e2f022cf4c0a9"
   }
 ]
