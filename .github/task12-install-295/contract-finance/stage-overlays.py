@@ -53,7 +53,17 @@ if voucher_sha:
       'services/api/src/contract/contract-upward-direct-source-pins.ts','services/api/src/file/file-business-binding.ts'))
 if voucher_bank:
     history_expense_page='apps/web-admin/src/pages/projects/HistoryExpensePage.vue'
-    approved_history_digest=json.loads((plan/'onboarding'/'onboarding-354-source-drift.json').read_bytes()).get(history_expense_page)
+    onboarding_pins=json.loads((plan/'onboarding'/'onboarding-354-source-drift.json').read_bytes())
+    approved_candidate_digests={history_expense_page:onboarding_pins.get(history_expense_page)}
+    linked_document_sources={
+        'services/api/src/payment/payment-read.service.ts',
+        'services/api/src/settlement/settlement-read.service.ts',
+    }
+    approved_candidate_digests.update({
+        row['path']:row['candidate']
+        for row in json.loads((plan/'procurement'/'candidate-delta354.json').read_bytes())
+        if row['path'] in linked_document_sources
+    })
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
     if not name.startswith(lane + '/'):
         continue
@@ -106,7 +116,7 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
                                 actual=old
                             elif relative in fixed_runtime:
                                 changed_runtime.add(relative)
-                            elif relative!=history_expense_page or sha256(actual).hexdigest()!=approved_history_digest:
+                            elif sha256(actual).hexdigest()!=approved_candidate_digests.get(relative):
                                 raise RuntimeError('BANK354_UNEXPECTED_INPUT '+relative)
                     historical.append([relative,sha256(old).hexdigest()]);candidate.append([relative,sha256(actual).hexdigest()])
                 if changed_runtime!=fixed_runtime: raise RuntimeError('BANK354_INPUT_CLOSURE')
