@@ -81,6 +81,10 @@ jobs:
           sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /private/tmp
           pnpm test:ci-orchestration
 
+      - name: Verify reviewed cash restriction source pins
+        if: ${{ github.event_name != 'workflow_dispatch' || hashFiles('.github/task12-install-295/contract-finance/test_cash_restriction_354_inputs.py') != '' }}
+        run: python3 -B .github/task12-install-295/contract-finance/test_cash_restriction_354_inputs.py
+
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
 

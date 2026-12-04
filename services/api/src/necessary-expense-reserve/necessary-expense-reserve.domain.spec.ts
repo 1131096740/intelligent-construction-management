@@ -33,7 +33,9 @@ describe("necessary expense reserve domain", () => {
   it("accepts an A/B positive CNY draft and produces a stable frozen fingerprint", () => {
     const validated = assertNecessaryExpenseReserveDraft(draft);
     expect(validated.amountCents).toBe(120000n);
-    expect(buildNecessaryExpenseReserveFingerprint(validated)).toMatch(/^[0-9a-f]{64}$/u);
+    expect(buildNecessaryExpenseReserveFingerprint(validated)).toBe(
+      "fb16a93bc7270e7a7910b2c895f8c473f93212d5bd2f4fa538f59cadea8cfdc6"
+    );
   });
 
   it("builds a stable cross-source identity with strict JCS rules", () => {

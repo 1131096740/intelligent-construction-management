@@ -2,6 +2,7 @@ from pathlib import Path, PurePosixPath
 import gzip
 import hashlib
 import json
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -67,6 +68,11 @@ if voucher:
     tree=subprocess.check_output(['git','-C',str(root),'rev-parse',source_record['sourceSha']+'^{tree}'],text=True).strip()
     if tree!=application_tree:
         raise SystemExit('ONBOARDING_SOURCE_LEDGER')
+    verify_cash_inputs = runpy.run_path(str(plan.parent / 'cash_restriction_354_inputs.py'))['cash_restriction_inputs']
+    cash_inputs = verify_cash_inputs(root, workspace, source_record['sourceSha'])
+    if any(old['files'].get(name) != entry['historicalSha256'] or name in additional
+           for name, entry in cash_inputs.items()):
+        raise SystemExit('ONBOARDING_354_CASH_RESTRICTION_CLOSURE')
     raw=subprocess.check_output(['git','-C',str(root),'ls-tree','-r','-z',source_record['sourceSha']])
     blobs={}
     for row in raw.split(b'\0'):
@@ -105,7 +111,8 @@ if voucher:
             test_overrides[name]=preserved
             candidate_values[name]=expected
             value=expected
-        if value!=old['files'][name] and name not in original_353_drift and name not in runtime_files and migrations.get(name)!=value:
+        if (value != old['files'][name] and name not in original_353_drift and name not in runtime_files
+                and name not in cash_inputs and migrations.get(name) != value):
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
     expected_drift={name:value for name,previous in old['files'].items() if (value:=candidate_values[name])!=previous}
     for name,expected in list(additional.items()):
@@ -119,6 +126,8 @@ if voucher:
         elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and migrations.get(name)!=value:
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
         additional[name]=value
+    additional.update({name: entry['candidateSha256'] for name, entry in cash_inputs.items()
+                       if entry['historicalSha256'] is None})
 actual={}
 changes={}
 absent=[]

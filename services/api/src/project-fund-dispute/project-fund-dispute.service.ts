@@ -26,7 +26,13 @@ import { ClearingReconciliationReaderService } from "../clearing/clearing-reconc
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
-import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
+import {
+  lockCashRestrictionEconomicIdentity,
+  readCashRestrictionReplacements,
+  requiredText,
+  runCashRestrictionTransaction,
+  validateCashRestrictionRevision
+} from "../project/project-cash-restriction";
 import {
   assertProjectFundDisputeDraft,
   assertProjectFundDisputeTransition,
@@ -179,7 +185,7 @@ export class ProjectFundDisputeService {
       // This must be the first statement in the serializable transaction. A
       // waiter therefore receives a fresh snapshot after another #279/#280
       // confirmation commits and deterministically reaches duplicate_blocked.
-      await this.lockEconomicIdentity(tx, identity.economicIdentityKey);
+      await lockCashRestrictionEconomicIdentity(tx, identity.economicIdentityKey);
       const roles = await this.requireAction(
         tx,
         actor.userId,
@@ -280,7 +286,7 @@ export class ProjectFundDisputeService {
       : null;
     return this.serializable(async (tx) => {
       if (confirmationIdentity) {
-        await this.lockEconomicIdentity(
+        await lockCashRestrictionEconomicIdentity(
           tx,
           confirmationIdentity.dispute.economicIdentityKey
         );
@@ -957,7 +963,7 @@ export class ProjectFundDisputeService {
         kind: entry.dispute.fundHolderKind,
         id: entry.dispute.fundHolderId
       },
-      replacementImpacts: this.replacementSnapshot(entry.payloadSnapshot)
+      replacementImpacts: readCashRestrictionReplacements(entry.payloadSnapshot)
     };
   }
 
@@ -966,7 +972,7 @@ export class ProjectFundDisputeService {
     entry: { id: string; amountCents: bigint; dispute: { projectId: string } },
     snapshot: unknown
   ) {
-    const replacements = this.replacementSnapshot(snapshot);
+    const replacements = readCashRestrictionReplacements(snapshot);
     if (!replacements.length) return;
     const impacts = await tx.operatingImpactEntry.findMany({
       where: {
@@ -1077,7 +1083,7 @@ export class ProjectFundDisputeService {
       ...(entry.resolutionBasisSummary
         ? { resolutionBasisSummary: entry.resolutionBasisSummary }
         : {}),
-      replacementImpacts: this.replacementSnapshot(entry.payloadSnapshot),
+      replacementImpacts: readCashRestrictionReplacements(entry.payloadSnapshot),
       idempotencyKey: entry.idempotencyKey,
       expectedRevision: entry.draftRevision
     });
@@ -1085,26 +1091,6 @@ export class ProjectFundDisputeService {
 
   private draftReplacementSnapshot(draft: ValidatedProjectFundDisputeDraft): Prisma.InputJsonObject {
     return { replacementImpacts: draft.replacementImpacts ?? [] } as Prisma.InputJsonObject;
-  }
-
-  private replacementSnapshot(value: unknown): Array<{
-    operatingImpactEntryId: string;
-    amountCents: string;
-  }> {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    const raw = (value as Record<string, unknown>).replacementImpacts;
-    if (!Array.isArray(raw)) return [];
-    return raw.flatMap((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-      const record = item as Record<string, unknown>;
-      return typeof record.operatingImpactEntryId === "string" &&
-        typeof record.amountCents === "string"
-        ? [{
-            operatingImpactEntryId: record.operatingImpactEntryId,
-            amountCents: record.amountCents
-          }]
-        : [];
-    });
   }
 
   private async requireAction(
@@ -1146,14 +1132,6 @@ export class ProjectFundDisputeService {
       throw new ForbiddenException(`当前账号缺少争议资金动作权限：${ACTION_REQUIRED_ROLES[action].join("、")}`);
     }
     return roles;
-  }
-
-  private lockEconomicIdentity(tx: Tx, economicIdentityKey: string) {
-    return tx.$executeRaw(Prisma.sql`
-      SELECT pg_advisory_xact_lock(
-        hashtextextended('pol:project-cash-restriction:economic:' || ${economicIdentityKey}, 0)
-      )
-    `);
   }
 
   private lockCommandIdempotency(tx: Tx, idempotencyKey: string) {
@@ -1292,25 +1270,11 @@ export class ProjectFundDisputeService {
     };
   }
 
-  private async serializable<T>(work: (tx: Tx) => Promise<T>) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await this.prisma.$transaction(work, {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-        });
-      } catch (error) {
-        if (attempt === 0 && isDatabaseSerializationFailure(error)) {
-          continue;
-        }
-        if (isProjectFundDisputeConcurrencyOrCapacityConflict(error)) {
-          throw new ConflictException(
-            "争议资金并发或容量校验冲突，请刷新后重试"
-          );
-        }
-        throw error;
-      }
-    }
-    throw new ConflictException("争议资金并发冲突，请刷新后重试");
+  private serializable<T>(work: (tx: Tx) => Promise<T>) {
+    return runCashRestrictionTransaction(this.prisma, work, {
+      constraintPrefix: "POL-280",
+      message: "争议资金并发或容量校验冲突，请刷新后重试"
+    });
   }
 }
 
@@ -1319,63 +1283,5 @@ function validateTransitionCommand(command: ProjectFundDisputeTransitionCommand)
   if (!PROJECT_FUND_DISPUTE_TRANSITION_ACTIONS.includes(command.action)) {
     throw new BadRequestException("争议资金动作不正确");
   }
-  if (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision < 1) {
-    throw new BadRequestException("expectedRevision 必须是正整数");
-  }
-  if (!/^[0-9a-f]{64}$/u.test(command.expectedFingerprint)) {
-    throw new BadRequestException("expectedFingerprint 必须是 SHA-256");
-  }
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(command.idempotencyKey)) {
-    throw new BadRequestException("幂等键必须使用 UUIDv4");
-  }
-}
-
-function isProjectFundDisputeConcurrencyOrCapacityConflict(error: unknown): boolean {
-  if (isPostgresSerializationFailure(error)) return true;
-  if (!error || typeof error !== "object") return false;
-  const record = error as {
-    code?: unknown;
-    message?: unknown;
-    meta?: { code?: unknown; message?: unknown };
-  };
-  const message = `${String(record.message ?? "")} ${String(record.meta?.message ?? "")}`;
-  return record.code === "P2034" ||
-    record.code === "40001" ||
-    record.code === "40P01" ||
-    record.code === "23514" ||
-    record.meta?.code === "40001" ||
-    record.meta?.code === "40P01" ||
-    record.meta?.code === "23514" ||
-    message.includes("POL-280") ||
-    message.includes("40001") ||
-    message.includes("40P01") ||
-    message.includes("23514") ||
-    message.includes("could not serialize access") ||
-    message.includes("deadlock detected");
-}
-
-function isDatabaseSerializationFailure(error: unknown): boolean {
-  if (isPostgresSerializationFailure(error)) return true;
-  if (!error || typeof error !== "object") return false;
-  const record = error as {
-    code?: unknown;
-    message?: unknown;
-    meta?: { code?: unknown; message?: unknown };
-  };
-  const message = `${String(record.message ?? "")} ${String(record.meta?.message ?? "")}`;
-  return record.code === "P2034" ||
-    record.code === "40001" ||
-    record.code === "40P01" ||
-    record.meta?.code === "40001" ||
-    record.meta?.code === "40P01" ||
-    message.includes("40001") ||
-    message.includes("40P01") ||
-    message.includes("could not serialize access") ||
-    message.includes("deadlock detected");
-}
-
-function requiredText(value: unknown, message: string): string {
-  const normalized = typeof value === "string" ? value.trim() : "";
-  if (!normalized) throw new BadRequestException(message);
-  return normalized;
+  validateCashRestrictionRevision(command);
 }
