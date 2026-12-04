@@ -1018,26 +1018,31 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
       settlementLines: [], disabledReasons: [],
       availableActions: [{ key: "download_archive", label: "下载文件", enabled: true }],
       archiveFiles: [settlementDocument],
-      chainLinks: [{ label: "关联合同", to: "/contracts/HT-445" }]
+      chainLinks: [{ label: "关联合同", to: "/contracts/HT-445?versionId=contract-version-445&sourceDocument=1" }]
     }
   }));
-  await page.route("**/api/contracts/HT-445", (route) => route.fulfill({
-    json: {
-      id: "HT-445", contractVersionId: "contract-version-445", title: "HT-445 · 材料采购合同",
-      meta: [{ label: "当前状态", value: "已生效", tone: "success" }],
-      baseInfo: [{ label: "合同金额", value: "¥50,000.00" }],
-      effectivenessSteps: [], paymentTermStages: [], settlementBlockMessage: "",
-      settlementPayment: { summary: [], settlementRows: [], paymentRows: [], calculationNote: "" },
-      archiveFiles: [],
-      formalFiles: [{
-        formalFileId: "formal-file-445", purpose: "mutually_signed_final",
-        fileId: "contract-file", fileName: "双方签署合同.pdf", pageCount: 2,
-        status: "active", uploadedByUserId: "contract-staff"
-      }],
-      approvalTimeline: [], availableActions: [], disabledReasons: [], chainLinks: [], changeVersions: []
-    }
-  }));
+  let returnedContractVersion = "contract-version-445";
+  await page.route((url) => url.pathname === "/api/contracts/HT-445", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("versionId")).toBe("contract-version-445");
+    return route.fulfill({
+      json: {
+        id: "HT-445", contractVersionId: returnedContractVersion, title: "HT-445 · 材料采购合同",
+        meta: [{ label: "当前状态", value: "已生效", tone: "success" }],
+        baseInfo: [{ label: "合同金额", value: "¥50,000.00" }],
+        effectivenessSteps: [], paymentTermStages: [], settlementBlockMessage: "",
+        settlementPayment: { summary: [], settlementRows: [], paymentRows: [], calculationNote: "" },
+        archiveFiles: [],
+        formalFiles: [{
+          formalFileId: "formal-file-445", purpose: "mutually_signed_final",
+          fileId: "contract-file", fileName: "双方签署合同.pdf", pageCount: 2,
+          status: "active", uploadedByUserId: "contract-staff"
+        }],
+        approvalTimeline: [], availableActions: [], disabledReasons: [], chainLinks: [], changeVersions: []
+      }
+    });
+  });
   const readRequests: string[] = [];
+  const ticketRequests: string[] = [];
   for (const file of [settlementDocument, { fileId: "contract-file", fileName: "双方签署合同.pdf" }]) {
     const path = `/files/${file.fileId}`;
     const action = "create_private_file_download_ticket";
@@ -1046,6 +1051,7 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
     }));
     await page.route(`**/api${path}/download-ticket`, (route) => {
       expect(route.request().method()).toBe("POST");
+      ticketRequests.push(file.fileId);
       return route.fulfill({
         json: { downloadUrl: `${path}/download?ticket=fixture-${file.fileId}`, fileName: file.fileName }
       });
@@ -1085,6 +1091,14 @@ test("手机待办核对两份来源文件后批准同一付款单，财务台�
   await page.getByRole("button", { name: "确认下载", exact: true }).click();
   expect((await downloadedContract).suggestedFilename()).toBe("双方签署合同.pdf");
   expect(readRequests).toEqual(["settlement-file", "contract-file"]);
+
+  // Some retained legacy contracts can answer an exact lookup with the current version.
+  returnedContractVersion = "newer-contract-version-445";
+  await page.reload();
+  await expect(page.getByText(/无法读取该业务单据绑定的合同版本/u)).toBeVisible();
+  await expect(page.getByText("双方签署合同.pdf", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "下载文件", exact: true })).toHaveCount(0);
+  expect(ticketRequests).toEqual(["settlement-file", "contract-file"]);
   await page.goBack();
   await page.goBack();
   await expect(original.getByRole("button", { name: "查看关联结算文件" })).toBeVisible();

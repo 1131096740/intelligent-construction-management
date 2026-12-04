@@ -1047,7 +1047,7 @@ export class SettlementReadService {
         ? ["旧结算审批已停止办理，历史记录可查"]
         : disabledActionReasons(availableActions),
       chainLinks: [
-        { label: "关联合同", to: `/contracts/${contract.code}` },
+        { label: "关联合同", to: `/contracts/${contract.code}?versionId=${encodeURIComponent(settlement.contractVersionId)}&sourceDocument=1` },
         { label: "付款申请", to: paymentRequest ? `/payments/${paymentRequest.code}` : "/payments" },
         { label: "归档资料", to: "/archives" },
         { label: "审计日志", to: "/audit" }

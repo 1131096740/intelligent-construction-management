@@ -1184,7 +1184,7 @@ describe("PaymentReadService", () => {
     await expect(service.getDetail("FK-2026-011")).rejects.toThrow(message);
   });
 
-  it("builds contract advance payment detail without requiring settlement", async () => {
+  it("links a contract advance to its frozen contract version without requiring settlement", async () => {
     const prisma = {
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
@@ -1208,7 +1208,8 @@ describe("PaymentReadService", () => {
         findUnique: jest.fn().mockResolvedValue({
           id: "contract-1",
           code: "HT-2026-009",
-          name: "幕墙分包合同"
+          name: "幕墙分包合同",
+          currentVersionId: "contract-version-2"
         })
       },
       contractVersion: {
@@ -1245,6 +1246,7 @@ describe("PaymentReadService", () => {
 
     const detail = await service.getDetail("FK-YF-2026-001");
 
+    expect(prisma.contractVersion.findUnique).toHaveBeenCalledWith({ where: { id: "contract-version-1" } });
     expect(prisma.settlement.findUnique).not.toHaveBeenCalled();
     expect(prisma.paymentTermsStage.findFirst).toHaveBeenCalledWith({
       where: {
@@ -1260,7 +1262,7 @@ describe("PaymentReadService", () => {
     expect(detail.baseInfo).toContainEqual({ label: "关联合同", value: "HT-2026-009 · 幕墙分包合同" });
     expect(detail.traceRules).toContain("预付款按合同生效日和账期计算，不依赖结算单");
     expect(detail.chainLinks.map((link) => link.to)).toEqual([
-      "/contracts/HT-2026-009",
+      "/contracts/HT-2026-009?versionId=contract-version-1&sourceDocument=1",
       "/archives",
       "/audit"
     ]);

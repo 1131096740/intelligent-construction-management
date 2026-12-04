@@ -128,6 +128,8 @@ const temporaryPasteCells = shallowRef<TemporaryPasteCell[]>([]);
 const lastPaste = shallowRef<{
   beforeRows: Map<string, ContractBillCandidateRow>;
   afterRows: Map<string, ContractBillCandidateRow>;
+  laterEdits: Map<string, Set<string>>;
+  affectedErrorCells: Set<string>;
   editorErrors: ContractBillCellError[];
   temporaryCells: TemporaryPasteCell[];
 } | null>(null);
@@ -338,7 +340,14 @@ function pasteCells(paste: { rowIndex: number; colIndex: number; cells: string[]
     next[index] = updated;
     afterRows.set(updated.clientRowKey, updated);
   });
-  lastPaste.value = { beforeRows, afterRows, editorErrors: previousErrors, temporaryCells: previousTemporaryCells };
+  const previousErrorMessages = new Map(previousErrors.map(error => [cellKey(error.clientRowKey, error.field), error.message]));
+  const nextErrorMessages = new Map(nextErrors.map(error => [cellKey(error.clientRowKey, error.field), error.message]));
+  const affectedErrorCells = new Set([...previousErrorMessages.keys(), ...nextErrorMessages.keys()]
+    .filter(key => previousErrorMessages.get(key) !== nextErrorMessages.get(key)));
+  lastPaste.value = {
+    beforeRows, afterRows, laterEdits: new Map(), affectedErrorCells,
+    editorErrors: previousErrors, temporaryCells: previousTemporaryCells
+  };
   temporaryPasteCells.value = temporaryCells;
   editorErrors.value = nextErrors;
   emit("update:rows", next);
@@ -349,45 +358,96 @@ function clearTemporaryPasteCells() {
   if (lastPaste.value) lastPaste.value.temporaryCells = [];
 }
 
+const pasteRowFields = [
+  "itemCode", "itemName", "specification", "unit", "quantity", "unitPrice",
+  "taxRateSource", "taxRatePercent", "isProvisional", "settlementBasis"
+] as const;
+
 function undoPaste() {
   const paste = lastPaste.value;
   if (props.readonly || !paste) return;
+  const keptRowKeys = new Set<string>();
   const rows = props.rows.flatMap(row => {
     const after = paste.afterRows.get(row.clientRowKey);
     if (!after) return [row];
     const before = paste.beforeRows.get(row.clientRowKey);
-    if (!before) return [];
-    const { customData: beforeCustom, ...beforeFields } = before;
-    const { customData: afterCustom, ...afterFields } = after;
-    const restored = Object.fromEntries(Object.entries(beforeFields).filter(
-      ([key, value]) => !Object.is(value, afterFields[key as keyof typeof afterFields])
-    ));
+    const laterEdits = paste.laterEdits.get(row.clientRowKey);
+    const customKeys = new Set([...Object.keys(after.customData), ...Object.keys(row.customData), ...Object.keys(before?.customData ?? {})]);
+    if (!before) {
+      // A manually completed row must keep the pasted values it still depends on.
+      const edited = laterEdits?.size ||
+        pasteRowFields.some(field => !Object.is(row[field], after[field])) ||
+        [...customKeys].some(key => !Object.is(row.customData[key], after.customData[key]));
+      if (!edited) return [];
+      keptRowKeys.add(row.clientRowKey);
+      return [row];
+    }
+    const restored = Object.fromEntries(pasteRowFields.filter(field =>
+      !laterEdits?.has(field) && Object.is(row[field], after[field]) && !Object.is(before[field], after[field])
+    ).map(field => [field, before[field]]));
     const customData = { ...row.customData };
-    for (const key of new Set([...Object.keys(beforeCustom), ...Object.keys(afterCustom)])) {
-      if (Object.is(beforeCustom[key], afterCustom[key])) continue;
-      if (Object.hasOwn(beforeCustom, key)) customData[key] = beforeCustom[key];
+    for (const key of customKeys) {
+      if (laterEdits?.has(key) || !Object.is(row.customData[key], after.customData[key]) ||
+          Object.is(before.customData[key], after.customData[key])) continue;
+      if (Object.hasOwn(before.customData, key)) customData[key] = before.customData[key];
       else delete customData[key];
     }
+    keptRowKeys.add(row.clientRowKey);
     return [{ ...row, ...restored, customData }];
   });
+  const shouldRestoreError = (error: ContractBillCellError) =>
+    keptRowKeys.has(error.clientRowKey) && paste.beforeRows.has(error.clientRowKey) &&
+    paste.affectedErrorCells.has(cellKey(error.clientRowKey, error.field)) &&
+    !paste.laterEdits.get(error.clientRowKey)?.has(error.field);
   editorErrors.value = [
-    ...editorErrors.value.filter(error => !paste.afterRows.has(error.clientRowKey)),
-    ...paste.editorErrors.filter(error => paste.beforeRows.has(error.clientRowKey))
+    ...editorErrors.value.filter(error =>
+      (!paste.afterRows.has(error.clientRowKey) || keptRowKeys.has(error.clientRowKey)) && !shouldRestoreError(error)
+    ),
+    ...paste.editorErrors.filter(shouldRestoreError)
   ];
   temporaryPasteCells.value = paste.temporaryCells;
   lastPaste.value = null;
   emit("update:rows", rows);
 }
 
+function recordPasteFollowup(clientRowKey: string, fields: Iterable<string>) {
+  const paste = lastPaste.value;
+  if (!paste?.afterRows.has(clientRowKey)) return;
+  const edits = paste.laterEdits.get(clientRowKey) ?? new Set<string>();
+  for (const field of fields) {
+    edits.add(field);
+    if (field === "taxRateSource" || field === "taxRatePercent") {
+      edits.add("taxRateSource");
+      edits.add("taxRatePercent");
+    }
+  }
+  if (edits.size) paste.laterEdits.set(clientRowKey, edits);
+}
+
 function onGridRowsChanged(value: JgBusinessGridRow[]) {
   const byClientKey = new Map(props.rows.map((row) => [row.clientRowKey, row]));
+  const changedCells = new Set<string>();
   const nextErrors: ContractBillCellError[] = [];
   const rows = value.flatMap((gridRow, index) => {
     const clientRowKey = gridRow.clientRowKey ?? "";
     const current = byClientKey.get(clientRowKey) ?? props.rows[index];
-    return current ? [candidateFromGridRow(current, gridRow, nextErrors)] : [];
+    if (!current) return [];
+    const currentGridRow = toGridRow(current);
+    const changedFields = editableColumns.value
+      .map(column => column.key)
+      .filter(field => text(gridRow[field]) !== text(currentGridRow[field]));
+    if (!changedFields.length) return [current];
+    const updatedErrors: ContractBillCellError[] = [];
+    const next = candidateFromGridRow(current, gridRow, updatedErrors);
+    recordPasteFollowup(current.clientRowKey, changedFields);
+    for (const field of changedFields) changedCells.add(cellKey(current.clientRowKey, field));
+    nextErrors.push(...updatedErrors.filter(error => changedCells.has(cellKey(error.clientRowKey, error.field))));
+    return [next];
   });
-  editorErrors.value = nextErrors;
+  editorErrors.value = [
+    ...editorErrors.value.filter(error => !changedCells.has(cellKey(error.clientRowKey, error.field))),
+    ...nextErrors
+  ];
   emit("update:rows", rows);
 }
 
@@ -455,6 +515,7 @@ function updateMobileCell(
   field: string,
   value: string | boolean
 ) {
+  recordPasteFollowup(clientRowKey, [field]);
   emit("update:rows", props.rows.map((row) => {
     if (row.clientRowKey !== clientRowKey) return row;
     if (isContractBillCustomColumn(field)) {

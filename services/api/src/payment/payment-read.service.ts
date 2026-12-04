@@ -1774,7 +1774,7 @@ export class PaymentReadService {
               to: `/结算工作台/已签登记?projectId=${encodeURIComponent(payment.projectId)}&settlementId=${encodeURIComponent(payment.signedSettlementId ?? "")}`
             }
           : isContractLevelPayment
-            ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}` }
+            ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}?versionId=${encodeURIComponent(payment.contractVersionId)}&sourceDocument=1` }
             : { label: "关联结算", to: `/settlements/${settlement?.code ?? payment.settlementId}` },
         { label: "付款凭证", to: "/archives" },
         { label: "审计日志", to: "/audit" }
