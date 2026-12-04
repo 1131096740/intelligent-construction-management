@@ -413,7 +413,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
       <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
     </div>
-    <article v-for="r in visibleRows" :key="r.id">
+    <article
+      v-for="r in visibleRows"
+      :key="r.id"
+      class="transfer-row"
+    >
       <header class="transfer-row-heading">
         <h4>{{ r.code }} · {{ r.kindLabel }}</h4>
         <JgStatusTag :label="r.statusLabel" />
@@ -422,6 +426,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
       <router-link
         v-if="!isTransferDetail"
+        class="transfer-row__link"
         :to="transferLocation(r)"
       >
         查看记录
@@ -529,7 +534,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   </section>
 </template>
 <style scoped>
-.company-transfer-page {display:grid;gap:var(--jg-space-4);min-width:0;}
+.company-transfer-page { display: grid; gap: var(--jg-space-lg); min-width: 0; }
 .transfer-ledger, .transfer-balances { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .transfer-ledger :is(h3, h4, p) { margin: 0; }
 .transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
@@ -542,5 +547,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   .transfer-filters { grid-template-columns: 1fr; }
 }
 .transfer-hint {color:var(--jg-text-secondary);font-size:var(--jg-font-size-sm);margin:0;}
-article {padding:var(--jg-space-4);border:1px solid var(--jg-border);border-radius:var(--jg-radius-md);overflow-wrap:anywhere;}
+.transfer-row {
+  padding: var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+.transfer-row__link { color: var(--jg-color-brand); }
 </style>
