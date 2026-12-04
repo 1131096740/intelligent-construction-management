@@ -196,10 +196,10 @@ export function emptyContractLedgerFilters(): ContractLedgerFilters {
   };
 }
 
-export function filterContractLedgerRows(
-  rows: readonly ContractLedgerRow[],
+export function filterContractLedgerRows<Row extends ContractLedgerRow>(
+  rows: readonly Row[],
   filters: ContractLedgerFilters
-): ContractLedgerRow[] {
+): Row[] {
   return rows.filter((row) => {
     const statusText = `${row.currentNode} ${row.nextAction} ${row.returnReason}`;
     const keywordText = [
