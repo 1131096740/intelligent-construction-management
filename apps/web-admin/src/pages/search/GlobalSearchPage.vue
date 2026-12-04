@@ -2,18 +2,7 @@
   <JgWorkbenchShell
     class="global-search-page jg-responsive-ledger"
     title="全局搜索"
-    description="统一检索合同、结算、付款和资料库，结果仍回到原业务单据处理。"
   >
-    <template #actions>
-      <t-button
-        theme="primary"
-        :loading="loading"
-        @click="loadSearchIndex"
-      >
-        刷新索引
-      </t-button>
-    </template>
-
     <template #filters>
       <div class="search-bar">
         <label class="search-field">
@@ -25,28 +14,39 @@
             @enter="applySearch"
           />
         </label>
-        <t-button
-          theme="primary"
-          @click="applySearch"
-        >
-          搜索
-        </t-button>
-        <t-button @click="resetSearch">
-          重置
-        </t-button>
+        <div class="search-actions">
+          <t-button
+            theme="primary"
+            @click="applySearch"
+          >
+            搜索
+          </t-button>
+          <t-button @click="resetSearch">
+            重置
+          </t-button>
+          <t-button
+            variant="outline"
+            :loading="loading"
+            @click="loadSearchIndex"
+          >
+            刷新索引
+          </t-button>
+        </div>
       </div>
 
-      <div class="column-strip">
-        <span>列设置</span>
-        <t-checkbox
-          v-for="option in columnOptions"
-          :key="option.key"
-          :checked="visibleColumnKeys.includes(option.key)"
-          @change="toggleColumn(option.key)"
-        >
-          {{ option.title }}
-        </t-checkbox>
-      </div>
+      <details class="column-settings">
+        <summary>显示设置</summary>
+        <div class="column-strip">
+          <t-checkbox
+            v-for="option in columnOptions"
+            :key="option.key"
+            :checked="visibleColumnKeys.includes(option.key)"
+            @change="toggleColumn(option.key)"
+          >
+            {{ option.title }}
+          </t-checkbox>
+        </div>
+      </details>
     </template>
 
     <template #summary>
@@ -60,6 +60,9 @@
       </div>
     </template>
 
+    <h2 class="search-result-title">
+      搜索结果
+    </h2>
     <JgResultState
       :loading="loading"
       :has-results="filteredItems.length > 0"
@@ -71,8 +74,40 @@
       <div
         v-if="message"
         class="list-message"
+        role="status"
       >
         {{ message }}
+      </div>
+
+      <div class="search-result-cards">
+        <BusinessRecordCard
+          v-for="row in filteredItems"
+          :key="row.id"
+          :title="visibleColumnKeys.includes('title') ? row.title : undefined"
+          :context="searchResultContext(row)"
+        >
+          <template
+            v-if="visibleColumnKeys.includes('status')"
+            #status
+          >
+            <strong>{{ row.status }}</strong>
+          </template>
+          <template
+            v-if="visibleColumnKeys.includes('updatedAt')"
+            #details
+          >
+            <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
+          </template>
+          <template #actions>
+            <t-button
+              theme="primary"
+              variant="text"
+              @click="openResult(row.targetPath)"
+            >
+              打开
+            </t-button>
+          </template>
+        </BusinessRecordCard>
       </div>
 
       <t-card
@@ -127,6 +162,7 @@ import {
   readPersonalTablePreferences,
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
+import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
@@ -229,6 +265,11 @@ function typeCount(type: GlobalSearchType) {
   return allItems.value.filter((item) => item.type === type).length;
 }
 
+function searchResultContext(row: GlobalSearchItem) {
+  const fields = ["type", "project", "subtitle"] as const;
+  return fields.filter(key => visibleColumnKeys.value.includes(key)).map(key => row[key]).filter(Boolean).join(" · ");
+}
+
 function openResult(path: string) {
   void router.push(path);
 }
@@ -276,100 +317,38 @@ function getPreferenceStorage(): Storage | null {
 </script>
 
 <style scoped>
-.search-bar,
-.summary-strip {
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
+.search-bar { display: grid; gap: var(--jg-space-md); }
+.search-field { display: grid; min-width: 0; gap: var(--jg-space-xs); }
+.search-field span { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 
-.search-bar {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) 76px 76px;
-  gap: var(--jg-space-sm-plus);
-  align-items: end;
-  padding: var(--jg-space-md);
-}
+.search-actions,
+.summary-strip,
+.column-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 
-.search-field {
-  min-width: 0;
-  display: grid;
-  gap: var(--jg-space-xs);
-}
-
-.search-field span {
-  color: var(--jg-color-text-tertiary);
+.column-settings {
+  margin-top: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
 }
+.column-settings summary { width: fit-content; cursor: pointer; }
+.column-strip { margin-top: var(--jg-space-xs); padding: var(--jg-space-sm); }
 
 .summary-strip,
-.column-strip {
-  min-height: var(--jg-layout-business-summary-strip-min-height);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: 0 var(--jg-space-md);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.column-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  min-height: var(--jg-layout-business-summary-strip-min-height);
-  padding: 0 var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.column-strip span {
-  color: var(--jg-color-text-tertiary);
-  font-weight: var(--jg-font-weight-bold);
-}
-
-.summary-strip strong {
-  margin-left: auto;
-}
-
 .list-message {
-  padding: var(--jg-space-sm-plus) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  border-radius: var(--jg-radius-control);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
 }
+.summary-strip strong { margin-inline-start: auto; }
+.list-message { margin-bottom: var(--jg-space-sm); }
 
-.result-panel {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--jg-radius-panel);
-}
-
-:deep(.t-card__body) {
-  padding: 0;
-}
-
-:deep(.t-table th) {
-  background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-@container jg-workbench-shell (max-width: 620px) {
-  .search-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .summary-strip strong {
-    margin-left: 0;
-  }
+.search-result-title { margin: 0 0 var(--jg-space-sm); font-size: var(--jg-font-size-section-title); }
+.result-panel :deep(.t-card__body) { padding: 0; }
+.search-result-cards { display: none; }
+@container jg-workbench-shell (max-width: 840px) {
+  .result-panel { display: none; }
+  .search-result-cards { display: grid; gap: var(--jg-space-sm); }
 }
 </style>

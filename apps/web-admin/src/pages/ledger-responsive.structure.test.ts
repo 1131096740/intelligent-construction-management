@@ -19,16 +19,18 @@ describe("responsive operational ledgers", () => {
   });
 
   it("keeps each TDesign table inside an explicit local scroll region", () => {
-    for (const source of [pages.archive, pages.audit, pages.delegation, pages.search]) {
+    for (const source of [pages.archive, pages.audit, pages.search]) {
       expect(source).toContain("jg-table-region");
       expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
     }
   });
 
-  it("lets the approval list reflow because it has no wide data table", () => {
+  it("lets the approval and delegation lists reflow without wide data tables", () => {
     expect(pages.approval).toContain("@container jg-page");
     expect(pages.approval).not.toContain("<t-table");
     expect(pages.approval).not.toContain("jg-table-region");
+    expect(pages.delegation).toContain("<BusinessRecordCard");
+    expect(pages.delegation).not.toContain("<t-table");
   });
 
   it("does not add a shared invalid anchor to approval work items", () => {

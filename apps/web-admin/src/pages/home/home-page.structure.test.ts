@@ -68,8 +68,8 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
 
   it("keeps desktop table and mobile cards on the same data", () => {
     expect(source).toContain("<t-table");
-    expect(source).toContain("<BusinessMobileCards");
-    expect(source).toContain(":items=\"mobileRows\"");
+    expect(source).toContain("<BusinessRecordCard");
+    expect(source).toContain('v-for="row in visibleRows"');
     expect(source).toContain(":data=\"visibleRows\"");
   });
 });
