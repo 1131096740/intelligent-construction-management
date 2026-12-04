@@ -22,18 +22,15 @@
     <BusinessFeedback v-if="loading && !party" state="loading" title="正在读取合作单位" description="正在加载企业资料和版本历史。" />
 
     <section v-if="party" class="party-detail-section" aria-labelledby="party-facts-title">
-      <h2 id="party-facts-title">企业资料</h2>
+      <div class="party-section-heading">
+        <h2 id="party-facts-title">企业资料</h2>
+        <t-tag size="small" :theme="party.status === 'active' ? 'success' : 'default'" variant="light">
+          {{ party.status === "active" ? "当前状态：启用" : "当前状态：停用" }}
+        </t-tag>
+      </div>
       <dl class="party-facts">
         <div><dt>单位名称</dt><dd>{{ partyName }}</dd></div>
         <div><dt>统一社会信用代码</dt><dd>{{ party.unifiedSocialCreditCode || "未填写" }}</dd></div>
-        <div>
-          <dt>当前状态</dt>
-          <dd>
-            <t-tag size="small" :theme="party.status === 'active' ? 'success' : 'default'" variant="light">
-              {{ party.status === "active" ? "启用" : "停用" }}
-            </t-tag>
-          </dd>
-        </div>
         <div><dt>创建人</dt><dd>{{ creatorName(party) }}</dd></div>
         <div><dt>创建时间</dt><dd>{{ dateLabel(party.createdAt) }}</dd></div>
       </dl>
@@ -41,26 +38,37 @@
 
     <section v-if="party" class="party-detail-section" aria-labelledby="party-history-title">
       <h2 id="party-history-title">版本历史</h2>
-      <ol v-if="versions.length" class="party-versions" role="list">
-        <li v-for="(version, index) in versions" :key="version.id" class="party-version">
-          <div class="party-version__heading">
-            <strong>V{{ version.versionNo }}</strong>
-            <t-tag v-if="index === 0" size="small" theme="primary" variant="light">当前版本</t-tag>
-          </div>
-          <dl class="party-facts">
-            <div><dt>单位名称</dt><dd>{{ snapshot(version).name || "未记录" }}</dd></div>
-            <div><dt>统一社会信用代码</dt><dd>{{ snapshot(version).unifiedSocialCreditCode || "未填写" }}</dd></div>
-            <div><dt>创建信息</dt><dd>{{ creatorName(version) }} · {{ dateLabel(version.createdAt) }}</dd></div>
-            <div v-if="snapshot(version).attachments?.length">
-              <dt>附件</dt>
-              <dd v-for="file in snapshot(version).attachments" :key="`${file.fileId}-${file.name}`">
-                {{ attachmentLabels[file.category] || file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
-              </dd>
+      <div class="jg-table-region jg-table-region--standard">
+        <t-table
+          row-key="id"
+          size="small"
+          :columns="versionColumns"
+          :data="versions"
+          :loading="loading"
+          :horizontal-scroll-affixed-bottom="true"
+          empty="暂无版本"
+        >
+          <template #versionNo="{ row, rowIndex }">
+            <div class="party-version__heading">
+              <strong>V{{ row.versionNo }}</strong>
+              <t-tag v-if="rowIndex === 0" size="small" theme="primary" variant="light">当前版本</t-tag>
             </div>
-          </dl>
-        </li>
-      </ol>
-      <EmptyBusinessState v-else title="暂无版本" description="当前档案还没有可显示的版本记录。" />
+          </template>
+          <template #summary="{ row }">
+            <div>{{ snapshot(row).name || "未记录" }}</div>
+            <small class="party-version__caption">{{ snapshot(row).unifiedSocialCreditCode || "未填写" }}</small>
+          </template>
+          <template #attachments="{ row }">
+            <div v-for="file in snapshot(row).attachments" :key="`${file.fileId}-${file.name}`">
+              {{ attachmentLabels[file.category] || file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
+            </div>
+          </template>
+          <template #createdAt="{ row }">
+            <div>{{ dateLabel(row.createdAt) }}</div>
+            <small class="party-version__caption">创建人 {{ creatorName(row) }}</small>
+          </template>
+        </t-table>
+      </div>
     </section>
 
     <t-dialog
@@ -98,7 +106,6 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
@@ -140,6 +147,12 @@ const expectedVersionNo = ref(0);
 let generation = 0;
 const party = ref<Record<string, unknown> | null>(null);
 const versions = ref<PartyVersionRow[]>([]);
+const versionColumns = [
+  { colKey: "versionNo", title: "版本", width: 108 },
+  { colKey: "summary", title: "档案快照", minWidth: 220 },
+  { colKey: "attachments", title: "附件分类 / 有效期", minWidth: 260 },
+  { colKey: "createdAt", title: "创建信息", width: 180 }
+];
 const loading = ref(false);
 const message = ref("");
 const partyName = computed(() => String(party.value?.name ?? "合作单位详情"));
@@ -274,6 +287,18 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
   font-size: var(--jg-font-size-section-title);
 }
 
+.party-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  margin-block-end: var(--jg-space-md);
+}
+
+.party-section-heading h2 {
+  margin: 0;
+}
+
 .party-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -292,32 +317,25 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
   font-variant-numeric: tabular-nums;
 }
 
-.party-versions {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.party-version {
-  display: grid;
-  gap: var(--jg-space-sm);
-  padding-block: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
 .party-version__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--jg-space-sm);
+  gap: var(--jg-space-xs);
 }
 
-@media (max-width: 980px) {
+.party-version__caption {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+@container jg-page (max-width: 840px) {
   .party-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 720px) {
+@container jg-page (max-width: 620px) {
   .party-facts {
     grid-template-columns: 1fr;
   }
