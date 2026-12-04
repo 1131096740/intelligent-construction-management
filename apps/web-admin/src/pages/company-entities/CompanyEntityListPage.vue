@@ -20,22 +20,25 @@
       description="搜索会同时匹配当前资料与历史版本。"
       appearance="plain"
     >
-      <t-input
-        v-model="filters.keyword"
-        clearable
-        placeholder="公司全称 / 统一社会信用代码"
-        @enter="load"
-        @clear="load"
-      />
-      <t-select
-        v-model="filters.status"
-        :options="statusOptions"
-      />
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
+      <label class="company-filter company-filter--keyword">
+        <span>关键词</span>
+        <t-input
+          v-model="filters.keyword"
+          clearable
+          placeholder="公司全称 / 统一社会信用代码"
+          @enter="load"
+          @clear="load"
+        />
+      </label>
+      <div class="company-filter">
+        <span>启停状态</span>
+        <t-select
+          v-model="filters.status"
+          :options="statusOptions"
+          aria-label="启停状态"
+        />
+      </div>
+      <t-button theme="primary" class="company-filter-action" :loading="loading" @click="load">
         查询
       </t-button>
     </BusinessTableToolbar>
@@ -55,6 +58,32 @@
       title="暂无符合条件的主体"
       description="请调整搜索条件，或由综合部主管、董事长新增我方公司。"
     />
+
+    <section v-else-if="mobile" class="company-cards" :aria-busy="loading">
+      <h2>我方公司</h2>
+      <p v-if="loading && !rows.length" role="status">正在读取公司主体</p>
+      <article v-for="row in rows" :key="row.id" class="company-card">
+        <div class="company-card__heading">
+          <h3>{{ row.name }}</h3>
+          <t-tag :theme="row.isActive ? 'success' : 'default'" size="small" variant="light">
+            {{ row.isActive ? '启用' : '停用' }}
+          </t-tag>
+        </div>
+        <dl>
+          <div><dt>统一社会信用代码</dt><dd>{{ row.unifiedSocialCreditCode }}</dd></div>
+          <div><dt>注册地址</dt><dd>{{ row.registeredAddress || '未填写' }}</dd></div>
+          <div><dt>资料状态</dt><dd>{{ companyEntityDataStatusLabel(row.dataStatus) }}</dd></div>
+          <div><dt>更新时间</dt><dd>{{ formatDateTime(row.updatedAt) }}</dd></div>
+        </dl>
+        <div class="company-card__actions">
+          <t-button v-if="canMaintain" variant="text" @click="openEdit(row)">修改</t-button>
+          <t-button v-if="canMaintain" variant="text" @click="statusEntity = row">
+            {{ row.isActive ? '停用' : '重新启用' }}
+          </t-button>
+          <t-button variant="text" theme="primary" @click="openHistory(row)">查看历史</t-button>
+        </div>
+      </article>
+    </section>
 
     <t-card
       v-else
@@ -136,6 +165,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import CompanyEntityFormDrawer from "./components/CompanyEntityFormDrawer.vue";
 import CompanyEntityHistoryDrawer from "./components/CompanyEntityHistoryDrawer.vue";
 import {
@@ -143,6 +173,7 @@ import {
   createCompanyEntityRequestGate
 } from "./company-entity.config";
 
+const mobile = usePersonnelMobile();
 const maintenanceActions = ref<string[]>([]);
 const canMaintain = computed(() => maintenanceActions.value.includes("update_company_entity"));
 const formVisible = ref(false);
@@ -266,5 +297,79 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   min-width: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
+}
+
+.company-filter {
+  display: grid;
+  flex: 1 1 var(--jg-layout-form-field-min-width-compact);
+  min-width: 0;
+  gap: var(--jg-space-xs);
+}
+
+.company-filter--keyword {
+  flex-basis: var(--jg-layout-template-card-min-width);
+}
+
+.company-filter-action {
+  align-self: end;
+}
+
+.company-cards,
+.company-card {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-md);
+}
+
+.company-cards h2,
+.company-card h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+
+.company-card {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-md);
+  background: var(--jg-bg-panel);
+  overflow-wrap: anywhere;
+}
+
+.company-card__heading,
+.company-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.company-card__heading {
+  justify-content: space-between;
+}
+
+.company-card__actions {
+  justify-content: flex-end;
+}
+
+.company-card dl {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+}
+
+.company-card dt,
+.company-card dd {
+  display: inline;
+  margin: 0;
+}
+
+.company-card dt {
+  margin-right: var(--jg-space-sm);
+  color: var(--jg-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .company-filter { flex-basis: 100%; }
 }
 </style>

@@ -6,7 +6,7 @@ const changePasswordPage = readFileSync(new URL("../login/ChangePasswordPage.vue
 
 describe("self-service account settings", () => {
   it("collects the employee's real name during the forced first password change", () => {
-    expect(changePasswordPage).toContain('label="真实姓名"');
+    expect(changePasswordPage).toMatch(/<label[^>]*>\s*<span>真实姓名<\/span>\s*<t-input\s+v-model="form.name"/u);
     expect(changePasswordPage).toContain("auth.changePassword(form.oldPassword, form.newPassword, name)");
   });
 

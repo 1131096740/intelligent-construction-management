@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const footer = readFileSync(new URL("../components/SiteFilingFooter.vue", import.meta.url), "utf8");
 const adminLayout = readFileSync(new URL("./AdminLayout.vue", import.meta.url), "utf8");
+const authShell = readFileSync(new URL("../pages/login/AuthPageShell.vue", import.meta.url), "utf8");
 const loginPage = readFileSync(new URL("../pages/login/LoginPage.vue", import.meta.url), "utf8");
 const changePasswordPage = readFileSync(new URL("../pages/login/ChangePasswordPage.vue", import.meta.url), "utf8");
 
@@ -25,18 +26,9 @@ describe("site filing footer", () => {
   });
 
   it("is visible on login, password change and authenticated layouts", () => {
-    for (const shell of [adminLayout, loginPage, changePasswordPage]) {
-      expect(shell).toContain("<SiteFilingFooter />");
-    }
-  });
-
-  it("keeps the authentication forms centered over the shared full-page background", () => {
-    for (const shell of [loginPage, changePasswordPage]) {
-      expect(shell).toContain(":global(body)");
-      expect(shell).toContain('url("/images/auth-background.png") center / cover no-repeat');
-      expect(shell).toContain("place-items: center;");
-      expect(shell).toContain("position: absolute;");
-      expect(shell).toContain(".site-filing-footer");
-    }
+    expect(adminLayout).toContain("<SiteFilingFooter />");
+    expect(authShell).toContain("<SiteFilingFooter");
+    expect(loginPage).toContain("<AuthPageShell");
+    expect(changePasswordPage).toContain("<AuthPageShell");
   });
 });

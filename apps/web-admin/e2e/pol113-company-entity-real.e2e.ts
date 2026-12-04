@@ -20,7 +20,7 @@ test("综合部从我方公司台账新增修改启停，桌面手机保留历�
   const response = await created;
   expect(response.status()).toBe(201);
   const id = (await response.json()).entity.id;
-  const row = page.getByRole("row").filter({ hasText: code });
+  const row = page.getByRole(testInfo.project.name === "desktop" ? "row" : "article").filter({ hasText: code });
   await expect(row).toContainText(name);
   await row.getByRole("button", { name: "修改", exact: true }).click();
   await drawer.getByPlaceholder("请填写公司名称", { exact: true }).fill(`${name}更名`);

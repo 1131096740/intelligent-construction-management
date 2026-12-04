@@ -23,7 +23,7 @@ test("员工从登录页注册、查看待审核并能找到人工密码找回�
   expect(await page.evaluate(() => localStorage.getItem("jiangkong-web-admin-auth"))).toBeNull();
   await expectNoDocumentHorizontalOverflow(page);
   await page.getByRole("link", { name: "返回登录" }).click();
-  await page.getByRole("link", { name: "忘记密码" }).click();
+  await page.getByRole("link", { name: "找回密码" }).click();
   await expect(page.getByText("请联系综合部负责人；管理层和财务人员请联系董事长。", { exact: true })).toBeVisible();
   await expectNoDocumentHorizontalOverflow(page);
 });
@@ -60,20 +60,21 @@ test("董事长在组织管理核对入职资料并一次批准财务账号", as
     departments: [{ id: "department-1", name: "财务部", parentId: null, isActive: true, children: [] }], users: [], projects: [], positions: [{ id: "finance", key: "finance_staff", name: "财务经办" }]
   } }));
   await page.route("**/api/employee-onboarding/applications", (route) => route.fulfill({ json: { pendingCount: approved ? 0 : 1, applications: approved ? [] : [
-    { id: "finance-application", name: "合成财务员工", phone: "13910000009", status: "chairman_review", revision: 2, reason: "", departmentId: "department-1", proposedRoles: [{ roleKey: "finance_staff" }], phoneVerified: true, mustChangePassword: false }
+    { id: "finance-application", name: "合成财务员工", phone: "13910000009", status: "chairman_review", revision: 2, reason: "", departmentId: "department-1", proposedRoles: [{ roleKey: "finance_staff", scope: "global" }], phoneVerified: true, mustChangePassword: false }
   ] } }));
+  await page.route("**/api/approval-forms/employee_registration/finance-application/capability", (route) => route.fulfill({ json: { availableActions: [] } }));
   await page.route("**/api/employee-onboarding/applications/finance-application/review", (route) => {
     decisions.push(route.request().postDataJSON()); approved = true;
     return route.fulfill({ status: 201, json: { status: "approved", revision: 3 } });
   });
   await page.goto("/组织权限");
   await page.getByRole("button", { name: "审核申请", exact: true }).click();
-  await expect(page.getByText("合成财务员工 · 13910000009", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "合成财务员工 · 13910000009", exact: true })).toBeVisible();
   await page.getByText("我已核对员工本人及手机号", { exact: true }).click();
   await page.getByPlaceholder("请输入本人当前登录密码").fill("Local-Onboarding-01");
   await page.getByRole("button", { name: "批准开通", exact: true }).click();
   await expect(page.getByRole("button", { name: "审核申请", exact: true })).toHaveCount(0);
-  expect(decisions).toEqual([{ revision: 2, decision: "approve", departmentId: "department-1", roles: [{ roleKey: "finance_staff" }], identityVerified: true, reason: "", confirmationPassword: "Local-Onboarding-01" }]);
+  expect(decisions).toEqual([{ revision: 2, decision: "approve", departmentId: "department-1", roles: [{ roleKey: "finance_staff", scope: "global" }], identityVerified: true, reason: "", confirmationPassword: "Local-Onboarding-01" }]);
   await expectNoDocumentHorizontalOverflow(page);
 });
 
@@ -85,6 +86,10 @@ test("短信可用时员工可用验证码找回密码，重复发送按钮保�
   await page.goto("/forgot-password");
   await page.getByPlaceholder("请输入本人手机号").fill("13910000008");
   await page.getByRole("button", { name: "获取验证码", exact: true }).click();
+  await expect(page.getByRole("button", { name: /秒后重发/ })).toBeDisabled();
+  await page.getByRole("button", { name: "使用董事长恢复码" }).click();
+  await expect(page.getByLabel("恢复码", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "返回其他找回方式" }).click();
   await expect(page.getByRole("button", { name: /秒后重发/ })).toBeDisabled();
   await page.getByPlaceholder("请输入6位验证码").fill("123456");
   await page.getByPlaceholder("请设置至少8位密码").fill("Local-New-Password-02");

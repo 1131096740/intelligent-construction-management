@@ -1,5 +1,5 @@
 <template>
-  <AuthPageShell title="找回密码">
+  <AuthPageShell area="账号登录" title="找回密码">
     <div class="account-form">
       <template v-if="complete">
         <t-alert
@@ -13,46 +13,51 @@
         @submit.prevent="submit"
       >
         <template v-if="options?.smsEnabled || recovery">
-          <t-input
-            v-model="phone"
-            label="手机号"
-            placeholder="请输入本人手机号"
-            autocomplete="tel"
-            :maxlength="11"
-          />
+          <label class="account-field">
+            <span>手机号</span>
+            <t-input
+              v-model="phone"
+              type="tel"
+              placeholder="请输入本人手机号"
+              autocomplete="tel"
+              :maxlength="11"
+            />
+          </label>
           <SmsCodeField
-            v-if="!recovery"
+            v-if="options?.smsEnabled"
+            v-show="!recovery"
             v-model="code"
             :phone="phone"
             purpose="reset"
             :disabled="busy"
           />
-          <t-input
-            v-else
-            v-model="recoveryCode"
-            type="password"
-            label="恢复码"
-            placeholder="请输入本人保管的恢复码"
-            autocomplete="off"
-          />
-          <t-input
-            v-model="password"
-            type="password"
-            placeholder="请设置至少8位密码"
-            autocomplete="new-password"
-          />
-          <t-input
-            v-model="confirmation"
-            type="password"
-            placeholder="请再输入一次密码"
-            autocomplete="new-password"
-          />
-          <t-button
-            type="submit"
-            :loading="busy"
-          >
-            保存新密码
-          </t-button>
+          <label v-if="recovery" class="account-field">
+            <span>恢复码</span>
+            <t-input
+              v-model="recoveryCode"
+              type="password"
+              placeholder="请输入本人保管的恢复码"
+              autocomplete="off"
+            />
+          </label>
+          <label class="account-field">
+            <span>新密码</span>
+            <t-input
+              v-model="password"
+              type="password"
+              placeholder="请设置至少8位密码"
+              autocomplete="new-password"
+            />
+          </label>
+          <label class="account-field">
+            <span>确认密码</span>
+            <t-input
+              v-model="confirmation"
+              type="password"
+              placeholder="请再输入一次密码"
+              autocomplete="new-password"
+            />
+          </label>
         </template>
         <template v-else>
           <t-alert
@@ -61,22 +66,22 @@
           />
           <p>负责人核对本人身份后会恢复受控初始密码，请按既定安全方式获取；请在24小时内登录并完成首次改密。</p>
         </template>
-        <t-button
-          v-if="!recovery"
-          variant="text"
-          :disabled="busy"
-          @click="recovery = true"
-        >
-          使用董事长恢复码
-        </t-button>
-        <t-button
-          v-else
-          variant="text"
-          :disabled="busy"
-          @click="recovery = false"
-        >
-          返回其他找回方式
-        </t-button>
+        <div class="account-actions">
+          <t-button
+            v-if="options?.smsEnabled || recovery"
+            type="submit"
+            :loading="busy"
+          >
+            保存新密码
+          </t-button>
+          <t-button
+            variant="outline"
+            :disabled="busy"
+            @click="recovery = !recovery"
+          >
+            {{ recovery ? '返回其他找回方式' : '使用董事长恢复码' }}
+          </t-button>
+        </div>
         <t-alert
           v-if="message"
           theme="error"

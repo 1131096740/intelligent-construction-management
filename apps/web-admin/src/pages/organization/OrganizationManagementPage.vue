@@ -3,9 +3,9 @@
     class="organization-page jg-responsive-workspace"
     data-jg-scroll-owner="child"
   >
-    <div class="page-head">
+    <header class="page-head">
       <div>
-        <h1>员工目录与办理</h1>
+        <component :is="embedded ? 'h2' : 'h1'">员工目录与办理</component>
         <p>查看员工、待审入职和任职办理；部门与账号安全在同页管理。</p>
       </div>
       <div class="page-actions">
@@ -18,14 +18,6 @@
           新增人员和账号
         </t-button>
         <t-button
-          v-if="capabilities?.canManageDepartments"
-          variant="outline"
-          :disabled="refreshing"
-          @click="openDepartment()"
-        >
-          新增部门
-        </t-button>
-        <t-button
           variant="outline"
           :loading="refreshing"
           :disabled="directoryLoading || integrityLoading || refreshing"
@@ -34,7 +26,7 @@
           刷新
         </t-button>
       </div>
-    </div>
+    </header>
 
     <t-alert
       theme="info"
@@ -62,6 +54,227 @@
       :refresh-key="applicationRefreshKey"
       @approved="loadDirectory"
     />
+
+    <t-card
+      title="人员目录"
+      class="jg-table-region jg-table-region--wide"
+      bordered
+    >
+      <div class="filter-bar">
+        <label class="directory-field">
+          <span>关键词</span>
+          <t-input
+            v-model="filters.keyword"
+            clearable
+            placeholder="姓名、电话、部门或岗位关键词"
+          />
+        </label>
+        <div class="directory-field">
+          <span>部门</span>
+          <t-select
+            v-model="filters.departmentId"
+            aria-label="部门"
+            clearable
+            :options="filterDepartmentOptions"
+            placeholder="全部部门"
+          />
+        </div>
+        <div class="directory-field">
+          <span>状态</span>
+          <t-select
+            v-model="filters.status"
+            aria-label="状态"
+            clearable
+            :options="userStatusOptions"
+            placeholder="全部状态"
+          />
+        </div>
+      </div>
+      <div
+        v-if="mobile"
+        class="employee-cards"
+        aria-label="人员目录"
+        :aria-busy="directoryLoading"
+      >
+        <article
+          v-for="row in filteredUsers"
+          :key="row.id"
+          class="employee-card"
+        >
+          <header>
+            <h3>{{ row.name }}</h3>
+            <t-tag :theme="row.status === 'active' ? 'success' : 'default'" size="small" variant="light">
+              {{ userStatusText(row.status) }}
+            </t-tag>
+          </header>
+          <p>
+            <span>{{ row.departmentName }}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{{ row.phone }}</span>
+          </p>
+          <dl>
+            <div><dt>首次改密</dt><dd>{{ mustChangePasswordText(row.mustChangePassword) }}</dd></div>
+            <div><dt>公司岗位</dt><dd>{{ globalPositionsText(row) }}</dd></div>
+            <div><dt>项目归属</dt><dd>{{ rosterProjectsText(row) }}</dd></div>
+            <div><dt>项目岗位</dt><dd>{{ projectPositionsText(row) }}</dd></div>
+          </dl>
+          <OrganizationPersonActions
+            :user="row"
+            :can-manage="canManagePerson(row.id)"
+            :can-manage-roles="canManagePersonRoles(row.id)"
+            :can-manage-personnel="canManagePersonnel(row.id)"
+            :current-user-id="auth.user?.id"
+            @details="openPersonnel(row)"
+            @security="openUser(row)"
+            @add="openRole(row, 'add')"
+            @remove="openRole(row, 'remove')"
+            @reset="passwordResetUser = row"
+            @phone="phoneChangeUser = row"
+          />
+        </article>
+        <p v-if="!filteredUsers.length">
+          {{ directoryLoading ? '正在读取人员' : '暂无人员' }}
+        </p>
+      </div>
+      <t-table
+        v-else
+        row-key="id"
+        size="small"
+        :columns="userColumns"
+        :data="filteredUsers"
+        :loading="directoryLoading"
+        :horizontal-scroll-affixed-bottom="true"
+        empty="暂无人员"
+      >
+        <template #operation="{ row }">
+          <OrganizationPersonActions
+            :user="row"
+            :can-manage="canManagePerson(row.id)"
+            :can-manage-roles="canManagePersonRoles(row.id)"
+            :can-manage-personnel="canManagePersonnel(row.id)"
+            :current-user-id="auth.user?.id"
+            @details="openPersonnel(row)"
+            @security="openUser(row)"
+            @add="openRole(row, 'add')"
+            @remove="openRole(row, 'remove')"
+            @reset="passwordResetUser = row"
+            @phone="phoneChangeUser = row"
+          />
+        </template>
+        <template #status="{ row }">
+          <t-tag
+            size="small"
+            :theme="row.status === 'active' ? 'success' : 'default'"
+            variant="light"
+          >
+            {{ userStatusText(row.status) }}
+          </t-tag>
+        </template>
+        <template #mustChangePassword="{ row }">
+          <t-tag
+            size="small"
+            :theme="row.mustChangePassword ? 'warning' : 'success'"
+            variant="light"
+          >
+            {{ mustChangePasswordText(row.mustChangePassword) }}
+          </t-tag>
+        </template>
+        <template #globalPositions="{ row }">
+          {{ globalPositionsText(row) }}
+        </template>
+        <template #projectPositions="{ row }">
+          {{ projectPositionsText(row) }}
+        </template>
+        <template #rosterProjects="{ row }">
+          {{ rosterProjectsText(row) }}
+        </template>
+      </t-table>
+    </t-card>
+
+    <section class="organization-maintenance">
+      <h2>组织维护</h2>
+      <div class="organization-grid">
+        <t-card
+          title="部门层级"
+          class="jg-table-region jg-table-region--standard"
+          bordered
+        >
+          <template #actions>
+            <t-button
+              v-if="capabilities?.canManageDepartments"
+              variant="outline"
+              :disabled="refreshing"
+              @click="openDepartment()"
+            >
+              新增部门
+            </t-button>
+          </template>
+          <div v-if="mobile" class="department-cards" :aria-busy="directoryLoading">
+            <p v-if="!flatDepartments.length">{{ directoryLoading ? '正在读取部门' : '暂无部门' }}</p>
+            <article v-for="row in flatDepartments" :key="row.id" class="department-card">
+              <div>
+                <h3>{{ row.path }}</h3>
+                <p>{{ departmentStatusText(row.isActive) }}</p>
+              </div>
+              <t-button
+                v-if="capabilities?.canManageDepartments"
+                variant="text"
+                @click="openDepartment(row)"
+              >
+                调整部门
+              </t-button>
+            </article>
+          </div>
+          <t-table
+            v-else
+            row-key="id"
+            size="small"
+            :columns="departmentColumns"
+            :data="flatDepartments"
+            :loading="directoryLoading"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无部门"
+          >
+            <template #operation="{ row }">
+              <t-button
+                v-if="capabilities?.canManageDepartments"
+                variant="text"
+                @click="openDepartment(row)"
+              >
+                调整部门
+              </t-button>
+            </template>
+            <template #name="{ row }">
+              <span class="department-name">{{ row.path }}</span>
+            </template>
+            <template #isActive="{ row }">
+              <t-tag
+                size="small"
+                :theme="row.isActive ? 'success' : 'default'"
+                variant="light"
+              >
+                {{ departmentStatusText(row.isActive) }}
+              </t-tag>
+            </template>
+          </t-table>
+        </t-card>
+        <t-card
+          title="固定岗位字典（只读）"
+          bordered
+        >
+          <div class="position-tags">
+            <t-tag
+              v-for="position in directory.positions"
+              :key="position.id"
+              variant="outline"
+            >
+              {{ position.name }}
+            </t-tag>
+            <span v-if="!directory.positions.length">暂无岗位</span>
+          </div>
+        </t-card>
+      </div>
+    </section>
 
     <t-card
       v-if="isTechnicalAdmin"
@@ -123,176 +336,6 @@
       </div>
     </t-card>
 
-    <div class="organization-grid">
-      <t-card
-        title="部门层级"
-        class="jg-table-region jg-table-region--standard"
-        bordered
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          :columns="departmentColumns"
-          :data="flatDepartments"
-          :loading="directoryLoading"
-          :horizontal-scroll-affixed-bottom="true"
-          empty="暂无部门"
-        >
-          <template #operation="{ row }">
-            <t-button
-              v-if="capabilities?.canManageDepartments"
-              variant="text"
-              @click="openDepartment(row)"
-            >
-              调整部门
-            </t-button>
-          </template>
-          <template #name="{ row }">
-            <span class="department-name">{{ row.path }}</span>
-          </template>
-          <template #isActive="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.isActive ? 'success' : 'default'"
-              variant="light"
-            >
-              {{ departmentStatusText(row.isActive) }}
-            </t-tag>
-          </template>
-        </t-table>
-      </t-card>
-
-      <t-card
-        title="人员目录"
-        class="jg-table-region jg-table-region--wide"
-        bordered
-      >
-        <div class="filter-bar">
-          <t-input
-            v-model="filters.keyword"
-            clearable
-            placeholder="姓名、电话、部门或岗位关键词"
-          />
-          <t-select
-            v-model="filters.departmentId"
-            clearable
-            :options="filterDepartmentOptions"
-            placeholder="全部部门"
-          />
-          <t-select
-            v-model="filters.status"
-            clearable
-            :options="userStatusOptions"
-            placeholder="全部状态"
-          />
-        </div>
-        <div
-          v-if="mobile"
-          class="employee-cards"
-
-          aria-label="人员目录"
-        >
-          <article
-            v-for="row in filteredUsers"
-            :key="row.id"
-            class="employee-card"
-          >
-            <strong>{{ row.name }} · {{ row.phone }}</strong>
-            <span>{{ row.departmentName }}</span>
-            <span>{{ userStatusText(row.status) }}</span>
-            <span>首次改密：{{ mustChangePasswordText(row.mustChangePassword) }}</span>
-            <span>公司岗位：{{ globalPositionsText(row) }}</span>
-            <span>项目归属：{{ rosterProjectsText(row) }}</span>
-            <span>项目岗位：{{ projectPositionsText(row) }}</span>
-            <OrganizationPersonActions
-              :user="row"
-              :can-manage="canManagePerson(row.id)"
-              :can-manage-roles="canManagePersonRoles(row.id)"
-              :can-manage-personnel="canManagePersonnel(row.id)"
-              :current-user-id="auth.user?.id"
-              @details="openPersonnel(row)"
-              @security="openUser(row)"
-              @add="openRole(row, 'add')"
-              @remove="openRole(row, 'remove')"
-              @reset="passwordResetUser = row"
-              @phone="phoneChangeUser = row"
-            />
-          </article>
-          <p v-if="!filteredUsers.length">
-            {{ directoryLoading ? '正在读取人员' : '暂无人员' }}
-          </p>
-        </div>
-        <t-table
-          v-else
-          row-key="id"
-          size="small"
-          :columns="userColumns"
-          :data="filteredUsers"
-          :loading="directoryLoading"
-          :horizontal-scroll-affixed-bottom="true"
-          empty="暂无人员"
-        >
-          <template #operation="{ row }">
-            <OrganizationPersonActions
-              :user="row"
-              :can-manage="canManagePerson(row.id)"
-              :can-manage-roles="canManagePersonRoles(row.id)"
-              :can-manage-personnel="canManagePersonnel(row.id)"
-              :current-user-id="auth.user?.id"
-              @details="openPersonnel(row)"
-              @security="openUser(row)"
-              @add="openRole(row, 'add')"
-              @remove="openRole(row, 'remove')"
-              @reset="passwordResetUser = row"
-              @phone="phoneChangeUser = row"
-            />
-          </template>
-          <template #status="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.status === 'active' ? 'success' : 'default'"
-              variant="light"
-            >
-              {{ userStatusText(row.status) }}
-            </t-tag>
-          </template>
-          <template #mustChangePassword="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.mustChangePassword ? 'warning' : 'success'"
-              variant="light"
-            >
-              {{ mustChangePasswordText(row.mustChangePassword) }}
-            </t-tag>
-          </template>
-          <template #globalPositions="{ row }">
-            {{ globalPositionsText(row) }}
-          </template>
-          <template #projectPositions="{ row }">
-            {{ projectPositionsText(row) }}
-          </template>
-          <template #rosterProjects="{ row }">
-            {{ rosterProjectsText(row) }}
-          </template>
-        </t-table>
-      </t-card>
-    </div>
-
-    <t-card
-      title="固定岗位字典（只读）"
-      bordered
-    >
-      <div class="position-tags">
-        <t-tag
-          v-for="position in directory.positions"
-          :key="position.id"
-          variant="outline"
-        >
-          {{ position.name }}
-        </t-tag>
-        <span v-if="!directory.positions.length">暂无岗位</span>
-      </div>
-    </t-card>
     <OrganizationUserCreationDrawer
       v-if="createUserVisible && capabilities?.canCreateUser"
       visible
@@ -406,6 +449,8 @@ const emptyDirectory = (): OrganizationDirectory => ({
   projects: [],
   positions: []
 });
+
+defineProps<{ embedded?: boolean }>();
 
 const mobile = usePersonnelMobile();
 const personnelUser = ref<OrganizationDirectoryUser>();
@@ -578,8 +623,69 @@ async function refreshPage() {
 </script>
 
 <style scoped>
-.employee-cards, .employee-card { display: grid; min-width: 0; gap: var(--jg-space-md); }
-.employee-card { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); overflow-wrap: anywhere; }
+.employee-cards,
+.department-cards {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-sm);
+}
+
+.employee-card,
+.department-card {
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-md);
+  overflow-wrap: anywhere;
+}
+
+.employee-card {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.employee-card header,
+.department-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.employee-card h3,
+.department-card h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+
+.employee-card p,
+.department-card p,
+.employee-card dl {
+  margin: 0;
+  color: var(--jg-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.employee-card dl {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.employee-card dt,
+.employee-card dd {
+  display: inline;
+  margin: 0;
+}
+
+.employee-card dt {
+  margin-right: var(--jg-space-sm);
+}
+
+.employee-card dd {
+  color: var(--jg-text-main);
+}
+
 .organization-page {
   display: flex;
   flex-direction: column;
@@ -592,7 +698,6 @@ async function refreshPage() {
 
 .page-head,
 .page-actions,
-.filter-bar,
 .position-tags,
 .readiness-tags {
   display: flex;
@@ -601,14 +706,16 @@ async function refreshPage() {
 }
 
 .page-head {
-  justify-content: space-between;
+  align-items: flex-start;
+  flex-direction: column;
 }
 
 .page-actions {
   flex-wrap: wrap;
 }
 
-.page-head h1 {
+.page-head h1,
+.page-head h2 {
   margin: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-page-title);
@@ -620,16 +727,34 @@ async function refreshPage() {
   font-size: var(--jg-font-size-body);
 }
 
+.organization-maintenance {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.organization-maintenance h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+
 .organization-grid {
   display: grid;
-  grid-template-columns: minmax(var(--jg-layout-template-card-min-width), 0.8fr) minmax(0, 1.6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--jg-space-lg);
 }
 
 .filter-bar {
   display: grid;
   grid-template-columns: minmax(var(--jg-layout-list-filter-keyword-min-width), 1fr) repeat(2, minmax(var(--jg-layout-form-field-min-width-compact), 0.5fr));
+  gap: var(--jg-space-md);
   margin-bottom: var(--jg-space-md);
+}
+
+.directory-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
 }
 
 .department-name {
@@ -660,16 +785,9 @@ async function refreshPage() {
   font-size: var(--jg-font-size-meta);
 }
 
-@container jg-page (max-width: 1100px) {
+@container jg-page (max-width: 840px) {
   .organization-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@container jg-page (max-width: 840px) {
-  .page-head {
-    align-items: flex-start;
-    flex-direction: column;
   }
 
   .filter-bar {
