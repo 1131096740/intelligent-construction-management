@@ -182,6 +182,7 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   let ledgerMode: "normal" | "failure" | "empty" = "normal";
   let pendingLoadingRoute: Route | null = null;
   const previewTicketBodies: unknown[] = [];
+  let previewAllowed = false;
 
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
@@ -211,6 +212,10 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
         overdueReminder: []
       }
     })
+  }));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/contract-relationship-ledger?*", (route) => route.fulfill({
+    json: { readAt: "2026-07-14T08:00:00.000Z", rows: [], totals: [] }
   }));
   await page.route("**/api/approval-delegations/user-options", (route) => route.fulfill({
     contentType: "application/json",
@@ -248,13 +253,15 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   await page.route("**/api/contracts/HT-UI-LOAD", (route) => {
     pendingLoadingRoute = route;
   });
-  await page.route("**/api/files/file-ui-final/download-ticket-capability", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({
-      availableActions: ["create_private_file_download_ticket"],
-      action: { key: "create_private_file_download_ticket", enabled: true }
-    })
-  }));
+  await page.route("**/api/files/file-ui-final/download-ticket-capability", (route) => previewAllowed
+    ? route.fulfill({
+        json: {
+          availableActions: ["create_private_file_download_ticket"],
+          action: { key: "create_private_file_download_ticket", enabled: true }
+        }
+      })
+    : route.fulfill({ status: 403, json: { message: "当前账号不能访问该合同文件" } })
+  );
   await page.route("**/api/files/file-ui-final/download-ticket", async (route) => {
     previewTicketBodies.push(route.request().postDataJSON());
     await route.fulfill({
@@ -306,6 +313,22 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   await expect(page.locator(".data-section .t-link").filter({ hasText: "查看详情" })).toHaveCount(3);
   await captureRequiredViewports(page, "contract-ledger", "contract-ledger-normal");
 
+  for (const width of [1366, 820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/合同台账");
+    await expect(page.getByText("HT-UI-ARCHIVE", { exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /我的草稿/ })).toHaveCount(0);
+    await expectNoDocumentHorizontalOverflow(page);
+    await capture(page, `formal-contract-ledger-${width}x844.png`);
+  }
+  const matchingContract = page.getByRole("listitem").filter({ hasText: "产业园劳务分包合同" });
+  await expect(matchingContract).toContainText("HT-UI-ARCHIVE");
+  await expect(matchingContract).toContainText("控制金额 ¥860,000.00");
+  await expect(matchingContract).toContainText("待归档确认");
+  await matchingContract.getByRole("button", { name: "查看详情" }).click();
+  await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe("/合同管理/HT-UI-ARCHIVE");
+  await expect(page.getByRole("heading", { name: "产业园劳务分包合同" })).toBeVisible();
+
   await page.setViewportSize({ width: 1440, height: 900 });
   ledgerMode = "failure";
   await page.goto("/合同工作台?project=科技园项目");
@@ -340,21 +363,24 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   await expectNoDocumentHorizontalOverflow(page);
   await expectNoNestedHorizontalScrollers(page);
 
-  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
+  await page.getByRole("button", { name: "查看原件与凭证" }).click();
+  await expect(page.getByRole("region", { name: "合同凭证资料" })).toBeFocused();
   await expect(page.getByRole("heading", { name: "正式 PDF 预览" })).toBeVisible();
   await page.getByText("双方最终签署版", { exact: true }).last().click();
   await page.getByRole("button", { name: "预览当前版本" }).click();
+  await expect(page.getByText(/当前账号不能访问该合同文件/)).toBeVisible();
+  expect(previewTicketBodies).toEqual([]);
+  previewAllowed = true;
+  await page.getByRole("button", { name: "预览当前版本" }).click();
   await expect(page.getByText("确认预览合同正式文件？", { exact: true })).toBeVisible();
-  await page.getByPlaceholder("说明本次操作原因").fill("合同归档复核");
-  await page.getByPlaceholder("用于确认当前操作者身份").fill("UiP1@2026");
   await page.getByRole("button", { name: "确认预览" }).click();
   await expect(page.locator("iframe[title='双方最终签署版预览']")).toHaveAttribute(
     "src",
     /\/api\/files\/file-ui-final\/download\?accessMode=preview&token=preview-token/
   );
   expect(previewTicketBodies).toEqual([{
-    confirmationPassword: "UiP1@2026",
-    downloadReason: "合同归档复核",
+    confirmationPassword: "",
+    downloadReason: "",
     accessMode: "preview"
   }]);
 
@@ -364,7 +390,8 @@ test("captures the contract P1.2 ledger and detail states", async ({ page }) => 
   await expect(page.getByText("当前不可办理原因")).toBeVisible();
   await capture(page, "contract-detail-process-1440x900.png");
 
-  await page.locator(".detail-navigation").getByText("版本与条款", { exact: true }).click();
+  await page.locator(".detail-navigation").getByText("概览", { exact: true }).click();
+  await page.getByRole("button", { name: "查看版本历史" }).click();
   await expect(page.getByRole("heading", { name: "合同版本历史" })).toBeVisible();
   await expect(page.getByText("补充钢材暂估价调整条款")).toBeVisible();
   await capture(page, "contract-detail-versions-1440x900.png");

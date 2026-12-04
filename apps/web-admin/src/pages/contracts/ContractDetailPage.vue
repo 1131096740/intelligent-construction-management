@@ -15,7 +15,12 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
-<ApprovalDocumentDownload v-if="contractDetail?.sealTask && !contractDetail.v2Lifecycle" business-type="contract_seal" :business-id="contractDetail.sealTask.id" :refresh-key="contractDetail.sealTask" />
+        <ApprovalDocumentDownload
+          v-if="contractDetail?.sealTask && !contractDetail.v2Lifecycle"
+          business-type="contract_seal"
+          :business-id="contractDetail.sealTask.id"
+          :refresh-key="contractDetail.sealTask"
+        />
         <EffectiveContractTaxFacts
           v-if="contractDetail && !contractDetail.historyReadOnly && normalizedChangeVersions.some(row => row.status === 'effective')
             && canRequestContractChangeEligibility(auth.user?.roleKeys ?? [])"
@@ -126,6 +131,86 @@
         class="tab-content"
         aria-label="合同概览"
       >
+        <section class="content-panel content-panel--plain overview-section">
+          <header class="section-heading">
+            <h2>基础信息</h2>
+            <t-button
+              v-if="!contractDetail.v2Lifecycle && contractFormalPreviewDocuments.some(document => document.available)"
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="openEvidenceTab"
+            >
+              查看原件与凭证
+            </t-button>
+          </header>
+          <dl class="meta-grid">
+            <div v-for="item in contractOverviewBaseInfoView" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="content-panel content-panel--plain">
+          <header class="section-heading">
+            <h2>版本与责任</h2>
+            <t-button
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="openVersionsTab"
+            >
+              查看版本历史
+            </t-button>
+          </header>
+          <dl class="meta-grid">
+            <div
+              v-for="item in contractOverviewMetaView"
+              :key="item.label"
+            >
+              <dt>{{ item.label }}</dt>
+              <dd>
+                <t-tag
+                  v-if="item.tone"
+                  size="small"
+                  :theme="tagTheme(item.tone)"
+                  variant="light"
+                >
+                  {{ item.value }}
+                </t-tag>
+                <span v-else>{{ item.value }}</span>
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="content-panel content-panel--plain">
+          <header class="section-heading">
+            <h2>生效进度</h2>
+          </header>
+          <div class="flow-list">
+            <div
+              v-for="step in contractEffectivenessStepsView"
+              :key="step.label"
+              class="flow-row"
+            >
+              <span
+                :class="['flow-dot', `flow-dot--${step.tone}`]"
+                aria-hidden="true"
+              />
+              <span>{{ step.label }}</span>
+              <t-tag
+                size="small"
+                :theme="tagTheme(step.tone)"
+                variant="light"
+              >
+                {{ step.status }}
+              </t-tag>
+            </div>
+          </div>
+        </section>
+
         <ContractWorkCompletionSection
           v-if="!contractDetail.historyReadOnly"
           :key="contractDetail.contractVersionId"
@@ -149,83 +234,6 @@
             :model-value="[frozenSnapshotDraft(entry.snapshot)]"
             :readonly="true"
           />
-        </section>
-
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <div>
-              <h2>版本与责任</h2>
-              <p>合同状态、金额和下一步已在页头展示，此处只保留版本与业务责任事实。</p>
-            </div>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in contractOverviewMetaView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="item.tone"
-                  size="small"
-                  :theme="tagTheme(item.tone)"
-                  variant="light"
-                >
-                  {{ item.value }}
-                </t-tag>
-                <span v-else>{{ item.value }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="content-panel overview-grid">
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>基础信息</h2>
-                <p>展示项目、相对方、合同类型、签订日期和创建信息。</p>
-              </div>
-            </header>
-            <dl class="info-list">
-              <template
-                v-for="item in contractOverviewBaseInfoView"
-                :key="item.label"
-              >
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </template>
-            </dl>
-          </div>
-
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>生效进度</h2>
-                <p>{{ contractDetail?.v2Lifecycle ? "审批、确认我方盖章、双方签章原件归档和版本生效分开记录。" : "审批、用章、归档上传、主管确认和版本生效分开记录。" }}</p>
-              </div>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in contractEffectivenessStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  :class="['flow-dot', `flow-dot--${step.tone}`]"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
-            </div>
-          </div>
         </section>
 
         <div class="business-boundary">
@@ -764,7 +772,7 @@
             >
               <div class="action-title">
                 <strong>敏感文件下载</strong>
-                <span>校验身份并记录下载原因</span>
+                <span>校验文件访问权限并记录审计</span>
               </div>
               <label class="action-field action-field--wide">
                 <span>合同归档文件</span>
@@ -791,7 +799,7 @@
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
-              <p>文件下载继续经过权限校验、当前密码、短时效链接和审计记录。</p>
+              <p>下载前校验文件访问权限，签发短时效链接并记录审计。</p>
             </div>
           </header>
           <JgAttachmentPanel :files="contractEvidenceFilesView" />
@@ -1788,7 +1796,7 @@ const contractEvidenceFilesView = computed(() =>
     confirmedAt: file.confirmedAt,
     canDownload: file.canDownload,
     disabledReason: file.disabledReason,
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    auditHint: "下载前校验访问权限，并记录审计"
   }))
 );
 const contractApprovalTimelineView = computed(() => contractDetail.value?.approvalTimeline ?? []);
@@ -2043,6 +2051,16 @@ function openAuditTab() {
   scrollToTabContent();
 }
 
+function openEvidenceTab() {
+  activeTab.value = "evidence";
+  scrollToTabContent();
+}
+
+function openVersionsTab() {
+  activeTab.value = "versions";
+  scrollToTabContent();
+}
+
 function openPrimaryAction() {
   const action = contractHeaderPrimaryAction.value;
   if (!action) return;
@@ -2065,7 +2083,10 @@ function openPrimaryAction() {
 
 function scrollToTabContent() {
   requestAnimationFrame(() => {
-    document.querySelector(".tab-content")?.scrollIntoView({ block: "start" });
+    const content = document.querySelector<HTMLElement>(".contract-detail-page .tab-content");
+    content?.setAttribute("tabindex", "-1");
+    content?.focus({ preventScroll: true });
+    content?.scrollIntoView({ block: "start" });
   });
 }
 
@@ -3649,39 +3670,22 @@ onBeforeUnmount(() => {
 
 .meta-grid > div {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--jg-space-xs);
 }
 
 .meta-grid dt,
-.info-list dt,
 .money-summary-item span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-semibold);
 }
 
-.meta-grid dd,
-.info-list dd {
+.meta-grid dd {
   margin: 0;
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--jg-space-xl);
-}
-
-.overview-section {
-  min-width: 0;
-}
-
-.info-list {
-  display: grid;
-  grid-template-columns: var(--jg-layout-detail-info-label-width) 1fr;
-  gap: var(--jg-space-md) var(--jg-space-lg);
-  margin: 0;
 }
 
 .flow-list {
@@ -4026,8 +4030,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 980px) {
-  .meta-grid,
-  .overview-grid,
+  .meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .money-summary,
   .detail-loading-skeleton__grid,
   .version-history-row {
@@ -4053,7 +4059,11 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 720px) {
-  .content-panel,
+  .meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .content-panel:not(.content-panel--plain),
   .action-group {
     padding: var(--jg-space-md);
   }
