@@ -30,6 +30,16 @@
     "candidate": "81534e42d16b4e24439100cf0236095ae9d105658410a9c93a3afb53580e2f69"
   },
   {
+    "path": "apps/web-admin/e2e/draft-lifecycle-governance.e2e.ts",
+    "expected": "6841c564fde5421c5029e8a53892a4b3520cf0d439020df627120150e1b9ab80",
+    "candidate": "cab956e11d8d27676b3f35229c0dbef1c544be70ff3a694f36249ea7d6ddabd4"
+  },
+  {
+    "path": "apps/web-admin/e2e/expense-claim-workbench.e2e.ts",
+    "expected": "8c0e7d588456b25fe7e78b35255377292ac2ff7505d21cb28aff9a63571f22f3",
+    "candidate": "92bea3cd696cc55f9425d97868002675cc7caaec5a8c81e2f8c1876a3c7084b2"
+  },
+  {
     "path": "apps/web-admin/e2e/helpers/contract-grid-synthetic-server.cjs",
     "expected": "e607d332a42c6bc36e9cd5096d3e585eda6b5ee0cdc4b0eba0cf10158fb8fbfd",
     "candidate": "0e1f2c5e61eedf37af41509428ac7eb8cb32d8bb839c2765c1c63b3b7959e3b1"
@@ -60,6 +70,16 @@
     "candidate": "5b6ee830019d65fe7f39deca13f06be3e887e407db15159fb0e88d29942e5eea"
   },
   {
+    "path": "apps/web-admin/e2e/spot-procurement-workbenches.e2e.ts",
+    "expected": "6309ac5b274915f79c0f6e29d62b2a0d9214cdc74cf8496a9858d4737fdbc9cb",
+    "candidate": "e7053cb4ecf9aa7139ccb17dadb2bf0cca1b4686b8013d8d5650ca8b0e2d3af2"
+  },
+  {
+    "path": "apps/web-admin/e2e/spot-procurement.e2e.ts",
+    "expected": "29cb85a3c3f98d801fb0a7e54f6e48dddb929d4a58963e149151a140508318e4",
+    "candidate": "19b7416480cdc8c2fefb2cd6e6d7744b09aa424b6aa296086e5070e36096903f"
+  },
+  {
     "path": "apps/web-admin/e2e/task12-submit-consumer.e2e.ts",
     "expected": "516c9431bd22af800d359158594306faa7c3b9c0298ec90ee7cf7a808b584653",
     "candidate": "ab9574eccd464c647761530bdfc6f5275b408c07ef5dfa55beee785dbf85844b"
@@ -83,6 +103,11 @@
     "path": "apps/web-admin/src/components/BusinessEntryForm.vue",
     "expected": "565b775dbc76d9ab75e9050cd97695cca8ad3a430b21aafa5acec81de8d07b5c",
     "candidate": "69f797d945de3da5d6f3a3023bf64164411f2cd3532818858e85ec8cf5f7d7ad"
+  },
+  {
+    "path": "apps/web-admin/src/components/BusinessMobileCards.vue",
+    "expected": "4dca6dc338e3ea13383489d0eb76c3248d2ebb116f48218d7d017fbfde153b7c",
+    "candidate": "e56dfa84036f6afb10942d6bd38e8ca0c35470eece0df2aa28cb1fb7219ed436"
   },
   {
     "path": "apps/web-admin/src/components/ContractTemplateUsagePreviewDrawer.vue",
@@ -245,6 +270,31 @@
     "candidate": "ef55829b48f9810974e64d80b9ac140c1393c168258c0213581ec6cb17aafbcc"
   },
   {
+    "path": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+    "expected": "8121eb6c0b06db777520b299b101bb4daa71902ad48a397c911a9d8bb50912db",
+    "candidate": "9b08b149283c0fb216c5fde7b35ec75d1c4dbd279a35e697f3499f7bf854379a"
+  },
+  {
+    "path": "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
+    "expected": "1fb2998224b96227de9a9baab00318dcf002fd8e629ed6512a4ea2878f2c72d2",
+    "candidate": "0995e832c044058bfb55779e31a354b3c341d5801d83dafa9c7295a7308cb41f"
+  },
+  {
+    "path": "apps/web-admin/src/pages/expense-claims/expense-claim-incidental-entry.structure.test.ts",
+    "expected": "fc81cf29ccbcbbc21c5614613a9b952dccd7f8428cd166c21a007e200b651851",
+    "candidate": "c283605abe961226002ff6308225bee34adfaca93451acb4bae521e9a54d5411"
+  },
+  {
+    "path": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+    "expected": "c9db34b4f8b7ad593a11a9f00e525e9fe0538b1560bd9c84e3ecb20091afc6a8",
+    "candidate": "cbbf901114a01497bf36a66cbd99cb1f73d1231b78d56b2313bffe6e512124ab"
+  },
+  {
+    "path": "apps/web-admin/src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
+    "expected": "ed73ee9453f7ebe472bef898fdb5c08f426563288a6508d45253634a4e805abd",
+    "candidate": "c8e24f04212d4e76a49f00d9b36840a3bd947bae4e9a443898aab58eee3a852a"
+  },
+  {
     "path": "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
     "expected": "e59191cb43679ab0564d1fd0ebc1f13b2db9f2163e7ebb62e03a08f9195ab715",
     "candidate": "f3995d474605a24b98a97b6a2e1df1110074e28859300834dfd478f423da17fa"
@@ -285,6 +335,11 @@
     "candidate": "47f233e97b53e823948f89db65fb17437b0eb2d335bbd4fe2e29b473c0310c8d"
   },
   {
+    "path": "apps/web-admin/src/pages/projects/ProjectExpenseApprovalDetailPage.vue",
+    "expected": "a14c57098081263a17e5751d222f796c5f16a048bba7dd314a0a6de8bfe97c51",
+    "candidate": "47090efe7c6ab589b2ba48dadda840c51646987a55a3523a60d09ef3b90ec754"
+  },
+  {
     "path": "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue",
     "expected": "def9257947ed3fcc2cadf451223bf1fd3d91988e974688a45c8c0e5dc6b43fbb",
     "candidate": "4149c2d42924944bcb4422cd03aaba5e66d366f46cc87bd9d9290d536262cd51"
@@ -323,5 +378,45 @@
     "path": "apps/web-admin/src/pages/settlements/settlement-workbench.structure.test.ts",
     "expected": "f06d9d617a9724c54781000ef3eb74241758a5e5a8ce65c878ee309fe40b6a7e",
     "candidate": "292049e7d34d065cd3a68257ecd90299302f0b0a70d8cbaf8191721b3cc45ba3"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+    "expected": "5bcf5d38242174a9c45c174204be153eea5ddbaf3f9a19be4d6741ff55da2fa1",
+    "candidate": "147e59395ab714927c8c9bb7670ffd3738e3775ebb1738cf145b3e8f5c477668"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+    "expected": "1d71e5d640a0f728a665237030e91c2ddda4ba103c5e3cee926261d2f54355a0",
+    "candidate": "927c29dd090ccbc47d8d30a5350730daeec877d00e34144e0b9aa96c952d395d"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
+    "expected": "8b68f95943db8b745befb970a5f57238107931c2cf8913637a8f0dcde8daad11",
+    "candidate": "64e55bc97f54b81a8fe0c60114cd5ceb7a4ed46ac800c497b19f470ea6486376"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
+    "expected": "1ff25037a69116bc6a557d9943d884f00a65781917254c1c8d7db65fe038e51e",
+    "candidate": "3c6c052b13897bed19fb9a10f5dd3cd8fd8dbee157d5488e9a3c3792f32d7a52"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptWorkbenchPage.vue",
+    "expected": "a991151941dc29d7424eca87616890855d930e9cd0077f8731e11d844ae088e9",
+    "candidate": "b1e4d0389a10918529d19c64ab0d490857a63aab82ab91bcdf47aa6bed1877ca"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
+    "expected": "b39180b0f37a54de0edd172cf6521183930bada012397d9d5e0580e3909b1ecc",
+    "candidate": "49544ad8b87c5730a30add9d91e4cfe41c091168902996c353659852dbb1805b"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/components/PaymentCurrentTaskPanel.vue",
+    "expected": "e84f31c5db48c99c14591990d9535d67acb4b6c9143a173f35fda7e3857d08b8",
+    "candidate": "4e889905b238ece89318474460ff77f243f9855030f782a8b3851b09f494c64c"
+  },
+  {
+    "path": "apps/web-admin/src/pages/spot-procurement/components/ReceiptLineEditor.vue",
+    "expected": "b63960192aa180dc0d13cc3226493fc21dcbe3f97a19dd9811057c35eedda76f",
+    "candidate": "82d364996acef777541eb76eb3bae6d3074c74516014cd272de15e282dfa608e"
   }
 ]

@@ -5,10 +5,12 @@
   "apps/web-admin/e2e/contract-template-usage-preview.e2e.ts": "81534e42d16b4e24439100cf0236095ae9d105658410a9c93a3afb53580e2f69",
   "apps/web-admin/e2e/registered-payment-http.e2e.ts": "030bff83eb388992edb438ff061b125a50eb17dc4a18116b72aec01eff20eaa4",
   "apps/web-admin/e2e/settlement-template-governance.e2e.ts": "5b6ee830019d65fe7f39deca13f06be3e887e407db15159fb0e88d29942e5eea",
+  "apps/web-admin/e2e/spot-procurement.e2e.ts": "19b7416480cdc8c2fefb2cd6e6d7744b09aa424b6aa296086e5070e36096903f",
   "apps/web-admin/e2e/task12-submit-consumer.e2e.ts": "ab9574eccd464c647761530bdfc6f5275b408c07ef5dfa55beee785dbf85844b",
   "apps/web-admin/e2e/ui-p0-visual.e2e.ts": "18b12f76cc16d149474787bd6648c5b4831c90938bf1ab5aca00a1809a6b5d51",
   "apps/web-admin/e2e/ui-p1-contract-visual.e2e.ts": "ad1199b6979805329f29686a08b13e165757424e29787fdd75ce7ae7da7f7e0d",
   "apps/web-admin/src/components/BusinessEntryForm.vue": "69f797d945de3da5d6f3a3023bf64164411f2cd3532818858e85ec8cf5f7d7ad",
+  "apps/web-admin/src/components/BusinessMobileCards.vue": "e56dfa84036f6afb10942d6bd38e8ca0c35470eece0df2aa28cb1fb7219ed436",
   "apps/web-admin/src/components/ContractTemplateUsagePreviewDrawer.vue": "ba729b8fa76e9c844d24c8a88ea9fd126bf87cf116478dd18fa9e451aca31ce7",
   "apps/web-admin/src/components/EvidenceFileCards.vue": "74f914e1080a6e96cbdf6f8fd044898f3f2a4504fc6af484b6337607a05d25d4",
   "apps/web-admin/src/components/JgBusinessGrid.vue": "9698734522fca16f1f97819581434c2b2ec27b3a0f669aa7e49e5dc3441bbcd4",
@@ -36,5 +38,8 @@
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue": "4149c2d42924944bcb4422cd03aaba5e66d366f46cc87bd9d9290d536262cd51",
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateListPage.vue": "23cfcf5defe29af678d82d3658e802369092d067d4abe139ca12443fdba13df3",
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": "1780d5cecc45bb543ec21cf1829cb8a21ee2117256d0e17f5048727ec7d463d9",
-  "apps/web-admin/src/pages/settlements/settlement-list.config.ts": "c7f9e0c21ab5c85664dd904f6f21dd1aa69128905d4eef7090f9007846571141"
+  "apps/web-admin/src/pages/settlements/settlement-list.config.ts": "c7f9e0c21ab5c85664dd904f6f21dd1aa69128905d4eef7090f9007846571141",
+  "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue": "64e55bc97f54b81a8fe0c60114cd5ceb7a4ed46ac800c497b19f470ea6486376",
+  "apps/web-admin/src/pages/spot-procurement/components/PaymentCurrentTaskPanel.vue": "4e889905b238ece89318474460ff77f243f9855030f782a8b3851b09f494c64c",
+  "apps/web-admin/src/pages/spot-procurement/components/ReceiptLineEditor.vue": "82d364996acef777541eb76eb3bae6d3074c74516014cd272de15e282dfa608e"
 }
