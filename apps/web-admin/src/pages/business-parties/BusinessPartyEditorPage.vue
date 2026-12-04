@@ -1,27 +1,68 @@
 <template>
-  <section class="page jg-responsive-flow">
-    <div class="page-head">
-      <div>
-        <h1>{{ party?.name ?? "合作单位详情" }}</h1>
-        <p>查看合作单位当前资料与不可覆盖的历史版本。</p>
-      </div>
-      <t-button @click="loadParty">
-        刷新
-      </t-button>
-    </div>
+  <section class="party-detail-page jg-responsive-flow">
+    <BusinessPageHeader :title="partyName">
+      <template #actions>
+        <t-button
+          v-if="canMaintain"
+          theme="primary"
+          :disabled="saving || loading"
+          @click="openEdit"
+        >
+          修改资料
+        </t-button>
+        <t-button v-if="canMaintain" variant="outline" :disabled="saving || loading" @click="statusVisible = true">
+          {{ party?.status === "active" ? "停用" : "重新启用" }}
+        </t-button>
+        <t-button variant="text" :loading="loading" @click="loadParty">刷新</t-button>
+        <t-button variant="text" @click="returnToPartyList">返回档案</t-button>
+      </template>
+    </BusinessPageHeader>
 
-    <t-alert
-      theme="info"
-      title="合作单位资料维护"
-      message="综合部主管和董事长可以维护资料。修改会生成新版本，已有合同和附件保留原记录。"
-      class="panel"
-    />
+    <BusinessFeedback v-if="message && !editVisible && !statusVisible" state="error" title="合作单位操作失败" :description="message" />
+    <BusinessFeedback v-if="loading && !party" state="loading" title="正在读取合作单位" description="正在加载企业资料和版本历史。" />
 
-    <t-space v-if="canMaintain" class="panel">
-      <t-button theme="primary" :disabled="saving || loading" @click="openEdit">修改资料</t-button>
-      <t-button :disabled="saving || loading" @click="statusVisible = true">{{ party?.status === "active" ? "停用" : "重新启用" }}</t-button>
-      <span>当前状态：{{ party?.status === "active" ? "启用" : "停用" }}</span>
-    </t-space>
+    <section v-if="party" class="party-detail-section" aria-labelledby="party-facts-title">
+      <h2 id="party-facts-title">企业资料</h2>
+      <dl class="party-facts">
+        <div><dt>单位名称</dt><dd>{{ partyName }}</dd></div>
+        <div><dt>统一社会信用代码</dt><dd>{{ party.unifiedSocialCreditCode || "未填写" }}</dd></div>
+        <div>
+          <dt>当前状态</dt>
+          <dd>
+            <t-tag size="small" :theme="party.status === 'active' ? 'success' : 'default'" variant="light">
+              {{ party.status === "active" ? "启用" : "停用" }}
+            </t-tag>
+          </dd>
+        </div>
+        <div><dt>创建人</dt><dd>{{ creatorName(party) }}</dd></div>
+        <div><dt>创建时间</dt><dd>{{ dateLabel(party.createdAt) }}</dd></div>
+      </dl>
+    </section>
+
+    <section v-if="party" class="party-detail-section" aria-labelledby="party-history-title">
+      <h2 id="party-history-title">版本历史</h2>
+      <ol v-if="versions.length" class="party-versions" role="list">
+        <li v-for="(version, index) in versions" :key="version.id" class="party-version">
+          <div class="party-version__heading">
+            <strong>V{{ version.versionNo }}</strong>
+            <t-tag v-if="index === 0" size="small" theme="primary" variant="light">当前版本</t-tag>
+          </div>
+          <dl class="party-facts">
+            <div><dt>单位名称</dt><dd>{{ snapshot(version).name || "未记录" }}</dd></div>
+            <div><dt>统一社会信用代码</dt><dd>{{ snapshot(version).unifiedSocialCreditCode || "未填写" }}</dd></div>
+            <div><dt>创建信息</dt><dd>{{ creatorName(version) }} · {{ dateLabel(version.createdAt) }}</dd></div>
+            <div v-if="snapshot(version).attachments?.length">
+              <dt>附件</dt>
+              <dd v-for="file in snapshot(version).attachments" :key="`${file.fileId}-${file.name}`">
+                {{ attachmentLabels[file.category] || file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
+              </dd>
+            </div>
+          </dl>
+        </li>
+      </ol>
+      <EmptyBusinessState v-else title="暂无版本" description="当前档案还没有可显示的版本记录。" />
+    </section>
+
     <t-dialog
       v-model:visible="editVisible"
       header="修改合作单位资料"
@@ -49,70 +90,22 @@
       <p v-if="message" role="alert">{{ message }}</p>
     </t-dialog>
 
-    <t-card
-      title="档案创建信息"
-      :bordered="true"
-      class="panel"
-    >
-      <t-space direction="vertical">
-        <span>创建人：{{ creatorName(party) }}</span>
-        <span>创建时间：{{ dateLabel(party?.createdAt) }}</span>
-      </t-space>
-    </t-card>
-
-    <t-card
-      title="版本历史"
-      :bordered="true"
-      class="panel jg-table-region jg-table-region--standard"
-    >
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="columns"
-        :data="versions"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="暂无版本"
-      >
-        <template #summary="{ row }">
-          <div>{{ snapshot(row).name }}</div>
-          <small>{{ snapshot(row).unifiedSocialCreditCode || "无统一社会信用代码" }}</small>
-        </template>
-        <template #attachments="{ row }">
-          <div
-            v-for="file in snapshot(row).attachments"
-            :key="`${file.fileId}-${file.name}`"
-            class="attachment-line"
-          >
-            {{ file.category }} · {{ file.name }} · {{ file.validUntil || "无有效期" }}
-          </div>
-        </template>
-        <template #createdAt="{ row }">
-          <div>{{ dateLabel(row.createdAt) }}</div>
-          <small>创建人：{{ creatorName(row) }}</small>
-        </template>
-      </t-table>
-    </t-card>
-
-    <p
-      v-if="message"
-      :class="['message', tone]"
-    >
-      {{ message }}
-    </p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 
 interface AttachmentDraft {
-  category: "business_license" | "legal_id" | "authorization" | "qualification" | "other";
+  category: "business_license" | "bank_account" | "legal_id" | "authorization" | "qualification" | "other";
   fileId: string;
   name: string;
   validUntil: string;
@@ -127,6 +120,15 @@ interface PartyVersionRow {
 }
 
 const route = useRoute();
+const router = useRouter();
+const attachmentLabels: Record<AttachmentDraft["category"], string> = {
+  business_license: "营业执照",
+  bank_account: "银行账户",
+  legal_id: "法人身份证",
+  authorization: "授权委托书",
+  qualification: "资质证明",
+  other: "其他"
+};
 const actions = ref<string[]>([]);
 const canMaintain = computed(() => actions.value.includes("update_business_party"));
 const definition = shallowRef<BusinessEntrySceneDefinition | null>(null);
@@ -140,13 +142,12 @@ const party = ref<Record<string, unknown> | null>(null);
 const versions = ref<PartyVersionRow[]>([]);
 const loading = ref(false);
 const message = ref("");
-const tone = ref<"danger">("danger");
-const columns = [
-  { colKey: "versionNo", title: "版本", width: 80 },
-  { colKey: "summary", title: "档案快照", minWidth: 220 },
-  { colKey: "attachments", title: "附件分类 / 有效期", minWidth: 260 },
-  { colKey: "createdAt", title: "创建信息", width: 220 }
-];
+const partyName = computed(() => String(party.value?.name ?? "合作单位详情"));
+
+function returnToPartyList() {
+  const isChineseEntry = route.matched.some((record) => record.path === "/合作单位档案/:partyId");
+  void router.push(isChineseEntry ? "/合作单位档案" : "/business-parties");
+}
 
 function snapshot(row: PartyVersionRow) {
   return row.snapshot as {
@@ -256,14 +257,69 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
 </script>
 
 <style scoped>
-.page { min-width: 0; color: #151922; }
-.page-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-.page-head h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.2; }
-.page-head p, small { margin: 0; color: #767f8d; font-size: 12px; }
-.panel { margin-bottom: 16px; border-radius: 3px; }
-.attachment-line, .message { font-size: 12px; }
-.danger { color: #b51d2a; }
-@container jg-page (max-width: 620px) {
-  .page-head { display: grid; grid-template-columns: 1fr; }
+.party-detail-page {
+  display: grid;
+  gap: var(--jg-space-lg);
+  min-width: 0;
+}
+
+.party-detail-section {
+  min-width: 0;
+  padding-block: var(--jg-space-md) var(--jg-space-lg);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.party-detail-section h2 {
+  margin: 0 0 var(--jg-space-md);
+  font-size: var(--jg-font-size-section-title);
+}
+
+.party-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-md) var(--jg-space-xl);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.party-facts dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.party-facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.party-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.party-version {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding-block: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.party-version__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+@media (max-width: 980px) {
+  .party-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .party-facts {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
