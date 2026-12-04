@@ -635,7 +635,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
     route.fulfill({ json: {
       asOf: { businessDate: "2026-11-25", readAt: "2026-11-25T01:00:00.000Z" },
       integrity: { statusLabel: "金额完整", moneyComplete: true, notices: [] },
-      operating: { receivableCents: "0", payableCents: "0" }
+      operating: { receivableCents: "0", payableCents: "0" },
+      actualFunds: { companyProjectFundsCents: "0", companyAdvanceForProjectCents: "0" }
     } }));
 
   await page.route("**/api/auth/login", (route) =>
@@ -764,7 +765,10 @@ test("separates the payment ledger from the contract-linked creation workbench",
       contentType: "application/json",
       body: JSON.stringify({
         rows: [],
-        summary: { total: 0, pendingApproval: 0, orSign: 0, pendingPayment: 0, paid: 0 }
+        pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+        viewCounts: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        statistics: { formalRequestedAmountCents: "0", formalPaidAmountCents: "0",
+          pendingApproval: 0, pendingPayment: 0, paid: 0 }
       })
     });
   });
@@ -834,6 +838,17 @@ test("separates the payment ledger from the contract-linked creation workbench",
 test("财务从付款原单返回已筛选和排序的台账，并在原行移出后回到筛选", async ({ page }, testInfo) => {
   await mockPaymentApprovalShell(page, "finance_staff");
   await mockPaymentApprovalRequests(page, []);
+  await page.route("**/api/payment-executions/work-items", (route) => route.fulfill({
+    json: { items: [], total: 0 }
+  }));
+  await page.route("**/api/operating-projections/as-of?*", (route) => route.fulfill({
+    json: {
+      asOf: { businessDate: "2026-11-25", readAt: "2026-11-25T01:00:00.000Z" },
+      integrity: { statusLabel: "金额完整", moneyComplete: true, notices: [] },
+      operating: { receivableCents: "0", payableCents: "0" },
+      actualFunds: { companyProjectFundsCents: "0", companyAdvanceForProjectCents: "0" }
+    }
+  }));
   await page.route("**/api/payment-executions/recorded-items", (route) => route.fulfill({
     json: { items: [], total: 0 }
   }));
