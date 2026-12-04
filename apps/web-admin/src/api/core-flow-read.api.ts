@@ -5716,23 +5716,6 @@ export async function downloadPrivateFileByTicket(
   saveBlob(blob, ticket.fileName);
 }
 
-export async function readPrivatePdfFromTicket(
-  fileId: string,
-  ticket: PrivateFileDownloadTicketReadModel
-): Promise<Blob> {
-  const encodedFileId = encodeURIComponent(fileId);
-  const prefix = `/files/${encodedFileId}/download?`;
-  if (!ticket.downloadUrl.startsWith(prefix) || /[\\#]/u.test(ticket.downloadUrl)) {
-    throw new Error("原件访问地址不正确，请重新申请");
-  }
-  const response = await apiFetch(ticket.downloadUrl);
-  await ensureOk(response, "读取原件失败");
-  if (!/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
-    throw new Error("原件格式不正确，请联系合同部核对");
-  }
-  return response.blob();
-}
-
 export interface ArchiveDownloadPackageCapability {
   availableActions: Array<"download_archive_package">;
   action: {

@@ -1462,7 +1462,7 @@ test("手机从原件条目通过文件票据阅读 PDF，权限变化时显示�
 
   permitted = false;
   await trigger.click();
-  await expect(dialog.getByText("当前用户不能下载该历史合同接管文件", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("当前用户不能访问该文件", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("img", { name: `${file.fileName}第 1 页` })).toHaveCount(0);
   await dialog.getByRole("button", { name: "关闭原件阅读" }).click();
   await expect(page.getByRole("button", { name: "下载原件", exact: true })).toBeVisible();
