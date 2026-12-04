@@ -50,7 +50,7 @@ function revealActiveEditor() {
     revealFrame = null;
     const active = document.activeElement;
     if (active instanceof HTMLElement && sectionRef.value?.contains(active) && active.closest("revogr-edit")) {
-      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+      active.scrollIntoView({ block: props.managedPaste ? "center" : "nearest", inline: "nearest" });
     }
   });
 }

@@ -3991,6 +3991,10 @@ function stringMessages(value: unknown) {
   display: grid;
 }
 
+.draft-workbench-layout :deep(.bill-focus-editor > .focus-summary) {
+  position: static;
+}
+
 .draft-workbench-layout .workbench-section-card,
 #draft-workbench-files {
   scroll-margin-block-end: 110px;

@@ -18,7 +18,7 @@ test.beforeEach(async ({ page, request }) => {
 async function swipeToBillColumn(page: Page, context: BrowserContext, headerName: string | RegExp) {
   const grid = page.getByTestId("contract-bill-grid").locator("revo-grid");
   const identity = grid.getByRole("gridcell", { name: "选择第1行", exact: true });
-  await identity.scrollIntoViewIfNeeded();
+  await identity.evaluate(row => row.scrollIntoView({ block: "center", inline: "nearest" }));
   const rowBox = (await identity.boundingBox())!;
   const gridBox = (await grid.boundingBox())!;
   const nameBox = (await grid.locator('revogr-data[col-type="colPinStart"] [data-rgrow="0"][data-rgcol="1"]').boundingBox())!;
