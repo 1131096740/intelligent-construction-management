@@ -965,7 +965,7 @@ test("表外历史实付由合同员和财务接续，主管退回后重新核�
         await dialog.getByPlaceholder("说明本次操作原因").fill("请补齐原签文件核对说明");
         await supervisor.screenshot({ path: testInfo.outputPath("446-return-390.png") });
         await dialog.getByRole("button", { name: "确认退回补充" }).click();
-        await expect(task(supervisor).getByText(/制单人 合同制单人/u)).toBeVisible();
+        await expect(task(supervisor).getByText(/接管责任人 合同制单人/u)).toBeVisible();
 
         await contract.reload();
         await expect(contract.getByRole("button", { name: "确认财务侧" })).toHaveCount(0);

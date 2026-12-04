@@ -1004,7 +1004,7 @@
               </t-tag>
             </header>
             <p v-if="selectedRow.takeover.takeoverStatus === 'needs_supplement'">
-              制单人 {{ takeoverResponsibleUserText(selectedRow.takeover) }} 补齐资料后重新提交。财务及合同主管需重新核对。
+              接管责任人 {{ takeoverResponsibleUserText(selectedRow.takeover) }}。原制单人补齐资料后重新提交，财务及合同主管需重新核对。
             </p>
             <div class="takeover-task-actions">
               <t-button
