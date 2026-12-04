@@ -152,9 +152,9 @@ test("主数据台账和员工目录在六档桌面窗口中保持局部滚动",
   await login(page);
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
   const pages = [
-    { path: "/合作单位档案", heading: "合作单位档案", slug: "business-parties", scrollAt: 1180 },
-    { path: "/项目花名册", heading: "项目花名册", slug: "project-roster", scrollAt: 1180 },
-    { path: "/组织权限", heading: "员工目录与办理", slug: "organization", scrollAt: 1280 }
+    { path: "/合作单位档案", heading: "合作单位档案", sample: "城建物资公司", slug: "business-parties", scrollAt: 900 },
+    { path: "/项目花名册", heading: "项目花名册", sample: "合同经办人", slug: "project-roster", scrollAt: 1024 },
+    { path: "/组织权限", heading: "员工目录与办理", sample: "合同经办人", slug: "organization", scrollAt: 1280 }
   ] as const;
 
   for (const viewport of viewports) {
@@ -162,6 +162,7 @@ test("主数据台账和员工目录在六档桌面窗口中保持局部滚动",
     for (const target of pages) {
       await page.goto(target.path);
       await expect(page.getByRole("heading", { name: target.heading })).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: target.sample })).toBeVisible();
       await expectNoDocumentHorizontalOverflow(page);
       await expectNoNestedHorizontalScrollers(page);
       if (viewport.width <= target.scrollAt) {

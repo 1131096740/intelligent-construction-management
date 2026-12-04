@@ -107,7 +107,11 @@
               {{ userStatusText(row.status) }}
             </t-tag>
           </header>
-          <p>{{ row.departmentName }} · {{ row.phone }}</p>
+          <p>
+            <span>{{ row.departmentName }}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{{ row.phone }}</span>
+          </p>
           <dl>
             <div><dt>首次改密</dt><dd>{{ mustChangePasswordText(row.mustChangePassword) }}</dd></div>
             <div><dt>公司岗位</dt><dd>{{ globalPositionsText(row) }}</dd></div>
