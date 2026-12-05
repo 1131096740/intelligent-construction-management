@@ -14,6 +14,8 @@
     "typecheck:e2e": "tsc --project tsconfig.e2e.json",
     "pretest": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build",
     "test": "vitest run",
+    "pretest:e2e:suites": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/web-admin build",
+    "test:e2e:suites": "playwright test --config playwright.suites.config.ts",
     "test:e2e:p0": "playwright test --config playwright.config.ts e2e/p0-browser-smoke.e2e.ts",
     "pretest:e2e:rc06:mock": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/web-admin build",
     "test:e2e:rc06:mock": "playwright test --config playwright.rc06.config.ts",

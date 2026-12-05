@@ -27,7 +27,10 @@
       </template>
     </BusinessPageHeader>
     <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
-    <ContractRelationshipLedger ref="relationshipLedger" initial-section="payments" />
+    <ContractRelationshipLedger
+      ref="relationshipLedger"
+      initial-section="payments"
+    />
 
 
     <t-tabs v-model="activeView">
@@ -181,45 +184,45 @@
       />
 
       <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-      <t-table
-        v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
-        row-key="id"
-        size="small"
-        table-layout="fixed"
-        :columns="visiblePaymentLedgerColumns"
-        :data="filteredPaymentLedgerRows"
-        :loading="ledgerLoading"
-        :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-        horizontal-scroll-affixed-bottom
-        @sort-change="onSortChange"
-      >
-        <template #approvalStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.approvalTone)"
-            variant="light"
-          >
-            {{ row.approvalStatus }}
-          </t-tag>
-        </template>
-        <template #paymentStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.paymentTone)"
-            variant="light"
-          >
-            {{ row.paymentStatus }}
-          </t-tag>
-        </template>
-        <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="openDetail(row.id)"
-          >
-            查看详情
-          </t-link>
-        </template>
-      </t-table>
+        <t-table
+          v-if="!errorMessage && (ledgerLoading || filteredPaymentLedgerRows.length)"
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="visiblePaymentLedgerColumns"
+          :data="filteredPaymentLedgerRows"
+          :loading="ledgerLoading"
+          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+          horizontal-scroll-affixed-bottom
+          @sort-change="onSortChange"
+        >
+          <template #approvalStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.approvalTone)"
+              variant="light"
+            >
+              {{ row.approvalStatus }}
+            </t-tag>
+          </template>
+          <template #paymentStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.paymentTone)"
+              variant="light"
+            >
+              {{ row.paymentStatus }}
+            </t-tag>
+          </template>
+          <template #operation="{ row }">
+            <t-link
+              theme="primary"
+              @click="openDetail(row.id)"
+            >
+              查看详情
+            </t-link>
+          </template>
+        </t-table>
       </div>
 
       <t-pagination

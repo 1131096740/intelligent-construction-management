@@ -75,8 +75,20 @@ onMounted(() => { void refresh(); });
         </t-button>
       </li>
     </ul>
-    <t-button variant="text" size="small" :disabled="busy" @click="refresh">刷新短信状态</t-button>
-    <p v-if="message" role="alert">{{ message }}</p>
+    <t-button
+      variant="text"
+      size="small"
+      :disabled="busy"
+      @click="refresh"
+    >
+      刷新短信状态
+    </t-button>
+    <p
+      v-if="message"
+      role="alert"
+    >
+      {{ message }}
+    </p>
   </section>
 </template>
 

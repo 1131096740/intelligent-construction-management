@@ -528,12 +528,22 @@ onMounted(load);
       @confirm="recordRefund"
     >
       <div class="batch-form">
-        <label><span>原实付记录</span><t-select v-model="refundForm.executionId" :options="refundOptions" placeholder="选择可退实付" /></label>
+        <label><span>原实付记录</span><t-select
+          v-model="refundForm.executionId"
+          :options="refundOptions"
+          placeholder="选择可退实付"
+        /></label>
         <label><span>退款金额</span><YuanMoneyInput v-model="refundForm.amountCents" /></label>
         <label><span>到账日期</span><t-input v-model="refundForm.receivedAt" /></label>
         <label><span>退款原因</span><t-input v-model="refundForm.reason" /></label>
-        <label><span>实际收款资金账户编号</span><t-input v-model="refundForm.accountId" placeholder="已核对余额的公司资金或公共现金账户" /></label>
-        <t-alert theme="info" message="退款不改原实付和已确认采购成本，只恢复净付款与批次可付容量；累计退款不超过原实付。" />
+        <label><span>实际收款资金账户编号</span><t-input
+          v-model="refundForm.accountId"
+          placeholder="已核对余额的公司资金或公共现金账户"
+        /></label>
+        <t-alert
+          theme="info"
+          message="退款不改原实付和已确认采购成本，只恢复净付款与批次可付容量；累计退款不超过原实付。"
+        />
       </div>
     </t-dialog>
   </section>

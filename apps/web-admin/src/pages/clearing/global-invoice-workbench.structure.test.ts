@@ -13,7 +13,7 @@ describe("全局发票与清分分配工作台", () => {
     expect(page).toContain("fetchActiveCompanyEntities");
     expect(page).toContain("fetchClearingCases");
     expect(page).toContain("uploadPrivateFile");
-    expect(page).toContain("<t-select v-model=\"invoiceForm.owningCompanyEntityId\"");
+    expect(page).toMatch(/<t-select\s+v-model="invoiceForm\.owningCompanyEntityId"/u);
     expect(page).toContain("<t-upload");
     expect(page).not.toContain("我方公司主体编号");
     expect(page).not.toContain("私有附件编号");

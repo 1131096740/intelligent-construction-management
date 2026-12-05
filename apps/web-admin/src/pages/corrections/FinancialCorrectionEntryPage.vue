@@ -51,25 +51,50 @@ function open(action: { path: string; enabled: boolean }) {
       <p class="correction-entry__hint">
         同一入口按单据类型、当前状态和岗位给出唯一去处；它只登记补偿事实，不直接改写原单。
       </p>
-      <t-form label-width="88px" @submit.prevent="search">
+      <t-form
+        label-width="88px"
+        @submit.prevent="search"
+      >
         <t-form-item label="单据类型">
-          <t-select v-model="type" :options="types" />
+          <t-select
+            v-model="type"
+            :options="types"
+          />
         </t-form-item>
         <t-form-item label="业务单号">
-          <t-input v-model="businessId" placeholder="付款单号 / 实付记录 / 结算单号 / 合同编号" @enter="search" />
+          <t-input
+            v-model="businessId"
+            placeholder="付款单号 / 实付记录 / 结算单号 / 合同编号"
+            @enter="search"
+          />
         </t-form-item>
         <t-form-item>
-          <t-button theme="primary" :loading="loading" @click="search">查看可办理动作</t-button>
+          <t-button
+            theme="primary"
+            :loading="loading"
+            @click="search"
+          >
+            查看可办理动作
+          </t-button>
         </t-form-item>
       </t-form>
-      <t-alert v-if="error" theme="error" :message="error" />
+      <t-alert
+        v-if="error"
+        theme="error"
+        :message="error"
+      />
       <template v-if="capability">
         <div class="correction-entry__title">
           <strong>{{ capability.title }}</strong>
-          <t-tag variant="light">{{ capability.status }}</t-tag>
+          <t-tag variant="light">
+            {{ capability.status }}
+          </t-tag>
         </div>
         <p>{{ capability.guidance }}</p>
-        <div v-if="capability.actions.length" class="correction-entry__actions">
+        <div
+          v-if="capability.actions.length"
+          class="correction-entry__actions"
+        >
           <t-button
             v-for="action in capability.actions"
             :key="action.key"
@@ -77,10 +102,17 @@ function open(action: { path: string; enabled: boolean }) {
             @click="open(action)"
           >
             {{ action.label }}
-            <span v-if="action.reason" class="correction-entry__reason">（{{ action.reason }}）</span>
+            <span
+              v-if="action.reason"
+              class="correction-entry__reason"
+            >（{{ action.reason }}）</span>
           </t-button>
         </div>
-        <t-alert v-else theme="info" message="当前状态没有可执行的更正动作，请从原单据查看处理进度。" />
+        <t-alert
+          v-else
+          theme="info"
+          message="当前状态没有可执行的更正动作，请从原单据查看处理进度。"
+        />
       </template>
     </t-card>
   </section>

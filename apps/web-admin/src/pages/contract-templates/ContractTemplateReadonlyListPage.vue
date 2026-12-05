@@ -5,7 +5,12 @@
         <h1>合同模板库</h1>
         <p>合同员选择已发布版本；合同主管维护共用 Word 模板。</p>
       </div>
-      <t-button v-if="canMaintainTemplates" @click="router.push('/合同模板库/主管维护')">维护合同模板</t-button>
+      <t-button
+        v-if="canMaintainTemplates"
+        @click="router.push('/合同模板库/主管维护')"
+      >
+        维护合同模板
+      </t-button>
       <t-button @click="loadTemplates">
         刷新
       </t-button>

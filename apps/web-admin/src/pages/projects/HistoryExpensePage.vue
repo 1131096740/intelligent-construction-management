@@ -826,19 +826,30 @@ onMounted(loadProjects);
       <p v-if="verifyTarget" class="helper-text">
         第 {{ verifyTarget.rowNo }} 行 {{ verifyTarget.businessRef }}：{{ verifyTarget.values.purpose }}
       </p>
-      <label v-if="scopeKind === 'company'" class="field">
+      <label
+        v-if="scopeKind === 'company'"
+        class="field"
+      >
         <span>补充依据</span>
         <t-textarea v-model="verifySource" />
       </label>
       <label class="field">
         <span>核实结论</span>
-        <t-select v-model="verifyOutcome" :options="outcomeOptions" />
+        <t-select
+          v-model="verifyOutcome"
+          :options="outcomeOptions"
+        />
       </label>
       <label class="field">
         <span>核实说明</span>
-        <t-textarea v-model="verifyNote" placeholder="待核对原因、未发生说明或补充资料" />
+        <t-textarea
+          v-model="verifyNote"
+          placeholder="待核对原因、未发生说明或补充资料"
+        />
       </label>
-      <p class="helper-text">标记未发生会把金额按 0 保存，原行与核实历史仍保留。</p>
+      <p class="helper-text">
+        标记未发生会把金额按 0 保存，原行与核实历史仍保留。
+      </p>
     </t-dialog>
   </section>
 </template>

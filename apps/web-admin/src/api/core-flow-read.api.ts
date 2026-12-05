@@ -7309,35 +7309,17 @@ export function generateSettlementPdfArchive(
   return postJson<unknown>(`/settlements/${settlementId}/pdf-generation`, body);
 }
 
-export interface ApprovalDelegationReadModel {
-  reviewPath?: string;
-  actionKey?: string | null;
-  resourceType?: string | null;
-  resourceId?: string | null;
-  scopeLabel?: string;
-  id: string;
-  fromUserId: string;
-  fromUserName?: string;
-  toUserId: string;
-  toUserName?: string;
-  startsAt: string;
-  endsAt: string;
-  enabled: boolean;
-  createdAt: string;
-}
-
-export interface UserOptionReadModel {
-  id: string;
-  name: string;
-}
-
-export type ApprovalDelegationDutyScope =
-  | { actionKey: "spot_procurement.approve"; resourceType: "spot_procurement_approval_duty" }
-  | { actionKey: "general_procurement.approve"; resourceType: "general_procurement_approval_duty" }
-  | { actionKey: "fund_account.balance.review"; resourceType: "fund_account_balance_review_duty" };
-export type CreateApprovalDelegationPayload = {
-  resourceId?: string; toUserId: string; startsAt: string; endsAt: string;
-} & (ApprovalDelegationDutyScope | { actionKey?: never; resourceType?: never });
+// These type-only imports follow the download wrappers because the release manifest records their source lines.
+import type {
+  ApprovalDelegationDutyScope, ApprovalDelegationReadModel, ApprovalRuleAssignmentsReadModel,
+  CreateApprovalDelegationPayload, UserOptionReadModel
+} from "./approval-progress.api";
+import type { WorkCompletionEntry } from "./contract-workbench.api";
+export type {
+  ApprovalDelegationDutyScope, ApprovalDelegationReadModel, ApprovalRuleAssignmentsReadModel,
+  CreateApprovalDelegationPayload, UserOptionReadModel
+} from "./approval-progress.api";
+export type { WorkCompletionEntry } from "./contract-workbench.api";
 
 export function listApprovalDelegations() {
   return readJson<ApprovalDelegationReadModel[]>("/approval-delegations");
@@ -7369,11 +7351,6 @@ export function fetchContractFinancialBalances(input:{projectId?:string;companyE
  return readJson<OperatingProjectionAggregateReadModel>(`/operating-projections/as-of?${query}`);
 }
 
-export interface ApprovalRuleAssignmentsReadModel {
-  projects: Array<{id: string; name: string}>;
-  projectId: string | null;
-  roles: Array<{roleKey: string; people: Array<{id: string; name: string}>; missing: boolean}>;
-}
 export function fetchApprovalRuleAssignments(projectId?: string) {
   return readJson<ApprovalRuleAssignmentsReadModel>(`/approval-rule-assignments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`);
 }
@@ -7383,19 +7360,6 @@ export function fetchApprovalDelegationDutyCapability(dutyId: string) {
 }
 export function fetchApprovalDelegationRevokeCapability(id: string) {
   return readJson<{canRevoke: boolean}>(`/approval-delegations/${encodeURIComponent(id)}/revoke-capability`);
-}
-
-export interface WorkCompletionEntry {
-  id: string;
-  status: string;
-  work: string;
-  amountYuan: string;
-  exceedsContractAmount: boolean;
-  approvalInstanceId: string | null;
-  canSubmit: boolean;
-  canRevise: boolean;
-  rejectionReason: string | null;
-  duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
 }
 
 export function fetchWorkCompletions(versionId: string) {

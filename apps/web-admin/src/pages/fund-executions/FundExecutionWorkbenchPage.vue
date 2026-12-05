@@ -616,7 +616,12 @@ function statusTone(row: FundExecutionCaseListItem) {
     <ContractRelationshipLedger initial-section="payments" />
 
     <template #actions>
-<ApprovalDocumentDownload v-if="selectedCase" business-type="fund_execution_case" :business-id="selectedCase.caseRef" :refresh-key="selectedCase.approvalStatusLabel" />
+      <ApprovalDocumentDownload
+        v-if="selectedCase"
+        business-type="fund_execution_case"
+        :business-id="selectedCase.caseRef"
+        :refresh-key="selectedCase.approvalStatusLabel"
+      />
       <t-button
         variant="outline"
         :loading="loading"

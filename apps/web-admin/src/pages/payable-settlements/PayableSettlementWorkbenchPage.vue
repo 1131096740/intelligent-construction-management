@@ -112,10 +112,21 @@ function formatCents(value: string) {
         <h1>历史工资应付核销</h1>
         <p>工资应付核销已停止办理，历史案件、核销记录和余额可查询。</p>
       </div>
-      <t-button variant="outline" :loading="loading" @click="loadInitial">刷新</t-button>
+      <t-button
+        variant="outline"
+        :loading="loading"
+        @click="loadInitial"
+      >
+        刷新
+      </t-button>
     </header>
 
-    <t-alert v-if="errorMessage" theme="error" title="暂时无法加载" :message="errorMessage" />
+    <t-alert
+      v-if="errorMessage"
+      theme="error"
+      title="暂时无法加载"
+      :message="errorMessage"
+    />
     <t-alert
       v-if="overSettledCases.length"
       theme="warning"
@@ -123,7 +134,10 @@ function formatCents(value: string) {
       :message="`${overSettledCases.length} 条工资应付的有效金额低于已确认核销额，已停止新增核销，请先完成核对。`"
     />
 
-    <t-card class="panel" title="历史工资应付">
+    <t-card
+      class="panel"
+      title="历史工资应付"
+    >
       <t-table
         row-key="payableRef"
         :columns="wageHistoryColumns"
@@ -131,11 +145,16 @@ function formatCents(value: string) {
         :loading="loading"
         empty="暂无历史工资应付"
       >
-        <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
+        <template #remainingAmountCents="{ row }">
+          {{ formatCents(row.remainingAmountCents) }}
+        </template>
       </t-table>
     </t-card>
 
-    <t-card class="panel" title="历史核销案件">
+    <t-card
+      class="panel"
+      title="历史核销案件"
+    >
       <t-table
         row-key="settlementCaseId"
         :columns="workbenchColumns"
@@ -143,12 +162,19 @@ function formatCents(value: string) {
         :loading="loading"
         empty="暂无核销案件"
       >
-        <template #updatedAt="{ row }">{{ formatDate(row.updatedAt) }}</template>
-        <template #allocatedAmountCents="{ row }">{{ formatCents(row.allocatedAmountCents) }}</template>
+        <template #updatedAt="{ row }">
+          {{ formatDate(row.updatedAt) }}
+        </template>
+        <template #allocatedAmountCents="{ row }">
+          {{ formatCents(row.allocatedAmountCents) }}
+        </template>
       </t-table>
     </t-card>
 
-    <t-card class="panel" title="跨主体代付往来">
+    <t-card
+      class="panel"
+      title="跨主体代付往来"
+    >
       <t-alert
         theme="info"
         title="独立往来事实"
@@ -161,19 +187,24 @@ function formatCents(value: string) {
         :loading="loading"
         empty="暂无跨主体代付往来"
       >
-        <template #amountCents="{ row }">{{ formatCents(row.amountCents) }}</template>
-        <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
+        <template #amountCents="{ row }">
+          {{ formatCents(row.amountCents) }}
+        </template>
+        <template #remainingAmountCents="{ row }">
+          {{ formatCents(row.remainingAmountCents) }}
+        </template>
         <template #actions="{ row }">
           <t-link
             v-if="row.status === 'open' && capabilities.returnRelationship"
             theme="primary"
             @click="requestRelationshipReturn(row)"
-          >追加归还</t-link>
+          >
+            追加归还
+          </t-link>
           <span v-else>—</span>
         </template>
       </t-table>
     </t-card>
-
   </section>
 </template>
 

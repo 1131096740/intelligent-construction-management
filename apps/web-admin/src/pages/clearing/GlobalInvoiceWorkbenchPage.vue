@@ -226,45 +226,313 @@ onMounted(async () => {
 <template>
   <main class="global-invoice-workbench">
     <header><h1>全局发票与清分分配</h1><p>法定发票头不绑定项目；项目、清分案件和版本仅在不可变分配事实中引用。所有更正均追加，不覆盖既有事实。</p></header>
-    <t-alert theme="info" title="证据与经济事实隔离" message="登记或分配发票不会自动生成成本、应付或资金影响。金额差异必须填写结构化原因，并由服务端校验 B 级双人确认。" />
-    <p v-if="message" class="result-message">{{ message }}</p>
-    <section class="status-strip" aria-label="发票证据修复状态"><t-tag theme="warning">待修复 {{ unresolvedImpactCount }} 项</t-tag><t-tag theme="success">已解决 {{ resolvedImpactCount }} 项</t-tag><span>部分解决不会清除其他待修复事项。</span></section>
-    <t-card title="登记全局发票" class="panel">
-      <t-form label-align="top" @submit.prevent="create"><div class="form-grid">
-        <t-select v-model="invoiceForm.invoiceType" label="发票类型" :options="[{label:'增值税专用发票',value:'vat_special'},{label:'增值税普通发票',value:'vat_general'},{label:'其他受控凭证',value:'other'}]" />
-        <t-select v-model="invoiceForm.invoiceIdentityKind" label="法定身份类型" :options="[{label:'传统发票（代码+号码）',value:'traditional'},{label:'数电票（20位号码）',value:'digital'},{label:'其他受控凭证',value:'other'}]" />
-        <t-select v-model="invoiceForm.direction" label="方向" :options="[{label:'进项',value:'inbound'},{label:'销项',value:'outbound'}]" />
-        <t-select v-model="invoiceForm.owningCompanyEntityId" label="我方公司主体" :options="companyOptions" filterable />
-        <t-input v-model="invoiceForm.issueDate" label="开票日期（YYYY-MM-DD）" />
-        <t-input v-model="invoiceForm.sellerName" label="销售方名称" /><t-input v-model="invoiceForm.sellerTaxId" label="销售方税号" />
-        <t-input v-model="invoiceForm.buyerName" label="购买方名称" /><t-input v-model="invoiceForm.buyerTaxId" label="购买方税号" />
-        <t-input v-model="invoiceForm.invoiceCode" label="发票代码" /><t-input v-model="invoiceForm.invoiceNumber" label="发票号码" />
-        <t-input v-model="invoiceForm.externalIdentifier" label="外部凭证编号（保留前导零）" />
-        <t-input v-if="invoiceForm.invoiceIdentityKind === 'other'" v-model="invoiceForm.voucherType" label="受控凭证类型" />
-        <YuanMoneyInput v-model="invoiceForm.taxExclusiveAmountCents" label="不含税金额（元）" /><YuanMoneyInput v-model="invoiceForm.taxAmountCents" label="税额（元）" />
-        <YuanMoneyInput v-model="invoiceForm.totalAmountCents" label="价税合计（元）" />
-        <t-input v-model="invoiceForm.taxRateSnapshot" label="票面税率快照（固定六位小数）" placeholder="例如 13.000000" />
-        <t-upload v-model="invoiceFiles" theme="file-flow" :auto-upload="false" :multiple="false" accept=".pdf,.jpg,.jpeg,.png" />
-      </div><t-button theme="primary" type="submit" :loading="submitting" :disabled="!globalInvoiceCapabilities.create">追加全局发票</t-button></t-form>
+    <t-alert
+      theme="info"
+      title="证据与经济事实隔离"
+      message="登记或分配发票不会自动生成成本、应付或资金影响。金额差异必须填写结构化原因，并由服务端校验 B 级双人确认。"
+    />
+    <p
+      v-if="message"
+      class="result-message"
+    >
+      {{ message }}
+    </p>
+    <section
+      class="status-strip"
+      aria-label="发票证据修复状态"
+    >
+      <t-tag theme="warning">
+        待修复 {{ unresolvedImpactCount }} 项
+      </t-tag><t-tag theme="success">
+        已解决 {{ resolvedImpactCount }} 项
+      </t-tag><span>部分解决不会清除其他待修复事项。</span>
+    </section>
+    <t-card
+      title="登记全局发票"
+      class="panel"
+    >
+      <t-form
+        label-align="top"
+        @submit.prevent="create"
+      >
+        <div class="form-grid">
+          <t-select
+            v-model="invoiceForm.invoiceType"
+            label="发票类型"
+            :options="[{label:'增值税专用发票',value:'vat_special'},{label:'增值税普通发票',value:'vat_general'},{label:'其他受控凭证',value:'other'}]"
+          />
+          <t-select
+            v-model="invoiceForm.invoiceIdentityKind"
+            label="法定身份类型"
+            :options="[{label:'传统发票（代码+号码）',value:'traditional'},{label:'数电票（20位号码）',value:'digital'},{label:'其他受控凭证',value:'other'}]"
+          />
+          <t-select
+            v-model="invoiceForm.direction"
+            label="方向"
+            :options="[{label:'进项',value:'inbound'},{label:'销项',value:'outbound'}]"
+          />
+          <t-select
+            v-model="invoiceForm.owningCompanyEntityId"
+            label="我方公司主体"
+            :options="companyOptions"
+            filterable
+          />
+          <t-input
+            v-model="invoiceForm.issueDate"
+            label="开票日期（YYYY-MM-DD）"
+          />
+          <t-input
+            v-model="invoiceForm.sellerName"
+            label="销售方名称"
+          /><t-input
+            v-model="invoiceForm.sellerTaxId"
+            label="销售方税号"
+          />
+          <t-input
+            v-model="invoiceForm.buyerName"
+            label="购买方名称"
+          /><t-input
+            v-model="invoiceForm.buyerTaxId"
+            label="购买方税号"
+          />
+          <t-input
+            v-model="invoiceForm.invoiceCode"
+            label="发票代码"
+          /><t-input
+            v-model="invoiceForm.invoiceNumber"
+            label="发票号码"
+          />
+          <t-input
+            v-model="invoiceForm.externalIdentifier"
+            label="外部凭证编号（保留前导零）"
+          />
+          <t-input
+            v-if="invoiceForm.invoiceIdentityKind === 'other'"
+            v-model="invoiceForm.voucherType"
+            label="受控凭证类型"
+          />
+          <YuanMoneyInput
+            v-model="invoiceForm.taxExclusiveAmountCents"
+            label="不含税金额（元）"
+          /><YuanMoneyInput
+            v-model="invoiceForm.taxAmountCents"
+            label="税额（元）"
+          />
+          <YuanMoneyInput
+            v-model="invoiceForm.totalAmountCents"
+            label="价税合计（元）"
+          />
+          <t-input
+            v-model="invoiceForm.taxRateSnapshot"
+            label="票面税率快照（固定六位小数）"
+            placeholder="例如 13.000000"
+          />
+          <t-upload
+            v-model="invoiceFiles"
+            theme="file-flow"
+            :auto-upload="false"
+            :multiple="false"
+            accept=".pdf,.jpg,.jpeg,.png"
+          />
+        </div><t-button
+          theme="primary"
+          type="submit"
+          :loading="submitting"
+          :disabled="!globalInvoiceCapabilities.create"
+        >
+          追加全局发票
+        </t-button>
+      </t-form>
     </t-card>
-    <t-card title="绑定清分版本" class="panel"><t-form label-align="top" @submit.prevent="allocate"><div class="form-grid">
-      <t-select v-model="allocationForm.invoiceRecordId" label="全局发票" :options="invoiceOptions" filterable /><t-select v-model="allocationForm.clearingCaseId" label="清分事项" :options="clearingCaseOptions" filterable />
-      <t-select v-model="allocationForm.clearingEventVersionId" label="已确认清分版本" :options="clearingVersionOptions" /><YuanMoneyInput v-model="allocationForm.amountCents" label="分配金额（元）" />
-      <t-input v-model="allocationForm.structuredReasonCode" label="金额差异结构化原因（有差异时必填）" />
-    </div><t-button theme="primary" type="submit" :loading="submitting" :disabled="!clearingCapabilities.availableActions.includes('clearing.confirm')">追加清分分配</t-button></t-form></t-card>
-    <t-card title="反向清分分配" class="panel"><t-form label-align="top" @submit.prevent="requestSensitiveAction('reverse')"><div class="form-grid">
-      <t-select v-model="reversalForm.allocationId" label="原清分分配" :options="allocationOptions" filterable /><YuanMoneyInput v-model="reversalForm.amountCents" label="反向金额（元）" />
-      <t-input v-model="reversalForm.structuredReasonCode" label="结构化更正原因" />
-    </div><t-button variant="outline" theme="danger" type="button" :loading="submitting" :disabled="!clearingCapabilities.availableActions.includes('clearing.confirm')" @click="requestSensitiveAction('reverse')">追加反向分配</t-button></t-form></t-card>
-    <t-card title="追加作废、红字或重开" class="panel"><t-form label-align="top"><div class="form-grid">
-      <t-select v-model="lifecycleForm.invoiceRecordId" label="作废目标发票" :options="invoiceOptions" filterable /><t-select v-model="lifecycleForm.linkedInvoiceRecordId" label="蓝字/原发票" :options="invoiceOptions" filterable />
-      <t-input v-model="lifecycleForm.reasonCode" label="结构化原因" /><t-select v-model="lifecycleForm.blueAllocationId" label="蓝字分配（红字必填）" :options="allocationOptions" filterable />
-      <YuanMoneyInput v-model="lifecycleForm.amountCents" label="红字引用金额（元）" />
-    </div><div class="actions"><t-button type="button" variant="outline" theme="danger" :loading="submitting" :disabled="!globalInvoiceCapabilities.correct" @click="requestSensitiveAction('void')">追加作废</t-button><t-button type="button" variant="outline" :loading="submitting" :disabled="!globalInvoiceCapabilities.correct" @click="requestSensitiveAction('red')">追加红字</t-button><t-button type="button" variant="outline" :loading="submitting" :disabled="!globalInvoiceCapabilities.correct" @click="requestSensitiveAction('reissue')">追加重开</t-button></div></t-form></t-card>
-    <t-card title="发票证据待修复" class="panel"><t-alert theme="warning" message="只能用仍有效、公司与方向同一公司主体的发票方向且已绑定附件的蓝字或重开发票逐项解决；原清分、案件和确认版本保持不变。" /><t-form label-align="top" @submit.prevent="requestSensitiveAction('repair')"><div class="form-grid">
-      <t-select v-model="repairForm.impactId" label="待修复事项" :options="evidenceRepairImpactOptions" filterable /><t-select v-model="repairForm.replacementInvoiceRecordId" label="替代蓝字或重开发票" :options="replacementInvoiceOptions" filterable /><t-input v-model="repairForm.reasonCode" label="证据修复原因" />
-    </div><t-button type="button" theme="primary" :loading="submitting" :disabled="!globalInvoiceCapabilities.correct || !clearingCapabilities.availableActions.includes('clearing.confirm')" @click="requestSensitiveAction('repair')">解决所选待修复事项</t-button></t-form><t-empty v-if="evidenceRepairImpacts.length === 0" description="暂无发票证据待修复记录" /></t-card>
-    <t-dialog v-model:visible="confirmDialogVisible" :header="confirmationTitle" :confirm-btn="{ content: '确认追加', loading: submitting, theme: 'danger' }" cancel-btn="返回检查" @confirm="confirmSensitiveAction"><t-alert theme="warning" title="请再次核对" :message="confirmationMessage" /></t-dialog>
+    <t-card
+      title="绑定清分版本"
+      class="panel"
+    >
+      <t-form
+        label-align="top"
+        @submit.prevent="allocate"
+      >
+        <div class="form-grid">
+          <t-select
+            v-model="allocationForm.invoiceRecordId"
+            label="全局发票"
+            :options="invoiceOptions"
+            filterable
+          /><t-select
+            v-model="allocationForm.clearingCaseId"
+            label="清分事项"
+            :options="clearingCaseOptions"
+            filterable
+          />
+          <t-select
+            v-model="allocationForm.clearingEventVersionId"
+            label="已确认清分版本"
+            :options="clearingVersionOptions"
+          /><YuanMoneyInput
+            v-model="allocationForm.amountCents"
+            label="分配金额（元）"
+          />
+          <t-input
+            v-model="allocationForm.structuredReasonCode"
+            label="金额差异结构化原因（有差异时必填）"
+          />
+        </div><t-button
+          theme="primary"
+          type="submit"
+          :loading="submitting"
+          :disabled="!clearingCapabilities.availableActions.includes('clearing.confirm')"
+        >
+          追加清分分配
+        </t-button>
+      </t-form>
+    </t-card>
+    <t-card
+      title="反向清分分配"
+      class="panel"
+    >
+      <t-form
+        label-align="top"
+        @submit.prevent="requestSensitiveAction('reverse')"
+      >
+        <div class="form-grid">
+          <t-select
+            v-model="reversalForm.allocationId"
+            label="原清分分配"
+            :options="allocationOptions"
+            filterable
+          /><YuanMoneyInput
+            v-model="reversalForm.amountCents"
+            label="反向金额（元）"
+          />
+          <t-input
+            v-model="reversalForm.structuredReasonCode"
+            label="结构化更正原因"
+          />
+        </div><t-button
+          variant="outline"
+          theme="danger"
+          type="button"
+          :loading="submitting"
+          :disabled="!clearingCapabilities.availableActions.includes('clearing.confirm')"
+          @click="requestSensitiveAction('reverse')"
+        >
+          追加反向分配
+        </t-button>
+      </t-form>
+    </t-card>
+    <t-card
+      title="追加作废、红字或重开"
+      class="panel"
+    >
+      <t-form label-align="top">
+        <div class="form-grid">
+          <t-select
+            v-model="lifecycleForm.invoiceRecordId"
+            label="作废目标发票"
+            :options="invoiceOptions"
+            filterable
+          /><t-select
+            v-model="lifecycleForm.linkedInvoiceRecordId"
+            label="蓝字/原发票"
+            :options="invoiceOptions"
+            filterable
+          />
+          <t-input
+            v-model="lifecycleForm.reasonCode"
+            label="结构化原因"
+          /><t-select
+            v-model="lifecycleForm.blueAllocationId"
+            label="蓝字分配（红字必填）"
+            :options="allocationOptions"
+            filterable
+          />
+          <YuanMoneyInput
+            v-model="lifecycleForm.amountCents"
+            label="红字引用金额（元）"
+          />
+        </div><div class="actions">
+          <t-button
+            type="button"
+            variant="outline"
+            theme="danger"
+            :loading="submitting"
+            :disabled="!globalInvoiceCapabilities.correct"
+            @click="requestSensitiveAction('void')"
+          >
+            追加作废
+          </t-button><t-button
+            type="button"
+            variant="outline"
+            :loading="submitting"
+            :disabled="!globalInvoiceCapabilities.correct"
+            @click="requestSensitiveAction('red')"
+          >
+            追加红字
+          </t-button><t-button
+            type="button"
+            variant="outline"
+            :loading="submitting"
+            :disabled="!globalInvoiceCapabilities.correct"
+            @click="requestSensitiveAction('reissue')"
+          >
+            追加重开
+          </t-button>
+        </div>
+      </t-form>
+    </t-card>
+    <t-card
+      title="发票证据待修复"
+      class="panel"
+    >
+      <t-alert
+        theme="warning"
+        message="只能用仍有效、公司与方向同一公司主体的发票方向且已绑定附件的蓝字或重开发票逐项解决；原清分、案件和确认版本保持不变。"
+      /><t-form
+        label-align="top"
+        @submit.prevent="requestSensitiveAction('repair')"
+      >
+        <div class="form-grid">
+          <t-select
+            v-model="repairForm.impactId"
+            label="待修复事项"
+            :options="evidenceRepairImpactOptions"
+            filterable
+          /><t-select
+            v-model="repairForm.replacementInvoiceRecordId"
+            label="替代蓝字或重开发票"
+            :options="replacementInvoiceOptions"
+            filterable
+          /><t-input
+            v-model="repairForm.reasonCode"
+            label="证据修复原因"
+          />
+        </div><t-button
+          type="button"
+          theme="primary"
+          :loading="submitting"
+          :disabled="!globalInvoiceCapabilities.correct || !clearingCapabilities.availableActions.includes('clearing.confirm')"
+          @click="requestSensitiveAction('repair')"
+        >
+          解决所选待修复事项
+        </t-button>
+      </t-form><t-empty
+        v-if="evidenceRepairImpacts.length === 0"
+        description="暂无发票证据待修复记录"
+      />
+    </t-card>
+    <t-dialog
+      v-model:visible="confirmDialogVisible"
+      :header="confirmationTitle"
+      :confirm-btn="{ content: '确认追加', loading: submitting, theme: 'danger' }"
+      cancel-btn="返回检查"
+      @confirm="confirmSensitiveAction"
+    >
+      <t-alert
+        theme="warning"
+        title="请再次核对"
+        :message="confirmationMessage"
+      />
+    </t-dialog>
   </main>
 </template>
 
