@@ -85,6 +85,7 @@ export interface SettlementDocumentInput {
   previousEffectiveSettlementCents: bigint;
   isFinal: boolean;
   generatedAt: Date;
+  approvalPreview?: boolean;
   documentRevision?: number | null;
   contractTypeKey?: SettlementDocumentContractType | null;
   fieldReviewerRoleKey?: "material_staff" | "engineering_foreman" | "engineering_tech" | null;
@@ -513,7 +514,8 @@ function drawSettlementPdfPage(
   doc.font("cn");
   const pageWidth = doc.page.width;
   const contentWidth = pageWidth - margin * 2;
-  doc.fontSize(16).text(settlementDocumentTitle(input), margin, 18, { width: contentWidth, align: "center" });
+  const title = input.approvalPreview ? "结算审批单（审批未完成）" : settlementDocumentTitle(input);
+  doc.fontSize(16).text(title, margin, 18, { width: contentWidth, align: "center" });
   doc.fontSize(7.5).fillColor("#334155").text(
     `结算编号：${page.settlementCode}    合同编号：${input.contractCode}    单据：${page.revisionLabel}`,
     margin,

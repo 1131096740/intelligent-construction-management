@@ -1,0 +1,468 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import type { FileObject, Prisma } from "@prisma/client";
+import PizZip from "pizzip";
+import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { AuditService } from "../audit/audit.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
+import { ContractReadService } from "../contract/contract-read.service";
+import { PrismaService } from "../database/prisma.service";
+import { contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
+import { FileService } from "../file/file.service";
+import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
+import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
+import { SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY } from "../spot-procurement/spot-procurement.constants";
+import { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "../spot-procurement/spot-procurement-form-renderer";
+
+const MAX_FILES = 200;
+const MAX_BYTES = 150 * 1024 * 1024;
+const contractSelect = { id: true, projectId: true, code: true, temporaryCode: true, name: true } satisfies Prisma.ContractSelect;
+type ContractSummary = Prisma.ContractGetPayload<{ select: typeof contractSelect }>;
+type FileFacts = Partial<Pick<FileObject, "mimeType" | "sizeBytes" | "contentSha256">> & { objectPrefix?: string };
+type BundleFile = {
+  fileId: string | null;
+  facts?: FileFacts;
+  authorize?: () => Promise<void>;
+  approvalCopy?: boolean;
+};
+type Folder = { path: string; files: BundleFile[] };
+
+function safeName(value: string) {
+  const cleaned = value.normalize("NFC")
+    .replace(/[\uD800-\uDFFF\p{Cc}\p{Cf}<>:"/\\|?*]/gu, "_")
+    .replace(/\.{2,}/gu, "_").trim().replace(/^[. ]+|[. ]+$/gu, "");
+  const extension = /\.[a-z0-9]{1,8}$/iu.exec(cleaned)?.[0] ?? "";
+  const base = extension ? cleaned.slice(0, -extension.length) : cleaned;
+  const bounded = Array.from(base).slice(0, 60).join("").replace(/[. ]+$/gu, "") || "资料";
+  const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(bounded);
+  return `${reserved ? "_" : ""}${bounded}${extension}`;
+}
+
+function uniqueName(name: string, used: Set<string>) {
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : "";
+  let candidate = name;
+  for (let copy = 2; used.has(candidate.toLowerCase()); copy++) candidate = `${base} (${copy})${extension}`;
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function matchesFacts(file: FileObject, facts?: FileFacts) {
+  return !facts || (
+    (facts.contentSha256 === undefined || facts.contentSha256 === file.contentSha256) &&
+    (facts.mimeType === undefined || facts.mimeType === file.mimeType) &&
+    (facts.sizeBytes === undefined || facts.sizeBytes === file.sizeBytes) &&
+    (facts.objectPrefix === undefined || file.objectKey.startsWith(facts.objectPrefix))
+  );
+}
+
+@Injectable()
+export class ArchiveBundleService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly visibility: ProjectVisibilityService,
+    private readonly files: FileService,
+    private readonly audit: AuditService,
+    private readonly contracts: ContractReadService,
+    private readonly spotAccess: SpotProcurementAccessService
+  ) {}
+
+  async downloadContract(contractId: string, actorUserId: string) {
+    const contract = await this.prisma.contract.findUnique({ where: { id: contractId }, select: contractSelect });
+    if (!contract) throw new NotFoundException("未找到该合同");
+    const actor = await this.assertAccess(contract.projectId, actorUserId);
+    const folders = await this.contractFolders(contract, actorUserId);
+    folders.push({
+      path: "05-关联结算与付款凭证",
+      files: [
+        ...await this.settlementFiles(contract.projectId, contract.id),
+        ...await this.paymentFiles(contract.projectId, contract.id)
+      ]
+    });
+    return this.build("contract", contract, actor, folders, { contract });
+  }
+
+  async downloadProject(projectId: string, actorUserId: string) {
+    const actor = await this.assertAccess(projectId, actorUserId);
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true, code: true, name: true }
+    });
+    if (!project) throw new NotFoundException("未找到该项目");
+    const contracts = await this.prisma.contract.findMany({
+      where: { projectId }, select: contractSelect, orderBy: { id: "asc" }
+    });
+    const folders: Folder[] = [{ path: "01-合同档案", files: [] }];
+    const contractNames = new Set<string>();
+    for (const contract of contracts) {
+      const number = contract.code || contract.temporaryCode;
+      const folder = uniqueName(safeName(number ? `${number}-${contract.name}` : contract.name), contractNames);
+      for (const child of await this.contractFolders(contract, actorUserId)) {
+        folders.push({ ...child, path: `01-合同档案/${folder}/${child.path}` });
+      }
+    }
+    const [settlements, payments, expenses, procurements] = await Promise.all([
+      this.settlementFiles(projectId),
+      this.paymentFiles(projectId),
+      this.expenseFiles(projectId, actorUserId),
+      this.procurementFiles(projectId, actorUserId)
+    ]);
+    folders.push(
+      { path: "02-结算资料", files: settlements },
+      { path: "03-付款凭证", files: payments },
+      { path: "04-费用报销", files: expenses },
+      { path: "05-发票与零星采购", files: procurements }
+    );
+    return this.build("project", project, actor, folders, { project });
+  }
+
+  private async assertAccess(projectId: string, actorUserId: string) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorUserId }, select: { isActive: true, name: true }
+    });
+    if (actor?.isActive !== true) throw new ForbiddenException("当前账号已停用或不存在");
+    if (!(await this.visibility.visibleProjectIds(actorUserId)).includes(projectId)) {
+      throw new ForbiddenException("当前账号无权下载该项目的归档资料");
+    }
+    const { globalRoleKeys, projectRoleKeys } = await this.visibility.effectiveRoleScopes(actorUserId, projectId);
+    if (!ARCHIVE_READ_ROLE_KEYS.some((role) =>
+      globalRoleKeys.includes(role) || (role !== "super_admin" && projectRoleKeys.includes(role))
+    )) throw new ForbiddenException("当前账号缺少该项目的档案下载岗位权限");
+    return { id: actorUserId, name: actor.name };
+  }
+
+  private async contractFolders(contract: ContractSummary, actorUserId: string): Promise<Folder[]> {
+    const body: BundleFile[] = [];
+    const scans: BundleFile[] = [];
+    const signed: BundleFile[] = [];
+    const versions = await this.prisma.contractVersion.findMany({
+      where: { contractId: contract.id, status: { notIn: ["draft", "deleting"] }, abandonedAt: null },
+      select: { id: true, draftData: true, readinessSnapshot: true },
+      orderBy: { versionNo: "desc" }
+    });
+    const ids = versions.map(({ id }) => id);
+    const folders = [
+      { path: "01-合同正文", files: body },
+      { path: "02-乙方盖章回传件", files: scans },
+      { path: "03-双方盖章归档件", files: signed },
+      { path: "04-合同审批单", files: [] as BundleFile[] }
+    ];
+    if (!ids.length) return folders;
+    const [formalFiles, archives, approvals] = await Promise.all([
+      this.prisma.contractFormalFile.findMany({
+        where: { contractVersionId: { in: ids }, purpose: "counterparty_signed", status: "active", invalidatedAt: null },
+        select: { fileId: true, contentSha256: true }
+      }),
+      this.prisma.contractArchiveFile.findMany({
+        where: { contractVersionId: { in: ids }, status: "confirmed" },
+        select: { id: true, fileId: true, contractVersionId: true, archiveProtocolVersion: true }
+      }),
+      this.approvalFiles("contract_version", ids, actorUserId)
+    ]);
+    scans.push(...formalFiles.map(({ fileId, contentSha256 }) => ({ fileId, facts: { contentSha256 } })));
+    const archiveById = new Map(archives.filter((row) => row.archiveProtocolVersion === 2).map((row) => [row.id, row]));
+    signed.push(...archives.filter((row) => row.archiveProtocolVersion !== 2).map(({ fileId }) => ({ fileId })));
+    const evidence = await this.prisma.contractArchiveEvidenceFile.findMany({
+      where: { archiveFileId: { in: [...archiveById.keys()] } },
+      orderBy: [{ archiveFileId: "asc" }, { displayOrder: "asc" }],
+      select: { archiveFileId: true, contractVersionId: true, fileId: true, mimeType: true, sizeBytes: true, contentSha256: true }
+    });
+    const parentsWithEvidence = new Set<string>();
+    for (const row of evidence) {
+      const parent = archiveById.get(row.archiveFileId);
+      if (parent?.contractVersionId !== row.contractVersionId || parent.fileId !== null) {
+        signed.push({ fileId: null });
+        continue;
+      }
+      parentsWithEvidence.add(row.archiveFileId);
+      signed.push({ fileId: row.fileId, facts: { mimeType: row.mimeType, sizeBytes: row.sizeBytes, contentSha256: row.contentSha256 } });
+    }
+    for (const id of archiveById.keys()) {
+      if (!parentsWithEvidence.has(id)) signed.push({ fileId: null });
+    }
+
+    for (const version of versions) {
+      const { id } = version;
+      const snapshot = recordValue(version.readinessSnapshot);
+      const frozen = snapshot.bodySource === "rich_html_pdf";
+      const rich = readRichBodyDocument(frozen ? snapshot.draftData : version.draftData);
+      const authorize = () => this.contracts.assertCanReadVersionFile(this.prisma, id, actorUserId);
+      if (rich?.pdfFileId && rich.pdfSha256) {
+        body.push({
+          fileId: rich.pdfFileId, authorize,
+          facts: { mimeType: "application/pdf", contentSha256: rich.pdfSha256, sizeBytes: rich.pdfSizeBytes ?? undefined, objectPrefix: contractRichBodyObjectPrefix(id) }
+        });
+      }
+      if (frozen && Array.isArray(snapshot.counterpartySignedFiles)) {
+        for (const item of snapshot.counterpartySignedFiles) {
+          const scan = recordValue(item);
+          if (typeof scan.fileId !== "string" || typeof scan.contentSha256 !== "string" ||
+              typeof scan.mimeType !== "string" || typeof scan.sizeBytes !== "number") {
+            scans.push({ fileId: null });
+            continue;
+          }
+          scans.push({
+            fileId: scan.fileId, authorize,
+            facts: { contentSha256: scan.contentSha256, mimeType: scan.mimeType, sizeBytes: scan.sizeBytes, objectPrefix: contractCounterpartyScanObjectPrefix(id) }
+          });
+        }
+      }
+      const generated = await this.prisma.contractGeneratedDocument.findFirst({
+        where: {
+          contractVersionId: id, status: "success", purpose: { not: "draft" },
+          OR: [{ docxFileId: { not: null } }, { pdfFileId: { not: null } }]
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { docxFileId: true, pdfFileId: true }
+      });
+      if (generated?.pdfFileId) body.push({ fileId: generated.pdfFileId, authorize, facts: { mimeType: "application/pdf" } });
+      if (generated?.docxFileId) body.push({ fileId: generated.docxFileId, authorize, facts: { mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } });
+    }
+    folders[3].files = approvals;
+    return folders;
+  }
+
+  private async approvalFiles(businessType: string, ids: string[], actorUserId: string): Promise<BundleFile[]> {
+    if (!ids.length) return [];
+    const rounds = await this.prisma.approvalInstance.findMany({
+      where: { businessType, businessId: { in: ids } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      distinct: ["businessId"],
+      select: { id: true, businessId: true, status: true }
+    });
+    const approved = new Map(rounds.filter((row) => row.status === "approved").map((row) => [row.businessId, row.id]));
+    const spotApproval = businessType === "spot_procurement_version" || businessType === "spot_procurement_payment";
+    const pdfs = await this.prisma.pdfDocument.findMany({
+      where: {
+        businessType,
+        businessId: { in: [...approved.keys()] },
+        templateKey: { in: spotApproval ? ["approval_form", SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY] : ["approval_form"] },
+        approvalInstanceId: { in: [...approved.values()] }
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { businessId: true, fileId: true, approvalInstanceId: true }
+    });
+    const current = new Map<string, string>();
+    for (const pdf of pdfs) {
+      if (pdf.approvalInstanceId === approved.get(pdf.businessId) && !current.has(pdf.businessId)) {
+        current.set(pdf.businessId, pdf.fileId);
+      }
+    }
+    return [...approved.keys()].map((businessId) => ({
+      fileId: current.get(businessId) ?? null, facts: { mimeType: "application/pdf" }, approvalCopy: true,
+      authorize: async () => {
+        if (spotApproval) {
+          if (await this.spotAccess.resolveBusinessDownloadAccess(businessType, businessId, actorUserId) !== "allowed") {
+            throw new ForbiddenException("当前账号无权下载该零星采购审批单");
+          }
+        } else {
+          await this.files.assertCanDownloadApprovalFormByBusiness(businessType, businessId, actorUserId);
+        }
+      }
+    }));
+  }
+
+  private async settlementFiles(projectId: string, contractId?: string): Promise<BundleFile[]> {
+    const [settlements, signed] = await Promise.all([
+      this.prisma.settlement.findMany({
+        where: { projectId, contractId }, select: { id: true, governanceVersion: true }
+      }),
+      this.prisma.signedContractSettlementAttachment.findMany({
+        where: { settlement: { projectId, state: "confirmed", ...(contractId ? { contractId, contractKind: "downstream" } : {}) } },
+        select: { fileId: true, sha256: true }
+      })
+    ]);
+    const legacyIds = settlements.filter((row) => row.governanceVersion !== 1).map((row) => row.id);
+    const [legacy, generated, governed] = await Promise.all([
+      this.prisma.settlementArchiveFile.findMany({
+        where: { settlementId: { in: legacyIds }, status: "confirmed" },
+        select: { fileId: true }
+      }),
+      this.prisma.archiveRecord.findMany({
+        where: { businessType: "settlement", businessId: { in: legacyIds } },
+        select: { fileId: true }
+      }),
+      this.prisma.settlementSignedDocument.findMany({
+        where: {
+          settlementId: { in: settlements.filter((row) => row.governanceVersion === 1).map((row) => row.id) },
+          purpose: "final_internal_signed_copy", status: "active", generationStatus: "completed", confirmedAt: { not: null }
+        },
+        select: { fileId: true, contentSha256: true }
+      })
+    ]);
+    return [
+      ...legacy,
+      ...generated,
+      ...governed.map(({ fileId, contentSha256 }) => ({ fileId, facts: { contentSha256 } })),
+      ...signed.map(({ fileId, sha256 }) => ({ fileId, facts: { contentSha256: sha256 } }))
+    ];
+  }
+
+  private async paymentFiles(projectId: string, contractId?: string): Promise<BundleFile[]> {
+    const payments = await this.prisma.paymentRequest.findMany({
+      where: { projectId, contractId }, select: { id: true }
+    });
+    const executions = await this.prisma.paymentExecution.findMany({
+      where: { paymentRequestId: { in: payments.map(({ id }) => id) } },
+      select: { id: true, voucherFileId: true }
+    });
+    const vouchers: BundleFile[] = [];
+    for (const execution of executions) {
+      vouchers.push({ fileId: await paymentExecutionVoucherFileId(this.prisma, execution) });
+    }
+    return vouchers;
+  }
+
+  private async expenseFiles(projectId: string, actorUserId: string): Promise<BundleFile[]> {
+    const [claims, legacy] = await Promise.all([
+      this.prisma.expenseClaim.findMany({
+        where: { projectId, claimType: "reimbursement", approvedAt: { not: null }, voidedAt: null },
+        select: { id: true }
+      }),
+      this.prisma.projectExpenseRequest.findMany({
+        where: { projectId, voidedAt: null }, select: { id: true }
+      })
+    ]);
+    const ids = claims.map(({ id }) => id);
+    const legacyIds = legacy.map(({ id }) => id);
+    const [records, attachments, vouchers, legacyVouchers, approvals] = await Promise.all([
+      this.prisma.archiveRecord.findMany({
+        where: { OR: [{ businessType: "expense_claim", businessId: { in: ids } }, { businessType: "project_expense_request", businessId: { in: legacyIds } }] },
+        select: { fileId: true }
+      }),
+      this.prisma.expenseClaimAttachment.findMany({
+        where: { expenseClaimId: { in: ids }, removedAt: null, frozenAt: { not: null } }, select: { fileId: true }
+      }),
+      this.prisma.expenseClaimPaymentExecution.findMany({
+        where: { expenseClaimId: { in: ids } }, select: { voucherFileId: true }
+      }),
+      this.prisma.projectExpenseExecution.findMany({
+        where: { projectId, projectExpenseRequestId: { in: legacyIds } }, select: { voucherFileId: true }
+      }),
+      this.approvalFiles("expense_claim", ids, actorUserId)
+    ]);
+    return [...records, ...attachments, ...vouchers.map((row) => ({ fileId: row.voucherFileId })),
+      ...legacyVouchers.map((row) => ({ fileId: row.voucherFileId })), ...approvals];
+  }
+
+  private async procurementFiles(projectId: string, actorUserId: string): Promise<BundleFile[]> {
+    const [invoices, procurements, payments] = await Promise.all([
+      this.prisma.invoiceRecord.findMany({ where: { projectId, status: "active", invalidatedAt: null }, select: { fileId: true } }),
+      this.prisma.spotProcurement.findMany({ where: { projectId }, select: { id: true } }),
+      this.prisma.spotProcurementPayment.findMany({ where: { projectId, approvedAt: { not: null } }, select: { id: true, procurementId: true } })
+    ]);
+    const procurementIds = procurements.map(({ id }) => id);
+    const procurementIdSet = new Set(procurementIds);
+    const paymentIds = payments.filter((row) => procurementIdSet.has(row.procurementId)).map(({ id }) => id);
+    const [versions, paymentInvoices, executions, receipts] = await Promise.all([
+      this.prisma.spotProcurementVersion.findMany({
+        where: { procurementId: { in: procurementIds }, approvedAt: { not: null } }, select: { id: true }
+      }),
+      this.prisma.spotProcurementPaymentInvoice.findMany({
+        where: { paymentId: { in: paymentIds }, status: "active" }, select: { fileId: true }
+      }),
+      this.prisma.spotProcurementPaymentExecution.findMany({
+        where: { paymentId: { in: paymentIds }, voidedAt: null }, select: { id: true, voucherFileId: true }
+      }),
+      this.prisma.spotProcurementReceipt.findMany({
+        where: { projectId, procurementId: { in: procurementIds }, invalidatedAt: null }, select: { id: true }
+      })
+    ]);
+    const versionIds = versions.map(({ id }) => id);
+    const [attachments, vouchers, approvals, paymentApprovals, receiptPdfs] = await Promise.all([
+      this.prisma.spotProcurementAttachment.findMany({
+        where: { versionId: { in: versionIds } }, select: { fileId: true }
+      }),
+      this.prisma.spotProcurementPaymentExecutionVoucher.findMany({
+        where: { paymentExecutionId: { in: executions.map(({ id }) => id) } }, select: { fileId: true }
+      }),
+      this.approvalFiles("spot_procurement_version", versionIds, actorUserId),
+      this.approvalFiles("spot_procurement_payment", paymentIds, actorUserId),
+      this.prisma.pdfDocument.findMany({
+        where: {
+          businessType: "spot_procurement_receipt",
+          businessId: { in: receipts.map(({ id }) => id) },
+          templateKey: SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY
+        },
+        select: { fileId: true }
+      })
+    ]);
+    return [...invoices, ...paymentInvoices, ...attachments, ...vouchers,
+      ...executions.flatMap(({ voucherFileId }) => voucherFileId ? [{ fileId: voucherFileId }] : []),
+      ...approvals, ...paymentApprovals, ...receiptPdfs];
+  }
+
+  private async build(
+    businessType: "contract" | "project",
+    business: { id: string; code: string | null; temporaryCode?: string | null; name: string },
+    actor: { id: string; name: string },
+    folders: Folder[],
+    summary: { contract: ContractSummary } | { project: { id: string; name: string; code: string } }
+  ) {
+    const zip = new PizZip();
+    const included: Array<{ path: string; sizeBytes: number }> = [];
+    const skipped: Array<{ folder: string; item?: number; fileName?: string; reason: string }> = [];
+    const exportedAt = new Date().toISOString();
+    let totalBytes = 0;
+    for (const { path, files } of folders) {
+      zip.folder(path);
+      if (!files.length) skipped.push({ folder: path, reason: "未找到可归档资料" });
+      const names = new Set<string>();
+      const includedIds = new Set<string>();
+      for (const [index, ref] of files.entries()) {
+        const item = index + 1;
+        const { fileId } = ref;
+        if (fileId && includedIds.has(fileId)) continue;
+        const file = fileId ? await this.prisma.fileObject.findUnique({ where: { id: fileId } }) : null;
+        if (!fileId || file?.storageStatus !== "active" || !matchesFacts(file, ref.facts)) {
+          skipped.push({ folder: path, item, reason: "资料文件缺失、已停用或与归档记录不一致" });
+          continue;
+        }
+        try {
+          if (ref.authorize) await ref.authorize();
+          else await this.files.assertCanDownloadFileById(fileId, actor.id);
+        } catch (error) {
+          if (!(error instanceof ForbiddenException || error instanceof NotFoundException ||
+              error instanceof BadRequestException || error instanceof ConflictException)) throw error;
+          skipped.push({ folder: path, item, reason: "当前账号无法下载该资料或资料尚未满足下载条件" });
+          continue;
+        }
+        if (included.length >= MAX_FILES) throw new BadRequestException("档案超过 200 份文件，请缩小范围后下载");
+        if (totalBytes + file.sizeBytes > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+        const result = await this.files.getFileBuffer(fileId).catch(() => null);
+        if (!result || result.file.storageStatus !== "active" || !matchesFacts(result.file, ref.facts) ||
+            result.buffer.length !== file.sizeBytes || result.buffer.length === 0) {
+          skipped.push({ folder: path, item, fileName: safeName(file.originalName), reason: "资料文件暂时无法读取或文件大小不一致" });
+          continue;
+        }
+        const fileName = safeName(result.file.originalName);
+        const bytes = ref.approvalCopy
+          ? await watermarkApprovalPdf(result.buffer, ["建工智管", `下载人：${actor.name}`, exportedAt]).catch(() => null)
+          : result.buffer;
+        if (!bytes) {
+          skipped.push({ folder: path, item, fileName, reason: "审批单暂时无法生成带下载水印的副本" });
+          continue;
+        }
+        if (totalBytes + bytes.length > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+        const entryPath = `${path}/${uniqueName(fileName, names)}`;
+        zip.file(entryPath, bytes);
+        includedIds.add(fileId);
+        included.push({ path: entryPath, sizeBytes: bytes.length });
+        totalBytes += bytes.length;
+      }
+    }
+    if (!included.length) throw new BadRequestException("当前暂无可打包下载的归档资料");
+    const project = businessType === "project";
+    const manifest = JSON.stringify({ ...summary, exportedAt, included, skipped }, null, 2);
+    if (totalBytes + Buffer.byteLength(manifest) > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+    zip.file(project ? "项目档案清单.json" : "档案清单.json", manifest);
+    const buffer = zip.generate({ type: "nodebuffer", compression: "STORE" });
+    await this.audit.record(this.prisma, {
+      actorUserId: actor.id, action: "archive.bundle.download", businessType, businessId: business.id,
+      metadata: { fileCount: included.length, totalBytes }
+    });
+    return { buffer, fileName: `${project ? "项目" : "合同"}档案-${safeName(business.code || business.temporaryCode || business.name)}.zip` };
+  }
+}

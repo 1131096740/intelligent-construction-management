@@ -16,6 +16,14 @@
     >
       <template #actions>
         <t-button
+          v-if="isSettlementActionEnabled('download_approval_form')"
+          variant="outline"
+          :loading="archiveActionBusy === 'approvalForm'"
+          @click="requestApprovalFormDownload"
+        >
+          {{ settlementDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadSettlementDetail"
@@ -284,15 +292,6 @@
             title="当前不可办理原因"
             :message="settlementDetail.disabledReasons.join('；')"
           />
-
-          <t-button
-            v-if="isSettlementActionEnabled('download_approval_form')"
-            variant="outline"
-            :loading="archiveActionBusy === 'approvalForm'"
-            @click="requestApprovalFormDownload"
-          >
-            下载结算单
-          </t-button>
         </section>
       </section>
 
@@ -612,6 +611,7 @@
     <DutySmsStatusPanel
       v-if="settlementDetail?.settlementId && isSettlementActionEnabled('confirm_archive')"
       domain="settlements"
+      label="结算归档待办短信"
       :business-id="settlementDetail.settlementId"
     />
     <ApprovalProgressPanel
@@ -1174,7 +1174,7 @@ function requestApprovalFormDownload() {
     return;
   }
   openSensitiveAction("approvalFormDownload", {
-    title: "确认下载结算单？",
+    title: "确认下载结算审批单？",
     description: "系统将校验当前密码，并记录下载人、单据、原因和下载时间。",
     confirmText: "确认下载",
     requireReason: true,
