@@ -113,7 +113,7 @@ export class ContractController {
       this.dutyNotifications?.notificationStatus(versionId,user.id)??[],
       this.workCompletionNotifications?.notificationStatusForVersion(versionId,user.id)??[]
     ]);
-    return {notices:[...versionNotices,...completionNotices]};
+    return {notices:[...versionNotices,...completionNotices],configured:this.dutyNotifications?.isConfigured()??false};
   }
 
   @Post(":contractVersionId/duty-sms/retry")

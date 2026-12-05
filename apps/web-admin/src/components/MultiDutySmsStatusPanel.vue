@@ -3,9 +3,10 @@ import { onMounted, ref } from "vue";
 import { fetchMultiDutySms, retryMultiDutySms, type MultiDutySmsNotice, type MultiDutySmsDomain } from "../api/multi-duty-sms.api";
 import { formatUnknownApiError } from "../api/error-message";
 
-const props = defineProps<{ domain: MultiDutySmsDomain; businessId: string }>();
+const props = defineProps<{ domain: MultiDutySmsDomain; businessId: string; showEmpty?: boolean }>();
 const notices = ref<MultiDutySmsNotice[]>([]);
 const busy = ref(false);
+const configured = ref<boolean>();
 const message = ref("");
 const titles = {
   contracts: "合同待办短信",
@@ -26,7 +27,9 @@ async function refresh() {
   busy.value = true;
   message.value = "";
   try {
-    notices.value = await fetchMultiDutySms(props.domain, props.businessId);
+    const status = await fetchMultiDutySms(props.domain, props.businessId);
+    notices.value = status.notices;
+    configured.value = status.configured;
   } catch (error) {
     message.value = formatUnknownApiError(error, "未能刷新短信状态");
   } finally {
@@ -53,9 +56,11 @@ onMounted(() => { void refresh(); });
 </script>
 
 <template>
-  <section v-if="notices.length" class="duty-sms-status" :aria-label="titles[props.domain]">
-    <strong>待办短信</strong>
-    <ul>
+  <section v-if="notices.length || showEmpty" class="duty-sms-status" :aria-label="titles[props.domain]">
+    <strong>{{ showEmpty ? "审批短信提醒状态" : "待办短信" }}</strong>
+    <p v-if="configured === false">短信服务未配置</p>
+    <p v-else-if="showEmpty && configured && !notices.length">当前账号暂无待办短信</p>
+    <ul v-if="notices.length">
       <li v-for="notice in notices" :key="notice.attemptId">
         <span>{{ notice.dutyName }}</span>
         <span aria-live="polite">{{ labels[notice.status] }}</span>
@@ -66,7 +71,7 @@ onMounted(() => { void refresh(); });
           :loading="busy"
           @click="retry(notice.attemptId)"
         >
-          重新发送
+          {{ showEmpty ? "重新发送提醒短信" : "重新发送" }}
         </t-button>
       </li>
     </ul>

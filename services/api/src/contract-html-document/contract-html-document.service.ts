@@ -1,3 +1,4 @@
+import { assertRichSubmissionFiles } from "../contract/contract-rich-submission-source";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma, type Contract, type ContractVersion, type FileObject } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -165,6 +166,25 @@ export class ContractHtmlDocumentService {
     return { buffer, fileName: fileNameFor(document.title) };
   }
 
+  async readCounterpartyScan(id: string, fileId: string, actor: string) {
+    return this.prisma.$transaction(async tx => {
+      await this.contractRead.assertCanReadVersionFile(tx, id, actor);
+      const { version } = await this.loadScope(tx, id);
+      const snapshot = recordValue(version.readinessSnapshot);
+      if (snapshot.bodySource !== "rich_html_pdf") throw new NotFoundException("未找到本轮乙方盖章回传件");
+      const { counterpartySignedFiles } = await assertRichSubmissionFiles(tx, id, snapshot);
+      const reference = counterpartySignedFiles.find(file => file.fileId === fileId);
+      if (!reference) throw new NotFoundException("未找到本轮乙方盖章回传件");
+      const { buffer } = await this.files.getFileBuffer(fileId, tx);
+      if (buffer.length !== reference.sizeBytes) throw new ConflictException("乙方盖章回传件校验失败");
+      await this.audit.record(tx, {
+        actorUserId: actor, action: "contract.rich_body.counterparty_scan.read", businessType: "contract_version",
+        businessId: id, metadata: { fileId }
+      });
+      return { buffer, fileName: reference.originalName, mimeType: reference.mimeType };
+    });
+  }
+
   private async resolvePdf(id: string, actor: string, requireWrite: boolean) {
     const snapshot = await this.prisma.$transaction(async (tx) => {
       const scope = await this.loadScope(tx, id);
@@ -173,12 +193,15 @@ export class ContractHtmlDocumentService {
         canUseRichBody(scope) && await this.canWrite(tx, scope, actor);
       if (requireWrite && !ownerCanWrite) throw new ForbiddenException("只有具备项目权限的合同经办人可以生成正文 PDF");
       if (!requireWrite) await this.contractRead.assertCanReadVersionFile(tx, id, actor);
-      const document = requireDocument(scope.version);
+      const frozen = recordValue(scope.version.readinessSnapshot);
+      const submitted = scope.version.status !== "draft" && frozen.bodySource === "rich_html_pdf";
+      const document = submitted ? readRichBodyDocument(frozen.draftData) : requireDocument(scope.version);
+      if (!document || submitted && !document.pdfFileId) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
       const cutover = process.env.CONTRACT_CUTOVER_MODE?.trim() || "release-a";
       const persist = requireWrite || (ownerCanWrite && ["release-a", "release-b"].includes(cutover) &&
         !this.freeze.isFrozen("contract") && !this.freeze.isFrozen("files"));
       if (requireWrite) this.freeze.assertCanWrite("files");
-      return { document, persist };
+      return { document, persist, submitted };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const { document } = snapshot;
     const clean = sanitizedBody(document.title, document.html);
@@ -186,7 +209,20 @@ export class ContractHtmlDocumentService {
       throw new ConflictException("合同正文无法核对，请重新保存后再生成 PDF");
     }
     const cached = await this.readCachedPdf(id, document);
-    if (cached) return cached;
+    if (cached) {
+      if (requireWrite && cached.document.pdfSha256 !== document.pdfSha256) {
+        await this.prisma.$transaction(async tx => {
+          const { version } = await this.lockEditable(tx, id, actor);
+          const current = requireDocument(version);
+          if (current.contentSha256 !== document.contentSha256 || current.pdfFileId !== document.pdfFileId) throw contentChanged();
+          await tx.contractVersion.update({ where: { id }, data: {
+            draftData: this.mergeDocument(version.draftData, { ...current, pdfSha256: cached.document.pdfSha256 })
+          } });
+        });
+      }
+      return cached;
+    }
+    if (snapshot.submitted) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
 
     const buffer = await this.pdf.render(clean.html);
     if (!snapshot.persist) return { document, buffer };

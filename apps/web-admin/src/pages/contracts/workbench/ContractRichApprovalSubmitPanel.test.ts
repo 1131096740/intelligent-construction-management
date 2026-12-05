@@ -1,11 +1,22 @@
+import { readFileSync } from "node:fs";
 /* eslint-disable vue/one-component-per-file */
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, defineComponent, effectScope, h, type Ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it, vi } from "vitest";
 import type { ContractDraftAttachmentModel } from "../../../api/contract-workbench.api";
 import ContractRichApprovalSubmitPanel from "./ContractRichApprovalSubmitPanel.vue";
 
+vi.mock("vue", async (importOriginal) => {
+  const vue = await importOriginal<typeof import("vue")>();
+  return { ...vue, useSSRContext: () => ({ modules: new Set<string>() }) };
+});
 const { upload } = vi.hoisted(() => ({ upload: vi.fn() }));
+vi.mock("../../../components/SensitiveActionDialog.vue", () => ({
+  default: defineComponent({
+    props: { description: String },
+    setup(props) { return () => h("p", props.description); }
+  })
+}));
 vi.mock("../../../api/contract-workbench.api", () => ({
   uploadContractWorkbenchPrivateFile: upload,
   fetchContractDraftOperationCapabilities: async () => ({
@@ -46,6 +57,21 @@ async function render(formSaved: boolean, pdfReady: boolean, attachments: Contra
   return { html: await renderToString(app), uploadDisabled, change: (files: unknown[]) => change(files), buttons, persist, download };
 }
 
+function setupSubmission(attachments: ContractDraftAttachmentModel[]) {
+  const submit = vi.fn<[string[]], Promise<void>>().mockResolvedValue(undefined);
+  const scope = effectScope();
+  const bindings = scope.run(() => (ContractRichApprovalSubmitPanel as unknown as {
+    setup(props: object, context: object): {
+      canSubmit: Ref<boolean>;
+      confirmVisible: Ref<boolean>;
+      submitScans: () => Promise<void>;
+      submissionError: Ref<string>;
+    };
+  }).setup({ attachments, formSaved: true, pdfReady: true, bodySaved: true, disabled: false, submit },
+    { emit: vi.fn(), expose: vi.fn() }))!;
+  return { submit, scope, ...bindings };
+}
+
 describe("乙方盖章回传准备", () => {
   it("确认关键信息和正文 PDF 就绪后才允许上传", async () => {
     const missingForm = await render(false, false);
@@ -73,4 +99,35 @@ describe("乙方盖章回传准备", () => {
     uploaded.buttons.get("移除")!();
     await vi.waitFor(() => expect(uploaded.persist).toHaveBeenCalledWith([]));
   });
+
+  it("缺少乙方回传件时不提交，确认后按选定顺序发送同一组文件", async () => {
+    const scan = { slotKey: "counterparty_signed", fileId: "scan-1", displayOrder: 0 };
+    const missing = setupSubmission([]);
+    try {
+      expect(missing.canSubmit.value).toBe(false);
+      await missing.submitScans();
+      expect(missing.submit).not.toHaveBeenCalled();
+    } finally { missing.scope.stop(); }
+
+    const ready = setupSubmission([scan, { ...scan, fileId: "scan-2", displayOrder: 1 }]);
+    try {
+      expect(ready.canSubmit.value).toBe(true);
+      expect(ready.submit).not.toHaveBeenCalled();
+      ready.confirmVisible.value = true;
+      ready.submit.mockRejectedValueOnce(new Error("编辑权已变化"));
+      await ready.submitScans();
+      expect(ready.submissionError.value).toContain("编辑权已变化");
+      expect(ready.confirmVisible.value).toBe(true);
+      await ready.submitScans();
+      expect(ready.submit).toHaveBeenLastCalledWith(["scan-1", "scan-2"]);
+      expect(ready.confirmVisible.value).toBe(false);
+    } finally { ready.scope.stop(); }
+  });
+  it("工作台核对提交回执后打开同一份合同的详情", () => {
+    const page = readFileSync(new URL("../ContractWorkbenchPage.vue", import.meta.url), "utf8");
+    expect(page).toContain(':submit="richApprovalSupported ? submitRichApproval : undefined"');
+    const handler = page.slice(page.indexOf("async function submitRichApproval"), page.indexOf("async function checkSubmissionOutcome"));
+    expect(handler).toMatch(/await submitNow\([\s\S]+if \(!submitted\) throw[\s\S]+await router\.push\(`\/contracts\/\$\{current\.contract\.id\}`\)/u);
+  });
+
 });

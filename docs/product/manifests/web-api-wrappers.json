@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 56,
-    "exportedFunctionCount": 769,
-    "transportWrapperCount": 750,
+    "exportedFunctionCount": 770,
+    "transportWrapperCount": 751,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 834,
+    "mainRequestBindingCount": 835,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 777,
-    "productionConsumerCount": 638,
+    "requestEdgeCount": 778,
+    "productionConsumerCount": 639,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -3679,7 +3679,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2459,
+          "sourceLine": 2461,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -3709,7 +3709,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2459,
+          "sourceLine": 2461,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -3806,7 +3806,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2016,
+          "sourceLine": 2018,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -3887,7 +3887,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2459,
+          "sourceLine": 2461,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/export",
           "normalizedPath": "/contract-drafts/:param/bills/:param/export",
@@ -3965,6 +3965,33 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractCounterpartyScan",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 2616,
+          "method": "GET",
+          "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
+          "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
+          "normalizedKey": "GET /contract-drafts/:param/rich-body/counterparty-scans/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractCounterpartyScan"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -4254,7 +4281,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2599,
+          "sourceLine": 2601,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/pdf?download=1",
           "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
@@ -4426,7 +4453,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1534,
+          "sourceLine": 1536,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -17276,7 +17303,9 @@
       "productionConsumers": [
         "apps/web-admin/src/components/MultiDutySmsStatusPanel.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/contracts/contract-approval-review-action.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -17345,7 +17374,9 @@
       "productionConsumers": [
         "apps/web-admin/src/components/MultiDutySmsStatusPanel.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/contracts/contract-approval-review-action.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {

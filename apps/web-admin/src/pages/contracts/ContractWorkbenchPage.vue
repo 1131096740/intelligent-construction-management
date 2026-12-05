@@ -507,6 +507,7 @@
             :pdf-ready="Boolean(wordEditor?.body?.pdfFileId) && !wordBodyDirty"
             :disabled="editorDisabled || writeLocked || !online || Boolean(wordEditor?.busy) || pendingSaveResult"
             :persist="persistCounterpartyScans"
+            :submit="richApprovalSupported ? submitRichApproval : undefined"
             @download-pdf="wordEditor?.requestPdf(true)"
           />
           <ContractBodyEditor
@@ -1475,6 +1476,9 @@ const showsWordEditor = computed(() => {
   return current.version.status === "draft" && current.version.numericProtocolVersion === 2 ||
     Boolean(current.version.draftData?.richBodyDocument);
 });
+const richApprovalSupported = computed(() =>
+  (workbench.value?.version.draftData?.contractBasics as { relationship?: string } | null | undefined)?.relationship === "inside"
+);
 watch(() => workbench.value?.version.id, (newVersionId, previousVersionId) => {
   if (newVersionId && newVersionId !== previousVersionId && !switchingDocumentMode.value) {
     showLegacyBody.value = false;
@@ -3010,6 +3014,33 @@ async function confirmSubmission() {
     submissionBusy.value = false;
     governanceMutationLocked.value = false;
   }
+}
+
+async function submitRichApproval(counterpartySignedFileIds: string[]) {
+  const current = workbench.value;
+  const body = wordEditor.value?.body;
+  if (!current || !body?.pdfFileId || wordBodyDirty.value || isDirty.value) {
+    throw new Error("请保存合同资料和正文后再提交审批");
+  }
+  governanceMutationLocked.value = true;
+  let submitted: Awaited<ReturnType<typeof submitNow>>;
+  try {
+    submitted = await submitNow({
+      bodySource: "rich_html_pdf",
+      submissionProtocolVersion: 2,
+      expectedRevision: savedRevision.value,
+      documentContentRevision: body.revision,
+      documentContentFingerprint: body.contentSha256,
+      counterpartySignedFileIds
+    });
+  } finally {
+    governanceMutationLocked.value = false;
+  }
+  if (!submitted) throw new Error("合同草稿未能提交，请核对保存状态和编辑权");
+  submissionMessageTone.value = "success";
+  submissionMessage.value = `合同 ${submitted.formalCode} 已提交审批，系统将提醒待办审批人。`;
+  navigationBypass.value = true;
+  await router.push(`/contracts/${current.contract.id}`);
 }
 
 async function checkSubmissionOutcome() {

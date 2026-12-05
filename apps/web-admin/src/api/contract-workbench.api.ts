@@ -688,15 +688,17 @@ export interface ContractDraftSubmissionResult {
   firstSubmittedAt?: string;
 }
 
-export interface ContractDraftV2SubmissionIntent {
+type ContractDraftV2SubmissionContext = {
   expectedRevision: number;
   submissionProtocolVersion: 2;
   documentContentRevision: number;
   documentContentFingerprint: string;
-  generatedDocumentId: string;
-  sourceSha256: string;
-  blanksReviewed: true;
-}
+};
+
+export type ContractDraftV2SubmissionIntent = ContractDraftV2SubmissionContext & (
+  | { bodySource?: "legacy_docx"; generatedDocumentId: string; sourceSha256: string; blanksReviewed: true }
+  | { bodySource: "rich_html_pdf"; counterpartySignedFileIds: string[] }
+);
 
 export type ContractDraftSubmissionPayload =
   | { expectedRevision: number; idempotencyKey: string }
@@ -2608,4 +2610,13 @@ export async function fetchContractRichBodyPdfBlob(contractVersionId: string, do
     blob: await response.blob(),
     fileName: match ? decodeURIComponent(match[1]) : "合同正文.pdf"
   };
+}
+
+export async function fetchContractCounterpartyScan(contractVersionId: string, fileId: string) {
+  const response = await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/counterparty-scans/${encodeURIComponent(fileId)}`);
+  await ensureOk(response, "读取乙方盖章回传件失败");
+  if (!/^(application\/pdf|image\/(jpeg|png|webp))(?:;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("乙方盖章回传件格式不正确，请核对文件");
+  }
+  return response.blob();
 }

@@ -3,7 +3,7 @@ import { PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit } from "..
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { isPendingLegacyContractCutover, readLegacyContractSignature } from "../contract/contract-approval-cutover";
 import { isDeepStrictEqual } from "node:util";
-import { contractPendingApprovalSnapshot } from "../contract/contract-parallel-duty-access";
+import { contractPendingApprovalSnapshot, contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { hasVersionedApprovalNodes, isParallelApprovalRound } from "./parallel-approval-protocol";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { approvalDate as formatDate, approvalDateTime as formatDateTime } from "./approval-date";
@@ -1531,7 +1531,11 @@ export class ApprovalFormService {
       approvalActionSetHash = settlementApprovalActionSetHash([submission, ...logs]);
     }
     const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs, instance.id);
-    const frozenContract = pendingContract?.facts;
+    const submittedContract = instance.businessType === "contract_version" && instance.status === "approved"
+      ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
+    const frozenContract = pendingContract?.facts ??
+      (submittedContract?.bodySource === "rich_html_pdf" && submittedContract.contractVersionId === instance.businessId
+        ? pendingContractFormFacts(submittedContract) : undefined);
     const [businessCode, companyName, expenseClaim] = await Promise.all([
       frozenContract?.code ?? facts?.code ?? this.resolveBusinessCode(prisma, instance.businessType, instance.businessId),
       frozenContract?.companyName ?? facts?.companyName ?? this.resolveCompanyName(prisma, instance.businessType, instance.businessId),

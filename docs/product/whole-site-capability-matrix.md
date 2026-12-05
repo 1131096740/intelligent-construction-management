@@ -6,22 +6,22 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `b34feab48d503448c3966bc32d3f747ada77820f12bc657d06d2d6497b60cb69` |
-| webApiWrappers | ready | `60f5610dca6741c82d30ce67eb31e69a5bad736dfe8d6a106960927e9df7962a` |
-| webPageActions | ready | `baf99d5d0874ea8281714e9b9806a0570d93981bc0f71052fb7c8cd94bbf98ce` |
-| routeUsage | ready | `1a28e01fac057fe28aa2091c0e8139bde84f91c4ac776f5b90b74ef171267198` |
+| nestRoutes | ready | `637011897b0e0de479134bd945289cebce060ab8ed4b81eeabf5dd2f66d11aa6` |
+| webApiWrappers | ready | `030cde6d79a85564f2be2f26d1ea32411b549565b7bf2535d4cbd72bc9634401` |
+| webPageActions | ready | `0536e9e05945402f8e587ca7f8179b5120041fbcbc8401de885212ac5cf9fb33` |
+| routeUsage | ready | `c14a8d4365d793367a93df17cfd4380dce0ce44a057a99b7488403e773c9710f` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 903 |
-| pageRouteCount | 621 |
+| routeCount | 904 |
+| pageRouteCount | 622 |
 | externalTakeoverRouteCount | 70 |
 | exitCandidateRouteCount | 138 |
 | internalTaskRouteCount | 74 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 834 |
+| mainRequestBindingCount | 835 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
@@ -102,6 +102,7 @@
 | GET | /contract-drafts/:contractVersionId/bills/:billKey/template | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#downloadContractDraftBillExcelTemplate | — | not_applicable | — |
 | GET | /contract-drafts/:contractVersionId/document-body | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftBody<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchContractPaperDraftIdentity | — | not_applicable | — |
 | GET | /contract-drafts/:contractVersionId/rich-body | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractRichBody | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/rich-body/counterparty-scans/:fileId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractCounterpartyScan | — | not_applicable | — |
 | GET | /contract-drafts/:contractVersionId/rich-body/pdf | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractRichBodyPdfBlob | — | not_applicable | — |
 | GET | /contract-drafts/:contractVersionId/save-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftSaveResult<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchDirectPendingSaveResult | — | not_applicable | — |
 | GET | /contract-drafts/:contractVersionId/submission-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftSubmissionResult | — | not_applicable | — |

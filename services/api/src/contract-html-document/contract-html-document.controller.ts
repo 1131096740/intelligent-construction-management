@@ -63,6 +63,19 @@ export class ContractHtmlDocumentController {
     return this.documents.generatePdf(id, user.id);
   }
 
+  @Get(":contractVersionId/rich-body/counterparty-scans/:fileId")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async readCounterpartyScan(@Param("contractVersionId", ParseUUIDPipe) id: string, @Param("fileId", ParseUUIDPipe) fileId: string,
+    @CurrentUser() user: AuthenticatedUser, @Query("download") download?: string) {
+    const { buffer, fileName, mimeType } = await this.documents.readCounterpartyScan(id, fileId, user.id);
+    const encoded = encodeURIComponent(fileName).replace(/['()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    return new StreamableFile(buffer, {
+      type: mimeType,
+      disposition: `${download === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encoded}`
+    });
+  }
+
   @Get(":contractVersionId/rich-body/pdf")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")

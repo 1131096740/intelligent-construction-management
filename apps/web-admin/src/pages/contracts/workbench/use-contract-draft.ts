@@ -3168,7 +3168,9 @@ export function useContractDraft(options: UseContractDraftOptions): UseContractD
     const bytes = new TextEncoder().encode(JSON.stringify({ contractVersionId: versionId, actorUserId,
       expectedRevision: intent.expectedRevision, submissionProtocolVersion: intent.submissionProtocolVersion,
       documentContentRevision: intent.documentContentRevision, documentContentFingerprint: intent.documentContentFingerprint,
-      generatedDocumentId: intent.generatedDocumentId, sourceSha256: intent.sourceSha256, blanksReviewed: intent.blanksReviewed }));
+      ...(intent.bodySource === "rich_html_pdf"
+        ? { bodySource: intent.bodySource, counterpartySignedFileIds: intent.counterpartySignedFileIds }
+        : { generatedDocumentId: intent.generatedDocumentId, sourceSha256: intent.sourceSha256, blanksReviewed: intent.blanksReviewed }) }));
     return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(byte => byte.toString(16).padStart(2, "0")).join("");
   }
 
@@ -3195,10 +3197,9 @@ export function useContractDraft(options: UseContractDraftOptions): UseContractD
       const lookup = await fetchContractDraftSubmissionResult(request.contractVersionId, request.idempotencyKey);
       if (pendingSubmissionRequest !== request || request.actorUserId !== options.userId?.() || lookup.status !== "submitted") return null;
       const expected = request.intent;
-      if (!lookup.intent || Object.keys(lookup.intent).length !== 7 ||
-        (Object.keys(expected) as Array<keyof ContractDraftV2SubmissionIntent>).some(key => lookup.intent[key] !== expected[key]) ||
+      if (!lookup.intent || Object.keys(lookup.intent).length !== Object.keys(expected).length ||
         lookup.requestSha256 !== request.requestSha256 ||
-        lookup.requestSha256 !== await submissionRequestSha(request.contractVersionId, actor, expected) ||
+        lookup.requestSha256 !== await submissionRequestSha(request.contractVersionId, actor, lookup.intent) ||
         lookup.result?.contractVersionId !== request.contractVersionId || lookup.result.status !== "in_approval" ||
         typeof lookup.result.approvalInstanceId !== "string" || !lookup.result.approvalInstanceId ||
         typeof lookup.result.formalCode !== "string" || !lookup.result.formalCode.trim() ||
@@ -3228,8 +3229,9 @@ export function useContractDraft(options: UseContractDraftOptions): UseContractD
 
     const expectedRevision = currentRevision.value;
     if (workbench.value?.version.numericProtocolVersion === 2 && (!intent || intent.expectedRevision !== expectedRevision ||
-      intent.documentContentRevision !== workbench.value.version.documentContentRevision ||
-      intent.documentContentFingerprint !== workbench.value.version.documentContentFingerprint)) {
+      (intent.bodySource !== "rich_html_pdf" &&
+        (intent.documentContentRevision !== workbench.value.version.documentContentRevision ||
+          intent.documentContentFingerprint !== workbench.value.version.documentContentFingerprint)))) {
       throw new Error("请先检查当前保存版本的正文和生成文件，再提交审批");
     }
     if (
