@@ -1664,6 +1664,11 @@ describe("SpotProcurementPaymentService", () => {
             roleKeys: ["finance_director"]
           },
           {
+            name: "副总经理",
+            mode: "any",
+            roleKeys: ["deputy_general_manager"]
+          },
+          {
             name: "董事长或总经理审批",
             mode: "any",
             roleKeys: ["chairman", "general_manager"]

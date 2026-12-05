@@ -37,7 +37,7 @@ export class ContractClassificationPreflightService {
    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
    if(!(await this.visibility.visibleProjectIdsInTransaction(tx,actor)).includes(projectId))throw new ForbiddenException("无权预检该项目");
    const roles=(await this.visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-   if(!roles.some(r=>["contract_director","budget_director","finance_director","project_manager","chairman","general_manager"].includes(r)))throw new ForbiddenException("仅项目负责人及专业主管可查看历史口径预检");
+   if(!roles.some(r=>["contract_director","budget_director","finance_director","project_manager","chairman","general_manager","deputy_general_manager"].includes(r)))throw new ForbiddenException("仅项目负责人及专业主管可查看历史口径预检");
    const facts=await tx.operatingFact.findMany({where:{projectId,status:"confirmed",sourceType:{in:TYPES}},include:{impacts:true},take:10001});
    if(facts.length>10000)throw new BadRequestException("历史范围超过预检上限，请分批核对，不能按部分结果认定完整");
    const differences=[];

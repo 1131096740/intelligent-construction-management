@@ -9,6 +9,7 @@ import { formatApiErrorMessage } from "./error-message";
 export const ORGANIZATION_ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "project_manager",
   "contract_director",
   "contract_staff",

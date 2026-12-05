@@ -18,7 +18,7 @@ import type { PreviewRoleRemovalDto } from "./dto/preview-role-removal.dto";
 import { OrganizationService } from "./organization.service";
 
 const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
-const LEADER_ROLE_KEYS = new Set<RoleKey>(["chairman", "general_manager"]);
+const LEADER_ROLE_KEYS = new Set<RoleKey>(["chairman", "general_manager", "deputy_general_manager"]);
 const LEGACY_BUSINESS_TYPES = [
   "contract_version",
   "settlement",

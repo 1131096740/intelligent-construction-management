@@ -71,7 +71,7 @@ export function contractParallelApprovalEpoch(
 
 const CONTRACT_APPROVAL_FORM_READER_ROLES = new Set<RoleKey>([
   "contract_staff", "contract_director", "project_manager", "finance_staff",
-  "finance_director", "comprehensive_director", "chairman", "general_manager"
+  "finance_director", "comprehensive_director", "deputy_general_manager", "chairman", "general_manager"
 ]);
 
 export function contractApprovalFormHasReaderRole(roles: readonly RoleKey[]) {

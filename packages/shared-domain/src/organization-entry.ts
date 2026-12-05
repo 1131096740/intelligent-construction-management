@@ -2,7 +2,7 @@ import type { BusinessEntryFieldDefinition, BusinessEntrySceneDefinition } from 
 import type { RoleKey } from "./roles";
 
 export const ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS: readonly RoleKey[] = [
-  "chairman", "general_manager", "engineering_department_director", "finance_director",
+  "chairman", "general_manager", "deputy_general_manager", "engineering_department_director", "finance_director",
   "contract_director", "budget_director", "material_director", "comprehensive_director", "super_admin"
 ];
 

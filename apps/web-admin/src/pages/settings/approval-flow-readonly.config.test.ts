@@ -48,23 +48,23 @@ describe("approval flow readonly configuration", () => {
     expect(routes).toEqual({
       contract_material_purchase: [
         ["material_director"], ["contract_director"], ["project_manager"],
-        ["finance_director"], ["chairman", "general_manager"]
+        ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_equipment_rental: [
         ["material_director"], ["contract_director"], ["project_manager"],
-        ["finance_director"], ["chairman", "general_manager"]
+        ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_labor_subcontract: [
         ["engineering_director"], ["contract_director"], ["project_manager"],
-        ["finance_director"], ["chairman", "general_manager"]
+        ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_professional_subcontract: [
         ["engineering_director"], ["contract_director"], ["project_manager"],
-        ["finance_director"], ["chairman", "general_manager"]
+        ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ],
       contract_generic_contract: [
         ["comprehensive_director"], ["contract_director"], ["project_manager"],
-        ["finance_director"], ["chairman", "general_manager"]
+        ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
       ]
     });
     expect(JSON.stringify(routes.contract_generic_contract)).toContain("comprehensive_director");
@@ -78,6 +78,7 @@ describe("approval flow readonly configuration", () => {
 
     expect(settlementRoleKeys).not.toContain("chairman");
     expect(settlementRoleKeys).not.toContain("general_manager");
+    expect(settlementRoleKeys).not.toContain("deputy_general_manager");
   });
 
   it("keeps contract director as the sole cost-control checkpoint for settlements", () => {
@@ -118,6 +119,7 @@ describe("approval flow readonly configuration", () => {
       ["comprehensive_director"],
       ["project_manager"],
       ["finance_director"],
+      ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
   });
@@ -129,6 +131,7 @@ describe("approval flow readonly configuration", () => {
       ["contract_director"],
       ["project_manager"],
       ["finance_director"],
+      ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
     expect(change?.title).toBe("合同变更审批");
@@ -143,13 +146,13 @@ describe("approval flow readonly configuration", () => {
     ]);
     expect(roles("spot_procurement")).toEqual([["material_director"], ["project_manager"]]);
     expect(roles("spot_procurement_payment")).toEqual([
-      ["material_director"], ["project_manager"], ["finance_director"], ["chairman", "general_manager"]
+      ["material_director"], ["project_manager"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
     ]);
     expect(roles("expense_claim_project")).toEqual([
-      ["comprehensive_director"], ["project_manager"], ["finance_director"], ["chairman", "general_manager"]
+      ["comprehensive_director"], ["project_manager"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
     ]);
     expect(roles("expense_claim_no_project")).toEqual([
-      ["comprehensive_director"], ["employee"], ["finance_director"], ["chairman", "general_manager"]
+      ["comprehensive_director"], ["employee"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
     ]);
   });
 
@@ -157,5 +160,6 @@ describe("approval flow readonly configuration", () => {
     expect(modeLabel("all")).toBe("会签");
     expect(modeLabel("any")).toBe("或签");
     expect(roleNames(["contract_director", "budget_director"])).toBe("合同部主管、预算部主管");
+    expect(roleNames(["deputy_general_manager"])).toBe("副总经理");
   });
 });

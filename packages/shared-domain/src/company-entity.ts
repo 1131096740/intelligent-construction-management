@@ -14,5 +14,6 @@ export const COMPANY_ENTITY_READER_ROLES = [
   "finance_staff",
   "finance_director",
   "chairman",
-  "general_manager"
+  "general_manager",
+  "deputy_general_manager"
 ] as const satisfies readonly RoleKey[];

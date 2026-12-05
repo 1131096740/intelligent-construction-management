@@ -64,6 +64,7 @@ export type SpotProcurementPaymentFormInput = {
     comprehensiveDirector: ApprovalSignature;
     projectManager: ApprovalSignature;
     financeDirector: ApprovalSignature;
+    deputyGeneralManager?: ApprovalSignature;
     finalApprover: ApprovalSignature;
   };
   watermark?: string[];

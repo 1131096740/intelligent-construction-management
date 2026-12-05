@@ -120,7 +120,7 @@ export function contractChangeVersionsReadModel(
       amountCents: moneyCentsToApi(version.amountCents),
       approvalRoute: historicalRoute?.roles ?? (
         changeType === "change" && !historicalChangeRouteMissing
-          ? ["contract_director", "project_manager", "finance_director", "chairman_or_general_manager"]
+          ? ["contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman_or_general_manager"]
           : changeType === "change" || changeType === "supplement"
             ? []
             : ["chairman_or_general_manager"]

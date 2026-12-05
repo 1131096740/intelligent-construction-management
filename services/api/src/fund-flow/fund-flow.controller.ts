@@ -15,6 +15,7 @@ export const FUND_FLOW_READ_POSITION_KEYS = [
   "finance_director",
   "comprehensive_director",
   "general_manager",
+  "deputy_general_manager",
   "chairman",
   "project_manager"
 ] as const;
