@@ -316,6 +316,8 @@ export interface ContractDraftAttachmentModel {
   slotKey: string;
   fileId: string;
   displayOrder: number;
+  originalName?: string;
+  sizeBytes?: number;
   [key: string]: unknown;
 }
 
@@ -1327,13 +1329,15 @@ export function uploadContractWorkbenchPrivateFile(
   file: Blob,
   fileName: string,
   idempotencyKey?: string,
-  options?: GuardedRequestOptions
+  options?: GuardedRequestOptions,
+  slotKey?: "counterparty_signed"
 ) {
   const form = new FormData();
   form.append("file", file, fileName);
   if (idempotencyKey !== undefined) {
     form.append("idempotencyKey", idempotencyKey);
   }
+  if (slotKey) form.append("slotKey", slotKey);
   return postForm<PrivateFileReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/files`,
     form,

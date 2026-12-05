@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "59160b8b97fe74b9848637c8fc562e59e993930365ab1eeb264342ab71b2600d",
+      "sha256": "60f5610dca6741c82d30ce67eb31e69a5bad736dfe8d6a106960927e9df7962a",
       "status": "ready",
       "summary": {
         "apiModuleCount": 56,
@@ -42,29 +42,29 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "57d4667c28a5c8d9884592d55fa9781d1d3ebe447b37af2733478ce823e2cdfa",
+      "sha256": "baf99d5d0874ea8281714e9b9806a0570d93981bc0f71052fb7c8cd94bbf98ce",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 438,
+        "registeredActionCount": 439,
         "pageActionCount": 108,
-        "backgroundActionCount": 330,
-        "reachableVueFileCount": 238,
+        "backgroundActionCount": 331,
+        "reachableVueFileCount": 239,
         "routeRootCount": 82,
-        "totalVueFileCount": 258,
-        "parsedVueFileCount": 258,
-        "reachableProductionModuleCount": 411,
-        "templateEventDirectiveCount": 1562,
+        "totalVueFileCount": 259,
+        "parsedVueFileCount": 259,
+        "reachableProductionModuleCount": 412,
+        "templateEventDirectiveCount": 1566,
         "propCallbackDirectiveCount": 8,
-        "coveredProductionMutationConsumerCount": 429,
-        "candidateProductionMutationConsumerCount": 429,
-        "acceptedProductionMutationConsumerCount": 429,
-        "productionMutationConsumerPairCount": 429,
+        "coveredProductionMutationConsumerCount": 430,
+        "candidateProductionMutationConsumerCount": 430,
+        "acceptedProductionMutationConsumerCount": 430,
+        "productionMutationConsumerPairCount": 430,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "260b460af467cd2842930ac9af290715f4cbffc099a0754dec9a6ff599830b95",
+      "sha256": "1a28e01fac057fe28aa2091c0e8139bde84f91c4ac776f5b90b74ef171267198",
       "status": "ready",
       "summary": {
         "routeCount": 903,
@@ -104,12 +104,12 @@
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 438,
-    "actionBindingCount": 540,
-    "acceptedActionBindingCount": 496,
+    "registeredActionCount": 439,
+    "actionBindingCount": 541,
+    "acceptedActionBindingCount": 497,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 429,
-    "coveredProductionMutationConsumerPairCount": 429,
+    "productionMutationConsumerPairCount": 430,
+    "coveredProductionMutationConsumerPairCount": 430,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -2940,6 +2940,7 @@
           "normalizedKey": "GET /contract-drafts/:param/rich-body/pdf",
           "bodyKind": "none",
           "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
           ],
           "testConsumers": []
@@ -3125,6 +3126,7 @@
             "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+            "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
           ],
           "testConsumers": [
@@ -22935,6 +22937,7 @@
             "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
             "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+            "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
           ],
           "testConsumers": [
@@ -23043,6 +23046,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "contract-draft.rich-body.counterparty-scan",
+          "bindingIndex": 0,
+          "identity": "contract-draft.rich-body.counterparty-scan\u0000apps/web-admin/src/api/contract-workbench.api.ts\u0000uploadContractWorkbenchPrivateFile\u0000POST\u0000POST /contract-drafts/:param/files\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.draftOperationAvailableActions",
+            "key": "upload_contract_workbench_private_file",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "wrapper": "uploadContractWorkbenchPrivateFile",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue"
           ],
           "causalVerified": true,
           "accepted": true,

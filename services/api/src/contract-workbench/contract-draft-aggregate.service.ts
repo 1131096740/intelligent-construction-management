@@ -48,6 +48,10 @@ import type {
   SaveContractDraftAggregateDto,
   SaveContractDraftAttachmentDto
 } from "./dto/contract-workbench.dto";
+import {
+  CONTRACT_COUNTERPARTY_SCAN_LIMIT, CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES, CONTRACT_COUNTERPARTY_SCAN_SLOT,
+  contractCounterpartyScanObjectPrefix, isContractCounterpartyScan
+} from "../file/contract-rich-body-file";
 
 function publicSaveSnapshot(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -64,6 +68,7 @@ interface ContractDraftPrivateFileUploadInput {
   sizeBytes: number;
   buffer: Buffer;
   idempotencyKey?: string;
+  slotKey?: typeof CONTRACT_COUNTERPARTY_SCAN_SLOT;
 }
 
 @Injectable()
@@ -145,6 +150,13 @@ export class ContractDraftAggregateService {
         where: { contractVersionId }
       })
     ]);
+    const scanIds = attachments.filter(attachment => attachment.slotKey === CONTRACT_COUNTERPARTY_SCAN_SLOT)
+      .map(attachment => attachment.fileId);
+    const scans = scanIds.length ? await this.prisma.fileObject.findMany({
+      where: { id: { in: scanIds }, storageStatus: "active", objectKey: { startsWith: contractCounterpartyScanObjectPrefix(contractVersionId) } },
+      select: { id: true, originalName: true, mimeType: true, sizeBytes: true }
+    }) : [];
+    const scansById = new Map(scans.map(file => [file.id, file]));
     const now = new Date();
     const leaseExpired = lease ? lease.expiresAt.getTime() <= now.getTime() : false;
     const holder = lease && !leaseExpired
@@ -267,7 +279,10 @@ export class ContractDraftAggregateService {
         definition: CONTRACT_BASIC_ENTRY_DEFINITION,
         values: contractBasicEntryValues(version.draftData)
       },
-      attachments,
+      attachments: attachments.map(attachment => {
+        const file = scansById.get(attachment.fileId);
+        return file ? { ...attachment, originalName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes } : attachment;
+      }),
       draftOperationAvailableActions: upwardSaveReady
         ? [...UPWARD_PENDING_SAVE_ACTIONS]
         : draftOperationAvailableActions,
@@ -318,6 +333,10 @@ export class ContractDraftAggregateService {
     actorUserId: string,
     input: ContractDraftPrivateFileUploadInput
   ) {
+    const { slotKey, ...file } = input;
+    if (slotKey && !isContractCounterpartyScan(file.mimeType, file.buffer)) {
+      throw new BadRequestException("乙方盖章回传件须为有效的 PDF、JPG、PNG 或 WebP 文件");
+    }
     await this.prisma.$transaction(async (tx) => {
       const mutationBoundary = await lockContractDraftMutationBoundary(
         tx,
@@ -349,10 +368,13 @@ export class ContractDraftAggregateService {
       }
       if (isUpwardDirectPendingDraft(version.draftData)) await qualifyUpwardPendingSave(tx);
       else if (hasDirectSigningInput(version.draftData)) await assertDirectPendingSourceQualification(tx);
+      if (slotKey && (version.versionNo !== 1 || version.changeType !== "original" || contract.source !== "system" ||
+        hasDirectSigningInput(version.draftData))) throw new ConflictException("当前合同不能上传乙方盖章回传件");
     });
 
     return this.files.uploadPrivateFile({
-      ...input,
+      ...file,
+      ...(slotKey ? { contractCounterpartyScanVersionId: contractVersionId } : {}),
       uploadedByUserId: actorUserId
     });
   }
@@ -689,6 +711,20 @@ export class ContractDraftAggregateService {
           input.attachments.map((attachment) => attachment.fileId),
           actorUserId
         );
+        const scans = input.attachments.filter(attachment => attachment.slotKey === CONTRACT_COUNTERPARTY_SCAN_SLOT);
+        if (scans.length) {
+          const ids = [...new Set(scans.map(attachment => attachment.fileId))];
+          if (scans.length > CONTRACT_COUNTERPARTY_SCAN_LIMIT || ids.length !== scans.length ||
+            input.attachments.some(attachment => attachment.slotKey !== CONTRACT_COUNTERPARTY_SCAN_SLOT && ids.includes(attachment.fileId))) {
+            throw new BadRequestException("乙方盖章回传件最多 20 份，每份只能添加一次");
+          }
+          const validFiles = await tx.fileObject.count({ where: {
+            id: { in: ids }, uploadedByUserId: actorUserId, storageStatus: "active",
+            objectKey: { startsWith: contractCounterpartyScanObjectPrefix(contractVersionId) },
+            mimeType: { in: CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES }
+          } });
+          if (validFiles !== ids.length) throw new BadRequestException("请在当前合同中重新上传乙方盖章回传件");
+        }
 
         const effectiveChangedSections = new Set<string>();
         const billRevisions: Record<string, number> = {};

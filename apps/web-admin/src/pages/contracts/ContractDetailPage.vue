@@ -29,6 +29,14 @@
           :open-requested="route.query.signedChange === '1'"
         />
         <t-button
+          v-if="contractDetail?.richBodyDocument"
+          variant="outline"
+          :loading="richBodyDownloadBusy"
+          @click="downloadRichBody"
+        >
+          下载合同正文 PDF
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadContractDetail"
@@ -1148,6 +1156,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
   confirmMutuallySignedContract,
@@ -1161,6 +1170,7 @@ import {
   fetchApprovalDelegationUserOptions,
   fetchContractDetail,
   generateContractPdfArchive,
+  saveBlob,
   getPrivateFileDownloadTicketCapability,
   prepareContractApprovalWithdrawalAction,
   prepareContractApprovalReviewAction,
@@ -1564,6 +1574,24 @@ const finalConfirmationOptions = [
 const finalConfirmationKeys = finalConfirmationOptions.map((item) => item.value);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
 const archiveActionBusy = ref("");
+const richBodyDownloadBusy = ref(false);
+async function downloadRichBody() {
+  const versionId = contractDetail.value?.contractVersionId;
+  const actor = auth.user?.id;
+  if (!versionId || richBodyDownloadBusy.value) return;
+  richBodyDownloadBusy.value = true;
+  try {
+    const { blob, fileName } = await fetchContractRichBodyPdfBlob(versionId, true);
+    if (contractDetail.value?.contractVersionId === versionId && auth.user?.id === actor) saveBlob(blob, fileName);
+  } catch (error) {
+    if (contractDetail.value?.contractVersionId === versionId && auth.user?.id === actor) {
+      archiveActionMessageTone.value = "danger";
+      archiveActionMessage.value = formatUnknownApiError(error, "合同正文 PDF 下载失败，请重试");
+    }
+  } finally {
+    richBodyDownloadBusy.value = false;
+  }
+}
 const v2LifecycleLocked = ref(false);
 const v2ConfirmedReceipt = ref<(ContractSigningCompletion & { routeContractId: string }) | null>(null);
 const v2ConfirmedRefreshWarning = computed(() => {

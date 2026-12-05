@@ -273,7 +273,14 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
     if (!body.value) return;
     await run(download ? "download" : "preview", async () => {
       if (!await persistBody()) return false;
-      if (editable.value) await generateRichBodyPdfWithCapability(props.contractVersionId);
+      if (editable.value) {
+        const pdf = await generateRichBodyPdfWithCapability(props.contractVersionId);
+        const current = body.value;
+        if (current && pdf?.contentSha256 === current.contentSha256) {
+          body.value = { ...current, pdfFileId: pdf.pdfFileId, pdfSha256: pdf.pdfSha256,
+            pdfFileName: pdf.fileName, pdfSizeBytes: pdf.sizeBytes };
+        }
+      }
       if (!alive) return false;
       const file = await fetchContractRichBodyPdfBlob(props.contractVersionId, download);
       if (!alive) return false;

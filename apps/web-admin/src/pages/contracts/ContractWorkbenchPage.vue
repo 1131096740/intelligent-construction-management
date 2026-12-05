@@ -497,6 +497,18 @@
             @dirty-change="wordBodyDirty = $event"
             @saved="recordSavedRichBody"
           />
+          <ContractRichApprovalSubmitPanel
+            v-if="showsWordEditor && !showLegacyBody && workbench?.version.status === 'draft' && canEdit"
+            :key="workbench.version.id"
+            :contract-version-id="workbench.version.id"
+            :attachments="aggregateModel.attachments"
+            :form-saved="savedRevision > 0 && !isDirty"
+            :body-saved="Boolean(wordEditor?.body)"
+            :pdf-ready="Boolean(wordEditor?.body?.pdfFileId) && !wordBodyDirty"
+            :disabled="editorDisabled || writeLocked || !online || Boolean(wordEditor?.busy) || pendingSaveResult"
+            :persist="persistCounterpartyScans"
+            @download-pdf="wordEditor?.requestPdf(true)"
+          />
           <ContractBodyEditor
             v-if="(!showsWordEditor || showLegacyBody) && workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
             :contract-version-id="workbench.version.id"
@@ -1279,6 +1291,7 @@ import ContractClausesSection from "./workbench/ContractClausesSection.vue";
 import ContractDocumentCanvas from "./workbench/ContractDocumentCanvas.vue";
 import ContractBodyEditor from "./workbench/ContractBodyEditor.vue";
 import ContractWordEditor from "./workbench/ContractWordEditor.vue";
+import ContractRichApprovalSubmitPanel from "./workbench/ContractRichApprovalSubmitPanel.vue";
 import ContractDocumentsSection from "./workbench/ContractDocumentsSection.vue";
 import {
   contractWorkbenchNavigationPrompt,
@@ -1503,6 +1516,16 @@ function recordSavedRichBody(document: { revision: number }) {
   bodyBlankReviewReceipt.value = null;
   selectedSubmissionDocumentId.value = "";
   submissionDocumentOptions.value = [];
+}
+
+async function persistCounterpartyScans(scans: ContractDraftAttachmentModel[]) {
+  if (editorDisabled.value || writeLocked.value || !online.value) return false;
+  aggregateModel.attachments = [
+    ...aggregateModel.attachments.filter(attachment => attachment.slotKey !== "counterparty_signed"),
+    ...scans
+  ];
+  markDirty("attachments");
+  return saveNow();
 }
 
 const navigationState = computed(() => ({

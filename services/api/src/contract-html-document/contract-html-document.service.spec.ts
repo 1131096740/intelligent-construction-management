@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { ContractVersion, Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 import { ContractHtmlDocumentService } from "./contract-html-document.service";
 import { readRichBodyDocument } from "./contract-html-document.types";
 import { contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
@@ -55,7 +56,7 @@ function fixture() {
       const file = {
         id, originalName: input.originalName, sizeBytes: input.sizeBytes, mimeType: input.mimeType,
         storageStatus: "active", objectKey: `${contractRichBodyObjectPrefix(input.contractRichBodyVersionId)}${id}.pdf`,
-        contentSha256: "3".repeat(64)
+        contentSha256: createHash("sha256").update(PDF).digest("hex")
       };
       stored[id] = file;
       return file;
@@ -109,7 +110,7 @@ describe("在线合同正文服务", () => {
     const { service, version, files, audit, pdf, read } = fixture();
     await service.generate(ID, OWNER, {});
     const first = await service.generatePdf(ID, OWNER);
-    expect(first).toMatchObject({ pdfFileId: "1", pdfSha256: first.contentSha256, revision: 8 });
+    expect(first).toMatchObject({ pdfFileId: "1", pdfSha256: createHash("sha256").update(PDF).digest("hex"), revision: 8 });
     expect(await service.generatePdf(ID, OWNER)).toEqual(first);
     expect(files.uploadPrivateFile).toHaveBeenCalledTimes(1);
     expect(pdf.render).toHaveBeenCalledTimes(1);
@@ -131,6 +132,18 @@ describe("在线合同正文服务", () => {
     ]);
     read.assertCanReadVersionFile.mockRejectedValueOnce(new ForbiddenException());
     await expect(service.readPdf(ID, "无权人员")).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("读取旧缓存时返回真实 PDF 字节摘要，复用原私有文件", async () => {
+    const { service, version, files } = fixture();
+    await service.generate(ID, OWNER, {});
+    const pdf = await service.generatePdf(ID, OWNER);
+    version.draftData = {
+      ...version.draftData as Prisma.JsonObject,
+      richBodyDocument: { ...readRichBodyDocument(version.draftData)!, pdfSha256: pdf.contentSha256 }
+    };
+    expect(await service.generatePdf(ID, OWNER)).toEqual(pdf);
+    expect(files.uploadPrivateFile).toHaveBeenCalledTimes(1);
   });
 
   it("正文在打印期间变化时不绑定旧文件，冻结后的首次读取不改写合同", async () => {

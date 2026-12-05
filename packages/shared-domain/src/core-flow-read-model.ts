@@ -276,6 +276,7 @@ export type ContractV2LifecycleReadModel = {
 
 export interface ContractDetailReadModel {
   v2Lifecycle?: ContractV2LifecycleReadModel;
+  richBodyDocument?: { title: string; revision: number; pdfFileName: string };
   businessEntrySubmissions?: Array<{
     approvalInstanceId: string;
     snapshot: import("./business-entry-definition").BusinessEntryFrozenSnapshot;

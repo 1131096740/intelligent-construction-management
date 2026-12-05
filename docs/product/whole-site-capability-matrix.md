@@ -7,9 +7,9 @@
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
 | nestRoutes | ready | `b34feab48d503448c3966bc32d3f747ada77820f12bc657d06d2d6497b60cb69` |
-| webApiWrappers | ready | `59160b8b97fe74b9848637c8fc562e59e993930365ab1eeb264342ab71b2600d` |
-| webPageActions | ready | `57d4667c28a5c8d9884592d55fa9781d1d3ebe447b37af2733478ce823e2cdfa` |
-| routeUsage | ready | `260b460af467cd2842930ac9af290715f4cbffc099a0754dec9a6ff599830b95` |
+| webApiWrappers | ready | `60f5610dca6741c82d30ce67eb31e69a5bad736dfe8d6a106960927e9df7962a` |
+| webPageActions | ready | `baf99d5d0874ea8281714e9b9806a0570d93981bc0f71052fb7c8cd94bbf98ce` |
+| routeUsage | ready | `1a28e01fac057fe28aa2091c0e8139bde84f91c4ac776f5b90b74ef171267198` |
 
 ## 汇总
 
@@ -26,12 +26,12 @@
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 438 |
-| actionBindingCount | 540 |
-| acceptedActionBindingCount | 496 |
+| registeredActionCount | 439 |
+| actionBindingCount | 541 |
+| acceptedActionBindingCount | 497 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 429 |
-| coveredProductionMutationConsumerPairCount | 429 |
+| productionMutationConsumerPairCount | 430 |
+| coveredProductionMutationConsumerPairCount | 430 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -477,7 +477,7 @@
 | POST | /contract-drafts/:contractVersionId/edit-lease | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#acquireContractDraftEditLease | contract-draft.lease-acquire | covered | — |
 | POST | /contract-drafts/:contractVersionId/edit-lease/heartbeat | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#heartbeatContractDraftEditLease | contract-draft.lease-heartbeat | covered | — |
 | POST | /contract-drafts/:contractVersionId/edit-lease/takeover | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#takeOverContractDraftEditLease | contract-draft.lease-takeover | covered | — |
-| POST | /contract-drafts/:contractVersionId/files | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#uploadContractWorkbenchPrivateFile | contract-authorization.upload-file<br>contract-bill-import.upload-file<br>contract-counterparty-signed.upload-private-file<br>contract-document.upload-file<br>contract-party.upload-file | covered | — |
+| POST | /contract-drafts/:contractVersionId/files | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#uploadContractWorkbenchPrivateFile | contract-authorization.upload-file<br>contract-bill-import.upload-file<br>contract-counterparty-signed.upload-private-file<br>contract-document.upload-file<br>contract-draft.rich-body.counterparty-scan<br>contract-party.upload-file | covered | — |
 | POST | /contract-drafts/:contractVersionId/preview-generation | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDraftPreview | contract-draft.body-paper-generate<br>contract-draft.preview-queue | covered | — |
 | POST | /contract-drafts/:contractVersionId/rich-body/generate | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#generateContractRichBody | contract-draft.rich-body.generate | covered | — |
 | POST | /contract-drafts/:contractVersionId/rich-body/pdf | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#generateContractRichBodyPdf | contract-draft.rich-body.pdf | covered | — |

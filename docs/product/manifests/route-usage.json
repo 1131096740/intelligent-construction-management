@@ -2653,6 +2653,7 @@
             "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
             "normalizedKey": "GET /contract-drafts/:param/rich-body/pdf",
             "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
               "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
             ]
           }
@@ -2823,6 +2824,7 @@
               "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
               "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
               "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+              "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
               "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
             ]
           },
@@ -18565,6 +18567,7 @@
               "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
               "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
               "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+              "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
               "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
             ]
           }

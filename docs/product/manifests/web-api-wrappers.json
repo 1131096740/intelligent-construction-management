@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 442,
-    "reachableProductionModuleCount": 411
+    "productionModuleCount": 443,
+    "reachableProductionModuleCount": 412
   },
   "wrappers": [
     {
@@ -3679,7 +3679,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2455,
+          "sourceLine": 2459,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -3709,7 +3709,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2455,
+          "sourceLine": 2459,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -3806,7 +3806,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2012,
+          "sourceLine": 2016,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -3887,7 +3887,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2455,
+          "sourceLine": 2459,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/export",
           "normalizedPath": "/contract-drafts/:param/bills/:param/export",
@@ -4058,6 +4058,7 @@
         "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
         "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+        "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
       ],
       "unreachableConsumers": [
@@ -4253,7 +4254,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2595,
+          "sourceLine": 2599,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/pdf?download=1",
           "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
@@ -4267,6 +4268,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
       ],
       "testConsumers": [],
@@ -4424,7 +4426,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1530,
+          "sourceLine": 1534,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -5977,6 +5979,7 @@
         "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
         "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
+        "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
       ],
       "unreachableConsumers": [
@@ -11861,6 +11864,7 @@
       "requests": [],
       "productionConsumers": [
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"

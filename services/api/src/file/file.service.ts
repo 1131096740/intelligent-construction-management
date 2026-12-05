@@ -1,4 +1,4 @@
-import { contractRichBodyObjectPrefix, isContractRichBodyObjectKey } from "./contract-rich-body-file";
+import { contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
@@ -73,6 +73,7 @@ export interface UploadPrivateFileInput {
   idempotencyKey?: string;
   signedSettlementProjectId?: string;
   contractRichBodyVersionId?: string;
+  contractCounterpartyScanVersionId?: string;
   approvalFormGenerationClaim?: {
     approvalInstanceId: string;
     claimToken: string;
@@ -919,7 +920,9 @@ export class FileService {
       throw new BadRequestException("上传文件超过系统限制，请压缩后重新上传或联系管理员");
     }
 
-    if (!ALLOWED_EXTENSIONS.has(extname(input.originalName).toLowerCase())) {
+    const extension = extname(input.originalName).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(extension) &&
+      !(input.contractCounterpartyScanVersionId && input.mimeType === "image/webp" && extension === ".webp")) {
       throw new BadRequestException("文件格式不支持，请上传 PDF、Word、Excel 或图片资料");
     }
 
@@ -950,11 +953,18 @@ export class FileService {
       ? null
       : signedSettlementUploadPrefix(input.signedSettlementProjectId);
     const richBodyVersionId = input.contractRichBodyVersionId;
+    const scanVersionId = input.contractCounterpartyScanVersionId;
     if (richBodyVersionId && !UUID_V4_PATTERN.test(richBodyVersionId)) {
       throw new BadRequestException("合同正文文件来源不正确");
     }
+    if (scanVersionId && !UUID_V4_PATTERN.test(scanVersionId)) {
+      throw new BadRequestException("乙方盖章回传件的合同版本不正确");
+    }
+    const scanPrefix = scanVersionId ? contractCounterpartyScanObjectPrefix(scanVersionId) : null;
     const objectKey = richBodyVersionId
       ? `${contractRichBodyObjectPrefix(richBodyVersionId)}${randomUUID()}.pdf`
+      : scanPrefix
+      ? `${scanPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : signedSettlementPrefix
       ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : settlementClaimToken
@@ -975,7 +985,8 @@ export class FileService {
       file.contentSha256 === contentSha256 &&
       file.storageStatus === "active" &&
       file.supersedesFileObjectId === null &&
-      (signedSettlementPrefix ? file.objectKey.startsWith(signedSettlementPrefix) : !isSignedSettlementObjectKey(file.objectKey));
+      (signedSettlementPrefix ? file.objectKey.startsWith(signedSettlementPrefix) : !isSignedSettlementObjectKey(file.objectKey)) &&
+      (scanPrefix ? file.objectKey.startsWith(scanPrefix) : !file.objectKey.startsWith("uploads/contract-counterparty-scan/"));
 
     if (idempotencyKey) {
       const existing = await this.prisma.fileObject.findUnique({

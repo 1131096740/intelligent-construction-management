@@ -186,7 +186,7 @@ function retainToolbarSelection(event: MouseEvent) {
   event.preventDefault();
 }
 
-defineExpose({ saveBody });
+defineExpose({ saveBody, requestPdf, body, busy });
 </script>
 
 <style scoped>

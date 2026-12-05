@@ -784,7 +784,8 @@ function aggregateModelFromWorkbench(
     attachments: workbench.attachments.map((attachment) => ({
       slotKey: attachment.slotKey,
       fileId: attachment.fileId,
-      displayOrder: attachment.displayOrder
+      displayOrder: attachment.displayOrder,
+      ...(attachment.originalName ? { originalName: attachment.originalName, sizeBytes: attachment.sizeBytes } : {})
     })),
     negotiationDocuments: {
       ...(typeof references["selectedNegotiationRoundId"] === "string"

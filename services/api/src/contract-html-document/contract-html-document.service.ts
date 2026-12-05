@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma, type Contract, type ContractVersion, type FileObject } from "@prisma/client";
+import { createHash } from "node:crypto";
 import { canPerform, resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -185,7 +186,7 @@ export class ContractHtmlDocumentService {
       throw new ConflictException("合同正文无法核对，请重新保存后再生成 PDF");
     }
     const cached = await this.readCachedPdf(id, document);
-    if (cached) return { document, buffer: cached };
+    if (cached) return cached;
 
     const buffer = await this.pdf.render(clean.html);
     if (!snapshot.persist) return { document, buffer };
@@ -204,7 +205,7 @@ export class ContractHtmlDocumentService {
         // Another instance may have published this PDF while Chromium was running.
         if (current.pdfFileId !== document.pdfFileId && await this.activePdfFile(tx, id, current)) return current;
         const withPdf = {
-          ...current, pdfFileId: file.id, pdfSha256: current.contentSha256,
+          ...current, pdfFileId: file.id, pdfSha256: file.contentSha256,
           pdfFileName: file.originalName, pdfSizeBytes: file.sizeBytes
         };
         await tx.contractVersion.update({
@@ -224,14 +225,14 @@ export class ContractHtmlDocumentService {
       await this.discard(file.id);
       const winner = await this.readCachedPdf(id, attached);
       if (!winner) throw contentChanged();
-      return { document: attached, buffer: winner };
+      return winner;
     }
     if (document.pdfFileId) await this.discard(document.pdfFileId);
     return { document: attached, buffer };
   }
 
   private async activePdfFile(tx: Pick<Tx, "fileObject">, versionId: string, doc: ContractRichBodyDocument) {
-    if (!doc.pdfFileId || doc.pdfSha256 !== doc.contentSha256) return null;
+    if (!doc.pdfFileId) return null;
     const file = await tx.fileObject.findUnique({ where: { id: doc.pdfFileId } });
     return this.isBoundPdf(file, versionId, doc) ? file : null;
   }
@@ -239,7 +240,9 @@ export class ContractHtmlDocumentService {
   private isBoundPdf(file: FileObject | null, versionId: string, doc: ContractRichBodyDocument) {
     return file?.storageStatus === "active" && file.mimeType === "application/pdf" &&
       file.objectKey.startsWith(contractRichBodyObjectPrefix(versionId)) &&
-      file.originalName === doc.pdfFileName && file.sizeBytes === doc.pdfSizeBytes && Boolean(file.contentSha256);
+      file.originalName === doc.pdfFileName && file.sizeBytes === doc.pdfSizeBytes &&
+      /^[a-f0-9]{64}$/u.test(file.contentSha256 ?? "") &&
+      (file.contentSha256 === doc.pdfSha256 || doc.pdfSha256 === doc.contentSha256);
   }
 
   private async readCachedPdf(id: string, doc: ContractRichBodyDocument) {
@@ -247,7 +250,9 @@ export class ContractHtmlDocumentService {
     if (!file) return null;
     try {
       const stored = await this.files.getFileBuffer(file.id);
-      return this.isBoundPdf(stored.file, id, doc) && stored.buffer.length === file.sizeBytes ? stored.buffer : null;
+      if (!this.isBoundPdf(stored.file, id, doc) || stored.buffer.length !== file.sizeBytes ||
+        createHash("sha256").update(stored.buffer).digest("hex") !== file.contentSha256) return null;
+      return { document: { ...doc, pdfSha256: file.contentSha256 }, buffer: stored.buffer };
     } catch {
       this.logger.warn("已生成的合同正文 PDF 无法读取，将重新生成");
       return null;

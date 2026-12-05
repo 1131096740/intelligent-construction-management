@@ -33,6 +33,14 @@ import {
   IsRequiredText
 } from "../../validation/static-field-validation";
 import { API_VALIDATION_ERROR_CODE } from "../../validation/api-validation";
+import { UploadPrivateFileDto } from "../../file/dto/upload-private-file.dto";
+import { CONTRACT_COUNTERPARTY_SCAN_SLOT } from "../../file/contract-rich-body-file";
+
+export class UploadContractDraftFileDto extends UploadPrivateFileDto {
+  @IsOptional()
+  @IsIn([CONTRACT_COUNTERPARTY_SCAN_SLOT])
+  slotKey?: typeof CONTRACT_COUNTERPARTY_SCAN_SLOT;
+}
 
 export class SaveContractTaxFactsDto {
   @ValidateIf((_object, value) => value !== null)

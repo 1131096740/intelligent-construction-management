@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 425,
+    "activeBusinessActionCount": 426,
     "technicalActionCount": 9,
-    "activeBindingCount": 526,
+    "activeBindingCount": 527,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -1194,6 +1194,23 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "PUT /contract-drafts/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.counterparty-scan",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/files"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

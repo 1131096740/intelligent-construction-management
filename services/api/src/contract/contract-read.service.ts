@@ -11,6 +11,7 @@ import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../aut
 import { Prisma } from "@prisma/client";
 import { assertContractDraftNumericProtocol } from "../contract-workbench/contract-draft-numeric-protocol";
 import { businessAmountFromLegacyCents, downstreamContractRelationship, sumBusinessAmounts, CONTRACT_RELATIONSHIP_LABELS, type ContractSigningIdentity } from "@jiangkong/shared-domain";
+import { readRichBodyDocument } from "../contract-html-document/contract-html-document.types";
 import {
   BadRequestException,
   ConflictException,
@@ -1829,6 +1830,16 @@ export class ContractReadService {
       financialReadModel.summary = [];
       financialReadModel.calculationNote = "仅展示本人发起或参与的结算及付款记录；因资料权限范围有限，不展示汇总余额，请由有权岗位核对。";
     }
+    const richBody = readRichBodyDocument(version.draftData);
+    let richBodyDocument: ContractDetailReadModel["richBodyDocument"];
+    if (richBody?.pdfFileId && richBody.pdfFileName && actorUserId) {
+      try {
+        await this.assertCanReadVersionFile(this.prisma, version.id, actorUserId);
+        richBodyDocument = { title: richBody.title, revision: richBody.revision, pdfFileName: richBody.pdfFileName };
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
     return {
       businessEntrySubmissions,
       id: directPending ? contract.id : contractCode,
@@ -1884,6 +1895,7 @@ export class ContractReadService {
       settlementBlockMessage: this.settlementBlockMessage(version.status, contract.contractTypeKey),
       settlementPayment: financialReadModel,
       archiveFiles: contractArchiveFiles,
+      ...(richBodyDocument ? { richBodyDocument } : {}),
       ...(v2Lifecycle ? { v2Lifecycle } : {}),
       formalFiles: signingFacts.formalFiles,
       ...(ownerContractRiskReadModel
