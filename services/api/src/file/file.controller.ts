@@ -14,6 +14,7 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { Public } from "../auth/decorators/public.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { fileContentDisposition } from "./download-content-disposition";
 import { CreateDownloadTicketDto } from "./dto/create-download-ticket.dto";
 import { CreateFilePackageDto } from "./dto/create-file-package.dto";
 import { UploadPrivateFileDto } from "./dto/upload-private-file.dto";
@@ -87,7 +88,9 @@ export class FileController {
     response.set({
       "Content-Type": "application/zip",
       "Content-Length": String(result.buffer.length),
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`
+      "Content-Disposition": fileContentDisposition(result.fileName),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff"
     });
 
     return new StreamableFile(result.buffer);
@@ -141,9 +144,9 @@ export class FileController {
     response.set({
       "Content-Type": result.file.mimeType,
       "Content-Length": String(result.buffer.length),
-      "Content-Disposition": `${result.accessMode === "preview" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(
-        result.file.originalName
-      )}`
+      "Content-Disposition": fileContentDisposition(result.file.originalName, result.accessMode === "preview" ? "inline" : "attachment"),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff"
     });
 
     return new StreamableFile(result.buffer);

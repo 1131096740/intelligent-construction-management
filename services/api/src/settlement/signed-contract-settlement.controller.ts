@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, 
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsString, MaxLength, Min, ValidateIf } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { fileContentDisposition } from "../file/download-content-disposition";
 import { CreateDownloadTicketDto } from "../file/dto/create-download-ticket.dto";
 import { FileService } from "../file/file.service";
 import { signedSettlementFileMime } from "../file/signed-settlement-file";
@@ -138,8 +139,9 @@ export class SignedContractSettlementController {
     response.set({
       "Content-Type": file.mimeType,
       "Content-Length": String(file.buffer.length),
-      "Content-Disposition": `${file.accessMode === "preview" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,
-      "Cache-Control": "private, no-store"
+      "Content-Disposition": fileContentDisposition(file.originalName, file.accessMode === "preview" ? "inline" : "attachment"),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff"
     });
     return new StreamableFile(file.buffer);
   }

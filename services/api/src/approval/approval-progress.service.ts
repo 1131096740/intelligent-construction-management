@@ -124,7 +124,7 @@ export class ApprovalProgressService {
       if (existing) {
         const metadata = object(existing.metadata);
         if (existing.actorUserId !== actorId || metadata.kind !== "sms_request") throw new ConflictException("催办请求已被使用，请刷新后重试");
-        if (context.retiredWageReminder && selectedRecipientIds !== undefined &&
+        if (selectedRecipientIds !== undefined &&
             JSON.stringify([...selectedRecipientIds].sort()) !== JSON.stringify(strings(metadata.recipientIds).sort())) {
           throw new ConflictException("催办请求已绑定不同接收人，请核对原记录");
         }
@@ -568,7 +568,7 @@ export class ApprovalProgressService {
         throw error;
       }
     }) : [];
-    return { instance, business, project, rawNodes, nodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, retiredWageReminder, participant, expensePendingByDuty, currentPendingByDuty };
+    return { instance, business, project, rawNodes, nodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, expensePendingByDuty, currentPendingByDuty };
   }
 
   private project(context: Awaited<ReturnType<ApprovalProgressService["context"]>>, actorId: string) {
