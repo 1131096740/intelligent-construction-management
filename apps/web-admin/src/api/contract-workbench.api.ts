@@ -2620,3 +2620,16 @@ export async function fetchContractCounterpartyScan(contractVersionId: string, f
   }
   return response.blob();
 }
+
+export interface WorkCompletionEntry {
+  id: string;
+  status: string;
+  work: string;
+  amountYuan: string;
+  exceedsContractAmount: boolean;
+  approvalInstanceId: string | null;
+  canSubmit: boolean;
+  canRevise: boolean;
+  rejectionReason: string | null;
+  duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
+}

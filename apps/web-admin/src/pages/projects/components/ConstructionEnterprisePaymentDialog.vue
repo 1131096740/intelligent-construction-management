@@ -366,8 +366,12 @@ async function submit() {
         v-model="branch"
         variant="default-filled"
       >
-        <t-radio-button value="downstream">付下游</t-radio-button>
-        <t-radio-button value="remittance">转我方（关联到账）</t-radio-button>
+        <t-radio-button value="downstream">
+          付下游
+        </t-radio-button>
+        <t-radio-button value="remittance">
+          转我方（关联到账）
+        </t-radio-button>
       </t-radio-group>
 
       <div

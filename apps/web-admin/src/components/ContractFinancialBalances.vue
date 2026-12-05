@@ -29,7 +29,9 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
 }
 </script>
 <template>
-  <router-link :to="{path:'/公司互转台账',query:{projectId,companyId:companyEntityId,asOf}}">查看公司互转、在途及往来台账</router-link>
+  <router-link :to="{path:'/公司互转台账',query:{projectId,companyId:companyEntityId,asOf}}">
+    查看公司互转、在途及往来台账
+  </router-link>
   <section
     aria-label="分类财务余额"
     class="financial-balances"
@@ -43,9 +45,22 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         :message="error"
       />
       <template v-if="data">
-        <section v-if="data.companyTransferBalances?.length" aria-label="公司借款往来分项">
-          <h4>公司借款往来与在途（元）</h4><t-button variant="text" @click="exportTransfers">导出互转和余额分项</t-button><p>按当前项目、公司和基准日列示；借款应收与应还分别核对，资金转存不计入合同收入或成本。公司自有资金另见互转台账。</p>
-          <p v-for="b in data.companyTransferBalances" :key="`${b.companyId}:${b.projectId}`">{{ b.companyName }} · {{ b.projectName ?? "项目资金" }} · 借款应收 {{ amount(b.receivableCents) }} · 借款应还 {{ amount(b.payableCents) }} · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} · 在途 {{ amount(b.inTransitCents) }}</p>
+        <section
+          v-if="data.companyTransferBalances?.length"
+          aria-label="公司借款往来分项"
+        >
+          <h4>公司借款往来与在途（元）</h4><t-button
+            variant="text"
+            @click="exportTransfers"
+          >
+            导出互转和余额分项
+          </t-button><p>按当前项目、公司和基准日列示；借款应收与应还分别核对，资金转存不计入合同收入或成本。公司自有资金另见互转台账。</p>
+          <p
+            v-for="b in data.companyTransferBalances"
+            :key="`${b.companyId}:${b.projectId}`"
+          >
+            {{ b.companyName }} · {{ b.projectName ?? "项目资金" }} · 借款应收 {{ amount(b.receivableCents) }} · 借款应还 {{ amount(b.payableCents) }} · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} · 在途 {{ amount(b.inTransitCents) }}
+          </p>
         </section>
         <p>业务基准日：{{ data.asOf.businessDate }} · {{ data.integrity.statusLabel }} · 金额单位：元</p>
         <t-alert

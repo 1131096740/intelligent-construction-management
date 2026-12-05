@@ -430,7 +430,12 @@ async function sha256File(file: File) {
         <h1>必要费用准备工作台</h1>
         <p>只保留当前可分配现金，不形成成本、应付或资金移动。</p>
       </div>
-      <t-button v-if="capabilities.prepare" @click="openCreate">建立必要准备</t-button>
+      <t-button
+        v-if="capabilities.prepare"
+        @click="openCreate"
+      >
+        建立必要准备
+      </t-button>
     </header>
 
     <t-alert
@@ -441,7 +446,10 @@ async function sha256File(file: File) {
       :close="false"
     />
 
-    <t-card class="panel" :bordered="false">
+    <t-card
+      class="panel"
+      :bordered="false"
+    >
       <div class="project-filter">
         <span>当前项目</span>
         <t-select
@@ -458,8 +466,17 @@ async function sha256File(file: File) {
       />
     </t-card>
 
-    <t-card class="panel" :bordered="false" title="准备事项与追加分录">
-      <t-table :data="rows" :columns="columns" row-key="id" :loading="loading">
+    <t-card
+      class="panel"
+      :bordered="false"
+      title="准备事项与追加分录"
+    >
+      <t-table
+        :data="rows"
+        :columns="columns"
+        row-key="id"
+        :loading="loading"
+      >
         <template #entryKind="{ row }">
           {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
         </template>
@@ -473,17 +490,55 @@ async function sha256File(file: File) {
         </template>
         <template #actions="{ row }">
           <div class="row-actions">
-            <t-button v-if="row.actions.edit" size="small" variant="text" @click="openEdit(row)">修改草稿</t-button>
-            <t-button v-if="row.actions.submit" size="small" variant="text" @click="openAction(row, 'submit')">提交</t-button>
-            <t-button v-if="row.actions.attest" size="small" variant="text" @click="openAction(row, 'attest')">项目经理见证</t-button>
-            <t-button v-if="row.actions.confirm" size="small" variant="text" @click="openAction(row, 'confirm')">财务确认</t-button>
-            <t-button v-if="row.actions.return" size="small" variant="text" theme="danger" @click="openAction(row, 'return')">退回</t-button>
+            <t-button
+              v-if="row.actions.edit"
+              size="small"
+              variant="text"
+              @click="openEdit(row)"
+            >
+              修改草稿
+            </t-button>
+            <t-button
+              v-if="row.actions.submit"
+              size="small"
+              variant="text"
+              @click="openAction(row, 'submit')"
+            >
+              提交
+            </t-button>
+            <t-button
+              v-if="row.actions.attest"
+              size="small"
+              variant="text"
+              @click="openAction(row, 'attest')"
+            >
+              项目经理见证
+            </t-button>
+            <t-button
+              v-if="row.actions.confirm"
+              size="small"
+              variant="text"
+              @click="openAction(row, 'confirm')"
+            >
+              财务确认
+            </t-button>
+            <t-button
+              v-if="row.actions.return"
+              size="small"
+              variant="text"
+              theme="danger"
+              @click="openAction(row, 'return')"
+            >
+              退回
+            </t-button>
             <t-button
               v-if="row.status === 'confirmed' && capabilities.prepare"
               size="small"
               variant="text"
               @click="openIncrease(reserves.find((item) => item.id === row.reserveId)!)"
-            >追加变化</t-button>
+            >
+              追加变化
+            </t-button>
           </div>
         </template>
       </t-table>
@@ -496,17 +551,27 @@ async function sha256File(file: File) {
       width="720px"
       @confirm="saveDraft"
     >
-      <t-form label-align="top" class="draft-form">
-        <t-form-item label="业务编号"><t-input v-model="draft.businessCode" /></t-form-item>
-        <t-form-item label="准备原因类型">
-          <t-select v-model="draft.reasonKind" :options="[
-            { value: 'warranty_or_remediation', label: '质保、返修或缺陷整改' },
-            { value: 'legal_or_compliance', label: '法律、合规或行政事项' },
-            { value: 'mandatory_closeout', label: '项目收尾必要支出' },
-            { value: 'other_approved_necessary', label: '其他已批准必要准备' }
-          ]" />
+      <t-form
+        label-align="top"
+        class="draft-form"
+      >
+        <t-form-item label="业务编号">
+          <t-input v-model="draft.businessCode" />
         </t-form-item>
-        <t-form-item label="事项名称"><t-input v-model="draft.title" /></t-form-item>
+        <t-form-item label="准备原因类型">
+          <t-select
+            v-model="draft.reasonKind"
+            :options="[
+              { value: 'warranty_or_remediation', label: '质保、返修或缺陷整改' },
+              { value: 'legal_or_compliance', label: '法律、合规或行政事项' },
+              { value: 'mandatory_closeout', label: '项目收尾必要支出' },
+              { value: 'other_approved_necessary', label: '其他已批准必要准备' }
+            ]"
+          />
+        </t-form-item>
+        <t-form-item label="事项名称">
+          <t-input v-model="draft.title" />
+        </t-form-item>
         <t-form-item label="资金当前持有主体">
           <t-select
             :value="`${draft.fundHolderKind}:${draft.fundHolderId}`"
@@ -515,15 +580,25 @@ async function sha256File(file: File) {
           />
         </t-form-item>
         <t-form-item label="本次变化">
-          <t-select v-model="draft.entryKind" :disabled="!draft.reserveId" :options="[
-            { value: 'establish', label: '建立准备' },
-            { value: 'increase', label: '增加准备' },
-            { value: 'release', label: '释放准备' },
-            { value: 'technical_reversal', label: '技术冲销' }
-          ]" />
+          <t-select
+            v-model="draft.entryKind"
+            :disabled="!draft.reserveId"
+            :options="[
+              { value: 'establish', label: '建立准备' },
+              { value: 'increase', label: '增加准备' },
+              { value: 'release', label: '释放准备' },
+              { value: 'technical_reversal', label: '技术冲销' }
+            ]"
+          />
         </t-form-item>
-        <t-form-item v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'" label="所调整的已确认准备">
-          <t-select v-model="draft.adjustsEntryId" :options="confirmedIncreaseOptions" />
+        <t-form-item
+          v-if="draft.entryKind === 'release' || draft.entryKind === 'technical_reversal'"
+          label="所调整的已确认准备"
+        >
+          <t-select
+            v-model="draft.adjustsEntryId"
+            :options="confirmedIncreaseOptions"
+          />
         </t-form-item>
         <t-form-item label="金额（元）">
           <t-input
@@ -531,19 +606,37 @@ async function sha256File(file: File) {
             placeholder="0.00"
           />
         </t-form-item>
-        <t-form-item label="业务发生日"><t-date-picker v-model="draft.occurredAt" /></t-form-item>
-        <t-form-item label="证据等级">
-          <t-select v-model="draft.evidenceLevel" :options="[
-            { value: 'A', label: 'A级逐笔可靠事实' },
-            { value: 'B', label: 'B级受控汇总事实' }
-          ]" />
+        <t-form-item label="业务发生日">
+          <t-date-picker v-model="draft.occurredAt" />
         </t-form-item>
-        <t-form-item label="依据类型"><t-input v-model="draft.basisKind" /></t-form-item>
-        <t-form-item label="依据业务编号（无编号时留空，使用文件哈希）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" /></t-form-item>
-        <t-form-item label="依据摘要"><t-textarea v-model="draft.basisSummary" /></t-form-item>
-        <t-form-item label="本次登记原因"><t-textarea v-model="draft.reason" /></t-form-item>
+        <t-form-item label="证据等级">
+          <t-select
+            v-model="draft.evidenceLevel"
+            :options="[
+              { value: 'A', label: 'A级逐笔可靠事实' },
+              { value: 'B', label: 'B级受控汇总事实' }
+            ]"
+          />
+        </t-form-item>
+        <t-form-item label="依据类型">
+          <t-input v-model="draft.basisKind" />
+        </t-form-item>
+        <t-form-item label="依据业务编号（无编号时留空，使用文件哈希）">
+          <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" />
+        </t-form-item>
+        <t-form-item label="依据摘要">
+          <t-textarea v-model="draft.basisSummary" />
+        </t-form-item>
+        <t-form-item label="本次登记原因">
+          <t-textarea v-model="draft.reason" />
+        </t-form-item>
         <t-form-item label="真实依据文件">
-          <t-upload v-model="evidenceFiles" theme="file-flow" :auto-upload="false" :multiple="false" />
+          <t-upload
+            v-model="evidenceFiles"
+            theme="file-flow"
+            :auto-upload="false"
+            :multiple="false"
+          />
         </t-form-item>
       </t-form>
     </t-dialog>

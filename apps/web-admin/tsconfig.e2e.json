@@ -10,6 +10,7 @@
     "e2e/**/*.ts",
     "playwright.approval-progress.config.ts",
     "playwright.config.ts",
+    "playwright.suites.config.ts",
     "playwright.handwritten-signature.config.ts",
     "playwright.signature-real.config.ts",
     "playwright.responsive.config.ts",

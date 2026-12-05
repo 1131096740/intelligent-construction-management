@@ -28,7 +28,8 @@ test("全局搜索工作台在九档视口、缩放和键盘路径保持只读�
     await expect(page.getByPlaceholder("输入项目、编号、相对方、状态、文件名，可用空格组合")).toBeVisible();
     await expectNoDocumentHorizontalOverflow(page);
     await expectNoNestedHorizontalScrollers(page);
-    if (viewport.width <= 1280) {
+    // The wide ledger has a 1120 px minimum, so it must scroll at these widths.
+    if (viewport.width <= 1024) {
       await expectHorizontalScrollOwner(page.locator(".jg-table-region .t-table__content"));
     }
   }
@@ -86,6 +87,13 @@ async function mockSearchSession(page: Page, shouldFailContracts: () => boolean 
       }
     })
   }));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/contract-relationship-ledger?*", (route) => {
+    expect(route.request().method()).toBe("GET");
+    const section = new URL(route.request().url()).searchParams.get("section");
+    expect(["contracts", "settlements", "payments"]).toContain(section);
+    return route.fulfill({ json: { rows: [], totals: [], readAt: "2026-07-23T00:00:00.000Z", notice: "" } });
+  });
   await page.route("**/api/contracts", (route) => {
     if (shouldFailContracts()) return route.fulfill({ status: 500, body: JSON.stringify({ message: "读取合同失败" }) });
     return route.fulfill({
@@ -128,4 +136,5 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入手机号").fill("13900000000");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 }

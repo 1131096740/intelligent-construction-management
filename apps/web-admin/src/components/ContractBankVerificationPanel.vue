@@ -118,7 +118,11 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         domain="contract-bank-verifications"
         :business-id="r.id"
       />
-      <ApprovalDocumentDownload business-type="contract_bank_verification" :business-id="r.id" :refresh-key="r.status" />
+      <ApprovalDocumentDownload
+        business-type="contract_bank_verification"
+        :business-id="r.id"
+        :refresh-key="r.status"
+      />
     </article>
     <t-drawer
       v-model:visible="show"

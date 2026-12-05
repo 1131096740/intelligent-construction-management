@@ -1174,7 +1174,9 @@ onMounted(() => {
       @confirm="saveDraft"
       @close="closeCreate"
     >
-      <p role="status">{{ createSaveStatus }}</p>
+      <p role="status">
+        {{ createSaveStatus }}
+      </p>
       <div
         class="create-form"
         :inert="createBusy || !recoveryReady || undefined"
@@ -1250,7 +1252,10 @@ onMounted(() => {
             />
             <small>未确定可留空。</small>
           </label>
-          <label class="form-field form-field--wide"><span>申请预计总金额（元，可空）</span><t-input v-model="createForm.estimatedTotalAmount" placeholder="未确定请留空；仅供采购核对" /></label>
+          <label class="form-field form-field--wide"><span>申请预计总金额（元，可空）</span><t-input
+            v-model="createForm.estimatedTotalAmount"
+            placeholder="未确定请留空；仅供采购核对"
+          /></label>
           <label class="form-field form-field--wide">
             <span>物资用途及采购原因（可空）</span>
             <t-textarea
@@ -1273,7 +1278,11 @@ onMounted(() => {
           title="当前项目暂不能发起"
           :message="capabilities?.unavailableReason || '当前账号没有该项目的发起权限。'"
         />
-        <ProcurementLineEditor :key="localDraftId" v-model="createForm.lines" @editor-input="createEditorInput" />
+        <ProcurementLineEditor
+          :key="localDraftId"
+          v-model="createForm.lines"
+          @editor-input="createEditorInput"
+        />
         <section class="attachment-section">
           <div>
             <h3>报价单、材料清单或其他说明附件（可选）</h3>
@@ -1325,7 +1334,9 @@ onMounted(() => {
       cancel-btn="保留当前填写"
       @confirm="discardCreate"
       @close="keepCreate"
-    >当前单元格或草稿还有未保存修改。本机暂存不代表服务器已保存；请先确认单元格，再保存草稿。</t-dialog>
+    >
+      当前单元格或草稿还有未保存修改。本机暂存不代表服务器已保存；请先确认单元格，再保存草稿。
+    </t-dialog>
   </section>
 </template>
 

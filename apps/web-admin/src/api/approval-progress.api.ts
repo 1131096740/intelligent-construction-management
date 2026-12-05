@@ -47,3 +47,39 @@ export async function remindApprovalBySms(instanceId: string, requestId: string,
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId, reminderToken, recipientIds })
   }));
 }
+
+export interface ApprovalDelegationReadModel {
+  reviewPath?: string;
+  actionKey?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
+  scopeLabel?: string;
+  id: string;
+  fromUserId: string;
+  fromUserName?: string;
+  toUserId: string;
+  toUserName?: string;
+  startsAt: string;
+  endsAt: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface UserOptionReadModel {
+  id: string;
+  name: string;
+}
+
+export type ApprovalDelegationDutyScope =
+  | { actionKey: "spot_procurement.approve"; resourceType: "spot_procurement_approval_duty" }
+  | { actionKey: "general_procurement.approve"; resourceType: "general_procurement_approval_duty" }
+  | { actionKey: "fund_account.balance.review"; resourceType: "fund_account_balance_review_duty" };
+export type CreateApprovalDelegationPayload = {
+  resourceId?: string; toUserId: string; startsAt: string; endsAt: string;
+} & (ApprovalDelegationDutyScope | { actionKey?: never; resourceType?: never });
+
+export interface ApprovalRuleAssignmentsReadModel {
+  projects: Array<{id: string; name: string}>;
+  projectId: string | null;
+  roles: Array<{roleKey: string; people: Array<{id: string; name: string}>; missing: boolean}>;
+}

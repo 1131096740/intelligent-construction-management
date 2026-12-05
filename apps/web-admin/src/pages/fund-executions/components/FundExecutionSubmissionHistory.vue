@@ -30,21 +30,43 @@ function lines(snapshot: FundExecutionEntrySnapshot) {
 </script>
 
 <template>
-  <section class="fund-execution-history" aria-label="资金执行提交记录">
-    <t-alert theme="info" message="以下内容来自每次提交时冻结的办理资料，不使用当前规则覆盖历史。" />
-    <p v-if="!snapshots.length">暂无提交记录；保存修改稿不等于提交审批。</p>
-    <article v-for="(snapshot, index) in snapshots" :key="snapshot.id" class="fund-execution-history__record">
+  <section
+    class="fund-execution-history"
+    aria-label="资金执行提交记录"
+  >
+    <t-alert
+      theme="info"
+      message="以下内容来自每次提交时冻结的办理资料，不使用当前规则覆盖历史。"
+    />
+    <p v-if="!snapshots.length">
+      暂无提交记录；保存修改稿不等于提交审批。
+    </p>
+    <article
+      v-for="(snapshot, index) in snapshots"
+      :key="snapshot.id"
+      class="fund-execution-history__record"
+    >
       <h2>第 {{ index + 1 }} 次提交</h2>
       <p>提交时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
       <dl class="fund-execution-history__fields">
-        <div v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'header')" :key="field.key">
+        <div
+          v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'header')"
+          :key="field.key"
+        >
           <dt>{{ field.label }}</dt><dd>{{ displayValue(field, snapshot.valuesSnapshot) }}</dd>
         </div>
       </dl>
-      <section v-for="(line, lineIndex) in lines(snapshot)" :key="lineIndex" :aria-label="`资金分类第 ${lineIndex + 1} 项`">
+      <section
+        v-for="(line, lineIndex) in lines(snapshot)"
+        :key="lineIndex"
+        :aria-label="`资金分类第 ${lineIndex + 1} 项`"
+      >
         <h3>资金分类第 {{ lineIndex + 1 }} 项</h3>
         <dl class="fund-execution-history__fields">
-          <div v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'line')" :key="field.key">
+          <div
+            v-for="field in snapshot.definitionSnapshot.fields.filter(item => item.scope === 'line')"
+            :key="field.key"
+          >
             <dt>{{ field.label }}</dt><dd>{{ displayValue(field, line) }}</dd>
           </div>
         </dl>

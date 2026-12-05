@@ -186,17 +186,50 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         <h1>资金流水</h1>
         <p>到账、付款、转入、转出、退款和余额变化按同一经营事实呈现；每行可直达原记录。</p>
       </div>
-      <t-button theme="primary" :loading="exporting" @click="exportRows">导出当前筛选流水</t-button>
+      <t-button
+        theme="primary"
+        :loading="exporting"
+        @click="exportRows"
+      >
+        导出当前筛选流水
+      </t-button>
     </header>
     <div class="filter-bar">
-      <t-select v-model="projectId" :options="projectOptions" placeholder="选择项目" />
-      <t-select v-model="companyEntityId" :options="companyOptions" placeholder="资金主体" :disabled="!projectId" />
-      <t-select v-model="type" :options="typeOptions" placeholder="资金类型" />
-      <t-date-picker v-model="dateFrom" placeholder="开始日期" clearable />
-      <t-date-picker v-model="dateTo" placeholder="结束日期" clearable />
+      <t-select
+        v-model="projectId"
+        :options="projectOptions"
+        placeholder="选择项目"
+      />
+      <t-select
+        v-model="companyEntityId"
+        :options="companyOptions"
+        placeholder="资金主体"
+        :disabled="!projectId"
+      />
+      <t-select
+        v-model="type"
+        :options="typeOptions"
+        placeholder="资金类型"
+      />
+      <t-date-picker
+        v-model="dateFrom"
+        placeholder="开始日期"
+        clearable
+      />
+      <t-date-picker
+        v-model="dateTo"
+        placeholder="结束日期"
+        clearable
+      />
     </div>
-    <t-alert v-if="errorMessage" theme="error" :message="errorMessage" />
-    <p class="summary">{{ summary }}</p>
+    <t-alert
+      v-if="errorMessage"
+      theme="error"
+      :message="errorMessage"
+    />
+    <p class="summary">
+      {{ summary }}
+    </p>
     <t-loading :loading="loading">
       <t-table
         row-key="id"
@@ -208,14 +241,32 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         :horizontal-scroll-affixed-bottom="true"
       >
         <template #action="{ row }">
-          <t-button variant="text" size="small" @click="openSource(row)">查看原记录</t-button>
+          <t-button
+            variant="text"
+            size="small"
+            @click="openSource(row)"
+          >
+            查看原记录
+          </t-button>
         </template>
       </t-table>
     </t-loading>
     <div class="pager">
-      <t-button variant="outline" :disabled="page <= 1" @click="previousPage">上一页</t-button>
+      <t-button
+        variant="outline"
+        :disabled="page <= 1"
+        @click="previousPage"
+      >
+        上一页
+      </t-button>
       <span>第 {{ result?.meta.page ?? 1 }} / {{ result?.meta.totalPages || 1 }} 页</span>
-      <t-button variant="outline" :disabled="!result || page >= result.meta.totalPages" @click="nextPage">下一页</t-button>
+      <t-button
+        variant="outline"
+        :disabled="!result || page >= result.meta.totalPages"
+        @click="nextPage"
+      >
+        下一页
+      </t-button>
     </div>
   </section>
 </template>

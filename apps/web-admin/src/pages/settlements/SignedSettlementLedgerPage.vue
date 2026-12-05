@@ -154,39 +154,83 @@ onMounted(async () => {
 </script>
 
 <template>
-  <JgWorkbenchShell title="结算台账" description="查询主管已复核的结算记录。">
+  <JgWorkbenchShell
+    title="结算台账"
+    description="查询主管已复核的结算记录。"
+  >
     <template #actions>
-      <t-button variant="outline" :disabled="loading || !result || Boolean(error)" @click="showExport = true">
+      <t-button
+        variant="outline"
+        :disabled="loading || !result || Boolean(error)"
+        @click="showExport = true"
+      >
         导出当前筛选
       </t-button>
     </template>
 
     <template #filters>
-      <form class="ledger-filters" @submit.prevent="search">
+      <form
+        class="ledger-filters"
+        @submit.prevent="search"
+      >
         <label>
           项目
-          <t-select v-model="filters.projectId" :options="[{ label: '全部授权项目', value: '' }, ...projectOptions]" />
+          <t-select
+            v-model="filters.projectId"
+            :options="[{ label: '全部授权项目', value: '' }, ...projectOptions]"
+          />
         </label>
         <label>
           开始日期
-          <t-date-picker v-model="filters.dateFrom" value-type="YYYY-MM-DD" clearable />
+          <t-date-picker
+            v-model="filters.dateFrom"
+            value-type="YYYY-MM-DD"
+            clearable
+          />
         </label>
         <label>
           结束日期
-          <t-date-picker v-model="filters.dateTo" value-type="YYYY-MM-DD" clearable />
+          <t-date-picker
+            v-model="filters.dateTo"
+            value-type="YYYY-MM-DD"
+            clearable
+          />
         </label>
         <label>
           关键词
-          <t-input v-model="filters.keyword" placeholder="结算编号、合同或业务双方" clearable />
+          <t-input
+            v-model="filters.keyword"
+            placeholder="结算编号、合同或业务双方"
+            clearable
+          />
         </label>
         <label>
           排序
-          <t-select v-model="filters.sort" :options="sortOptions" />
+          <t-select
+            v-model="filters.sort"
+            :options="sortOptions"
+          />
         </label>
-        <t-button type="submit" :loading="loading">查询</t-button>
-        <t-button variant="text" :disabled="!result" @click="showColumns = !showColumns">列设置</t-button>
+        <t-button
+          type="submit"
+          :loading="loading"
+        >
+          查询
+        </t-button>
+        <t-button
+          variant="text"
+          :disabled="!result"
+          @click="showColumns = !showColumns"
+        >
+          列设置
+        </t-button>
       </form>
-      <BusinessFeedback v-if="projectError" state="info" title="项目筛选暂不可用" :description="projectError" />
+      <BusinessFeedback
+        v-if="projectError"
+        state="info"
+        title="项目筛选暂不可用"
+        :description="projectError"
+      />
       <LedgerColumnSettings
         v-if="showColumns"
         :columns="columnOptions"
@@ -199,11 +243,27 @@ onMounted(async () => {
       />
     </template>
 
-    <BusinessFeedback v-if="error" state="error" title="结算台账读取失败" :description="error" action-label="重试" @action="search" />
+    <BusinessFeedback
+      v-if="error"
+      state="error"
+      title="结算台账读取失败"
+      :description="error"
+      action-label="重试"
+      @action="search"
+    />
     <template v-else>
       <div class="jg-table-region">
-        <t-table row-key="id" size="small" table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading">
-          <template #amountYuan="{ row }">{{ row.amount }}</template>
+        <t-table
+          row-key="id"
+          size="small"
+          table-layout="fixed"
+          :columns="columns"
+          :data="result?.rows ?? []"
+          :loading="loading"
+        >
+          <template #amountYuan="{ row }">
+            {{ row.amount }}
+          </template>
           <template #operation="{ row }">
             <t-link
               theme="primary"

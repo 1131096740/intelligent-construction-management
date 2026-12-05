@@ -43,7 +43,9 @@
         :horizontal-scroll-affixed-bottom="true"
         empty="暂无合作单位"
       >
-        <template #status="{ row }">{{ row.status === "active" ? "启用" : "停用" }}</template>
+        <template #status="{ row }">
+          {{ row.status === "active" ? "启用" : "停用" }}
+        </template>
         <template #operation="{ row }">
           <t-link
             theme="primary"
