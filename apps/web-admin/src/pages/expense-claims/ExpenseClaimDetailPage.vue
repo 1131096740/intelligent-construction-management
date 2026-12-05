@@ -1629,6 +1629,7 @@ onMounted(() => void loadDetail());
     <DutySmsStatusPanel
       v-if="detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
       domain="expense-claims"
+      label="费用付款待办短信"
       :business-id="detail.id"
     />
     <ApprovalProgressPanel

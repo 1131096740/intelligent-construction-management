@@ -1,4 +1,5 @@
 import { contractTaxForNewSettlement, readOrdinaryContractTaxFact } from "../contract/contract-effective-tax.service";
+import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
 import { finalApprovalEvidence } from "../approval/approval-evidence";
 import { assertTakeoverContinuationAllowed } from "../contract-takeover/contract-takeover-handover";
 import { assertSettlementApplicant } from "./settlement-applicant";
@@ -3209,8 +3210,51 @@ export class SettlementService {
     confirmationPassword: string | undefined,
     downloadReason: string | undefined
   ) {
-    if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
-    return this.approvalForms.renderForDownload("settlement", settlementId, actorUserId, confirmationPassword, downloadReason);
+    const round = this.prisma && await this.pendingApprovalPdfRound(this.prisma, settlementId);
+    if (!round) {
+      if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
+      return this.approvalForms.renderForDownload("settlement", settlementId, actorUserId, confirmationPassword, downloadReason);
+    }
+    if (!this.auth || !this.files || !this.prisma) throw new BadRequestException("结算单下载服务暂不可用");
+    if (!confirmationPassword?.trim() || !downloadReason?.trim()) throw new BadRequestException("请填写当前密码和下载原因");
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    await this.files.assertCanViewApprovalFlow("settlement", settlementId, actorUserId);
+    const input = await this.prisma.$transaction(async (tx) => {
+      const current = await this.pendingApprovalPdfRound(tx, settlementId);
+      if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {
+        throw new ConflictException("结算审批进度已变化，请刷新后重新下载");
+      }
+      return this.loadSettlementDocumentInput(tx, settlementId);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const downloader = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+    const buffer = await watermarkApprovalPdf(await renderSettlementArchivePdf({ ...input, approvalPreview: true }), [
+      "建工智管", "审批未完成，仅供查看", `下载人：${downloader?.name ?? "下载人未读取"}`, new Date().toISOString()
+    ]);
+    const current = await this.pendingApprovalPdfRound(this.prisma, settlementId);
+    if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {
+      throw new ConflictException("结算审批进度已变化，请刷新后重新下载");
+    }
+    await this.audit.record(this.prisma, {
+      actorUserId, action: "approval.form.download", businessType: "settlement", businessId: settlementId,
+      metadata: { approvalInstanceId: round.id, businessCode: input.settlementCode, downloadReason: downloadReason.trim(), incomplete: true }
+    });
+    return { buffer, fileName: `审批未完成-${input.settlementCode}-结算审批单.pdf` };
+  }
+
+  async canDownloadPendingApprovalPdf(settlementId: string, actorUserId: string) {
+    if (!this.prisma || !this.auth || !this.files || !await this.pendingApprovalPdfRound(this.prisma, settlementId)) return false;
+    return this.files.canViewApprovalFlow("settlement", settlementId, actorUserId);
+  }
+
+  private async pendingApprovalPdfRound(tx: Prisma.TransactionClient, settlementId: string) {
+    const settlement = await tx.settlement.findUnique({ where: { id: settlementId }, select: { status: true } });
+    if (!settlement || !["in_approval", "approval_pending"].includes(settlement.status)) return null;
+    const instance = await tx.approvalInstance.findFirst({
+      where: { businessType: "settlement", businessId: settlementId, flowType: "settlement.approve" },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: { id: true, status: true, updatedAt: true }
+    });
+    return instance && ["in_progress", "approval_pending"].includes(instance.status) ? instance : null;
   }
 
   private async loadSettlementDocumentInput(

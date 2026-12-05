@@ -1,0 +1,208 @@
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import PizZip from "pizzip";
+import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { ArchiveBundleService } from "./archive-bundle.service";
+import { ArchiveController } from "./archive.controller";
+
+jest.mock("../approval/approval-pdf-watermark");
+
+function fixture() {
+  jest.mocked(watermarkApprovalPdf).mockResolvedValue(Buffer.from("PDF"));
+  const contract = { id: "contract-a", projectId: "project-a", code: "HT-01", name: "施工合同", temporaryCode: null };
+  const project = { id: "project-a", code: "XM-01", name: "东区项目" };
+  const file = (id: string, originalName = id) => ({
+    id, originalName, storageStatus: "active", mimeType: "application/pdf",
+    sizeBytes: 3, contentSha256: "sha"
+  });
+  const objects = new Map([
+    ["word", file("word", "正文.pdf")],
+    ["scan", file("scan", "乙方回传.pdf")],
+    ["signed-a", file("signed-a", "../\\归档.pdf")],
+    ["signed-b", file("signed-b", "../\\归档.pdf")],
+    ["approval", file("approval", "审批单.pdf")],
+    ["settlement-file", file("settlement-file", "结算.pdf")],
+    ["settlement-pdf", file("settlement-pdf", "结算归档.pdf")],
+    ["voucher", file("voucher", "付款.pdf")],
+    ["expense", file("expense", "发票附件.pdf")],
+    ["invoice", file("invoice", "采购发票.pdf")],
+    ["inactive", { ...file("inactive"), storageStatus: "discarded" }]
+  ]);
+  const prisma = {
+    user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, name: "归档员" }) },
+    contract: { findUnique: jest.fn().mockResolvedValue(contract), findMany: jest.fn().mockResolvedValue([contract]) },
+    project: { findUnique: jest.fn().mockResolvedValue(project) },
+    contractVersion: {
+      findMany: jest.fn().mockResolvedValue([{ id: "version-a", draftData: {}, readinessSnapshot: {} }])
+    },
+    contractGeneratedDocument: { findFirst: jest.fn().mockResolvedValue({ pdfFileId: "word" }) },
+    contractFormalFile: { findMany: jest.fn().mockResolvedValue([{ fileId: "scan", contentSha256: "sha" }]) },
+    contractArchiveFile: { findMany: jest.fn().mockResolvedValue([
+      { id: "old", contractVersionId: "version-a", archiveProtocolVersion: 1, fileId: "signed-a" },
+      { id: "new", contractVersionId: "version-a", archiveProtocolVersion: 2, fileId: null }
+    ]) },
+    contractArchiveEvidenceFile: { findMany: jest.fn().mockResolvedValue([
+      { archiveFileId: "new", contractVersionId: "version-a", fileId: "signed-b", mimeType: "application/pdf", sizeBytes: 3, contentSha256: "sha" },
+      { archiveFileId: "new", contractVersionId: "other-version", fileId: "other-project-file" }
+    ]) },
+    approvalInstance: { findMany: jest.fn().mockImplementation(({ where }) => Promise.resolve(
+      where.businessType === "contract_version" ? [{ id: "round-a", status: "approved", businessId: "version-a" }] : []
+    )) },
+    pdfDocument: { findMany: jest.fn().mockImplementation(({ where }) => Promise.resolve(
+      where.businessType === "contract_version" ? [{ fileId: "approval", approvalInstanceId: "round-a", businessId: "version-a" }] : []
+    )) },
+    settlement: { findMany: jest.fn().mockResolvedValue([{ id: "settlement-a" }]) },
+    settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([{ fileId: "settlement-file" }]) },
+    settlementSignedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+    signedContractSettlementAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+    paymentRequest: { findMany: jest.fn().mockResolvedValue([{ id: "payment-a" }]) },
+    paymentExecution: { findMany: jest.fn().mockResolvedValue([{ id: "execution-a", voucherFileId: "voucher" }]) },
+    registeredPaymentVoucher: { findUnique: jest.fn() },
+    expenseClaim: { findMany: jest.fn().mockResolvedValue([{ id: "expense-a" }]) },
+    expenseClaimAttachment: { findMany: jest.fn().mockResolvedValue([{ fileId: "expense" }]) },
+    expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    projectExpenseRequest: { findMany: jest.fn().mockResolvedValue([]) },
+    projectExpenseExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+    invoiceRecord: { findMany: jest.fn().mockResolvedValue([{ fileId: "invoice" }]) },
+    spotProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementVersion: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementAttachment: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementPaymentInvoice: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementReceipt: { findMany: jest.fn().mockResolvedValue([]) },
+    spotProcurementPaymentExecutionVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+    fileObject: { findUnique: jest.fn().mockImplementation(({ where }) => Promise.resolve(objects.get(where.id))) }
+  };
+  const visibility = {
+    visibleProjectIds: jest.fn().mockResolvedValue([project.id]),
+    effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["contract_staff"] })
+  };
+  const files = {
+    assertCanDownloadFileById: jest.fn(),
+    assertCanDownloadApprovalFormByBusiness: jest.fn(),
+    getFileBuffer: jest.fn(async (id: string) => ({ file: objects.get(id), buffer: Buffer.from("PDF") }))
+  };
+  const audit = { record: jest.fn() };
+  const service = new ArchiveBundleService(
+    prisma as never, visibility as never, files as never, audit as never,
+    { assertCanReadVersionFile: jest.fn() } as never, {} as never
+  );
+  return { service, contract, project, prisma, visibility, files, audit, file, objects };
+}
+
+describe("ArchiveBundleService", () => {
+  it("returns both bundles as private ZIP attachments with their UTF-8 names", async () => {
+    const { service, contract, project } = fixture();
+    const controller = new ArchiveController({} as never, {} as never, service);
+    const actor = { id: "actor", name: "归档员", phone: null };
+    const response = { set: jest.fn() };
+    const contractZip = await controller.downloadContractBundle(contract.id, actor, response);
+    expect(response.set).toHaveBeenLastCalledWith(expect.objectContaining({
+      "Content-Type": "application/zip", "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("合同档案-HT-01.zip")}`
+    }));
+    const projectZip = await controller.downloadProjectBundle(project.id, actor, response);
+    expect(response.set).toHaveBeenLastCalledWith(expect.objectContaining({
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("项目档案-XM-01.zip")}`
+    }));
+    for (const [download, manifestName] of [[contractZip, "档案清单.json"], [projectZip, "项目档案清单.json"]] as const) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of download.getStream()) chunks.push(chunk);
+      expect(new PizZip(Buffer.concat(chunks)).file(manifestName)).not.toBeNull();
+    }
+  });
+
+  it("writes readable contract ZIP bytes, deduplicates paths, and reports skipped records", async () => {
+    const { service, contract, prisma, files, audit } = fixture();
+    prisma.contractFormalFile.findMany.mockResolvedValue([
+      { fileId: "scan", contentSha256: "sha" }, { fileId: "inactive" }, { fileId: "missing" }
+    ]);
+    files.assertCanDownloadFileById.mockImplementation(async (id: string) => {
+      if (id === "voucher") throw new ForbiddenException();
+    });
+    const bundle = await service.downloadContract(contract.id, "actor");
+    expect(bundle.fileName).toBe("合同档案-HT-01.zip");
+    const zip = new PizZip(bundle.buffer);
+    const manifest = JSON.parse(zip.file("档案清单.json")!.asText());
+    expect(manifest.contract).toEqual(contract);
+    expect(manifest.included.map(({ path }: { path: string }) => path)).toEqual([
+      "01-合同正文/正文.pdf", "02-乙方盖章回传件/乙方回传.pdf",
+      "03-双方盖章归档件/___归档.pdf", "03-双方盖章归档件/___归档 (2).pdf",
+      "04-合同审批单/审批单.pdf", "05-关联结算与付款凭证/结算.pdf"
+    ]);
+    expect(zip.file("03-双方盖章归档件/___归档.pdf")!.asText()).toBe("PDF");
+    expect(manifest.skipped).toHaveLength(4);
+    expect(watermarkApprovalPdf).toHaveBeenCalledWith(Buffer.from("PDF"), ["建工智管", "下载人：归档员", manifest.exportedAt]);
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("inactive");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("voucher");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("other-project-file");
+    expect(audit.record).toHaveBeenCalledWith(prisma, {
+      actorUserId: "actor", action: "archive.bundle.download", businessType: "contract", businessId: contract.id,
+      metadata: { fileCount: 6, totalBytes: 18 }
+    });
+  });
+
+  it("groups project records by business and scopes settlement, payment and invoice reads", async () => {
+    const { service, project, prisma } = fixture();
+    prisma.archiveRecord.findMany.mockImplementation(async ({ where }) =>
+      where.businessType === "settlement" ? [{ fileId: "settlement-pdf" }] : []
+    );
+    const bundle = await service.downloadProject(project.id, "actor");
+    const zip = new PizZip(bundle.buffer);
+    expect(bundle.fileName).toBe("项目档案-XM-01.zip");
+    expect(zip.file("01-合同档案/HT-01-施工合同/01-合同正文/正文.pdf")).not.toBeNull();
+    expect(zip.file("02-结算资料/结算.pdf")).not.toBeNull();
+    expect(zip.file("02-结算资料/结算归档.pdf")).not.toBeNull();
+    expect(zip.file("03-付款凭证/付款.pdf")).not.toBeNull();
+    expect(zip.file("04-费用报销/发票附件.pdf")).not.toBeNull();
+    expect(zip.file("05-发票与零星采购/采购发票.pdf")).not.toBeNull();
+    expect(JSON.parse(zip.file("项目档案清单.json")!.asText()).project).toEqual(project);
+    expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ projectId: project.id }) }));
+    expect(prisma.settlement.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ projectId: project.id }) }));
+    expect(prisma.invoiceRecord.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ projectId: project.id }) }));
+  });
+
+  it.each(["inactive", "invisible", "unqualified"])("rejects %s access before reading sensitive records", async (reason) => {
+    const { service, contract, project, prisma, visibility, files, audit } = fixture();
+    if (reason === "inactive") prisma.user.findUnique.mockResolvedValue({ isActive: false });
+    if (reason === "invisible") visibility.visibleProjectIds.mockResolvedValue(["another-project"]);
+    if (reason === "unqualified") visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] });
+    await expect(service.downloadProject(project.id, "actor")).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.downloadContract(contract.id, "actor")).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.contractVersion.findMany).not.toHaveBeenCalled();
+    expect(files.getFileBuffer).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("rejects an entirely unreadable export without recording a download", async () => {
+    const { service, contract, files, audit } = fixture();
+    files.getFileBuffer.mockRejectedValue(new Error("storage unavailable"));
+    await expect(service.downloadContract(contract.id, "actor")).rejects.toThrow("当前暂无可打包下载的归档资料");
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("rejects a file that would exceed the byte limit before fetching it", async () => {
+    const { service, contract, objects, file, files, audit } = fixture();
+    objects.set("word", { ...file("word"), sizeBytes: 150 * 1024 * 1024 + 1 });
+    await expect(service.downloadContract(contract.id, "actor")).rejects.toThrow("档案超过 150 MB");
+    expect(files.getFileBuffer).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("rejects a 201st downloadable file without reading its bytes or recording a download", async () => {
+    const { service, contract, prisma, objects, file, files, audit } = fixture();
+    prisma.contractFormalFile.findMany.mockResolvedValue(
+      Array.from({ length: 201 }, (_, index) => {
+        const fileId = `scan-${index}`;
+        objects.set(fileId, file(fileId));
+        return { fileId };
+      })
+    );
+    await expect(service.downloadContract(contract.id, "actor")).rejects.toBeInstanceOf(BadRequestException);
+    expect(files.getFileBuffer).toHaveBeenCalledTimes(200);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+});

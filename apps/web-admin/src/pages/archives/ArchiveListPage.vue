@@ -8,6 +8,13 @@
       <div class="actions">
         <t-button
           theme="primary"
+          :loading="bundleBusy || projectOptionsLoading"
+          @click="openProjectBundleDialog"
+        >
+          打包下载项目档案 (ZIP)
+        </t-button>
+        <t-button
+          theme="primary"
           @click="openBusinessArchive('/合同管理')"
         >
           去合同归档
@@ -186,6 +193,14 @@
             >
               下载
             </t-link>
+            <t-link
+              v-if="row.contractId"
+              theme="primary"
+              :disabled="bundleBusy || projectOptionsLoading"
+              @click="openContractBundleDialog(row)"
+            >
+              打包合同档案 (ZIP)
+            </t-link>
           </div>
         </template>
       </t-table>
@@ -204,17 +219,58 @@
         {{ packageConfirmText }}
       </p>
     </t-dialog>
+    <t-dialog
+      :visible="Boolean(bundleTarget)"
+      :header="bundleTarget?.type === 'contract' ? '打包合同档案' : '打包下载项目档案'"
+      :confirm-btn="{
+        content: '确认打包下载',
+        loading: bundleBusy,
+        disabled: !bundleTarget || (bundleTarget.type === 'project' && !bundleProjectId)
+      }"
+      :cancel-btn="{ content: '取消', disabled: bundleBusy }"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="!bundleBusy"
+      :close-btn="!bundleBusy"
+      @confirm="confirmBundleDownload"
+      @close="closeBundleDialog"
+    >
+      <p v-if="bundleTarget?.type === 'contract'">
+        确认打包下载「{{ bundleTarget.label }}」的合同档案？
+      </p>
+      <t-form
+        v-else
+        label-align="top"
+      >
+        <t-form-item label="项目">
+          <t-select
+            v-model="bundleProjectId"
+            :options="bundleProjectOptions"
+            :disabled="bundleBusy"
+            placeholder="请选择项目"
+            filterable
+          />
+        </t-form-item>
+      </t-form>
+      <p>系统将把可下载的归档资料整理为 ZIP 文件，并记录本次下载。</p>
+      <t-alert
+        v-if="bundleError"
+        theme="error"
+        :message="bundleError"
+      />
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from "vue";
+import { downloadContractArchiveBundle, downloadProjectArchiveBundle } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useRoute, useRouter } from "vue-router";
 import {
   createArchiveDownloadPackage,
   createPrivateFileDownloadTicket,
   fetchArchives,
+  fetchProjects,
   getArchiveDownloadPackageCapability,
   getPrivateFileDownloadTicketCapability,
   saveBlob
@@ -242,6 +298,12 @@ const archiveRows = ref<ArchiveLedgerRow[]>([]);
 const selectedRowKeys = ref<Array<string | number>>([]);
 const fileBusyId = ref("");
 const packageBusy = ref(false);
+const bundleTarget = ref<{ type: "contract"; id: string; label: string } | { type: "project" } | null>(null);
+const bundleProjectId = ref("");
+const bundleProjectOptions = ref<Array<{ value: string; label: string }>>([]);
+const projectOptionsLoading = ref(false);
+const bundleBusy = ref(false);
+const bundleError = ref("");
 const packageDialogVisible = ref(false);
 const packageConfirmText = ref("");
 const archiveDownloadAction = shallowRef<{
@@ -418,6 +480,55 @@ async function confirmPackageDownload() {
     showNotice(formatUnknownApiError(error, "打包下载失败"), "danger");
   } finally {
     packageBusy.value = false;
+  }
+}
+
+async function openProjectBundleDialog() {
+  if (bundleBusy.value || bundleTarget.value || projectOptionsLoading.value) return;
+  projectOptionsLoading.value = true;
+  try {
+    const projects = await fetchProjects();
+    if (!projects.length) {
+      showNotice("当前没有可查看的项目", "danger");
+      return;
+    }
+    bundleProjectOptions.value = projects.map(({ id, code, name }) => ({ value: id, label: `${code} ${name}` }));
+    const filter = archiveFilters.project.trim();
+    const matches = projects.filter(({ id, code, name }) => [id, code, name].includes(filter));
+    bundleProjectId.value = matches.length === 1 ? matches[0].id : "";
+    bundleError.value = "";
+    bundleTarget.value = { type: "project" };
+  } catch (error) {
+    showNotice(formatUnknownApiError(error, "读取可查看项目失败"), "danger");
+  } finally {
+    projectOptionsLoading.value = false;
+  }
+}
+
+function openContractBundleDialog(row: ArchiveLedgerRow) {
+  if (!row.contractId || bundleBusy.value || projectOptionsLoading.value) return;
+  bundleError.value = "";
+  bundleTarget.value = { type: "contract", id: row.contractId, label: row.contractNo || row.contractName || row.businessRef };
+}
+
+function closeBundleDialog() {
+  if (!bundleBusy.value) bundleTarget.value = null;
+}
+
+async function confirmBundleDownload() {
+  const target = bundleTarget.value;
+  if (!target || bundleBusy.value || (target.type === "project" && !bundleProjectId.value)) return;
+  bundleBusy.value = true;
+  bundleError.value = "";
+  try {
+    if (target.type === "contract") await downloadContractArchiveBundle(target.id);
+    else await downloadProjectArchiveBundle(bundleProjectId.value);
+    bundleTarget.value = null;
+    showNotice("档案已开始下载", "success");
+  } catch (error) {
+    bundleError.value = formatUnknownApiError(error, "打包下载档案失败，请重试");
+  } finally {
+    bundleBusy.value = false;
   }
 }
 
@@ -624,7 +735,8 @@ function statusTagTheme(tone: ArchiveTone) {
 
 .table-actions {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
   white-space: nowrap;
 }
 
