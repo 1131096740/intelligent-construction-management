@@ -8559,6 +8559,7 @@ describe("FileService", () => {
   it("reads a private file through a short-lived ticket and records download audit", async () => {
     const buffer = Buffer.from("private-file");
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -8816,6 +8817,7 @@ describe("FileService", () => {
       contentSha256: createHash("sha256").update(buffer).digest("hex")
     };
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: { findUnique: jest.fn().mockResolvedValue(file) },
       contractFormalFile: { findFirst: jest.fn().mockResolvedValue({
@@ -8884,6 +8886,7 @@ describe("FileService", () => {
     const expectedHash = "0".repeat(64);
     const actualHash = createHash("sha256").update("tampered-file").digest("hex");
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -8952,6 +8955,7 @@ describe("FileService", () => {
     ["non-hex", "g".repeat(64)]
   ])("rejects a non-null malformed stored content hash: %s", async (_caseName, contentSha256) => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9013,6 +9017,7 @@ describe("FileService", () => {
 
   it("keeps historical files without a content hash readable", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9060,6 +9065,7 @@ describe("FileService", () => {
 
   it("rejects an inactive ticket file before storage read or download success audit", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9205,6 +9211,7 @@ describe("FileService", () => {
 
   it("returns a business message when private storage cannot read a ticket file", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({

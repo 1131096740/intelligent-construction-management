@@ -1620,6 +1620,16 @@ export class FileService {
         delegatorUserId,
         "ticket"
       );
+      const actor = await tx.user.findUnique({
+        where: { id: input.actorUserId },
+        select: { isActive: true, mustChangePassword: true }
+      });
+      if (!actor?.isActive) {
+        throw new ForbiddenException("当前账号已停用或不存在，不能下载资料");
+      }
+      if (actor.mustChangePassword) {
+        throw new ForbiddenException("请先修改初始密码后再下载资料");
+      }
       if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
         throw new BadRequestException("仅 PDF 文件支持在线预览，请下载原文件查看");
       }
@@ -1846,6 +1856,8 @@ export class FileService {
         UNION ALL SELECT 1 FROM "SettlementSignedDocumentGenerationClaim" WHERE "uploadedFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ApprovalFormGenerationClaim" WHERE "uploadedFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SettlementArchiveFile" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "SettlementLineAttachment" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "SettlementRecoveryEntry" WHERE "evidenceFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ContractArchiveFile" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ContractArchiveEvidenceFile" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ArchiveRecord" WHERE "fileId" = ${fileId}
