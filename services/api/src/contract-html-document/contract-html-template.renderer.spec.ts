@@ -10,6 +10,7 @@ function formFixture(): ContractHtmlForm {
       counterparty: "乙供应公司", contractTypeKey: "material_purchase"
     },
     version: {
+      changeType: "original", changeReason: null,
       draftData: { fieldValues: { signingDate: "2026-12-05", deliveryLocation: "东门 <现场>" }, specialNotes: "经双方书面确认" },
       clauseSnapshot: [{ title: "包装", content: { text: "采用可回收包装" } }],
       amountCents: 123456n, amountYuan: null, amountLimitType: "capped",

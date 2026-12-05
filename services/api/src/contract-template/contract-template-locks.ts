@@ -1,3 +1,4 @@
+import { RICH_TEMPLATE_STORAGE_TYPE } from "../contract-html-document/contract-rich-template.store";
 import type {
   ContractBusinessTemplate,
   ContractBusinessTemplateVersion,
@@ -19,6 +20,7 @@ export async function lockBusinessTemplateVersion(
     WHERE "id" = ${reference.templateId}
     FOR UPDATE
   `);
+  if (template?.contractTypeKey === RICH_TEMPLATE_STORAGE_TYPE) return null;
   const [version] = await tx.$queryRaw<ContractBusinessTemplateVersion[]>(PrismaRuntime.sql`
     SELECT * FROM "ContractBusinessTemplateVersion"
     WHERE "id" = ${versionId}

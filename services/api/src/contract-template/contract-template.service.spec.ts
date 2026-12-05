@@ -1417,7 +1417,7 @@ describe("ContractTemplateService", () => {
     });
     // template query restricted to the published template ids only
     expect(tx.contractBusinessTemplate.findMany).toHaveBeenCalledWith({
-      where: { id: { in: ["template-published"] } },
+      where: { id: { in: ["template-published"] }, NOT: { contractTypeKey: "rich_contract_body" } },
       select: {
         id: true,
         code: true,

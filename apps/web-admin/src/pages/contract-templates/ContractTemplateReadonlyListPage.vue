@@ -11,6 +11,9 @@
       >
         维护合同模板
       </t-button>
+      <t-button v-if="canManageRichTemplates" @click="studioVisible = true">
+        合同正文模板
+      </t-button>
       <t-button @click="loadTemplates">
         刷新
       </t-button>
@@ -79,6 +82,11 @@
       description="暂无已发布业务模板"
     />
 
+    <ContractRichTemplateStudioPanel
+      v-if="canManageRichTemplates"
+      :visible="studioVisible"
+      @close="studioVisible = false"
+    />
     <ContractTemplateUsagePreviewDrawer
       :visible="previewVisible"
       :template="selectedPreview"
@@ -98,6 +106,7 @@ import {
   type PublishedContractTemplateReadModel
 } from "../../api/contract-workbench.api";
 import ContractTemplateUsagePreviewDrawer from "../../components/ContractTemplateUsagePreviewDrawer.vue";
+import ContractRichTemplateStudioPanel from "./ContractRichTemplateStudioPanel.vue";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import { normalizePublishedContractTemplates } from "./contract-template.config";
 
@@ -106,6 +115,10 @@ import { canMaintainContractTemplates } from "./template-permissions";
 const router = useRouter();
 const auth = useAuthStore();
 const canMaintainTemplates = computed(() => canMaintainContractTemplates(auth.user?.roleKeys));
+const canManageRichTemplates = computed(() =>
+  auth.user?.globalRoleKeys.some(role => role === "contract_director" || role === "super_admin") ?? false
+);
+const studioVisible = ref(false);
 const templates = ref<PublishedContractTemplateReadModel[]>([]);
 const loading = ref(false);
 const message = ref("");

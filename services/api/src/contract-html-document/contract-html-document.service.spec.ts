@@ -17,11 +17,12 @@ const PDF = Buffer.from("%PDF-模拟字节");
 function fixture() {
   const contract = {
     id: "contract", source: "system", projectId: "project", ownerUserId: OWNER, voidedAt: null,
-    name: "钢材采购合同", contractTypeKey: "material_purchase", code: null, temporaryCode: "暂-001",
+    name: "钢材采购合同", contractTypeKey: "material_purchase", code: null as string | null, temporaryCode: "暂-001",
     counterparty: "", companyEntityName: ""
   };
   const version = {
     id: ID, contractId: contract.id, status: "draft", versionNo: 1, changeType: "original",
+    baseVersionId: null as string | null, changeReason: null as string | null, signingSubjectType: "our_company",
     draftData: { fieldValues: { deliveryLocation: "东区" }, workbenchReferences: {} } as Prisma.JsonValue,
     clauseSnapshot: [], amountCents: 10000n, amountYuan: null, amountLimitType: "capped",
     invoiceType: null, defaultTaxRatePercent: null, taxMode: "single_rate",
@@ -32,9 +33,11 @@ function fixture() {
     storageStatus: string; objectKey: string; contentSha256: string;
   }> = {};
   const tx = {
+    contractBusinessTemplate: { findUnique: jest.fn(async () => null) },
     contract: { findUnique: jest.fn(async () => ({ ...contract })) },
     contractVersion: {
       findUnique: jest.fn(async () => ({ ...version })),
+      findFirst: jest.fn(async () => ({ amountCents: 120000n, amountYuan: null, amountLimitType: "capped" })),
       update: jest.fn(async ({ data }: { data: Partial<ContractVersion> }) => Object.assign(version, data))
     },
     project: { findUnique: jest.fn(async () => ({ name: "施工项目" })) },
@@ -92,6 +95,31 @@ describe("在线合同正文服务", () => {
     await expect(service.save(ID, OWNER, { html: "<p>改动</p>", expectedRevision: 8 })).rejects.toBeInstanceOf(ConflictException);
     await expect(service.save(ID, OWNER, { html: "<p>&nbsp;</p>", expectedRevision: 9 })).rejects.toThrow("请输入合同正文");
     expect(version.documentContentRevision).toBe(9);
+  });
+
+  it.each(["change", "supplement"])("从 %s 草稿生成补充协议并保存、生成和读取 PDF", async changeType => {
+    const { service, version, contract, tx } = fixture();
+    Object.assign(version, { changeType, versionNo: 2, changeReason: "调整钢筋数量", baseVersionId: "base", amountCents: 200000n });
+    contract.code = "HT-001";
+    expect(await service.get(ID, OWNER)).toMatchObject({ canEdit: true, recommendedTemplateKey: "change_supplement" });
+    const { document } = await service.generate(ID, OWNER, { expectedRevision: 0 });
+    expect(document.templateKey).toBe("change_supplement");
+    for (const value of ["HT-001", "钢材采购合同", "调整钢筋数量", "变更前金额", "壹仟贰佰元整", "变更后金额", "贰仟元整", "甲方盖章", "乙方盖章"]) {
+      expect(document.html).toContain(value);
+    }
+    expect(tx.contractVersion.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "base", contractId: contract.id } }));
+    const saved = await service.save(ID, OWNER, { html: document.html + "<p>调整后的交货期限</p>", expectedRevision: document.revision });
+    expect(saved.document.html).toContain("调整后的交货期限");
+    expect(await service.generatePdf(ID, OWNER)).toMatchObject({ revision: saved.document.revision, fileName: "合同补充协议.pdf" });
+    expect(await service.readPdf(ID, OWNER)).toEqual({ fileName: "合同补充协议.pdf", buffer: PDF });
+  });
+
+  it.each(["affiliate", "upward"])("保留 %s 新签草稿的在线正文权限", async subject => {
+    const { service, version } = fixture();
+    version.signingSubjectType = subject;
+    expect(await service.get(ID, OWNER)).toMatchObject({ canEdit: true });
+    expect((await service.generate(ID, OWNER, {})).document.templateKey).toBe("material_purchase");
+    await expect(service.generatePdf(ID, OWNER)).resolves.toMatchObject({ fileName: "钢材采购合同.pdf" });
   });
 
   it("经办权限和草稿状态同时成立才允许修改或生成", async () => {

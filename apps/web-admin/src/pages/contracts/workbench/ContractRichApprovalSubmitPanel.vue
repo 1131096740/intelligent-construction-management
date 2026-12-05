@@ -68,8 +68,16 @@
       v-else
       class="readiness-hint"
     >
-      当前签约关系请使用原版式文书办理审批归档。
+      {{ submissionGuidance ?? "当前签约关系请使用原版式文书办理审批归档。" }}
     </p>
+    <t-button
+      v-if="!submit && openSubmissionDocument"
+      variant="outline"
+      :disabled="busy || submitting"
+      @click="openSubmissionDocument"
+    >
+      前往原版式文书
+    </t-button>
     <SensitiveActionDialog
       v-if="submit"
       v-model="confirmVisible"
@@ -101,6 +109,8 @@ const props = defineProps<{
   disabled: boolean;
   persist: (scans: ContractDraftAttachmentModel[]) => Promise<boolean>;
   submit?: (fileIds: string[]) => Promise<void>;
+  submissionGuidance?: string;
+  openSubmissionDocument?: () => Promise<void>;
 }>();
 defineEmits<{ "download-pdf": [] }>();
 

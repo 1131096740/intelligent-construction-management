@@ -1356,12 +1356,13 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 async function downloadContractApprovalFormWithCapability(
-  contractId: string,
+  routeId: string,
+  displayedContractId: string | undefined,
   contractVersionId: string,
   body: Parameters<typeof requestApprovalFormDownload>[2]
 ) {
-  const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const capability = await fetchContractDetail(routeId, { versionId: contractVersionId });
+  const matchesRequestedContract = capability.id === displayedContractId;
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -2974,6 +2975,7 @@ async function confirmContractApprovalFormDownload(values: { reason: string; pas
   try {
     await downloadContractApprovalFormWithCapability(
       routeContractId(),
+      contractDetail.value?.id,
       sensitiveAction.targetContractVersionId,
       { confirmationPassword: values.password, downloadReason: values.reason }
     );
