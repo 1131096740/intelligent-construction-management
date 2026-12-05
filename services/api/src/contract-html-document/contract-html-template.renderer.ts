@@ -3,12 +3,13 @@ import type { Contract, ContractBill, ContractBillRow, ContractPartySnapshot, Co
 import { contractInvoiceTypeLabel } from "@jiangkong/shared-domain";
 import { formatChineseUppercaseMoney, formatMoneyCents } from "../contract-document/contract-docx-renderer";
 import { escapeContractHtml } from "./contract-html-sanitizer";
-import { recordValue, type ContractHtmlTemplateKey } from "./contract-html-document.types";
+import { recordValue, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
 
 export interface ContractHtmlForm {
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "counterparty" | "contractTypeKey">;
   version: Pick<ContractVersion, "draftData" | "clauseSnapshot" | "amountCents" | "amountYuan" |
-    "amountLimitType" | "invoiceType" | "defaultTaxRatePercent" | "taxMode">;
+    "amountLimitType" | "invoiceType" | "defaultTaxRatePercent" | "taxMode" | "changeType" | "changeReason">;
+  baseVersion?: Pick<ContractVersion, "amountCents" | "amountYuan" | "amountLimitType"> | null;
   projectName: string;
   parties: Pick<ContractPartySnapshot, "roleKey" | "snapshot">[];
   bills: (Pick<ContractBill, "name" | "pricingMode"> & {
@@ -20,7 +21,7 @@ export interface ContractHtmlForm {
     "dueDays" | "originalText" | "requiresInvoice">[];
 }
 
-const TEMPLATES: Record<ContractHtmlTemplateKey, { title: string; clauses: readonly (readonly [string, string])[] }> = {
+const TEMPLATE_CLAUSES: Record<ContractHtmlTemplateKey, { title: string; clauses: readonly (readonly [string, string])[] }> = {
   material_purchase: {
     title: "材料采购合同",
     clauses: [
@@ -48,8 +49,32 @@ const TEMPLATES: Record<ContractHtmlTemplateKey, { title: string; clauses: reado
       ["履行标准与期限", "双方应按合同及经确认的书面附件约定的范围、标准、地点和期限履行义务。确需变更的，应及时协商并形成书面记录。"],
       ["交付与验收", "乙方完成交付后应及时通知甲方验收并提供约定资料。甲方应按约定核验并反馈结果，双方对需整改事项书面确认。"]
     ]
+  },
+  change_supplement: {
+    title: "合同补充协议",
+    clauses: [
+      ["变更范围", "双方同意按本协议明确的调整事项执行。原合同未变更的条款继续有效。"],
+      ["协议效力", "本协议是原合同的组成部分。就本协议明确变更的事项，以本协议为准。"]
+    ]
   }
 };
+
+export function builtInContractRichTemplate(key: ContractHtmlTemplateKey): ContractRichTemplateContent {
+  const template = TEMPLATE_CLAUSES[key];
+  return {
+    title: template.title,
+    introduction: key === "change_supplement"
+      ? "双方就原合同的调整事项协商一致，订立本协议。"
+      : "双方就本合同约定的事项协商一致，订立本合同。",
+    clauses: key === "change_supplement" ? template.clauses : [
+      ...template.clauses,
+      ["安全与责任", "双方应遵守现场管理要求，按约定落实安全防护。因一方违约或过错造成损失的，由责任方依法承担相应责任。"],
+      ["违约与争议解决", "一方未依约履行的，应及时采取补救措施并依法承担违约责任。争议先由双方协商，协商不成的，依法向有管辖权的人民法院提起诉讼。"],
+      ["合同份数与生效", "本合同经双方法定代表人或委托代理人签署并盖章后生效。合同正本份数及各方持有份数由双方填写确认。"]
+    ],
+    signatureNote: "双方签署并盖章。"
+  };
+}
 
 const text = (value: unknown): string => typeof value === "string"
   ? value.replace(/\r\n?/gu, "\n").trim()
@@ -67,6 +92,7 @@ export function richBodyContentSha256(title: string, html: string) {
 }
 
 export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "contract" | "version">): ContractHtmlTemplateKey {
+  if (form.version.changeType !== "original") return "change_supplement";
   const businessType = first(recordValue(recordValue(form.version.draftData).contractBasics).businessType, form.contract.contractTypeKey);
   switch (businessType) {
     case "material_purchase":
@@ -117,7 +143,7 @@ function normalizedForm(form: ContractHtmlForm) {
   const rawParties = (role: string) => form.parties.filter((item) => item.roleKey === role).map((item) => recordValue(item.snapshot));
   const partyA = rawParties("party_a");
   const partyB = rawParties("party_b");
-  if (text(selection.name)) {
+  if (basics.relationship !== "outside" && text(selection.name)) {
     const registeredParty = partyA.find((party) => text(party.name) === text(selection.name) &&
       text(party.unifiedSocialCreditCode) === text(selection.unifiedSocialCreditCode));
     partyA.splice(0, partyA.length, {
@@ -148,8 +174,9 @@ function normalizedForm(form: ContractHtmlForm) {
     return content ? [{ label: first(clause.title, clause.label), content }] : [];
   });
   const exact = version.amountYuan?.toFixed(4);
-  const amountKnown = version.amountLimitType !== "unlimited" && (exact !== undefined || version.amountCents !== 0n);
-  const signDate = first(fields.signingDate, fields.signedOn, fields.signDate);
+  const amountKnown = version.amountLimitType !== "unlimited" && (exact !== undefined || version.amountCents !== 0n || version.changeType !== "original");
+  const signDate = version.changeType === "original" ? first(fields.signingDate, fields.signedOn, fields.signDate)
+    : text(fields.changeSigningDate);
   const scope = [
     ["合同范围", first(fields.contractScope, fields.scopeDescription, fields.scope, fields.workScope, fields.workContent, fields.purchaseScope, fields.constructionScope, fields.businessSummary)],
     ["履行地点", first(fields.deliveryLocation, fields.useLocation, fields.constructionLocation, fields.workLocation)],
@@ -163,6 +190,14 @@ function normalizedForm(form: ContractHtmlForm) {
     ["结算周期", text(fields.settlementCycle)]
   ].filter(([, value]) => value);
   return {
+    ...(version.changeType !== "original" && {
+      change: {
+        originalTitle: text(contract.name),
+        reason: text(version.changeReason),
+        before: form.baseVersion && (form.baseVersion.amountLimitType === "unlimited" ? "金额待确定（开口合同）"
+          : `人民币（小写）¥${displayAmount(form.baseVersion.amountCents, form.baseVersion.amountYuan?.toFixed(4))}元，（大写）${uppercaseAmount(form.baseVersion.amountCents, form.baseVersion.amountYuan?.toFixed(4))}。`)
+      }
+    }),
     businessType: first(basics.businessType, contract.contractTypeKey),
     name: first(draft.contractName, contract.name),
     code: first(contract.code, contract.temporaryCode),
@@ -203,10 +238,14 @@ export function contractHtmlSourceFormSha256(form: ContractHtmlForm) {
   return hash(JSON.stringify(normalizedForm(form)));
 }
 
-export function renderContractHtmlTemplate(form: ContractHtmlForm, templateKey = recommendedContractHtmlTemplate(form)) {
+export function renderContractHtmlTemplate(
+  form: ContractHtmlForm,
+  templateKey = recommendedContractHtmlTemplate(form),
+  override?: ContractRichTemplateContent
+) {
   const normalized = normalizedForm(form);
-  const template = TEMPLATES[templateKey];
-  const title = normalized.name || template.title;
+  const template = override ?? builtInContractRichTemplate(templateKey);
+  const title = normalized.change || override ? template.title : normalized.name || template.title;
   const partyLabels = [
     "单位名称", "统一社会信用代码", "法定代表人", "委托代理人", "联系人", "联系电话",
     "联系地址", "开户行", "银行账号", "实际收款开户行", "实际收款账号", "发票类型", "适用税率"
@@ -235,26 +274,29 @@ export function renderContractHtmlTemplate(form: ContractHtmlForm, templateKey =
     `<td><p><strong>${label}盖章</strong></p><p>法定代表人或委托代理人：_______________</p><p>日期：______年____月____日</p></td>`).join("");
   const html = [
     `<h1 class="contract-title" style="text-align: center">${e(title)}</h1>`,
-    `<p class="contract-meta">合同编号：${shown(normalized.code)}<br>项目名称：${shown(normalized.projectName)}<br>签订日期：${shown(normalized.signDate)}</p>`,
+    `<p class="contract-meta">${normalized.change ? "原合同编号" : "合同编号"}：${shown(normalized.code)}<br>项目名称：${shown(normalized.projectName)}<br>签订日期：${shown(normalized.signDate)}</p>`,
+    normalized.change ? paragraph(`原合同名称：${normalized.change.originalTitle}`) :
+      normalized.name && normalized.name !== title ? paragraph(`合同名称：${normalized.name}`) : "",
+    template.introduction ? paragraph(template.introduction) : "",
     `<h2>一、合同双方</h2><table class="info-table">${header(["项目", "甲方", "乙方"])}<tbody>${parties}</tbody></table>`,
-    "<h2>二、合同范围与价款</h2>",
+    normalized.change ? "<h2>二、变更事项与价款</h2>" : "<h2>二、合同范围与价款</h2>",
+    normalized.change ? paragraph(`变更原因：${normalized.change.reason || "待填写"}`) : "",
     normalized.scope.length ? normalized.scope.map(([label, value]) => paragraph(`${label}：${value}`)).join("") : paragraph("双方按本合同及经双方确认的清单、附件约定履行。"),
+    normalized.change && bills ? "<h3>调整后清单</h3>" : "",
     bills,
-    paragraph(amount),
+    normalized.change ? paragraph(`变更前金额：${normalized.change.before ?? "待核对"}`) : "",
+    paragraph(normalized.change ? `变更后金额：${amount}` : amount),
     "<h2>三、付款约定</h2>",
     normalized.paymentText ? paragraph(normalized.paymentText) : stages ? "" : paragraph("付款条件、期限及方式由双方填写确认。"),
     stages,
     "<h2>四、履行与验收</h2>",
     headings(template.clauses),
-    headings([
-      ["安全与责任", "双方应遵守现场管理要求，按约定落实安全防护。因一方违约或过错造成损失的，由责任方依法承担相应责任。"],
-      ["违约与争议解决", "一方未依约履行的，应及时采取补救措施并依法承担违约责任。争议先由双方协商，协商不成的，依法向有管辖权的人民法院提起诉讼。"],
-      ["合同份数与生效", "本合同经双方法定代表人或委托代理人签署并盖章后生效。合同正本份数及各方持有份数由双方填写确认。"]
-    ]),
     normalized.clauses.length || normalized.notes ? "<h2>五、特别约定</h2>" : "",
     normalized.clauses.map((clause) => paragraph(clause.label ? `${clause.label}：${clause.content}` : clause.content)).join(""),
     normalized.notes ? paragraph(normalized.notes) : "",
-    `<h2>合同签署</h2><table class="signature-table"><tbody><tr>${signatures}</tr></tbody></table>`
+    "<h2>合同签署</h2>",
+    template.signatureNote ? paragraph(template.signatureNote) : "",
+    `<table class="signature-table"><tbody><tr>${signatures}</tr></tbody></table>`
   ].join("");
   return { templateKey, title, html, sourceFormSha256: hash(JSON.stringify(normalized)) };
 }

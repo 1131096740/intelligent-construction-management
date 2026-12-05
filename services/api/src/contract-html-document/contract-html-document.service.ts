@@ -16,6 +16,7 @@ import {
   readRichBodyDocument, recordValue, RICH_BODY_KEY, RICH_BODY_MAX_LENGTH,
   type ContractHtmlTemplateKey, type ContractRichBodyDocument
 } from "./contract-html-document.types";
+import { findContractRichTemplateOverride } from "./contract-rich-template.store";
 import { ContractHtmlPdfService } from "./contract-html-pdf.service";
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
 import {
@@ -32,8 +33,9 @@ function contentChanged() {
 }
 
 function canUseRichBody({ contract, version }: VersionScope) {
-  return contract.source === "system" && version.changeType === "original" &&
-    version.versionNo === 1 && !hasDirectSigningInput(version.draftData);
+  if (hasDirectSigningInput(version.draftData)) return false;
+  if (version.changeType === "change" || version.changeType === "supplement") return true;
+  return contract.source === "system" && version.changeType === "original" && version.versionNo === 1;
 }
 
 function assertDraft(scope: VersionScope) {
@@ -114,7 +116,9 @@ export class ContractHtmlDocumentService {
       const previous = readRichBodyDocument(scope.version.draftData);
       this.assertRevision(previous, input.expectedRevision);
       const form = await this.loadForm(tx, scope);
-      const { title, html, templateKey, sourceFormSha256 } = renderContractHtmlTemplate(form, input.templateKey);
+      const templateKey = input.templateKey ?? recommendedContractHtmlTemplate(form);
+      const override = await findContractRichTemplateOverride(tx, templateKey);
+      const { title, html, sourceFormSha256 } = renderContractHtmlTemplate(form, templateKey, override);
       const content = sanitizedBody(title, html);
       const now = new Date().toISOString();
       const document: ContractRichBodyDocument = {
@@ -330,11 +334,15 @@ export class ContractHtmlDocumentService {
 
   private async loadForm(tx: Tx, scope: VersionScope): Promise<ContractHtmlForm> {
     const contractVersionId = scope.version.id;
-    const [project, parties, bills, terms] = await Promise.all([
+    const [project, parties, bills, terms, baseVersion] = await Promise.all([
       tx.project.findUnique({ where: { id: scope.contract.projectId }, select: { name: true } }),
       tx.contractPartySnapshot.findMany({ where: { contractVersionId }, orderBy: [{ roleKey: "asc" }, { displayOrder: "asc" }] }),
       tx.contractBill.findMany({ where: { contractVersionId }, orderBy: { billKey: "asc" } }),
-      tx.paymentTermsVersion.findFirst({ where: { contractVersionId }, orderBy: { versionNo: "desc" } })
+      tx.paymentTermsVersion.findFirst({ where: { contractVersionId }, orderBy: { versionNo: "desc" } }),
+      scope.version.baseVersionId ? tx.contractVersion.findFirst({
+        where: { id: scope.version.baseVersionId, contractId: scope.contract.id },
+        select: { amountCents: true, amountYuan: true, amountLimitType: true }
+      }) : null
     ]);
     const [rows, paymentStages] = await Promise.all([
       bills.length ? tx.contractBillRow.findMany({
@@ -352,7 +360,7 @@ export class ContractHtmlDocumentService {
       byBill.set(row.contractBillId, group);
     }
     return {
-      ...scope, projectName: project?.name ?? "", parties,
+      ...scope, baseVersion, projectName: project?.name ?? "", parties,
       bills: bills.map((bill) => ({ ...bill, rows: byBill.get(bill.id) ?? [] })),
       paymentText: terms?.originalText ?? "", paymentStages
     };

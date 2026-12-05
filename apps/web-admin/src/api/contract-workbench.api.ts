@@ -293,7 +293,7 @@ export interface ContractWorkbenchReadModel extends SharedContractWorkbenchReadM
 }
 
 export type ContractDraftWorkbenchReadModel =
-  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms"> & {
+  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms" | "version"> & {
     paymentTerms: ContractWorkbenchReadModel["paymentTerms"] | null;
     directPendingInput?: unknown;
     directPendingCapabilities?: unknown;
@@ -302,8 +302,10 @@ export type ContractDraftWorkbenchReadModel =
     attachments: ContractDraftAttachmentModel[];
     draftOperationAvailableActions: string[];
     lease: ContractDraftLeaseState;
-    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision"> & {
+    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision" | "signingSubjectType"> & {
       contractId?: string;
+      changeType?: "original" | "change" | "supplement" | "historical_takeover";
+      signingSubjectType?: ContractWorkbenchReadModel["version"]["signingSubjectType"] | "upward";
       documentContentRevision: number | null;
       originalSignedNumber?: string | null;
       originalSignedNumberState?: "available" | "unavailable";
@@ -2538,7 +2540,49 @@ export function retryContractDocument(documentId: string) {
   return postJson<unknown>(`/contract-documents/${documentId}/retry`);
 }
 
-export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "generic";
+export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "generic" | "change_supplement";
+
+export interface ContractRichTemplateContent {
+  title: string;
+  introduction: string;
+  clauses: [string, string][];
+  signatureNote: string;
+}
+
+export interface ContractRichTemplateDefinition {
+  key: ContractHtmlTemplateKey;
+  builtInTitle: string;
+  revision: number;
+  customized: boolean;
+  content: ContractRichTemplateContent;
+}
+
+const richTemplatesPath = "/contract-rich-templates";
+
+export function listContractRichTemplates() {
+  return readJson<ContractRichTemplateDefinition[]>(richTemplatesPath);
+}
+
+export function publishContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number, content: ContractRichTemplateContent) {
+  return putJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}`, { expectedRevision, content });
+}
+
+export function resetContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number) {
+  return postJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}/reset`, { expectedRevision });
+}
+
+export async function previewContractRichTemplate(key: ContractHtmlTemplateKey, content: ContractRichTemplateContent) {
+  const response = await apiFetch(`${richTemplatesPath}/${key}/preview-pdf`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content })
+  });
+  await ensureOk(response, "生成合同正文样张失败");
+  if (!/^application\/pdf(?:\s*;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("合同正文样张文件格式不正确，请重试");
+  }
+  return response.blob();
+}
 
 export interface ContractRichBodyDocument {
   schemaVersion: 1;

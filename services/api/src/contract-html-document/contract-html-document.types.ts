@@ -2,13 +2,21 @@ export const CONTRACT_HTML_TEMPLATE_KEYS = [
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "generic"
+  "generic",
+  "change_supplement"
 ] as const;
 
 export const RICH_BODY_KEY = "richBodyDocument";
 export const RICH_BODY_MAX_LENGTH = 500_000;
 
 export type ContractHtmlTemplateKey = (typeof CONTRACT_HTML_TEMPLATE_KEYS)[number];
+
+export interface ContractRichTemplateContent {
+  title: string;
+  introduction: string;
+  clauses: readonly (readonly [string, string])[];
+  signatureNote: string;
+}
 
 export interface ContractRichBodyDocument {
   schemaVersion: 1;

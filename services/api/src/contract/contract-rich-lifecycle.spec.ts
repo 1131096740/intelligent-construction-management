@@ -68,6 +68,7 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   const auditor = { record: jest.fn() };
   const users = { handler: "13800000001", reviewer: "13800000002", director: "13800000003" } as Record<string, string>;
   const tx = {
+    contractBusinessTemplate: { findUnique: jest.fn(async () => null) },
     $queryRaw: async (sql: Prisma.Sql) => sql.text.includes('FROM "ContractVersion" v JOIN "AuditLog"') ? [{ actorUserId: "handler" }]
       : sql.text.includes("pg_try_advisory_xact_lock") ? [{ acquired: true }] : [],
     contract: { findUnique: async () => contract, findUniqueOrThrow: async () => contract, findMany: async () => [contract],

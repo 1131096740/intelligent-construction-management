@@ -408,7 +408,7 @@
         <template #message>
           <div class="change-banner-content">
             <div>
-              <strong>{{ changeMeta?.changeType === 'change' ? '合同变更草稿' : '补充协议（历史）' }}</strong>
+              <strong>{{ changeMeta?.changeType === 'change' ? '合同变更草稿' : workbench?.version.status === 'draft' ? '补充协议草稿' : '补充协议（历史）' }}</strong>
               <span>基于合同 v{{ changeMeta?.baseVersion?.versionNo ?? '—' }}；只有归档确认后才会替代当前有效版本。旧文件、审批和归档记录不会复制到本草稿。</span>
             </div>
             <div class="change-banner-metrics">
@@ -476,7 +476,7 @@
           </p>
 
           <t-button
-            v-if="showsWordEditor && workbench?.version.layoutTemplateVersionId"
+            v-if="showsWordEditor && (workbench?.version.layoutTemplateVersionId || isChangeVersion)"
             variant="text"
             size="small"
             class="document-mode-toggle"
@@ -498,7 +498,7 @@
             @saved="recordSavedRichBody"
           />
           <ContractRichApprovalSubmitPanel
-            v-if="showsWordEditor && !showLegacyBody && workbench?.version.status === 'draft' && canEdit"
+            v-if="showsWordEditor && !showLegacyBody && !isChangeVersion && workbench?.version.status === 'draft' && canEdit"
             :key="workbench.version.id"
             :contract-version-id="workbench.version.id"
             :attachments="aggregateModel.attachments"
@@ -508,6 +508,8 @@
             :disabled="editorDisabled || writeLocked || !online || Boolean(wordEditor?.busy) || pendingSaveResult"
             :persist="persistCounterpartyScans"
             :submit="richApprovalSupported ? submitRichApproval : undefined"
+            :submission-guidance="richSubmissionGuidance"
+            :open-submission-document="workbench.version.layoutTemplateVersionId ? toggleDocumentMode : undefined"
             @download-pdf="wordEditor?.requestPdf(true)"
           />
           <ContractBodyEditor
@@ -1471,14 +1473,33 @@ const showLegacyBody = ref(false);
 const switchingDocumentMode = ref(false);
 let lastOnlineBodyRevision = 0;
 const showsWordEditor = computed(() => {
-  const current = workbench.value;
-  if (!current || directPending.value || current.version.versionNo !== 1 || current.version.draftData?.historicalTakeover === true) return false;
+  const current = authoritySnapshot.value?.workbench;
+  if (!current || directPending.value) return false;
+  const { version } = current;
+  if (version.changeType === "change" || version.changeType === "supplement") {
+    return version.status === "draft" || Boolean(version.draftData?.richBodyDocument);
+  }
+  if (version.versionNo !== 1 || version.draftData?.historicalTakeover === true) return false;
   return current.version.status === "draft" && current.version.numericProtocolVersion === 2 ||
     Boolean(current.version.draftData?.richBodyDocument);
 });
-const richApprovalSupported = computed(() =>
-  (workbench.value?.version.draftData?.contractBasics as { relationship?: string } | null | undefined)?.relationship === "inside"
+const signingRelationship = computed(() =>
+  (workbench.value?.version.draftData?.contractBasics as { relationship?: string } | undefined)?.relationship
 );
+const signingSubject = computed(() => authoritySnapshot.value?.workbench.version.signingSubjectType);
+const richApprovalSupported = computed(() => signingRelationship.value === "inside" &&
+  signingSubject.value !== "affiliate" && signingSubject.value !== "upward"
+);
+const richSubmissionGuidance = computed(() => {
+  const subject = signingSubject.value;
+  if (subject === "upward" || signingRelationship.value === "upward") {
+    return "对上合同请在合同文档中选定版式，通过原版式文书核对我方公司甲方和施工企业乙方，再提交审批。";
+  }
+  if (subject === "affiliate" || signingRelationship.value === "outside") {
+    return "施工企业对下合同请在合同文档中选定版式，通过原版式文书核对施工企业和签约对方，再提交审批。";
+  }
+  return "请先在业务信息中确认签约关系。";
+});
 watch(() => workbench.value?.version.id, (newVersionId, previousVersionId) => {
   if (newVersionId && newVersionId !== previousVersionId && !switchingDocumentMode.value) {
     showLegacyBody.value = false;
