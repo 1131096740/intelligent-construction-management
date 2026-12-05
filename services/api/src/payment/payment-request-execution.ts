@@ -1,0 +1,787 @@
+import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
+import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
+import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
+import {
+  confirmRegisteredContractHistory,
+  lockRegisteredContractHistoryRevision,
+  registeredContractHistoryBasis
+} from "./registered-payment-contract-history";
+import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
+import {
+  registeredOriginalPaymentResults,
+  resolveRegisteredExistingSource
+} from "./registered-payment-existing-source";
+import { readRegisteredCompanyOwnedSources } from "../fund-account/registered-company-owned-fund-source";
+import {
+  appendRegisteredFunding,
+  appendRegisteredIntercompany,
+  assertRegisteredPaymentActor,
+  enforceRegisteredPaymentAdvanceConstraints,
+  prepareRegisteredFunding
+} from "./registered-payment-funding";
+import { RecordRegisteredPaymentExecutionDto } from "./dto/record-registered-payment-execution.dto";
+import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
+import { requireContractBankEvent, claimContractBankEvent } from "../contract-ledger/contract-bank-event";
+import { randomUUID } from "node:crypto";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  HttpException
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { canCreatePaymentFromSettlementStatus, SettlementStatus } from "@jiangkong/shared-domain";
+import { currentRegisteredPaymentDomain } from "./registered-payment-domain";
+import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
+import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapter";
+import { mapBigIntMoneyFieldsToApi, moneyCentsToApi } from "../money/decimal-money";
+import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
+import { assertCurrentProjectFinanceStaff } from "./payment-request-access";
+import {
+  assertHistoricalTakeoverPaymentReady,
+  assertSignedSettlementPaymentExecutionCapacity,
+  assertTextAgreementCapacity,
+  lockContractAdvancePaymentRows,
+  lockContractPaymentCapacityRows,
+  sumContractDueAllocatedCentsForSettlement,
+  sumProjectProxyPaymentCents
+} from "./payment-request-capacity";
+import {
+  formatYuan,
+  lockPaymentRequestForUpdate,
+  paymentPostResponseToApi,
+  type PaymentRequestDependencies,
+  positiveMoneyCents
+} from "./payment-request-common";
+import { createContractDuePaymentExecutionAllocations } from "./payment-request-execution-allocation";
+import {
+  assertPaymentExecutionReceiptReplay,
+  lockPaymentExecutionReceipt,
+  matchesRegisteredPaymentExecution,
+  type NormalizedWagePayableBinding,
+  type PaymentExecutionFactRow,
+  paymentPrismaErrorCode,
+  readCommittedRegisteredPayment,
+  readRegisteredPaymentReceiptStatus,
+  registeredPaymentResultUnconfirmed,
+  resolveConcurrentPaymentExecution
+} from "./payment-request-execution-receipt";
+import {
+  assertGlobalFinanceDirectorUser,
+  assertInactiveDirectoryContinuation,
+  assertInactiveOriginalCompanyReference,
+  normalizePayerAttestation,
+  persistPayerAttestation
+} from "./payment-request-payer-attestation";
+
+type PaymentRequestExecutionDependencies = Pick<
+  PaymentRequestDependencies,
+  "audit" |
+  "auth" |
+  "files" |
+  "operatingSources" |
+  "prisma" |
+  "projectFunding" |
+  "sharedAllocations" |
+  "takeoverBalances"
+>;
+
+type WagePaymentExecutionResponse = Readonly<{
+  id?: never;
+  amountCents: string;
+  paidAt: Date;
+  paymentSubjectType: string;
+}>;
+
+function wagePaymentExecutionResponseToApi(
+  value: PaymentExecutionFactRow
+): WagePaymentExecutionResponse {
+  const response = mapBigIntMoneyFieldsToApi(value, ["amountCents"]) as Record<
+    string,
+    unknown
+  >;
+  return {
+    amountCents: String(response.amountCents),
+    paidAt: response.paidAt as Date,
+    paymentSubjectType: String(response.paymentSubjectType)
+  };
+}
+
+function normalizeWagePayableBindings(
+  bindings: RecordPaymentExecutionDto["wagePayableBindings"] | undefined
+): readonly NormalizedWagePayableBinding[] {
+  if (!bindings?.length) return [];
+  const seen = new Set<string>();
+  return bindings.map((binding) => {
+    const payableRef = binding.payableRef?.trim();
+    if (!payableRef || seen.has(payableRef)) {
+      throw new BadRequestException("工资债权关联必须引用不重复的应付引用");
+    }
+    seen.add(payableRef);
+    return {
+      payableRef,
+      amountCents: positiveMoneyCents(
+        binding.amountCents,
+        "工资债权关联金额必须大于 0"
+      )
+    };
+  });
+}
+
+async function lockSettlementForPaymentExecution(
+  tx: Prisma.TransactionClient,
+  settlementId: string
+): Promise<void> {
+  await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
+      FROM "Settlement"
+      WHERE "id" = ${settlementId}
+      FOR UPDATE
+    `);
+}
+
+export async function registeredExecutionOptions(deps: Pick<PaymentRequestDependencies, "prisma">, paymentId: string, actorUserId: string, includeProjectAdvance = false) {
+  if (!deps.prisma) throw new ConflictException("付款登记服务暂不可用");
+  return deps.prisma.$transaction(async tx => {
+    const roles = await assertRegisteredPaymentActor(tx,actorUserId);
+    const payment = await tx.paymentRequest.findUnique({where:{id:paymentId}});
+    if (!payment || payment.paymentSubjectType !== "our_company" || !["approved_pending_payment","partially_paid"].includes(payment.status)) throw new ConflictException("当前申请暂不能登记实际付款，请刷新共同待办");
+    if (payment.remainingWithdrawnCents != null) throw new ConflictException("原付款申请的未付金额已撤回");
+    if (!(await currentRegisteredPaymentDomain(tx,payment.id)).supportedDomain) throw new ConflictException("当前付款不属于统一实付办理范围，请经原业务权限入口核验");
+    if (!(await registeredPaymentInstalled(tx))) throw new ConflictException("统一实付尚未启用，请通过原付款入口办理");
+    const round = await currentRegisteredPaymentApproval(tx,payment.id);
+    if (!round || round.status !== "approved") throw new ConflictException("当前付款审批尚未通过，请刷新共同待办");
+    const version = await tx.contractVersion.findUnique({where:{id:payment.contractVersionId}});
+    const contract = await tx.contract.findUnique({where:{id:payment.contractId}});
+    if (!version || !contract || version.contractId !== contract.id || contract.projectId !== payment.projectId || version.signingSubjectType !== "our_company") throw new ConflictException("付款申请的合同与冻结主体依据不完整");
+    const ownershipReadsEnabled = includeProjectAdvance &&
+      (await tx.$queryRaw<Array<{ usable: boolean }>>`SELECT
+          coalesce(has_function_privilege(to_regprocedure('public.jg_registered_fund_source_ownership(text[])'), 'EXECUTE'), false)
+          AND coalesce(has_table_privilege(to_regclass('public."RegisteredFundCompanyOwnedReceipt"'), 'SELECT'), false)
+          AND coalesce(has_table_privilege(to_regclass('public."RegisteredPaymentProjectAdvance"'), 'INSERT'), false) AS usable`)[0]?.usable === true;
+    const accounts = [];
+    for (const account of await tx.registeredFundAccount.findMany({
+      orderBy: { scopeKey: "asc" },
+      select: { id: true, scopeKey: true, kind: true, companyEntityId: true }
+    })) {
+      const registration = await tx.fundAccountBalanceRegistration.findFirst({where:{accountId:account.id,status:"confirmed"},orderBy:{version:"desc"}});
+      const company = account.companyEntityId ? await tx.companyEntity.findUnique({where:{id:account.companyEntityId}}) : null;
+      let reason = registration ? null : "账户尚未登记有效核对余额";
+      if (account.kind === "public_cash" && !roles.some(role => role === "finance_staff" || role === "finance_director")) {
+        const custodian = await currentPublicCashCustodian(tx, account.id);
+        if (custodian && custodian !== actorUserId) reason = "当前公共现金操作由具名保管人办理";
+      }
+      if (account.kind === "company" && !company) reason = "账户公司档案不可用，请核对原资料";
+      if (company?.isActive === false) {
+        if (company.id !== version.companyEntityIdSnapshot) reason = "停用公司不能新选为代付主体";
+        else {
+          try {
+            await assertInactiveOriginalCompanyReference(tx,{
+              status:payment.status,projectId:payment.projectId,contractProjectId:contract.projectId,contractVersionStatus:version.status,
+              companyEntityVersionId:version.companyEntityVersionId,companyEntityIdSnapshot:version.companyEntityIdSnapshot,
+              companyEntityNameSnapshot:version.companyEntityNameSnapshot,companyEntityCreditCodeSnapshot:version.companyEntityCreditCodeSnapshot
+            });
+          } catch (error) {
+            if (!(error instanceof ConflictException)) throw error;
+            reason = error.message;
+          }
+        }
+      }
+      let projectAdvanceSourceBatchIds: string[] | undefined;
+      if (ownershipReadsEnabled && !reason && registration && company?.isActive && company.id === version.companyEntityIdSnapshot) {
+        const eligible = await tx.fundAccountSourceBatch.findMany({
+          where: { registrationId: registration.id, projectStatus: "pending" }, select: { id: true }
+        });
+        const ownership = await readRegisteredCompanyOwnedSources(tx, eligible.map(row => row.id));
+        projectAdvanceSourceBatchIds = eligible.filter(row => ownership.get(row.id) === company.id).map(row => row.id);
+      }
+      accounts.push({scopeKey:account.scopeKey,name:account.kind === "public_cash" ? "公共现金" : company?.id === version.companyEntityIdSnapshot ? version.companyEntityNameSnapshot ?? "原付款公司" : company?.name ?? "公司资料待核对",eligible:reason === null,reason,currentRegistrationId:registration?.id ?? null,...(projectAdvanceSourceBatchIds ? { projectAdvanceSourceBatchIds } : {})});
+    }
+    const contractHistoryBasis = await registeredContractHistoryBasis(tx,payment.contractId);
+    const originalResults = await registeredOriginalPaymentResults(tx,payment.id);
+    const remainingAmountCents = (payment.approvedAmountCents??payment.requestedAmountCents)-payment.paidAmountCents;
+    return {paymentId:payment.id,code:payment.code,projectId:payment.projectId,expectedPaymentUpdatedAt:payment.updatedAt.toISOString(),paidAmountCents:payment.paidAmountCents.toString(),remainingAmountCents:remainingAmountCents.toString(),canRegisterPayment:remainingAmountCents>0n,accounts,originalResults,contractHistoryBasis};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+}
+
+export async function executePayment(
+  deps: PaymentRequestExecutionDependencies,
+  paymentId: string,
+  actorUserId: string,
+  input: RecordPaymentExecutionDto,
+  registered?: RecordRegisteredPaymentExecutionDto
+) {
+  if (!deps.prisma) {
+    throw new Error("付款实付登记服务暂不可用，请稍后重试或联系管理员");
+  }
+  if (!registered && (!deps.files || !deps.projectFunding)) {
+    throw new Error("付款实付登记依赖服务暂不可用，请稍后重试或联系管理员");
+  }
+
+  const amountCents = positiveMoneyCents(input.amountCents, "实付金额必须大于 0");
+  const wagePayableBindings = normalizeWagePayableBindings(input.wagePayableBindings);
+  const payerAttestation = normalizePayerAttestation(input.payerAttestation);
+  const observationSelectionRef = input.observationSelectionRef?.trim() || null;
+  if (observationSelectionRef && !payerAttestation) {
+    throw new BadRequestException(
+      "认领银行流水的付款执行必须提交服务端付款账户核验引用"
+    );
+  }
+  if (observationSelectionRef && !deps.sharedAllocations) {
+    throw new Error("付款执行共享分配服务暂不可用，请稍后重试");
+  }
+  const wageBindingTotalCents = wagePayableBindings.reduce(
+    (total, binding) => total + binding.amountCents,
+    0n
+  );
+  if (wagePayableBindings.length > 0 && wageBindingTotalCents !== amountCents) {
+    throw new BadRequestException("工资债权关联金额必须完整等于本次实付金额");
+  }
+  const idempotencyKey = input.idempotencyKey?.trim().toLowerCase();
+  if (
+    !idempotencyKey ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      idempotencyKey
+    )
+  ) {
+    throw new BadRequestException("付款实付登记幂等键必须是 UUID");
+  }
+  const expectedPaymentUpdatedAt = new Date(input.expectedPaymentUpdatedAt);
+  if (Number.isNaN(expectedPaymentUpdatedAt.getTime())) {
+    throw new BadRequestException("预期付款申请版本格式不正确");
+  }
+
+  const voucherFileId = input.voucherFileId?.trim() ?? "";
+  if (!registered && !voucherFileId) {
+    throw new Error("登记实付必须上传付款凭证");
+  }
+
+  if (!input.confirmationPassword?.trim()) {
+    throw new Error("登记实付需要当前登录密码确认");
+  }
+
+  let paidAt: Date;
+  try { paidAt = requiredPastChinaDate(input.paidAt, "实付日期"); }
+  catch (error) { throw new BadRequestException(error instanceof Error ? error.message : "实付日期格式不正确，请核对实际日期"); }
+
+  if (!deps.auth) {
+    throw new Error("登记实付确认服务暂不可用，请稍后重试或联系管理员");
+  }
+
+  const files = deps.files;
+  const projectFunding = deps.projectFunding;
+  const registeredCoordinates = { idempotencyKey, paymentId, actorUserId, amountCents, paidAt };
+
+  try {
+    const execution = await deps.prisma.$transaction(async (tx) => {
+      await lockPaymentExecutionReceipt(tx, idempotencyKey);
+      const paymentExecutionClient = tx.paymentExecution as unknown as {
+        findUnique(args: {
+          where: { idempotencyKey: string };
+        }): Promise<PaymentExecutionFactRow | null>;
+        create(args: {
+          data: Record<string, unknown>;
+        }): Promise<PaymentExecutionFactRow>;
+      };
+      const existingExecution = await paymentExecutionClient.findUnique({
+        where: { idempotencyKey }
+      });
+      if (registered) await assertRegisteredPaymentActor(tx, actorUserId);
+      if (registered?.existingSource && registered.confirmedProjectAdvance) {
+        throw new BadRequestException("复核原实付时不能同时确认新的项目垫资");
+      }
+      if (registered?.existingSource) {
+        const proof = await resolveRegisteredExistingSource(tx,paymentId,registered.existingSource.type,registered.existingSource.id);
+        if (proof.source.version !== registered.existingSource.expectedVersion || proof.source.fingerprint !== registered.existingSource.expectedFingerprint) throw new ConflictException("历史来源版本已变化，请重新核验原结果");
+        if (!proof.samePaymentRequest) throw new ConflictException("已计历史但未建立同一申请关联，请核对原历史记录，不能重复登记付款");
+        if (!("originalResultKey" in proof) || proof.originalResultKey !== idempotencyKey || proof.amountCents !== amountCents.toString() || proof.paidAt !== chinaDateOnly(paidAt) || !existingExecution || existingExecution.id !== proof.originalExecutionId || existingExecution.paymentRequestId !== paymentId) throw new ConflictException("历史实付只可使用原请求查看原结果，不能换键或变更金额日期重复登记");
+        return existingExecution;
+      }
+      if (existingExecution && registered) {
+        const receiptStatus = await readRegisteredPaymentReceiptStatus(tx, existingExecution, registeredCoordinates, registered);
+        if (receiptStatus === "missing") throw registeredPaymentResultUnconfirmed(idempotencyKey);
+        if (receiptStatus === "mismatch") {
+          throw new ConflictException("原请求已绑定不同的实付登记内容，请查询原结果");
+        }
+        return existingExecution;
+      }
+      if (existingExecution) {
+        await assertPaymentExecutionReceiptReplay(deps, tx, existingExecution, {
+          paymentId,
+          actorUserId,
+          idempotencyKey,
+          amountCents,
+          paidAt,
+          voucherFileId,
+          wagePayableBindings,
+          payerAttestation,
+          observationSelectionRef,
+          bankReceiptReference: input.bankReceiptReference
+        });
+        return existingExecution;
+      }
+
+      if (registered) await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      else await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword);
+      const fundingScope = await tx.paymentRequest.findFirst({
+        where: {
+          OR: [{ id: paymentId }, { code: paymentId }]
+        },
+        select: {
+          id: true,
+          projectId: true
+        }
+      });
+      if (!fundingScope) {
+        throw new Error("未找到付款申请，请刷新付款台账后重试");
+      }
+      if (!registered) await projectFunding!.lockFundingContext(tx, fundingScope.projectId);
+
+      const payment = await lockPaymentRequestForUpdate(tx, paymentId);
+
+      if (!payment) {
+        throw new Error("未找到付款申请，请刷新付款台账后重试");
+      }
+      if (
+        fundingScope.id !== payment.id ||
+        fundingScope.projectId !== payment.projectId
+      ) {
+        throw new ConflictException("付款申请的项目资金范围已变化，请刷新后重试");
+      }
+      if (!registered) await assertCurrentProjectFinanceStaff(
+        tx,
+        actorUserId,
+        payment.projectId
+      );
+      if (wagePayableBindings.length > 0) {
+        throw new GoneException("付款登记已停止新增工资应付关联，可查询历史记录");
+      }
+      if (observationSelectionRef) {
+        // Short-lived bank references remain valid only for matching historical wage receipts.
+        throw new BadRequestException("只有完整关联已确认工资应付的付款执行才能认领银行流水");
+      }
+      if (registered && !(await currentRegisteredPaymentDomain(tx,payment.id)).supportedDomain) throw new ConflictException("当前付款不属于统一实付办理范围，请经原业务权限入口核验");
+      if (
+        payment.paymentSubjectType === "affiliate" ||
+        payment.signingSubjectType === "affiliate"
+      ) {
+        throw new BadRequestException(
+          "施工企业付款申请不得登记我方实际付款，请登记施工企业外部付款事实"
+        );
+      }
+      if (
+        payment.paymentSubjectType !== "our_company" ||
+        payment.signingSubjectType !== "our_company"
+      ) {
+        throw new BadRequestException(
+          "付款申请或合同版本不是我方付款主体，不能登记实际付款"
+        );
+      }
+      const companyEntityIdSnapshot = payment.companyEntityIdSnapshot?.trim();
+      const companyEntityNameSnapshot = payment.companyEntityNameSnapshot?.trim();
+      const companyEntityCreditCodeSnapshot =
+        payment.companyEntityCreditCodeSnapshot?.trim();
+      if (
+        !companyEntityIdSnapshot ||
+        !companyEntityNameSnapshot ||
+        !companyEntityCreditCodeSnapshot
+      ) {
+        throw new ConflictException(
+          "付款合同缺少完整的我方付款主体快照，请先补齐合同主体后重试"
+        );
+      }
+
+      if (payment.updatedAt.getTime() !== expectedPaymentUpdatedAt.getTime()) {
+        throw new ConflictException("付款申请已变化，请刷新后重试");
+      }
+
+      if (payment.remainingWithdrawnCents != null) {
+        throw new ConflictException("原付款申请的未付金额已撤回");
+      }
+      if (!["approved_pending_payment", "partially_paid"].includes(payment.status)) {
+        throw new Error(paymentExecutionBlockedMessage(payment.status));
+      }
+      const textAgreementPayment = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
+      if ((registered || textAgreementPayment) && !(await currentRegisteredPaymentApproval(tx, payment.id))) {
+        throw new ConflictException("当前付款审批尚未通过或已变化，不能沿旧申请状态登记实付，请刷新共同待办");
+      }
+      if (textAgreementPayment && payment.approvedAmountCents === null) {
+        throw new ConflictException("付款申请缺少明确的批准金额");
+      }
+      const registeredHistoryRevision=registered?await lockRegisteredContractHistoryRevision(tx,payment.contractId):null;
+
+      if (payment.sourceType === "contract_due" && !payment.settlementId) {
+        await lockContractPaymentCapacityRows(tx, payment.contractId);
+        await assertHistoricalTakeoverPaymentReady(deps, tx, {
+          contractId: payment.contractId,
+          contractVersionId: payment.contractVersionId,
+          sourceType: "contract_due",
+          actorUserId,
+          actionLabel: "登记实付"
+        });
+      } else if (payment.sourceType === "contract_advance") {
+        await lockContractAdvancePaymentRows(tx, payment.contractId);
+        await assertHistoricalTakeoverPaymentReady(deps, tx, {
+          contractId: payment.contractId,
+          contractVersionId: payment.contractVersionId,
+          sourceType: "contract_advance",
+          actorUserId,
+          actionLabel: "登记实付"
+        });
+      }
+
+      const approvedAmountCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
+      const remainingAmountCents = approvedAmountCents - payment.paidAmountCents;
+      if (amountCents > remainingAmountCents) {
+        const message = `实付金额超过付款申请剩余可实付金额，当前最多可实付 ${formatYuan(remainingAmountCents > 0n ? remainingAmountCents : 0n)} 元`;
+        if (registered) throw new BadRequestException(message);
+        throw new Error(message);
+      }
+
+      if (payment.sourceType === "signed_settlement") {
+        await assertSignedSettlementPaymentExecutionCapacity(
+          deps,
+          tx,
+          payment,
+          amountCents,
+          actorUserId
+        );
+      }
+
+      const newPaymentPaidAmountCents = payment.paidAmountCents + amountCents;
+      if (textAgreementPayment) await assertTextAgreementCapacity(tx, payment, newPaymentPaidAmountCents);
+      const newPaymentStatus =
+        newPaymentPaidAmountCents >= approvedAmountCents ? "paid" : "partially_paid";
+      let settlement:
+        | {
+            id: string;
+            contractId: string;
+            contractVersionId: string;
+            status: string;
+            payableAmountCents: bigint;
+            paidAmountCents: bigint;
+          }
+        | null = null;
+      let newSettlementPaidAmountCents: bigint | null = null;
+      let newSettlementStatus: "paid" | "partially_paid" | null = null;
+
+      if (payment.settlementId) {
+        await lockSettlementForPaymentExecution(tx, payment.settlementId);
+        settlement = await tx.settlement.findUnique({
+          where: { id: payment.settlementId }
+        });
+
+        if (!settlement) {
+          throw new Error("未找到关联结算，请先核对结算归档记录");
+        }
+        if (!canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus)) {
+          throw new Error(
+            "当前结算不是已归档可付款状态，不能登记实付；请先核对结算归档或更正记录"
+          );
+        }
+        await assertHistoricalTakeoverPaymentReady(deps, tx, {
+          contractId: settlement.contractId,
+          contractVersionId: settlement.contractVersionId,
+          sourceType: "settlement",
+          actorUserId,
+          actionLabel: "登记实付"
+        });
+
+        const proxyPaidCents = await sumProjectProxyPaymentCents(tx, settlement.id);
+        const contractDueAllocatedCents =
+          await sumContractDueAllocatedCentsForSettlement(tx, settlement.id);
+        const settlementExecutionRemainingCents =
+          settlement.payableAmountCents -
+          settlement.paidAmountCents -
+          proxyPaidCents -
+          contractDueAllocatedCents;
+        if (amountCents > settlementExecutionRemainingCents) {
+          throw new Error(
+            `实付金额超过结算剩余可付金额，当前最多可实付 ${formatYuan(
+              settlementExecutionRemainingCents > 0n
+                ? settlementExecutionRemainingCents
+                : 0n
+            )} 元`
+          );
+        }
+
+        newSettlementPaidAmountCents = settlement.paidAmountCents + amountCents;
+        newSettlementStatus =
+          newSettlementPaidAmountCents >= settlement.payableAmountCents
+            ? "paid"
+            : "partially_paid";
+      }
+
+      // Keep the shared FileObject advisory lock last in the business-lock
+      // order. Other payment writers lock contract/settlement rows before
+      // their file-binding trigger runs, so taking the file lock earlier can
+      // deadlock with those workflows.
+      if (!registered) {
+        const lockedVoucher = await files!.assertFileHasNoBusinessBinding(tx, voucherFileId);
+        if (lockedVoucher.uploadedByUserId !== actorUserId) throw new ForbiddenException("付款凭证必须由当前登记人上传");
+      }
+      if (registered && payment.companyDirectoryIsActive === false) await assertInactiveOriginalCompanyReference(tx,payment);
+      const contractHistoryConfirmation = registered ? await confirmRegisteredContractHistory(tx,payment.contractId,registered,registeredHistoryRevision!) : null;
+      const registeredFunding = registered ? await prepareRegisteredFunding(tx, actorUserId, payment, registered,registeredHistoryRevision!) : null;
+
+      // The original obligation and the actual bank holder are independent authorities.
+      if (!registered && payment.companyDirectoryIsActive === false) {
+        await assertInactiveOriginalCompanyReference(tx, payment);
+      }
+      const bankEvent = registered ? null : await requireContractBankEvent(tx, {projectId:payment.projectId,reference:input.bankReceiptReference,companyId:payerAttestation?(await tx.paymentExecutionPayerVerification.findUniqueOrThrow({where:{reference:payerAttestation.bankAccountReference}})).holderCompanyEntityId:companyEntityIdSnapshot!,amountCents,occurredAt:paidAt,direction:"outflow"});
+      if (!registered && payment.companyDirectoryIsActive === false && !payerAttestation) {
+        if (!bankEvent?.payerVerificationId) {
+          throw new ConflictException("停用公司原单缺少可核实的当前银行账户依据");
+        }
+        const authority = await tx.paymentExecutionPayerVerification.findUnique({ where: { id: bankEvent.payerVerificationId } });
+        if (!authority || authority.status !== "verified" || authority.sourceType !== "bank_account_legal_holder" || !authority.sourceRecordId?.trim() || authority.verifiedAt.getTime() > Date.now()) {
+          throw new ConflictException("原单银行账户核验已失效或来源不明确");
+        }
+        if (authority.verifiedByUserId === actorUserId) throw new ConflictException("银行账户核验人与付款执行登记人必须职责分离");
+        await assertInactiveDirectoryContinuation(tx, payment, authority);
+        await assertGlobalFinanceDirectorUser(tx, authority.verifiedByUserId, "银行账户核验人必须是有效的全系统财务负责人");
+        const evidence = await tx.fileObject.findUnique({ where: { id: authority.verificationEvidenceFileId } });
+        if (!evidence || evidence.storageStatus !== "active" || evidence.uploadedByUserId !== authority.verifiedByUserId || evidence.contentSha256 !== authority.verificationEvidenceContentSha256) {
+          throw new ConflictException("原单银行账户核验证据已失效或身份不一致");
+        }
+      }
+      const executionId = randomUUID();
+      const execution = await paymentExecutionClient.create({
+        data: {
+          ...(payerAttestation ? { id: executionId } : {}),
+          idempotencyKey,
+          paymentRequestId: payment.id,
+          settlementId: payment.settlementId,
+          paymentSubjectType: "our_company",
+          companyEntityIdSnapshot,
+          companyEntityNameSnapshot,
+          companyEntityCreditCodeSnapshot,
+          amountCents,
+          paidAt,
+          executedByUserId: actorUserId,
+          voucherFileId: registered ? null : voucherFileId,
+          ...(payerAttestation
+            ? { payerAttestationFingerprint: payerAttestation.fingerprint }
+            : {})
+        }
+      });
+      if (registered && registeredFunding) {
+        await appendRegisteredFunding(tx,execution.id,registeredFunding,registered,actorUserId,contractHistoryConfirmation);
+        await appendRegisteredIntercompany(tx,execution.id,actorUserId,payment,registeredFunding,amountCents);
+      }
+      if (payerAttestation) {
+        await persistPayerAttestation(
+          tx,
+          execution.id ?? executionId,
+          payment.id,
+          payment.contractVersionId,
+          actorUserId,
+          payerAttestation,
+          payment
+        );
+      }
+      if(bankEvent)await claimContractBankEvent(tx,bankEvent.id,"payment_execution",execution.id,actorUserId);
+      const fundingAllocation = registered
+        ? null
+        : await projectFunding!.allocateExecution(tx, {
+            projectId: payment.projectId,
+            executionType: "payment_execution",
+            executionId: execution.id,
+            businessType: "payment_request",
+            businessId: payment.id,
+            amountCents,
+            occurredAt: paidAt,
+            actorUserId
+          });
+
+      if (payment.sourceType === "contract_due" && !payment.settlementId) {
+        try {
+          await createContractDuePaymentExecutionAllocations(
+            tx,
+            payment,
+            execution.id,
+            amountCents,
+            paidAt,
+            actorUserId
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (
+            message === "未找到可分摊的有效结算来源，请先核对合同结算和历史期初结算" ||
+            message.startsWith("登记实付金额超过当前可分摊的到期应付款")
+          ) {
+            throw new BadRequestException(message);
+          }
+          throw error;
+        }
+      }
+
+      await tx.paymentRequest.update({
+        where: { id: payment.id },
+        data: {
+          paidAmountCents: newPaymentPaidAmountCents,
+          status: newPaymentStatus
+        }
+      });
+
+      if (settlement && newSettlementPaidAmountCents !== null && newSettlementStatus) {
+        await tx.settlement.update({
+          where: { id: settlement.id },
+          data: {
+            paidAmountCents: newSettlementPaidAmountCents,
+            status: newSettlementStatus
+          }
+        });
+      }
+
+      await appendOperatingPaymentExecution(
+        deps,
+        tx,
+        payment.projectId,
+        execution.id,
+        actorUserId
+      );
+
+      await deps.audit.record(tx, {
+        actorUserId,
+        action: "payment.execution.record",
+        businessType: "payment_request",
+        businessId: payment.id,
+        metadata: {
+          code: payment.code,
+          projectId: payment.projectId,
+          executionId: execution.id,
+          amountCents: moneyCentsToApi(amountCents),
+          paidAt: paidAt.toISOString(),
+          voucherFileId: registered ? null : voucherFileId,
+          ...(registeredFunding ? { voucherPending: true, actualPayer: registeredFunding.actualPayer } : {}),
+          ...(registeredFunding?.projectAdvance ? { projectAdvanceAmountCents: registeredFunding.projectAdvance.amount.toString() } : {}),
+          idempotencyKey,
+          payer: {
+            paymentSubjectType: "our_company",
+            companyEntityIdSnapshot,
+            companyEntityNameSnapshot,
+            companyEntityCreditCodeSnapshot
+          },
+          funding: fundingAllocation
+            ? {
+                kind: fundingAllocation.kind,
+                projectCashAmountCents: moneyCentsToApi(
+                  fundingAllocation.projectCashAmountCents
+                ),
+                financingQuotaAmountCents: moneyCentsToApi(
+                  fundingAllocation.financingQuotaAmountCents
+                ),
+                allocations: fundingAllocation.allocations.map(
+                  (allocation) => ({
+                    sourceType: allocation.sourceType,
+                    sourceId: allocation.sourceId,
+                    amountCents: moneyCentsToApi(allocation.amountCents)
+                  })
+                )
+              }
+            : { kind: "registered_fund_account", accountId: registeredFunding!.account.id, balanceRegistrationId: registeredFunding!.current.id, openingTreatment: registered!.openingTreatment },
+          fromStatus: payment.status,
+          toStatus: newPaymentStatus
+        }
+      });
+
+      if (registeredFunding) await enforceRegisteredPaymentAdvanceConstraints(tx, registeredFunding);
+      return execution;
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+    });
+
+    const confirmedExecution = registered && !registered.existingSource
+      ? await readCommittedRegisteredPayment(deps, {
+          executionId: execution.id, ...registeredCoordinates, input: registered
+        })
+      : execution;
+    return wagePayableBindings.length > 0
+      ? wagePaymentExecutionResponseToApi(confirmedExecution)
+      : paymentPostResponseToApi(confirmedExecution);
+  } catch (error) {
+    if (error instanceof HttpException) throw error;
+    const code = paymentPrismaErrorCode(error);
+    const serializationConflict =
+      code === "P2034" || isPostgresSerializationFailure(error);
+    if (code === "P2002" || serializationConflict) {
+      if (registered) {
+        const prior = await deps.prisma.$transaction(async tx => {
+          await assertRegisteredPaymentActor(tx, actorUserId);
+          const fact = await tx.paymentExecution.findUnique({ where: { idempotencyKey } });
+          if (!fact) return null;
+          if (registered.existingSource) {
+            const source = registered.existingSource;
+            const proof = await resolveRegisteredExistingSource(tx,paymentId,source.type,source.id);
+            if (proof.source.version !== source.expectedVersion || proof.source.fingerprint !== source.expectedFingerprint || !proof.samePaymentRequest || !("originalResultKey" in proof) || proof.originalResultKey !== idempotencyKey || proof.originalExecutionId !== fact.id || fact.paymentRequestId !== paymentId || proof.amountCents !== amountCents.toString() || proof.paidAt !== chinaDateOnly(paidAt)) throw new ConflictException("历史来源或原实付身份已变化，请先查询原结果并重新核验");
+            return fact;
+          }
+          const receiptStatus = await readRegisteredPaymentReceiptStatus(tx, fact, registeredCoordinates, registered);
+          if (receiptStatus === "missing") throw registeredPaymentResultUnconfirmed(idempotencyKey);
+          if (receiptStatus === "mismatch") {
+            throw new ConflictException("原请求已绑定不同实付内容，请查询原结果");
+          }
+          return matchesRegisteredPaymentExecution(fact, registeredCoordinates) ? fact : null;
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable}).catch(recoveryError => {
+          if (recoveryError instanceof HttpException) throw recoveryError;
+          throw registeredPaymentResultUnconfirmed(idempotencyKey);
+        });
+        if (prior) return paymentPostResponseToApi(prior);
+        throw registeredPaymentResultUnconfirmed(idempotencyKey);
+      }
+      const concurrentExecution = await resolveConcurrentPaymentExecution(deps, {
+        paymentId,
+        actorUserId,
+        idempotencyKey,
+        amountCents,
+        paidAt,
+        voucherFileId,
+        wagePayableBindings,
+        payerAttestation,
+        observationSelectionRef,
+        bankReceiptReference: input.bankReceiptReference
+      });
+      if (concurrentExecution) {
+        return wagePayableBindings.length > 0
+          ? wagePaymentExecutionResponseToApi(concurrentExecution)
+          : paymentPostResponseToApi(concurrentExecution);
+      }
+      throw new ConflictException(
+        serializationConflict
+          ? "实际付款并发冲突，请刷新后重试"
+          : "实际付款唯一事实已变化，请刷新后重试"
+      );
+    }
+    throw error;
+  }
+}
+
+async function appendOperatingPaymentExecution(
+  deps: Pick<PaymentRequestDependencies, "operatingSources">,
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  paymentExecutionId: string,
+  actorUserId: string
+): Promise<void> {
+  await deps.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+    tx,
+    {
+      projectId,
+      sourceType: PAYMENT_EXECUTION_SOURCE_TYPE,
+      sourceBusinessId: paymentExecutionId
+    },
+    actorUserId
+  );
+}
+
+function paymentExecutionBlockedMessage(status: string) {
+  if (status === "approval_pending") {
+    return "当前付款申请还未批准，不能登记实付；请先完成付款审批";
+  }
+  if (status === "paid") {
+    return "当前付款申请已全部实付，不能重复登记实付";
+  }
+  return "当前付款申请不能登记实付，请刷新付款台账后重试";
+}
