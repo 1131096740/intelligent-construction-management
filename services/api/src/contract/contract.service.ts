@@ -1,3 +1,4 @@
+import { withoutRichBodyDocument } from "../contract-html-document/contract-html-document.types";
 import { discoverUpwardPendingSave } from "./contract-upward-pending-save-profile";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 import { assertUpwardPendingCreateContinuity, qualifyUpwardPendingCreate, upwardPendingCreateMarker } from "./contract-upward-pending-create";
@@ -700,7 +701,7 @@ export class ContractService {
           affiliateBusinessPartyVersionId: source.affiliateBusinessPartyVersionId,
           affiliateNameSnapshot: source.affiliateNameSnapshot,
           affiliateCreditCodeSnapshot: source.affiliateCreditCodeSnapshot,
-          draftData: source.draftData as Prisma.InputJsonValue,
+          draftData: withoutRichBodyDocument(source.draftData) as Prisma.InputJsonValue,
           templateSnapshot: source.templateSnapshot as Prisma.InputJsonValue,
           clauseSnapshot: source.clauseSnapshot as Prisma.InputJsonValue,
           copiedFromContractVersionId: source.id
@@ -1005,7 +1006,7 @@ export class ContractService {
           affiliateCreditCodeSnapshot: latest.affiliateCreditCodeSnapshot,
           draftData: preparedSource.templateSnapshotSynthesized
             ? { historicalTakeover: true }
-            : latest.draftData as Prisma.InputJsonValue,
+            : withoutRichBodyDocument(latest.draftData) as Prisma.InputJsonValue,
           templateSnapshot: preparedSource.templateSnapshot,
           clauseSnapshot: preparedSource.templateSnapshotSynthesized
             ? []

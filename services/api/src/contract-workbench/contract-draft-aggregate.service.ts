@@ -1,3 +1,4 @@
+import { readRichBodyDocument, RICH_BODY_KEY } from "../contract-html-document/contract-html-document.types";
 import { observeTask12WorkbenchTransaction } from "../database/task12-workbench-transaction-phase";
 import { UPWARD_DIRECT_ARCHIVE_AUTHORITY, type UpwardDirectArchiveAuthority } from "../contract/contract-upward-direct-registration";
 import { readUpwardArchiveAdmission } from "../contract/contract-upward-direct-archive-native";
@@ -959,10 +960,18 @@ export class ContractDraftAggregateService {
               displayOrder: attachment.displayOrder
             }))
           });
-        const documentContentFingerprint = documentContentChanged ||
-          !version.documentContentFingerprint
-          ? calculatedDocumentContentFingerprint
-          : version.documentContentFingerprint;
+        const richBody = readRichBodyDocument(version.draftData);
+        if (richBody && documentContentChanged) {
+          fieldResult.data.draftData = {
+            ...fieldResult.storedDraftData,
+            [RICH_BODY_KEY]: { ...richBody, revision: documentContentRevision }
+          } as Prisma.InputJsonObject;
+        }
+        const documentContentFingerprint = richBody?.contentSha256 ?? (
+          documentContentChanged || !version.documentContentFingerprint
+            ? calculatedDocumentContentFingerprint
+            : version.documentContentFingerprint
+        );
         const documentContentWriteRequired = documentContentChanged ||
           !version.documentContentFingerprint;
         const resultRevision = changed

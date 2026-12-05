@@ -1,3 +1,4 @@
+import { CONTRACT_RICH_BODY_OBJECT_ROOT } from "./contract-rich-body-file";
 import { Prisma } from "@prisma/client";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { NON_RECEIPT_FILE_BINDINGS, SIGNED_CONTRACT_FILE_BINDING_SOURCES } from "./file-business-binding";
@@ -180,6 +181,10 @@ export async function fileBusinessBindingRefs(
         JOIN candidates c ON c."id" = x."id"
         WHERE x."supersedesFileObjectId" IS NOT NULL
         UNION ALL
+        SELECT f."id", 'ContractVersion', 'richBodyPdf', split_part(f."objectKey", '/', 3)
+        FROM "FileObject" f JOIN candidates c ON c."id" = f."id"
+        WHERE starts_with(f."objectKey", ${CONTRACT_RICH_BODY_OBJECT_ROOT})
+        UNION ALL
         SELECT x."supersedesFileObjectId", 'FileObject', 'supersededByFileObject', x."id"
         FROM "FileObject" x
         JOIN candidates c ON c."id" = x."supersedesFileObjectId"
@@ -296,6 +301,11 @@ export async function resolveContractVersionFileBindings(
         FROM "ContractVersion" x
         JOIN candidates c ON c."id" = x."id"
         WHERE x."taxFactEvidenceFileId" IS NOT NULL
+        UNION ALL
+        SELECT f."id", 'ContractVersion', 'richBodyPdf', x."id"
+        FROM "ContractVersion" x JOIN candidates c ON c."id" = x."id"
+        JOIN "FileObject" f ON f."id" = (x."draftData" #>> '{richBodyDocument,pdfFileId}')
+          AND starts_with(f."objectKey", ${CONTRACT_RICH_BODY_OBJECT_ROOT} || x."id" || '/')
       ) bindings
     `
   );

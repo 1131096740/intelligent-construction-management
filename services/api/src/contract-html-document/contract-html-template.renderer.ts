@@ -1,0 +1,260 @@
+import { createHash } from "node:crypto";
+import type { Contract, ContractBill, ContractBillRow, ContractPartySnapshot, ContractVersion, PaymentTermsStage } from "@prisma/client";
+import { contractInvoiceTypeLabel } from "@jiangkong/shared-domain";
+import { formatChineseUppercaseMoney, formatMoneyCents } from "../contract-document/contract-docx-renderer";
+import { escapeContractHtml } from "./contract-html-sanitizer";
+import { recordValue, type ContractHtmlTemplateKey } from "./contract-html-document.types";
+
+export interface ContractHtmlForm {
+  contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "counterparty" | "contractTypeKey">;
+  version: Pick<ContractVersion, "draftData" | "clauseSnapshot" | "amountCents" | "amountYuan" |
+    "amountLimitType" | "invoiceType" | "defaultTaxRatePercent" | "taxMode">;
+  projectName: string;
+  parties: Pick<ContractPartySnapshot, "roleKey" | "snapshot">[];
+  bills: (Pick<ContractBill, "name" | "pricingMode"> & {
+    rows: Pick<ContractBillRow, "itemName" | "specification" | "unit" | "quantity" | "unitPrice" |
+      "taxInclusiveAmountCents" | "taxInclusiveAmountYuan">[];
+  })[];
+  paymentText: string;
+  paymentStages: Pick<PaymentTermsStage, "name" | "ratioBps" | "fixedAmountCents" | "triggerEvent" |
+    "dueDays" | "originalText" | "requiresInvoice">[];
+}
+
+const TEMPLATES: Record<ContractHtmlTemplateKey, { title: string; clauses: readonly (readonly [string, string])[] }> = {
+  material_purchase: {
+    title: "材料采购合同",
+    clauses: [
+      ["质量与验收", "乙方应按约定的品名、规格、质量标准提供材料和随货检验资料。甲方按约定清点和验收，签收仅确认到货情况，乙方仍应承担约定的质量责任。"],
+      ["交货与运输", "乙方应按双方约定的地点、时间和批次交货，并事先通知甲方安排接收。运输、装卸及风险承担按双方书面约定执行。"]
+    ]
+  },
+  equipment_rental: {
+    title: "机械设备租赁合同",
+    clauses: [
+      ["进退场与租期", "乙方应按约定办理设备交接、进场和退场。双方共同记录设备状态及实际使用时间，租赁费用按经确认的计量记录和约定单价计算。"],
+      ["设备验收与安全", "乙方应提供符合安全使用条件的设备和有效检验资料。双方按约定分工承担保养、故障处理及操作人员管理责任。"]
+    ]
+  },
+  labor_subcontract: {
+    title: "劳务分包合同",
+    clauses: [
+      ["施工范围与进度", "乙方应按确认的施工范围、施工方案和进度要求组织作业。工作量及变更须经双方按约定书面确认。"],
+      ["质量、安全与用工", "乙方应按施工图纸、技术交底及验收规范组织施工，落实现场安全和人员管理，并依法履行用工及工资支付义务。"]
+    ]
+  },
+  generic: {
+    title: "通用商务合同",
+    clauses: [
+      ["履行标准与期限", "双方应按合同及经确认的书面附件约定的范围、标准、地点和期限履行义务。确需变更的，应及时协商并形成书面记录。"],
+      ["交付与验收", "乙方完成交付后应及时通知甲方验收并提供约定资料。甲方应按约定核验并反馈结果，双方对需整改事项书面确认。"]
+    ]
+  }
+};
+
+const text = (value: unknown): string => typeof value === "string"
+  ? value.replace(/\r\n?/gu, "\n").trim()
+  : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+const first = (...values: unknown[]) => values.map(text).find(Boolean) ?? "";
+const e = (value: string) => escapeContractHtml(value).replace(/\n/gu, "<br>");
+const shown = (value: string) => e(value || "待填写");
+const paragraph = (value: string) => `<p>${e(value)}</p>`;
+const row = (values: string[]) => `<tr>${values.map((value) => `<td><p>${shown(value)}</p></td>`).join("")}</tr>`;
+const header = (values: string[]) => `<thead><tr>${values.map((value) => `<th><p>${e(value)}</p></th>`).join("")}</tr></thead>`;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export function richBodyContentSha256(title: string, html: string) {
+  return hash(JSON.stringify([title, html]));
+}
+
+export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "contract" | "version">): ContractHtmlTemplateKey {
+  const businessType = first(recordValue(recordValue(form.version.draftData).contractBasics).businessType, form.contract.contractTypeKey);
+  switch (businessType) {
+    case "material_purchase":
+    case "equipment_rental":
+    case "labor_subcontract":
+      return businessType;
+    default:
+      return "generic";
+  }
+}
+
+function displayAmount(cents: bigint | null, exact?: string) {
+  if (exact === undefined) return cents === null ? "" : formatMoneyCents(cents);
+  const [whole, fraction = ""] = exact.split(".");
+  const base = formatMoneyCents(BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2)));
+  const remainder = fraction.slice(2).replace(/0+$/u, "");
+  return base + remainder;
+}
+
+function uppercaseAmount(cents: bigint, exact?: string) {
+  if (exact === undefined) return formatChineseUppercaseMoney(cents);
+  const [whole, fraction = ""] = exact.split(".");
+  const amount = BigInt(whole) * 10_000n + BigInt(fraction.padEnd(4, "0"));
+  const base = formatChineseUppercaseMoney(amount / 100n);
+  const low = Number(amount % 100n);
+  if (!low) return base;
+  const digits = "零壹贰叁肆伍陆柒捌玖";
+  const suffix = [Math.floor(low / 10), low % 10].map((digit, index) =>
+    digit ? digits[digit] + (index === 0 ? "厘" : "毫") : "").join("");
+  return base.replace(/整$/u, "") + suffix;
+}
+
+function invoiceLabel(code: unknown) {
+  if (code === "vat_general" || code === "vat_special") return contractInvoiceTypeLabel(code);
+  return code === "none" ? "不开票" : "";
+}
+
+function normalizedForm(form: ContractHtmlForm) {
+  const { contract, version } = form;
+  const draft = recordValue(version.draftData);
+  const basics = recordValue(draft.contractBasics);
+  const fields = { ...draft, ...recordValue(draft.fieldValues) };
+  const selection = recordValue(draft.companyEntitySelection);
+  const bank = recordValue(draft.companyBankBinding);
+  const bankValues = bank.companyEntityId === selection.id &&
+    (bank.companyEntityVersionId ? bank.companyEntityVersionId === selection.versionId : bank.companyEntityVersionNo === selection.versionNo)
+    ? recordValue(bank.values) : {};
+  const rawParties = (role: string) => form.parties.filter((item) => item.roleKey === role).map((item) => recordValue(item.snapshot));
+  const partyA = rawParties("party_a");
+  const partyB = rawParties("party_b");
+  if (text(selection.name)) {
+    const registeredParty = partyA.find((party) => text(party.name) === text(selection.name) &&
+      text(party.unifiedSocialCreditCode) === text(selection.unifiedSocialCreditCode));
+    partyA.splice(0, partyA.length, {
+      legalRepresentative: registeredParty?.legalRepresentative,
+      authorizedAgentName: registeredParty?.authorizedAgentName,
+      contactName: registeredParty?.contactName,
+      contactPhone: registeredParty?.contactPhone,
+      ...selection,
+      ...bankValues
+    });
+  }
+  if (!partyA.length) partyA.push({ name: contract.companyEntityName });
+  if (!partyB.length) partyB.push({ name: contract.counterparty });
+  const invoice = invoiceLabel(version.invoiceType ?? basics.invoiceStatus);
+  const taxRate = version.taxMode === "multiple_rate" ? "按清单各项适用税率执行"
+    : version.defaultTaxRatePercent == null ? "" : `${version.defaultTaxRatePercent.toString()}%`;
+  const parties = [partyA, partyB].map((group) => group.map((party) => [
+    text(party.name), first(party.unifiedSocialCreditCode, party.creditCode), text(party.legalRepresentative),
+    text(party.authorizedAgentName), first(party.contactName, party.contactPerson), text(party.contactPhone),
+    first(party.address, party.registeredAddress), first(party.openingBank, party.bankName),
+    text(party.bankAccount), text(party.paymentBank), text(party.paymentAccount),
+    invoiceLabel(party.invoiceType) || invoice, taxRate
+  ]));
+  const clauses = (Array.isArray(version.clauseSnapshot) ? version.clauseSnapshot : []).flatMap((raw) => {
+    const clause = recordValue(raw);
+    if (clause.enabled === false) return [];
+    const content = first(recordValue(clause.content).text, clause.content, clause.text);
+    return content ? [{ label: first(clause.title, clause.label), content }] : [];
+  });
+  const exact = version.amountYuan?.toFixed(4);
+  const amountKnown = version.amountLimitType !== "unlimited" && (exact !== undefined || version.amountCents !== 0n);
+  const signDate = first(fields.signingDate, fields.signedOn, fields.signDate);
+  const scope = [
+    ["合同范围", first(fields.contractScope, fields.scopeDescription, fields.scope, fields.workScope, fields.workContent, fields.purchaseScope, fields.constructionScope, fields.businessSummary)],
+    ["履行地点", first(fields.deliveryLocation, fields.useLocation, fields.constructionLocation, fields.workLocation)],
+    ["履行期限", first(fields.deliveryDeadline, fields.deliveryDate, fields.deliveryPeriod, fields.rentalPeriod, fields.constructionPeriod, fields.performancePeriod)],
+    ["租赁开始日期", text(fields.rentalStartDate)],
+    ["租赁结束日期", text(fields.rentalEndDate)],
+    ["计划开工日期", text(fields.plannedStartDate)],
+    ["计划完工日期", text(fields.plannedEndDate)],
+    ["质量标准", text(fields.qualityStandard)],
+    ["结算约定", first(basics.settlementText, fields.settlementText, fields.settlementMethod)],
+    ["结算周期", text(fields.settlementCycle)]
+  ].filter(([, value]) => value);
+  return {
+    businessType: first(basics.businessType, contract.contractTypeKey),
+    name: first(draft.contractName, contract.name),
+    code: first(contract.code, contract.temporaryCode),
+    projectName: first(form.projectName, fields.projectName),
+    signDate,
+    parties,
+    scope,
+    invoice,
+    taxRate,
+    pricing: basics.amountBasis === "tax_exclusive" ? "不含税" : "含税",
+    amount: amountKnown ? displayAmount(version.amountCents, exact) : "",
+    uppercase: amountKnown ? uppercaseAmount(version.amountCents, exact) : "",
+    uncapped: version.amountLimitType === "unlimited",
+    bills: form.bills.filter((bill) => bill.rows.length > 0).map((bill) => ({
+      name: text(bill.name),
+      priceLabel: bill.pricingMode === "tax_exclusive" ? "不含税单价（元）" : "单价（元）",
+      rows: bill.rows.map((item) => [
+        text(item.itemName), text(item.specification), text(item.unit), item.quantity?.toString() ?? "",
+        item.unitPrice?.toString() ?? "", displayAmount(item.taxInclusiveAmountCents, item.taxInclusiveAmountYuan?.toFixed(4))
+      ])
+    })),
+    paymentText: text(form.paymentText),
+    stages: form.paymentStages.map((stage) => ({
+      name: text(stage.name),
+      ratio: stage.ratioBps === null ? "" : `${stage.ratioBps / 100}%`,
+      fixed: stage.fixedAmountCents === null ? "" : `${formatMoneyCents(stage.fixedAmountCents)}元`,
+      trigger: text(stage.triggerEvent),
+      dueDays: stage.dueDays,
+      requiresInvoice: stage.requiresInvoice,
+      original: text(stage.originalText)
+    })),
+    clauses,
+    notes: first(fields.specialNotes, fields.specialAgreement, fields.specialTerms, fields.customClauses, fields.remarks)
+  };
+}
+
+export function contractHtmlSourceFormSha256(form: ContractHtmlForm) {
+  return hash(JSON.stringify(normalizedForm(form)));
+}
+
+export function renderContractHtmlTemplate(form: ContractHtmlForm, templateKey = recommendedContractHtmlTemplate(form)) {
+  const normalized = normalizedForm(form);
+  const template = TEMPLATES[templateKey];
+  const title = normalized.name || template.title;
+  const partyLabels = [
+    "单位名称", "统一社会信用代码", "法定代表人", "委托代理人", "联系人", "联系电话",
+    "联系地址", "开户行", "银行账号", "实际收款开户行", "实际收款账号", "发票类型", "适用税率"
+  ];
+  const parties = partyLabels.map((label, index) => row([
+    label,
+    ...normalized.parties.map((group) => group.map((party) => party[index] || "待填写").join("\n"))
+  ])).join("");
+  const amount = normalized.uncapped ? "金额待确定（开口合同）"
+    : normalized.amount ? `${normalized.pricing}金额人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。` : "合同金额待填写。";
+  const bills = normalized.bills.map((bill) => `<h3>${e(bill.name)}</h3><table class="bill-table">
+    ${header(["序号", "项目名称", "规格型号", "单位", "数量", bill.priceLabel, "含税金额（元）"])}
+    <tbody>${bill.rows.map((item, index) => row([String(index + 1), ...item])).join("")}</tbody></table>`).join("");
+  const stages = normalized.stages.length ? `<ol>${normalized.stages.map((stage) =>
+    `<li>${paragraph([
+      stage.name,
+      stage.trigger ? `${stage.trigger}后${stage.dueDays}日内支付` : `付款期限：${stage.dueDays}日`,
+      stage.ratio && `比例：${stage.ratio}`,
+      stage.fixed && `金额：${stage.fixed}`,
+      stage.requiresInvoice && "支付前应提供约定发票",
+      stage.original
+    ].filter(Boolean).join("。"))}</li>`).join("")}</ol>` : "";
+  const headings = (sections: readonly (readonly [string, string])[]) => sections.map(([label, content]) =>
+    `<h3>${e(label)}</h3>${paragraph(content)}`).join("");
+  const signatures = ["甲方", "乙方"].map((label) =>
+    `<td><p><strong>${label}盖章</strong></p><p>法定代表人或委托代理人：_______________</p><p>日期：______年____月____日</p></td>`).join("");
+  const html = [
+    `<h1 class="contract-title" style="text-align: center">${e(title)}</h1>`,
+    `<p class="contract-meta">合同编号：${shown(normalized.code)}<br>项目名称：${shown(normalized.projectName)}<br>签订日期：${shown(normalized.signDate)}</p>`,
+    `<h2>一、合同双方</h2><table class="info-table">${header(["项目", "甲方", "乙方"])}<tbody>${parties}</tbody></table>`,
+    "<h2>二、合同范围与价款</h2>",
+    normalized.scope.length ? normalized.scope.map(([label, value]) => paragraph(`${label}：${value}`)).join("") : paragraph("双方按本合同及经双方确认的清单、附件约定履行。"),
+    bills,
+    paragraph(amount),
+    "<h2>三、付款约定</h2>",
+    normalized.paymentText ? paragraph(normalized.paymentText) : stages ? "" : paragraph("付款条件、期限及方式由双方填写确认。"),
+    stages,
+    "<h2>四、履行与验收</h2>",
+    headings(template.clauses),
+    headings([
+      ["安全与责任", "双方应遵守现场管理要求，按约定落实安全防护。因一方违约或过错造成损失的，由责任方依法承担相应责任。"],
+      ["违约与争议解决", "一方未依约履行的，应及时采取补救措施并依法承担违约责任。争议先由双方协商，协商不成的，依法向有管辖权的人民法院提起诉讼。"],
+      ["合同份数与生效", "本合同经双方法定代表人或委托代理人签署并盖章后生效。合同正本份数及各方持有份数由双方填写确认。"]
+    ]),
+    normalized.clauses.length || normalized.notes ? "<h2>五、特别约定</h2>" : "",
+    normalized.clauses.map((clause) => paragraph(clause.label ? `${clause.label}：${clause.content}` : clause.content)).join(""),
+    normalized.notes ? paragraph(normalized.notes) : "",
+    `<h2>合同签署</h2><table class="signature-table"><tbody><tr>${signatures}</tr></tbody></table>`
+  ].join("");
+  return { templateKey, title, html, sourceFormSha256: hash(JSON.stringify(normalized)) };
+}

@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 56,
-    "exportedFunctionCount": 764,
-    "transportWrapperCount": 745,
+    "exportedFunctionCount": 769,
+    "transportWrapperCount": 750,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 829,
+    "mainRequestBindingCount": 834,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 772,
-    "productionConsumerCount": 633,
+    "requestEdgeCount": 777,
+    "productionConsumerCount": 638,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 439,
-    "reachableProductionModuleCount": 408
+    "productionModuleCount": 442,
+    "reachableProductionModuleCount": 411
   },
   "wrappers": [
     {
@@ -4218,6 +4218,61 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchContractRichBody",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 130,
+          "method": "GET",
+          "path": "/contract-drafts/:param/rich-body",
+          "normalizedPath": "/contract-drafts/:param/rich-body",
+          "normalizedKey": "GET /contract-drafts/:param/rich-body",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractRichBody",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractRichBodyPdfBlob",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 2595,
+          "method": "GET",
+          "path": "/contract-drafts/:param/rich-body/pdf?download=1",
+          "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
+          "normalizedKey": "GET /contract-drafts/:param/rich-body/pdf",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractRichBodyPdfBlob"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchContractWorkbench",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -4269,6 +4324,62 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "generateContractRichBody",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 136,
+          "method": "POST",
+          "path": "/contract-drafts/:param/rich-body/generate",
+          "normalizedPath": "/contract-drafts/:param/rich-body/generate",
+          "normalizedKey": "POST /contract-drafts/:param/rich-body/generate",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "generateContractRichBody",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "generateContractRichBodyPdf",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 136,
+          "method": "POST",
+          "path": "/contract-drafts/:param/rich-body/pdf",
+          "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
+          "normalizedKey": "POST /contract-drafts/:param/rich-body/pdf",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "generateContractRichBodyPdf",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -5327,6 +5438,34 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "saveContractRichBody",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 183,
+          "method": "PUT",
+          "path": "/contract-drafts/:param/rich-body",
+          "normalizedPath": "/contract-drafts/:param/rich-body",
+          "normalizedKey": "PUT /contract-drafts/:param/rich-body",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "saveContractRichBody",
+              "putJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -11722,6 +11861,7 @@
       "requests": [],
       "productionConsumers": [
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+        "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
       ],

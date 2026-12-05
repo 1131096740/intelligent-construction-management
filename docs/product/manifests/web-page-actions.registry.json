@@ -1157,6 +1157,81 @@
       ]
     },
     {
+      "id": "contract-draft.rich-body.generate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateRichBodyWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "generateContractRichBody"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.save",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveRichBodyWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "saveContractRichBody"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.pdf",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateRichBodyPdfWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "generateContractRichBodyPdf"
+        }
+      ]
+    },
+    {
       "id": "contract-draft.manual-save",
       "usage": "background",
       "routePaths": [

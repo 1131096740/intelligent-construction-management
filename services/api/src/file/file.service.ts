@@ -1,3 +1,4 @@
+import { contractRichBodyObjectPrefix, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
@@ -71,6 +72,7 @@ export interface UploadPrivateFileInput {
   buffer: Buffer;
   idempotencyKey?: string;
   signedSettlementProjectId?: string;
+  contractRichBodyVersionId?: string;
   approvalFormGenerationClaim?: {
     approvalInstanceId: string;
     claimToken: string;
@@ -947,7 +949,13 @@ export class FileService {
     const signedSettlementPrefix = input.signedSettlementProjectId === undefined
       ? null
       : signedSettlementUploadPrefix(input.signedSettlementProjectId);
-    const objectKey = signedSettlementPrefix
+    const richBodyVersionId = input.contractRichBodyVersionId;
+    if (richBodyVersionId && !UUID_V4_PATTERN.test(richBodyVersionId)) {
+      throw new BadRequestException("合同正文文件来源不正确");
+    }
+    const objectKey = richBodyVersionId
+      ? `${contractRichBodyObjectPrefix(richBodyVersionId)}${randomUUID()}.pdf`
+      : signedSettlementPrefix
       ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : settlementClaimToken
       ? `uploads/settlement-signed-generation/${settlementClaimToken}.pdf`
@@ -1712,6 +1720,26 @@ export class FileService {
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
   }
 
+  async discardUnlinkedContractRichBodyPdf(fileId: string): Promise<void> {
+    const object = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
+    if (!object || !isContractRichBodyObjectKey(object.objectKey) || object.bucket !== this.storage.bucketName()) return;
+    const versionId = object.objectKey.split("/")[2];
+    if (!UUID_V4_PATTERN.test(versionId)) return;
+    const discarded = await this.prisma.$transaction(async (tx) => {
+      const [version] = await tx.$queryRaw<Array<{ bound: boolean }>>(Prisma.sql`
+        SELECT ("draftData" #>> '{richBodyDocument,pdfFileId}' = ${fileId}) AS "bound"
+        FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE
+      `);
+      if (version?.bound || await this.isFileReferenced(tx, fileId)) return false;
+      const updated = await tx.fileObject.updateMany({
+        where: { id: fileId, objectKey: object.objectKey, storageStatus: "active", purgeReceiptId: null },
+        data: { storageStatus: "discarded" }
+      });
+      return updated.count === 1;
+    });
+    if (discarded) await this.storage.delete(object.objectKey);
+  }
+
   async discardUnlinkedGeneratedFile(fileId: string, actorUserId: string): Promise<void> {
     const discarded = await this.prisma.$transaction(async (tx) => {
       const catalog = await reviewReferenceCatalog(tx);
@@ -2428,6 +2456,9 @@ export class FileService {
     delegatorUserId?: string,
     purpose?: "ticket"
   ): Promise<GlobalInvoiceFileAccessContext | ContractReviewFileAccess | undefined> {
+    if (isContractRichBodyObjectKey(file.objectKey)) {
+      throw new ForbiddenException("合同正文必须通过合同工作台下载");
+    }
     if (isSignedSettlementObjectKey(file.objectKey)) {
       await this.assertSignedSettlementFileAccess(tx, file, actorUserId);
       return;

@@ -1,6 +1,8 @@
 :root {
   --jg-export-control-width: 240px;
   --jg-export-panel-width: 520px;
+  --jg-contract-desk: #f3f5f8;
+  --jg-shadow-contract-paper: 0 2px 7px rgba(21, 25, 34, 0.10);
   --jg-color-bg-page: #f7f6f3;
   --jg-color-bg-panel: #ffffff;
   --jg-color-bg-surface: #ffffff;

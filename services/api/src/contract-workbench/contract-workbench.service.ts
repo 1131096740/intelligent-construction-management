@@ -1,3 +1,4 @@
+import { readRichBodyDocument, RICH_BODY_KEY } from "../contract-html-document/contract-html-document.types";
 import { normalizeCompanyBankBinding } from "./company-bank-binding";
 import { assertNotDirectPendingVersion } from "../contract/contract-direct-pending-policy";
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
@@ -617,6 +618,7 @@ export class ContractWorkbenchService {
         throw new BadRequestException("合同变更不得修改我方签约主体，如需换主体请新签合同");
       }
       const clientDraftData = { ...input.draftData };
+      delete clientDraftData[RICH_BODY_KEY];
       if (Object.hasOwn(clientDraftData, "documentRenderProfile")) throw new BadRequestException("合同文书呈现资料由系统维护，请刷新后重新保存");
       delete clientDraftData.companyEntitySelection;
       delete clientDraftData.myCompanyEntity;
@@ -628,6 +630,7 @@ export class ContractWorkbenchService {
       );
       const storedDraftData = this.withTaxFactMirror({
         ...normalizedClientDraftData,
+        ...(readRichBodyDocument(version.draftData) ? { [RICH_BODY_KEY]: this.objectValue(version.draftData)[RICH_BODY_KEY] } : {}),
         ...(this.workbenchReferences(version.draftData)
           ? {
               workbenchReferences:
@@ -833,6 +836,7 @@ export class ContractWorkbenchService {
       throw new BadRequestException("合同变更不得修改我方签约主体，如需换主体请新签合同");
     }
     const clientDraftData = { ...input.draftData };
+    delete clientDraftData[RICH_BODY_KEY];
       const previousCompanyBankBinding = this.objectValue(version.draftData).companyBankBinding;
       const bankAuthority = companySelection && !isDeepStrictEqual(clientDraftData.companyBankBinding, previousCompanyBankBinding) && clientDraftData.companyBankBinding !== undefined
         ? await this.lockAndLoadCompanyEntitySelection(tx, companySelection.id)
@@ -852,6 +856,7 @@ export class ContractWorkbenchService {
     );
     const storedDraftData = this.withTaxFactMirror({
       ...normalizedClientDraftData,
+        ...(readRichBodyDocument(version.draftData) ? { [RICH_BODY_KEY]: this.objectValue(version.draftData)[RICH_BODY_KEY] } : {}),
       workbenchReferences: {
         selectedNegotiationRoundId:
           aggregateInput.negotiationDocuments.selectedNegotiationRoundId ?? null,
@@ -1004,6 +1009,7 @@ export class ContractWorkbenchService {
     if (!this.isPlainObject(value)) return value;
     const result = { ...value };
     delete result.workbenchReferences;
+    delete result[RICH_BODY_KEY];
     return result;
   }
 
@@ -1764,7 +1770,8 @@ export class ContractWorkbenchService {
             orderBy: [{ createdAt: "asc" }, { id: "asc" }]
           })
         : [];
-      const documentContentFingerprint =
+      const richBody = readRichBodyDocument(version.draftData);
+      const documentContentFingerprint = richBody?.contentSha256 ??
         calculateContractDocumentContentFingerprint({
           templateSnapshot: targetTemplate,
           layoutTemplateVersionId: version.layoutTemplateVersionId,
@@ -1868,7 +1875,8 @@ export class ContractWorkbenchService {
         where: { id: contractVersionId },
         data: {
           documentContentRevision: { increment: 1 },
-          documentContentFingerprint
+          documentContentFingerprint,
+          ...(richBody ? { draftData: this.toJson({ ...nextData, [RICH_BODY_KEY]: { ...richBody, revision: version.documentContentRevision + 1 } }) } : {})
         }
       });
       await this.audit.record(tx, {

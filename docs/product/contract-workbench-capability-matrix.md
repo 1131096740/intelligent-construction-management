@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 282 条 |
-| Web API 请求 | 已扫描 177 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 898 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Controller 源码路由 | 已扫描 287 条 |
+| Web API 请求 | 已扫描 182 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 903 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 58 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,7 +16,7 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 128 |
+| matched | 133 |
 | frontend_without_backend | 0 |
 | backend_without_frontend | 96 |
 | backend_internal_only | 0 |
@@ -92,6 +92,11 @@
 | POST | `/contract-drafts/:param/edit-lease/takeover` | takeOverContractDraftEditLease | apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |
 | POST | `/contract-drafts/:param/files` | uploadContractWorkbenchPrivateFile | apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue<br>apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue<br>apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue<br>apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue<br>apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue<br>apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |
 | POST | `/contract-drafts/:param/preview-generation` | queueContractDraftPreview | apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue<br>apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |
+| GET | `/contract-drafts/:param/rich-body` | fetchContractRichBody | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
+| PUT | `/contract-drafts/:param/rich-body` | saveContractRichBody | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
+| POST | `/contract-drafts/:param/rich-body/generate` | generateContractRichBody | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
+| GET | `/contract-drafts/:param/rich-body/pdf` | fetchContractRichBodyPdfBlob | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
+| POST | `/contract-drafts/:param/rich-body/pdf` | generateContractRichBodyPdf | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
 | GET | `/contract-drafts/:param/save-requests/:param` | fetchDirectPendingSaveResult | apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |
 | POST | `/contract-drafts/:param/submission` | submitContractDraft | apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |
 | GET | `/contract-drafts/:param/submission-requests/:param` | fetchContractDraftSubmissionResult | apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts | matched | 保留 | 否 | — |

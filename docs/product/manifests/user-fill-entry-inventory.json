@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 423,
-    "technicalActionCount": 8,
-    "activeBindingCount": 524,
+    "activeBusinessActionCount": 425,
+    "technicalActionCount": 9,
+    "activeBindingCount": 526,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -1194,6 +1194,40 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "PUT /contract-drafts/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.generate",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/rich-body/generate"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.save",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "PUT /contract-drafts/:param/rich-body"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -7062,6 +7096,23 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /contract-drafts/:param/preview-generation"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.pdf",
+      "status": "technical_only",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/rich-body/pdf"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

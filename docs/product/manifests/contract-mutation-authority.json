@@ -12,10 +12,10 @@
     "deletionAuthorized": false
   },
   "summary": {
-    "routeCount": 86,
+    "routeCount": 89,
     "authorityCounts": {
       "aggregate_member_writer": 1,
-      "governed_specialized_command": 60,
+      "governed_specialized_command": 63,
       "exit_candidate": 25
     },
     "actionTargetCount": 29,
@@ -244,6 +244,24 @@
       "path": "/contract-drafts/:contractVersionId/preview-generation",
       "controller": "ContractDraftController",
       "handler": "generatePreview",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/rich-body/generate",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "generateRichBody",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/rich-body/pdf",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "generateRichBodyPdf",
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"
@@ -760,6 +778,15 @@
       "tombstoned": false,
       "authority": "aggregate_member_writer",
       "authorityRule": "contract_draft_aggregate_save"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId/rich-body",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "saveRichBody",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
     },
     {
       "method": "PUT",

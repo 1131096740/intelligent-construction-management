@@ -671,7 +671,8 @@ const KNOWN_DRAFT_KEYS = new Set([
   "myCompanyEntity",
   "companyEntitySelection",
   "fieldValues",
-  "partyValues"
+  "partyValues",
+  "richBodyDocument"
 ]);
 
 /** Projects a server read model into the flat editing model. */

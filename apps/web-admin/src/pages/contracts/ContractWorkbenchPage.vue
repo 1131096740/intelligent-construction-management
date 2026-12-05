@@ -443,7 +443,8 @@
       />
 
       <div
-        v-else-if="!exactVersionError"
+        v-if="!exactVersionError"
+        v-show="!focusedBill"
         class="shell-body"
       >
         <div
@@ -474,8 +475,30 @@
             当前状态（{{ contractVersionStatusLabel(workbench.version.status) }}）不可编辑，仅供查看。
           </p>
 
+          <t-button
+            v-if="showsWordEditor && workbench?.version.layoutTemplateVersionId"
+            variant="text"
+            size="small"
+            class="document-mode-toggle"
+            :loading="switchingDocumentMode"
+            @click="toggleDocumentMode"
+          >
+            {{ showLegacyBody ? "返回在线正文" : "打开原版式文书" }}
+          </t-button>
+          <ContractWordEditor
+            v-if="showsWordEditor && workbench"
+            v-show="!showLegacyBody"
+            :key="workbench.version.id"
+            ref="wordEditor"
+            :contract-version-id="workbench.version.id"
+            :form-revision="savedRevision"
+            :disabled="editorDisabled || writeLocked"
+            :prepare-form="saveNow"
+            @dirty-change="wordBodyDirty = $event"
+            @saved="recordSavedRichBody"
+          />
           <ContractBodyEditor
-            v-if="workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
+            v-if="(!showsWordEditor || showLegacyBody) && workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
             :contract-version-id="workbench.version.id"
             :draft-revision="savedRevision"
             :layout-template-version-id="workbench.version.layoutTemplateVersionId ?? null"
@@ -490,7 +513,7 @@
             @save="saveNow"
           />
           <ContractDocumentCanvas
-            v-else
+            v-else-if="!showsWordEditor || showLegacyBody"
             :contract-name="workbench?.contract.name ?? ''"
             :document-content-revision="workbench?.version.documentContentRevision ?? 0"
             :document-content-fingerprint="workbench?.version.documentContentFingerprint ?? null"
@@ -1255,6 +1278,7 @@ import ContractBillsSection from "./workbench/ContractBillsSection.vue";
 import ContractClausesSection from "./workbench/ContractClausesSection.vue";
 import ContractDocumentCanvas from "./workbench/ContractDocumentCanvas.vue";
 import ContractBodyEditor from "./workbench/ContractBodyEditor.vue";
+import ContractWordEditor from "./workbench/ContractWordEditor.vue";
 import ContractDocumentsSection from "./workbench/ContractDocumentsSection.vue";
 import {
   contractWorkbenchNavigationPrompt,
@@ -1427,8 +1451,62 @@ const navigationFlushBusy = ref(false);
 const navigationBypass = ref(false);
 let resolvePendingNavigation: ((decision: boolean) => void) | null = null;
 
+const wordEditor = ref<InstanceType<typeof ContractWordEditor> | null>(null);
+const wordBodyDirty = ref(false);
+const showLegacyBody = ref(false);
+const switchingDocumentMode = ref(false);
+let lastOnlineBodyRevision = 0;
+const showsWordEditor = computed(() => {
+  const current = workbench.value;
+  if (!current || directPending.value || current.version.versionNo !== 1 || current.version.draftData?.historicalTakeover === true) return false;
+  return current.version.status === "draft" && current.version.numericProtocolVersion === 2 ||
+    Boolean(current.version.draftData?.richBodyDocument);
+});
+watch(() => workbench.value?.version.id, (newVersionId, previousVersionId) => {
+  if (newVersionId && newVersionId !== previousVersionId && !switchingDocumentMode.value) {
+    showLegacyBody.value = false;
+    lastOnlineBodyRevision = 0;
+  }
+});
+
+async function toggleDocumentMode() {
+  if (switchingDocumentMode.value) return;
+  if (showLegacyBody.value) {
+    showLegacyBody.value = false;
+    return;
+  }
+  const current = workbench.value;
+  if (!current) return;
+  if (lastOnlineBodyRevision <= current.version.documentContentRevision) {
+    showLegacyBody.value = true;
+    return;
+  }
+
+  switchingDocumentMode.value = true;
+  let refreshing = false;
+  try {
+    if (wordBodyDirty.value && await wordEditor.value?.saveBody() !== true) return;
+    if (governanceMutationLocked.value || current.version.id !== workbench.value?.version.id) return;
+    refreshing = true;
+    const refreshed = await prepareGovernanceMutation();
+    if (refreshed?.version.id === current.version.id) showLegacyBody.value = true;
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "原版式文书读取失败，请稍后重试。");
+  } finally {
+    if (refreshing) await completeGovernanceMutation(false);
+    switchingDocumentMode.value = false;
+  }
+}
+
+function recordSavedRichBody(document: { revision: number }) {
+  lastOnlineBodyRevision = document.revision;
+  bodyBlankReviewReceipt.value = null;
+  selectedSubmissionDocumentId.value = "";
+  submissionDocumentOptions.value = [];
+}
+
 const navigationState = computed(() => ({
-  dirty: isDirty.value,
+  dirty: isDirty.value || wordBodyDirty.value,
   saveState: saveState.value,
   error: saveError.value
 }));
@@ -1443,7 +1521,7 @@ const navigationPrompt = computed(() => directPending.value && pendingSaveResult
   : contractWorkbenchNavigationPrompt(navigationState.value));
 const leaveSave = createContractWorkbenchLeaveSave({
   state: () => navigationState.value,
-  flushBeforeLeave: saveNow
+  flushBeforeLeave: async () => await saveNow() && (!wordBodyDirty.value || await wordEditor.value?.saveBody() === true)
 });
 const contractDraftAvailableActions = computed(
   () => authoritySnapshot.value?.availableActions ?? null
@@ -3479,6 +3557,8 @@ function stringMessages(value: unknown) {
   justify-content: flex-end;
   gap: var(--jg-space-sm);
 }
+
+.document-mode-toggle { justify-self: start; }
 
 .document-canvas-slot,
 .business-sidebar,
