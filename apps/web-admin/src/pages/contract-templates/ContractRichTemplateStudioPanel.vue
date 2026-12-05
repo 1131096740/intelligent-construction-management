@@ -188,7 +188,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
-  listContractRichTemplates, previewContractRichTemplate, publishContractRichTemplate, resetContractRichTemplate,
+  getContractRichTemplateEditCapability, listContractRichTemplates, previewContractRichTemplate,
+  publishContractRichTemplate, resetContractRichTemplate,
   type ContractHtmlTemplateKey, type ContractRichTemplateContent, type ContractRichTemplateDefinition
 } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -232,6 +233,27 @@ async function load() {
   }
 }
 
+async function publishWithCapability(definition: ContractRichTemplateDefinition, content: ContractRichTemplateContent) {
+  const capability = await getContractRichTemplateEditCapability();
+  const operationAllowed = capability.canEdit;
+  if (!operationAllowed) throw new Error("当前账号无权维护合同正文模板");
+  return publishContractRichTemplate(definition.key, definition.revision, content);
+}
+
+async function resetWithCapability(definition: ContractRichTemplateDefinition) {
+  const capability = await getContractRichTemplateEditCapability();
+  const operationAllowed = capability.canEdit;
+  if (!operationAllowed) throw new Error("当前账号无权维护合同正文模板");
+  return resetContractRichTemplate(definition.key, definition.revision);
+}
+
+async function previewWithCapability(key: ContractHtmlTemplateKey, content: ContractRichTemplateContent) {
+  const capability = await getContractRichTemplateEditCapability();
+  const operationAllowed = capability.canEdit;
+  if (!operationAllowed) throw new Error("当前账号无权维护合同正文模板");
+  return previewContractRichTemplate(key, content);
+}
+
 async function write() {
   const definition = selected.value;
   const content = form.value;
@@ -241,8 +263,8 @@ async function write() {
   error.value = "";
   try {
     const updated = action === "publish"
-      ? await publishContractRichTemplate(definition.key, definition.revision, content)
-      : await resetContractRichTemplate(definition.key, definition.revision);
+      ? await publishWithCapability(definition, content)
+      : await resetWithCapability(definition);
     definitions.value = definitions.value.map(item => item.key === updated.key ? updated : item);
     drafts.value[updated.key] = copy(updated.content);
     confirmation.value = null;
@@ -259,7 +281,7 @@ async function preview() {
   operation.value = "preview";
   error.value = "";
   try {
-    const blob = await previewContractRichTemplate(selectedKey.value, form.value);
+    const blob = await previewWithCapability(selectedKey.value, form.value);
     if (props.visible) previewUrl.value = URL.createObjectURL(blob);
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "生成合同正文样张失败，请重试");

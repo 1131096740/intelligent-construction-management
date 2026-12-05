@@ -32,6 +32,11 @@ export class ContractRichTemplateService {
     }
   }
 
+  async getEditCapability(actor: string) {
+    await this.assertManager(this.prisma, actor);
+    return { canEdit: true };
+  }
+
   async list(actor: string) {
     return this.prisma.$transaction(async tx => {
       await this.assertManager(tx, actor);

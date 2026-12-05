@@ -2563,6 +2563,10 @@ export function listContractRichTemplates() {
   return readJson<ContractRichTemplateDefinition[]>(richTemplatesPath);
 }
 
+export function getContractRichTemplateEditCapability() {
+  return readJson<{ canEdit: boolean }>(`${richTemplatesPath}?capability=edit`);
+}
+
 export function publishContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number, content: ContractRichTemplateContent) {
   return putJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}`, { expectedRevision, content });
 }

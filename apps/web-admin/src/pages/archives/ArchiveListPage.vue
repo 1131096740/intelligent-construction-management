@@ -263,7 +263,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from "vue";
-import { downloadContractArchiveBundle, downloadProjectArchiveBundle } from "../../api/archive-bundle.api";
+import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -515,14 +515,30 @@ function closeBundleDialog() {
   if (!bundleBusy.value) bundleTarget.value = null;
 }
 
+async function downloadContractBundleWithCapability(contractId: string) {
+  const capability = await getArchiveBundleCapability("contract", contractId);
+  const operationAllowed = capability.canDownload;
+  if (!operationAllowed) throw new Error("当前账号无权下载该合同的归档资料");
+  return downloadContractArchiveBundle(contractId);
+}
+
+async function downloadProjectBundleWithCapability(projectId: string) {
+  const capability = await getArchiveBundleCapability("project", projectId);
+  const operationAllowed = capability.canDownload;
+  if (!operationAllowed) throw new Error("当前账号无权下载该项目的归档资料");
+  return downloadProjectArchiveBundle(projectId);
+}
+
 async function confirmBundleDownload() {
   const target = bundleTarget.value;
   if (!target || bundleBusy.value || (target.type === "project" && !bundleProjectId.value)) return;
   bundleBusy.value = true;
   bundleError.value = "";
   try {
-    if (target.type === "contract") await downloadContractArchiveBundle(target.id);
-    else await downloadProjectArchiveBundle(bundleProjectId.value);
+    const result = target.type === "contract"
+      ? await downloadContractBundleWithCapability(target.id)
+      : await downloadProjectBundleWithCapability(bundleProjectId.value);
+    saveBlob(result.blob, result.fileName);
     bundleTarget.value = null;
     showNotice("档案已开始下载", "success");
   } catch (error) {

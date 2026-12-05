@@ -7,23 +7,23 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 56,
-    "exportedFunctionCount": 770,
-    "transportWrapperCount": 751,
+    "apiModuleCount": 57,
+    "exportedFunctionCount": 778,
+    "transportWrapperCount": 759,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 835,
+    "mainRequestBindingCount": 843,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 778,
-    "productionConsumerCount": 639,
+    "requestEdgeCount": 786,
+    "productionConsumerCount": 647,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
-    "duplicateNormalizedRouteGroupCount": 16,
+    "duplicateNormalizedRouteGroupCount": 18,
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 443,
-    "reachableProductionModuleCount": 412
+    "productionModuleCount": 445,
+    "reachableProductionModuleCount": 414
   },
   "wrappers": [
     {
@@ -385,6 +385,87 @@
       "productionConsumers": [
         "apps/web-admin/src/components/ApprovalProgressPanel.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadContractArchiveBundle",
+      "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 32,
+          "method": "POST",
+          "path": "/archives/contracts/:param/bundle/download",
+          "normalizedPath": "/archives/contracts/:param/bundle/download",
+          "normalizedKey": "POST /archives/contracts/:param/bundle/download",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadContractArchiveBundle"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadProjectArchiveBundle",
+      "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/archives/projects/:param/bundle/download",
+          "normalizedPath": "/archives/projects/:param/bundle/download",
+          "normalizedKey": "POST /archives/projects/:param/bundle/download",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadProjectArchiveBundle"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getArchiveBundleCapability",
+      "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 5,
+          "method": "GET",
+          "path": "/archives?bundleScope=contract&bundleId=:param",
+          "normalizedPath": "/archives",
+          "normalizedKey": "GET /archives",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getArchiveBundleCapability"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -3679,7 +3760,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2461,
+          "sourceLine": 2463,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -3709,7 +3790,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2461,
+          "sourceLine": 2463,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -3806,7 +3887,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2018,
+          "sourceLine": 2020,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -3887,7 +3968,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2461,
+          "sourceLine": 2463,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/export",
           "normalizedPath": "/contract-drafts/:param/bills/:param/export",
@@ -3975,7 +4056,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2616,
+          "sourceLine": 2664,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
           "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
@@ -4281,7 +4362,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2601,
+          "sourceLine": 2649,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/pdf?download=1",
           "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
@@ -4453,7 +4534,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1536,
+          "sourceLine": 1538,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -4499,6 +4580,34 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getContractRichTemplateEditCapability",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 130,
+          "method": "GET",
+          "path": "/contract-rich-templates?capability=edit",
+          "normalizedPath": "/contract-rich-templates",
+          "normalizedKey": "GET /contract-rich-templates",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getContractRichTemplateEditCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -4783,6 +4892,34 @@
       ]
     },
     {
+      "name": "listContractRichTemplates",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 130,
+          "method": "GET",
+          "path": "/contract-rich-templates",
+          "normalizedPath": "/contract-rich-templates",
+          "normalizedKey": "GET /contract-rich-templates",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "listContractRichTemplates",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "listCounterpartySignedFiles",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -4970,6 +5107,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "previewContractRichTemplate",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 2579,
+          "method": "POST",
+          "path": "/contract-rich-templates/:param/preview-pdf",
+          "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
+          "normalizedKey": "POST /contract-rich-templates/:param/preview-pdf",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "previewContractRichTemplate"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "previewContractTypeChange",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -4997,6 +5161,34 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "publishContractRichTemplate",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 183,
+          "method": "PUT",
+          "path": "/contract-rich-templates/:param",
+          "normalizedPath": "/contract-rich-templates/:param",
+          "normalizedKey": "PUT /contract-rich-templates/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "publishContractRichTemplate",
+              "putJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -5238,6 +5430,34 @@
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
       "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resetContractRichTemplate",
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 136,
+          "method": "POST",
+          "path": "/contract-rich-templates/:param/reset",
+          "normalizedPath": "/contract-rich-templates/:param/reset",
+          "normalizedKey": "POST /contract-rich-templates/:param/reset",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resetContractRichTemplate",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -9489,6 +9709,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
@@ -24484,6 +24705,19 @@
   ],
   "duplicateNormalizedRoutes": [
     {
+      "normalizedKey": "GET /archives",
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "wrapper": "getArchiveBundleCapability"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "fetchArchives"
+        }
+      ]
+    },
+    {
       "normalizedKey": "GET /company-transfers",
       "wrappers": [
         {
@@ -24557,6 +24791,19 @@
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
           "wrapper": "fetchActiveContractNumberRules"
+        }
+      ]
+    },
+    {
+      "normalizedKey": "GET /contract-rich-templates",
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "wrapper": "getContractRichTemplateEditCapability"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "wrapper": "listContractRichTemplates"
         }
       ]
     },

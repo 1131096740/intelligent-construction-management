@@ -420,7 +420,9 @@ test("合同主管编辑条款、预览未发布样张、发布并恢复内置�
     });
     if (path === "/api/me/work-items") return reply({ visibleProjectCount: 1, queues: { pending: [], blocked: [], started: [] },
       approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] } });
-    if (path === "/api/contract-rich-templates") return reply([definition()]);
+    if (path === "/api/contract-rich-templates") {
+      return reply(new URL(request.url()).searchParams.get("capability") === "edit" ? { canEdit: true } : [definition()]);
+    }
     if (path === "/api/contract-rich-templates/material_purchase/preview-pdf") {
       expect(request.postDataJSON().content.clauses).toEqual([["验收条款", "现场复核规格和数量后验收。"]]);
       expect(customized).toBe(false);

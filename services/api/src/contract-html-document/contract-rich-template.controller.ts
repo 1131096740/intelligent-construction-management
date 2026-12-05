@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Header, Param, Post, Put, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, Param, Post, Put, Query, StreamableFile } from "@nestjs/common";
 import { IsInt, IsObject, Max, Min } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -35,7 +35,8 @@ export class ContractRichTemplateController {
 
   @Get()
   @Header("Cache-Control", "no-store")
-  list(@CurrentUser() user: AuthenticatedUser) {
+  list(@CurrentUser() user: AuthenticatedUser, @Query("capability") capability?: string) {
+    if (capability === "edit") return this.templates.getEditCapability(user.id);
     return this.templates.list(user.id);
   }
 

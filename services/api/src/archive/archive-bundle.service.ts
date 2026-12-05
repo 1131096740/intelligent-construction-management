@@ -69,9 +69,20 @@ export class ArchiveBundleService {
     private readonly spotAccess: SpotProcurementAccessService
   ) {}
 
-  async downloadContract(contractId: string, actorUserId: string) {
+  private async getContractForBundle(contractId: string) {
     const contract = await this.prisma.contract.findUnique({ where: { id: contractId }, select: contractSelect });
     if (!contract) throw new NotFoundException("未找到该合同");
+    return contract;
+  }
+
+  async getDownloadCapability(scope: "contract" | "project", id: string, actorUserId: string) {
+    const projectId = scope === "contract" ? (await this.getContractForBundle(id)).projectId : id;
+    await this.assertAccess(projectId, actorUserId);
+    return { canDownload: true };
+  }
+
+  async downloadContract(contractId: string, actorUserId: string) {
+    const contract = await this.getContractForBundle(contractId);
     const actor = await this.assertAccess(contract.projectId, actorUserId);
     const folders = await this.contractFolders(contract, actorUserId);
     folders.push({

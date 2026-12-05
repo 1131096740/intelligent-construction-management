@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -38,6 +38,7 @@ export class ArchiveController {
   }
 
   @Get()
+  @Header("Cache-Control", "private, no-store")
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("limit") limit?: string,
@@ -48,8 +49,16 @@ export class ArchiveController {
     @Query("archiveStatus") archiveStatus?: string,
     @Query("dateFrom") dateFrom?: string,
     @Query("dateTo") dateTo?: string,
-    @Query("keyword") keyword?: string
+    @Query("keyword") keyword?: string,
+    @Query("bundleScope") bundleScope?: string,
+    @Query("bundleId") bundleId?: string
   ) {
+    if (bundleScope !== undefined || bundleId !== undefined) {
+      if ((bundleScope !== "contract" && bundleScope !== "project") || typeof bundleId !== "string" || !bundleId.trim()) {
+        throw new BadRequestException("请选择有效的档案下载范围");
+      }
+      return this.bundles.getDownloadCapability(bundleScope, bundleId, user.id);
+    }
     return this.archives.listRecent(
       limit,
       await this.projectVisibility.visibleProjectIds(user.id),

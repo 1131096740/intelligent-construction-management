@@ -1,9 +1,16 @@
 import { apiFetch } from "./api-fetch";
-import { saveBlob } from "./core-flow-read.api";
 import { formatApiErrorMessage } from "./error-message";
 
-async function downloadArchiveBundle(type: "contracts" | "projects", id: string, fallbackName: string) {
-  const response = await apiFetch(`/archives/${type}/${encodeURIComponent(id)}/bundle/download`, { method: "POST" });
+export async function getArchiveBundleCapability(scope: "contract" | "project", id: string) {
+  const response = await apiFetch(`/archives?bundleScope=${scope}&bundleId=${encodeURIComponent(id)}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(formatApiErrorMessage(body?.message ?? "", response.status, "读取档案下载权限失败，请重试"));
+  }
+  return response.json() as Promise<{ canDownload: boolean }>;
+}
+
+async function readArchiveBundle(response: Response, fallbackName: string) {
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { message?: string } | null;
     throw new Error(formatApiErrorMessage(body?.message ?? "", response.status, "打包下载档案失败，请重试"));
@@ -18,13 +25,15 @@ async function downloadArchiveBundle(type: "contracts" | "projects", id: string,
       // 下载文件仍可使用默认名称保存。
     }
   }
-  saveBlob(await response.blob(), fileName);
+  return { blob: await response.blob(), fileName };
 }
 
-export function downloadContractArchiveBundle(contractId: string) {
-  return downloadArchiveBundle("contracts", contractId, "合同档案.zip");
+export async function downloadContractArchiveBundle(contractId: string) {
+  const response = await apiFetch(`/archives/contracts/${encodeURIComponent(contractId)}/bundle/download`, { method: "POST" });
+  return readArchiveBundle(response, "合同档案.zip");
 }
 
-export function downloadProjectArchiveBundle(projectId: string) {
-  return downloadArchiveBundle("projects", projectId, "项目档案.zip");
+export async function downloadProjectArchiveBundle(projectId: string) {
+  const response = await apiFetch(`/archives/projects/${encodeURIComponent(projectId)}/bundle/download`, { method: "POST" });
+  return readArchiveBundle(response, "项目档案.zip");
 }

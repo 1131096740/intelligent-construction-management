@@ -16,6 +16,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   ActualPurchaseBatchController: "procurement",
   ApprovalDelegationController: "approval",
   ApprovalFormController: "approval",
+  ArchiveController: "files",
   AffiliateClearingAuthorityController: "finance",
   ApprovalProgressController: "approval",
   AuthController: "account",

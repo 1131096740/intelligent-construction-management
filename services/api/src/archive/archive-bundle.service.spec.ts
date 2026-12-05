@@ -92,6 +92,17 @@ function fixture() {
 }
 
 describe("ArchiveBundleService", () => {
+  it("checks bundle permission for the requested scope without reading files or recording a download", async () => {
+    const { service, contract, project, visibility, files, audit } = fixture();
+    await expect(service.getDownloadCapability("contract", contract.id, "actor")).resolves.toEqual({ canDownload: true });
+    await expect(service.getDownloadCapability("project", project.id, "actor")).resolves.toEqual({ canDownload: true });
+    await expect(service.getDownloadCapability("project", "another-project", "actor")).rejects.toBeInstanceOf(ForbiddenException);
+    visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["employee"] });
+    await expect(service.getDownloadCapability("contract", contract.id, "actor")).rejects.toBeInstanceOf(ForbiddenException);
+    expect(files.getFileBuffer).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it("returns both bundles as private ZIP attachments with their UTF-8 names", async () => {
     const { service, contract, project } = fixture();
     const controller = new ArchiveController({} as never, {} as never, service);

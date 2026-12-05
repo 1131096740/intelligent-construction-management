@@ -73,6 +73,8 @@ describe("合同正文模板管理", () => {
 
   it("只为授权岗位预览已校验的未发布样张，模板文字不能执行 HTML", async () => {
     const { service, pdf, audit } = fixture();
+    await expect(service.getEditCapability("contract_director")).resolves.toEqual({ canEdit: true });
+    await expect(service.getEditCapability("contract_staff")).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.list("contract_staff")).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.preview("change_supplement", "contract_staff", content)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.preview("change_supplement", "super_admin", { ...content, clauses: [["进场", " "]] }))

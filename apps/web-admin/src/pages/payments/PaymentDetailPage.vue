@@ -104,10 +104,10 @@
 
     <template v-if="paymentDetail">
       <DutySmsStatusPanel
-        v-if="auth.user?.id && (paymentReviewEnabled || isPaymentActionEnabled('revise_and_submit'))"
+        v-if="auth.user?.id && paymentReviewEnabled"
         :key="`${auth.user.id}:${paymentDetail.id}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalInstanceId}:${paymentApprovalCapability?.reviewApprovalContext?.expectedNodeIndex}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalUpdatedAt}`"
         domain="payments"
-        :label="paymentReviewEnabled ? '付款审批待办短信' : '退回修改短信'"
+        label="付款审批待办短信"
         :business-id="paymentDetail.id"
       />
       <nav
