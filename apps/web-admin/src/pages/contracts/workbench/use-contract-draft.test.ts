@@ -576,6 +576,30 @@ describe("useContractDraft", () => {
     expect(mockSubmitDraft).toHaveBeenCalledTimes(2);
   });
 
+  it("submits the saved rich-body revision and ordered scan IDs with the current lease", async () => {
+    const draft = makeDraft();
+    const initial = makeWorkbench();
+    const fingerprint = "a".repeat(64);
+    const workbench = makeWorkbench({
+      version: { ...initial.version, numericProtocolVersion: 2, documentContentRevision: 5, documentContentFingerprint: fingerprint }
+    });
+    mockFetchWorkbench.mockResolvedValue(workbench);
+    mockFetchOperationCapabilities.mockResolvedValue(workbench);
+    mockSubmitDraft.mockResolvedValueOnce({
+      contractVersionId: "cv-1", approvalInstanceId: "approval-rich", status: "in_approval", formalCode: "HT-2026-001"
+    });
+    await draft.load("cv-1");
+    const intent = {
+      bodySource: "rich_html_pdf", submissionProtocolVersion: 2, expectedRevision: 3,
+      documentContentRevision: 5, documentContentFingerprint: fingerprint, counterpartySignedFileIds: ["scan-b", "scan-a"]
+    } as const;
+    await expect(draft.submitNow({ ...intent, counterpartySignedFileIds: [...intent.counterpartySignedFileIds] }))
+      .resolves.toMatchObject({ approvalInstanceId: "approval-rich" });
+    expect(mockSubmitDraft).toHaveBeenCalledWith("cv-1", "lease-token", {
+      ...intent, idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/u)
+    });
+  });
+
   it("rechecks the server capability and fails closed before submission", async () => {
     const draft = makeDraft();
     mockFetchWorkbench.mockResolvedValue(makeWorkbench());

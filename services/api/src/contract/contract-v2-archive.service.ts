@@ -1,3 +1,4 @@
+import { assertRichSubmissionFiles } from "./contract-rich-submission-source";
 import { UPWARD_DIRECT_ARCHIVE_AUTHORITY, prepareUpwardDirectRegistration, type UpwardDirectArchiveAuthority } from "./contract-upward-direct-registration";
 import { assertNotDirectPendingVersion } from "./contract-direct-pending-policy";
 import { assertDirectPendingSourceQualification, hasDirectSigningInput } from "./contract-direct-pending-source";
@@ -116,16 +117,37 @@ export class ContractV2ArchiveService {
         const participant = await tx.projectParticipatingCompany.findUnique({ where: { id: String(company.projectParticipatingCompanyId) } });
         const day = new Date(`${chinaDateOnly(archivedAt)}T00:00:00.000Z`);
         if (!participant || participant.projectId !== contract.projectId || participant.companyEntityId !== version.companyEntityIdSnapshot || participant.effectiveFrom > day || participant.endedAt && participant.endedAt <= day) conflict("签约公司在归档日期的项目参与资格已变化");
-        const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: String(snapshot.generatedDocumentId) } });
-        const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
-        const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace.layoutSourceMapping);
-        if (!generated || generated.contractVersionId !== versionId || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace.documentContentRevision !== snapshot.documentContentRevision || trace.documentContentFingerprint !== snapshot.documentContentFingerprint || trace.templateFileId !== layout.docxFileId || mapping.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId || refs[0].fileId !== generated.docxFileId || refs[1].fileId !== generated.pdfFileId) conflict("本轮Word及PDF生成来源不完整");
-        await this.lockArchiveFiles(tx, input.fileIds, refs.map(ref => String(ref.fileId)));
+        let generatedDocumentId: string | null = null;
+        let generatedDocumentFiles: { word: unknown; pdf: unknown };
+        let richEvidence = {};
+        if (snapshot.bodySource === "rich_html_pdf") {
+          const refs = [...(Array.isArray(snapshot.files) ? snapshot.files : []),
+            ...(Array.isArray(snapshot.counterpartySignedFiles) ? snapshot.counterpartySignedFiles : [])];
+          const sourceIds = refs.map(ref => String(object(ref).fileId));
+          if (input.fileIds.length < 1 || input.fileIds.length > 20 || new Set(input.fileIds).size !== input.fileIds.length) {
+            throw new BadRequestException("请上传 1 至 20 份不同的双方盖章扫描件");
+          }
+          if (input.fileIds.some(fileId => sourceIds.includes(fileId))) conflict("双方盖章扫描件须与正文 PDF 和乙方回传件分开上传");
+          await this.lockArchiveFiles(tx, input.fileIds, sourceIds);
+          const source = await assertRichSubmissionFiles(tx, versionId, snapshot);
+          const pdf = await this.files.getFileBuffer(source.pdf.fileId, tx);
+          if (sha(pdf.buffer) !== source.pdf.contentSha256 || pdf.buffer.length !== source.pdf.sizeBytes) conflict("本轮合同正文 PDF 校验失败");
+          generatedDocumentFiles = { word: null, pdf: source.pdf };
+          richEvidence = { bodySource: "rich_html_pdf", counterpartySignedFiles: source.counterpartySignedFiles };
+        } else {
+          const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: String(snapshot.generatedDocumentId) } });
+          const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
+          const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace.layoutSourceMapping);
+          if (!generated || generated.contractVersionId !== versionId || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace.documentContentRevision !== snapshot.documentContentRevision || trace.documentContentFingerprint !== snapshot.documentContentFingerprint || trace.templateFileId !== layout.docxFileId || mapping.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId || refs[0].fileId !== generated.docxFileId || refs[1].fileId !== generated.pdfFileId) conflict("本轮Word及PDF生成来源不完整");
+          await this.lockArchiveFiles(tx, input.fileIds, refs.map(ref => String(ref.fileId)));
 
-        for (const ref of refs) {
-          const file = await tx.fileObject.findUnique({ where: { id: String(ref.fileId) } });
-          const data = await this.files.getFileBuffer(String(ref.fileId), tx);
-          if (!file || file.storageStatus !== "active" || file.sizeBytes !== ref.sizeBytes || file.mimeType !== ref.mimeType || file.contentSha256 !== ref.contentSha256 || sha(data.buffer) !== ref.contentSha256 || data.buffer.length !== ref.sizeBytes) conflict("本轮生成文书校验失败，请核对原文件");
+          for (const ref of refs) {
+            const file = await tx.fileObject.findUnique({ where: { id: String(ref.fileId) } });
+            const data = await this.files.getFileBuffer(String(ref.fileId), tx);
+            if (!file || file.storageStatus !== "active" || file.sizeBytes !== ref.sizeBytes || file.mimeType !== ref.mimeType || file.contentSha256 !== ref.contentSha256 || sha(data.buffer) !== ref.contentSha256 || data.buffer.length !== ref.sizeBytes) conflict("本轮生成文书校验失败，请核对原文件");
+          }
+          generatedDocumentId = generated.id;
+          generatedDocumentFiles = { word: refs[0], pdf: refs[1] };
         }
         const manifest = [];
         for (const [displayOrder, fileId] of input.fileIds.entries()) {
@@ -149,7 +171,7 @@ export class ContractV2ArchiveService {
         const direction = delta === null ? "notice" : delta.lt(0) ? "decrease" : "increase";
         const reviewSources = latest.sort((a, b) => a.id.localeCompare(b.id)).map(review => ({ reviewId: review.id, revision: review.revision, confirmedAt: review.confirmedAt!.toISOString(), leftSourceRef: review.leftSourceRef, rightSourceRef: review.rightSourceRef, coverage: review.coverage, frozenDocument: (review.frozenSources as Prisma.JsonArray).find(d => object(d).ref === ref) }));
         const sourceBasis = { basisProtocolVersion: 1, sourceLocator: { projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, sourceType: "contract_version", sourceBusinessId: versionId, entryKind: "original", sourceVersion: version.versionNo, versionNo: version.versionNo, changeType: "original", formalCode: contract.code },
-          versionEvidence: { draftRevision: snapshot.draftRevision, documentContentRevision: snapshot.documentContentRevision, documentContentFingerprint: snapshot.documentContentFingerprint, businessTemplateVersionId: snapshot.businessTemplateVersionId, layoutTemplateVersionId: snapshot.layoutTemplateVersionId, sourceSha256: snapshot.sourceSha256, generatedDocumentId: generated.id, generatedDocumentFiles: { word: refs[0], pdf: refs[1] }, approvalInstanceId: round.id, sealTaskId: task.id },
+          versionEvidence: { draftRevision: snapshot.draftRevision, documentContentRevision: snapshot.documentContentRevision, documentContentFingerprint: snapshot.documentContentFingerprint, businessTemplateVersionId: snapshot.businessTemplateVersionId, layoutTemplateVersionId: snapshot.layoutTemplateVersionId, sourceSha256: snapshot.sourceSha256, generatedDocumentId, generatedDocumentFiles, ...richEvidence, approvalInstanceId: round.id, sealTaskId: task.id },
           businessTime: { archivedAt: archivedAt.toISOString(), businessDay: chinaDateOnly(archivedAt), handlerUserId: actor }, fileManifest: manifest,
           money: { numericProtocolVersion: 2, amountCents: null, amountYuan: amount, amountState: amount === null ? "unknown" : "known", amountLimitType: version.amountLimitType, pricingNature: version.pricingNature, amountSource: version.amountSource, commitmentDeltaYuan: delta?.toFixed(4) ?? null, direction, economicExcludedYuan: excluded.toFixed(4), economicReviewSources: reviewSources, predecessor: null },
           subjects: { signingIdentity: snapshot.signingIdentity, parties: snapshot.parties, participation: { id: participant.id, companyEntityId: participant.companyEntityId, companyEntityVersionId: participant.companyEntityVersionId, effectiveFrom: participant.effectiveFrom.toISOString().slice(0, 10) } }, termsAndTax: { paymentTerms: snapshot.paymentTerms, taxFacts: snapshot.taxFacts } };

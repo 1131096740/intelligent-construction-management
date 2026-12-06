@@ -18477,7 +18477,7 @@ async function contractDutySmsAuthorityIsProven(root) {
       this.dutyNotifications?.notificationStatus(versionId,user.id)??[],
       this.workCompletionNotifications?.notificationStatusForVersion(versionId,user.id)??[]
     ]);
-    return {notices:[...versionNotices,...completionNotices]};
+    return {notices:[...versionNotices,...completionNotices],configured:this.dutyNotifications?.isConfigured()??false};
   }`) ||
         !directRegistrationMatches(controller.get("retryDutySms"), `{
     const completionNotice=await this.workCompletionNotifications?.retry(versionId,user.id,input.attemptId);
@@ -18561,7 +18561,9 @@ function proveMultiDutySmsRetry({ action, wrapper, context }) {
         busy.value = true;
         message.value = "";
         try {
-          notices.value = await fetchMultiDutySms(props.domain, props.businessId);
+          const status = await fetchMultiDutySms(props.domain, props.businessId);
+          notices.value = status.notices;
+          configured.value = status.configured;
         } catch (error) {
           message.value = formatUnknownApiError(error, "未能刷新短信状态");
         } finally {
@@ -18577,10 +18579,10 @@ function proveMultiDutySmsRetry({ action, wrapper, context }) {
   const readerAst = context.asts.get(MULTI_SMS_API);
   if (!readerAst || !directRegistrationMatches(
     fundAdvanceNode(buildSymbolContext(readerAst, MULTI_SMS_API, context.sourceFileSet), "fetchMultiDutySms"),
-    `async function fetchMultiDutySms(domain: MultiDutySmsDomain, businessId: string): Promise<MultiDutySmsNotice[]> {
+    `async function fetchMultiDutySms(domain: MultiDutySmsDomain, businessId: string): Promise<{ notices: MultiDutySmsNotice[]; configured?: boolean }> {
       const response = await apiFetch(path(domain, businessId));
-      if (!response.ok) return [];
-      return ((await response.json()) as { notices: MultiDutySmsNotice[] }).notices;
+      if (!response.ok) return { notices: [] };
+      return response.json() as Promise<{ notices: MultiDutySmsNotice[]; configured?: boolean }>;
     }`)) return null;
   const buttons = [];
   walkEstree(page.ast.templateBody, node => {

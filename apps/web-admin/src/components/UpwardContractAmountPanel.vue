@@ -88,8 +88,12 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         domain="upward-contract-amount-revisions"
         :business-id="row.id"
       />
-          <ApprovalDocumentDownload business-type="upward_contract_amount_revision" :business-id="row.id" :refresh-key="row.status" />
-</div>
+      <ApprovalDocumentDownload
+        business-type="upward_contract_amount_revision"
+        :business-id="row.id"
+        :refresh-key="row.status"
+      />
+    </div>
     <t-drawer
       v-model:visible="show"
       header="对上合同金额修订"

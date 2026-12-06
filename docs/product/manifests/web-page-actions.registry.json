@@ -555,6 +555,54 @@
       ]
     },
     {
+      "id": "archive.download-contract-bundle",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadContractBundleWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDownload"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "name": "downloadContractArchiveBundle"
+        }
+      ]
+    },
+    {
+      "id": "archive.download-project-bundle",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadProjectBundleWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDownload"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "name": "downloadProjectArchiveBundle"
+        }
+      ]
+    },
+    {
       "id": "user-self-profile.update",
       "usage": "background",
       "routePaths": [
@@ -1153,6 +1201,107 @@
         {
           "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
           "name": "releaseContractDraftEditLease"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.generate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateRichBodyWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "generateContractRichBody"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.save",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveRichBodyWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "saveContractRichBody"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.pdf",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateRichBodyPdfWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "generateContractRichBodyPdf"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.counterparty-scan",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadScanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.draftOperationAvailableActions",
+        "key": "upload_contract_workbench_private_file"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "uploadContractWorkbenchPrivateFile"
         }
       ]
     },
@@ -9442,6 +9591,78 @@
         {
           "apiFile": "apps/web-admin/src/api/contract-template-mapping.api.ts",
           "name": "confirmLayoutSourceMapping"
+        }
+      ]
+    },
+    {
+      "id": "contract-rich-template.preview",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "previewWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "previewContractRichTemplate"
+        }
+      ]
+    },
+    {
+      "id": "contract-rich-template.publish",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "publishWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "publishContractRichTemplate"
+        }
+      ]
+    },
+    {
+      "id": "contract-rich-template.reset",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "resetContractRichTemplate"
         }
       ]
     },

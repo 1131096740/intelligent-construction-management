@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, Query, Param, Post, Res, StreamableFile } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { fileContentDisposition } from "../file/download-content-disposition";
 import { ApprovalFormService } from "./approval-form.service";
 
 interface DownloadApprovalFormDto {
@@ -51,7 +52,8 @@ export class ApprovalFormController {
     response.set({
       "Content-Type": "application/pdf",
       "Content-Length": String(result.buffer.length),
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`
+      "Content-Disposition": fileContentDisposition(result.fileName),
+      "X-Content-Type-Options": "nosniff"
     });
 
     return new StreamableFile(result.buffer);

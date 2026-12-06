@@ -14,6 +14,7 @@ import type {
   PublishTemplateVersionDto,
   UpdateBusinessTemplateVersionDto
 } from "./dto/contract-template.dto";
+import { isContractRichTemplateState, RICH_TEMPLATE_CODE_PREFIX, RICH_TEMPLATE_STORAGE_TYPE } from "../contract-html-document/contract-rich-template.store";
 import { lockBusinessTemplateVersion } from "./contract-template-locks";
 
 type Delegate = {
@@ -468,6 +469,7 @@ export class ContractTemplateService {
         const templates = await tx.contractBusinessTemplate.findMany({
           where: {
             id: { in: publishedTemplateIds },
+            NOT: { contractTypeKey: RICH_TEMPLATE_STORAGE_TYPE },
             ...(contractTypeKey ? { contractTypeKey } : {})
           },
           select: {
@@ -505,7 +507,7 @@ export class ContractTemplateService {
     return this.prisma.$transaction(async (tx) => {
       const roleKeys = await this.assertTemplateReadRole(tx, actorUserId);
       const template = await tx.contractBusinessTemplate.findUnique({ where: { id: templateId } });
-      if (!template || (!includeHistory && template.status === "discarded")) {
+      if (!template || template.contractTypeKey === RICH_TEMPLATE_STORAGE_TYPE || (!includeHistory && template.status === "discarded")) {
         throw new NotFoundException("业务模板不存在");
       }
       const versions = await tx.contractBusinessTemplateVersion.findMany({
@@ -569,6 +571,9 @@ export class ContractTemplateService {
     return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
       await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
 
+      if (input.code.startsWith(RICH_TEMPLATE_CODE_PREFIX) || input.contractTypeKey === RICH_TEMPLATE_STORAGE_TYPE) {
+        throw new BadRequestException("请使用合同正文模板入口维护在线正文");
+      }
       this.validateNewTemplateSchema(input.schema);
 
       const template = await tx.contractBusinessTemplate.create({
@@ -650,6 +655,10 @@ export class ContractTemplateService {
       if (!source) throw new NotFoundException("未找到业务模板版本，请刷新后重试");
       if (source.status !== "published") {
         throw new BadRequestException("只有已发布的业务模板版本可以复制为新草稿");
+      }
+
+      if (isContractRichTemplateState(source.clauseSchema)) {
+        throw new BadRequestException("请使用合同正文模板入口维护在线正文");
       }
 
       const existing = await tx.contractBusinessTemplateVersion.findMany({

@@ -1,6 +1,7 @@
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import type { Prisma } from "@prisma/client";
+import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
 import {
@@ -213,7 +214,9 @@ export class PaymentReadService {
     @Optional()
     private readonly payments?: PaymentRequestService,
     @Optional()
-    private readonly audit?: AuditService
+    private readonly audit?: AuditService,
+    @Optional()
+    private readonly approvalForms?: ApprovalFormService
   ) {}
 
   private async latestPaymentApproval(paymentId: string) {
@@ -1362,6 +1365,9 @@ export class PaymentReadService {
       actorUserId && latestApproval.applicantUserId === actorUserId &&
       isOrdinaryPaymentParallelRound(latestApproval.frozenNodes) && canPerform("payment.create", roleKeys)
       ? { expectedApprovalInstanceId: latestApproval.id } : undefined;
+    const approvalDocument = actorUserId && this.approvalForms
+      ? await this.approvalForms.downloadAvailability("payment_request", payment.id, actorUserId)
+      : undefined;
     const availableActions = this.paymentActions(
       payment.status,
       roleKeys,
@@ -1373,7 +1379,8 @@ export class PaymentReadService {
       evidenceFiles,
       currentApprovalReview.approval?.executionMode === "parallel",
       markedLatest ? Boolean(currentApprovalReview.delegation) : approvalReviewAccess.canAct,
-      !markedLatest || Boolean(withdrawApprovalContext)
+      !markedLatest || Boolean(withdrawApprovalContext),
+      approvalDocument
     );
     const enabledExecutionActions = availableActions.filter(
       (action) => action.key === "record_execution" && action.enabled
@@ -2672,15 +2679,17 @@ export class PaymentReadService {
     evidenceFiles: PaymentDetailReadModel["evidenceFiles"],
     parallelReview: boolean,
     canDelegateApproval: boolean,
-    canWithdrawApproval: boolean
+    canWithdrawApproval: boolean,
+    approvalDocument?: { available: boolean; incomplete?: boolean }
   ): DetailActionReadModel[] {
     const workflowActions = [
       detailAction({
         key: "download_approval_form",
-        label: "下载审批单",
+        label: approvalDocument?.incomplete ? "下载审批单 PDF（审批中）" : "下载审批单 PDF",
         kind: "normal",
         roleKeys,
-        enabled: true
+        enabled: approvalDocument?.available ?? true,
+        disabledReason: "当前审批单尚不可下载"
       }),
       detailAction({
         key: "withdraw_approval",

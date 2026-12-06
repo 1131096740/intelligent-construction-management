@@ -474,9 +474,9 @@
                           ? "实付证据已变化"
                           : candidate.activeStatus === "pending_review"
                             ? "待财务主管确认"
-                          : candidate.activeStatus === "confirmed"
-                            ? "已确认归属"
-                            : "待归属"
+                            : candidate.activeStatus === "confirmed"
+                              ? "已确认归属"
+                              : "待归属"
                       }}
                     </td>
                     <td>

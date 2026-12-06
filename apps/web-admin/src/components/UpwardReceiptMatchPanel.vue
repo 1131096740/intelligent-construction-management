@@ -143,7 +143,11 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
         domain="upward-receipt-matches"
         :business-id="row.id"
       />
-      <ApprovalDocumentDownload business-type="upward_receipt_match" :business-id="row.id" :refresh-key="row.status" />
+      <ApprovalDocumentDownload
+        business-type="upward_receipt_match"
+        :business-id="row.id"
+        :refresh-key="row.status"
+      />
     </article>
   </section>
 </template>

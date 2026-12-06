@@ -1,4 +1,4 @@
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import type { ExpenseClaimEntrySnapshotReadModel } from "../../../api/expense-claim.api";
@@ -30,10 +30,8 @@ describe("ExpenseClaimSubmissionHistory", () => {
         valuesSnapshot: { lines: [{ amountYuan: "0.0100" }] } }
     ];
     const app = createSSRApp({ render: () => h(ExpenseClaimSubmissionHistory, { snapshots }) });
-    app.component("t-card", defineComponent({
-      setup: (_, { slots }) => () => h("article", slots.default?.())
-    }));
-    app.component("t-alert", defineComponent({ setup: () => () => null }));
+    app.component("TCard", (_props, { slots }) => h("article", slots.default?.()));
+    app.component("TAlert", () => null);
     const html = await renderToString(app);
 
     expect(html).toContain("0.01 元");

@@ -1,27 +1,5 @@
 # GitHub Actions responsibilities
 
-Pull requests and pushes to `main` run `.github/workflows/ci.yml`. Independent
-quality, unit-test, build/manifest, and PostgreSQL 16 matrix shards execute in
-parallel. The stable `Release gates` summary succeeds only when every branch
-passes. This remote check complements the operator Mac's exact-SHA
-`pnpm release:local` receipt; it does not replace the production release gate.
-
-`deploy-production.yml` is the only production deployment workflow. It can only be
-started manually after pnpm deploy:local has validated a clean, exact
-origin/main checkout and a complete local release receipt. The runner does
-not install project dependencies, run tests, install browsers, or build the
-application; it validates the non-sensitive receipt summary, then calls the
-existing server-side backup, migration, deployment, health-check, confirmation,
-and recovery chain.
-
-`deploy-production.yml` remains manually dispatched and does not rebuild or
-retest the application. Restoring CI does not authorize deployment, migration,
-data cleanup, or production access.
-
-The deployment receipt has the same 17 mandatory checks as the local tool,
-including migration-baseline and pol22-readonly-preflight. Missing checks or
-durations are rejected. The existing deploy workflow remains a regular
-compatibility release path; its server deployer rejects operational write freezes
-and stopped APIs before deployment mutations. POL-25B requires the separate
-[maintenance activation contract](../../docs/runbooks/pol25b-maintenance-activation.md),
-whose production executor remains unavailable pending #123.
+- **`.github/workflows/ci.yml`** runs on pull requests and pushes to `main` (and optional `workflow_dispatch`). It consists of 4 fast core gates (`quality-gates`, `unit-test-gates`, `build-and-smoke`, `postgresql16-core-gate`) plus the `release-gates` summary check (`Release gates`), totaling 8 runner executions instead of the legacy 56-job matrix.
+- **`.github/workflows/ci-full-matrix.yml`** is `workflow_dispatch`-only and preserves the full multi-shard PostgreSQL 16 verification matrix for major release rehearsals when explicitly triggered.
+- **`.github/workflows/deploy-production.yml`** remains the sole manual production deployment workflow and requires a clean exact-SHA local release receipt from `pnpm release:local` / `pnpm deploy:local`.

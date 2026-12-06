@@ -293,7 +293,7 @@ export interface ContractWorkbenchReadModel extends SharedContractWorkbenchReadM
 }
 
 export type ContractDraftWorkbenchReadModel =
-  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms"> & {
+  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms" | "version"> & {
     paymentTerms: ContractWorkbenchReadModel["paymentTerms"] | null;
     directPendingInput?: unknown;
     directPendingCapabilities?: unknown;
@@ -302,8 +302,10 @@ export type ContractDraftWorkbenchReadModel =
     attachments: ContractDraftAttachmentModel[];
     draftOperationAvailableActions: string[];
     lease: ContractDraftLeaseState;
-    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision"> & {
+    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision" | "signingSubjectType"> & {
       contractId?: string;
+      changeType?: "original" | "change" | "supplement" | "historical_takeover";
+      signingSubjectType?: ContractWorkbenchReadModel["version"]["signingSubjectType"] | "upward";
       documentContentRevision: number | null;
       originalSignedNumber?: string | null;
       originalSignedNumberState?: "available" | "unavailable";
@@ -316,6 +318,8 @@ export interface ContractDraftAttachmentModel {
   slotKey: string;
   fileId: string;
   displayOrder: number;
+  originalName?: string;
+  sizeBytes?: number;
   [key: string]: unknown;
 }
 
@@ -686,15 +690,17 @@ export interface ContractDraftSubmissionResult {
   firstSubmittedAt?: string;
 }
 
-export interface ContractDraftV2SubmissionIntent {
+type ContractDraftV2SubmissionContext = {
   expectedRevision: number;
   submissionProtocolVersion: 2;
   documentContentRevision: number;
   documentContentFingerprint: string;
-  generatedDocumentId: string;
-  sourceSha256: string;
-  blanksReviewed: true;
-}
+};
+
+export type ContractDraftV2SubmissionIntent = ContractDraftV2SubmissionContext & (
+  | { bodySource?: "legacy_docx"; generatedDocumentId: string; sourceSha256: string; blanksReviewed: true }
+  | { bodySource: "rich_html_pdf"; counterpartySignedFileIds: string[] }
+);
 
 export type ContractDraftSubmissionPayload =
   | { expectedRevision: number; idempotencyKey: string }
@@ -1327,13 +1333,15 @@ export function uploadContractWorkbenchPrivateFile(
   file: Blob,
   fileName: string,
   idempotencyKey?: string,
-  options?: GuardedRequestOptions
+  options?: GuardedRequestOptions,
+  slotKey?: "counterparty_signed"
 ) {
   const form = new FormData();
   form.append("file", file, fileName);
   if (idempotencyKey !== undefined) {
     form.append("idempotencyKey", idempotencyKey);
   }
+  if (slotKey) form.append("slotKey", slotKey);
   return postForm<PrivateFileReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/files`,
     form,
@@ -2530,4 +2538,146 @@ export function listContractDocuments(contractVersionId: string) {
 
 export function retryContractDocument(documentId: string) {
   return postJson<unknown>(`/contract-documents/${documentId}/retry`);
+}
+
+export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "generic" | "change_supplement";
+
+export interface ContractRichTemplateContent {
+  title: string;
+  introduction: string;
+  clauses: [string, string][];
+  signatureNote: string;
+}
+
+export interface ContractRichTemplateDefinition {
+  key: ContractHtmlTemplateKey;
+  builtInTitle: string;
+  revision: number;
+  customized: boolean;
+  content: ContractRichTemplateContent;
+}
+
+const richTemplatesPath = "/contract-rich-templates";
+
+export function listContractRichTemplates() {
+  return readJson<ContractRichTemplateDefinition[]>(richTemplatesPath);
+}
+
+export function getContractRichTemplateEditCapability() {
+  return readJson<{ canEdit: boolean }>(`${richTemplatesPath}?capability=edit`);
+}
+
+export function publishContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number, content: ContractRichTemplateContent) {
+  return putJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}`, { expectedRevision, content });
+}
+
+export function resetContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number) {
+  return postJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}/reset`, { expectedRevision });
+}
+
+export async function previewContractRichTemplate(key: ContractHtmlTemplateKey, content: ContractRichTemplateContent) {
+  const response = await apiFetch(`${richTemplatesPath}/${key}/preview-pdf`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content })
+  });
+  await ensureOk(response, "生成合同正文样张失败");
+  if (!/^application\/pdf(?:\s*;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("合同正文样张文件格式不正确，请重试");
+  }
+  return response.blob();
+}
+
+export interface ContractRichBodyDocument {
+  schemaVersion: 1;
+  templateKey: ContractHtmlTemplateKey;
+  title: string;
+  html: string;
+  plainTextExcerpt: string;
+  sourceFormSha256: string;
+  contentSha256: string;
+  revision: number;
+  pdfFileId: string | null;
+  pdfSha256: string | null;
+  pdfFileName: string | null;
+  pdfSizeBytes: number | null;
+  generatedAt: string;
+  updatedAt: string;
+  updatedByUserId: string;
+}
+
+export interface ContractRichBodyRead {
+  document: ContractRichBodyDocument | null;
+  formChangedSinceGenerate: boolean;
+  recommendedTemplateKey: ContractHtmlTemplateKey;
+  canEdit: boolean;
+  contractStatus: string;
+}
+
+interface SavedContractRichBody {
+  document: ContractRichBodyDocument;
+  formChangedSinceGenerate: boolean;
+}
+
+export interface ContractRichBodyPdf {
+  pdfFileId: string;
+  pdfSha256: string;
+  fileName: string;
+  sizeBytes: number;
+  revision: number;
+  contentSha256: string;
+}
+
+export function fetchContractRichBody(contractVersionId: string) {
+  return readJson<ContractRichBodyRead>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body`);
+}
+
+export function generateContractRichBody(contractVersionId: string, input?: { templateKey?: ContractHtmlTemplateKey; expectedRevision?: number }) {
+  return postJson<SavedContractRichBody>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/generate`, input);
+}
+
+export function saveContractRichBody(contractVersionId: string, input: { html: string; title?: string; expectedRevision?: number }) {
+  return putJson<SavedContractRichBody>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body`, input);
+}
+
+export function generateContractRichBodyPdf(contractVersionId: string) {
+  return postJson<ContractRichBodyPdf>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf`);
+}
+
+export async function fetchContractRichBodyPdfBlob(contractVersionId: string, download = false) {
+  const response = download
+    ? await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf?download=1`)
+    : await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf`);
+  await ensureOk(response, "读取合同正文 PDF 失败");
+  if (!/^application\/pdf(?:\s*;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("合同正文文件格式不正确，请重新生成后再试。");
+  }
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename\*=UTF-8''([^;]+)/iu.exec(disposition);
+  return {
+    blob: await response.blob(),
+    fileName: match ? decodeURIComponent(match[1]) : "合同正文.pdf"
+  };
+}
+
+export async function fetchContractCounterpartyScan(contractVersionId: string, fileId: string) {
+  const response = await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/counterparty-scans/${encodeURIComponent(fileId)}`);
+  await ensureOk(response, "读取乙方盖章回传件失败");
+  if (!/^(application\/pdf|image\/(jpeg|png|webp))(?:;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("乙方盖章回传件格式不正确，请核对文件");
+  }
+  return response.blob();
+}
+
+export interface WorkCompletionEntry {
+  id: string;
+  status: string;
+  work: string;
+  amountYuan: string;
+  exceedsContractAmount: boolean;
+  approvalInstanceId: string | null;
+  canSubmit: boolean;
+  canRevise: boolean;
+  rejectionReason: string | null;
+  duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
 }

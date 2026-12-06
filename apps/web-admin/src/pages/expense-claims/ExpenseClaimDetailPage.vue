@@ -985,8 +985,15 @@ onMounted(() => void loadDetail());
                 :disabled="submitting"
               />
             </t-form-item>
-            <t-form-item v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement" label="成本承担公司">
-              <t-select v-model="draftForm.costBearingCompany" :options="returnedBearingOptions" :disabled="submitting" />
+            <t-form-item
+              v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
+              label="成本承担公司"
+            >
+              <t-select
+                v-model="draftForm.costBearingCompany"
+                :options="returnedBearingOptions"
+                :disabled="submitting"
+              />
             </t-form-item>
             <t-form-item
               v-if="detail.claimType === 'incidental_expense'"
@@ -1211,7 +1218,11 @@ onMounted(() => void loadDetail());
               {{ detail.fundsPermissions?.canRecordPublicCashPayment ? "确认使用已登记账户和资金来源" : "确认使用已登记公司账户和资金来源" }}
             </t-checkbox>
             <template v-if="registeredFundingMode && !frozenPayment">
-              <t-alert v-if="fundingError" theme="error" :message="fundingError" />
+              <t-alert
+                v-if="fundingError"
+                theme="error"
+                :message="fundingError"
+              />
               <t-select
                 v-model="fundingScopeKey"
                 :loading="fundingLoading"
@@ -1232,7 +1243,10 @@ onMounted(() => void loadDetail());
               </label>
               <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
                 <p>可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
-                <label v-for="line in detail.cashCostAllocationOptions" :key="line.costImpactId">
+                <label
+                  v-for="line in detail.cashCostAllocationOptions"
+                  :key="line.costImpactId"
+                >
                   {{ line.lineNumber ? `第 ${line.lineNumber} 行 · ` : '' }}{{ line.description || '原确认费用' }} · 可分摊 ¥{{ centsTextToYuanText(line.availableAmountCents) }}
                   <YuanMoneyInput v-model="cashCostAllocations[line.costImpactId]" />
                 </label>
@@ -1365,7 +1379,10 @@ onMounted(() => void loadDetail());
                 <span>批次成本：{{ detail.sourcePurchase.costConfirmed ? '已确认（只计一次）' : '尚未确认' }}</span>
                 <span v-if="detail.sourcePurchase.attachments.length">
                   原采购附件：
-                  <template v-for="attachment in detail.sourcePurchase.attachments" :key="attachment.fileId">
+                  <template
+                    v-for="attachment in detail.sourcePurchase.attachments"
+                    :key="attachment.fileId"
+                  >
                     {{ attachment.fileName }}（{{ attachment.fileStatus === 'active' ? '可查阅' : '文件待核对' }}）
                   </template>
                 </span>
@@ -1662,6 +1679,7 @@ onMounted(() => void loadDetail());
     <DutySmsStatusPanel
       v-if="detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
       domain="expense-claims"
+      label="费用付款待办短信"
       :business-id="detail.id"
     />
     <ApprovalProgressPanel

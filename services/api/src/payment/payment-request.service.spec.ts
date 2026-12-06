@@ -23,6 +23,10 @@ import { PrismaBusinessEntrySnapshotStore } from "../business-entry-definition/b
 import { PAYMENT_FINANCE_ENTRY_DEFINITION } from "./payment-business-entry-definition";
 import { PaymentAmountService } from "./payment-amount.service";
 import { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
+import {
+  assertDirectPaymentApplicationCapacity,
+  assertGenericContractPaymentStage
+} from "./payment-request-capacity";
 import { PaymentRequestService } from "./payment-request.service";
 
 describe("PaymentRequestService", () => {
@@ -2929,22 +2933,10 @@ name: "签批人甲",
         ])
       }
     };
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertCapacity = (
-      paymentService as unknown as {
-        assertDirectPaymentApplicationCapacity(
-          tx: unknown,
-          contractVersion: unknown,
-          stage: unknown,
-          requestedAmountCents: bigint,
-          textAgreementLimit: null
-        ): Promise<void>;
-      }
-    ).assertDirectPaymentApplicationCapacity.bind(paymentService);
-
-    await expect(assertCapacity(
-      tx,
+    await expect(assertDirectPaymentApplicationCapacity(
+      tx as unknown as Prisma.TransactionClient,
       {
+        amountLimitType: "capped",
         id: "contract-version-1",
         contractId: "contract-1",
         amountCents: 100_000n,
@@ -3026,14 +3018,7 @@ name: "签批人甲",
     { ratioBps: null, fixedAmountCents: 0n },
     { ratioBps: 5000, fixedAmountCents: 50_000n }
   ])("rejects an ambiguous or non-positive frozen generic stage %#", (stageAmount) => {
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertStage = (
-      paymentService as unknown as {
-        assertGenericContractPaymentStage(stage: unknown, termsId: string): void;
-      }
-    ).assertGenericContractPaymentStage.bind(paymentService);
-
-    expect(() => assertStage({
+    expect(() => assertGenericContractPaymentStage({
       paymentTermsVersionId: "terms-1",
       stageType: "progress",
       basis: "contract_amount",
@@ -3044,14 +3029,7 @@ name: "签批人甲",
   });
 
   it("returns a stable business error when the selected frozen stage no longer exists", () => {
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertStage = (
-      paymentService as unknown as {
-        assertGenericContractPaymentStage(stage: unknown, termsId: string): void;
-      }
-    ).assertGenericContractPaymentStage.bind(paymentService);
-
-    expect(() => assertStage(null, "terms-1"))
+    expect(() => assertGenericContractPaymentStage(null, "terms-1"))
       .toThrow("请选择合同已冻结的付款阶段");
   });
 
@@ -3070,22 +3048,10 @@ name: "签批人甲",
         ])
       }
     };
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertCapacity = (
-      paymentService as unknown as {
-        assertDirectPaymentApplicationCapacity(
-          tx: unknown,
-          contractVersion: unknown,
-          stage: unknown,
-          requestedAmountCents: bigint,
-          textAgreementLimit: null
-        ): Promise<void>;
-      }
-    ).assertDirectPaymentApplicationCapacity.bind(paymentService);
-
-    await expect(assertCapacity(
-      tx,
+    await expect(assertDirectPaymentApplicationCapacity(
+      tx as unknown as Prisma.TransactionClient,
       {
+        amountLimitType: "capped",
         id: "contract-version-v2",
         contractId: "contract-1",
         amountCents: 120_000n,
@@ -3113,22 +3079,10 @@ name: "签批人甲",
       $queryRaw: jest.fn().mockResolvedValue([{ id: "contract-1" }]),
       paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertCapacity = (
-      paymentService as unknown as {
-        assertDirectPaymentApplicationCapacity(
-          tx: unknown,
-          contractVersion: unknown,
-          stage: unknown,
-          requestedAmountCents: bigint,
-          textAgreementLimit: null
-        ): Promise<void>;
-      }
-    ).assertDirectPaymentApplicationCapacity.bind(paymentService);
-
-    await expect(assertCapacity(
-      tx,
+    await expect(assertDirectPaymentApplicationCapacity(
+      tx as unknown as Prisma.TransactionClient,
       {
+        amountLimitType: "capped",
         id: "contract-version-1",
         contractId: "contract-1",
         amountCents: 100_000n,
@@ -3156,22 +3110,10 @@ name: "签批人甲",
       $queryRaw: jest.fn().mockResolvedValue([{ id: "contract-1" }]),
       paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
     };
-    const paymentService = new PaymentRequestService(new PaymentAmountService(), {} as never);
-    const assertCapacity = (
-      paymentService as unknown as {
-        assertDirectPaymentApplicationCapacity(
-          tx: unknown,
-          contractVersion: unknown,
-          stage: unknown,
-          requestedAmountCents: bigint,
-          textAgreementLimit: null
-        ): Promise<void>;
-      }
-    ).assertDirectPaymentApplicationCapacity.bind(paymentService);
-
-    await expect(assertCapacity(
-      tx,
+    await expect(assertDirectPaymentApplicationCapacity(
+      tx as unknown as Prisma.TransactionClient,
       {
+        amountLimitType: "capped",
         id: "contract-version-1",
         contractId: "contract-1",
         amountCents: 100_000n,

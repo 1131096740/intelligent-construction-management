@@ -148,9 +148,12 @@ test("offline task01 validation rejects a one-byte helper comment change before 
   const listing = spawnSync("git", ["ls-files", "-z"], { cwd: repository, encoding: "utf8", timeout: 10000 });
   assert.equal(listing.status, 0);
   for (const relative of listing.stdout.split("\0").filter(Boolean)) {
+    const source = path.join(repository, relative);
+    // The Git index still contains files deleted from an uncommitted candidate.
+    if (!fs.lstatSync(source, { throwIfNoEntry: false })) continue;
     const destination = path.join(copy, relative);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.copyFileSync(path.join(repository, relative), destination);
+    fs.copyFileSync(source, destination);
   }
   // The candidate terminal migration can be untracked until the final commit.
   const terminal = loadManifest().migrationBaseline.terminalMigration;

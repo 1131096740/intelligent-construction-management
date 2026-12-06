@@ -33,6 +33,7 @@ export class ContractDutyNotificationService implements OnModuleInit, OnModuleDe
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
   static supports(version: Version) {
+    // Both frozen Word/PDF and rich-body PDF rounds use the same V2 inside duties.
     return version.numericProtocolVersion === 2 && version.signingSubjectType === "our_company";
   }
 
@@ -281,6 +282,8 @@ export class ContractDutyNotificationService implements OnModuleInit, OnModuleDe
     }
     return {notices,byId};
   }
+
+  isConfigured() { return this.sms.available(); }
 
   async notificationStatus(versionId:string,actor:string) {
     return this.prisma.$transaction(async tx=>(await this.currentNoticeAttempts(tx,versionId,actor)).notices.map(row=>row.status));

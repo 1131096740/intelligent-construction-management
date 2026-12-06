@@ -84,6 +84,17 @@ async function mockFundsSession(page: Page, requests: string[]) {
       approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
     })
   }));
+  await page.route("**/api/projects", (route) => route.fulfill({
+    json: [{ id: "project-1", code: "JG-001", name: "科技园" }]
+  }));
+  await page.route("**/api/contract-relationship-ledger?*", (route) =>
+    route.fulfill({ json: { readAt: "2026-07-23T00:00:00.000Z", rows: [], totals: [], notice: "" } }));
+  await page.route("**/api/operating-projections/as-of?*", (route) =>
+    route.fulfill({ json: {
+      asOf: { businessDate: "2026-07-23", readAt: "2026-07-23T00:00:00.000Z" },
+      integrity: { statusLabel: "金额完整", moneyComplete: true, notices: [] },
+      operating: { receivableCents: "0", payableCents: "0" }
+    } }));
   await page.route((url) => url.pathname === "/api/funds-workbench", (route) => {
     const url = new URL(route.request().url());
     requests.push(`${url.pathname}${url.search}`);
@@ -116,4 +127,5 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page).toHaveURL(new URL("/首页", page.url()).href);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 }

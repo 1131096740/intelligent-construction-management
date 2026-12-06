@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 424,
-    "technicalActionCount": 8,
-    "activeBindingCount": 526,
+    "activeBusinessActionCount": 431,
+    "technicalActionCount": 10,
+    "activeBindingCount": 533,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -208,6 +208,22 @@
       "causalVerified": true
     },
     {
+      "id": "archive.download-contract-bundle",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /archives/contracts/:param/bundle/download"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "archive.download-package",
       "status": "unified_candidate",
       "usage": "background",
@@ -235,6 +251,22 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /files/:param/download-ticket"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "archive.download-project-bundle",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /archives/projects/:param/bundle/download"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1200,6 +1232,57 @@
       "causalVerified": true
     },
     {
+      "id": "contract-draft.rich-body.counterparty-scan",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractRichApprovalSubmitPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/files"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.generate",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/rich-body/generate"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.save",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "PUT /contract-drafts/:param/rich-body"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "contract-draft.transfer",
       "status": "unified_candidate",
       "usage": "background",
@@ -1485,6 +1568,38 @@
       "capabilityKind": "server_boolean",
       "bindingKeys": [
         "POST /files"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-rich-template.publish",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "PUT /contract-rich-templates/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-rich-template.reset",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-rich-templates/:param/reset"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -7079,6 +7194,39 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /contract-drafts/:param/preview-generation"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.pdf",
+      "status": "technical_only",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/rich-body/pdf"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-rich-template.preview",
+      "status": "technical_only",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-rich-templates/:param/preview-pdf"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

@@ -22,6 +22,14 @@
           返回付款台账
         </t-button>
         <t-button
+          v-if="isPaymentActionEnabled('download_approval_form')"
+          variant="outline"
+          :loading="actionBusy === 'approvalForm'"
+          @click="requestApprovalFormDownload"
+        >
+          {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadPaymentDetail"
@@ -84,6 +92,7 @@
         v-if="auth.user?.id && paymentReviewEnabled"
         :key="`${auth.user.id}:${paymentDetail.id}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalInstanceId}:${paymentApprovalCapability?.reviewApprovalContext?.expectedNodeIndex}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalUpdatedAt}`"
         domain="payments"
+        label="付款审批待办短信"
         :business-id="paymentDetail.id"
       />
       <nav
@@ -402,14 +411,6 @@
                   @click="requestApproval('return_to_applicant', $event)"
                 >
                   退回修改
-                </t-button>
-                <t-button
-                  v-if="isPaymentActionEnabled('download_approval_form')"
-                  variant="outline"
-                  :loading="actionBusy === 'approvalForm'"
-                  @click="requestApprovalFormDownload"
-                >
-                  下载审批单
                 </t-button>
               </div>
             </div>
@@ -1332,11 +1333,7 @@ const requiresPaymentSelfReviewConfirmation = computed(
       (action) => action.key === "review_approval" && action.enabled
     )?.requiresSelfReviewConfirmation === true
 );
-const showPaymentApprovalActions = computed(
-  () =>
-    paymentReviewEnabled.value ||
-    isPaymentActionEnabled("download_approval_form")
-);
+const showPaymentApprovalActions = computed(() => paymentReviewEnabled.value);
 const showPaymentAssistanceActions = computed(
   () =>
     isPaymentActionEnabled("withdraw_approval") ||

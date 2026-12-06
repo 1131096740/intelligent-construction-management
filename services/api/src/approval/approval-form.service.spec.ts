@@ -3745,10 +3745,17 @@ it("旧合同并联待审审批单只用旧版冻结事实和经核验的原签�
   expect(audit.record).toHaveBeenCalledTimes(1);
 });
 
-it("新版合同公开下载只读取当前审批中的已同意签名，并固定空职责位置", async () => {
-  const { service, version, prisma, audit, read, download } = pendingContractApprovalFixture();
+it.each(["legacy_docx", "rich_html_pdf"])("新版合同公开下载只读取当前审批中的已同意签名（%s）", async bodySource => {
+  const { service, version, instance, prisma, audit, read, download } = pendingContractApprovalFixture();
+  if (bodySource === "rich_html_pdf") {
+    Object.assign(instance.frozenNodes[0].submissionSnapshot!, {
+      bodySource, richBodyDocumentMeta: { revision: version.documentContentRevision, contentSha256: version.documentContentFingerprint },
+      files: [{ fileId: "body-pdf", mimeType: "application/pdf", contentSha256: "b".repeat(64), sizeBytes: 100 }]
+    });
+  }
   await expect(service.downloadAvailability("contract_version", version.id, "applicant-1")).resolves.toEqual({ available: true, incomplete: true });
   const result = await download();
+  expect(result.buffer.subarray(0, 5).toString()).toBe("%PDF-");
   expect(result.fileName).toBe("审批未完成-审批单-HT-2026-001.pdf");
   const rendered = pdfPublicTextItems(result.buffer).map(item => item.text).join("\n");
   expect(rendered).toContain("审批未完成");

@@ -34,6 +34,29 @@
           :open-requested="route.query.signedChange === '1'"
         />
         <t-button
+          v-if="contractDetail?.richBodyDocument"
+          variant="outline"
+          :loading="richBodyDownloadBusy"
+          @click="downloadRichBody(true)"
+        >
+          查看/下载合同正文 PDF
+        </t-button>
+        <t-button
+          v-if="contractDetail?.richBodyLifecycle && isContractActionEnabled('download_approval_form')"
+          theme="primary"
+          :loading="archiveActionBusy === 'approvalForm'"
+          @click="requestContractApprovalFormDownload"
+        >
+          下载合同审批单 PDF
+        </t-button>
+        <t-button
+          v-if="contractDetail?.richBodyLifecycle?.status === 'effective'"
+          variant="outline"
+          @click="router.push('/合同台账')"
+        >
+          前往合同台账查看
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadContractDetail"
@@ -49,6 +72,29 @@
         </t-button>
       </template>
     </JgPageHeader>
+
+    <t-dialog
+      :visible="Boolean(richBodyPreviewUrl)"
+      header="合同正文 PDF"
+      width="min(960px, 94vw)"
+      :footer="false"
+      @close="closeRichBodyPreview"
+    >
+      <iframe
+        v-if="richBodyPreviewUrl"
+        :src="richBodyPreviewUrl"
+        title="合同正文 PDF 预览"
+        referrerpolicy="no-referrer"
+        class="contract-pdf-preview"
+      />
+      <t-button
+        variant="outline"
+        :loading="richBodyDownloadBusy"
+        @click="downloadRichBody(false)"
+      >
+        下载合同正文 PDF
+      </t-button>
+    </t-dialog>
 
     <section
       v-if="detailLoading && !contractDetail"
@@ -99,9 +145,77 @@
     />
 
     <template v-if="contractDetail">
+      <t-card
+        v-if="contractDetail.richBodyLifecycle"
+        title="合同办理进度"
+        size="small"
+      >
+        <t-steps
+          :current="richLifecycleStep"
+          layout="vertical"
+        >
+          <t-step-item title="起草与正文" />
+          <t-step-item title="乙方盖章回传" />
+          <t-step-item title="合同审批（可下审批单）" />
+          <t-step-item title="我方盖章" />
+          <t-step-item title="双方盖章件归档入台账" />
+        </t-steps>
+        <t-button
+          variant="outline"
+          @click="counterpartyScansVisible = true"
+        >
+          查看乙方盖章回传件
+        </t-button>
+      </t-card>
+      <t-dialog
+        v-if="contractDetail.richBodyLifecycle"
+        v-model:visible="counterpartyScansVisible"
+        header="乙方盖章回传件"
+        width="min(960px, 94vw)"
+        :footer="false"
+        @close="closeCounterpartyScans"
+      >
+        <ul>
+          <li
+            v-for="file in contractDetail.richBodyLifecycle.counterpartySignedFiles"
+            :key="file.fileId"
+          >
+            {{ file.originalName }}
+            <t-button
+              variant="text"
+              size="small"
+              :disabled="counterpartyScanBusy"
+              @click="readCounterpartyScan(file, false)"
+            >
+              预览
+            </t-button>
+            <t-button
+              variant="text"
+              size="small"
+              :disabled="counterpartyScanBusy"
+              @click="readCounterpartyScan(file, true)"
+            >
+              下载
+            </t-button>
+          </li>
+        </ul>
+        <t-alert
+          v-if="counterpartyScanError"
+          theme="error"
+          :message="counterpartyScanError"
+        />
+        <iframe
+          v-if="counterpartyScanUrl"
+          :src="counterpartyScanUrl"
+          title="乙方盖章回传件预览"
+          referrerpolicy="no-referrer"
+          class="contract-pdf-preview"
+        />
+      </t-dialog>
       <MultiDutySmsStatusPanel
         v-if="auth.user?.id && !contractDetail.historyReadOnly"
-        :key="`${auth.user.id}:${contractDetail.contractVersionId}`"
+        :key="`${auth.user.id}:${contractDetail.contractVersionId}:${contractDetail.richBodyLifecycle?.status ?? ''}`"
+        :show-empty="Boolean(contractDetail.richBodyLifecycle)"
         domain="contracts"
         :business-id="contractDetail.contractVersionId"
       />
@@ -1156,6 +1270,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
   confirmMutuallySignedContract,
@@ -1169,6 +1284,7 @@ import {
   fetchApprovalDelegationUserOptions,
   fetchContractDetail,
   generateContractPdfArchive,
+  saveBlob,
   getPrivateFileDownloadTicketCapability,
   prepareContractApprovalWithdrawalAction,
   prepareContractApprovalReviewAction,
@@ -1248,12 +1364,13 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 async function downloadContractApprovalFormWithCapability(
-  contractId: string,
+  routeId: string,
+  displayedContractId: string | undefined,
   contractVersionId: string,
   body: Parameters<typeof requestApprovalFormDownload>[2]
 ) {
-  const capability = await fetchContractDetail(contractId);
-  const matchesRequestedContract = capability.id === contractId;
+  const capability = await fetchContractDetail(routeId, { versionId: contractVersionId });
+  const matchesRequestedContract = capability.id === displayedContractId;
   if (!matchesRequestedContract) throw new Error("合同编号已变化，请刷新后重试");
   const matchesRequestedVersion = capability.contractVersionId === contractVersionId;
   if (!matchesRequestedVersion) throw new Error("合同版本已变化，请刷新后重试");
@@ -1572,6 +1689,79 @@ const finalConfirmationOptions = [
 const finalConfirmationKeys = finalConfirmationOptions.map((item) => item.value);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
 const archiveActionBusy = ref("");
+const richLifecycleStep = computed(() => {
+  switch (contractDetail.value?.richBodyLifecycle?.status) {
+    case "in_approval": return 2;
+    case "approved_pending_seal": return 3;
+    case "seal_approved_pending_archive": return 4;
+    case "effective": return 5;
+    default: return 2;
+  }
+});
+const counterpartyScansVisible = ref(false);
+const counterpartyScanBusy = ref(false);
+const counterpartyScanError = ref("");
+const counterpartyScanUrl = ref("");
+function closeCounterpartyScans() {
+  counterpartyScansVisible.value = false;
+  if (counterpartyScanUrl.value) URL.revokeObjectURL(counterpartyScanUrl.value);
+  counterpartyScanUrl.value = "";
+  counterpartyScanError.value = "";
+}
+watch(() => [contractDetail.value?.contractVersionId, auth.user?.id], () => {
+  closeCounterpartyScans();
+  closeRichBodyPreview();
+});
+
+async function readCounterpartyScan(file: { fileId: string; originalName: string }, download: boolean) {
+  const id = contractDetail.value?.contractVersionId;
+  const actor = auth.user?.id;
+  if (!id || counterpartyScanBusy.value) return;
+  const current = () => counterpartyScansVisible.value && id === contractDetail.value?.contractVersionId && actor === auth.user?.id;
+  counterpartyScanBusy.value = true;
+  counterpartyScanError.value = "";
+  try {
+    const blob = await fetchContractCounterpartyScan(id, file.fileId);
+    if (!current()) return;
+    if (download) saveBlob(blob, file.originalName);
+    else {
+      if (counterpartyScanUrl.value) URL.revokeObjectURL(counterpartyScanUrl.value);
+      counterpartyScanUrl.value = URL.createObjectURL(blob);
+    }
+  } catch (error) {
+    if (current()) counterpartyScanError.value = formatUnknownApiError(error, "乙方盖章回传件读取失败");
+  } finally {
+    counterpartyScanBusy.value = false;
+  }
+}
+const richBodyDownloadBusy = ref(false);
+const richBodyPreviewUrl = ref("");
+function closeRichBodyPreview() {
+  if (richBodyPreviewUrl.value) URL.revokeObjectURL(richBodyPreviewUrl.value);
+  richBodyPreviewUrl.value = "";
+}
+async function downloadRichBody(preview: boolean) {
+  const versionId = contractDetail.value?.contractVersionId;
+  const actor = auth.user?.id;
+  if (!versionId || richBodyDownloadBusy.value) return;
+  richBodyDownloadBusy.value = true;
+  try {
+    const { blob, fileName } = await fetchContractRichBodyPdfBlob(versionId, !preview);
+    if (contractDetail.value?.contractVersionId !== versionId || auth.user?.id !== actor) return;
+    if (!preview) saveBlob(blob, fileName);
+    else {
+      closeRichBodyPreview();
+      richBodyPreviewUrl.value = URL.createObjectURL(blob);
+    }
+  } catch (error) {
+    if (contractDetail.value?.contractVersionId === versionId && auth.user?.id === actor) {
+      archiveActionMessageTone.value = "danger";
+      archiveActionMessage.value = formatUnknownApiError(error, "合同正文 PDF 下载失败，请重试");
+    }
+  } finally {
+    richBodyDownloadBusy.value = false;
+  }
+}
 const v2LifecycleLocked = ref(false);
 const v2ConfirmedReceipt = ref<(ContractSigningCompletion & { routeContractId: string }) | null>(null);
 const v2ConfirmedRefreshWarning = computed(() => {
@@ -2811,6 +3001,7 @@ async function confirmContractApprovalFormDownload(values: { reason: string; pas
   try {
     await downloadContractApprovalFormWithCapability(
       routeContractId(),
+      contractDetail.value?.id,
       sensitiveAction.targetContractVersionId,
       { confirmationPassword: values.password, downloadReason: values.reason }
     );
@@ -3597,12 +3788,20 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  closeCounterpartyScans();
+  closeRichBodyPreview();
   detailRequestId += 1;
   clearContractActionTransientState();
 });
 </script>
 
 <style scoped>
+.contract-pdf-preview {
+  width: 100%;
+  min-height: 50vh;
+  border: 0;
+}
+
 .contract-detail-page {
   display: grid;
   gap: var(--jg-space-lg);

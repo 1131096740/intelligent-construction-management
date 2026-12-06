@@ -100,6 +100,7 @@
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.19.1",
     "pizzip": "^3.2.0",
+    "playwright-core": "1.64.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.0",
     "sharp": "^0.35.4",

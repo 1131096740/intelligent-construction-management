@@ -115,12 +115,14 @@ describe("contract workbench document canvas structure", () => {
   it("replaces the two-column shell with focus editing governed by the aggregate draft", () => {
     expect(pageSource).toMatch(/v-show="draftWorkbenchLayout \|\| !focusedBillKey"\s+class="shell-body"/u);
     expect(pageSource).toContain('v-if="!exactVersionError && focusedBill"');
+    expect(pageSource).toMatch(/class="shell-body"[\s\S]*<ContractWordEditor/u);
     expect(pageSource).toContain("dirty: isDirty.value");
     expect(pageSource).toContain("saveState: saveState.value");
     expect(pageSource).not.toContain("billEditorDirty");
     expect(pageSource).not.toContain("discardChanges()");
     expect(pageSource).not.toContain("discardChanges: discardNavigationChanges");
-    expect(pageSource).toContain("flushBeforeLeave: saveNow");
+    expect(pageSource).toContain("flushBeforeLeave: async () => await saveNow()");
+    expect(pageSource).toContain("wordEditor.value?.saveBody()");
     expect(pageSource).toContain(':disabled="writeLocked"');
   });
 

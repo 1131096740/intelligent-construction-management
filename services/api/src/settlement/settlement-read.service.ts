@@ -19,6 +19,7 @@ import {
   type SettlementWorkbenchView,
   type SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
+import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import {
@@ -40,6 +41,7 @@ import {
   moneyCentsToApi,
   sumDbMoneyToBigInt
 } from "../money/decimal-money";
+import { SettlementService } from "./settlement.service";
 import { loadSettlementDraftLifecycles } from "./settlement-draft-lifecycle";
 
 interface SettlementLineStore {
@@ -79,7 +81,11 @@ export class SettlementReadService {
     @Optional()
     private readonly audit?: AuditService,
     @Optional()
-    private readonly me?: MeService
+    private readonly me?: MeService,
+    @Optional()
+    private readonly approvalForms?: ApprovalFormService,
+    @Optional()
+    private readonly settlementDocuments?: SettlementService
   ) {}
 
   private async settlementLinesForSettlement(
@@ -935,12 +941,19 @@ export class SettlementReadService {
     const generationFailed = this.signedDocumentGenerationNeedsRetry(generationClaim);
     const status = this.statusView(settlement.status, generationFailed);
     const roleKeys = await this.actorRoleKeys(actorUserId, settlement.projectId);
+    const approvalPending = ["in_approval", "approval_pending"].includes(settlement.status);
+    const approvalDocument = actorUserId && this.approvalForms
+      ? approvalPending
+        ? { available: await this.settlementDocuments?.canDownloadPendingApprovalPdf(settlement.id, actorUserId) ?? false, incomplete: true }
+        : await this.approvalForms.downloadAvailability("settlement", settlement.id, actorUserId)
+      : undefined;
     const availableActions = this.settlementActions(
       settlement.status,
       roleKeys,
       archiveFiles,
       settlement.governanceVersion,
-      generationFailed
+      generationFailed,
+      approvalDocument
     );
     const taxFactSummary = await this.taxFactSummary(
       settlement,
@@ -1385,16 +1398,17 @@ export class SettlementReadService {
     roleKeys: RoleKey[],
     archiveFiles: SettlementDetailReadModel["archiveFiles"],
     governanceVersion?: number | null,
-    generationFailed = false
+    generationFailed = false,
+    approvalDocument?: { available: boolean; incomplete?: boolean }
   ): DetailActionReadModel[] {
     const workflowActions = [
       detailAction({
         key: "download_approval_form",
-        label: "下载结算单 PDF",
+        label: approvalDocument?.incomplete ? "下载审批单 PDF（审批中）" : "下载审批单 PDF",
         kind: "normal",
         roleKeys,
-        enabled: ["pending_generation", "approved_pending_archive", "archive_pending", "pending_archive_confirm", "effective", "partially_paid", "paid"].includes(status),
-        disabledReason: "仅最终审批通过后可下载正式结算单"
+        enabled: approvalDocument?.available ?? ["pending_generation", "approved_pending_archive", "archive_pending", "pending_archive_confirm", "effective", "partially_paid", "paid"].includes(status),
+        disabledReason: approvalDocument ? "当前审批单尚不可下载" : "仅最终审批通过后可下载正式结算单"
       }),
       ...(governanceVersion === 1
         ? []

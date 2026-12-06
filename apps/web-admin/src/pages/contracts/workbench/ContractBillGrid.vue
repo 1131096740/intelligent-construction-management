@@ -340,8 +340,8 @@ function pasteCells(paste: { rowIndex: number; colIndex: number; cells: string[]
     next[index] = updated;
     afterRows.set(updated.clientRowKey, updated);
   });
-  const previousErrorMessages = new Map(previousErrors.map(error => [cellKey(error.clientRowKey, error.field), error.message]));
-  const nextErrorMessages = new Map(nextErrors.map(error => [cellKey(error.clientRowKey, error.field), error.message]));
+  const previousErrorMessages = new Map(previousErrors.map(({ clientRowKey, field, message }) => [cellKey(clientRowKey, field), message]));
+  const nextErrorMessages = new Map(nextErrors.map(({ clientRowKey, field, message }) => [cellKey(clientRowKey, field), message]));
   const affectedErrorCells = new Set([...previousErrorMessages.keys(), ...nextErrorMessages.keys()]
     .filter(key => previousErrorMessages.get(key) !== nextErrorMessages.get(key)));
   lastPaste.value = {

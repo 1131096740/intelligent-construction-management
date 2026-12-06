@@ -1,4 +1,5 @@
-import { ServiceUnavailableException } from "@nestjs/common";
+import { assertRichSubmissionFiles } from "./contract-rich-submission-source";
+import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { assertContractV2ArchivePersistentProof } from "./contract-v2-archive-persistent-proof";
 import { isDeepStrictEqual } from "node:util";
 import type { ApprovalInstance, Contract, ContractSealTask, ContractVersion, Prisma } from "@prisma/client";
@@ -91,7 +92,8 @@ export async function readContractV2LifecycleContext(
   if (external) return readExternalLifecycle(tx, contract, version, round, task, snapshot, actorUserId, unavailable);
   const identity = object(snapshot.signingIdentity), company = object(identity?.company);
   if (identity?.relationship !== "inside" || company?.id !== version.companyEntityVersionId || company?.companyEntityId !== version.companyEntityIdSnapshot) return unavailable("当前签约主体与审批冻结来源不一致");
-  if (typeof snapshot.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(snapshot.sourceSha256)) return unavailable("当前审批文书原文校验来源不完整");
+  const rich = snapshot.bodySource === "rich_html_pdf";
+  if (!rich && (typeof snapshot.sourceSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(snapshot.sourceSha256))) return unavailable("当前审批文书原文校验来源不完整");
   const counterparties = await tx.contractPartySnapshot.findMany({ where: { contractVersionId: version.id, roleKey: "party_b" }, orderBy: { displayOrder: "asc" } });
   const frozenParties = Array.isArray(snapshot.parties) ? snapshot.parties.map(object).filter(party => party?.roleKey === "party_b") : [];
   if (!counterparties.length || counterparties.length !== frozenParties.length) return unavailable("当前相对方身份与本轮冻结来源不一致");
@@ -103,25 +105,38 @@ export async function readContractV2LifecycleContext(
       if (!partyVersion || partyVersion.id !== counterparty.businessPartyVersionId) return unavailable("受控相对方版本来源尚未完整确认");
     }
   }
-  const generatedId = snapshot.generatedDocumentId;
-  if (typeof generatedId !== "string" || !generatedId) return unavailable("当前审批文书来源未完整确认");
-  const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: generatedId } });
-  const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace?.layoutSourceMapping);
-  const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
-  if (!generated || generated.contractVersionId !== version.id || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace?.documentContentRevision !== snapshot.documentContentRevision || trace?.documentContentFingerprint !== snapshot.documentContentFingerprint || trace?.templateFileId !== layout?.docxFileId || mapping?.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || refs.some(ref => !ref) || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId) return unavailable("当前Word及PDF审批文书来源尚未就绪");
-  if (refs.some(ref => !ref || typeof ref.fileId !== "string" || !ref.fileId.trim() || typeof ref.contentSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(ref.contentSha256) || typeof ref.sizeBytes !== "number" || !Number.isInteger(ref.sizeBytes) || ref.sizeBytes <= 0)) return unavailable("当前审批文书的文件校验元数据不完整");
-  const word = refs.filter(ref => ref?.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-  const pdf = refs.filter(ref => ref?.mimeType === "application/pdf");
-  if (word.length !== 1 || pdf.length !== 1 || word[0]?.fileId !== generated.docxFileId || pdf[0]?.fileId !== generated.pdfFileId || refs[0]?.fileId !== generated.docxFileId || refs[1]?.fileId !== generated.pdfFileId) return unavailable("当前Word及PDF双格式引用不完整");
-  const files = await tx.fileObject.findMany({ where: { id: { in: [generated.docxFileId, generated.pdfFileId] } }, select: { id: true, storageStatus: true, mimeType: true, sizeBytes: true, contentSha256: true } });
-  if (files.length !== 2 || refs.some(ref => !files.some(file => file.id === ref?.fileId && file.storageStatus === "active" && file.mimeType === ref.mimeType && file.sizeBytes === ref.sizeBytes && file.contentSha256 === ref.contentSha256))) return unavailable("当前审批文书的文件元数据已变化");
+  const generatedId = rich ? null : snapshot.generatedDocumentId;
+  let generatedDocumentFiles: { word: unknown; pdf: unknown };
+  if (rich) {
+    try {
+      const source = await assertRichSubmissionFiles(tx, version.id, snapshot);
+      generatedDocumentFiles = { word: null, pdf: source.pdf };
+    } catch (error) {
+      if (!(error instanceof ConflictException)) throw error;
+      return unavailable("当前合同正文或乙方盖章回传件来源尚未就绪");
+    }
+  } else {
+    if (typeof generatedId !== "string" || !generatedId) return unavailable("当前审批文书来源未完整确认");
+    const generated = await tx.contractGeneratedDocument.findUnique({ where: { id: generatedId } });
+    const trace = object(generated?.inputSnapshot), layout = object(snapshot.layoutSnapshot), mapping = object(trace?.layoutSourceMapping);
+    const refs = Array.isArray(snapshot.files) ? snapshot.files.map(object) : [];
+    if (!generated || generated.contractVersionId !== version.id || generated.status !== "success" || generated.sourceRevision !== snapshot.draftRevision || generated.layoutTemplateVersionId !== snapshot.layoutTemplateVersionId || trace?.documentContentRevision !== snapshot.documentContentRevision || trace?.documentContentFingerprint !== snapshot.documentContentFingerprint || trace?.templateFileId !== layout?.docxFileId || mapping?.sourceSha256 !== snapshot.sourceSha256 || refs.length !== 2 || refs.some(ref => !ref) || !generated.docxFileId || !generated.pdfFileId || generated.docxFileId === generated.pdfFileId) return unavailable("当前Word及PDF审批文书来源尚未就绪");
+    if (refs.some(ref => !ref || typeof ref.fileId !== "string" || !ref.fileId.trim() || typeof ref.contentSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(ref.contentSha256) || typeof ref.sizeBytes !== "number" || !Number.isInteger(ref.sizeBytes) || ref.sizeBytes <= 0)) return unavailable("当前审批文书的文件校验元数据不完整");
+    const word = refs.filter(ref => ref?.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    const pdf = refs.filter(ref => ref?.mimeType === "application/pdf");
+    if (word.length !== 1 || pdf.length !== 1 || word[0]?.fileId !== generated.docxFileId || pdf[0]?.fileId !== generated.pdfFileId || refs[0]?.fileId !== generated.docxFileId || refs[1]?.fileId !== generated.pdfFileId) return unavailable("当前Word及PDF双格式引用不完整");
+    const files = await tx.fileObject.findMany({ where: { id: { in: [generated.docxFileId, generated.pdfFileId] } }, select: { id: true, storageStatus: true, mimeType: true, sizeBytes: true, contentSha256: true } });
+    if (files.length !== 2 || refs.some(ref => !files.some(file => file.id === ref?.fileId && file.storageStatus === "active" && file.mimeType === ref.mimeType && file.sizeBytes === ref.sizeBytes && file.contentSha256 === ref.contentSha256))) return unavailable("当前审批文书的文件元数据已变化");
+    generatedDocumentFiles = { word: word[0], pdf: pdf[0] };
+  }
   let state: "pending_seal" | "pending_archive" | "archived";
   if (version.status === "approved_pending_seal" && task.status === "in_seal" && task.approvedAt && task.approvedByUserId && !task.completedAt && !task.completedByUserId) state = "pending_seal";
   else if (version.status === "seal_approved_pending_archive" && task.status === "completed" && task.completedAt && task.completedByUserId) state = "pending_archive";
   else if (version.status === "effective" && task.status === "completed" && task.completedAt && task.completedByUserId) {
     const archive = await tx.contractArchiveFile.findFirst({ where: { contractVersionId: version.id, archiveProtocolVersion: 2, status: "confirmed" } });
     const authority = object(archive?.authoritySnapshot), basis = object(authority?.sourceBasis), evidence = object(basis?.versionEvidence);
-    if (!archive || archive.archiveProtocolVersion !== 2 || archive.archiveSource !== "generated_approval" || archive.approvalInstanceId !== round.id || archive.sealTaskId !== task.id || archive.documentContentRevision !== version.documentContentRevision || archive.documentContentFingerprint !== version.documentContentFingerprint || !archive.confirmedAt || archive.confirmedAt.getTime() !== version.effectiveAt?.getTime() || !archive.authoritySha256 || !archive.fileManifestSha256 || authority?.projectId !== contract.projectId || authority?.contractVersionId !== version.id || evidence?.generatedDocumentId !== generated.id || !isDeepStrictEqual(evidence.generatedDocumentFiles, { word: word[0], pdf: pdf[0] })) return unavailable("当前归档权威尚未完整确认，请查询原归档标识");
+    if (!archive || archive.archiveProtocolVersion !== 2 || archive.archiveSource !== "generated_approval" || archive.approvalInstanceId !== round.id || archive.sealTaskId !== task.id || archive.documentContentRevision !== version.documentContentRevision || archive.documentContentFingerprint !== version.documentContentFingerprint || !archive.confirmedAt || archive.confirmedAt.getTime() !== version.effectiveAt?.getTime() || !archive.authoritySha256 || !archive.fileManifestSha256 || authority?.projectId !== contract.projectId || authority?.contractVersionId !== version.id || !evidence || evidence.generatedDocumentId !== generatedId || !isDeepStrictEqual(evidence.generatedDocumentFiles, generatedDocumentFiles)
+      || rich && (evidence.bodySource !== "rich_html_pdf" || !isDeepStrictEqual(evidence.counterpartySignedFiles, snapshot.counterpartySignedFiles))) return unavailable("当前归档权威尚未完整确认，请查询原归档标识");
     try { await assertContractV2ArchivePersistentProof(tx, contract, version, archive); }
     catch (error) {
       if (error instanceof ServiceUnavailableException) return unavailable("当前归档持久证据尚未完整确认，请查询原归档标识");

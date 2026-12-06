@@ -17,10 +17,10 @@ function path(domain: MultiDutySmsDomain, businessId: string) {
   throw new Error("短信待办业务类型无法核对");
 }
 
-export async function fetchMultiDutySms(domain: MultiDutySmsDomain, businessId: string): Promise<MultiDutySmsNotice[]> {
+export async function fetchMultiDutySms(domain: MultiDutySmsDomain, businessId: string): Promise<{ notices: MultiDutySmsNotice[]; configured?: boolean }> {
   const response = await apiFetch(path(domain, businessId));
-  if (!response.ok) return [];
-  return ((await response.json()) as { notices: MultiDutySmsNotice[] }).notices;
+  if (!response.ok) return { notices: [] };
+  return response.json() as Promise<{ notices: MultiDutySmsNotice[]; configured?: boolean }>;
 }
 
 export async function retryMultiDutySms(domain: MultiDutySmsDomain, businessId: string, attemptId: string): Promise<MultiDutySmsNotice> {

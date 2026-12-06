@@ -423,7 +423,7 @@
         <template #message>
           <div class="change-banner-content">
             <div>
-              <strong>{{ changeMeta?.changeType === 'change' ? '合同变更草稿' : '补充协议（历史）' }}</strong>
+              <strong>{{ changeMeta?.changeType === 'change' ? '合同变更草稿' : workbench?.version.status === 'draft' ? '补充协议草稿' : '补充协议（历史）' }}</strong>
               <span>基于合同 v{{ changeMeta?.baseVersion?.versionNo ?? '—' }}；只有归档确认后才会替代当前有效版本。旧文件、审批和归档记录不会复制到本草稿。</span>
             </div>
             <div class="change-banner-metrics">
@@ -482,8 +482,45 @@
           </p>
 
           <div v-if="draftWorkbenchLayout" id="draft-workbench-files" />
+          <t-button
+            v-if="showsWordEditor && (workbench?.version.layoutTemplateVersionId || isChangeVersion)"
+            variant="text"
+            size="small"
+            class="document-mode-toggle"
+            :loading="switchingDocumentMode"
+            @click="toggleDocumentMode"
+          >
+            {{ showLegacyBody ? "返回在线正文" : "打开原版式文书" }}
+          </t-button>
+          <ContractWordEditor
+            v-if="showsWordEditor && workbench"
+            v-show="!showLegacyBody"
+            :key="workbench.version.id"
+            ref="wordEditor"
+            :contract-version-id="workbench.version.id"
+            :form-revision="savedRevision"
+            :disabled="editorDisabled || writeLocked"
+            :prepare-form="saveNow"
+            @dirty-change="wordBodyDirty = $event"
+            @saved="recordSavedRichBody"
+          />
+          <ContractRichApprovalSubmitPanel
+            v-if="showsWordEditor && !showLegacyBody && !isChangeVersion && workbench?.version.status === 'draft' && canEdit"
+            :key="workbench.version.id"
+            :contract-version-id="workbench.version.id"
+            :attachments="aggregateModel.attachments"
+            :form-saved="savedRevision > 0 && !isDirty"
+            :body-saved="Boolean(wordEditor?.body)"
+            :pdf-ready="Boolean(wordEditor?.body?.pdfFileId) && !wordBodyDirty"
+            :disabled="editorDisabled || writeLocked || !online || Boolean(wordEditor?.busy) || pendingSaveResult"
+            :persist="persistCounterpartyScans"
+            :submit="richApprovalSupported ? submitRichApproval : undefined"
+            :submission-guidance="richSubmissionGuidance"
+            :open-submission-document="workbench.version.layoutTemplateVersionId ? toggleDocumentMode : undefined"
+            @download-pdf="wordEditor?.requestPdf(true)"
+          />
           <ContractBodyEditor
-            v-if="workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
+            v-if="(!showsWordEditor || showLegacyBody) && workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
             :contract-version-id="workbench.version.id"
             :draft-revision="savedRevision"
             :layout-template-version-id="workbench.version.layoutTemplateVersionId ?? null"
@@ -498,7 +535,7 @@
             @save="saveNow"
           />
           <ContractDocumentCanvas
-            v-else
+            v-else-if="!showsWordEditor || showLegacyBody"
             :contract-name="workbench?.contract.name ?? ''"
             :document-content-revision="workbench?.version.documentContentRevision ?? 0"
             :document-content-fingerprint="workbench?.version.documentContentFingerprint ?? null"
@@ -1339,6 +1376,8 @@ import ContractBillsSection from "./workbench/ContractBillsSection.vue";
 import ContractClausesSection from "./workbench/ContractClausesSection.vue";
 import ContractDocumentCanvas from "./workbench/ContractDocumentCanvas.vue";
 import ContractBodyEditor from "./workbench/ContractBodyEditor.vue";
+import ContractWordEditor from "./workbench/ContractWordEditor.vue";
+import ContractRichApprovalSubmitPanel from "./workbench/ContractRichApprovalSubmitPanel.vue";
 import ContractDocumentsSection from "./workbench/ContractDocumentsSection.vue";
 import {
   contractWorkbenchNavigationPrompt,
@@ -1513,8 +1552,94 @@ const navigationFlushBusy = ref(false);
 const navigationBypass = ref(false);
 let resolvePendingNavigation: ((decision: boolean) => void) | null = null;
 
+const wordEditor = ref<InstanceType<typeof ContractWordEditor> | null>(null);
+const wordBodyDirty = ref(false);
+const showLegacyBody = ref(false);
+const switchingDocumentMode = ref(false);
+let lastOnlineBodyRevision = 0;
+const showsWordEditor = computed(() => {
+  const current = authoritySnapshot.value?.workbench;
+  if (!current || directPending.value) return false;
+  const { version } = current;
+  if (version.changeType === "change" || version.changeType === "supplement") {
+    return version.status === "draft" || Boolean(version.draftData?.richBodyDocument);
+  }
+  if (version.versionNo !== 1 || version.draftData?.historicalTakeover === true) return false;
+  return current.version.status === "draft" && current.version.numericProtocolVersion === 2 ||
+    Boolean(current.version.draftData?.richBodyDocument);
+});
+const signingRelationship = computed(() =>
+  (workbench.value?.version.draftData?.contractBasics as { relationship?: string } | undefined)?.relationship
+);
+const signingSubject = computed(() => authoritySnapshot.value?.workbench.version.signingSubjectType);
+const richApprovalSupported = computed(() => signingRelationship.value === "inside" &&
+  signingSubject.value !== "affiliate" && signingSubject.value !== "upward"
+);
+const richSubmissionGuidance = computed(() => {
+  const subject = signingSubject.value;
+  if (subject === "upward" || signingRelationship.value === "upward") {
+    return "对上合同请在合同文档中选定版式，通过原版式文书核对我方公司甲方和施工企业乙方，再提交审批。";
+  }
+  if (subject === "affiliate" || signingRelationship.value === "outside") {
+    return "施工企业对下合同请在合同文档中选定版式，通过原版式文书核对施工企业和签约对方，再提交审批。";
+  }
+  return "请先在业务信息中确认签约关系。";
+});
+watch(() => workbench.value?.version.id, (newVersionId, previousVersionId) => {
+  if (newVersionId && newVersionId !== previousVersionId && !switchingDocumentMode.value) {
+    showLegacyBody.value = false;
+    lastOnlineBodyRevision = 0;
+  }
+});
+
+async function toggleDocumentMode() {
+  if (switchingDocumentMode.value) return;
+  if (showLegacyBody.value) {
+    showLegacyBody.value = false;
+    return;
+  }
+  const current = workbench.value;
+  if (!current) return;
+  if (lastOnlineBodyRevision <= current.version.documentContentRevision) {
+    showLegacyBody.value = true;
+    return;
+  }
+
+  switchingDocumentMode.value = true;
+  let refreshing = false;
+  try {
+    if (wordBodyDirty.value && await wordEditor.value?.saveBody() !== true) return;
+    if (governanceMutationLocked.value || current.version.id !== workbench.value?.version.id) return;
+    refreshing = true;
+    const refreshed = await prepareGovernanceMutation();
+    if (refreshed?.version.id === current.version.id) showLegacyBody.value = true;
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "原版式文书读取失败，请稍后重试。");
+  } finally {
+    if (refreshing) await completeGovernanceMutation(false);
+    switchingDocumentMode.value = false;
+  }
+}
+
+function recordSavedRichBody(document: { revision: number }) {
+  lastOnlineBodyRevision = document.revision;
+  bodyBlankReviewReceipt.value = null;
+  selectedSubmissionDocumentId.value = "";
+  submissionDocumentOptions.value = [];
+}
+
+async function persistCounterpartyScans(scans: ContractDraftAttachmentModel[]) {
+  if (editorDisabled.value || writeLocked.value || !online.value) return false;
+  aggregateModel.attachments = [
+    ...aggregateModel.attachments.filter(attachment => attachment.slotKey !== "counterparty_signed"),
+    ...scans
+  ];
+  markDirty("attachments");
+  return saveNow();
+}
+
 const navigationState = computed(() => ({
-  dirty: isDirty.value,
+  dirty: isDirty.value || wordBodyDirty.value,
   saveState: saveState.value,
   error: saveError.value
 }));
@@ -1543,7 +1668,7 @@ const navigationPrompt = computed(() => billFocusClosePending.value
     } : null));
 const leaveSave = createContractWorkbenchLeaveSave({
   state: () => navigationState.value,
-  flushBeforeLeave: saveNow
+  flushBeforeLeave: async () => await saveNow() && (!wordBodyDirty.value || await wordEditor.value?.saveBody() === true)
 });
 const contractDraftAvailableActions = computed(
   () => authoritySnapshot.value?.availableActions ?? null
@@ -3053,6 +3178,33 @@ async function confirmSubmission() {
   }
 }
 
+async function submitRichApproval(counterpartySignedFileIds: string[]) {
+  const current = workbench.value;
+  const body = wordEditor.value?.body;
+  if (!current || !body?.pdfFileId || wordBodyDirty.value || isDirty.value) {
+    throw new Error("请保存合同资料和正文后再提交审批");
+  }
+  governanceMutationLocked.value = true;
+  let submitted: Awaited<ReturnType<typeof submitNow>>;
+  try {
+    submitted = await submitNow({
+      bodySource: "rich_html_pdf",
+      submissionProtocolVersion: 2,
+      expectedRevision: savedRevision.value,
+      documentContentRevision: body.revision,
+      documentContentFingerprint: body.contentSha256,
+      counterpartySignedFileIds
+    });
+  } finally {
+    governanceMutationLocked.value = false;
+  }
+  if (!submitted) throw new Error("合同草稿未能提交，请核对保存状态和编辑权");
+  submissionMessageTone.value = "success";
+  submissionMessage.value = `合同 ${submitted.formalCode} 已提交审批，系统将提醒待办审批人。`;
+  navigationBypass.value = true;
+  await router.push(`/contracts/${current.contract.id}`);
+}
+
 async function checkSubmissionOutcome() {
   const routeId = contractId.value;
   const result = await checkSubmissionResult();
@@ -3641,6 +3793,8 @@ function stringMessages(value: unknown) {
   justify-content: flex-end;
   gap: var(--jg-space-sm);
 }
+
+.document-mode-toggle { justify-self: start; }
 
 .document-canvas-slot,
 .business-sidebar,

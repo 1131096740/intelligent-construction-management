@@ -5,6 +5,7 @@ import {parse, compileScript} from "vue/compiler-sfc";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 import {createPinia, setActivePinia} from "pinia";
+import type { RouteLocationRaw } from "vue-router";
 import {afterEach, expect, it, vi} from "vitest";
 import { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpdateCapability, validateProjectCreation } from "../../../api/core-flow-read.api";
 const api = { fetchProjectRoster, fetchProjectCreateCapability, fetchProjectUpdateCapability, validateProjectCreation };
@@ -43,7 +44,7 @@ it("项目人员实际显示当前经理与物资员，只跳统一人员岗位�
  const page=compile("./ProjectPersonnelPanel.vue",{"../../../api/core-flow-read.api":api,"../../../api/error-message":errors});
  const root=node("root");const app=renderer.createApp(page,{projectId:"p1"});
  for(const [name,tag]of [["TCard","card"],["TAlert","alert"]])app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,slots.default?.())}));
- app.component("RouterLink",defineComponent({props:["to"],setup:(props,{slots})=>()=>h("a",{href:props.to},slots.default?.())}));
+ app.component("RouterLink",defineComponent({props:{to:{ type: [String, Object] as Vue.PropType<RouteLocationRaw>, required: true }},setup:(props,{slots})=>()=>h("a",{href:props.to},slots.default?.())}));
  app.mount(root);dispose=()=>app.unmount();await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick();
  const all=(value:Node):Node[]=>[value,...value.children.flatMap(all)];const text=all(root).map(value=>value.text+String(value.props.message??"")).join("");
  expect(text).toContain("当前经理甲");expect(text).toContain("物资员乙");expect(text).not.toContain("另一项目人员");expect(text).not.toContain("调入人员");expect(text).not.toContain("调出项目");
