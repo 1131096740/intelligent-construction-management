@@ -8,7 +8,7 @@ import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailable
 import { Prisma } from "@prisma/client";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
-  CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship, operatingContractRelationship,
+  CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship, normalizeBusinessAmount, operatingContractRelationship,
   type ContractRelationship, type ContractRelationshipLedger, type ContractRelationshipLedgerRow,
   type ContractLedgerSection, type RoleKey
 } from "@jiangkong/shared-domain";
@@ -92,11 +92,44 @@ export class ContractRelationshipLedgerService {
       let rows: ContractRelationshipLedgerRow[] = [];
       if (section === "contracts") {
         const seen = new Set<string>();
+        const selectedVersions: typeof versions = [];
         for (const v of versions) {
           if (seen.has(v.contractId) || (contractById.get(v.contractId)?.voidedAt && contractById.get(v.contractId)!.voidedAt! <= cutoff)) continue;
           seen.add(v.contractId);
+          selectedVersions.push(v);
+        }
+        const signedChangeDeltaByVersion = await readSignedChangeNetDeltaUnitsByVersion(
+          tx,
+          selectedVersions.map((v) => ({
+            versionId: v.id,
+            contractId: v.contractId,
+            projectId: contractById.get(v.contractId)?.projectId ?? ""
+          })),
+          cutoff
+        );
+        for (const v of selectedVersions) {
           const row = normal(v.contractId, v.id, v.id); if (!row) continue;
-          rows.push({ ...row, amountCents: v.amountLimitType === "uncapped" ? null : v.amountCents.toString(), occurredAt: v.effectiveAt!.toISOString(), accountingEffect: "仅合同承诺；结算后确认成本" });
+          const isUnlimited = v.amountLimitType === "uncapped" || v.amountLimitType === "unlimited";
+          const baseAmountCents = isUnlimited ? null : v.amountCents.toString();
+          const netDeltaUnits = isUnlimited ? 0n : (signedChangeDeltaByVersion.get(v.id) ?? 0n);
+          if (netDeltaUnits !== 0n && baseAmountCents !== null) {
+            const baseUnits =
+              v.numericProtocolVersion === 2 && v.amountYuan !== null && v.amountYuan !== undefined
+                ? scaledYuan4(v.amountYuan)
+                : v.amountCents * 100n;
+            const effectiveUnits = (baseUnits ?? v.amountCents * 100n) + netDeltaUnits;
+            const exactCents = effectiveUnits % 100n === 0n ? (effectiveUnits / 100n).toString() : null;
+            rows.push({
+              ...row,
+              documentAmountCents: baseAmountCents,
+              amountCents: exactCents,
+              ...(exactCents === null ? { amountYuan: formatYuan4(effectiveUnits) } : {}),
+              occurredAt: v.effectiveAt!.toISOString(),
+              accountingEffect: "按已复核补充协议调整后合同承诺；结算后确认成本"
+            });
+          } else {
+            rows.push({ ...row, amountCents: baseAmountCents, occurredAt: v.effectiveAt!.toISOString(), accountingEffect: "仅合同承诺；结算后确认成本" });
+          }
         }
         for (const c of externalByLedger.values()) {
           const facts = external.filter((f) => f.ledgerId === c.ledgerId);
@@ -234,13 +267,26 @@ export class ContractRelationshipLedgerService {
           const version = versionById.get(row.id);
           const ext = external.find(c => c.id === row.id);
           const ref = version ? `contract:${version.contractId}` : ext ? `affiliate:${ext.ledgerId}` : null;
-          if (!ref || row.amountCents === null) continue;
+          if (!ref || (row.amountCents === null && row.amountYuan === undefined)) continue;
           const externalVersion=ext?`${ext.id}:${ext.documentVersion}:${external.filter(a=>a.ledgerId===ext.ledgerId&&a.id!==ext.id&&a.status==="confirmed"&&a.signedAt<=cutoff).map(a=>a.id).sort().join(",")}`:null;
           const applicable=reviews.filter(r=>reviewAppliesToVersion(r,ref,version?`${version.id}:${version.documentContentRevision}`:externalVersion!));
           const excluded = latestEconomicReviews(applicable).reduce((sum,r)=>sum+excludedAmount(r,ref),0n);
           if(excluded > 0n) {
-            row.documentAmountCents = row.amountCents;
-            row.amountCents = (BigInt(row.amountCents)-excluded).toString();
+            if (row.amountCents !== null) {
+              row.documentAmountCents = row.documentAmountCents ?? row.amountCents;
+              row.amountCents = (BigInt(row.amountCents)-excluded).toString();
+            } else if (row.amountYuan !== undefined) {
+              const currentUnits = scaledYuan4(row.amountYuan);
+              if (currentUnits !== null) {
+                const nextUnits = currentUnits - excluded * 100n;
+                if (nextUnits % 100n === 0n) {
+                  row.amountCents = (nextUnits / 100n).toString();
+                  delete row.amountYuan;
+                } else {
+                  row.amountYuan = formatYuan4(nextUnits);
+                }
+              }
+            }
             row.accountingEffect = "按已确认履约复核排除重复范围；保留原文书金额，仅未覆盖部分可独立结算";
           }
         }
@@ -256,6 +302,114 @@ export class ContractRelationshipLedgerService {
   }
 }
 function signed(amount: bigint, direction: string) { return (direction === "decrease" ? -amount : amount).toString(); }
+function scaledYuan4(value: Prisma.Decimal | string | number | null | undefined): bigint | null {
+  if (value === null || value === undefined) return null;
+  const normalized = normalizeBusinessAmount(value.toString(), { allowNegative: true });
+  if (normalized === null) return null;
+  return BigInt(normalized.replace(".", ""));
+}
+function formatYuan4(units: bigint): string {
+  const abs = units < 0n ? -units : units;
+  return `${units < 0n ? "-" : ""}${abs / 10000n}.${String(abs % 10000n).padStart(4, "0")}`;
+}
+async function readSignedChangeNetDeltaUnitsByVersion(
+  tx: Prisma.TransactionClient,
+  targets: ReadonlyArray<{ versionId: string; contractId: string; projectId: string }>,
+  cutoff: Date
+): Promise<Map<string, bigint>> {
+  const totals = new Map<string, bigint>();
+  if (!targets.length) return totals;
+  const targetByVersionId = new Map(targets.map((target) => [target.versionId, target]));
+  const signedChangeClient = (
+    tx as unknown as {
+      contractSignedChange?: {
+        findMany?: (args: {
+          where: {
+            baseVersionId: { in: string[] };
+            status: "approved";
+            reviewedAt: { not: null; lte: Date };
+          };
+          select: {
+            contractId: true;
+            baseVersionId: true;
+            status: true;
+            amountDeltaYuan: true;
+            reviewedAt: true;
+          };
+        }) => Promise<Array<{
+          contractId?: string;
+          baseVersionId: string;
+          status?: string;
+          amountDeltaYuan: Prisma.Decimal | string | number;
+          reviewedAt: Date | string | null;
+        }>>;
+      };
+    }
+  ).contractSignedChange;
+
+  let rows: Array<{
+    contractId?: string;
+    baseVersionId: string;
+    status?: string;
+    amountDeltaYuan: Prisma.Decimal | string | number;
+    reviewedAt: Date | string | null;
+  }> = [];
+
+  if (typeof signedChangeClient?.findMany === "function") {
+    try {
+      rows = await signedChangeClient.findMany({
+        where: {
+          baseVersionId: { in: targets.map((target) => target.versionId) },
+          status: "approved",
+          reviewedAt: { not: null, lte: cutoff }
+        },
+        select: {
+          contractId: true,
+          baseVersionId: true,
+          status: true,
+          amountDeltaYuan: true,
+          reviewedAt: true
+        }
+      });
+    } catch (error) {
+      const isPermissionDenied =
+        (error instanceof Prisma.PrismaClientKnownRequestError && error.meta?.code === "42501") ||
+        String(error instanceof Error ? error.message : error).includes("42501");
+      if (!isPermissionDenied || typeof tx.$queryRaw !== "function") throw error;
+      rows = [];
+      for (const target of targets) {
+        if (!target.projectId) continue;
+        const listed = await tx.$queryRaw<Array<{
+          baseVersionId: string;
+          status: string;
+          amountDeltaYuan: Prisma.Decimal | string | number;
+          reviewedAt: Date | string | null;
+        }>>`
+          SELECT * FROM public.jg_list_contract_signed_changes_v1(${target.versionId}::text, ${target.projectId}::text, ${target.contractId}::text)
+        `;
+        for (const item of listed ?? []) {
+          rows.push({ ...item, contractId: target.contractId });
+        }
+      }
+    }
+  } else {
+    return totals;
+  }
+
+  for (const row of rows ?? []) {
+    const target = targetByVersionId.get(row.baseVersionId);
+    if (!target) continue;
+    if (row.contractId !== undefined && row.contractId !== target.contractId) continue;
+    if (row.status !== undefined && row.status !== "approved") continue;
+    if (!row.reviewedAt) continue;
+    const reviewedAt = row.reviewedAt instanceof Date ? row.reviewedAt : new Date(row.reviewedAt);
+    if (Number.isNaN(reviewedAt.getTime()) || reviewedAt.getTime() > cutoff.getTime()) continue;
+    const deltaUnits = scaledYuan4(row.amountDeltaYuan);
+    if (deltaUnits === null || deltaUnits === 0n) continue;
+    totals.set(row.baseVersionId, (totals.get(row.baseVersionId) ?? 0n) + deltaUnits);
+  }
+  return totals;
+}
 function assertBounded(...groups: unknown[][]) { if (groups.some((g) => g.length > MAX_ROWS)) throw new BadRequestException("台账范围过大，请选择具体项目；本次未返回不完整合计"); }
 export function summarizeRelationshipLedger(rows: ContractRelationshipLedgerRow[], section: ContractLedgerSection): ContractRelationshipLedger {
   const groups = new Map<ContractRelationship, {

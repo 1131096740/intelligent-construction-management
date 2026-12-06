@@ -1,5 +1,5 @@
 import { businessAmountToPaymentCents } from "@jiangkong/shared-domain";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 
 export const PAYMENT_TEXT_AGREEMENT_BASIS = "text_agreement_v1";
@@ -21,19 +21,53 @@ export function isConfirmedTextAgreementContract(
     Boolean(version.settlementModeConfirmedByUserId);
 }
 
-export async function readTextAgreementContractLimit(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
-  version: { id: string; contractId: string; amountLimitType: string; amountYuan: Prisma.Decimal | null },
+export async function readDirectPaymentContractLimit(
+  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
+  version: {
+    id: string;
+    contractId: string;
+    amountLimitType: string;
+    amountYuan?: Prisma.Decimal | null;
+    numericProtocolVersion?: number | null;
+  },
   projectId: string
 ): Promise<bigint | null> {
   if (version.amountLimitType === "unlimited") return null;
-  const [change] = await tx.$queryRaw<Array<{ effectiveAmountYuan: Prisma.Decimal | null }>>`
-    SELECT "effectiveAmountYuan"
-    FROM public.jg_read_effective_contract_change_amount_v1(${version.id}::text, ${projectId}::text, ${version.contractId}::text)
-  `;
-  const amount = change ? change.effectiveAmountYuan : version.amountYuan;
-  const cents = businessAmountToPaymentCents(amount?.toFixed(4) ?? null);
+  const rows = typeof tx.$queryRaw === "function"
+    ? await tx.$queryRaw<Array<{ effectiveAmountYuan?: Prisma.Decimal | string | number | null }>>`
+        SELECT "effectiveAmountYuan"
+        FROM public.jg_read_effective_contract_change_amount_v1(${version.id}::text, ${projectId}::text, ${version.contractId}::text)
+      `
+    : [];
+  const change = Array.isArray(rows) ? rows[0] : undefined;
+  const hasEffectiveChange =
+    change !== null &&
+    change !== undefined &&
+    typeof change === "object" &&
+    Object.prototype.hasOwnProperty.call(change, "effectiveAmountYuan");
+  const rawAmount = hasEffectiveChange
+    ? change.effectiveAmountYuan
+    : (version.numericProtocolVersion === undefined || version.numericProtocolVersion === null || version.numericProtocolVersion === 2
+        ? version.amountYuan
+        : null);
+  if (rawAmount === null || rawAmount === undefined) return null;
+  const decimal = rawAmount instanceof Prisma.Decimal ? rawAmount : new Prisma.Decimal(rawAmount);
+  const cents = businessAmountToPaymentCents(decimal.toFixed(4));
   return cents === null ? null : BigInt(cents);
+}
+
+export async function readTextAgreementContractLimit(
+  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
+  version: {
+    id: string;
+    contractId: string;
+    amountLimitType: string;
+    amountYuan?: Prisma.Decimal | null;
+    numericProtocolVersion?: number | null;
+  },
+  projectId: string
+): Promise<bigint | null> {
+  return readDirectPaymentContractLimit(tx, version, projectId);
 }
 
 export async function readTextPaymentAgreement(

@@ -124,4 +124,88 @@ describe("跨页面统一签约关系台账", () => {
     await expect(service.list("actor")).rejects.toThrow("未返回不完整合计");
   });
 
+  it("按基准日叠加已复核补充协议净增减，排除待复核/驳回/基准日后变更并保留四位精度", async () => {
+    const { service, tx } = harness();
+    (tx as Record<string, unknown>).contractSignedChange = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "approved",
+          amountDeltaYuan: "100000.0000",
+          reviewedAt: new Date("2026-10-18T10:00:00.000Z")
+        },
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "approved",
+          amountDeltaYuan: "-25000.0000",
+          reviewedAt: new Date("2026-10-19T12:00:00.000Z")
+        },
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "approved",
+          amountDeltaYuan: "50000.0000",
+          reviewedAt: new Date("2026-10-20T01:00:00.000Z")
+        },
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "pending_review",
+          amountDeltaYuan: "99999.0000",
+          reviewedAt: null
+        },
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "rejected",
+          amountDeltaYuan: "-99999.0000",
+          reviewedAt: new Date("2026-10-18T12:00:00.000Z")
+        },
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "approved",
+          amountDeltaYuan: "0.0000",
+          reviewedAt: new Date("2026-10-19T08:00:00.000Z")
+        }
+      ])
+    };
+
+    // On 2026-10-19: base 5,000,000 + 100,000 - 25,000 = 5,075,000 yuan (507,500,000 cents); Oct 20 change excluded
+    const asOf19 = await service.list("actor", { asOf: "2026-10-19" });
+    expect(asOf19.rows.find((r) => r.id === "v2")).toMatchObject({
+      documentAmountCents: "500000000",
+      amountCents: "507500000"
+    });
+    expect(asOf19.totals.find((t) => t.relationship === "inside")?.knownAmountCents).toBe("507500000");
+
+    // On 2026-10-20: Oct 20 +50,000 yuan change is now included -> 5,125,000 yuan (512,500,000 cents)
+    const asOf20 = await service.list("actor", { asOf: "2026-10-20" });
+    expect(asOf20.rows.find((r) => r.id === "v2")?.amountCents).toBe("512500000");
+
+    // Sub-cent 4-decimal delta preserves exact amountYuan without rounding amountCents
+    (tx as Record<string, unknown>).contractSignedChange = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          contractId: "c",
+          baseVersionId: "v2",
+          status: "approved",
+          amountDeltaYuan: "-0.0025",
+          reviewedAt: new Date("2026-10-19T08:00:00.000Z")
+        }
+      ])
+    };
+    const precise = await service.list("actor", { asOf: "2026-10-19" });
+    expect(precise.rows.find((r) => r.id === "v2")).toMatchObject({
+      documentAmountCents: "500000000",
+      amountCents: null,
+      amountYuan: "4999999.9975"
+    });
+    expect(precise.totals.find((t) => t.relationship === "inside")).toMatchObject({
+      knownAmountYuan: "4999999.9975"
+    });
+  });
+
 });

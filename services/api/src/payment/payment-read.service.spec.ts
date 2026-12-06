@@ -1,5 +1,6 @@
 jest.mock("../contract-ledger/contract-proxy-capacity", () => ({ contractProxyPaid: jest.fn().mockResolvedValue(0n), contractProxyPaidForContract: jest.fn().mockResolvedValue(0n) }));
 import * as ExcelJS from "exceljs";
+import { Prisma } from "@prisma/client";
 import { PaymentReadService } from "./payment-read.service";
 
 function withSignedAgreementLookup(prisma: object, explicitDetailProjection = false): never {
@@ -2759,6 +2760,92 @@ describe("PaymentReadService", () => {
       maxRequestableCents: "0"
     });
     expect(preview.formula).toContain("不设置合同金额上限");
+  });
+
+  it("reflects approved ContractSignedChange effective cap in direct-payment preview for generic contracts", async () => {
+    const buildPrisma = (effectiveAmountRow: { effectiveAmountYuan: Prisma.Decimal | null } | null) => ({
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "v-gen-preview",
+          contractId: "c-gen-preview",
+          versionNo: 1,
+          status: "effective",
+          numericProtocolVersion: 2,
+          amountCents: 100_000n,
+          amountYuan: new Prisma.Decimal("1000.0000"),
+          amountLimitType: "capped",
+          effectiveAt: new Date("2026-06-01T00:00:00.000Z"),
+          settlementMode: "direct_payment",
+          settlementModeConfirmedAt: new Date("2026-06-02T00:00:00.000Z")
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-gen-preview",
+          projectId: "project-1",
+          code: "HT-GEN-PREVIEW",
+          name: "直付服务合同",
+          contractTypeKey: "generic_contract"
+        })
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", name: "总部综合楼" }) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([{ id: "terms-gen-preview" }]) },
+      paymentTermsStage: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "stage-gen-preview",
+            paymentTermsVersionId: "terms-gen-preview",
+            name: "阶段全款",
+            stageType: "progress",
+            basis: "contract_amount",
+            ratioBps: 10000,
+            fixedAmountCents: null,
+            triggerAnchor: "contract_effective",
+            triggerEvent: "服务完成",
+            dueDays: 0,
+            advanceDeductionMode: "none",
+            advanceDeductionRatioBps: null,
+            advanceDeductionStartRatioBps: null,
+            requiresInvoice: true,
+            allowsEarlyPayment: true,
+            allowsInstallments: true
+          }
+        ])
+      },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn((query: TemplateStringsArray) => {
+        if (
+          Array.isArray(query) &&
+          query.join("").includes("jg_read_effective_contract_change_amount_v1")
+        ) {
+          return Promise.resolve(effectiveAmountRow ? [effectiveAmountRow] : []);
+        }
+        return Promise.resolve([]);
+      })
+    });
+
+    const increased = await new PaymentReadService(
+      withSignedAgreementLookup(buildPrisma({ effectiveAmountYuan: new Prisma.Decimal("1500.0000") }))
+    ).getContractApplication("v-gen-preview", "2026-07-20T00:00:00.000Z");
+    expect(increased.genericContractCapacity).toEqual({
+      contractAmountCents: "150000",
+      contractOccupiedCents: "0",
+      contractRemainingCents: "150000"
+    });
+    expect(increased.availableStages[0]).toMatchObject({ maxRequestableCents: "150000" });
+
+    const decreased = await new PaymentReadService(
+      withSignedAgreementLookup(buildPrisma({ effectiveAmountYuan: new Prisma.Decimal("600.0000") }))
+    ).getContractApplication("v-gen-preview", "2026-07-20T00:00:00.000Z");
+    expect(decreased.genericContractCapacity).toEqual({
+      contractAmountCents: "60000",
+      contractOccupiedCents: "0",
+      contractRemainingCents: "60000"
+    });
+    expect(decreased.availableStages[0]).toMatchObject({ maxRequestableCents: "60000" });
   });
 
   it("builds contract payment application preview with historical takeover balance breakdown", async () => {

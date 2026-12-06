@@ -256,4 +256,54 @@ describe("ContractSignedChangeService", () => {
       })
     });
   });
+
+  it("appends operating ledger source on approved non-zero signed change and skips on rejection or zero delta", async () => {
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(null)
+    };
+    const { row, tx, formalFiles, auth } = fixture({ director: true });
+    const prisma = { $transaction: jest.fn().mockImplementation(callback => callback(tx)) };
+    const service = new ContractSignedChangeService(
+      prisma as never,
+      formalFiles as never,
+      auth as never,
+      operatingSources as never
+    );
+
+    const oldKey = process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+    process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = "a".repeat(64);
+    try {
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ status: "pending_review", submittedByUserId: "staff", appendixFileId: "file", contentSha256: "hash", pageCount: 2 }])
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([{ ...row, status: "approved" }]);
+
+      await service.review("version", "change", "director", { decision: "approve" });
+      expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledWith(
+        tx,
+        { projectId: "project", sourceType: "contract_signed_change", sourceBusinessId: "change" },
+        "director"
+      );
+
+      operatingSources.appendConfirmedSourceIfEnabledInTransaction.mockClear();
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ status: "pending_review", submittedByUserId: "staff", appendixFileId: "file", contentSha256: "hash", pageCount: 2 }])
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([{ ...row, status: "approved", amountDeltaYuan: new Prisma.Decimal("0.0000") }]);
+
+      await service.review("version", "change", "director", { decision: "approve" });
+      expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).not.toHaveBeenCalled();
+
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ status: "pending_review", submittedByUserId: "staff", appendixFileId: "file", contentSha256: "hash", pageCount: 2 }])
+        .mockResolvedValueOnce([{ database: "db", role: "app", xid: "1", backend: "2", expires: "1700000000" }])
+        .mockResolvedValueOnce([{ ...row, status: "rejected", reviewReason: "金额不符" }]);
+
+      await service.review("version", "change", "director", { decision: "reject", reason: "金额不符" });
+      expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).not.toHaveBeenCalled();
+    } finally {
+      if (oldKey === undefined) delete process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY;
+      else process.env.CONTRACT_SIGNED_CHANGE_SUBMIT_WITNESS_KEY = oldKey;
+    }
+  });
 });

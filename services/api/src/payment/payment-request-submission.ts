@@ -1,7 +1,7 @@
 import {
   isConfirmedTextAgreementContract,
   PAYMENT_TEXT_AGREEMENT_BASIS,
-  readTextAgreementContractLimit,
+  readDirectPaymentContractLimit,
   readTextPaymentAgreement
 } from "./payment-text-agreement";
 import { currentRegisteredPaymentApproval } from "./registered-payment-approval";
@@ -818,12 +818,17 @@ async function createContractDuePaymentRequest(
     );
   }
 
+  const effectiveContractLimit = await readDirectPaymentContractLimit(
+    tx,
+    contractVersion,
+    contract.projectId
+  );
   await assertDirectPaymentApplicationCapacity(
     tx,
     contractVersion,
     paymentTermsStage,
     input.requestedAmountCents,
-    textAgreement ? await readTextAgreementContractLimit(tx, contractVersion, contract.projectId) : null
+    effectiveContractLimit
   );
   const payment = await persistPaymentSubmission(tx, {
     projectId: contract.projectId,

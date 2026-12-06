@@ -12,6 +12,7 @@ describe("OperatingLedgerModule formal source registry", () => {
     );
     expect(OPERATING_SOURCE_TYPES).toEqual([
       "contract_version",
+      "contract_signed_change",
       "contract_economic_review",
       "contract_work_completion",
       "contract_proxy_execution", "company_transfer_event", "company_transfer_debt_correction", "upward_receipt_match",
@@ -40,6 +41,9 @@ describe("OperatingLedgerModule formal source registry", () => {
       "project_necessary_expense_reserve_entry",
       "project_fund_dispute_entry"
     ]);
+    expect(registry.require("contract_signed_change").sourceType).toBe(
+      "contract_signed_change"
+    );
     expect(registry.require("wage_statement_version").sourceType).toBe(
       "wage_statement_version"
     );
