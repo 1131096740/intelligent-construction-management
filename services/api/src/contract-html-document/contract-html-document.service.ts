@@ -17,8 +17,8 @@ import {
   type ContractHtmlTemplateKey, type ContractRichBodyDocument
 } from "./contract-html-document.types";
 import { findContractRichTemplateOverride } from "./contract-rich-template.store";
-import { ContractHtmlPdfService } from "./contract-html-pdf.service";
-import { readSimpleWorkbenchForm } from "./contract-simple-workbench-read";
+import { ContractHtmlPdfService, type ContractPdfAttachment } from "./contract-html-pdf.service";
+import { readSimpleWorkbenchFiles, readSimpleWorkbenchForm } from "./contract-simple-workbench-read";
 import { NOTION_BILL_KEY, SIMPLE_EDITABLE_STATUSES, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "./contract-simple-workbench.types";
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
 import {
@@ -204,7 +204,10 @@ export class ContractHtmlDocumentService {
       const draft = recordValue(submitted ? frozen.draftData : scope.version.draftData);
       const contractName = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractName) ||
         simpleText(draft.contractName) || scope.contract.name || document.title;
-      return { document, persist, submitted, contractName };
+      const qualificationFiles = !submitted && Object.hasOwn(draft, SIMPLE_FORM_KEY)
+        ? (await readSimpleWorkbenchFiles(tx, id, scope.version.draftData)).qualificationFiles
+        : [];
+      return { document, persist, submitted, contractName, qualificationFiles };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const { document } = snapshot;
     const clean = sanitizedBody(document.title, document.html);
@@ -227,7 +230,12 @@ export class ContractHtmlDocumentService {
     }
     if (snapshot.submitted) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
 
-    const buffer = await this.pdf.render(clean.html);
+    const attachments: ContractPdfAttachment[] = [];
+    for (const file of snapshot.qualificationFiles) {
+      const stored = await this.files.getFileBuffer(file.id);
+      attachments.push({ originalName: file.originalName, mimeType: file.mimeType, buffer: stored.buffer });
+    }
+    const buffer = attachments.length ? await this.pdf.render(clean.html, attachments) : await this.pdf.render(clean.html);
     if (!snapshot.persist) return { document, buffer, contractName: snapshot.contractName };
 
     const file = await this.files.uploadPrivateFile({
@@ -335,15 +343,21 @@ export class ContractHtmlDocumentService {
     const contractVersionId = scope.version.id;
     const draft = recordValue(scope.version.draftData);
     if (Object.hasOwn(draft, SIMPLE_FORM_KEY)) {
-      const [form, project] = await Promise.all([
+      const [form, project, files] = await Promise.all([
         readSimpleWorkbenchForm(tx, scope.contract, scope.version),
-        tx.project.findUnique({ where: { id: scope.contract.projectId }, select: { name: true } })
+        tx.project.findUnique({ where: { id: scope.contract.projectId }, select: { name: true } }),
+        readSimpleWorkbenchFiles(tx, contractVersionId, scope.version.draftData)
       ]);
       const link = recordValue(draft.simpleOriginalContract);
       const original = simpleText(link.id) ? { name: simpleText(link.name), code: simpleText(link.code) } : undefined;
       return {
         ...scope, projectName: project?.name ?? "", parties: [], bills: [], paymentText: "", paymentStages: [],
-        simple: { form, notionBill: normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent), ...(original ? { original } : {}) }
+        simple: {
+          form,
+          notionBill: normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent),
+          qualificationFiles: files.qualificationFiles,
+          ...(original ? { original } : {})
+        }
       };
     }
     const [project, parties, bills, terms, baseVersion] = await Promise.all([

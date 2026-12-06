@@ -14,7 +14,7 @@ import {
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
-import { recordValue } from "./contract-html-document.types";
+import { readRichBodyDocument, recordValue, RICH_BODY_KEY } from "./contract-html-document.types";
 import {
   canEditSimpleWorkbench, hasSimpleWorkbenchRole, isSimpleWorkbenchEditable, readSimpleWorkbenchData,
   readSimpleWorkbenchFiles, readSimpleWorkbenchForm, simpleWorkbenchScanIds
@@ -196,8 +196,16 @@ export class ContractSimpleWorkbenchService {
       sizeBytes: upload.size, uploadedByUserId: actor, buffer: upload.buffer,
       ...(purpose === "qualification" ? { contractQualificationVersionId: id } : { contractCounterpartyScanVersionId: id })
     });
+    type WorkbenchFileItem = Awaited<ReturnType<typeof readSimpleWorkbenchFiles>>["qualificationFiles"][number];
+    let response: {
+      file: WorkbenchFileItem;
+      qualificationFiles: WorkbenchFileItem[];
+      counterpartyScans: WorkbenchFileItem[];
+      readiness: ReturnType<typeof workbenchReadiness>;
+      invalidatedPdfId: string | null;
+    };
     try {
-      return await this.prisma.$transaction(async tx => {
+      response = await this.prisma.$transaction(async tx => {
         const scope = await this.lockEditable(tx, id, actor);
         const draft = recordValue(scope.version.draftData);
         const key = purpose === "qualification" ? QUALIFICATION_FILES_KEY : SIMPLE_SCAN_FILES_KEY;
@@ -212,34 +220,50 @@ export class ContractSimpleWorkbenchService {
         await tx.contractDraftAttachment.create({
           data: { contractVersionId: id, slotKey, fileId: file.id, displayOrder: (last?.displayOrder ?? -1) + 1, createdByUserId: actor }
         });
-        const result = await this.updateFiles(tx, scope, { ...draft, [key]: [...ids, file.id] }, actor, "upload", file.id);
+        const nextDraft: Record<string, unknown> = { ...draft, [key]: [...ids, file.id] };
+        const invalidatedPdfId = purpose === "qualification" ? this.invalidateCachedRichPdf(nextDraft) : null;
+        const result = await this.updateFiles(tx, scope, nextDraft, actor, "upload", file.id);
         return {
           file: [...result.qualificationFiles, ...result.counterpartyScans].find(item => item.id === file.id)!,
-          ...result
+          ...result,
+          invalidatedPdfId
         };
       });
     } catch (error) {
       await this.files.discardUnlinkedGeneratedFiles([file.id], actor);
       throw error;
     }
+    if (response.invalidatedPdfId) await this.discardStaleRichPdf(response.invalidatedPdfId);
+    return {
+      file: response.file,
+      qualificationFiles: response.qualificationFiles,
+      counterpartyScans: response.counterpartyScans,
+      readiness: response.readiness
+    };
   }
 
   async removeFile(id: string, actor: string, fileId: string) {
-    return this.prisma.$transaction(async tx => {
+    const { invalidatedPdfId, ...result } = await this.prisma.$transaction(async tx => {
       const scope = await this.lockEditable(tx, id, actor);
       const draft = recordValue(scope.version.draftData);
       const qualificationIds = simpleFileIds(draft[QUALIFICATION_FILES_KEY]);
       const scanIds = await simpleWorkbenchScanIds(tx, id, draft);
       if (!qualificationIds.includes(fileId) && !scanIds.includes(fileId)) throw new NotFoundException("未找到当前版本的合同附件");
+      const removingQualification = qualificationIds.includes(fileId);
       // Keep submitted objects indexed by the existing draft attachment registry for historical rounds.
       if (!scope.version.firstSubmittedAt) await tx.contractDraftAttachment.deleteMany({
         where: { contractVersionId: id, fileId, slotKey: { in: [CONTRACT_SIMPLE_QUALIFICATION_SLOT, CONTRACT_COUNTERPARTY_SCAN_SLOT] } }
       });
-      return this.updateFiles(tx, scope, {
+      const nextDraft: Record<string, unknown> = {
         ...draft, [QUALIFICATION_FILES_KEY]: qualificationIds.filter(value => value !== fileId),
         [SIMPLE_SCAN_FILES_KEY]: scanIds.filter(value => value !== fileId)
-      }, actor, "remove", fileId);
+      };
+      const stalePdfId = removingQualification ? this.invalidateCachedRichPdf(nextDraft) : null;
+      const updated = await this.updateFiles(tx, scope, nextDraft, actor, "remove", fileId);
+      return { ...updated, invalidatedPdfId: stalePdfId };
     });
+    if (invalidatedPdfId) await this.discardStaleRichPdf(invalidatedPdfId);
+    return result;
   }
 
   async readFile(id: string, actor: string, fileId: string) {
@@ -257,6 +281,22 @@ export class ContractSimpleWorkbenchService {
 
   async assertCanImport(id: string, actor: string) {
     await this.prisma.$transaction(tx => this.lockEditable(tx, id, actor));
+  }
+
+  private invalidateCachedRichPdf(draft: Record<string, unknown>) {
+    const richBody = readRichBodyDocument(draft);
+    if (!richBody?.pdfFileId) return null;
+    const previousPdfId = richBody.pdfFileId;
+    draft[RICH_BODY_KEY] = { ...richBody, pdfFileId: null, pdfSha256: null, pdfFileName: null, pdfSizeBytes: null };
+    return previousPdfId;
+  }
+
+  private async discardStaleRichPdf(fileId: string) {
+    try {
+      await this.files.discardUnlinkedContractRichBodyPdf(fileId);
+    } catch {
+      // Ignore best-effort cleanup failure for superseded cached PDF.
+    }
   }
 
   private async updateFiles(tx: Tx, { contract, version }: Scope, draftData: Record<string, unknown>,
@@ -426,7 +466,8 @@ export class ContractSimpleWorkbenchService {
     return {
       contract, version: publicVersion,
       ...data,
-      richBodyStale: Boolean(data.richBody && data.richBody.sourceFormSha256 !== computeSimpleSourceSha256(data.form, data.notionBill)),
+      richBodyStale: Boolean(data.richBody &&
+        data.richBody.sourceFormSha256 !== computeSimpleSourceSha256(data.form, data.notionBill, data.qualificationFiles)),
       readiness: workbenchReadiness(contract.projectId, editable, data)
     };
   }

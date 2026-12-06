@@ -8,10 +8,17 @@ import { formatChineseUppercaseMoney, formatMoneyCents } from "../contract-docum
 import { escapeContractHtml } from "./contract-html-sanitizer";
 import { recordValue, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
 
-import { computeSimpleSourceSha256, type NotionBillDocument, type SimpleContractForm } from "./contract-simple-workbench.types";
+import {
+  computeSimpleSourceSha256, type NotionBillDocument, type SimpleContractForm, type SimpleQualificationSourceRef
+} from "./contract-simple-workbench.types";
 
 export interface ContractHtmlForm {
-  simple?: { form: SimpleContractForm; notionBill: NotionBillDocument; original?: { name: string; code: string } };
+  simple?: {
+    form: SimpleContractForm;
+    notionBill: NotionBillDocument;
+    qualificationFiles?: readonly SimpleQualificationSourceRef[];
+    original?: { name: string; code: string };
+  };
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "counterparty" | "contractTypeKey">;
   version: Pick<ContractVersion, "draftData" | "clauseSnapshot" | "amountCents" | "amountYuan" |
     "amountLimitType" | "invoiceType" | "defaultTaxRatePercent" | "taxMode" | "changeType" | "changeReason">;
@@ -242,7 +249,9 @@ function normalizedForm(form: ContractHtmlForm) {
 }
 
 export function contractHtmlSourceFormSha256(form: ContractHtmlForm) {
-  return form.simple ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill) : hash(JSON.stringify(normalizedForm(form)));
+  return form.simple
+    ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill, form.simple.qualificationFiles)
+    : hash(JSON.stringify(normalizedForm(form)));
 }
 
 export function renderContractHtmlTemplate(
@@ -344,11 +353,19 @@ export function renderContractHtmlTemplate(
     normalized.clauses.map((clause) => paragraph(clause.label ? `${clause.label}：${clause.content}` : clause.content)).join(""),
     normalized.notes ? paragraph(normalized.notes) : "",
     simple?.extraClausesText ? `<h2>特别约定及补充条款</h2>${simple.extraClausesText.split("\n").filter(line => line.trim()).map(paragraph).join("")}` : "",
+    form.simple?.qualificationFiles?.length
+      ? `<h2>合同附件清单</h2><ol>${form.simple.qualificationFiles.map((file, index) => `<li>附件${index + 1}：${e(file.originalName)}</li>`).join("")}</ol>`
+      : "",
     "<h2>合同签署</h2>",
     template.signatureNote ? paragraph(template.signatureNote) : "",
     `<table class="signature-table"><tbody><tr>${signatures}</tr></tbody></table>`
   ].join("");
-  return { templateKey, title, html, sourceFormSha256: form.simple ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill) : hash(JSON.stringify(normalized)) };
+  return {
+    templateKey, title, html,
+    sourceFormSha256: form.simple
+      ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill, form.simple.qualificationFiles)
+      : hash(JSON.stringify(normalized))
+  };
 }
 
 function renderNotionBill(bill: NotionBillDocument) {

@@ -149,7 +149,17 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
   return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], legacy);
 }
 
-export function computeSimpleSourceSha256(form: SimpleContractForm, bill: NotionBillDocument) {
+export interface SimpleQualificationSourceRef {
+  id: string;
+  originalName: string;
+  contentSha256: string | null;
+}
+
+export function computeSimpleSourceSha256(
+  form: SimpleContractForm,
+  bill: NotionBillDocument,
+  qualificationFiles: readonly SimpleQualificationSourceRef[] = []
+) {
   const canonical = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(canonical);
     if (value && typeof value === "object") {
@@ -158,7 +168,10 @@ export function computeSimpleSourceSha256(form: SimpleContractForm, bill: Notion
     }
     return value;
   };
-  return createHash("sha256").update(JSON.stringify(canonical([form, bill]))).digest("hex");
+  const payload = qualificationFiles.length
+    ? [form, bill, qualificationFiles.map(file => [file.id, file.originalName, file.contentSha256])]
+    : [form, bill];
+  return createHash("sha256").update(JSON.stringify(canonical(payload))).digest("hex");
 }
 
 export function simpleFileIds(value: unknown): string[] {

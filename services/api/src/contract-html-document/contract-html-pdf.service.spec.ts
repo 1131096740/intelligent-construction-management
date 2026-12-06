@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import sharpModule = require("sharp");
 import { ContractHtmlPdfService, findContractChromiumExecutable } from "./contract-html-pdf.service";
+
+const sharp = sharpModule as unknown as typeof import("sharp").default;
 
 describe("合同正文 A4 PDF", () => {
   jest.setTimeout(65_000);
@@ -48,6 +51,31 @@ describe("合同正文 A4 PDF", () => {
     } finally {
       await browserPdf.onModuleDestroy();
       if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("自动将上传的资质 PDF 和图片作为 A4 附页拼接在合同正文 PDF 末尾", async () => {
+    const browserPdf = new ContractHtmlPdfService();
+    try {
+      const attachmentPdf = await PDFDocument.create();
+      attachmentPdf.addPage([595.28, 841.89]);
+      attachmentPdf.addPage([595.28, 841.89]);
+      const attachmentPdfBytes = Buffer.from(await attachmentPdf.save());
+      const tinyPng = await sharp({
+        create: { width: 240, height: 120, channels: 3, background: { r: 30, g: 120, b: 200 } }
+      }).png().toBuffer();
+      const html = "<h1>材料采购合同</h1><h2>合同附件清单</h2><ol><li>附件1：营业执照.pdf</li><li>附件2：资质照片.png</li></ol>";
+      const bodyOnly = await PDFDocument.load(await browserPdf.render(html));
+      const merged = await PDFDocument.load(await browserPdf.render(html, [
+        { originalName: "营业执照.pdf", mimeType: "application/pdf", buffer: attachmentPdfBytes },
+        { originalName: "资质照片.png", mimeType: "image/png", buffer: tinyPng }
+      ]));
+      expect(merged.getPageCount()).toBe(bodyOnly.getPageCount() + 3);
+      const imagePage = merged.getPage(merged.getPageCount() - 1);
+      expect(imagePage.getWidth()).toBeCloseTo(842, 0);
+      expect(imagePage.getHeight()).toBeCloseTo(595, 0);
+    } finally {
+      await browserPdf.onModuleDestroy();
     }
   });
 });

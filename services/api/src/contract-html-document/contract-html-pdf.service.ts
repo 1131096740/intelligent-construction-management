@@ -1,10 +1,23 @@
-import { Injectable, Logger, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
 import { access, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import sharpModule = require("sharp");
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
+
+const sharp = sharpModule as unknown as typeof import("sharp").default;
+
+export interface ContractPdfAttachment {
+  originalName: string;
+  mimeType: string;
+  buffer: Buffer;
+}
+
+const A4_PORTRAIT: readonly [number, number] = [595.28, 841.89];
+const A4_LANDSCAPE: readonly [number, number] = [841.89, 595.28];
+const ATTACHMENT_MARGIN = 36;
 
 const SYSTEM_CHROMIUM = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -86,13 +99,13 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
   private pending = 0;
   private closing = false;
 
-  async render(html: string): Promise<Buffer> {
+  async render(html: string, attachments: readonly ContractPdfAttachment[] = []): Promise<Buffer> {
     if (this.closing || this.pending >= 8) {
       throw new ServiceUnavailableException("正文 PDF 正在处理，请稍后重试");
     }
     const sanitized = sanitizeContractHtml(html);
     this.pending += 1;
-    const task = this.queue.then(() => this.renderQueued(sanitized.html));
+    const task = this.queue.then(() => this.renderQueued(sanitized.html, attachments));
     this.queue = task.then(() => undefined, () => undefined);
     try {
       return await task;
@@ -101,7 +114,7 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
     }
   }
 
-  private async renderQueued(html: string) {
+  private async renderQueued(html: string, attachments: readonly ContractPdfAttachment[]) {
     let context: BrowserContext | undefined;
     let pdfTimeout: NodeJS.Timeout | undefined;
     try {
@@ -130,17 +143,52 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         })
       ]);
       const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+      for (const attachment of attachments) {
+        await this.appendAttachment(pdf, attachment);
+      }
       pdf.setCreationDate(PDF_EPOCH);
       pdf.setModificationDate(PDF_EPOCH);
       return Buffer.from(await pdf.save());
     } catch (error) {
       await this.closeBrowser();
-      if (error instanceof ServiceUnavailableException) throw error;
+      if (error instanceof ServiceUnavailableException || error instanceof BadRequestException) throw error;
       this.logger.error("生成合同正文 PDF 失败");
       throw new ServiceUnavailableException("正文 PDF 生成失败，请稍后重试");
     } finally {
       clearTimeout(pdfTimeout);
       await context?.close().catch(() => this.logger.warn("关闭合同正文打印页面失败"));
+    }
+  }
+
+  private async appendAttachment(pdf: PDFDocument, attachment: ContractPdfAttachment) {
+    try {
+      if (attachment.mimeType === "application/pdf") {
+        const source = await PDFDocument.load(attachment.buffer, { ignoreEncryption: true, updateMetadata: false });
+        const pages = await pdf.copyPages(source, source.getPageIndices());
+        for (const page of pages) pdf.addPage(page);
+        return;
+      }
+      if (/^image\/(jpeg|png|webp)$/iu.test(attachment.mimeType)) {
+        const pipeline = sharp(attachment.buffer).rotate().resize(2400, 2400, { fit: "inside", withoutEnlargement: true });
+        const embedded = attachment.mimeType === "image/jpeg"
+          ? await pdf.embedJpg(await pipeline.jpeg({ quality: 88 }).toBuffer())
+          : await pdf.embedPng(await pipeline.png().toBuffer());
+        const [pageWidth, pageHeight] = embedded.width > embedded.height * 1.15 ? A4_LANDSCAPE : A4_PORTRAIT;
+        const maxWidth = pageWidth - ATTACHMENT_MARGIN * 2;
+        const maxHeight = pageHeight - ATTACHMENT_MARGIN * 2;
+        const scale = Math.min(maxWidth / embedded.width, maxHeight / embedded.height);
+        const drawWidth = embedded.width * scale;
+        const drawHeight = embedded.height * scale;
+        const page = pdf.addPage([pageWidth, pageHeight]);
+        page.drawImage(embedded, {
+          x: (pageWidth - drawWidth) / 2,
+          y: (pageHeight - drawHeight) / 2,
+          width: drawWidth,
+          height: drawHeight
+        });
+      }
+    } catch {
+      throw new BadRequestException("资质附件无法合并进合同正文，请确认附件未加密且文件完好");
     }
   }
 
