@@ -275,12 +275,12 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   margin: 0 0 12pt;
 }
 .word-paper :deep(h2) {
-  font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
+  font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", sans-serif;
   font-size: 14pt;
-  font-weight: 700;
+  font-weight: 400;
   line-height: 25pt;
   text-indent: 2em;
-  margin: 0;
+  margin: 6pt 0 0;
 }
 .word-paper :deep(h3) {
   font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", serif;
