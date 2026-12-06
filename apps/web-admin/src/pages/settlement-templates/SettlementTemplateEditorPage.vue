@@ -9,7 +9,7 @@
           variant="outline"
           @click="router.push('/结算模板工作台')"
         >
-          返回模板工作台
+          返回模板库
         </t-button>
       </template>
     </BusinessPageHeader>
@@ -837,6 +837,14 @@ onMounted(async () => {
   gap: var(--jg-space-lg);
 }
 
+.template-editor-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.template-editor-page > * {
+  min-width: 0;
+}
+
 .source-row,
 .section-head,
 .publication-row,
@@ -925,8 +933,13 @@ onMounted(async () => {
 
   .source-row,
   .publication-row {
-    align-items: stretch;
+    align-items: flex-start;
     flex-direction: column;
+  }
+
+  .source-row :deep(.t-upload),
+  .publication-row > :first-child {
+    width: 100%;
   }
 }
 </style>

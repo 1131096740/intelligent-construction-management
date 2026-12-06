@@ -13,7 +13,7 @@
     },
     "apps/web-admin/src/components/ContractRelationshipLedger.vue": {
       "historicalSha256": "d8c8c24ad0e4549463883e483db5d910d231db45999efb61aac1bb07f5133089",
-      "candidateSha256": "397af0a21bc7927a06d188501cc5c2a57a22c71f8f0b905a49682c20cf232027",
+      "candidateSha256": "bd0717e9be4540a503f320d6afa18a970400a1435115072692a50b1a89008ee1",
       "scopes": [
         "onboarding",
         "procurement"
@@ -29,7 +29,7 @@
     },
     "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue": {
       "historicalSha256": "887a4a731e5900a61a18848fb0928be22041d1b126c0f8f6e7ddbfa6ff59c5ba",
-      "candidateSha256": "de73a1a8c736a07ab0aaa36c58b7e16d6b020bb6d9859a45362f35691c763294",
+      "candidateSha256": "d99fccc68d54d787fbb18bd5a0c0337b55423a66c7b81eec8639ac267c08e1fc",
       "scopes": [
         "onboarding",
         "procurement"

@@ -962,7 +962,7 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("付款主体已调整");
     expect(payment).toContain("按本轮冻结岗位重新审批");
     expect(payment).toContain("result.newDraftPaymentId");
-    expect(payment).toContain("router.push('/付款工作台/零星材料')");
+    expect(payment).toContain("router.push('/零星材料付款工作台')");
     expect(payment).not.toContain("router.push('/零星材料付款')");
   });
 

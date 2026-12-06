@@ -24,7 +24,10 @@
         <span class="template-ledger-head__title">模板与版本</span>
         <span class="template-ledger-head__count">共 {{ rows.length }} 份</span>
       </div>
-      <div class="templates-table jg-table-region jg-table-region--standard">
+      <div
+        v-if="!isMobile"
+        class="templates-table jg-table-region jg-table-region--standard"
+      >
         <t-table
           row-key="id"
           size="small"
@@ -73,6 +76,7 @@
       </t-table>
     </div>
     <div
+      v-else
       class="templates-cards"
       :aria-busy="loading"
     >
@@ -112,7 +116,7 @@
 
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { listSettlementTemplates as listWorkbenchTemplates } from "../../api/settlement-template-workbench.api";
 import {
@@ -130,6 +134,24 @@ const isWorkbench = computed(() => route.path.startsWith("/结算模板工作台
 const rows = ref<SettlementTemplateReadModel[]>([]);
 const loading = ref(false);
 const message = ref("");
+const isMobile = ref(
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 640px)").matches
+    : false
+);
+let mobileMediaQuery: MediaQueryList | null = null;
+function handleMobileMediaChange(event: MediaQueryListEvent) {
+  isMobile.value = event.matches;
+}
+onMounted(() => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+  mobileMediaQuery = window.matchMedia("(max-width: 640px)");
+  isMobile.value = mobileMediaQuery.matches;
+  mobileMediaQuery.addEventListener("change", handleMobileMediaChange);
+});
+onBeforeUnmount(() => {
+  mobileMediaQuery?.removeEventListener("change", handleMobileMediaChange);
+});
 const columns: PrimaryTableCol<SettlementTemplateReadModel>[] = [
   { colKey: "templateName", title: "模板", minWidth: 220 },
   { colKey: "latestVersion", title: "最新版本", width: 110 },
@@ -187,6 +209,7 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
 <style scoped>
 .template-list-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
 }
 
@@ -219,29 +242,20 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
 }
 
 .templates-cards {
-  display: none;
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
 }
 
-@container jg-page (max-width: 640px) {
-  .templates-table {
-    display: none;
-  }
+.templates-cards h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+}
 
-  .templates-cards {
-    display: grid;
-    gap: var(--jg-space-md);
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .templates-cards h2 {
-    margin: 0;
-    font-size: var(--jg-font-size-body);
-  }
-
-  .templates-cards .template-link {
-    justify-self: start;
-    padding-block: var(--jg-space-xs);
-  }
+.templates-cards .template-link {
+  justify-self: start;
+  padding-block: var(--jg-space-xs);
 }
 </style>

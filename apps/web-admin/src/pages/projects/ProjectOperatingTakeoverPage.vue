@@ -574,10 +574,10 @@ const attachmentSuccess = ref("");
 const sourceFeedback = ref<HTMLElement | null>(null);
 const attachmentFeedback = ref<HTMLElement | null>(null);
 watch(sourceError, (value) => {
-  if (value) sourceFeedback.value?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (value) sourceFeedback.value?.scrollIntoView({ block: "center", inline: "nearest" });
 }, { flush: "post" });
 watch(attachmentError, (value) => {
-  if (value) attachmentFeedback.value?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (value) attachmentFeedback.value?.scrollIntoView({ block: "center", inline: "nearest" });
 }, { flush: "post" });
 let uploadGeneration = 0;
 let uploadedFiles = new WeakMap<File, { key: string; id?: string }>();
@@ -1243,8 +1243,11 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 .takeover-form-pane .takeover-section-head { padding: 0 0 var(--jg-space-sm); }
 .takeover-import-inner {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
-  max-inline-size: var(--jg-layout-form-max-width);
+  min-width: 0;
+  width: 100%;
+  max-inline-size: min(100%, var(--jg-layout-form-max-width));
 }
 .takeover-import-head { margin-top: 0; }
 .takeover-financial-note {
@@ -1259,6 +1262,8 @@ function professionLabel(profession: OperatingTakeoverProfession) {
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   padding: var(--jg-space-lg);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
 }
 .detail-head { display: flex; gap: var(--jg-space-sm); align-items: center; justify-content: space-between; flex-wrap: wrap; }
@@ -1287,11 +1292,18 @@ function professionLabel(profession: OperatingTakeoverProfession) {
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   padding-top: var(--jg-space-md);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  width: 100%;
   gap: var(--jg-space-sm);
-  max-inline-size: var(--jg-layout-form-max-width);
+  max-inline-size: min(100%, var(--jg-layout-form-max-width));
 }
 .attachment-panel__title { margin: 0; font-size: var(--jg-font-size-section); }
-.upload-feedback { scroll-margin-block: var(--jg-space-md); }
+.upload-feedback {
+  min-width: 0;
+  max-width: 100%;
+  scroll-margin-block: var(--jg-space-md);
+}
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-xs) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }

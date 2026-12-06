@@ -17,7 +17,7 @@
     "totalVueFileCount": 245,
     "parsedVueFileCount": 245,
     "reachableProductionModuleCount": 374,
-    "templateEventDirectiveCount": 1283,
+    "templateEventDirectiveCount": 1284,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 386,
     "candidateProductionMutationConsumerCount": 386,
@@ -2301,7 +2301,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 281,
+        "sourceLine": 288,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2365,7 +2365,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 287,
+        "sourceLine": 294,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2429,7 +2429,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 305,
+        "sourceLine": 312,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2549,7 +2549,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 293,
+        "sourceLine": 300,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2677,7 +2677,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 299,
+        "sourceLine": 306,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8824,7 +8824,7 @@
         "event": "call",
         "handler": "changePasswordWithCapability",
         "kind": "background_call",
-        "sourceLine": 107,
+        "sourceLine": 114,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9154,7 +9154,7 @@
         "event": "call",
         "handler": "resubmitWithCapability",
         "kind": "background_call",
-        "sourceLine": 101,
+        "sourceLine": 108,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27296,7 +27296,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2414,
+        "sourceLine": 2425,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -27361,7 +27361,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2401,
+        "sourceLine": 2412,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -28282,7 +28282,7 @@
         "event": "confirm",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2313,
+        "sourceLine": 2324,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -28348,7 +28348,7 @@
         "event": "confirm",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2333,
+        "sourceLine": 2344,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -28414,7 +28414,7 @@
         "event": "confirm",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2353,
+        "sourceLine": 2364,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -28480,7 +28480,7 @@
         "event": "click",
         "handler": "runSubmit",
         "kind": "event",
-        "sourceLine": 2034,
+        "sourceLine": 2045,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -28675,7 +28675,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 2373,
+        "sourceLine": 2384,
         "sourceColumn": 6
       },
       "semantic": "business_write",

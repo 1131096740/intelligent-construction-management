@@ -1825,12 +1825,23 @@ function clearDetailRouteContext() {
   abnormalTerminationConfirmProcurementId.value = "";
 }
 
+const mobileMedia =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 720px)")
+    : undefined;
+const isMobile = ref(mobileMedia?.matches ?? false);
+const updateIsMobile = (event: MediaQueryListEvent) => {
+  isMobile.value = event.matches;
+};
+mobileMedia?.addEventListener("change", updateIsMobile);
+
 watch(procurementId, () => {
   clearDetailRouteContext();
   void loadDetail();
 });
 onMounted(() => {if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeEditUnload); void loadDetail();});
 onBeforeUnmount(() => {
+  mobileMedia?.removeEventListener("change", updateIsMobile);
   if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeEditUnload);
   clearTimeout(editSaveTimer);
   reviewComponentActive = false;
@@ -1964,7 +1975,7 @@ onBeforeUnmount(() => {
           </p>
         </header>
         <t-table
-          v-if="detail.lines.length"
+          v-if="!isMobile && detail.lines.length"
           class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           row-key="id"
           size="small"
@@ -1982,7 +1993,7 @@ onBeforeUnmount(() => {
           </template>
         </t-table>
         <div
-          v-if="detail.lines.length"
+          v-else-if="isMobile && detail.lines.length"
           class="material-cards jg-mobile-record-list"
         >
           <article

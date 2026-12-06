@@ -91,7 +91,7 @@
             size="small"
             clearable
             aria-label="关键词"
-            placeholder="搜索姓名、电话、部门或岗位"
+            placeholder="姓名、电话、部门或岗位关键词"
           />
           <t-select
             v-model="filters.departmentId"
