@@ -160,20 +160,20 @@ const actionTitle = computed(() => ({
   return: "退回必要费用准备"
 }[pendingAction.value]));
 const actionDescription = computed(() => ({
-  submit: "提交会冻结当前金额、依据、业务发生日和证据哈希，后续见证与确认必须引用同一指纹。",
+  submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
   attest: "项目经理见证表示该未来支出责任和金额依据真实存在；见证人必须与准备人不同。",
   confirm: "财务总监确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
-  return: "退回会保留当前版本和审计轨迹，财务修订后可重新提交。"
+  return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
 const columns = [
   { colKey: "businessCode", title: "业务编号", minWidth: 150 },
   { colKey: "title", title: "必要准备事项", minWidth: 220 },
-  { colKey: "entryKind", title: "变化类型", width: 120 },
-  { colKey: "amountCents", title: "金额（元）", width: 130 },
-  { colKey: "occurredAt", title: "业务发生日", width: 130 },
-  { colKey: "status", title: "状态", minWidth: 150 },
-  { colKey: "actions", title: "操作", minWidth: 260 }
+  { colKey: "entryKind", title: "变化类型", width: 112 },
+  { colKey: "amountCents", title: "金额（元）", width: 136, align: "right" as const },
+  { colKey: "occurredAt", title: "业务发生日", width: 120 },
+  { colKey: "status", title: "状态", minWidth: 120 },
+  { colKey: "actions", title: "操作", minWidth: 240 }
 ];
 
 onMounted(loadInitial);
@@ -470,8 +470,15 @@ async function sha256File(file: File) {
 
 <template>
   <section class="reserve-workbench jg-responsive-ledger">
-    <BusinessPageHeader title="必要费用准备工作台" description="按项目核对现金限制及追加分录。现金限制仅影响可分配金额。">
+    <BusinessPageHeader title="收尾与质保预留金">
       <template #actions>
+        <details class="restriction-rules-toggle">
+          <summary>办理与附件说明</summary>
+          <div class="restriction-rules-body">
+            <p>按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。</p>
+            <p>A级或B级真实依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。</p>
+          </div>
+        </details>
         <t-button v-if="capabilities.prepare" theme="primary" @click="openCreate">建立必要准备</t-button>
       </template>
     </BusinessPageHeader>
@@ -484,36 +491,41 @@ async function sha256File(file: File) {
       :close="false"
     />
 
-    <t-card class="panel" :bordered="false">
-      <label class="project-filter">
-        <span>项目</span>
-        <t-select
-          v-model="selectedProjectId"
-          :options="projectOptions"
-          :loading="loading"
-          :disabled="loading || submitting"
-          placeholder="选择授权项目"
-          @change="changeProject"
-        />
-      </label>
-      <t-alert
-        theme="info"
-        :close="false"
-        message="A级或B级真实依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。"
-      />
-    </t-card>
+    <section class="jg-ledger-card restriction-ledger-card">
+      <div class="jg-ledger-card__toolbar restriction-toolbar">
+        <div class="restriction-filters">
+          <label class="project-filter">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="selectedProjectId"
+              :options="projectOptions"
+              :loading="loading"
+              :disabled="loading || submitting"
+              placeholder="选择授权项目"
+              @change="changeProject"
+            />
+          </label>
+          <span class="restriction-summary">共 {{ rows.length }} 笔准备分录</span>
+        </div>
+      </div>
 
-    <t-card class="panel" :bordered="false" title="准备事项与追加分录">
       <div class="jg-table-region desktop-table">
-        <t-table :data="rows" :columns="columns" row-key="id" :loading="loading">
+        <t-table :data="rows" :columns="columns" row-key="id" size="small" hover :loading="loading" empty="暂无准备分录">
+          <template #businessCode="{ row }">
+            <span class="jg-mono-code">{{ row.businessCode }}</span>
+          </template>
           <template #entryKind="{ row }">
             {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
-            ¥{{ centsTextToYuanText(row.amountCents) }}
+            <span class="jg-amount">¥{{ centsTextToYuanText(row.amountCents) }}</span>
           </template>
           <template #status="{ row }">
-            <t-tag :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'"
+            >
               {{ necessaryExpenseReserveStatusLabels[row.status as keyof typeof necessaryExpenseReserveStatusLabels] }}
             </t-tag>
           </template>
@@ -527,39 +539,41 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <BusinessMobileCards
-        :items="mobileCards"
-        :loading="loading"
-        empty-text="暂无准备分录"
-        @open="selectEntry"
-      />
-      <section
-        v-if="selectedRow"
-        ref="selectedDetail"
-        class="mobile-entry-detail"
-        tabindex="-1"
-        aria-label="本次变化"
-      >
-        <h2>本次变化</h2>
-        <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
-        <dl>
-          <div><dt>分录金额（元）</dt><dd>¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
-          <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
-          <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
-          <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
-          <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
-          <div><dt>证据等级</dt><dd>{{ selectedRow.evidenceLevel }} 级</dd></div>
-          <div><dt>确认时间</dt><dd>{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
-        </dl>
-        <CashRestrictionEntryActions
-          :actions="selectedRow.actions"
-          size="medium"
-          :can-append="selectedRow.status === 'confirmed' && capabilities.prepare"
-          witness-label="项目经理见证"
-          @select="(action) => selectedRow && selectEntryAction(selectedRow, action)"
+      <div class="restriction-mobile-wrap">
+        <BusinessMobileCards
+          :items="mobileCards"
+          :loading="loading"
+          empty-text="暂无准备分录"
+          @open="selectEntry"
         />
-      </section>
-    </t-card>
+        <section
+          v-if="selectedRow"
+          ref="selectedDetail"
+          class="mobile-entry-detail"
+          tabindex="-1"
+          aria-label="本次变化"
+        >
+          <h2>本次变化</h2>
+          <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
+          <dl>
+            <div><dt>分录金额（元）</dt><dd>¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
+            <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
+            <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
+            <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+            <div><dt>证据等级</dt><dd>{{ selectedRow.evidenceLevel }} 级</dd></div>
+            <div><dt>确认时间</dt><dd>{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
+          </dl>
+          <CashRestrictionEntryActions
+            :actions="selectedRow.actions"
+            size="medium"
+            :can-append="selectedRow.status === 'confirmed' && capabilities.prepare"
+            witness-label="项目经理见证"
+            @select="(action) => selectedRow && selectEntryAction(selectedRow, action)"
+          />
+        </section>
+      </div>
+    </section>
 
     <t-dialog
       v-model:visible="draftVisible"
@@ -611,7 +625,7 @@ async function sha256File(file: File) {
           ]" />
         </t-form-item>
         <t-form-item label="依据类型"><t-input v-model="draft.basisKind" /></t-form-item>
-        <t-form-item label="依据业务编号（无编号时留空，使用文件哈希）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" /></t-form-item>
+        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）"><t-input v-model="draft.basisBusinessIdOrEvidenceSha256" /></t-form-item>
         <t-form-item label="依据摘要"><t-textarea v-model="draft.basisSummary" /></t-form-item>
         <t-form-item label="本次登记原因"><t-textarea v-model="draft.reason" /></t-form-item>
         <t-form-item label="真实依据文件">
@@ -632,19 +646,91 @@ async function sha256File(file: File) {
 </template>
 
 <style scoped>
-.reserve-workbench,
-.draft-form {
-  display: grid;
-  gap: var(--jg-space-lg);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.panel { min-width: 0; }
-.project-filter {
+.reserve-workbench {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.draft-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.restriction-rules-toggle {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.restriction-rules-toggle summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.restriction-rules-body {
+  margin-top: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
   display: grid;
   gap: var(--jg-space-xs);
-  max-width: var(--jg-layout-workspace-sidebar-width);
-  margin-bottom: var(--jg-space-md);
 }
+
+.restriction-rules-body p {
+  margin: 0;
+}
+
+.restriction-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.restriction-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.restriction-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.project-filter {
+  width: 280px;
+  max-width: 100%;
+}
+
+.restriction-summary {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.restriction-mobile-wrap {
+  display: none;
+}
+
 .mobile-entry-detail { display: none; }
 .mobile-entry-detail h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
 .mobile-entry-detail p { margin: 0; color: var(--jg-color-text-secondary); }
@@ -657,13 +743,16 @@ async function sha256File(file: File) {
 .mobile-entry-detail dl > div {
   padding: var(--jg-space-sm);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
+  border-radius: var(--jg-radius-control);
 }
 .mobile-entry-detail dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .mobile-entry-detail dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) {
+  .project-filter { width: 100%; }
   .desktop-table { display: none; }
+  .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }
   .mobile-entry-detail { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
+  .draft-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

@@ -34,11 +34,12 @@
 .site-filing-footer {
   box-sizing: border-box;
   width: 100%;
-  padding: var(--jg-space-md) var(--jg-space-xl);
-  border-top: var(--jg-border-width-base) solid var(--jg-border);
-  background: var(--jg-bg-panel);
-  color: var(--jg-text-muted);
-  font-size: var(--jg-font-meta);
+  margin-top: auto;
+  padding: var(--jg-space-lg) var(--jg-space-xl) var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: transparent;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-body);
   text-align: center;
 }

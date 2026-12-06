@@ -3,20 +3,11 @@
     ref="paymentPage"
     class="payment-page jg-responsive-ledger"
   >
-    <BusinessPageHeader
-      title="付款台账"
-      description="查询付款记录，分别核对审批与实付状态。"
-    >
+    <BusinessPageHeader title="付款台账">
       <template #actions>
         <t-button
           variant="outline"
-          :loading="ledgerLoading"
-          @click="loadPaymentLedger"
-        >
-          刷新
-        </t-button>
-        <t-button
-          variant="outline"
+          size="small"
           :disabled="ledgerLoading || Boolean(errorMessage)"
           @click="showExport = true"
         >
@@ -24,42 +15,61 @@
         </t-button>
         <t-button
           theme="primary"
+          size="small"
           @click="openCreateWorkbench"
         >
           新建付款申请
         </t-button>
       </template>
     </BusinessPageHeader>
-    <t-tabs v-model="activeView">
-      <t-tab-panel
-        value="formal_ledger"
-        :label="`正式台账 ${lifecycleSummary.formal_ledger}`"
-      />
-      <t-tab-panel
-        value="my_drafts"
-        :label="`我的草稿 ${lifecycleSummary.my_drafts}`"
-      />
-      <t-tab-panel
-        value="returned_for_revision"
-        :label="`退回待修改 ${lifecycleSummary.returned_for_revision}`"
-      />
-      <t-tab-panel
-        value="ended"
-        :label="`已结束 ${lifecycleSummary.ended}`"
-      />
-    </t-tabs>
 
-    <t-alert
-      v-if="activeView === 'my_drafts'"
-      theme="info"
-      title="付款申请不保存服务端草稿"
-      message="付款工作台中的内容仅在当前页面填写；提交成功前不会形成付款台账记录。"
-    />
-
-    <BusinessTableToolbar
-      title="付款台账筛选"
-      appearance="plain"
+    <section
+      class="jg-ledger-card payment-ledger-card"
+      aria-label="付款台账"
     >
+      <div class="jg-ledger-card__tabs payment-ledger-card__head">
+        <t-tabs
+          v-model="activeView"
+          class="payment-ledger-tabs"
+        >
+          <t-tab-panel
+            value="formal_ledger"
+            :label="`正式台账 ${lifecycleSummary.formal_ledger}`"
+          />
+          <t-tab-panel
+            value="my_drafts"
+            :label="`我的草稿 ${lifecycleSummary.my_drafts}`"
+          />
+          <t-tab-panel
+            value="returned_for_revision"
+            :label="`退回待修改 ${lifecycleSummary.returned_for_revision}`"
+          />
+          <t-tab-panel
+            value="ended"
+            :label="`已结束 ${lifecycleSummary.ended}`"
+          />
+        </t-tabs>
+        <div class="sr-only"><h2>付款记录</h2></div>
+        <span class="payment-ledger-card__count">
+          {{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredPaymentLedgerRows.length} 条` }}
+        </span>
+      </div>
+
+      <div
+        v-if="activeView === 'my_drafts'"
+        class="payment-ledger-banner"
+      >
+        <t-alert
+          theme="info"
+          title="付款申请不保存服务端草稿"
+          message="付款工作台中的内容仅在当前页面填写；提交成功前不会形成付款台账记录。"
+        />
+      </div>
+
+      <BusinessTableToolbar
+        title="付款台账筛选"
+        appearance="embedded"
+      >
       <template #actions>
         <t-button
           size="small"
@@ -164,17 +174,7 @@
       @update:column-widths="onPaymentColumnWidthsChange"
     />
 
-    <section
-      class="ledger-section"
-      aria-label="付款台账"
-    >
-      <header class="ledger-heading">
-        <div>
-          <h2>付款记录</h2>
-        </div>
-        <span>{{ errorMessage ? "当前记录暂不可用" : `当前显示 ${filteredPaymentLedgerRows.length} 条` }}</span>
-      </header>
-
+    <section class="ledger-section">
       <BusinessFeedback
         v-if="errorMessage"
         class="ledger-error"
@@ -299,7 +299,7 @@
         v-if="!errorMessage && !ledgerLoading && !filteredPaymentLedgerRows.length"
         title="当前条件下暂无付款记录"
         description="可以调整筛选条件；如需发起新申请，请从付款工作台选择有效业务来源。"
-        :actions="[{ label: '新建付款申请', to: '/付款工作台' }]"
+        :actions="[{ label: '新建付款申请', to: '/付款工作台/新建' }]"
       />
 
       <p
@@ -316,7 +316,7 @@
         appearance="metrics"
       />
 
-      <footer class="ledger-footer">
+      <footer class="jg-ledger-card__footer ledger-footer">
         <span>数据范围</span>
         <p>
           {{ errorMessage
@@ -324,6 +324,7 @@
             : paymentPaginationBlockReason }}
         </p>
       </footer>
+    </section>
     </section>
 
     <RegisteredPaymentExecutionPanel @recorded="refreshPaymentViews" />
@@ -569,8 +570,8 @@ function optionsForFilter(key: PaymentFilterKey) {
 function openCreateWorkbench() {
   const project = typeof route.query.project === "string" ? route.query.project.trim() : "";
   void router.push(project
-    ? { path: "/付款工作台", query: { project } }
-    : "/付款工作台");
+    ? { path: "/付款工作台/新建", query: { project } }
+    : "/付款工作台/新建");
 }
 
 function openDetail(paymentId: string) {
@@ -1050,7 +1051,62 @@ onMounted(async () => {
   gap: var(--jg-space-xs);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.payment-ledger-card__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.payment-ledger-tabs {
+  min-width: 0;
+}
+
+.payment-ledger-tabs :deep(.t-tabs__header) {
+  background: transparent;
+}
+
+.payment-ledger-tabs :deep(.t-tabs__nav-container::after) {
+  display: none;
+}
+
+.payment-ledger-card__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-ledger-banner {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.payment-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.payment-ledger-card :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
 @media (max-width: 720px) {
+  .payment-ledger-card__count {
+    display: none;
+  }
   .mobile-sort.jg-mobile-record-list {
     display: grid;
   }

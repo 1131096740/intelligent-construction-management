@@ -28,6 +28,7 @@
         <t-button
           theme="primary"
           type="submit"
+          block
           :loading="submitting"
         >
           登录

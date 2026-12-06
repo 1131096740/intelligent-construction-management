@@ -1,24 +1,6 @@
 <template>
-  <section class="home-page">
-    <BusinessPageHeader
-      title="工作台"
-    >
-      <template #actions>
-        <t-button
-          theme="primary"
-          @click="startNewBusiness"
-        >
-          新建业务
-        </t-button>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadSummary"
-        >
-          刷新
-        </t-button>
-      </template>
-    </BusinessPageHeader>
+  <section class="home-page jg-responsive-workspace">
+    <BusinessPageHeader title="工作台" />
 
     <BusinessFeedback
       v-if="errorMessage"
@@ -43,231 +25,175 @@
     />
 
     <template v-else-if="workItems">
-      <BusinessStatusSummary
-        :items="summaryItems"
-        appearance="metrics"
-        class="home-metrics"
-      />
-
-      <HomeActionGroups
-        v-if="actionGroups.length"
-        :groups="actionGroups"
-        @open="go"
-        @view-all="viewGroup"
-      />
-
-      <EmptyBusinessState
-        v-if="!hasOpenItems"
-        title="当前没有待处理事项"
-        description="工作项已处理完毕；后续新增事项会继续显示在此处。"
-        :actions="[{ label: '进入审批中心', to: '/审批中心', primary: true }]"
-      />
-
-      <template v-else>
-        <section
-          class="work-items-panel"
-          aria-label="工作项台账"
-        >
-          <t-tabs
-            v-model="activeQueue"
-            class="work-items-tabs"
-          >
-            <t-tab-panel
+      <section
+        class="work-items-panel"
+        :class="'jg-ledger-card'"
+        aria-label="工作项台账"
+      >
+        <div class="jg-ledger-card__tabs">
+          <nav class="work-items-tabs" :class="'jg-ledger-card__tab-list'" aria-label="工作项队列">
+            <t-button
               v-for="queue in queues"
               :key="queue.id"
-              :value="queue.id"
-              :label="queue.tabLabel"
-            />
-          </t-tabs>
-
-          <BusinessTableToolbar
-            id="work-items-panel"
-            title="工作项"
-            appearance="plain"
-          >
-            <template #actions>
-              <t-button
-                size="small"
-                variant="text"
-                :aria-expanded="showAllFilters"
-                @click="showAllFilters = !showAllFilters"
-              >
-                {{ showAllFilters ? "收起筛选" : "更多筛选" }}
-              </t-button>
-              <t-button
-                size="small"
-                variant="text"
-                @click="resetFilters"
-              >
-                重置筛选
-              </t-button>
-            </template>
-
-            <label class="filter-field">
-              <span>项目</span>
-              <t-select
-                v-model="filters.project"
-                :options="filterOptions.project"
-                size="small"
-              />
-            </label>
-            <label class="filter-field">
-              <span>业务类型</span>
-              <t-select
-                v-model="filters.businessType"
-                :options="filterOptions.businessType"
-                size="small"
-              />
-            </label>
-            <label class="filter-field filter-field--keyword">
-              <span>关键词</span>
-              <t-input
-                v-model="filters.keyword"
-                size="small"
-                clearable
-                placeholder="编号、项目、节点或下一步"
-              />
-            </label>
-            <label
-              v-if="showAllFilters || filters.group"
-              class="filter-field"
+              variant="text"
+              :aria-pressed="activeQueue === queue.id"
+              @click="activeQueue = queue.id"
             >
-              <span>分组</span>
-              <t-select
-                v-model="filters.group"
-                :options="filterOptions.group"
-                size="small"
-              />
-            </label>
-            <label
-              v-if="showAllFilters || filters.status"
-              class="filter-field"
-            >
-              <span>状态</span>
-              <t-select
-                v-model="filters.status"
-                :options="filterOptions.status"
-                size="small"
-              />
-            </label>
-            <label
-              v-if="showAllFilters || filters.sort !== 'blocker'"
-              class="filter-field"
-            >
-              <span>排序</span>
-              <t-select
-                v-model="filters.sort"
-                :options="sortOptions"
-                size="small"
-              />
-            </label>
-          </BusinessTableToolbar>
-
-          <h2 class="work-items-heading">
-            工作项台账
-          </h2>
-          <t-alert
-            v-if="activeQueueModel?.truncated"
-            theme="info"
-            title="草稿较多"
-            :message="activeQueue === 'drafts'
-              ? `该队列共 ${activeQueueModel.total} 条，首页最多展示 30 条近期草稿和 30 条 90 天以上草稿；完整记录请进入对应业务台账。`
-              : `该队列共 ${activeQueueModel.total} 条，首页展示最近 ${activeQueueModel.items.length} 条；完整记录请进入对应业务台账。`"
-          />
-
-          <div
-            v-if="activeQueue === 'drafts'"
-            class="draft-aging-filter"
-          >
-            <t-checkbox v-model="showStaleDrafts">
-              显示 90 天以上草稿
-            </t-checkbox>
-            <span>长期草稿只提示和折叠，系统不会自动删除。</span>
+              {{ queue.tabLabel }}
+            </t-button>
+          </nav>
+          <div class="work-items-panel__meta">
+            <h2 class="work-items-heading">工作项台账</h2>
+            <span v-if="!loading" class="work-items-count">共 {{ visibleRows.length }} 项</span>
           </div>
+        </div>
 
-          <EmptyBusinessState
-            v-if="!visibleRows.length && !loading"
-            title="当前条件下暂无工作项"
-            description="可以切换队列、调整筛选条件，或刷新工作台获取最新事项。"
-          />
-
-          <t-table
-            v-else
-            class="jg-desktop-record-list jg-table-region"
-            row-key="id"
-            size="small"
-            :columns="columns"
-            :data="visibleRows"
-            :loading="loading"
-            table-layout="fixed"
+        <div id="work-items-panel" class="work-items-filter jg-ledger-card__toolbar" role="group" aria-label="工作项筛选">
+          <t-select v-model="filters.project" aria-label="项目" :options="filterOptions.project" />
+          <t-select v-model="filters.businessType" aria-label="业务类型" :options="filterOptions.businessType" />
+          <div class="filter-search">
+            <t-input
+              v-model="filters.keyword"
+              clearable
+              aria-label="搜索工作项"
+              placeholder="搜索工作项、单号或签约方"
+            />
+            <t-button
+              variant="outline"
+              aria-controls="home-extra-filters"
+              :aria-expanded="showAllFilters"
+              @click="showAllFilters = !showAllFilters"
+            >
+              {{ showAllFilters ? "收起筛选" : "更多筛选" }}
+            </t-button>
+            <t-button variant="text" @click="resetFilters">重置</t-button>
+          </div>
+          <div
+            v-if="showAllFilters || filters.group || filters.status || filters.sort !== 'blocker'"
+            id="home-extra-filters"
+            class="extra-filters"
           >
-            <template #statusLabel="{ row }">
-              <t-tag
-                size="small"
-                :theme="row.statusTone"
-                variant="light"
-              >
-                {{ row.statusLabel }}
-              </t-tag>
-            </template>
-            <template #operation="{ row }">
-              <t-link
-                theme="primary"
+            <label v-if="showAllFilters || filters.group" class="filter-field">
+              <span class="jg-field-label">分组</span>
+              <t-select v-model="filters.group" :options="filterOptions.group" />
+            </label>
+            <label v-if="showAllFilters || filters.status" class="filter-field">
+              <span class="jg-field-label">状态</span>
+              <t-select v-model="filters.status" :options="filterOptions.status" />
+            </label>
+            <label v-if="showAllFilters || filters.sort !== 'blocker'" class="filter-field">
+              <span class="jg-field-label">排序</span>
+              <t-select v-model="filters.sort" :options="sortOptions" />
+            </label>
+            <HomeActionGroups
+              v-if="showAllFilters && actionGroups.length"
+              class="home-action-groups"
+              :groups="actionGroups"
+              @open="go"
+              @view-all="viewGroup"
+            />
+          </div>
+        </div>
+
+        <t-alert
+          v-if="activeQueueModel?.truncated"
+          class="work-items-panel__banner"
+          theme="info"
+          title="草稿较多"
+          :message="queueTruncationMessage"
+        />
+
+        <div
+          v-if="activeQueue === 'drafts'"
+          class="draft-aging-filter"
+        >
+          <t-checkbox v-model="showStaleDrafts">
+            显示 90 天以上草稿
+          </t-checkbox>
+          <span>长期草稿只提示和折叠，系统不会自动删除。</span>
+        </div>
+
+        <EmptyBusinessState
+          v-if="!visibleRows.length && !loading"
+          class="work-items-panel__empty"
+          title="当前条件下暂无工作项"
+          :description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
+        />
+
+        <t-table
+          v-else
+          class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
+          row-key="id"
+          size="small"
+          :columns="columns"
+          :data="visibleRows"
+          empty-cell-text="—"
+          :loading="loading"
+          table-layout="fixed"
+        >
+          <template #statusLabel="{ row }">
+            <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+          </template>
+          <template #title="{ row }">
+            <strong class="home-table-title">{{ row.title }}</strong>
+          </template>
+          <template #businessCode="{ row }">
+            <span class="home-table-code jg-mono-code">{{ row.businessCode || "—" }}</span>
+          </template>
+          <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
+          <template #amountText="{ row }">
+            <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
+          </template>
+          <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
+          <template #operation="{ row }">
+            <t-link
+              theme="primary"
+              :href="router.resolve(row.targetPath).href"
+              @click.exact.prevent="go(row.targetPath)"
+            >
+              {{ row.nextAction }}
+            </t-link>
+          </template>
+        </t-table>
+        <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
+          <span>共 {{ visibleRows.length }} 条工作项</span>
+        </div>
+        <div v-if="visibleRows.length" class="home-item-cards" :aria-busy="loading">
+          <article v-for="row in visibleRows" :key="row.id" class="home-item-card">
+            <header>
+              <h3>{{ row.title }}</h3>
+              <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+            </header>
+            <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
+            <dl class="home-item-facts">
+              <div><dt>项目</dt><dd>{{ row.projectName || "—" }}</dd></div>
+              <div><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd></div>
+              <div><dt>金额/数量</dt><dd>{{ row.amountText || "—" }}</dd></div>
+              <div><dt>停留时间</dt><dd>{{ row.stayedText || "—" }}</dd></div>
+            </dl>
+            <footer>
+              <div>
+                <p class="card-current-label">当前办理</p>
+                <span>{{ row.currentNode || "—" }}</span>
+              </div>
+              <t-button
+                shape="rectangle"
+                :theme="row.canHandle === false ? 'default' : 'primary'"
+                :variant="row.canHandle === false ? 'text' : 'base'"
                 @click="go(row.targetPath)"
               >
                 {{ row.nextAction }}
-              </t-link>
-            </template>
-          </t-table>
-          <div
-            class="home-item-cards"
-            :aria-busy="loading"
-          >
-            <BusinessRecordCard
-              v-for="row in visibleRows"
-              :key="row.id"
-              :title="row.title"
-              :context="[row.projectName, row.currentNode].filter(Boolean).join(' · ')"
-            >
-              <template #status>
-                <t-tag
-                  size="small"
-                  :theme="row.statusTone"
-                  variant="light"
-                >
-                  {{ row.statusLabel }}
-                </t-tag>
-              </template>
-              <template #details>
-                <dl>
-                  <dt>单号</dt><dd>{{ row.businessCode }}</dd>
-                  <dt>业务类型</dt><dd>{{ row.businessTypeLabel }}</dd>
-                  <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel ?? "非合同事项" }}</dd>
-                  <dt>签约主体</dt><dd>{{ row.signingParty ?? "—" }}</dd>
-                  <dt>停留时间</dt><dd>{{ row.stayedText }}</dd>
-                </dl>
-              </template>
-              <template #actions>
-                <strong v-if="row.amountText">{{ row.amountText }}</strong>
-                <t-button
-                  theme="primary"
-                  variant="text"
-                  @click="go(row.targetPath)"
-                >
-                  {{ row.nextAction }}
-                </t-button>
-              </template>
-            </BusinessRecordCard>
-          </div>
-        </section>
-      </template>
+              </t-button>
+            </footer>
+          </article>
+        </div>
+      </section>
 
       <HomeProjectSection
         :projects="projects"
         :loading="projectsLoading"
         :error-message="projectsError"
         @open="openProject"
-        @open-workbench="openProjectWorkbench"
       />
 
       <div id="new-business">
@@ -290,10 +216,7 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessLauncher from "../../components/BusinessLauncher.vue";
-import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
@@ -304,7 +227,6 @@ import {
   hasWorkItemPermissionData,
   homeWorkItemFilterOptions,
   homeWorkItemQuery,
-  homeWorkItemSummaryItems,
   readHomeWorkItemQuery,
   toHomeActionGroups,
   toHomeWorkItemRows,
@@ -327,17 +249,16 @@ const projectsLoading = ref(false);
 const projectsError = ref("");
 
 const columns: PrimaryTableCol<HomeWorkItemRow>[] = [
-  { colKey: "statusLabel", title: "状态", width: 84 },
-  { colKey: "title", title: "工作项", minWidth: 176, ellipsis: true },
-  { colKey: "businessCode", title: "业务编号", width: 112, ellipsis: true },
-  { colKey: "projectName", title: "项目", minWidth: 132, ellipsis: true },
-  { colKey: "contractRelationshipLabel", title:"合同分类", minWidth:150 },
-  { colKey: "signingParty", title:"原签约主体", minWidth:150 },
-  { colKey: "businessTypeLabel", title: "业务类型", width: 104 },
-  { colKey: "amountText", title: "金额/数量", width: 112, align: "right" },
-  { colKey: "currentNode", title: "当前节点", minWidth: 128, ellipsis: true },
-  { colKey: "stayedText", title: "停留时间", width: 104 },
-  { colKey: "operation", title: "操作", width: 144, fixed: "right" }
+  { colKey: "statusLabel", title: "状态", width: 72 },
+  { colKey: "title", title: "工作项" },
+  { colKey: "businessCode", title: "业务编号", width: 120 },
+  { colKey: "projectName", title: "项目", width: 140 },
+  { colKey: "contractRelationshipLabel", title: "合同分类", width: 92 },
+  { colKey: "businessTypeLabel", title: "业务类型", width: 94 },
+  { colKey: "amountText", title: "金额/数量", width: 120, align: "right" },
+  { colKey: "currentNode", title: "当前办理" },
+  { colKey: "stayedText", title: "停留时间", width: 86 },
+  { colKey: "operation", title: "操作", width: 98, align: "right" }
 ];
 const sortOptions = [
   { label: "阻塞优先", value: "blocker" },
@@ -350,12 +271,17 @@ const queues = computed(() => toWorkItemQueues(workItems.value));
 const activeQueueModel = computed(() =>
   queues.value.find((queue) => queue.id === activeQueue.value) ?? null
 );
+const queueTruncationMessage = computed(() => {
+  const queue = activeQueueModel.value;
+  if (!queue?.truncated) return "";
+  const count = queue.total;
+  return queue.id === "drafts"
+    ? `共 ${count} 条。首页最多展示 30 条近期草稿和 30 条长期草稿，完整记录见对应台账。`
+    : `共 ${count} 条，首页展示最近 ${queue.items.length} 条。完整记录见对应台账。`;
+});
 const allRows = computed(() => toHomeWorkItemRows(queues.value));
 const filterOptions = computed(() => homeWorkItemFilterOptions(allRows.value));
 const actionGroups = computed(() => toHomeActionGroups(workItems.value));
-const summaryItems = computed(() =>
-  homeWorkItemSummaryItems(queues.value, workItems.value?.visibleProjectCount ?? 0)
-);
 const hasPermissionData = computed(() => hasWorkItemPermissionData(workItems.value));
 const hasOpenItems = computed(() => hasOpenWorkItems(queues.value));
 const visibleRows = computed(() =>
@@ -417,16 +343,8 @@ function viewGroup(groupKey: string) {
   document.getElementById("work-items-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function startNewBusiness() {
-  document.getElementById("new-business")?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
 function openProject(projectId: string) {
   void router.push({ path: "/项目经营", query: { projectId } });
-}
-
-function openProjectWorkbench() {
-  void router.push("/项目经营");
 }
 
 function go(path: string) {
@@ -443,106 +361,111 @@ onMounted(() => {
 .home-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-lg);
   min-width: 0;
+  gap: var(--jg-space-lg-plus);
 }
-
-.home-metrics { border: none; }
-.home-metrics :deep(.t-card__body) { gap: var(--jg-space-sm); }
-.home-metrics.business-status-summary :deep(.business-status-summary__item) {
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  min-height: var(--jg-layout-header-height);
-  padding: var(--jg-space-sm) var(--jg-space-md);
+.home-page :deep(.business-page-header__actions:empty) { display: none; }
+.work-items-panel__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
 }
-
-.home-metrics :deep(.business-status-summary__value) {
-  font-size: var(--jg-font-size-section-title);
-}
-
-.filter-field {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.work-items-panel :deep(.business-table-toolbar__filters) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.filter-field :deep(.t-select__wrap),
-.filter-field :deep(.t-input__wrap) { min-width: 0; width: 100%; }
-
-.filter-field > span {
-  color: var(--jg-color-text-tertiary);
+.work-items-heading {
+  margin: 0;
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-secondary);
 }
-
-.work-items-panel {
+.work-items-count {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.work-items-filter, .extra-filters, .filter-search, .filter-field {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-sm);
   min-width: 0;
+  gap: var(--jg-space-sm);
 }
+.work-items-filter, .extra-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.extra-filters, .filter-search, .home-action-groups { grid-column: 1 / -1; }
+.filter-field { gap: 0; }
+.filter-search { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+.filter-field :deep(.t-input__wrap), .filter-field :deep(.t-select__wrap) { min-width: 0; }
+.work-items-panel__banner { margin: var(--jg-space-md) var(--jg-space-lg) 0; }
+.work-items-panel__empty { padding: var(--jg-space-xl) var(--jg-space-lg); }
+.home-table-title { font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.home-table-code { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.home-table-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.home-item-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
+.work-items-panel .jg-desktop-record-list { display: none; }
 
-.work-items-heading {
-  margin: var(--jg-space-sm) 0 0;
-  font-size: var(--jg-font-size-section-title);
+.home-item-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
 }
-
-.home-item-cards { display: none; }
+.home-item-card header, .home-item-card footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.home-item-card h3 { margin: 0; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
+.home-item-meta { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-family: var(--jg-font-family-mono); }
+.home-item-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: var(--jg-space-xs) 0;
+}
+.home-item-facts dt { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
+.home-item-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.home-item-card footer { margin-top: auto; min-height: 64px; border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.home-item-card footer > div { min-width: 0; padding-block: var(--jg-space-xs); }
+.card-current-label { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
+.home-item-card footer :deep(.t-button) { min-height: 44px; }
+.home-item-card footer :deep(.t-link) { min-height: 44px; }
+.work-items-panel :deep(.t-tag--warning.t-tag--light) { background: var(--jg-color-bg-warning-soft); color: var(--jg-color-warning); }
 
 .draft-aging-filter {
   display: flex;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm);
   align-items: center;
   padding: var(--jg-space-sm) var(--jg-space-lg);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
-
-.work-items-tabs {
-  min-width: 0;
-}
-
-.work-items-panel :deep(.t-table__content) {
-  overflow-x: auto;
-}
-
-.work-items-panel :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
+.work-items-panel :deep(.t-table th), .work-items-panel :deep(.t-table td) {
+  padding: var(--jg-space-sm-plus) var(--jg-space-md);
   font-size: var(--jg-font-size-table-secondary);
+  overflow-wrap: anywhere;
 }
-
-.work-items-panel :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.work-items-panel :deep(.t-empty) {
-  padding: var(--jg-space-xxl);
-}
-
-:deep(.t-button:focus-visible),
-:deep(.t-link:focus-visible),
-:deep(.t-input:focus-within),
-:deep(.t-select:focus-within) {
+.work-items-panel :deep(.t-table td) { height: 54px; }
+:deep(.t-button:focus-visible), :deep(.t-link:focus-visible),
+:deep(.t-input:focus-within), :deep(.t-select:focus-within) {
   outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
-  outline-offset: var(--jg-space-xs);
+  outline-offset: 2px;
 }
-
-@container jg-content (max-width: 840px) {
-  .work-items-panel .jg-desktop-record-list { display: none; }
-  .home-item-cards { display: grid; gap: var(--jg-space-sm); }
+@container jg-content (width < 680px) {
+  .work-items-filter :deep(.t-input), .work-items-filter :deep(.t-button) { min-height: 44px; }
+  .work-items-panel__meta { display: none; }
 }
-
-@container jg-content (max-width: 620px) {
-  .work-items-panel :deep(.business-table-toolbar__filters) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filter-field--keyword { grid-column: 1 / -1; }
+@container jg-content (width >= 680px) {
+  .home-item-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .work-items-filter, .extra-filters { grid-template-columns: minmax(180px, 240px) minmax(180px, 240px) minmax(0, 1fr); }
+  .filter-search { grid-column: auto; }
+}
+.work-items-footer { display: none; }
+@container jg-content (width >= 1080px) {
+  .work-items-panel .jg-desktop-record-list { display: block; }
+  .work-items-footer { display: flex; }
+  .home-item-cards { display: none; }
 }
 </style>

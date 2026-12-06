@@ -141,7 +141,9 @@ export interface ContractTakeoverTableRow {
   contractName: string;
   batchNo: string;
   importRowNo: string;
+  partyA: string;
   counterparty: string;
+  initiatorName: string;
   amount: string;
   relationshipLabel: string;
   historicalFactStatusLabel: string;
@@ -410,13 +412,13 @@ export const taxFactSourceOptions: Array<ContractTakeoverOption<ContractTaxFactS
 export const contractTakeoverColumns: PrimaryTableCol<ContractTakeoverTableRow>[] = [
   { colKey: "contractNo", title: "合同编号", width: 132 },
   { colKey: "contractName", title: "合同名称", minWidth: 180 },
-  { colKey: "batchNo", title: "接管批次", width: 168 },
-  { colKey: "counterparty", title: "相对方", minWidth: 140 },
+  { colKey: "batchNo", title: "接管批次", width: 140 },
+  { colKey: "partyA", title: "甲方", minWidth: 140 },
+  { colKey: "counterparty", title: "乙方", minWidth: 140 },
+  { colKey: "initiatorName", title: "经办人", width: 100 },
   { colKey: "amount", title: "合同金额", width: 116, align: "right" },
-  { colKey: "suggestedTakeoverLevelLabel", title: "系统建议", width: 104 },
-  { colKey: "takeoverLevelLabel", title: "确认等级", width: 104 },
-  { colKey: "takeoverStatusLabel", title: "接管状态", width: 112 },
-  { colKey: "lifecycleStatusLabel", title: "履约状态", width: 112 },
+  { colKey: "takeoverStatusLabel", title: "接管状态", width: 104 },
+  { colKey: "lifecycleStatusLabel", title: "履约状态", width: 104 },
   { colKey: "takeoverCutoffDate", title: "接管截止日", width: 112 },
   { colKey: "historicalPaid", title: "历史已付", width: 116, align: "right" },
   { colKey: "historicalPending", title: "在途/待付", width: 116, align: "right" },
@@ -494,6 +496,9 @@ export function normalizeOptionalTaxRate(value: string, label = "默认税率"):
 }
 
 export function takeoverSuggestedLevelLabel(takeover: ContractTakeoverReadModel): string {
+  if (takeover.takeoverLevel === "NONE") {
+    return "—";
+  }
   const suggestion =
     takeover.suggestedTakeoverLevel ??
     suggestTakeoverLevel({
@@ -501,14 +506,14 @@ export function takeoverSuggestedLevelLabel(takeover: ContractTakeoverReadModel)
       balanceSourceSummary: takeover.balanceSourceSummary ?? "",
       evidenceSummary: takeover.evidenceSummary ?? "",
       historicalApprovalPendingPaymentYuan: centsToPlainYuan(
-        takeover.historicalApprovalPendingPaymentCents
+        takeover.historicalApprovalPendingPaymentCents ?? "0"
       ),
       historicalApprovedPendingPaymentYuan: centsToPlainYuan(
-        takeover.historicalApprovedPendingPaymentCents
+        takeover.historicalApprovedPendingPaymentCents ?? "0"
       ),
-      historicalProxyPaidYuan: centsToPlainYuan(takeover.historicalProxyPaidCents),
-      historicalRetentionWithheldYuan: centsToPlainYuan(takeover.historicalRetentionWithheldCents),
-      otherConfirmedOccupancyYuan: centsToPlainYuan(takeover.otherConfirmedOccupancyCents)
+      historicalProxyPaidYuan: centsToPlainYuan(takeover.historicalProxyPaidCents ?? "0"),
+      historicalRetentionWithheldYuan: centsToPlainYuan(takeover.historicalRetentionWithheldCents ?? "0"),
+      otherConfirmedOccupancyYuan: centsToPlainYuan(takeover.otherConfirmedOccupancyCents ?? "0")
     }).level;
 
   return takeoverLevelLabel(suggestion);
@@ -912,32 +917,26 @@ export function takeoverWorkbenchSteps(
   takeover: Pick<ContractTakeoverReadModel, "takeoverStatus"> | null
 ): TakeoverWorkbenchStep[] {
   const activeIndexByStatus: Record<ContractTakeoverStatus, number> = {
-    draft: 2,
-    needs_supplement: 2,
-    pending_finance: 3,
-    pending_review: 3,
-    confirmed: 4,
-    voided: 2
+    draft: 0,
+    needs_supplement: 1,
+    pending_finance: 2,
+    pending_review: 2,
+    confirmed: 3,
+    voided: 1
   };
   const activeIndex = takeover ? activeIndexByStatus[takeover.takeoverStatus] : 0;
   const isConfirmed = takeover?.takeoverStatus === "confirmed";
 
   return [
-    ["接管准备", "明确项目、接管日和责任人"],
-    ["导入预检", "预检通过后生成草稿，避免逐份重复录入"],
-    ["资料核验", "单合同补录并核对合同、结算、付款凭证"],
-    ["复核确认", "主管先核对必需资料；缺资料点“退回补充”，齐全后输入当前密码确认"],
-    ["接管后核验", "用新结算和付款验证账本"]
+    ["草稿录入", "录入历史合同基本信息、甲乙方及期初金额"],
+    ["资料核验", "上传并核对原合同、历史结算与付款凭证"],
+    ["复核确认", "主管核对必需资料；缺资料点“退回补充”，齐全后输入当前密码确认"],
+    ["已接管生效", "正式进入唯一账本，可继续办理后续结算与付款"]
   ].map(([label, description], index) => {
-    if (isConfirmed && index === 4) {
-      return {
-        label,
-        description,
-        status: "待核验",
-        tone: "warning"
-      };
+    if (isConfirmed) {
+      return { label, description, status: "已完成", tone: "success" };
     }
-    if (isConfirmed || index < activeIndex) {
+    if (index < activeIndex) {
       return { label, description, status: "已完成", tone: "success" };
     }
     if (index === activeIndex) {
@@ -955,27 +954,22 @@ export function takeoverWorkbenchSteps(
 export const takeoverOperationSections: TakeoverOperationSection[] = [
   {
     id: "takeover-step-ready",
-    label: "接管准备",
-    description: "先选项目、接管截止日和责任人，明确本批次由谁复核。"
-  },
-  {
-    id: "takeover-step-precheck",
-    label: "导入预检",
-    description: "预检只定位问题行，通过后再生成接管草稿。"
+    label: "草稿录入",
+    description: "手工新增或导入预检生成历史合同接管草稿，明确甲乙方与经办人。"
   },
   {
     id: "takeover-step-evidence",
     label: "资料核验",
-    description: "补录单合同事实，核对资料清单、缺口和安全下载。"
+    description: "补录单合同事实，核对原合同、历史结算与付款凭证。"
   },
   {
     id: "takeover-step-review",
     label: "复核确认",
-    description: "主管先核对必需资料；缺资料退回补充，资料齐全后再输入当前密码确认接管。"
+    description: "主管核对必需资料；缺资料退回补充，资料齐全后再输入当前密码确认接管。"
   },
   {
     id: "takeover-step-after",
-    label: "接管后核验",
+    label: "已接管生效",
     description: "用新结算、付款、实付和入账验证唯一账本。"
   }
 ];
@@ -1172,7 +1166,9 @@ export function toContractTakeoverTableRow(
     contractName: takeover.contractName,
     batchNo: takeover.batchNo ?? "手工补录",
     importRowNo: takeover.importRowNo ? `第 ${takeover.importRowNo} 行` : "未记录",
+    partyA: takeover.companyEntityName?.trim() || "待确定",
     counterparty: takeover.counterparty,
+    initiatorName: takeover.responsibleUserName?.trim() || "—",
     amount: centsToYuanText(takeover.amountCents),
     relationshipLabel: takeover.relationshipLabel,
     historicalFactStatusLabel: takeover.historicalFactStatusLabel,

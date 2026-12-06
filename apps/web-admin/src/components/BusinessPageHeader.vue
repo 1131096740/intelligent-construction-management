@@ -41,6 +41,7 @@ defineProps<{
 
 .business-page-header h1,
 .business-page-header p {
+  max-inline-size: var(--jg-layout-readable-line);
   margin: 0;
 }
 

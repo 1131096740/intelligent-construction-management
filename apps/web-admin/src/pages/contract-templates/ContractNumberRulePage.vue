@@ -5,9 +5,6 @@
         <h1>合同编号规则</h1>
         <p>编号格式支持公司、项目、年份、类型、流水号；规则可停用，不提供删除或回退序号</p>
       </div>
-      <t-button @click="loadRules">
-        刷新
-      </t-button>
     </div>
 
     <t-card
@@ -142,6 +139,7 @@ import {
   stopContractNumberRule,
   updateContractNumberRule
 } from "../../api/contract-workbench.api";
+import { formatUnknownApiError } from "../../api/error-message";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import {
   contractTypeOptions,
@@ -231,7 +229,7 @@ async function loadRules() {
   try {
     rules.value = (await listContractNumberRules()) as RuleRow[];
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "加载规则失败";
+    message.value = formatUnknownApiError(error, "加载规则失败");
     tone.value = "danger";
   } finally {
     loading.value = false;
@@ -249,7 +247,7 @@ async function saveRule() {
     tone.value = "success";
     await loadRules();
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "保存失败";
+    message.value = formatUnknownApiError(error, "保存失败");
     tone.value = "danger";
   }
 }
@@ -261,7 +259,7 @@ async function stopRule() {
     tone.value = "success";
     await loadRules();
   } catch (error) {
-    message.value = error instanceof Error ? error.message : "停用失败";
+    message.value = formatUnknownApiError(error, "停用失败");
     tone.value = "danger";
   }
 }

@@ -20,7 +20,7 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("新建付款申请");
     expect(ledger).toContain('title="付款台账"');
     expect(ledger).toContain("<h2>付款记录</h2>");
-    expect(ledger).toContain('path: "/付款工作台"');
+    expect(ledger).toContain('path: "/付款工作台/新建"');
     expect(ledger).not.toContain("createPaymentRequest");
     expect(ledger).not.toContain("createForm");
   });
@@ -127,8 +127,9 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("action-buttons action-buttons--end");
   });
 
-  it("moves the requested amount into the detail header without duplicating it in base info", () => {
-    expect(detail).toContain(':requested-amount="paymentRequestedAmountView"');
+  it("shows the requested amount in the detail header or the review summary", () => {
+    expect(detail).toContain(':requested-amount="paymentReviewEnabled ? \'\' : paymentRequestedAmountView"');
+    expect(detail).toContain('class="payment-review-facts__amount">{{ paymentRequestedAmountView }}');
     expect(detail).toContain('["付款编号", "申请金额"].includes(item.label)');
   });
 
@@ -136,7 +137,7 @@ describe("payment workbench structure", () => {
     expect(detail).toContain("() => route.params.paymentId");
     expect(detail).toContain("clearPaymentDetailTransientState()");
     expect(detail).toContain("paymentDetail.value = null");
-    expect(detail).toContain("activeTab.value = \"overview\"");
+    expect(detail).toContain("selectedTab.value = null");
     expect(detail).toContain("paymentId !== routePaymentId()");
     expect(detail).toContain("void reloadPaymentDetail()");
   });

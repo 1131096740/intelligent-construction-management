@@ -7,15 +7,12 @@
     <div class="page-head">
       <div>
         <h1>历史合同接管</h1>
-        <p v-if="!showCreateForm">已签在执行历史合同的基础信息、历史余额快照和接管确认台账</p>
       </div>
       <t-space v-if="!showCreateForm" break-line>
-        <t-button @click="loadTakeovers">
-          刷新
-        </t-button>
         <t-button
           v-if="canExportTakeovers"
           variant="outline"
+          size="small"
           :loading="ledgerExporting"
           :disabled="!selectedProjectId"
           @click="exportTakeoverLedger"
@@ -24,6 +21,8 @@
         </t-button>
         <t-button
           v-if="canManageTakeovers && entryRelationship === 'inside'"
+          variant="outline"
+          size="small"
           @click="showPrecheckPanel = !showPrecheckPanel"
         >
           导入预检
@@ -31,6 +30,7 @@
         <t-button
           v-if="canManageTakeovers"
           theme="primary"
+          size="small"
           @click="startCreate"
         >
           新增接管合同
@@ -68,80 +68,87 @@
     </div>
 
     <template v-if="!showCreateForm || takeoverView === 'progress'">
-    <div class="toolbar">
-      <label class="project-picker">
-        <span>项目</span>
-        <select
-          v-model="selectedProjectId"
-          :disabled="loadingProjects || projects.length === 0"
-          @change="changeProject"
-        >
-          <option
-            v-for="project in projects"
-            :key="project.id"
-            :value="project.id"
-          >
-            {{ project.code }} · {{ project.name }}
-          </option>
-        </select>
-      </label>
-      <div
-        v-for="item in summaryValues"
-        :key="item.label"
-        class="summary-item"
-      >
-        <span>{{ item.label }}</span>
-        <strong :class="`tone-${item.tone}`">{{ item.value }}</strong>
-      </div>
-    </div>
-
-    <ContractEntryChoice
-      v-if="canManageTakeovers && !editingTakeoverId"
-      v-model="entryRelationship"
-      :project-id="selectedProjectId"
-      mode="takeover"
-    />
-    <div class="workflow-panel panel">
-      <div class="workflow-title">
-        <strong>接管进度概览（只读）</strong>
-        <span>{{ selectedRow ? `${selectedRow.contractNo} · ${selectedRow.takeoverStatusLabel}` : "选择合同后查看当前进度" }}</span>
-      </div>
-      <div class="flow-list takeover-flow">
+    <section class="jg-ledger-card takeover-control-card">
+      <div class="jg-ledger-card__tabs takeover-control-card__head">
         <div
-          v-for="step in takeoverWorkbenchStepsView"
-          :key="step.label"
-          class="flow-row"
+          class="jg-ledger-card__tab-list"
+          role="group"
+          aria-label="接管视图"
         >
-          <span :class="['flow-dot', `dot-${step.tone}`]" />
-          <span class="flow-main">
-            <strong>{{ step.label }}</strong>
-            <small>{{ step.description }}</small>
-          </span>
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(step.tone)"
-            variant="light"
+          <t-button
+            variant="text"
+            :aria-pressed="takeoverMainTab === 'ledger'"
+            @click="takeoverMainTab = 'ledger'"
           >
-            {{ step.status }}
-          </t-tag>
+            接管台账 {{ takeovers.length }}
+          </t-button>
+          <t-button
+            v-if="canManageTakeovers"
+            variant="text"
+            :aria-pressed="takeoverMainTab === 'batches'"
+            @click="takeoverMainTab = 'batches'"
+          >
+            导入批次 {{ importBatches.length }}
+          </t-button>
+        </div>
+        <div class="takeover-metrics-inline">
+          <span
+            v-for="item in summaryValues"
+            :key="item.label"
+            class="takeover-metric-chip"
+          >
+            <span>{{ item.label }}</span>
+            <strong :class="`tone-${item.tone}`">{{ item.value }}</strong>
+          </span>
         </div>
       </div>
-      <div
-        v-if="canManageTakeovers && entryRelationship === 'inside'"
-        class="operation-section-nav"
-      >
-        <a
-          v-for="section in takeoverOperationSections"
-          :key="section.id"
-          class="operation-section-link"
-          :href="`#${section.id}`"
-          @click.prevent="focusTakeoverSection(section.id)"
-        >
-          <strong>{{ section.label }}</strong>
-          <span>{{ section.description }}</span>
-        </a>
+
+      <div class="jg-ledger-card__toolbar takeover-control-card__toolbar">
+        <label class="project-picker">
+          <span class="sr-only">项目</span>
+          <select
+            v-model="selectedProjectId"
+            aria-label="项目"
+            :disabled="loadingProjects || projects.length === 0"
+            @change="changeProject"
+          >
+            <option
+              v-for="project in projects"
+              :key="project.id"
+              :value="project.id"
+            >
+              {{ project.code }} · {{ project.name }}
+            </option>
+          </select>
+        </label>
+        <ContractEntryChoice
+          v-if="canManageTakeovers && !editingTakeoverId"
+          v-model="entryRelationship"
+          class="takeover-entry-inline"
+          :project-id="selectedProjectId"
+          mode="takeover"
+        />
       </div>
-    </div>
+
+      <div class="takeover-stepper">
+        <strong class="takeover-stepper__label">接管进度概览（只读）</strong>
+        <ol class="takeover-stepper__list">
+          <li
+            v-for="(step, idx) in takeoverWorkbenchStepsView"
+            :key="step.label"
+            class="takeover-stepper__item"
+            @click="onClickTakeoverStep(idx)"
+          >
+            <span :class="['flow-dot', `dot-${step.tone}`]" />
+            <span class="takeover-stepper__name">{{ idx + 1 }}. {{ step.label }}</span>
+            <span class="takeover-stepper__status">{{ step.status }}</span>
+          </li>
+        </ol>
+        <span class="takeover-stepper__current">
+          {{ selectedRow ? `${selectedRow.contractNo} · ${selectedRow.takeoverStatusLabel}` : "选择合同后查看进度" }}
+        </span>
+      </div>
+    </section>
 
     <t-card
       v-if="canManageTakeovers && showPrecheckPanel && entryRelationship === 'inside'"
@@ -324,7 +331,7 @@
     </t-card>
 
     <t-card
-      v-if="canManageTakeovers"
+      v-if="canManageTakeovers && (takeoverMainTab === 'batches' || importBatches.length > 0)"
       id="takeover-step-ready"
       class="panel batch-panel jg-table-region jg-table-region--wide"
       :bordered="true"
@@ -883,7 +890,10 @@
       </div>
     </section>
 
-    <div v-show="!showCreateForm || takeoverView === 'progress'" class="content-grid">
+    <div
+      v-show="!showCreateForm || takeoverView === 'progress'"
+      :class="['content-grid', { 'content-grid--with-detail': Boolean(selectedRow) }]"
+    >
       <t-card
         class="panel ledger-panel jg-table-region jg-table-region--wide"
         :bordered="true"
@@ -969,6 +979,7 @@
       </t-card>
 
       <t-card
+        v-if="selectedRow"
         class="panel detail-panel"
         :bordered="true"
       >
@@ -977,15 +988,24 @@
             <span>资料核验 · 复核确认 · 接管后核验</span>
             <small>在同一详情页核对资料、确认前摘要、更正记录和接管后的账本闭环。</small>
           </div>
-          <t-button
-            v-if="canExportTakeovers && selectedRow"
-            size="small"
-            variant="outline"
-            :loading="detailExporting"
-            @click="exportSelectedTakeover"
-          >
-            导出详情（含税务修订）
-          </t-button>
+          <t-space size="small">
+            <t-button
+              v-if="canExportTakeovers && selectedRow"
+              size="small"
+              variant="outline"
+              :loading="detailExporting"
+              @click="exportSelectedTakeover"
+            >
+              导出详情（含税务修订）
+            </t-button>
+            <t-button
+              size="small"
+              variant="text"
+              @click="selectedTakeoverId = ''"
+            >
+              收起详情
+            </t-button>
+          </t-space>
         </div>
         <div
           v-if="selectedRow"
@@ -2591,6 +2611,18 @@ const companyEntityCorrectionReviewError = ref("");
 const entryRelationship = ref<"inside" | "outside" | "upward">("inside");
 const showCreateForm = ref(false);
 const takeoverView = ref<"form" | "progress">("form");
+const takeoverMainTab = ref<"ledger" | "batches">("ledger");
+
+function onClickTakeoverStep(index: number) {
+  const section = takeoverOperationSections[index];
+  if (!section) return;
+  if (section.id === "takeover-step-ready") {
+    takeoverMainTab.value = "batches";
+  } else {
+    takeoverMainTab.value = "ledger";
+  }
+  void focusTakeoverSection(section.id);
+}
 const originalInputRef = ref<HTMLInputElement | null>(null);
 const draftOriginal = useTakeoverEvidenceUpload();
 const createFormBaseline = ref("");
@@ -3137,8 +3169,8 @@ const pendingImportBatchReviewDescription = computed(() => {
 });
 
 const importPrecheckPlaceholder = [
-  "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t申报接管等级\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
-  "HT-LS-2026-001\t材料采购历史合同\t历史供应商\t建工集团\t1000000.00\t2026-01-01\tB级\t履约中\t按月结算付款\t600000.00\t0\t20000.00\t300000.00\t0\t0\t0\t0\t0\t0\t财务台账核对\t合同扫描件已归档\t合同扫描件、历史结算台账、付款凭证\t发票待补，财务负责"
+  "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t接管方式\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
+  "HT-LS-2026-001\t材料采购历史合同\t历史供应商\t建工集团\t1000000.00\t2026-01-01\t无等级\t履约中\t按月结算付款\t600000.00\t0\t20000.00\t300000.00\t0\t0\t0\t0\t0\t0\t财务台账核对\t合同扫描件已归档\t合同扫描件、历史结算台账、付款凭证\t发票待补，财务负责"
 ].join("\n");
 
 const importPrecheckColumns = [
@@ -5518,45 +5550,189 @@ function todayText(): string {
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  color: #151922;
+  color: var(--jg-color-text-primary);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.takeover-control-card {
+  margin-bottom: var(--jg-space-md);
+}
+
+.takeover-control-card__head {
+  min-height: 44px;
+}
+
+.takeover-metrics-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.takeover-metric-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.takeover-metric-chip strong {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.takeover-control-card__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+}
+
+.takeover-control-card__toolbar .project-picker {
+  flex: 0 0 260px;
+  max-width: 100%;
+}
+
+.takeover-entry-inline {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.takeover-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: 10px var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-size: var(--jg-font-size-meta);
+}
+
+.takeover-stepper__label {
+  color: var(--jg-color-text-secondary);
+  font-weight: var(--jg-font-weight-semibold);
+  flex-shrink: 0;
+}
+
+.takeover-stepper__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-width: 0;
+}
+
+.takeover-stepper__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--jg-color-text-primary);
+  white-space: nowrap;
+}
+
+.takeover-stepper__name {
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.takeover-stepper__status {
+  color: var(--jg-color-text-tertiary);
+}
+
+.takeover-stepper__current {
+  color: var(--jg-color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.ledger-panel :deep(.t-card__body) {
+  padding: 0;
+}
+
+@container jg-page (max-width: 760px) {
+  .takeover-control-card__toolbar .project-picker {
+    flex: 1 1 100%;
+  }
+
+  .takeover-metrics-inline {
+    width: 100%;
+    padding-bottom: var(--jg-space-xs);
+  }
+
+  .takeover-stepper {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .takeover-stepper__list {
+    width: 100%;
+    gap: 6px 12px;
+  }
 }
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
 }
 
 .page-head h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.2;
-  font-weight: 700;
+  margin: 0;
+  font-size: var(--jg-font-size-page-title);
+  line-height: var(--jg-line-height-title);
+  font-weight: var(--jg-font-weight-bold);
+  color: var(--jg-color-text-primary);
 }
 
 .page-head p {
   margin: 0;
-  color: #767f8d;
-  font-size: 12px;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .toolbar,
 .list-message,
 .panel {
-  background: #fff;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
 }
 
 .toolbar {
   display: grid;
   grid-template-columns: minmax(260px, 1.4fr) repeat(5, minmax(86px, 1fr));
-  gap: 12px;
+  gap: var(--jg-space-md);
   align-items: end;
-  padding: 12px;
-  margin-bottom: 16px;
+  padding: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+@container jg-page (max-width: 760px) {
+  .toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .toolbar .project-picker {
+    grid-column: 1 / -1;
+  }
 }
 
 .project-picker,
@@ -5568,9 +5744,9 @@ function todayText(): string {
 
 .project-picker span,
 .form-section label span {
-  color: #565f6d;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 select,
@@ -5580,10 +5756,10 @@ input[type="date"] {
   height: 32px;
   box-sizing: border-box;
   padding: 0 10px;
-  border: 1px solid #d2d8e1;
-  border-radius: 3px;
-  background: #fff;
-  color: #151922;
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-text-primary);
 }
 
 .summary-item {
@@ -5593,33 +5769,34 @@ input[type="date"] {
 }
 
 .summary-item span {
-  color: #767f8d;
-  font-size: 12px;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .summary-item strong {
   font-size: 18px;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .tone-default {
-  color: #151922;
+  color: var(--jg-color-text-primary);
 }
 
 .tone-primary {
-  color: #0052cc;
+  color: var(--jg-color-brand);
 }
 
 .tone-warning {
-  color: #9f4f06;
+  color: var(--jg-color-warning);
 }
 
 .tone-success {
-  color: #1b6b3a;
+  color: var(--jg-color-success);
 }
 
 .tone-danger {
-  color: #b51d2a;
+  color: var(--jg-color-danger);
 }
 
 .list-message {
@@ -5890,9 +6067,13 @@ input[type="date"] {
 
 .content-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(460px, 0.72fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
   align-items: start;
+}
+
+.content-grid--with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(460px, 0.72fr);
 }
 
 .content-grid > * {
@@ -5904,8 +6085,10 @@ input[type="date"] {
 }
 
 :deep(.t-table th) {
-  background: #f6f8fb;
-  font-size: 12px;
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .detail-panel {
@@ -6346,7 +6529,6 @@ input[type="date"] {
 
 @container jg-page (max-width: 620px) {
   .page-head,
-  .toolbar,
   .form-grid,
   .form-grid.two,
   .detail-list div,
@@ -6355,6 +6537,14 @@ input[type="date"] {
   .evidence-uploader,
   .evidence-download-panel {
     grid-template-columns: 1fr;
+  }
+
+  .toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .toolbar .project-picker {
+    grid-column: 1 / -1;
   }
 
   .takeover-flow,

@@ -1,11 +1,9 @@
 <template>
-  <JgWorkbenchShell
-    title="维护合同模板"
-    description="上传 Word 源文件，选择自动填写位置并核对样张。"
-  >
+  <JgWorkbenchShell title="维护合同模板">
     <template #actions>
       <t-button
         variant="outline"
+        size="small"
         @click="router.push('/合同模板库')"
       >
         返回模板库
@@ -13,52 +11,65 @@
       <t-button
         v-if="creationCapability?.canCreate"
         theme="primary"
+        size="small"
         @click="router.push('/合同模板库/版式/new/维护')"
       >
         上传Word模板
       </t-button>
     </template>
-    <JgResultState
-      :has-results="records.length > 0"
-      :loading="loading"
-      :error="message"
-      empty-title="暂无 Word 模板"
-      empty-description=""
-      @retry="loadLayouts"
-    >
-      <div class="layout-list">
-        <t-card
-          v-for="record in records"
-          :key="record.id"
-          :title="record.name"
-          bordered
-        >
-          <ul class="version-list">
-            <li
-              v-for="version in record.versions"
-              :key="version.id"
-              class="version-row"
-            >
-              <div class="version-facts">
-                <strong>V{{ version.versionNo }}</strong>
-                <t-tag
-                  variant="light"
-                  :theme="version.status === 'published' ? 'success' : 'default'"
-                >
-                  {{ templateStatusLabel(version.status) }}
-                </t-tag>
-              </div>
-              <t-button
-                variant="outline"
-                @click="router.push({ path: `/合同模板库/版式/${record.id}/维护`, query: { versionId: version.id } })"
-              >
-                维护此版本
-              </t-button>
-            </li>
-          </ul>
-        </t-card>
+    <section class="jg-ledger-card layout-ledger">
+      <div class="jg-ledger-card__tabs layout-ledger__head">
+        <h2>Word 版式模板</h2>
+        <span class="layout-ledger__count">共 {{ records.length }} 套</span>
       </div>
-    </JgResultState>
+      <JgResultState
+        :has-results="records.length > 0"
+        :loading="loading"
+        :error="message"
+        empty-title="暂无 Word 模板"
+        empty-description=""
+        @retry="loadLayouts"
+      >
+        <div class="layout-list">
+          <section
+            v-for="record in records"
+            :key="record.id"
+            class="layout-group"
+          >
+            <header class="layout-group__head">
+              <h3>{{ record.name }}</h3>
+              <span>{{ record.versions.length }} 个版本</span>
+            </header>
+            <ul class="version-list">
+              <li
+                v-for="version in record.versions"
+                :key="version.id"
+                class="version-row"
+              >
+                <div class="version-facts">
+                  <strong class="jg-mono-code">V{{ version.versionNo }}</strong>
+                  <t-tag
+                    size="small"
+                    variant="light"
+                    :theme="version.status === 'published' ? 'success' : 'default'"
+                  >
+                    {{ templateStatusLabel(version.status) }}
+                  </t-tag>
+                </div>
+                <t-button
+                  theme="primary"
+                  variant="text"
+                  size="small"
+                  @click="router.push({ path: `/合同模板库/版式/${record.id}/维护`, query: { versionId: version.id } })"
+                >
+                  维护此版本
+                </t-button>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </JgResultState>
+    </section>
   </JgWorkbenchShell>
 </template>
 <script setup lang="ts">
@@ -89,9 +100,58 @@ async function loadLayouts() {
 onMounted(loadLayouts);
 </script>
 <style scoped>
+.layout-ledger {
+  min-width: 0;
+}
+
+.layout-ledger__head {
+  min-height: 44px;
+}
+
+.layout-ledger__head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.layout-ledger__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
 .layout-list {
   display: grid;
-  gap: var(--jg-space-md);
+}
+
+.layout-group {
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.layout-group:last-child {
+  border-bottom: 0;
+}
+
+.layout-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.layout-group__head h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.layout-group__head span {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .version-list {
@@ -110,7 +170,11 @@ onMounted(loadLayouts);
 
 .version-row {
   justify-content: space-between;
-  padding-block: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.version-row:hover {
+  background: var(--jg-color-bg-muted);
 }
 
 .version-row + .version-row {

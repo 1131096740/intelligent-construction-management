@@ -59,6 +59,7 @@ const reversalObservations = ref<FundExecutionObservationOption[]>([]);
 const reversalOptions = ref<FundExecutionReversalOption[]>([]);
 const selectedCase = ref<FundExecutionCaseListItem | null>(null);
 const selectedEntrySnapshots = ref<FundExecutionEntrySnapshot[]>([]);
+const activeSection = ref<"cases" | "relationship">("cases");
 const caseDrawerVisible = ref(false);
 const classificationPlans = ref<FundExecutionClassificationPlan[]>([]);
 const selectedPlanIndex = ref("");
@@ -86,13 +87,13 @@ const createForm = reactive({
 });
 
 const columns = [
-  { colKey: "caseLabel", title: "业务案件", width: 160, fixed: "left" as const },
-  { colKey: "observationSummary", title: "已核验银行流水", minWidth: 300 },
-  { colKey: "reason", title: "办理原因", minWidth: 220 },
+  { colKey: "caseLabel", title: "业务案件", width: 240, fixed: "left" as const },
+  { colKey: "observationSummary", title: "已核验银行流水", minWidth: 280 },
+  { colKey: "reason", title: "办理原因", minWidth: 180 },
   { colKey: "classificationSummary", title: "正式分类", minWidth: 220 },
-  { colKey: "status", title: "状态", width: 120 },
-  { colKey: "updatedAt", title: "更新时间", width: 170 },
-  { colKey: "actions", title: "操作", width: 110, fixed: "right" as const }
+  { colKey: "status", title: "状态", width: 110 },
+  { colKey: "updatedAt", title: "更新时间", width: 165 },
+  { colKey: "actions", title: "操作", width: 100, fixed: "right" as const }
 ];
 
 const createModeOptions = [
@@ -277,6 +278,7 @@ async function submitCreate() {
       MessagePlugin.success("待分类资金执行案件已创建");
     }
     clearCreateForm();
+    createDrawerVisible.value = false;
     await loadWorkbench();
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "创建资金执行案件失败");
@@ -621,6 +623,11 @@ function openMobileCase(caseRef: string) {
   if (row) void openCase(row);
 }
 
+const createDrawerVisible = ref(false);
+function openCreateDrawer() {
+  createDrawerVisible.value = true;
+}
+
 function statusTone(row: FundExecutionCaseListItem) {
   if (row.status === "confirmed") return "success" as const;
   if (row.status === "submitted") return "warning" as const;
@@ -631,16 +638,9 @@ function statusTone(row: FundExecutionCaseListItem) {
 <template>
   <JgWorkbenchShell
     class="fund-execution-workbench"
-    title="资金执行案件"
-    description="银行流水先形成不可变资金执行事实和待办案件；正式归类只选择服务端签发的中文业务方案。"
+    title="银行流水认领"
   >
     <template #actions>
-      <t-button
-        theme="primary"
-        @click="createPurpose?.focus()"
-      >
-        新建资金执行案件
-      </t-button>
       <ApprovalDocumentDownload
         v-if="selectedCase"
         business-type="fund_execution_case"
@@ -648,29 +648,12 @@ function statusTone(row: FundExecutionCaseListItem) {
         :refresh-key="selectedCase.approvalStatusLabel"
       />
       <t-button
-        variant="outline"
-        :loading="loading"
-        @click="loadWorkbench"
+        theme="primary"
+        size="small"
+        @click="openCreateDrawer"
       >
-        刷新候选与案件
+        新建流水认领单
       </t-button>
-    </template>
-
-    <template #summary>
-      <div class="fund-execution-workbench__summary">
-        <t-card :bordered="true">
-          全部 {{ caseSummary.total }} 件
-        </t-card>
-        <t-card :bordered="true">
-          可修改草稿 {{ caseSummary.draft }} 件
-        </t-card>
-        <t-card :bordered="true">
-          审批中 {{ caseSummary.submitted }} 件
-        </t-card>
-        <t-card :bordered="true">
-          已确认 {{ caseSummary.confirmed }} 件
-        </t-card>
-      </div>
     </template>
 
     <t-alert
@@ -680,151 +663,217 @@ function statusTone(row: FundExecutionCaseListItem) {
       :message="errorMessage"
     />
 
-    <JgResultState
-      :loading="loading"
-      :has-results="cases.length > 0"
-      :error="''"
-      empty-title="暂无资金执行案件"
-      empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
-      @retry="loadWorkbench"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-        :bordered="true"
-      >
-        <t-table
-          row-key="caseRef"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="cases"
-          :loading="loading"
-          :scroll="{ x: 1460 }"
-          horizontal-scroll-affixed-bottom
+    <section class="jg-ledger-card fund-execution-ledger">
+      <div class="jg-ledger-card__tabs fund-execution-ledger__head">
+        <div
+          class="fund-execution-tabs"
+          role="group"
+          aria-label="资金执行视图"
         >
-          <template #caseLabel="{ row }">
-            <t-link
-              theme="primary"
-              @click="openCase(row)"
-            >
-              {{ row.caseLabel }}
-            </t-link>
-          </template>
-          <template #observationSummary="{ row }">
-            <div class="fund-execution-workbench__observation">
-              <span>{{ row.observationSummary }}</span>
-              <small>{{ row.directionLabel }} · {{ amountText(row.amountCents) }} · {{ dateTime(row.occurredAt) }}</small>
-            </div>
-          </template>
-          <template #classificationSummary="{ row }">
-            {{ row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }}
-          </template>
-          <template #status="{ row }">
-            <JgStatusTag
-              :label="row.statusLabel"
-              :tone="statusTone(row)"
-            />
-          </template>
-          <template #updatedAt="{ row }">
-            {{ dateTime(row.updatedAt) }}
-          </template>
-          <template #actions="{ row }">
-            <t-link
-              theme="primary"
-              @click="openCase(row)"
-            >
-              查看办理
-            </t-link>
-          </template>
-        </t-table>
-      </t-card>
-      <BusinessMobileCards
-        :items="mobileCases"
-        :loading="loading"
-        @open="openMobileCase"
-      />
-    </JgResultState>
-
-    <section
-      ref="createPurpose"
-      tabindex="-1"
-      aria-label="新建资金执行案件"
-    >
-    <t-card
-      class="fund-execution-workbench__create"
-      title="新建资金执行案件"
-      :bordered="true"
-    >
-      <t-form label-align="top">
-        <div class="fund-execution-workbench__form-grid">
-          <t-form-item label="办理类型">
-            <t-radio-group
-              v-model="createForm.mode"
-              @change="changeCreateMode"
-            >
-              <t-radio-button
-                v-for="option in createModeOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </t-radio-button>
-            </t-radio-group>
-          </t-form-item>
-          <t-form-item
-            v-if="createForm.mode === 'reversal'"
-            label="原业务事项"
+          <t-button
+            variant="text"
+            size="small"
+            :class="['fund-execution-tab', { 'fund-execution-tab--active': activeSection === 'cases' }]"
+            :aria-pressed="activeSection === 'cases'"
+            @click="activeSection = 'cases'"
           >
-            <t-select
-              v-model="createForm.targetSelectionRef"
-              :options="reversalSelectOptions"
-              :loading="loading"
-              filterable
-              placeholder="选择服务端返回的可反向业务摘要"
-            />
-          </t-form-item>
-          <t-form-item label="银行流水候选">
-            <t-select
-              v-model="createForm.observationSelectionRef"
-              :options="observationSelectOptions"
-              :loading="loading"
-              filterable
-              placeholder="选择已核验且尚未认领的银行流水"
-            />
-          </t-form-item>
-          <t-form-item
-            class="fund-execution-workbench__reason"
-            label="办理原因"
+            流水认领台账
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            :class="['fund-execution-tab', { 'fund-execution-tab--active': activeSection === 'relationship' }]"
+            :aria-pressed="activeSection === 'relationship'"
+            @click="activeSection = 'relationship'"
           >
-            <t-textarea
-              v-model="createForm.reason"
-              :maxlength="500"
-              :autosize="{ minRows: 2, maxRows: 4 }"
-              placeholder="说明暂存待分类或反向执行的真实业务原因"
-            />
-          </t-form-item>
+            签约关系与往来
+          </t-button>
         </div>
-        <t-alert
-          v-if="createForm.mode === 'reversal'"
-          theme="info"
-          title="反向执行沿用原分类"
-          message="反向执行只选择原业务事项和相反方向的银行流水，不提供重新分类入口。"
-        />
-        <t-button
-          theme="primary"
-          :loading="submitting"
-          @click="submitCreate"
+        <div
+          v-if="activeSection === 'cases'"
+          class="fund-execution-metrics"
         >
-          {{ createForm.mode === "reversal" ? "创建反向执行案件" : "创建待分类案件" }}
-        </t-button>
-      </t-form>
-    </t-card>
+          <span>全部 <strong>{{ caseSummary.total }}</strong></span>
+          <span>可修改草稿 <strong>{{ caseSummary.draft }}</strong></span>
+          <span>审批中 <strong class="tone-warning">{{ caseSummary.submitted }}</strong></span>
+          <span>已确认 <strong class="tone-success">{{ caseSummary.confirmed }}</strong></span>
+        </div>
+      </div>
+
+      <div
+        v-if="activeSection === 'relationship'"
+        class="fund-execution-relationship"
+      >
+        <ContractRelationshipLedger
+          embedded
+          initial-section="payments"
+        />
+      </div>
+
+      <JgResultState
+        v-else
+        :loading="loading"
+        :has-results="cases.length > 0"
+        :error="''"
+        empty-title="暂无资金执行案件"
+        empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
+        @retry="loadWorkbench"
+      >
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="caseRef"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="cases"
+            :loading="loading"
+            :scroll="{ x: 1460 }"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #caseLabel="{ row }">
+              <t-link
+                theme="primary"
+                @click="openCase(row)"
+              >
+                {{ row.caseLabel }}
+              </t-link>
+            </template>
+            <template #observationSummary="{ row }">
+              <div class="fund-execution-workbench__observation">
+                <span>{{ row.observationSummary }}</span>
+                <small>{{ row.directionLabel }} · {{ amountText(row.amountCents) }} · {{ dateTime(row.occurredAt) }}</small>
+              </div>
+            </template>
+            <template #reason="{ row }">
+              {{ row.reason || "—" }}
+            </template>
+            <template #classificationSummary="{ row }">
+              {{ row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }}
+            </template>
+            <template #status="{ row }">
+              <JgStatusTag
+                :label="row.statusLabel"
+                :tone="statusTone(row)"
+              />
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
+            </template>
+            <template #actions="{ row }">
+              <t-space size="small">
+                <t-link
+                  theme="primary"
+                  @click="openCase(row)"
+                >
+                  查看办理
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </div>
+        <div class="fund-execution-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileCases"
+            :loading="loading"
+            @open="openMobileCase"
+          />
+        </div>
+      </JgResultState>
     </section>
-    <ContractRelationshipLedger initial-section="payments" />
+
+    <t-drawer
+      v-model:visible="createDrawerVisible"
+      header="新建流水认领单"
+      size="min(640px, 94vw)"
+      :footer="false"
+      :close-on-overlay-click="!submitting"
+    >
+      <section
+        ref="createPurpose"
+        tabindex="-1"
+        aria-label="新建流水认领单"
+        class="fund-execution-workbench__create"
+      >
+        <t-form label-align="top">
+          <div class="fund-execution-workbench__form-grid">
+            <t-form-item label="办理类型">
+              <t-radio-group
+                v-model="createForm.mode"
+                @change="changeCreateMode"
+              >
+                <t-radio-button
+                  v-for="option in createModeOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </t-radio-button>
+              </t-radio-group>
+            </t-form-item>
+            <t-form-item
+              v-if="createForm.mode === 'reversal'"
+              label="原业务事项"
+            >
+              <t-select
+                v-model="createForm.targetSelectionRef"
+                :options="reversalSelectOptions"
+                :loading="loading"
+                filterable
+                placeholder="选择服务端返回的可反向业务摘要"
+              />
+            </t-form-item>
+            <t-form-item label="银行流水候选">
+              <t-select
+                v-model="createForm.observationSelectionRef"
+                :options="observationSelectOptions"
+                :loading="loading"
+                filterable
+                placeholder="选择已核验且尚未认领的银行流水"
+              />
+            </t-form-item>
+            <t-form-item
+              class="fund-execution-workbench__reason"
+              label="办理原因"
+            >
+              <t-textarea
+                v-model="createForm.reason"
+                :maxlength="500"
+                :autosize="{ minRows: 3, maxRows: 5 }"
+                placeholder="说明暂存待分类或反向执行的真实业务原因"
+              />
+            </t-form-item>
+          </div>
+          <t-alert
+            v-if="createForm.mode === 'reversal'"
+            theme="info"
+            title="反向执行沿用原分类"
+            message="反向执行只选择原业务事项和相反方向的银行流水，不提供重新分类入口。"
+          />
+          <div class="fund-execution-workbench__submit-row">
+            <t-button
+              variant="outline"
+              size="small"
+              :disabled="submitting"
+              @click="createDrawerVisible = false"
+            >
+              取消
+            </t-button>
+            <t-button
+              theme="primary"
+              size="small"
+              :loading="submitting"
+              @click="submitCreate"
+            >
+              {{ createForm.mode === "reversal" ? "创建反向执行案件" : "创建待分类案件" }}
+            </t-button>
+          </div>
+        </t-form>
+      </section>
+    </t-drawer>
 
     <t-drawer
       v-model:visible="caseDrawerVisible"
-      header="资金执行案件办理"
+      header="流水认领与归类办理"
       size="large"
       :footer="false"
       :close-on-overlay-click="!submitting"
@@ -1126,7 +1175,103 @@ function statusTone(row: FundExecutionCaseListItem) {
   list-style: none;
 }
 
+.fund-execution-ledger__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.fund-execution-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--jg-space-xs);
+}
+
+.fund-execution-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.fund-execution-tab--active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.fund-execution-tab--active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+
+.fund-execution-relationship {
+  padding: var(--jg-space-md);
+}
+
+.fund-execution-workbench__create {
+  max-width: var(--jg-layout-form-max-width);
+}
+
+.fund-execution-workbench__submit-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: var(--jg-space-sm);
+}
+
+.fund-execution-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.fund-execution-metrics strong {
+  margin-left: 4px;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.fund-execution-metrics strong.tone-warning {
+  color: var(--jg-color-warning);
+}
+
+.fund-execution-metrics strong.tone-success {
+  color: var(--jg-color-success);
+}
+
+.fund-execution-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.fund-execution-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.fund-execution-mobile-wrap {
+  display: none;
+}
+
 @media (max-width: 720px) {
+  .fund-execution-mobile-wrap {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
+
   .fund-execution-workbench__form-grid,
   .fund-execution-workbench__meta {
     grid-template-columns: minmax(0, 1fr);

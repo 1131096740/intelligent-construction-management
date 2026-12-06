@@ -31,7 +31,14 @@ const coveredExecutionIds = ref<string[]>([]);
 const coverageConfirmed = ref(false);
 const coveragePaymentLabel = (payment: FundRegisteredPayment) => `${payment.code} · ${payment.paidAt} · ¥${payment.amountYuan} · ${payment.registeredByName} · ${payment.openingEvidence}`;
 const coverageOptions = computed(() => (editing.value?.registeredPayments ?? []).map(payment=>({label:coveragePaymentLabel(payment),value:payment.executionId})));
-const availableAmount = (value: string | null) => value === null ? "可用金额待核对" : `¥${value}`;
+function formatYuanWithCommas(value: string) {
+  const trimmed = value.trim();
+  const match = /^(-?)(\d+)(\.\d+)?$/u.exec(trimmed);
+  if (!match) return trimmed;
+  const [, sign, intPart, fracPart = ""] = match;
+  return `${sign}${intPart.replace(/\B(?=(\d{3})+(?!\d))/gu, ",")}${fracPart}`;
+}
+const availableAmount = (value: string | null) => value === null ? "可用金额待核对" : `¥${formatYuanWithCommas(value)}`;
 const lineageOptions = ref<Array<{label:string;value:string}>>([]);
 const today = () => chinaDateOnly();
 const form = reactive({ balanceYuan: "", asOfDate: today(), evidenceReference: "", reconciliationNote: "", reason: "", idempotencyKey: "" });
@@ -60,7 +67,7 @@ const targetMetrics = computed(() => {
 });
 const projectOptions = computed(() => data.value.projects.map(project => ({ label: project.name, value: project.id })));
 const projectName = (source: Pick<FundAccountSource, "projectStatus" | "projectId">) => source.projectStatus === "project" ? data.value.projects.find(project => project.id === source.projectId)?.name ?? "原登记项目" : source.projectStatus === "company_daily" ? "公司日常（不属于项目）" : "项目归属待核对";
-const amount = (value: string | null) => value === null ? "余额待核对（未知）" : `¥${value}`;
+const amount = (value: string | null) => value === null ? "余额待核对（未知）" : `¥${formatYuanWithCommas(value)}`;
 let loadRevision = 0;
 async function load() {
   const ownLoad = ++loadRevision;
@@ -199,19 +206,8 @@ onMounted(load);
 <template>
   <JgWorkbenchShell
     :title="isTargetReview ? '本次余额核对复核' : '资金账户'"
-    :description="isTargetReview
-      ? targetReview?.account?.name
-      : '余额、来源和项目归属分别核对。公共现金不属于任何公司。'"
+    :description="isTargetReview ? targetReview?.account?.name : undefined"
   >
-    <template #actions>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
-        刷新账户
-      </t-button>
-    </template>
     <t-alert
       v-if="error"
       theme="error"
@@ -222,11 +218,6 @@ onMounted(load);
       theme="success"
       :message="success"
     />
-    <t-alert
-      v-if="!isTargetReview || processedTarget"
-      theme="info"
-      :message="data.notice || '未知余额请留空，不填零；已知余额但来源或项目未明可分别标为待核对。'"
-    />
     <FundAccountAdvanceReceipt
       v-if="!isTargetReview"
       :accounts="data.accounts"
@@ -234,50 +225,244 @@ onMounted(load);
       :project-id="typeof route.query.advanceForProject === 'string' ? route.query.advanceForProject : undefined"
       @saved="load"
     />
-    <t-tabs
+    <section
       v-if="!isTargetReview"
-      v-model="activeView"
-      class="fund-accounts__tabs"
+      class="jg-ledger-card fund-accounts-ledger"
     >
-      <t-tab-panel
-        value="cash"
-        label="公共现金"
-      />
-      <t-tab-panel
-        value="company"
-        label="各公司资金"
-      />
-      <t-tab-panel
-        value="transfers"
-        label="资金转款"
-      />
-      <t-tab-panel
-        value="principal-returns"
-        label="待归还本金"
-      />
-      <t-tab-panel
-        value="handover"
-        label="现金保管交接"
-      />
-      <t-tab-panel
-        value="history"
-        label="流水与核对记录"
-      />
-    </t-tabs>
-    <FundAccountTransfers
-      v-if="activeView === 'transfers' && !isTargetReview"
-      :accounts="data.accounts"
-      :projects="data.projects"
-      :account-loading="loading"
-      @refresh-accounts="load"
-    />
-    <FundPrincipalReturns
-      v-if="activeView === 'principal-returns' && !isTargetReview"
-      :accounts="data.accounts"
-      :account-loading="loading"
-      @refresh-accounts="load"
-    />
-    <PublicCashHandoverPanel v-if="activeView === 'handover' && !isTargetReview" />
+      <div class="jg-ledger-card__tabs fund-accounts-ledger__head">
+        <t-tabs
+          v-model="activeView"
+          class="fund-accounts__tabs"
+        >
+          <t-tab-panel
+            value="cash"
+            label="公共现金"
+          />
+          <t-tab-panel
+            value="company"
+            label="各公司资金"
+          />
+          <t-tab-panel
+            value="transfers"
+            label="资金转款"
+          />
+          <t-tab-panel
+            value="principal-returns"
+            label="待归还本金"
+          />
+          <t-tab-panel
+            value="handover"
+            label="现金保管交接"
+          />
+          <t-tab-panel
+            value="history"
+            label="流水与核对记录"
+          />
+        </t-tabs>
+        <details class="fund-accounts__rules-toggle">
+          <summary>核对说明</summary>
+          <p>{{ data.notice || "余额、来源和项目归属分别核对。公共现金不属于任何公司。未知余额请留空，不填零；已知余额但来源或项目未明可分别标为待核对。" }}</p>
+        </details>
+      </div>
+      <div class="fund-accounts-ledger__body">
+        <FundAccountTransfers
+          v-if="activeView === 'transfers'"
+          :accounts="data.accounts"
+          :projects="data.projects"
+          :account-loading="loading"
+          @refresh-accounts="load"
+        />
+        <FundPrincipalReturns
+          v-if="activeView === 'principal-returns'"
+          :accounts="data.accounts"
+          :account-loading="loading"
+          @refresh-accounts="load"
+        />
+        <PublicCashHandoverPanel v-if="activeView === 'handover'" />
+        <div
+          v-if="activeView === 'cash' || activeView === 'company'"
+          class="fund-accounts__cards"
+        >
+          <article
+            v-for="account in shownAccounts"
+            :key="account.scopeKey"
+            class="fund-account-row"
+            :data-account="account.scopeKey"
+          >
+            <header class="fund-account-row__head">
+              <div class="fund-account-row__title">
+                <h3>{{ account.name }}</h3>
+                <span>{{ account.kind === 'public_cash' ? '无所属公司 · ' : '' }}{{ account.custodianLabel }}{{ account.active ? '' : ' · 公司已停用，历史继续保留' }}</span>
+              </div>
+              <div class="fund-accounts__actions">
+                <t-button
+                  v-if="account.canRegisterOpening"
+                  theme="primary"
+                  size="small"
+                  @click="open(account, 'opening')"
+                >
+                  登记期初
+                </t-button>
+                <t-button
+                  v-if="account.canRequestCorrection"
+                  variant="outline"
+                  size="small"
+                  @click="open(account, 'correction')"
+                >
+                  核对更正余额
+                </t-button>
+              </div>
+            </header>
+            <div class="fund-account-row__metrics">
+              <div class="fund-account-metric">
+                <span>系统登记余额</span>
+                <strong class="fund-account-metric__balance jg-amount">{{ amount(account.balanceYuan) }}</strong>
+              </div>
+              <div class="fund-account-metric">
+                <span>最近核对</span>
+                <strong class="jg-mono-code">{{ account.asOfDate || '尚未登记' }}</strong>
+              </div>
+            </div>
+            <p
+              v-if="account.history.some(row => row.status === 'pending_review')"
+              class="fund-account-row__warn"
+            >
+              有待复核更正，当前余额仍按原有效登记显示
+            </p>
+            <div class="fund-account-row__details">
+              <div
+                v-if="account.projectBalances.length"
+                class="fund-account-breakdown"
+              >
+                <h4>项目归属金额</h4>
+                <ul class="fund-accounts__sources">
+                  <li
+                    v-for="(project, index) in account.projectBalances"
+                    :key="index"
+                    class="fund-accounts__source-row"
+                  >
+                    <span>{{ projectName(project) }}</span>
+                    <strong class="jg-amount">{{ availableAmount(project.amountYuan) }}</strong>
+                  </li>
+                </ul>
+              </div>
+              <div class="fund-account-breakdown">
+                <h4>来源与项目归属</h4>
+                <p
+                  v-if="account.sources.length === 0"
+                  class="fund-account-row__muted"
+                >
+                  {{ account.balanceYuan === null ? '余额未知，来源金额暂不登记' : Number(account.balanceYuan) === 0 ? '已核余额为零，无来源金额' : '尚无可查看的来源金额' }}
+                </p>
+                <ul
+                  v-else
+                  class="fund-accounts__sources"
+                >
+                  <li
+                    v-for="(source, index) in account.sources"
+                    :key="source.id || index"
+                    class="fund-accounts__source-row"
+                  >
+                    <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}<span v-if="source.originalContributorName !== undefined"> · 原到账出资方：{{ source.originalContributorName || '待核对' }}</span><span v-if="source.pendingAllocation">（原核对 ¥{{ source.reconciledAmountYuan }}，实付分摊待核对）</span></span>
+                    <strong class="jg-amount">{{ availableAmount(source.amountYuan) }}</strong>
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p
+              v-if="account.unallocatedPaymentAmountYuan && account.unallocatedPaymentAmountYuan !== '0.0000'"
+              class="fund-account-row__warn"
+            >
+              已扣实付 ¥{{ account.unallocatedPaymentAmountYuan }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
+            </p>
+            <p class="fund-account-row__note">
+              来源金额是同一余额的归属快照，不是另一份账户余额或新到账。
+            </p>
+          </article>
+        </div>
+        <section
+          v-else-if="activeView === 'history'"
+          class="fund-accounts__history"
+          aria-label="登记流水与核对记录"
+        >
+          <p
+            v-if="history.length === 0"
+            class="fund-account-row__muted"
+          >
+            尚无期初或余额核对登记；这不代表真实账户没有资金。
+          </p>
+          <article
+            v-for="entry in history"
+            :key="entry.row.id"
+            class="fund-account-row"
+          >
+            <header class="fund-account-row__head">
+              <div class="fund-account-row__title">
+                <h3>{{ entry.account.name }}</h3>
+                <span>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记' })[entry.row.kind] }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</span>
+              </div>
+              <strong class="fund-account-history__amount">{{ amount(entry.row.balanceYuan) }}</strong>
+            </header>
+            <p class="fund-account-row__muted">
+              核对日期 {{ entry.row.asOfDate }} · 依据：{{ entry.row.evidenceReference }}
+            </p>
+            <p v-if="entry.row.reconciliationNote">核对说明：{{ entry.row.reconciliationNote }}</p>
+            <p v-if="entry.row.reason">原因：{{ entry.row.reason }}</p>
+            <p class="fund-account-row__muted">
+              登记人：{{ entry.row.createdByName || '原登记人员' }} · {{ entry.row.confirmedByName ? `核对人：${entry.row.confirmedByName}` : entry.row.status === 'pending_review' ? entry.row.pendingConfiguration ? '财务主管待配置，保留原登记等待补岗复核' : '等待复核' : entry.row.status === 'returned' ? '本次已退回' : '本次已撤回' }}
+            </p>
+            <p
+              v-if="entry.row.confirmedAt"
+              class="fund-account-row__muted"
+            >
+              核对登记时间（北京）：{{ chinaDateTimeInput(new Date(entry.row.confirmedAt)) }}
+            </p>
+            <p
+              v-if="entry.row.closeReason"
+              class="fund-account-row__warn"
+            >
+              {{ entry.row.status === 'returned' ? '退回' : '撤回' }}原因：{{ entry.row.closeReason }} · 处理人：{{ entry.row.closedByName }}
+            </p>
+            <p v-if="entry.row.reviewNote">
+              复核结论：{{ entry.row.reviewNote }}
+            </p>
+            <div class="fund-accounts__actions">
+              <t-button
+                variant="text"
+                size="small"
+                @click="openEvidence(entry.row)"
+              >
+                查看核对及签批凭据
+              </t-button>
+              <t-button
+                v-if="entry.row.canConfirm"
+                variant="text"
+                size="small"
+                @click="$router.push('/委托台账')"
+              >
+                临时委托复核
+              </t-button>
+              <t-button
+                v-if="entry.row.canConfirm"
+                theme="primary"
+                size="small"
+                @click="openReview(entry.row)"
+              >
+                复核余额更正
+              </t-button>
+              <t-button
+                v-if="entry.row.canWithdraw"
+                variant="outline"
+                size="small"
+                @click="openWithdrawal(entry.row)"
+              >
+                撤回本次更正
+              </t-button>
+            </div>
+          </article>
+        </section>
+      </div>
+    </section>
     <t-card
       v-if="processedTarget"
       title="本次办理已完成"
@@ -367,90 +552,12 @@ onMounted(load);
         处理原因：{{ targetReview.closeReason }} · {{ targetReview.closedByName }}
       </p>
     </section>
-    <div
-      v-if="activeView === 'cash' || activeView === 'company'"
-      class="fund-accounts__cards"
-    >
-      <t-card
-        v-for="account in shownAccounts"
-        :key="account.scopeKey"
-        :title="account.name"
-        :data-account="account.scopeKey"
-      >
-        <p>{{ account.kind === 'public_cash' ? '无所属公司 · ' : '' }}{{ account.custodianLabel }}{{ account.active ? '' : ' · 公司已停用，历史继续保留' }}</p>
-        <BusinessStatusSummary
-          :items="[
-            { label: '系统登记余额', value: amount(account.balanceYuan) },
-            { label: '最近核对', value: account.asOfDate || '尚未登记' }
-          ]"
-          appearance="metrics"
-        />
-        <p v-if="account.history.some(row => row.status === 'pending_review')">
-          有待复核更正，当前余额仍按原有效登记显示
-        </p>
-        <div class="fund-accounts__actions">
-          <t-button
-            v-if="account.canRegisterOpening"
-            @click="open(account, 'opening')"
-          >
-            登记期初
-          </t-button>
-          <t-button
-            v-if="account.canRequestCorrection"
-            variant="outline"
-            @click="open(account, 'correction')"
-          >
-            核对更正余额
-          </t-button>
-        </div>
-        <h3 v-if="account.projectBalances.length">项目归属金额</h3>
-        <ul v-if="account.projectBalances.length" class="fund-accounts__sources">
-          <li
-            v-for="(project, index) in account.projectBalances"
-            :key="index"
-          >
-            {{ projectName(project) }}：{{ availableAmount(project.amountYuan) }}
-          </li>
-        </ul>
-        <h3>来源与项目归属</h3>
-        <p v-if="account.sources.length === 0">
-          {{ account.balanceYuan === null ? '余额未知，来源金额暂不登记' : Number(account.balanceYuan) === 0 ? '已核余额为零，无来源金额' : '尚无可查看的来源金额' }}
-        </p>
-        <ul
-          v-else
-          class="fund-accounts__sources"
-        >
-          <li
-            v-for="(source, index) in account.sources"
-            :key="source.id || index"
-          >
-            {{ availableAmount(source.amountYuan) }}<span v-if="source.pendingAllocation">（原核对 ¥{{ source.reconciledAmountYuan }}，实付分摊待核对）</span> · {{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }} · {{ projectName(source) }}<span v-if="source.originalContributorName !== undefined"> · 原到账出资方：{{ source.originalContributorName || '待核对' }}</span>
-          </li>
-        </ul>
-        <p v-if="account.unallocatedPaymentAmountYuan && account.unallocatedPaymentAmountYuan !== '0.0000'">
-          已扣实付 ¥{{ account.unallocatedPaymentAmountYuan }} 的来源分摊待核对；账户余额已扣减，不会再向各来源重复扣款。
-        </p>
-        <p>来源金额是同一余额的归属快照，不是另一份账户余额或新到账。</p>
-      </t-card>
-    </div>
     <section
-      v-else-if="activeView === 'history' && !processedTarget && (!isTargetReview || history.length)"
+      v-if="isTargetReview && !processedTarget && history.length"
       class="fund-accounts__cards"
-      aria-label="登记流水与核对记录"
+      aria-label="原有效登记"
     >
-      <h2 v-if="isTargetReview">
-        原有效登记
-      </h2>
-      <t-button
-        v-if="!isTargetReview"
-        variant="outline"
-        @click="$router.push('/统一资金办理工作台')"
-      >
-        查看付款事项与实付流水
-      </t-button>
-      <p v-if="history.length === 0">
-        尚无期初或余额核对登记；这不代表真实账户没有资金。
-      </p>
+      <h2>原有效登记</h2>
       <t-card
         v-for="entry in history"
         :key="entry.row.id"
@@ -458,44 +565,7 @@ onMounted(load);
       >
         <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记' })[entry.row.kind] }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
         <p>{{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }}</p>
-        <p>依据：{{ entry.row.evidenceReference }}</p><p>核对说明：{{ entry.row.reconciliationNote }}</p><p>原因：{{ entry.row.reason }}</p>
-        <p>登记人：{{ entry.row.createdByName || '原登记人员' }} · {{ entry.row.confirmedByName ? `核对人：${entry.row.confirmedByName}` : entry.row.status === 'pending_review' ? entry.row.pendingConfiguration ? '财务主管待配置，保留原登记等待补岗复核' : '等待复核' : entry.row.status === 'returned' ? '本次已退回' : '本次已撤回' }}</p>
-        <p v-if="entry.row.confirmedAt">
-          核对登记时间（北京）：{{ chinaDateTimeInput(new Date(entry.row.confirmedAt)) }}
-        </p>
-        <p v-if="entry.row.closeReason">
-          {{ entry.row.status === 'returned' ? '退回' : '撤回' }}原因：{{ entry.row.closeReason }} · 处理人：{{ entry.row.closedByName }}
-        </p>
-        <t-button
-          v-if="!isTargetReview"
-          variant="text"
-          @click="openEvidence(entry.row)"
-        >
-          查看核对及签批凭据
-        </t-button>
-        <t-button
-          v-if="entry.row.canConfirm && !isTargetReview"
-          variant="text"
-          @click="$router.push('/委托台账')"
-        >
-          临时委托复核
-        </t-button>
-        <p v-if="entry.row.reviewNote">
-          复核结论：{{ entry.row.reviewNote }}
-        </p>
-        <t-button
-          v-if="entry.row.canConfirm"
-          @click="openReview(entry.row)"
-        >
-          复核余额更正
-        </t-button>
-        <t-button
-          v-if="entry.row.canWithdraw"
-          variant="outline"
-          @click="openWithdrawal(entry.row)"
-        >
-          撤回本次更正
-        </t-button>
+        <p>依据：{{ entry.row.evidenceReference }}</p>
       </t-card>
     </section>
     <t-dialog
@@ -810,14 +880,224 @@ onMounted(load);
 </template>
 
 <style scoped>
-.fund-accounts__tabs { margin-top: var(--jg-space-lg); }
-.fund-accounts__cards, .fund-accounts__form { display: grid; gap: var(--jg-space-lg); margin-top: var(--jg-space-lg); min-width: 0; }
-.fund-accounts__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
-.fund-accounts__sources { padding-left: var(--jg-space-lg); }
-.fund-accounts__review { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.fund-accounts__review h2, .fund-accounts__review p { margin: 0; }
-.fund-accounts__review h2 { font-size: var(--jg-font-size-section-title); }
-.fund-accounts__payment { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-sm); }
-.fund-accounts__payment strong { overflow-wrap: anywhere; }
-p, li { overflow-wrap: anywhere; }
+.fund-accounts-ledger__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.fund-accounts__tabs {
+  min-width: 0;
+}
+
+.fund-accounts__tabs :deep(.t-tabs__header) {
+  background: transparent;
+}
+
+.fund-accounts__tabs :deep(.t-tabs__nav-container::after) {
+  display: none;
+}
+
+.fund-accounts__rules-toggle {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.fund-accounts__rules-toggle summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.fund-accounts__rules-toggle p {
+  margin: var(--jg-space-xs) 0 var(--jg-space-sm);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.fund-accounts-ledger__body {
+  padding: var(--jg-space-md);
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.fund-accounts__cards,
+.fund-accounts__history,
+.fund-accounts__form {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.fund-account-row {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  min-width: 0;
+}
+
+.fund-account-row__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.fund-account-row__title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fund-account-row__title h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.fund-account-row__title span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fund-account-row__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.fund-account-metric {
+  display: grid;
+  gap: 2px;
+}
+
+.fund-account-metric span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fund-account-metric strong,
+.fund-account-history__amount {
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-bold);
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.fund-account-metric__balance {
+  font-size: 22px;
+  color: var(--jg-color-brand);
+}
+
+.fund-account-row__details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.fund-account-breakdown {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
+  display: grid;
+  align-content: start;
+  gap: var(--jg-space-xs);
+}
+
+.fund-account-row__details h4 {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-secondary);
+}
+
+.fund-account-row__warn {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-warning);
+}
+
+.fund-account-row__muted,
+.fund-account-row__note {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.fund-accounts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+.fund-accounts__sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.fund-accounts__source-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-xs) 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.fund-accounts__source-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.fund-accounts__source-row strong {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.fund-accounts__review {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.fund-accounts__review h2,
+.fund-accounts__review p {
+  margin: 0;
+}
+
+.fund-accounts__review h2 {
+  font-size: var(--jg-font-size-section-title);
+}
+
+.fund-accounts__payment {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.fund-accounts__payment strong {
+  overflow-wrap: anywhere;
+}
+
+p,
+li {
+  overflow-wrap: anywhere;
+}
 </style>

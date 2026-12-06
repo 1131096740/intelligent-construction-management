@@ -60,20 +60,17 @@
         theme="error"
         :message="message"
       />
-      <div class="account-actions">
+      <div
+        v-if="application && (application.mustChangePassword || application.status === 'returned')"
+        class="account-actions"
+      >
         <t-button
-          v-if="application && (application.mustChangePassword || application.status === 'returned')"
+          theme="primary"
           type="submit"
+          block
           :loading="busy"
         >
           {{ application.mustChangePassword ? '保存本人密码' : '修改后重新提交' }}
-        </t-button>
-        <t-button
-          variant="outline"
-          :loading="busy"
-          @click="load"
-        >
-          刷新审核结果
         </t-button>
       </div>
     </form>

@@ -93,9 +93,19 @@ interface ExecutionAttempt {
 
 class StaleApplicationOperationError extends Error {}
 
+const props = defineProps<{ workbenchAction?: "register" | "record" }>();
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const paymentWorkbenchReturn = computed(() => ({
+  path: "/付款工作台",
+  query: {
+    ...(props.workbenchAction === "record" ? { view: "paid" } : {}),
+    project: route.query.project,
+    kind: route.query.kind,
+    search: route.query.search
+  }
+}));
 const spotProcurementPaymentCapability = ref<SpotProcurementPaymentDetailReadModel | null>(null);
 const detail = ref<SpotProcurementPaymentDetailReadModel | null>(null);
 const loading = ref(false);
@@ -206,6 +216,7 @@ let executionFocusTimeout: number | null = null;
 const paymentId = computed(() => typeof route.params.paymentId === "string" ? route.params.paymentId : "");
 const payment = computed(() => detail.value?.payment ?? null);
 const isRealPayment = computed(() => payment.value?.form === "real_payment");
+const canRegisterInWorkbench = computed(() => isRealPayment.value && actionEnabled("record_execution"));
 const reviewRequiresSelfReviewConfirmation = computed(() =>
   spotProcurementPaymentCapability.value?.availableActions.some(
     (action) =>
@@ -275,6 +286,7 @@ const currentTaskSummary = computed(() => ({
 watch(
   () => route.query.tab,
   (tab) => {
+    if (props.workbenchAction) return;
     const normalized = resolveSpotPaymentDetailTab(tab);
     activeTab.value = normalized;
     const raw = Array.isArray(tab) ? tab[0] : tab;
@@ -344,6 +356,7 @@ function actionLabel(key: string) {
 
 function showSuccess(message: string) { actionState.value = "success"; actionMessage.value = message; }
 function showError(error: unknown, fallback: string) { actionState.value = "error"; actionMessage.value = formatUnknownApiError(error, fallback); }
+
 function stopStaleApplicationOperation() {
   showError(new Error("页面已切换到另一张付款申请，原操作已停止，请在当前单据重新办理。"), "原付款申请操作已停止");
 }
@@ -508,7 +521,7 @@ async function saveApplicationDraft(
     assertCurrentApplicationOperation(operationToken, operationPaymentId);
     clearLocalApplicationDraft(operationPaymentId);
     applicationLocalDraftNotice.value = "";
-    showSuccess("A5 付款申请草稿已保存，审批金额已按付款材料重新计算。");
+    showSuccess("付款申请草稿已保存，审批金额已按付款材料重新计算。");
     await loadDetail();
     assertCurrentApplicationOperation(operationToken, operationPaymentId);
     if (exitAfterSave) {
@@ -1385,10 +1398,10 @@ async function submitExecution(payload: PaymentExecutionSubmitPayload) {
     if (attempt.registeredFunding) forgetRegisteredAttempt(operationPaymentId);
     resetExecutionAttempt();
     executionVisible.value = false;
-    showSuccess("实际付款与凭证已登记。累计实付和剩余待付已按服务端事实刷新。");
+    showSuccess(props.workbenchAction ? "实际付款与凭证已登记。" : "实际付款与凭证已登记。累计实付和剩余待付已按服务端事实刷新。");
     await loadDetail();
     if (paymentId.value !== operationPaymentId) return;
-    await selectPaymentTab("executions");
+    if (!props.workbenchAction) await selectPaymentTab("executions");
     await restoreExecutionTriggerFocus();
   } catch (error) {
     if (paymentId.value !== operationPaymentId) return;
@@ -1907,15 +1920,47 @@ watch(
   },
   { immediate: true }
 );
+watch(() => auth.user?.id, () => {
+  if (!props.workbenchAction || !paymentId.value) return;
+  detail.value = null;
+  actionMessage.value = "";
+  void loadDetail();
+});
+let openedWorkbenchExecutionScope = "";
+watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => payment.value?.id, canRegisterInWorkbench],
+  ([action, id, actorId, loadedPaymentId, allowed]) => {
+    if (action !== "register") {
+      openedWorkbenchExecutionScope = "";
+      if (action === "record") resetExecutionEditorState();
+      return;
+    }
+    const scope = `${id}:${actorId}`;
+    if (!actorId || loadedPaymentId !== id || scope === openedWorkbenchExecutionScope || !allowed) return;
+    openedWorkbenchExecutionScope = scope;
+    openExecution();
+  }, { flush: "post" });
 </script>
 
 <template>
-  <section class="spot-payment-detail">
+  <section
+    class="spot-payment-detail"
+    :class="{ 'jg-responsive-flow spot-payment-detail--workbench': workbenchAction }"
+  >
+    <div v-if="workbenchAction" class="jg-responsive-actions">
+      <router-link :to="paymentWorkbenchReturn">返回付款工作台</router-link>
+    </div>
+    <t-alert
+      v-if="workbenchAction && actionMessage"
+      :theme="actionState"
+      :message="actionMessage"
+      closable
+      @close="actionMessage = ''"
+    />
     <BusinessFeedback
       v-if="loading && !detail"
       state="loading"
       title="正在读取付款申请"
-      description="系统正在读取 A5 付款申请、审批、实付和归档事实。"
+      description="系统正在读取付款申请、审批、实付和归档记录。"
     />
     <BusinessFeedback
       v-else-if="loadError"
@@ -1926,7 +1971,103 @@ watch(
       @action="loadDetail"
     />
     <template v-else-if="detail && payment">
-      <header class="payment-detail-header">
+      <template v-if="workbenchAction">
+        <header class="payment-detail-header">
+          <div class="payment-detail-header__main">
+            <div class="payment-detail-header__identifier">零星材料付款 · {{ payment.code }}</div>
+            <div class="payment-detail-header__title-row">
+              <h1>{{ workbenchAction === 'record' ? '付款记录' : '登记实际付款' }}</h1>
+              <BusinessStatusText :text="payment.statusLabel" :semantic="spotPaymentStatusSemantic(payment.status)" />
+            </div>
+          </div>
+          <div class="payment-detail-header__actions">
+            <router-link :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }">查看业务原单</router-link>
+            <t-button
+              v-if="workbenchAction === 'register' && canRegisterInWorkbench && !executionVisible"
+              theme="primary"
+              @click="openExecution($event.currentTarget as HTMLElement)"
+            >
+              {{ executionAttempt ? '核对原实际付款' : '登记实际付款' }}
+            </t-button>
+          </div>
+        </header>
+        <dl class="detail-grid payment-facts payment-workbench-facts">
+          <div><dt>项目</dt><dd>{{ payment.project.name }}</dd></div>
+          <div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? '待核对' }}</dd></div>
+          <div v-if="workbenchAction === 'register' && detail.originalDebtorCompanyName">
+            <dt>原债公司</dt><dd>{{ detail.originalDebtorCompanyName }}</dd>
+          </div>
+          <div><dt>累计实付</dt><dd>{{ money(payment.actualPaidAmountCents) }}</dd></div>
+          <div v-if="payment.refundAmountCents && payment.refundAmountCents !== '0'"><dt>累计退款</dt><dd>{{ money(payment.refundAmountCents) }}</dd></div>
+          <div v-if="payment.refundAmountCents && payment.refundAmountCents !== '0'"><dt>净实付</dt><dd>{{ money(payment.netPaidAmountCents) }}</dd></div>
+          <div><dt>剩余待付</dt><dd>{{ money(payment.remainingAmountCents) }}</dd></div>
+        </dl>
+      </template>
+      <PaymentExecutionDrawer
+        v-if="workbenchAction !== 'record'"
+        :visible="executionVisible"
+        :inline="workbenchAction === 'register'"
+        :busy="actionBusy"
+        :error="executionError"
+        :remaining-amount-cents="payment.remainingAmountCents"
+        :payment-methods="detail.paymentMethods ?? []"
+        :payment-channels="detail.paymentChannels ?? []"
+        :existing-executions="detail.executions"
+        :locked-attempt="executionLockedAttempt"
+        :registered-attempt="Boolean(executionAttempt?.registeredFunding)"
+        @close="closeExecution"
+        @submit="submitExecution"
+        @reset-attempt="resetExecutionAttempt"
+      >
+        <template #funding="{paidAt}">
+          <template v-if="canChooseRegisteredFunding">
+            <t-checkbox v-model="registeredFundingMode" @change="registeredFundingMode && loadFundingAccounts()">
+              使用已登记公司账户
+            </t-checkbox>
+            <template v-if="registeredFundingMode">
+              <p v-if="!workbenchAction">原债公司：{{ detail.originalDebtorCompanyName }}</p>
+              <label><span>实际付款账户</span><t-select v-model="fundingScopeKey"
+                :loading="fundingLoading"
+                :options="payerAccountOptions(paidAt).map(account => ({label: account.name, value: account.scopeKey}))"
+                placeholder="选择适用于付款日期的登记账户"
+              /></label>
+              <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
+              <label v-for="source in (fundingAccount ? eligibleFundingSources(fundingAccount) : [])" :key="source.id">
+                <span>{{ source.sourceName ?? "已核对资金" }} · 可用 ¥{{ source.amountYuan }}</span>
+                <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
+              </label>
+            </template>
+          </template>
+        </template>
+        <template #funding-confirmation>
+          <p v-if="registeredFundingMode">
+            原债公司：{{ detail.originalDebtorCompanyName }}<br>
+            实际付款公司：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}
+          </p>
+        </template>
+      </PaymentExecutionDrawer>
+
+      <section v-if="workbenchAction" class="detail-panel payment-workbench-history" aria-labelledby="spot-payment-records-title">
+        <h2 id="spot-payment-records-title" class="payment-workbench-records-title">实际付款明细</h2>
+        <ul v-if="detail.executions.length" class="payment-workbench-records">
+          <li v-for="record in detail.executions" :key="record.id">
+            <dl>
+              <div><dt>实付金额</dt><dd><strong>{{ money(record.amountCents) }}</strong></dd></div>
+              <div><dt>付款时间</dt><dd>{{ dateTime(record.paidAt) }}</dd></div>
+              <div>
+                <dt>付款凭证</dt>
+                <dd>{{ record.vouchers?.length ? `已关联 ${record.vouchers.length} 份` : record.voucherFileId ? '已关联 1 份' : '凭证待核对' }}</dd>
+                <dd v-if="record.voucherFileName">{{ record.voucherFileName }}</dd>
+              </div>
+              <div><dt>付款方式</dt><dd>{{ record.paymentMethodLabel }}</dd></div>
+              <div><dt>实际付款公司</dt><dd>{{ record.actualPayerCompanyName ?? '待核对' }}</dd></div>
+              <div><dt>状态</dt><dd><BusinessStatusText :text="record.active ? '有效' : '已作废'" :semantic="record.active ? 'success' : 'danger'" /></dd></div>
+            </dl>
+          </li>
+        </ul>
+        <t-empty v-else description="暂无实际付款记录" />
+      </section>
+      <header v-if="!workbenchAction" class="payment-detail-header">
         <div class="payment-detail-header__main">
           <div class="payment-detail-header__identifier">
             <span>{{ payment.code }}</span>
@@ -1948,19 +2089,14 @@ watch(
         <div class="payment-detail-header__actions">
           <t-button
             variant="outline"
-            :loading="loading"
-            @click="loadDetail"
-          >
-            刷新
-          </t-button><t-button
-            variant="outline"
-            @click="router.push('/零星材料付款工作台')"
+            size="small"
+            @click="router.push('/付款工作台/零星材料')"
           >
             返回工作台
           </t-button>
         </div>
       </header>
-      <dl class="detail-grid payment-facts">
+      <dl v-if="!workbenchAction" class="detail-grid payment-facts">
         <div v-if="isRealPayment">
           <dt>收款对象</dt><dd>{{ payment.payee?.name ?? payment.payeeName ?? "待填写" }}</dd>
         </div>
@@ -1973,26 +2109,27 @@ watch(
         </div>
       </dl>
       <t-alert
-        v-if="actionMessage"
+        v-if="!workbenchAction && actionMessage"
         :theme="actionState"
         :message="actionMessage"
         closable
         @close="actionMessage = ''"
       />
       <t-alert
-        v-if="!isRealPayment"
+        v-if="!workbenchAction && !isRealPayment"
         theme="warning"
         title="历史付款单据"
-        message="此记录保留原历史口径供查阅。新的 A5 付款申请不再使用供应商余额抵扣或结构化票据字段。"
+        message="此记录保留历史格式供查阅。新的付款申请不再使用供应商余额抵扣或旧版票据字段。"
       />
       <JgDetailTabs
+        v-if="!workbenchAction"
         :model-value="activeTab"
         :tabs="spotPaymentDetailTabs"
         @update:model-value="selectPaymentTab"
       />
 
       <section
-        v-if="activeTab === 'current'"
+        v-if="!workbenchAction && activeTab === 'current'"
         class="detail-panel"
       >
         <PaymentCurrentTaskPanel
@@ -2055,10 +2192,10 @@ watch(
       </section>
 
       <section
-        v-else-if="activeTab === 'application'"
+        v-else-if="!workbenchAction && activeTab === 'application'"
         class="detail-panel"
       >
-        <header><h2>付款申请</h2><p>展示 A5 冻结申请事实、材料、渠道与依据；采购申请不填写价格。</p></header>
+        <header><h2>付款申请</h2><p>展示已提交的付款申请内容、材料、收款账户与依据；采购申请阶段不填写价格。</p></header>
         <dl class="detail-grid">
           <div><dt>付款类型</dt><dd>{{ payment.paymentTypeLabel ?? "—" }}</dd></div><div><dt>实际商户</dt><dd>{{ payment.merchantName ?? "待填写" }}</dd></div><div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? "待填写" }}</dd></div><div><dt>主收款渠道</dt><dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd></div><div><dt>我方付款主体</dt><dd>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</dd></div><div><dt>商户/收款差异</dt><dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd></div>
         </dl>
@@ -2110,7 +2247,7 @@ watch(
       </section>
 
       <section
-        v-else-if="activeTab === 'approval'"
+        v-else-if="!workbenchAction && activeTab === 'approval'"
         class="detail-panel"
       >
         <header><h2>审批进度</h2><p>展示节点、人员、时间、结果、意见以及退回后重新提交的完整历史。</p></header>
@@ -2191,7 +2328,7 @@ watch(
       </section>
 
       <section
-        v-else-if="activeTab === 'executions'"
+        v-else-if="!workbenchAction && activeTab === 'executions'"
         class="detail-panel"
       >
         <header><h2>实际付款与凭证</h2><p>审批通过不代表已付款；此处仅展示实付、退款、净付、剩余与逐笔凭证事实。</p></header>
@@ -2246,7 +2383,7 @@ watch(
       </section>
 
       <section
-        v-else-if="activeTab === 'fulfillment'"
+        v-else-if="!workbenchAction && activeTab === 'fulfillment'"
         class="detail-panel"
       >
         <section>
@@ -2281,26 +2418,26 @@ watch(
       </section>
 
       <section
-        v-else-if="activeTab === 'archives'"
+        v-else-if="!workbenchAction && activeTab === 'archives'"
         class="detail-panel"
       >
-        <header><h2>归档资料</h2><p>展示不可变 A5 审批文件、A4 采购来源、PDF 与追加归档包。</p></header>
+        <header><h2>归档资料</h2><p>展示付款审批文件、关联采购原单、PDF 与补充归档材料。</p></header>
         <section>
-          <header><h3>关联采购原单</h3><p>以 A4 提交时内容和采购材料为准，不与 A5 付款材料、价格或票据条件混合。</p></header>
+          <header><h3>关联采购原单</h3><p>以采购申请提交时内容和材料为准，不与付款材料、价格或票据条件混合。</p></header>
           <dl class="detail-grid">
-            <div><dt>A4 申请编号 / 版本</dt><dd>{{ payment.procurement.code }} / V{{ detail.procurementVersion.versionNo }}</dd></div>
+            <div><dt>关联采购单号</dt><dd>{{ payment.procurement.code }}</dd></div>
             <div><dt>采购项目</dt><dd>{{ payment.project.name }}</dd></div>
             <div><dt>采购事由</dt><dd>{{ detail.procurementVersion.reason || "—" }}</dd></div>
             <div><dt>采购备注</dt><dd>{{ detail.procurementVersion.note || "—" }}</dd></div>
             <div>
-              <dt>A4 审批状态</dt><dd>
+              <dt>采购审批状态</dt><dd>
                 <BusinessStatusText
                   :text="detail.procurementVersion.statusLabel"
                   :semantic="detail.procurementVersion.status === 'approved' ? 'success' : 'neutral'"
                 />
               </dd>
             </div>
-            <div><dt>A4 审批时间</dt><dd>{{ dateTime(detail.procurementVersion.approvedAt) }}</dd></div>
+            <div><dt>采购审批时间</dt><dd>{{ dateTime(detail.procurementVersion.approvedAt) }}</dd></div>
           </dl>
           <t-table
             class="jg-table-region jg-table-region--standard"
@@ -2321,7 +2458,7 @@ watch(
             </template>
           </t-table><t-empty
             v-else
-            description="暂无可读取的 A4 冻结材料明细"
+            description="暂无关联的采购材料明细"
           />
           <div class="action-buttons">
             <t-button
@@ -2335,9 +2472,9 @@ watch(
         </section>
         <dl class="detail-grid">
           <div>
-            <dt>A5 审批文件</dt><dd>
+            <dt>付款审批文件</dt><dd>
               <BusinessStatusText
-                :text="detail.approvalOriginal ? `已冻结于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
+                :text="detail.approvalOriginal ? `已留档于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
                 :semantic="detail.approvalOriginal ? 'success' : 'neutral'"
               />
             </dd>
@@ -2380,11 +2517,12 @@ watch(
           </template>
         </t-table><t-empty
           v-else
-          description="暂无付款归档版本"
+          description="暂无付款归档文件"
         />
       </section>
 
       <t-dialog
+        v-if="!workbenchAction"
         v-model:visible="payerVisible"
         header="维护我方付款主体"
         width="min(620px, 94vw)"
@@ -2426,67 +2564,26 @@ watch(
         </div>
       </t-dialog>
 
-      <PaymentApprovalDrawer
-        v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
-        :visible="approvalVisible"
-        :busy="actionBusy"
-        :error="approvalError"
-        :approval-amount-text="money(payment.approvalAmountCents)"
-        :payer-company-name="payment.payerCompanyName ?? '尚未确定付款主体'"
-        :payee-name="payment.payee?.name ?? payment.payeeName ?? '尚未填写收款对象'"
-        :approve-destination="approvalApproveDestination"
-        :return-destination="approvalReturnDestination"
-        :requires-self-review-confirmation="reviewRequiresSelfReviewConfirmation"
-        @close="closeApproval"
-        @approve="confirmA5PaymentApprove"
-        @return-to-applicant="confirmA5PaymentReturn"
-      />
-
-      <PaymentExecutionDrawer
-        :visible="executionVisible"
-        :busy="actionBusy"
-        :error="executionError"
-        :remaining-amount-cents="payment.remainingAmountCents"
-        :payment-methods="detail.paymentMethods ?? []"
-        :payment-channels="detail.paymentChannels ?? []"
-        :existing-executions="detail.executions"
-        :locked-attempt="executionLockedAttempt"
-        :registered-attempt="Boolean(executionAttempt?.registeredFunding)"
-        @close="closeExecution"
-        @submit="submitExecution"
-        @reset-attempt="resetExecutionAttempt"
-      >
-        <template #funding="{paidAt}">
-          <template v-if="canChooseRegisteredFunding">
-            <t-checkbox v-model="registeredFundingMode" @change="registeredFundingMode && loadFundingAccounts()">
-              使用已登记公司账户
-            </t-checkbox>
-            <template v-if="registeredFundingMode">
-              <p>原债公司：{{ detail.originalDebtorCompanyName }}</p>
-              <label><span>实际付款账户</span><t-select v-model="fundingScopeKey"
-                :loading="fundingLoading"
-                :options="payerAccountOptions(paidAt).map(account => ({label: account.name, value: account.scopeKey}))"
-                placeholder="选择适用于付款日期的登记账户"
-              /></label>
-              <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
-              <label v-for="source in (fundingAccount ? eligibleFundingSources(fundingAccount) : [])" :key="source.id">
-                <span>{{ source.sourceName ?? "已核对资金" }} · 可用 ¥{{ source.amountYuan }}</span>
-                <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
-              </label>
-            </template>
-          </template>
-        </template>
-        <template #funding-confirmation>
-          <p v-if="registeredFundingMode">
-            原债公司：{{ detail.originalDebtorCompanyName }}<br>
-            实际付款公司：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}
-          </p>
-        </template>
-      </PaymentExecutionDrawer>
-
+      <template v-if="!workbenchAction">
+        <PaymentApprovalDrawer
+          v-if="isRealPayment && paymentReviewActionEnabled('review_approval')"
+          :visible="approvalVisible"
+          :busy="actionBusy"
+          :error="approvalError"
+          :approval-amount-text="money(payment.approvalAmountCents)"
+          :payer-company-name="payment.payerCompanyName ?? '尚未确定付款主体'"
+          :payee-name="payment.payee?.name ?? payment.payeeName ?? '尚未填写收款对象'"
+          :approve-destination="approvalApproveDestination"
+          :return-destination="approvalReturnDestination"
+          :requires-self-review-confirmation="reviewRequiresSelfReviewConfirmation"
+          @close="closeApproval"
+          @approve="confirmA5PaymentApprove"
+          @return-to-applicant="confirmA5PaymentReturn"
+        />
+      </template>
 
       <SensitiveActionDialog
-        v-if="!isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_approve'"
+        v-if="!workbenchAction && !isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_approve'"
         v-model="confirmation.visible"
         :title="confirmation.title"
         :description="confirmation.description"
@@ -2515,7 +2612,7 @@ watch(
       </SensitiveActionDialog>
 
       <SensitiveActionDialog
-        v-if="!isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_return'"
+        v-if="!workbenchAction && !isRealPayment && paymentReviewActionEnabled('review_approval') && confirmation.kind === 'review_return'"
         v-model="confirmation.visible"
         :title="confirmation.title"
         :description="confirmation.description"
@@ -2557,7 +2654,7 @@ watch(
       </SensitiveActionDialog>
 
       <SensitiveActionDialog
-        v-if="confirmation.kind !== 'review_approve' && confirmation.kind !== 'review_return'"
+        v-if="!workbenchAction && confirmation.kind !== 'review_approve' && confirmation.kind !== 'review_return'"
         v-model="confirmation.visible"
         :title="confirmation.title"
         :description="confirmation.description"
@@ -2573,11 +2670,12 @@ watch(
       />
     </template>
     <DutySmsStatusPanel
-      v-if="payment?.id && detail?.availableActions.some(action => action.key === 'record_execution' && action.enabled)"
+      v-if="!workbenchAction && payment?.id && detail?.availableActions.some(action => action.key === 'record_execution' && action.enabled)"
       domain="spot-procurement-payments"
       :business-id="payment.id"
     />
     <ApprovalProgressPanel
+      v-if="!workbenchAction"
       business-type="spot_procurement_payment"
       :business-id="payment?.id"
       :refresh-key="JSON.stringify(detail)"
@@ -2690,6 +2788,42 @@ small {
   font-weight: var(--jg-font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
+.spot-payment-detail--workbench > * {
+  width: 100%;
+  max-width: var(--jg-layout-form-max-width);
+}
+.payment-workbench-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+.payment-workbench-facts > div,
+.payment-workbench-history {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+}
+.payment-workbench-records-title {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+}
+.payment-workbench-records { margin: 0; padding: 0; list-style: none; }
+.payment-workbench-records li {
+  padding: var(--jg-space-md) 0;
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.payment-workbench-records dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.payment-workbench-records dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.payment-workbench-records dd { margin: 0; }
 .action-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -2705,6 +2839,6 @@ small {
 }
 @media (max-width: 720px) {
   .payment-detail-header { flex-direction: column; }
-  .payment-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .payment-facts:not(.payment-workbench-facts) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

@@ -1,198 +1,219 @@
 <template>
   <section class="approval-center-page jg-responsive-ledger">
-    <BusinessPageHeader title="审批中心">
-      <template #actions>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadWorkItems"
-        >
-          刷新
-        </t-button>
-      </template>
-    </BusinessPageHeader>
+    <BusinessPageHeader title="审批中心" />
 
-    <div
+    <BusinessFeedback
       v-if="errorMessage"
-      class="message error"
-      role="alert"
-    >
-      {{ errorMessage }}
-    </div>
+      state="error"
+      title="审批中心读取失败"
+      :description="errorMessage"
+      action-label="重新加载"
+      @action="loadWorkItems"
+    />
 
     <ApprovalProgressPanel
-      v-if="independentReviewId"
-      :instance-id="independentReviewId"
+      v-if="reviewId"
+      :instance-id="reviewId"
+      :viewer="route.query.reviewScope === 'viewable'"
     />
 
-    <t-tabs
-      v-model="activeView"
-      class="tab-bar"
+    <div
+      v-if="!focusedReview"
+      class="jg-ledger-card approval-workbench-card"
     >
-      <t-tab-panel
-        v-for="tab in approvalCenterTabs"
-        :key="tab.key"
-        :value="tab.key"
-        :label="tabLabel(tab)"
-      />
-    </t-tabs>
-
-    <template v-if="isWorkItemView">
-      <div class="filter-bar">
-        <label>
-          <span>搜索审批</span>
-          <t-input
-            v-model="filters.keyword"
-            clearable
-            placeholder="事项、单号、项目或发起人"
-            aria-label="搜索审批"
-          />
-        </label>
-        <label>
-          <span>项目</span>
-          <t-select
-            v-model="filters.projectName"
-            :options="filterOptions.projects.map(value => ({ label: value, value }))"
-            clearable
-            placeholder="全部项目"
-            aria-label="按项目筛选"
-          />
-        </label>
-        <label>
-          <span>状态</span>
-          <t-select
-            v-model="filters.status"
-            :options="filterOptions.statuses"
-            clearable
-            placeholder="全部状态"
-            aria-label="按状态筛选"
-          />
-        </label>
-        <label>
-          <span>发起人</span>
-          <t-select
-            v-model="filters.applicantName"
-            :options="filterOptions.applicants.map(value => ({ label: value, value }))"
-            clearable
-            placeholder="全部发起人"
-            aria-label="按发起人筛选"
-          />
-        </label>
-        <label class="overdue-filter">
-          <t-switch
-            v-model="filters.overdueOnly"
-            aria-label="只看逾期"
-          />
-          <span>只看逾期</span>
-        </label>
-      </div>
-
-      <div class="list-heading">
-        <h2>审批事项</h2>
-        <span class="filter-count">共 {{ filteredItems.length }} 项</span>
-      </div>
-
-      <div
-        v-if="loading && !workItems"
-        class="message"
-        role="status"
-      >
-        正在读取审批任务...
-      </div>
-
-      <div
-        v-else-if="!filteredItems.length"
-        class="empty-panel"
-      >
-        <h2>暂无审批任务</h2>
-        <p>{{ activeTab.emptyText }}</p>
-      </div>
-
-      <div
-        v-else
-        class="approval-list"
-      >
-        <article
-          v-for="item in filteredItems"
-          :key="item.id"
-          class="approval-item"
+      <div class="jg-ledger-card__tabs approval-workbench-card__tabs">
+        <t-tabs
+          v-model="activeView"
+          class="tab-bar"
         >
-          <div class="item-main">
-            <div class="item-heading">
-              <h3 class="item-title">
-                {{ approvalItemSummary(item).title }}
-              </h3>
-              <span
-                v-if="item.overdue"
-                class="badge overdue"
-              >逾期</span>
-              <span
-                v-if="parallelCompletionText(item)"
-                class="badge parallel"
-              >{{ parallelCompletionText(item) }}</span>
-            </div>
-            <p>{{ approvalItemSummary(item).object }}</p>
-            <p>{{ item.applicantName || "发起人未读取" }}发起 · {{ approvalStatusLabel(item.businessStatus) }} · {{ item.currentNode }}</p>
-          </div>
-          <div class="item-side">
-            <strong class="item-amount">{{ approvalItemSummary(item).amount }}</strong>
-            <div class="item-actions">
-              <t-button
-                variant="outline"
-                :aria-expanded="expandedId === item.id"
-                @click="toggleDetail(item)"
-              >
-                {{ expandedId === item.id ? "收起进度" : "查看进度与审批单" }}
-              </t-button>
-              <t-button
-                variant="outline"
-                @click="goDetail(item)"
-              >
-                打开原单及附件
-              </t-button>
-              <t-button
-                v-if="item.canHandle"
-                theme="primary"
-                variant="text"
-                @click="goDetail(item)"
-              >
-                去办理
-              </t-button>
-            </div>
-          </div>
-          <ApprovalProgressPanel
-            v-if="expandedId === item.id"
-            class="item-progress"
-            :instance-id="approvalItemInstanceId(item) ?? undefined"
-            :business-type="approvalItemInstanceId(item) ? undefined : item.businessType"
-            :business-id="approvalItemInstanceId(item) ? undefined : item.businessId"
-            :refresh-key="item.id"
+          <t-tab-panel
+            v-for="tab in approvalCenterTabs"
+            :key="tab.key"
+            :value="tab.key"
+            :label="tabLabel(tab)"
           />
-        </article>
+        </t-tabs>
+        <div
+          v-if="isWorkItemView"
+          class="list-heading"
+        >
+          <h2 class="sr-only">
+            审批事项
+          </h2>
+          <span class="filter-count">共 {{ filteredItems.length }} 项</span>
+        </div>
       </div>
-    </template>
 
-    <RelatedApprovalList
-      v-else-if="activeView === 'participated'"
-      intro-text="查看你发起或参与的全部审批，包括已处理、后续节点和已结束流程。"
-      empty-text="暂无与你相关的审批流程。"
-    />
+      <template v-if="isWorkItemView">
+        <div class="jg-ledger-card__toolbar filter-bar">
+          <div class="filter-search">
+            <label>
+              <span class="filter-label">搜索审批</span>
+              <t-input
+                v-model="filters.keyword"
+                clearable
+                placeholder="搜索事项、单号、项目或发起人"
+              />
+            </label>
+            <t-button
+              class="filter-toggle"
+              variant="outline"
+              :aria-expanded="filtersOpen"
+              aria-controls="approval-filters"
+              @click="filtersOpen = !filtersOpen"
+            >
+              筛选{{ activeFilterCount ? ` (${activeFilterCount})` : "" }}
+            </t-button>
+          </div>
+          <div
+            id="approval-filters"
+            class="filter-fields"
+            :class="{ 'is-expanded': filtersOpen }"
+          >
+            <label>
+              <span class="filter-label">项目</span>
+              <t-select
+                v-model="filters.projectName"
+                :options="filterOptions.projects.map(value => ({ label: value, value }))"
+                clearable
+                placeholder="全部项目"
+              />
+            </label>
+            <label>
+              <span class="filter-label">状态</span>
+              <t-select
+                v-model="filters.status"
+                :options="filterOptions.statuses"
+                clearable
+                placeholder="全部状态"
+              />
+            </label>
+            <label>
+              <span class="filter-label">发起人</span>
+              <t-select
+                v-model="filters.applicantName"
+                :options="filterOptions.applicants.map(value => ({ label: value, value }))"
+                clearable
+                placeholder="全部发起人"
+              />
+            </label>
+            <t-checkbox v-model="filters.overdueOnly">
+              只看逾期
+            </t-checkbox>
+            <t-button
+              v-if="hasAnyFilter"
+              variant="text"
+              size="small"
+              @click="resetFilters"
+            >
+              重置
+            </t-button>
+          </div>
+        </div>
 
-    <RelatedApprovalList
-      v-else
-      view="viewable"
-      intro-text="这里只列出你有查看权但未参与的流程；可查看、可催办，但不显示办理按钮。"
-      empty-text="当前没有你有查看权但未参与的审批流程。"
-    />
+        <div
+          v-if="loading && !workItems"
+          class="message"
+          role="status"
+        >
+          正在读取审批任务...
+        </div>
+
+        <div
+          v-else-if="!filteredItems.length"
+          class="empty-panel"
+        >
+          <h2>暂无审批任务</h2>
+          <p>{{ activeTab.emptyText }}</p>
+        </div>
+
+        <div
+          v-else
+          class="approval-list"
+        >
+          <div
+            class="approval-columns"
+            aria-hidden="true"
+          >
+            <span>事项与项目</span>
+            <span>发起人</span>
+            <span>金额与当前办理</span>
+            <span>操作</span>
+          </div>
+          <article
+            v-for="item in filteredItems"
+            :key="item.id"
+            class="approval-item"
+          >
+            <div class="item-main">
+              <h3>{{ item.title }}</h3>
+              <p class="item-meta">
+                {{ approvalItemSummary(item).object }}
+              </p>
+            </div>
+            <p class="item-applicant">
+              {{ item.applicantName ? `${item.applicantName}发起` : "发起人未读取" }}
+            </p>
+            <div class="item-current">
+              <div class="item-heading">
+                <strong
+                  v-if="item.amountText"
+                  class="item-amount"
+                >{{ item.amountText }}</strong>
+                <span
+                  v-if="item.overdue"
+                  class="badge overdue"
+                >逾期</span>
+                <span
+                  v-if="parallelCompletionText(item)"
+                  class="badge parallel"
+                >{{ parallelCompletionText(item) }}</span>
+              </div>
+              <p>{{ approvalStatusLabel(item.businessStatus) }} · {{ item.currentNode }}</p>
+            </div>
+            <t-link
+              class="item-action"
+              :href="router.resolve(item.targetPath).href"
+              :theme="item.canHandle ? 'primary' : 'default'"
+              hover="underline"
+              @click.exact.prevent="goDetail(item)"
+            >
+              {{ item.canHandle ? "去办理" : "打开原单及附件" }}
+            </t-link>
+          </article>
+        </div>
+
+        <div
+          v-if="filteredItems.length"
+          class="jg-ledger-card__footer"
+        >
+          <span>共 {{ filteredItems.length }} 条审批任务</span>
+        </div>
+      </template>
+
+      <RelatedApprovalList
+        v-else-if="activeView === 'participated'"
+        intro-text="你发起或参与的全部审批流程"
+        empty-text="暂无与你相关的审批流程。"
+      />
+
+      <RelatedApprovalList
+        v-else
+        view="viewable"
+        intro-text="你有查看权但未参与的审批流程"
+        empty-text="当前没有你有查看权但未参与的审批流程。"
+      />
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchWorkItems,
@@ -204,7 +225,6 @@ import {
   approvalCenterTabs,
   approvalFilterOptions,
   readApprovalCenterQuery,
-  approvalItemInstanceId,
   approvalItemSummary,
   approvalStatusLabel,
   filterApprovalItems,
@@ -215,15 +235,15 @@ import {
 
 const router = useRouter();
 const route = useRoute();
-const independentReviewId = computed(() => typeof route.query.review === "string" && route.query.review.startsWith("independent:")
-  ? route.query.review : undefined);
+const reviewId = computed(() => typeof route.query.review === "string" && route.query.review ? route.query.review : undefined);
+const focusedReview = computed(() => Boolean(reviewId.value) && !reviewId.value?.startsWith("independent:"));
 const loading = ref(false);
 const errorMessage = ref("");
 const initialQuery = readApprovalCenterQuery(route.query as Record<string, unknown>);
 const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
 const workItems = ref<WorkItemsReadModel | null>(null);
 const filters = ref<ApprovalCenterFilters>({ ...initialQuery.filters });
-const expandedId = ref("");
+const filtersOpen = ref(false);
 
 const isWorkItemView = computed(() => activeView.value === "pendingApproval" || activeView.value === "startedByMe");
 const activeTab = computed(() => approvalCenterTabs.find(tab => tab.key === activeView.value) ?? approvalCenterTabs[0]);
@@ -234,6 +254,23 @@ const sourceItems = computed<WorkItemReadModel[]>(() => {
 });
 const filteredItems = computed(() => isWorkItemView.value ? filterApprovalItems(sourceItems.value, filters.value) : []);
 const filterOptions = computed(() => approvalFilterOptions(sourceItems.value));
+const activeFilterCount = computed(() => [
+  filters.value.projectName,
+  filters.value.status,
+  filters.value.applicantName,
+  filters.value.overdueOnly
+].filter(Boolean).length);
+const hasAnyFilter = computed(() => Boolean(filters.value.keyword.trim() || activeFilterCount.value));
+
+function resetFilters() {
+  filters.value = {
+    keyword: "",
+    projectName: "",
+    status: "",
+    applicantName: "",
+    overdueOnly: false
+  };
+}
 
 function tabLabel(tab: typeof approvalCenterTabs[number]) {
   if (tab.key !== "pendingApproval" && tab.key !== "startedByMe") return tab.label;
@@ -253,87 +290,202 @@ async function loadWorkItems() {
   }
 }
 
-function toggleDetail(item: WorkItemReadModel) {
-  expandedId.value = expandedId.value === item.id ? "" : item.id;
-}
-
 function goDetail(item: WorkItemReadModel) {
   void navigateToApprovalWorkItem(router, item);
 }
 
-onMounted(() => {
-  void loadWorkItems();
-});
+watch(focusedReview, focused => {
+  if (!focused && !workItems.value) void loadWorkItems();
+}, { immediate: true });
 </script>
 
 <style scoped>
-.approval-center-page { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.approval-center-page {
+  display: grid;
+  gap: var(--jg-space-md);
+}
 
 h2,
 h3,
 p { margin: 0; }
 h2 { font-size: var(--jg-font-size-section-title); }
-h3 { font-size: var(--jg-font-size-body); }
-.tab-bar :deep(.t-tabs__nav-item) { padding-inline: var(--jg-space-md); }
-
-.filter-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto;
-  align-items: end;
-  gap: var(--jg-space-md);
+h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
+.approval-workbench-card__tabs {
+  padding-block: 0;
+}
+.tab-bar { flex: 1; min-width: 0; }
+.tab-bar :deep(.t-tabs__nav-container::after) { display: none; }
+.tab-bar :deep(.t-tabs__bar) {
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+.tab-bar :deep(.t-tabs__nav-wrap) { gap: var(--jg-space-xs); }
+.tab-bar :deep(.t-tabs__nav-item) {
+  min-height: 44px;
+  padding: 0 var(--jg-space-md);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+.tab-bar :deep(.t-tabs__nav-item.t-is-active) {
+  background: transparent;
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.tab-bar :deep(.t-tabs__content) { display: none; }
 
-.filter-bar label { display: grid; min-width: 0; gap: var(--jg-space-xs); }
-.filter-bar label > span,
+.filter-bar,
+.filter-search,
+.filter-fields {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.filter-bar {
+  grid-template-columns: minmax(var(--jg-layout-list-filter-keyword-min-width), 1.6fr) minmax(0, 3fr);
+  align-items: center;
+}
+.filter-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
+  align-items: center;
+}
+.filter-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.filter-toggle { display: none; }
+.filter-bar :deep(.t-input--default) { border-color: var(--jg-color-border); }
+.list-heading { display: flex; align-items: baseline; gap: var(--jg-space-sm); flex-shrink: 0; }
 .filter-count,
 .approval-item p { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-
-.filter-bar .overdue-filter {
-  min-height: var(--jg-layout-control-min-height);
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-.list-heading { display: flex; align-items: baseline; gap: var(--jg-space-sm); }
+.item-meta { color: var(--jg-color-text-tertiary); }
 
 .message,
-.empty-panel,
+.empty-panel {
+  padding: var(--jg-space-xl) var(--jg-space-lg);
+  text-align: center;
+  color: var(--jg-color-text-tertiary);
+}
+.empty-panel { display: grid; gap: var(--jg-space-xs); justify-items: center; }
+.empty-panel h2 { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); }
+.empty-panel p { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+
+.approval-list { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
+.approval-columns { display: none; }
 .approval-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 7rem;
+  grid-template-areas: "main current action" "applicant current action";
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
+  border-radius: var(--jg-radius-panel);
 }
-.message.error { color: var(--jg-color-danger); background: var(--jg-color-bg-danger-soft); }
-.empty-panel { display: grid; gap: var(--jg-space-xs); }
-.empty-panel p { color: var(--jg-color-text-secondary); }
-
-.approval-list { display: grid; gap: var(--jg-space-sm); }
-.approval-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-  gap: var(--jg-space-md);
+.item-main,
+.item-current { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.item-main { grid-area: main; }
+.item-payment-matter { max-inline-size: var(--jg-layout-readable-line); color: var(--jg-color-text-secondary); }
+.item-applicant { grid-area: applicant; overflow-wrap: anywhere; color: var(--jg-color-text-primary); }
+.item-current { grid-area: current; }
+.item-heading { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-sm); align-items: center; }
+.item-amount { font-variant-numeric: tabular-nums; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
+.item-action {
+  grid-area: action;
+  justify-self: end;
+  font-weight: var(--jg-font-weight-medium);
 }
-
-.item-main { display: grid; gap: var(--jg-space-xs); min-width: 0; overflow-wrap: anywhere; }
-.item-heading { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); align-items: center; }
-.item-side { display: grid; gap: var(--jg-space-sm); align-content: start; justify-items: end; min-width: 0; }
-.item-actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); justify-content: flex-end; }
-.item-amount { font-variant-numeric: tabular-nums; }
-.item-progress { grid-column: 1 / -1; }
-.badge { padding: 0 var(--jg-space-sm); font-size: var(--jg-font-size-meta); border-radius: var(--jg-radius-control); }
-.badge.overdue { color: var(--jg-color-danger); background: var(--jg-color-bg-danger-soft); }
+.item-action:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: var(--jg-space-xs);
+}
+.badge { padding: 1px var(--jg-space-sm); font-size: var(--jg-font-size-meta); border-radius: var(--jg-radius-control); }
+.badge.overdue { color: var(--jg-color-warning); background: var(--jg-color-bg-warning-soft); }
 .badge.parallel { color: var(--jg-color-brand); background: var(--jg-color-bg-brand-soft); }
 
-@container jg-page (max-width: 840px) {
-  .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .approval-item { grid-template-columns: minmax(0, 1fr); }
-  .item-side { justify-items: start; }
-  .item-actions { justify-content: flex-start; }
+@container jg-page (width >= 1080px) {
+  .approval-list {
+    gap: 0;
+    padding: 0;
+  }
+  .approval-columns,
+  .approval-item {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 0.8fr) minmax(0, 1.6fr) 8.5rem;
+    align-items: center;
+    padding: var(--jg-space-sm) var(--jg-space-md);
+    column-gap: var(--jg-space-lg);
+  }
+  .approval-columns {
+    min-height: 40px;
+    background: var(--jg-color-bg-muted);
+    color: var(--jg-color-text-secondary);
+    font-size: var(--jg-font-size-meta);
+    font-weight: var(--jg-font-weight-semibold);
+  }
+  .approval-columns > :last-child { text-align: right; }
+  .approval-item {
+    min-height: 60px;
+    grid-template-areas: "main applicant current action";
+    border: 0;
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+    border-radius: 0;
+  }
+  .approval-item:hover { background: var(--jg-color-bg-muted); }
+}
+
+@container jg-page (max-width: 900px) {
+  .filter-bar { grid-template-columns: minmax(0, 1fr); }
+  .filter-search { grid-template-columns: minmax(0, 1fr) auto; }
+  .filter-toggle { display: inline-flex; }
+  .filter-fields { display: none; }
+  .filter-fields.is-expanded { display: grid; padding-block: var(--jg-space-xs); }
 }
 
 @container jg-page (max-width: 620px) {
-  .filter-bar { grid-template-columns: minmax(0, 1fr); }
-  .tab-bar :deep(.t-tabs__nav-item) { padding-inline: var(--jg-space-sm); }
+  .approval-workbench-card__tabs { padding-inline: var(--jg-space-sm); }
+  .list-heading { display: none; }
+  .tab-bar :deep(.t-tabs__nav-wrap) { justify-content: space-between; width: 100%; }
+  .tab-bar :deep(.t-tabs__nav-item) {
+    flex: 1;
+    justify-content: center;
+    padding-inline: var(--jg-space-xs);
+    font-size: var(--jg-font-size-meta);
+  }
+  .approval-list { padding: var(--jg-space-sm); }
+  .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-search :deep(.t-input),
+  .filter-toggle,
+  .item-action { min-height: 44px; }
+  .approval-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main main" "applicant applicant" "current action";
+    row-gap: var(--jg-space-xs);
+  }
+  .item-payment-matter {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .item-action {
+    align-self: end;
+    padding-inline: var(--jg-space-sm);
+    border-radius: var(--jg-radius-control);
+  }
+  .item-action.t-link--theme-primary { background: var(--jg-color-bg-brand-soft); }
 }
 </style>

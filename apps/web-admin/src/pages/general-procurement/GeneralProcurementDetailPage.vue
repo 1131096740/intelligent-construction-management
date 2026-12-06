@@ -145,13 +145,7 @@ async function downloadPrivateFileByTicketWithCapability(fileId: string, body: P
 onMounted(load);
 </script>
 <template>
-  <section class="procurement-detail">
-    <router-link
-      class="procurement-detail__back"
-      to="/综合采购申请"
-    >
-      返回综合采购申请
-    </router-link>
+  <section class="procurement-detail jg-responsive-detail">
     <JgResultState
       :loading="loading"
       :error="loadError"
@@ -176,6 +170,13 @@ onMounted(load);
           :amount-label="detail.requestProtocolVersion === 2 ? '整单独立预计金额' : '申请金额'"
         >
           <template #actions>
+            <t-button
+              variant="outline"
+              size="small"
+              @click="router.push('/综合采购申请')"
+            >
+              返回综合采购申请
+            </t-button>
             <ApprovalDocumentDownload
               business-type="general_procurement"
               :business-id="detail.id"
@@ -539,50 +540,64 @@ onMounted(load);
   </section>
 </template>
 <style scoped>
-.procurement-detail, .procurement-form { display: grid; min-width: 0; gap: var(--jg-space-md); }
-.procurement-detail { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
+.procurement-detail, .procurement-form { display: grid; min-width: 0; gap: 16px; }
+.procurement-detail { grid-template-columns: minmax(0, 1fr); max-width: 1320px; }
 .procurement-detail > * { min-width: 0; max-width: 100%; }
-.procurement-detail__back {
-  justify-self: start;
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-}
 .procurement-detail :deep(.business-detail-header__title-row) { flex-wrap: wrap; }
 .procurement-detail :deep(.business-detail-header dd) { overflow-wrap: anywhere; }
 .procurement-detail :deep(.jg-result-state) { grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 100%; }
 .procurement-detail :deep(.jg-result-state > *) { min-width: 0; max-width: 100%; }
 .procurement-detail p { overflow-wrap: anywhere; }
+.procurement-panel :deep(.t-card__header) {
+  padding: 16px 24px 12px;
+  border-bottom: 1px solid var(--jg-border);
+}
+.procurement-panel :deep(.t-card__body) {
+  padding: 18px 24px 20px;
+}
 .procurement-panel h2 {
   margin: 0;
-  font-size: var(--jg-font-size-section-title);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
 }
 .procurement-panel__description {
-  margin: 0 0 var(--jg-space-md);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin: 0 0 14px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 .procurement-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--jg-space-md);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 24px;
   margin: 0;
 }
-.procurement-facts--summary { margin-bottom: var(--jg-space-md); }
+.procurement-facts--summary { margin-bottom: 16px; }
 .procurement-facts > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
   min-width: 0;
-  padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-secondary);
+  padding: 0;
 }
-.procurement-facts__wide { grid-column: 1 / -1; }
-.procurement-facts dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.procurement-facts dd { margin: var(--jg-space-xs) 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.procurement-facts__wide {
+  grid-column: 1 / -1;
+  padding-top: 14px;
+  border-top: 1px solid var(--jg-border);
+}
+.procurement-facts dt { color: var(--jg-text-muted); font-size: 12px; }
+.procurement-facts dd { margin: 0; color: var(--jg-text-strong); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; }
 .procurement-form label { display: grid; gap: var(--jg-space-xs); }
-.procurement-round, .procurement-payment-row { padding-block: var(--jg-space-sm); border-bottom: 1px solid var(--jg-color-border); overflow-wrap: anywhere; }
-.procurement-round h3 { margin: 0; font-size: var(--jg-font-size-body); }
+.procurement-round, .procurement-payment-row { padding-block: 10px; border-bottom: 1px solid var(--jg-border); overflow-wrap: anywhere; }
+.procurement-round:last-child, .procurement-payment-row:last-child { border-bottom: 0; }
+.procurement-round h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
 .procurement-payment-row { display: flex; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
-@media (max-width: 720px) {
+@container jg-page (max-width: 840px) {
   .procurement-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container jg-page (max-width: 560px) {
+  .procurement-facts { grid-template-columns: minmax(0, 1fr); }
+  .procurement-panel :deep(.t-card__header),
+  .procurement-panel :deep(.t-card__body) { padding-inline: 16px; }
 }
 </style>

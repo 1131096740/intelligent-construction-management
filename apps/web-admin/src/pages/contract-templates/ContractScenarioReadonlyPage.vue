@@ -7,16 +7,10 @@
       <template #actions>
         <t-button
           variant="outline"
+          size="small"
           @click="router.push('/合同模板库')"
         >
           返回模板库
-        </t-button>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadGovernance"
-        >
-          刷新
         </t-button>
       </template>
     </BusinessPageHeader>

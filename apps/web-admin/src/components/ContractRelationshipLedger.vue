@@ -16,7 +16,7 @@ import ContractEconomicReviewPanel from "./ContractEconomicReviewPanel.vue";
 import AffiliateCompanyContractPanel from "../pages/projects/components/AffiliateCompanyContractPanel.vue";
 import AffiliateBusinessLedgerPanel from "../pages/projects/components/AffiliateBusinessLedgerPanel.vue";
 
-const props = withDefaults(defineProps<{ projectId?: string; initialSection?: ContractLedgerSection }>(), { projectId: "", initialSection: "contracts" });
+const props = withDefaults(defineProps<{ projectId?: string; initialSection?: ContractLedgerSection; embedded?: boolean }>(), { projectId: "", initialSection: "contracts", embedded: false });
 const router = useRouter();
 const auth = useAuthStore();
 const route=useRoute();
@@ -107,10 +107,21 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
 <template>
   <section
     class="relationship-ledger"
+    :class="{ 'relationship-ledger--embedded': embedded }"
     aria-label="签约关系分类台账"
   >
-    <h2>签约关系分类台账</h2>
-    <p>表内、表外纳入真实下游成本；对上保留主体往来。付款方变化不改变合同分类。</p>
+    <header
+      v-if="!embedded"
+      class="relationship-ledger__head"
+    >
+      <h2>签约关系分类台账</h2>
+    </header>
+    <h2
+      v-else
+      class="sr-only"
+    >
+      签约关系分类台账
+    </h2>
     <div class="relationship-ledger__filters">
       <t-select
         v-if="!props.projectId"
@@ -138,21 +149,17 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         aria-label="统计基准日"
         :allow-input="false"
       />
-      <t-button
-        variant="outline"
-        :loading="busy"
-        @click="load"
-      >
-        刷新
-      </t-button>
-      <t-button
-        variant="outline"
-        :loading="exporting"
-        :disabled="busy || !data"
-        @click="download"
-      >
-        导出当前分类范围
-      </t-button>
+      <div class="relationship-ledger__filter-actions">
+        <t-button
+          variant="outline"
+          size="small"
+          :loading="exporting"
+          :disabled="busy || !data"
+          @click="download"
+        >
+          导出当前分类范围
+        </t-button>
+      </div>
     </div>
     <UpwardReceiptMatchPanel
       v-if="selectedProject && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_director'].includes(r))"
@@ -335,19 +342,90 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
 </template>
 
 <style scoped>
-.relationship-ledger { padding: var(--jg-space-4, 16px); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-md, 8px); margin-block: var(--jg-space-4, 16px); min-width: 0; }
-.relationship-ledger__filters, .relationship-ledger__actions, .relationship-ledger__totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-3, 12px); margin-block: var(--jg-space-3, 12px); }
-.relationship-ledger__filters > :deep(.t-select__wrap) { width: 230px; max-width: 100%; }
-.relationship-ledger__totals > div { display: flex; flex-direction: column; gap: var(--jg-space-2, 8px); padding: var(--jg-space-3, 12px); background: var(--jg-surface-secondary); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.relationship-ledger {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  margin-block: var(--jg-space-md);
+  min-width: 0;
+}
+.relationship-ledger--embedded {
+  margin-block: 0;
+  border: 0;
+  border-radius: 0;
+}
+.relationship-ledger__head {
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.relationship-ledger h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.relationship-ledger p {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.relationship-ledger__filters,
+.relationship-ledger__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.relationship-ledger__filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-inline-start: auto;
+}
+.relationship-ledger__filters > :deep(.t-select__wrap) { width: 200px; max-width: 100%; }
+.relationship-ledger__totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  overflow: hidden;
+  background: var(--jg-color-bg-muted);
+}
+.relationship-ledger__totals > div {
+  display: grid;
+  gap: 4px;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-variant-numeric: tabular-nums;
+}
+.relationship-ledger__totals > div:last-child { border-right: 0; }
+.relationship-ledger__totals strong { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); font-weight: var(--jg-font-weight-medium); }
+.relationship-ledger__totals span { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .relationship-ledger :deep(.t-table) { max-width: 100%; overflow-x: auto; }
+.relationship-ledger :deep(.t-table th) { background: var(--jg-color-bg-muted); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-secondary); }
+.relationship-ledger :deep(.t-table td) { font-size: var(--jg-font-size-body); font-variant-numeric: tabular-nums; }
 .relationship-ledger__mobile { display: none; }
 @media (max-width: 640px) {
-  .relationship-ledger { box-sizing: border-box; width: 100%; max-width: calc(100vw - 32px); overflow-wrap: anywhere; }
-  .relationship-ledger__totals > div { box-sizing: border-box; width: 100%; min-width: 0; }
-  .relationship-ledger__actions :deep(.t-button) { max-width: 100%; height: auto; min-height: var(--jg-control-height-md, 32px); white-space: normal; }
+  .relationship-ledger { box-sizing: border-box; width: 100%; overflow-wrap: anywhere; }
+  .relationship-ledger__filter-actions { margin-inline-start: 0; width: 100%; }
+  .relationship-ledger__totals { grid-template-columns: 1fr; }
+  .relationship-ledger__totals > div { border-right: 0; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
+  .relationship-ledger__totals > div:last-child { border-bottom: 0; }
+  .relationship-ledger__actions :deep(.t-button) { max-width: 100%; height: auto; min-height: 44px; white-space: normal; }
   .relationship-ledger__desktop { display: none; }
   .relationship-ledger__mobile { display: block; }
-  .relationship-ledger__mobile article { border-bottom: 1px solid var(--jg-border); padding-block: var(--jg-space-3, 12px); overflow-wrap: anywhere; }
+  .relationship-ledger__mobile article { border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); padding-block: var(--jg-space-sm); overflow-wrap: anywhere; }
   .relationship-ledger__filters > :deep(.t-select__wrap) { width: 100%; }
 }
 </style>

@@ -14,41 +14,49 @@
           <a href="#settlement-history-files">历史文件</a>
         </nav>
 
-        <section class="history-section" aria-labelledby="settlement-history-summary">
-          <h2 id="settlement-history-summary">历史草稿</h2>
+        <section class="jg-ledger-card history-section" aria-labelledby="settlement-history-summary">
+          <div class="jg-ledger-card__tabs history-section__head">
+            <h2 id="settlement-history-summary">历史草稿</h2>
+            <RouterLink v-if="draft.submittedSettlementId" class="history-formal-link" :to="`/settlements/${draft.submittedSettlementId}`">
+              查看正式结算
+            </RouterLink>
+          </div>
           <dl class="history-facts">
-            <div><dt>结算编号</dt><dd>{{ draft.code || "—" }}</dd></div>
+            <div><dt>结算编号</dt><dd class="jg-mono-code">{{ draft.code || "—" }}</dd></div>
             <div><dt>结算期间</dt><dd>{{ draft.periodLabel || "—" }}</dd></div>
             <div><dt>项目</dt><dd>{{ projectLabel }}</dd></div>
             <div><dt>历史状态</dt><dd>{{ statusLabels[draft.status] || "历史记录" }}</dd></div>
             <div><dt>结算类型</dt><dd>{{ draft.isFinal ? "最终结算" : "过程结算" }}</dd></div>
             <div v-if="draft.abandonReason"><dt>放弃原因</dt><dd>{{ draft.abandonReason }}</dd></div>
           </dl>
-          <RouterLink v-if="draft.submittedSettlementId" :to="`/settlements/${draft.submittedSettlementId}`">
-            查看正式结算
-          </RouterLink>
         </section>
 
-        <section class="history-section" aria-labelledby="settlement-history-lines">
-          <h2 id="settlement-history-lines">历史结算明细</h2>
+        <section class="jg-ledger-card history-section" aria-labelledby="settlement-history-lines">
+          <div class="jg-ledger-card__tabs history-section__head">
+            <h2 id="settlement-history-lines">历史结算明细</h2>
+          </div>
           <div class="jg-table-region">
-            <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" />
+            <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" hover />
           </div>
         </section>
 
-        <section class="history-section" aria-labelledby="settlement-history-files">
-          <h2 id="settlement-history-files">历史文件</h2>
-          <t-alert v-if="fileError" theme="warning" :message="fileError" />
-          <t-alert v-if="downloadError" theme="warning" :message="downloadError" />
-          <p v-if="!historyFiles.length && !fileError">暂无历史文件</p>
-          <ul v-else-if="historyFiles.length" class="history-files">
-            <li v-for="file in historyFiles" :key="file.id">
-              <span>{{ file.label }} · {{ file.fileName }}</span>
-              <t-button size="small" variant="text" :loading="downloadingFile === file.id" :disabled="downloadingFile !== null" @click="downloadHistoryFile(file)">
-                下载
-              </t-button>
-            </li>
-          </ul>
+        <section class="jg-ledger-card history-section" aria-labelledby="settlement-history-files">
+          <div class="jg-ledger-card__tabs history-section__head">
+            <h2 id="settlement-history-files">历史文件</h2>
+          </div>
+          <div class="history-files-body">
+            <t-alert v-if="fileError" theme="warning" :message="fileError" />
+            <t-alert v-if="downloadError" theme="warning" :message="downloadError" />
+            <p v-if="!historyFiles.length && !fileError" class="history-empty">暂无历史文件</p>
+            <ul v-else-if="historyFiles.length" class="history-files">
+              <li v-for="file in historyFiles" :key="file.id">
+                <span>{{ file.label }} · {{ file.fileName }}</span>
+                <t-button size="small" variant="text" :loading="downloadingFile === file.id" :disabled="downloadingFile !== null" @click="downloadHistoryFile(file)">
+                  下载
+                </t-button>
+              </li>
+            </ul>
+          </div>
         </section>
       </template>
     </t-loading>
@@ -239,11 +247,47 @@ async function downloadHistoryFile(file: HistoryFile) {
   scroll-margin-block-start: var(--jg-space-xl);
 }
 
+.history-section {
+  overflow: hidden;
+  margin-bottom: var(--jg-space-md);
+}
+
+.history-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+
+.history-section__head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.history-formal-link {
+  color: var(--jg-brand);
+  font-size: 13px;
+  text-decoration: none;
+}
+
 .history-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--jg-space-md);
   margin: 0;
+  padding: 16px;
+}
+
+.history-files-body {
+  padding: 16px;
+}
+
+.history-empty {
+  margin: 0;
+  color: var(--jg-text-secondary);
+  font-size: 13px;
 }
 
 .history-facts > div {

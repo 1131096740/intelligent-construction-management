@@ -2,26 +2,11 @@
   <section class="party-list-page jg-responsive-ledger">
     <BusinessPageHeader title="合作单位档案">
       <template #actions>
-        <t-button v-if="canCreate" theme="primary" @click="goCreate">
+        <t-button v-if="canCreate" theme="primary" size="small" @click="goCreate">
           新建合作单位
         </t-button>
       </template>
     </BusinessPageHeader>
-
-    <BusinessTableToolbar title="单位目录" appearance="plain">
-      <label class="party-query">
-        <span>名称或统一社会信用代码</span>
-        <t-input
-          v-model="query"
-          placeholder="名称 / 统一社会信用代码"
-          clearable
-          @enter="loadParties"
-        />
-      </label>
-      <t-button class="party-query-submit" variant="outline" :loading="loading" @click="loadParties">
-        查询
-      </t-button>
-    </BusinessTableToolbar>
 
     <BusinessFeedback
       v-if="message"
@@ -30,59 +15,95 @@
       :description="message"
     />
 
-    <div v-if="!compactRecords" class="jg-table-region jg-table-region--standard">
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="columns"
-        :data="parties"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="暂无合作单位"
-      >
-        <template #status="{ row }">
-          <t-tag :theme="row.status === 'active' ? 'success' : 'default'" size="small" variant="light">
-            {{ row.status === "active" ? "启用" : "停用" }}
-          </t-tag>
-        </template>
-        <template #updatedAt="{ row }">
-          {{ utcDateTimeToDateOnly(row.updatedAt) || "未记录" }}
-        </template>
-        <template #operation="{ row }">
-          <RouterLink class="party-link" :to="businessPartyDetailPath(row.id)">查看详情</RouterLink>
-        </template>
-      </t-table>
-    </div>
+    <section class="jg-ledger-card party-ledger-card">
+      <div class="jg-ledger-card__tabs party-tabs-bar">
+        <t-tabs v-model="statusFilter">
+          <t-tab-panel value="all" :label="`全部单位 ${parties.length}`" />
+          <t-tab-panel value="active" :label="`启用中 ${activeCount}`" />
+          <t-tab-panel value="inactive" :label="`已停用 ${parties.length - activeCount}`" />
+        </t-tabs>
+        <span class="party-tabs-count">当前显示 {{ visibleParties.length }} 家</span>
+      </div>
 
-    <t-loading v-else-if="loading && !parties.length" text="正在读取合作单位" />
-    <EmptyBusinessState
-      v-else-if="!parties.length"
-      title="暂无合作单位"
-      description="可以调整名称或统一社会信用代码后重新查询。"
-    />
-    <ul v-else class="party-records" role="list" aria-label="合作单位" :aria-busy="loading">
-      <li v-for="party in parties" :key="party.id" class="party-record">
-        <div class="party-record__heading">
-          <RouterLink class="party-link" :to="businessPartyDetailPath(party.id)">
-            {{ party.name }}
-          </RouterLink>
-          <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
-            {{ party.status === "active" ? "启用" : "停用" }}
-          </t-tag>
-        </div>
-        <dl>
-          <div>
-            <dt>统一社会信用代码</dt><dd>{{ party.unifiedSocialCreditCode || "未填写" }}</dd>
-          </div>
-          <div>
-            <dt>更新时间</dt><dd>{{ utcDateTimeToDateOnly(party.updatedAt) || "未记录" }}</dd>
-          </div>
-          <div>
-            <dt>创建日期</dt><dd>{{ utcDateTimeToDateOnly(party.createdAt) || "未记录" }}</dd>
-          </div>
-        </dl>
-      </li>
-    </ul>
+      <div class="jg-ledger-card__toolbar party-toolbar">
+        <t-input
+          v-model="query"
+          class="party-search-input"
+          size="small"
+          aria-label="名称或统一社会信用代码"
+          placeholder="搜索合作单位名称或统一社会信用代码"
+          clearable
+          @enter="loadParties"
+          @clear="loadParties"
+        />
+        <t-button theme="primary" size="small" :loading="loading" @click="loadParties">
+          查询
+        </t-button>
+      </div>
+
+      <div v-if="!compactRecords" class="jg-table-region jg-table-region--standard">
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="columns"
+          :data="visibleParties"
+          :loading="loading"
+          :horizontal-scroll-affixed-bottom="true"
+          empty="暂无合作单位"
+        >
+          <template #unifiedSocialCreditCode="{ row }">
+            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode || "未填写" }}</span>
+          </template>
+          <template #status="{ row }">
+            <t-tag :theme="row.status === 'active' ? 'success' : 'default'" size="small" variant="light">
+              {{ row.status === "active" ? "启用" : "停用" }}
+            </t-tag>
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="jg-mono-code">{{ utcDateTimeToDateOnly(row.updatedAt) || "未记录" }}</span>
+          </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ utcDateTimeToDateOnly(row.createdAt) || "未记录" }}</span>
+          </template>
+          <template #operation="{ row }">
+            <RouterLink class="party-link" :to="businessPartyDetailPath(row.id)">查看详情</RouterLink>
+          </template>
+        </t-table>
+      </div>
+
+      <div v-else class="party-mobile-wrap">
+        <t-loading v-if="loading && !visibleParties.length" text="正在读取合作单位" />
+        <EmptyBusinessState
+          v-else-if="!visibleParties.length"
+          title="暂无合作单位"
+          description="可以调整名称或统一社会信用代码后重新查询。"
+        />
+        <ul v-else class="party-records" role="list" aria-label="合作单位" :aria-busy="loading">
+          <li v-for="party in visibleParties" :key="party.id" class="party-record">
+            <div class="party-record__heading">
+              <RouterLink class="party-link" :to="businessPartyDetailPath(party.id)">
+                {{ party.name }}
+              </RouterLink>
+              <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
+                {{ party.status === "active" ? "启用" : "停用" }}
+              </t-tag>
+            </div>
+            <dl>
+              <div>
+                <dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "未填写" }}</dd>
+              </div>
+              <div>
+                <dt>更新时间</dt><dd>{{ utcDateTimeToDateOnly(party.updatedAt) || "未记录" }}</dd>
+              </div>
+              <div>
+                <dt>创建日期</dt><dd>{{ utcDateTimeToDateOnly(party.createdAt) || "未记录" }}</dd>
+              </div>
+            </dl>
+          </li>
+        </ul>
+      </div>
+    </section>
   </section>
 </template>
 
@@ -91,7 +112,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { utcDateTimeToDateOnly } from "../../lib/date-only";
 import { businessPartyDetailPath } from "./business-party-create.state";
@@ -121,7 +141,14 @@ const columns = [
   { colKey: "operation", title: "操作", width: 120, fixed: "right" }
 ];
 const query = ref("");
+const statusFilter = ref<"all" | "active" | "inactive">("all");
 const parties = ref<PartyRow[]>([]);
+const activeCount = computed(() => parties.value.filter((item) => item.status === "active").length);
+const visibleParties = computed(() => {
+  if (statusFilter.value === "active") return parties.value.filter((item) => item.status === "active");
+  if (statusFilter.value === "inactive") return parties.value.filter((item) => item.status !== "active");
+  return parties.value;
+});
 const loading = ref(false);
 const message = ref("");
 const tone = ref<"danger" | "warning">("danger");
@@ -176,73 +203,87 @@ onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCom
 <style scoped>
 .party-list-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
   min-width: 0;
 }
 
-.party-query {
-  display: grid;
-  gap: var(--jg-space-xs);
-  width: min(100%, var(--jg-layout-template-card-min-width));
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+.party-ledger-card { overflow: hidden; }
+
+.party-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline-end: 16px;
 }
 
-.party-query-submit {
-  align-self: end;
+.party-tabs-count {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.party-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.party-search-input {
+  flex: 1 1 300px;
+  max-width: 440px;
 }
 
 .party-link {
   color: var(--jg-color-brand);
-  font-weight: var(--jg-font-weight-semibold);
-  text-underline-offset: var(--jg-space-xs);
+  font-weight: 500;
+  text-decoration: none;
   overflow-wrap: anywhere;
 }
+
+.party-link:hover { text-decoration: underline; }
+
+.party-mobile-wrap { padding: 12px; }
 
 .party-records {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  display: grid;
+  gap: 10px;
 }
 
 .party-record {
-  padding-block: var(--jg-space-sm) var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 12px 14px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
 }
 
 .party-record__heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.party-record__heading .party-link {
-  display: grid;
-  align-items: center;
-  min-height: 44px;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .party-record dl {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
+  gap: 6px 12px;
   margin: 0;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-.party-record dl > :first-child {
-  grid-column: 1 / -1;
-}
+.party-record dl > :first-child { grid-column: 1 / -1; }
+.party-record dt { color: var(--jg-color-text-secondary); }
+.party-record dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 
-.party-record dt {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.party-record dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
+@container jg-page (max-width: 720px) {
+  .party-tabs-count { display: none; }
 }
 </style>

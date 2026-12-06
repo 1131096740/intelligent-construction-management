@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "8ecc751e8a785d39799f03baa1b1554023554739a39347f45ef6df28d8495f6a",
+      "sha256": "1c61b18ad91f18cd73c9a3ebcdfc53637d26d5b1002fa811273d51b7c82ca4ea",
       "status": "ready",
       "summary": {
         "apiModuleCount": 56,
@@ -42,18 +42,18 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "1a0373f53295bb9aa4186ab3d32c58044af7d1e3bfc5fe24833e3301cf401de8",
+      "sha256": "7b9e9a89bf9223fc9ef700cf3ae3beb896a0185aeb81cb2098161dfeef235850",
       "status": "ready",
       "summary": {
         "registeredActionCount": 436,
         "pageActionCount": 108,
         "backgroundActionCount": 328,
-        "reachableVueFileCount": 242,
+        "reachableVueFileCount": 243,
         "routeRootCount": 82,
-        "totalVueFileCount": 262,
-        "parsedVueFileCount": 262,
-        "reachableProductionModuleCount": 414,
-        "templateEventDirectiveCount": 1595,
+        "totalVueFileCount": 263,
+        "parsedVueFileCount": 263,
+        "reachableProductionModuleCount": 415,
+        "templateEventDirectiveCount": 1551,
         "propCallbackDirectiveCount": 8,
         "coveredProductionMutationConsumerCount": 427,
         "candidateProductionMutationConsumerCount": 427,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "cd2d66d6876670a1746f394c65a25c84f40a18d1b41fbc1316f75a46a64fc1aa",
+      "sha256": "3b872a4a9ce2f1ed99125d5ca24817ab65b7b665e49d87da1e22de47f00ea4cb",
       "status": "ready",
       "summary": {
         "routeCount": 898,
@@ -9515,7 +9515,6 @@
           "normalizedKey": "GET /payment-executions/recorded-items",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
           ],
           "testConsumers": []

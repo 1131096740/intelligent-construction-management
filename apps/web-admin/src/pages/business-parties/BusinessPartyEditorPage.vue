@@ -10,19 +10,18 @@
         >
           修改资料
         </t-button>
-        <t-button v-if="canMaintain" variant="outline" :disabled="saving || loading" @click="statusVisible = true">
+        <t-button v-if="canMaintain" variant="outline" size="small" :disabled="saving || loading" @click="statusVisible = true">
           {{ party?.status === "active" ? "停用" : "重新启用" }}
         </t-button>
-        <t-button variant="text" :loading="loading" @click="loadParty">刷新</t-button>
-        <t-button variant="text" @click="returnToPartyList">返回档案</t-button>
+        <t-button variant="text" size="small" @click="returnToPartyList">返回档案</t-button>
       </template>
     </BusinessPageHeader>
 
     <BusinessFeedback v-if="message && !editVisible && !statusVisible" state="error" title="合作单位操作失败" :description="message" />
     <BusinessFeedback v-if="loading && !party" state="loading" title="正在读取合作单位" description="正在加载企业资料和版本历史。" />
 
-    <section v-if="party" class="party-detail-section" aria-labelledby="party-facts-title">
-      <div class="party-section-heading">
+    <section v-if="party" class="jg-ledger-card party-detail-section" aria-labelledby="party-facts-title">
+      <div class="jg-ledger-card__tabs party-section-heading">
         <h2 id="party-facts-title">企业资料</h2>
         <t-tag size="small" :theme="party.status === 'active' ? 'success' : 'default'" variant="light">
           {{ party.status === "active" ? "当前状态：启用" : "当前状态：停用" }}
@@ -30,14 +29,16 @@
       </div>
       <dl class="party-facts">
         <div><dt>单位名称</dt><dd>{{ partyName }}</dd></div>
-        <div><dt>统一社会信用代码</dt><dd>{{ party.unifiedSocialCreditCode || "未填写" }}</dd></div>
+        <div><dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "未填写" }}</dd></div>
         <div><dt>创建人</dt><dd>{{ creatorName(party) }}</dd></div>
         <div><dt>创建时间</dt><dd>{{ dateLabel(party.createdAt) }}</dd></div>
       </dl>
     </section>
 
-    <section v-if="party" class="party-detail-section" aria-labelledby="party-history-title">
-      <h2 id="party-history-title">版本历史</h2>
+    <section v-if="party" class="jg-ledger-card party-detail-section" aria-labelledby="party-history-title">
+      <div class="jg-ledger-card__tabs party-section-heading">
+        <h2 id="party-history-title">版本历史</h2>
+      </div>
       <div class="jg-table-region jg-table-region--standard">
         <t-table
           row-key="id"
@@ -272,38 +273,37 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
 <style scoped>
 .party-detail-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
   min-width: 0;
 }
 
 .party-detail-section {
   min-width: 0;
-  padding-block: var(--jg-space-md) var(--jg-space-lg);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.party-detail-section h2 {
-  margin: 0 0 var(--jg-space-md);
-  font-size: var(--jg-font-size-section-title);
+  overflow: hidden;
 }
 
 .party-section-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--jg-space-sm);
-  margin-block-end: var(--jg-space-md);
+  padding: 12px 16px;
 }
 
 .party-section-heading h2 {
   margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
 }
 
 .party-facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--jg-space-md) var(--jg-space-xl);
   margin: 0;
+  padding: 16px;
   overflow-wrap: anywhere;
 }
 

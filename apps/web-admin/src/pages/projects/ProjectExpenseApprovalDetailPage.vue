@@ -33,14 +33,6 @@
         >
           查看审批进度
         </t-button>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          :disabled="executionSubmitting || financeSubmitting || reviewSubmitting || withdrawalSubmitting"
-          @click="loadDetail"
-        >
-          刷新
-        </t-button>
       </template>
     </BusinessPageHeader>
 
@@ -2096,6 +2088,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.project-expense-approval-detail-page {
+  max-width: 1320px;
+}
+
 .project-expense-approval-detail-page,
 .review-form,
 .approval-self-review-fields {

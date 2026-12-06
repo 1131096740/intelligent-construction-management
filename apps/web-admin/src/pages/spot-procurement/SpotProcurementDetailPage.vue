@@ -1882,17 +1882,7 @@ onBeforeUnmount(() => {
         :primary-action-label="primaryAction?.label ?? ''"
         :primary-action-disabled="actionBusy"
         @primary-action="runPrimaryAction"
-      >
-        <template #actions>
-          <t-button
-            variant="outline"
-            :loading="loading"
-            @click="loadDetail"
-          >
-            刷新
-          </t-button>
-        </template>
-      </BusinessDetailHeader>
+      />
 
       <BusinessFeedback
         v-if="actionMessage"
@@ -2432,6 +2422,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.spot-procurement-detail { max-width: 1320px; }
+
 .spot-procurement-detail,
 .detail-panel,
 .edit-form,

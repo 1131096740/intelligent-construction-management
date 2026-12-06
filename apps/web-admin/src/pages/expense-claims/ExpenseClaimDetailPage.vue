@@ -2,13 +2,13 @@
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import { chinaDateOnly, GENERAL_PROCUREMENT_CATEGORIES, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, h, onMounted, ref, watch, type FunctionalComponent } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { Drawer, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   adjustExpenseClaimPaymentSubject,
@@ -43,6 +43,15 @@ import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 
+const props = defineProps<{ workbenchAction?: "register" | "record" }>();
+const InlinePaymentForm: FunctionalComponent = (_, { slots }) => h("section", {
+  class: "expense-payment-workbench__form jg-surface-panel",
+  "aria-labelledby": "expense-payment-form-title"
+}, [
+  slots.header?.(),
+  slots.default?.(),
+  h("div", { class: "expense-payment-workbench__form-actions" }, slots.footer?.())
+]);
 const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
@@ -51,6 +60,15 @@ const otherProjectPaymentPath = "/其他项目付款";
 const previousPage = router.options.history.state.back;
 const previousPath = typeof previousPage === "string" ? router.resolve(previousPage).path : undefined;
 const returnPath = previousPath === otherProjectPaymentPath ? otherProjectPaymentPath : expenseWorkbenchPath;
+const paymentWorkbenchReturn = computed(() => ({
+  path: "/付款工作台",
+  query: {
+    ...(props.workbenchAction === "record" ? { view: "paid" } : {}),
+    project: route.query.project,
+    kind: route.query.kind,
+    search: route.query.search
+  }
+}));
 
 function returnToLedger() {
   if (previousPath === returnPath) router.back();
@@ -135,6 +153,26 @@ const canReadFunding = computed(() => Boolean(detail.value?.projectId && detail.
 const cashOnly = computed(() =>
   Boolean(detail.value?.fundsPermissions?.canRecordPublicCashPayment && !detail.value.fundsPermissions.canRecordPayment)
 );
+const canOpenPayment = computed(() => Boolean(
+  frozenPayment.value || detail.value?.fundsPermissions?.canRecordPublicCashPayment ||
+  detail.value?.fundsPermissions?.canRecordReimbursementPayment ||
+  (canReadFunding.value && detail.value?.claimType === "incidental_expense" && detail.value.fundsPermissions?.canRecordPayment)
+));
+const paymentActionLabel = computed(() => frozenPayment.value ? "核对原实际付款"
+  : detail.value?.claimType === "incidental_expense" ? "登记实际付款" : cashOnly.value ? "登记公共现金补付" : "登记公司补付");
+const workbenchRemaining = computed(() => {
+  const claim = detail.value;
+  if (!claim) return "0";
+  return String(BigInt(claim.claimType === "loan" ? claim.requestedAmountCents : claim.companyPayableAmountCents) - BigInt(claim.fundedAmountCents));
+});
+const workbenchPaymentRecords = computed(() => {
+  const claim = detail.value;
+  if (!claim || !props.workbenchAction) return [];
+  if (claim.claimType === "loan") {
+    return claim.loanDisbursements.map(row => ({ ...row, paidAt: row.occurredAt, payerName: null }));
+  }
+  return claim.paymentExecutions.map(row => ({ ...row, payerName: row.registeredFunding?.actualPayerName ?? null }));
+});
 function eligibleFundingSources(account: FundAccount) {
   return account.sources.filter(source => {
     if (!source.id || !source.amountYuan || BigInt(source.amountYuan.replace(".", "")) <= 0n) return false;
@@ -208,10 +246,12 @@ function matchesRecordedCashPayment(
 }
 async function loadDetail() {
   loading.value = true; loadError.value = "";
+  const scope = paymentScope.value;
+  const claimId = String(route.params.claimId);
+  const currentWorkbenchRequest = () => scope === paymentScope.value && claimId === route.params.claimId;
   try {
-    const scope = paymentScope.value;
-    const current = await fetchExpenseClaimDetail(String(route.params.claimId));
-    if (scope !== paymentScope.value) return;
+    const current = await fetchExpenseClaimDetail(claimId);
+    if (scope !== paymentScope.value || (props.workbenchAction && !currentWorkbenchRequest())) return;
     detail.value = current;
     const pending = frozenPayment.value;
     const recorded = pending && (pending.registeredFunding?.scopeKey === "public_cash"
@@ -222,8 +262,12 @@ async function loadDetail() {
       frozenPayment.value = null;
     }
   }
-  catch (error) { loadError.value = formatUnknownApiError(error, "费用详情读取失败"); }
-  finally { loading.value = false; }
+  catch (error) {
+    if (!props.workbenchAction || currentWorkbenchRequest()) loadError.value = formatUnknownApiError(error, "费用详情读取失败");
+  }
+  finally {
+    if (!props.workbenchAction || currentWorkbenchRequest()) loading.value = false;
+  }
 }
 async function submitExpenseClaimWithCapability(claimId: string, actorId: string) {
   const capability = await fetchExpenseClaimActionCapability(claimId);
@@ -560,8 +604,9 @@ function openPayment() {
   if (!detail.value) return;
   const pending = frozenPayment.value;
   paymentForm.value = {
-    amountCents: pending?.amountCents ?? (detail.value.companyPayableAmountCents === detail.value.fundedAmountCents ? "" :
-      String(BigInt(detail.value.companyPayableAmountCents) - BigInt(detail.value.fundedAmountCents))),
+    amountCents: pending?.amountCents ?? (props.workbenchAction ? workbenchRemaining.value === "0" ? "" : workbenchRemaining.value
+      : detail.value.companyPayableAmountCents === detail.value.fundedAmountCents ? "" :
+        String(BigInt(detail.value.companyPayableAmountCents) - BigInt(detail.value.fundedAmountCents))),
     paidAt: pending?.paidAt ?? chinaDateOnly(new Date()),
     paymentMethod: pending?.paymentMethod ?? (cashOnly.value ? "现金" : "银行转账"),
     confirmationPassword: "",
@@ -819,12 +864,40 @@ async function removeAttachment(attachmentId: string) {
   finally { attachmentUploading.value = false; }
 }
 onMounted(() => void loadDetail());
+watch([() => route.params.claimId, () => auth.user?.id], () => {
+  if (!props.workbenchAction || !route.params.claimId) return;
+  detail.value = null;
+  actionError.value = "";
+  void loadDetail();
+});
+let openedWorkbenchPaymentScope = "";
+watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpenPayment], ([action, scope, loadedClaimId, allowed]) => {
+  if (action !== "register") {
+    openedWorkbenchPaymentScope = "";
+    if (action === "record") {
+      paymentVisible.value = false;
+      paymentConfirmVisible.value = false;
+    }
+    return;
+  }
+  if (!scope || scope === openedWorkbenchPaymentScope || loadedClaimId !== route.params.claimId || !allowed) return;
+  openedWorkbenchPaymentScope = scope;
+  openPayment();
+}, { flush: "post" });
 </script>
 
 <template>
-  <section class="expense-claim-detail jg-responsive-detail">
+  <section
+    class="expense-claim-detail jg-responsive-detail"
+    :class="{
+      'jg-responsive-flow': workbenchAction === 'register',
+      'jg-responsive-review': workbenchAction === 'record'
+    }"
+  >
     <div class="jg-responsive-actions">
+      <router-link v-if="workbenchAction" :to="paymentWorkbenchReturn">返回付款工作台</router-link>
       <t-button
+        v-else
         theme="primary"
         variant="text"
         @click="returnToLedger"
@@ -841,8 +914,330 @@ onMounted(() => void loadDetail());
       @retry="loadDetail"
     >
       <template v-if="detail">
+        <div
+          v-if="workbenchAction"
+          class="expense-payment-workbench__shell jg-responsive-flow__content"
+        >
+          <div class="expense-payment-workbench__main">
+            <section class="expense-payment-workbench expense-payment-workbench__banner jg-surface-panel">
+              <header class="expense-payment-workbench__header">
+                <div class="expense-payment-workbench__title-block">
+                  <p class="jg-mono-code">{{ title }} · {{ detail.code }}</p>
+                  <div class="expense-payment-workbench__title-row">
+                    <h1>{{ workbenchAction === 'record' ? '付款记录' : '登记实际付款' }}</h1>
+                    <t-tag
+                      size="small"
+                      variant="light"
+                      :theme="workbenchRemaining === '0' ? 'success' : 'warning'"
+                    >
+                      {{ statusLabel(detail.status) }}
+                    </t-tag>
+                  </div>
+                </div>
+                <div class="jg-responsive-actions">
+                  <router-link class="expense-payment-workbench__link" :to="`/费用与报销/${encodeURIComponent(detail.id)}`">查看业务原单</router-link>
+                  <t-button v-if="workbenchAction === 'register' && canOpenPayment && !paymentVisible" theme="primary" @click="openPayment">
+                    {{ paymentActionLabel }}
+                  </t-button>
+                </div>
+              </header>
+              <div class="expense-payment-workbench__overview">
+                <dl class="expense-payment-workbench__meta-list">
+                  <div><dt>项目</dt><dd>{{ detail.project?.name ?? '—' }}</dd></div>
+                  <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot ?? '待核对' }}</dd></div>
+                  <div v-if="workbenchAction === 'register'">
+                    <dt>付款主体</dt><dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                  </div>
+                  <div v-if="workbenchAction === 'register' && canOpenPayment && (detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot)">
+                    <dt>收款账户</dt>
+                    <dd>{{ [detail.payeeAccountNameSnapshot, detail.payeeBankNameSnapshot, detail.payeeBankAccountSnapshot && `尾号 ${detail.payeeBankAccountSnapshot.slice(-4)}`].filter(Boolean).join(' · ') }}</dd>
+                  </div>
+                </dl>
+                <div class="expense-payment-workbench__hero-amounts">
+                  <div class="expense-payment-workbench__hero-metric">
+                    <span>{{ workbenchAction === 'record' ? '累计实付' : '剩余待付' }}</span>
+                    <strong>{{ amount(workbenchAction === 'record' ? detail.fundedAmountCents : workbenchRemaining) }}</strong>
+                  </div>
+                  <div class="expense-payment-workbench__hero-sub">
+                    <span>{{ workbenchAction === 'record' ? '剩余待付' : '累计实付' }}</span>
+                    <span>{{ amount(workbenchAction === 'record' ? workbenchRemaining : detail.fundedAmountCents) }}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <component
+              :is="InlinePaymentForm"
+              v-if="workbenchAction === 'register' && paymentVisible"
+              class="jg-surface-panel"
+              @update:visible="paymentVisible = $event"
+            >
+              <template #header>
+                <h2 id="expense-payment-form-title">{{ frozenPayment ? '核对原实际付款' : '填写付款信息' }}</h2>
+              </template>
+              <t-form
+                label-align="top"
+                :colon="false"
+                class="expense-claim-detail__review-form expense-payment-workbench__form-body"
+              >
+                <t-alert v-if="actionError" theme="error" :message="actionError" />
+                <t-alert
+                  v-if="frozenPayment"
+                  theme="warning"
+                  message="原款项尚未确认。请核对后使用原付款凭证继续，不会重新上传或另起一笔。"
+                />
+                <div class="expense-payment-workbench__form-fields">
+                  <t-form-item label="本次实际付款金额（元）" :required-mark="true">
+                    <YuanMoneyInput
+                      v-model="paymentForm.amountCents"
+                      :disabled="!!frozenPayment"
+                      placeholder="例如 1250"
+                    />
+                  </t-form-item>
+                  <t-form-item label="付款日期" :required-mark="true">
+                    <t-input
+                      v-model="paymentForm.paidAt"
+                      :disabled="!!frozenPayment"
+                      placeholder="YYYY-MM-DD"
+                    />
+                  </t-form-item>
+                  <t-form-item label="付款方式" :required-mark="true">
+                    <t-input
+                      v-model="paymentForm.paymentMethod"
+                      :disabled="!!frozenPayment"
+                      placeholder="例如：银行转账"
+                    />
+                  </t-form-item>
+                </div>
+                <t-checkbox
+                  v-if="canReadFunding && detail.claimType === 'reimbursement' && !frozenPayment && !cashOnly"
+                  v-model="registeredFundingMode"
+                  @change="registeredFundingMode && loadFundingAccounts()"
+                >
+                  {{ detail.fundsPermissions?.canRecordPublicCashPayment ? "确认使用已登记账户和资金来源" : "确认使用已登记公司账户和资金来源" }}
+                </t-checkbox>
+                <div v-if="registeredFundingMode && !frozenPayment" class="expense-payment-workbench__section">
+                  <t-alert v-if="fundingError" theme="error" :message="fundingError" />
+                  <div class="expense-payment-workbench__form-row jg-form-grid--2">
+                    <t-form-item label="实际付款账户" :required-mark="true">
+                      <t-select
+                        v-model="fundingScopeKey"
+                        :loading="fundingLoading"
+                        :options="payerAccounts.map(account => ({ value: account.scopeKey, label: account.name }))"
+                        placeholder="请选择实际付款的已登记账户"
+                        aria-label="实际付款账户"
+                      />
+                    </t-form-item>
+                    <label
+                      v-for="source in fundingSources"
+                      :key="source.id"
+                      class="expense-payment-workbench__field"
+                    >
+                      <span class="jg-field-label">{{ source.sourceName || (source.sourceStatus === 'pending' ? '出资来源待核对' : '原登记来源') }} · 可用 ¥{{ source.amountYuan }}</span>
+                      <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
+                    </label>
+                  </div>
+                  <p v-if="!fundingLoading && !payerAccounts.length" class="expense-payment-workbench__muted-note">
+                    当前没有可用的已登记账户及资金来源。
+                  </p>
+                  <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
+                    <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
+                    <div class="expense-payment-workbench__form-row jg-form-grid--2">
+                      <label v-for="line in detail.cashCostAllocationOptions" :key="line.costImpactId" class="expense-payment-workbench__field">
+                        <span class="jg-field-label">{{ line.lineNumber ? `第 ${line.lineNumber} 行 · ` : '' }}{{ line.description || '原确认费用' }} · 可分摊 ¥{{ centsTextToYuanText(line.availableAmountCents) }}</span>
+                        <YuanMoneyInput v-model="cashCostAllocations[line.costImpactId]" />
+                      </label>
+                    </div>
+                  </template>
+                </div>
+                <div class="expense-payment-workbench__section expense-payment-workbench__form-row expense-payment-workbench__form-row--top jg-form-grid--2">
+                  <t-form-item v-if="!frozenPayment" label="付款凭证">
+                    <div class="expense-payment-workbench__upload-well">
+                      <t-upload
+                        v-model="paymentVoucherFiles"
+                        theme="file"
+                        :auto-upload="false"
+                        :max="1"
+                        :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+                        tips="支持 Word、Excel、PDF 或图片"
+                      />
+                    </div>
+                  </t-form-item>
+                  <div class="expense-payment-workbench__confirm-column">
+                    <t-form-item label="备注（可选）">
+                      <t-textarea
+                        v-model="paymentForm.note"
+                        :disabled="!!frozenPayment"
+                        placeholder="可补充转账说明或回单编号"
+                      />
+                    </t-form-item>
+                    <t-form-item label="当前登录密码" :required-mark="true">
+                      <t-input
+                        v-model="paymentForm.confirmationPassword"
+                        type="password"
+                        placeholder="用于确认本次实际付款"
+                      />
+                    </t-form-item>
+                  </div>
+                </div>
+              </t-form>
+              <template #footer>
+                <t-button
+                  variant="outline"
+                  :disabled="paymentSubmitting"
+                  @click="paymentVisible = false"
+                >
+                  取消
+                </t-button>
+                <t-button
+                  theme="primary"
+                  :loading="paymentSubmitting"
+                  @click="requestPaymentRecord"
+                >
+                  {{ frozenPayment ? '继续核对原付款' : '确认登记' }}
+                </t-button>
+              </template>
+            </component>
+            <section class="expense-payment-workbench expense-payment-workbench__history jg-surface-panel">
+              <t-alert v-if="actionError && !paymentVisible" theme="error" :message="actionError" close @close="actionError = ''" />
+              <section aria-labelledby="expense-payment-records-title">
+                <h2 id="expense-payment-records-title">实际付款明细</h2>
+                <ul v-if="workbenchPaymentRecords.length" class="expense-payment-workbench__records">
+                  <li
+                    v-for="record in workbenchPaymentRecords"
+                    :key="record.id"
+                  >
+                    <dl class="expense-payment-workbench__facts">
+                      <div><dt>实付金额</dt><dd><strong>{{ amount(record.amountCents) }}</strong></dd></div>
+                      <div><dt>付款日期</dt><dd class="jg-mono-code">{{ chinaDateOnly(record.paidAt) }}</dd></div>
+                      <div>
+                        <dt>付款凭证</dt>
+                        <dd>{{ record.voucherFileId ? '已关联 1 份' : '凭证待核对' }}</dd>
+                      </div>
+                      <div><dt>付款方式</dt><dd>{{ record.paymentMethod ?? '未记录' }}</dd></div>
+                      <div v-if="record.payerName"><dt>实际付款方</dt><dd>{{ record.payerName }}</dd></div>
+                    </dl>
+                  </li>
+                </ul>
+                <p v-else class="expense-payment-workbench__empty">暂无实际付款记录</p>
+              </section>
+            </section>
+          </div>
+        </div>
+        <Drawer
+          v-if="!workbenchAction"
+          :visible="paymentVisible"
+          :header="frozenPayment ? '核对原实际付款' : detail.claimType === 'incidental_expense' ? '登记实际付款' : '登记费用报销公司补付'"
+          size="min(560px, 100vw)"
+          :close-on-overlay-click="false"
+          :close-btn="!paymentSubmitting"
+          @update:visible="paymentVisible = $event"
+        >
+          <div class="expense-claim-detail__review-form">
+            <t-alert
+              theme="warning"
+              :message="`仅登记本次真实公司补付；当前剩余待付 ${amount(String(BigInt(detail.companyPayableAmountCents) - BigInt(detail.fundedAmountCents)))}`"
+            />
+            <t-alert
+              v-if="frozenPayment"
+              theme="warning"
+              message="原款项尚未确认。请核对后使用原付款凭证继续，不会重新上传或另起一笔。"
+            />
+            <div class="expense-payment-workbench__form-fields">
+              <YuanMoneyInput
+                v-model="paymentForm.amountCents"
+                :disabled="!!frozenPayment"
+                label="本次补付金额（元）"
+                placeholder="例如 1250"
+              />
+              <t-input
+                v-model="paymentForm.paidAt"
+                :disabled="!!frozenPayment"
+                label="付款日期"
+                placeholder="YYYY-MM-DD"
+              />
+              <t-input
+                v-model="paymentForm.paymentMethod"
+                :disabled="!!frozenPayment"
+                label="付款方式"
+                placeholder="例如：银行转账"
+              />
+            </div>
+            <t-checkbox
+              v-if="canReadFunding && detail.claimType === 'reimbursement' && !frozenPayment && !cashOnly"
+              v-model="registeredFundingMode"
+              @change="registeredFundingMode && loadFundingAccounts()"
+            >
+              {{ detail.fundsPermissions?.canRecordPublicCashPayment ? "确认使用已登记账户和资金来源" : "确认使用已登记公司账户和资金来源" }}
+            </t-checkbox>
+            <template v-if="registeredFundingMode && !frozenPayment">
+              <t-alert v-if="fundingError" theme="error" :message="fundingError" />
+              <t-select
+                v-model="fundingScopeKey"
+                :loading="fundingLoading"
+                :options="payerAccounts.map(account => ({ value: account.scopeKey, label: account.name }))"
+                label="实际付款账户"
+                placeholder="请选择实际付款的已登记账户"
+                aria-label="实际付款账户"
+              />
+              <p v-if="!fundingLoading && !payerAccounts.length">
+                当前没有可用的已登记账户及资金来源。
+              </p>
+              <label
+                v-for="source in fundingSources"
+                :key="source.id"
+              >
+                {{ source.sourceName || (source.sourceStatus === 'pending' ? '出资来源待核对' : '原登记来源') }} · 可用 ¥{{ source.amountYuan }}
+                <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
+              </label>
+              <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
+                <p>可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
+                <label v-for="line in detail.cashCostAllocationOptions" :key="line.costImpactId">
+                  {{ line.lineNumber ? `第 ${line.lineNumber} 行 · ` : '' }}{{ line.description || '原确认费用' }} · 可分摊 ¥{{ centsTextToYuanText(line.availableAmountCents) }}
+                  <YuanMoneyInput v-model="cashCostAllocations[line.costImpactId]" />
+                </label>
+              </template>
+            </template>
+            <div v-if="!frozenPayment" class="expense-payment-workbench__voucher">
+              <t-upload
+                v-model="paymentVoucherFiles"
+                theme="file"
+                :auto-upload="false"
+                :max="1"
+                :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+                :tips="`付款凭证：${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}`"
+              />
+            </div>
+            <t-textarea
+              v-model="paymentForm.note"
+              :disabled="!!frozenPayment"
+              label="备注（可选）"
+            />
+            <t-input
+              v-model="paymentForm.confirmationPassword"
+              type="password"
+              label="当前登录密码"
+              placeholder="用于确认本次实际付款"
+            />
+          </div>
+          <template #footer>
+            <t-button
+              variant="outline"
+              :disabled="paymentSubmitting"
+              @click="paymentVisible = false"
+            >
+              取消
+            </t-button>
+            <t-button
+              theme="primary"
+              :loading="paymentSubmitting"
+              @click="requestPaymentRecord"
+            >
+              {{ frozenPayment ? '继续核对原付款' : '确认登记' }}
+            </t-button>
+          </template>
+        </Drawer>
         <p
-          v-if="detail.generalProcurement"
+          v-if="!workbenchAction && detail.generalProcurement"
           class="expense-claim-detail__source-link"
         >
           <router-link :to="`/综合采购申请/${encodeURIComponent(detail.generalProcurement.id)}`">
@@ -850,6 +1245,7 @@ onMounted(() => void loadDetail());
           </router-link>
         </p>
         <JgPageHeader
+          v-if="!workbenchAction"
           class="expense-claim-detail__header"
           :business-code="detail.code"
           :title="title"
@@ -862,12 +1258,11 @@ onMounted(() => void loadDetail());
         >
           <template #actions>
             <t-button
-              v-if="frozenPayment || detail.fundsPermissions?.canRecordPublicCashPayment || detail.fundsPermissions?.canRecordReimbursementPayment ||
-                (canReadFunding && detail.claimType === 'incidental_expense' && detail.fundsPermissions?.canRecordPayment)"
+              v-if="canOpenPayment"
               theme="primary"
               @click="openPayment"
             >
-              {{ frozenPayment ? '核对原实际付款' : detail.claimType === 'incidental_expense' ? '登记实际付款' : cashOnly ? '登记公共现金补付' : '登记公司补付' }}
+              {{ paymentActionLabel }}
             </t-button>
             <ApprovalDocumentDownload
               business-type="expense_claim"
@@ -941,13 +1336,14 @@ onMounted(() => void loadDetail());
           </template>
         </JgPageHeader>
         <t-alert
-          v-if="actionError && !reviewVisible"
+          v-if="!workbenchAction && actionError && !reviewVisible"
           theme="error"
           :message="actionError"
           close
           @close="actionError = ''"
         />
         <t-dialog
+          v-if="!workbenchAction"
           v-model:visible="withdrawalVisible"
           header="撤回费用审批"
           :confirm-btn="{ content: '确认撤回', loading: submitting }"
@@ -965,6 +1361,7 @@ onMounted(() => void loadDetail());
           />
         </t-dialog>
         <t-drawer
+          v-if="!workbenchAction"
           v-model:visible="draftEditorVisible"
           header="修改费用草稿"
           size="min(880px, 100vw)"
@@ -1026,6 +1423,7 @@ onMounted(() => void loadDetail());
           </template>
         </t-drawer>
         <t-drawer
+          v-if="!workbenchAction"
           v-model:visible="reviewVisible"
           header="办理费用审批"
           size="min(560px, 100vw)"
@@ -1108,6 +1506,7 @@ onMounted(() => void loadDetail());
           </template>
         </t-drawer>
         <t-dialog
+          v-if="!workbenchAction"
           v-model:visible="reviewConfirmVisible"
           header="确认费用审批"
           :body="selectedApprovalDuty
@@ -1120,6 +1519,7 @@ onMounted(() => void loadDetail());
           @confirm="review"
         />
         <t-drawer
+          v-if="!workbenchAction"
           v-model:visible="paymentSubjectVisible"
           header="调整实际付款主体"
           size="min(560px, 100vw)"
@@ -1160,6 +1560,7 @@ onMounted(() => void loadDetail());
           </template>
         </t-drawer>
         <t-dialog
+          v-if="!workbenchAction"
           v-model:visible="paymentSubjectConfirmVisible"
           header="确认写入实际付款主体调整"
           :close-on-overlay-click="false"
@@ -1168,129 +1569,28 @@ onMounted(() => void loadDetail());
         >
           调整将写入调整前后主体、原因、岗位与时间审计记录，但不会执行实际付款。确认继续？
         </t-dialog>
-        <t-drawer
-          v-model:visible="paymentVisible"
-          :header="frozenPayment ? '核对原实际付款' : detail.claimType === 'incidental_expense' ? '登记实际付款' : '登记费用报销公司补付'"
-          size="min(560px, 100vw)"
-          :close-on-overlay-click="false"
-          :close-btn="!paymentSubmitting"
-        >
-          <div class="expense-claim-detail__review-form">
-            <t-alert
-              theme="warning"
-              :message="`仅登记本次真实公司补付；当前剩余待付 ${amount(String(BigInt(detail.companyPayableAmountCents) - BigInt(detail.fundedAmountCents)))}`"
-            />
-            <t-alert
-              v-if="frozenPayment"
-              theme="warning"
-              message="原款项尚未确认。请核对后使用原付款凭证继续，不会重新上传或另起一笔。"
-            />
-            <YuanMoneyInput
-              v-model="paymentForm.amountCents"
-              :disabled="!!frozenPayment"
-              label="本次补付金额（元）"
-              placeholder="例如 1250"
-            />
-            <t-input
-              v-model="paymentForm.paidAt"
-              :disabled="!!frozenPayment"
-              label="付款日期"
-              placeholder="YYYY-MM-DD"
-            />
-            <t-input
-              v-model="paymentForm.paymentMethod"
-              :disabled="!!frozenPayment"
-              label="付款方式"
-              placeholder="例如：银行转账"
-            />
-            <t-checkbox
-              v-if="canReadFunding && detail.claimType === 'reimbursement' && !frozenPayment && !cashOnly"
-              v-model="registeredFundingMode"
-              @change="registeredFundingMode && loadFundingAccounts()"
-            >
-              {{ detail.fundsPermissions?.canRecordPublicCashPayment ? "确认使用已登记账户和资金来源" : "确认使用已登记公司账户和资金来源" }}
-            </t-checkbox>
-            <template v-if="registeredFundingMode && !frozenPayment">
-              <t-alert v-if="fundingError" theme="error" :message="fundingError" />
-              <t-select
-                v-model="fundingScopeKey"
-                :loading="fundingLoading"
-                :options="payerAccounts.map(account => ({ value: account.scopeKey, label: account.name }))"
-                label="实际付款账户"
-                placeholder="请选择实际付款的已登记账户"
-                aria-label="实际付款账户"
-              />
-              <p v-if="!fundingLoading && !payerAccounts.length">
-                当前没有可用的已登记账户及资金来源。
-              </p>
-              <label
-                v-for="source in fundingSources"
-                :key="source.id"
-              >
-                {{ source.sourceName || (source.sourceStatus === 'pending' ? '出资来源待核对' : '原登记来源') }} · 可用 ¥{{ source.amountYuan }}
-                <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
-              </label>
-              <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
-                <p>可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
-                <label v-for="line in detail.cashCostAllocationOptions" :key="line.costImpactId">
-                  {{ line.lineNumber ? `第 ${line.lineNumber} 行 · ` : '' }}{{ line.description || '原确认费用' }} · 可分摊 ¥{{ centsTextToYuanText(line.availableAmountCents) }}
-                  <YuanMoneyInput v-model="cashCostAllocations[line.costImpactId]" />
-                </label>
-              </template>
-            </template>
-            <t-upload
-              v-if="!frozenPayment"
-              v-model="paymentVoucherFiles"
-              theme="file"
-              :auto-upload="false"
-              :max="1"
-              :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-              :tips="`付款凭证：${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}`"
-            />
-            <t-textarea
-              v-model="paymentForm.note"
-              :disabled="!!frozenPayment"
-              label="备注（可选）"
-            />
-            <t-input
-              v-model="paymentForm.confirmationPassword"
-              type="password"
-              label="当前登录密码"
-              placeholder="用于确认本次实际付款"
-            />
-          </div>
-          <template #footer>
-            <t-button
-              variant="outline"
-              :disabled="paymentSubmitting"
-              @click="paymentVisible = false"
-            >
-              取消
-            </t-button>
-            <t-button
-              theme="primary"
-              :loading="paymentSubmitting"
-              @click="requestPaymentRecord"
-            >
-              {{ frozenPayment ? '继续核对原付款' : '确认登记' }}
-            </t-button>
-          </template>
-        </t-drawer>
         <t-dialog
+          v-if="workbenchAction !== 'record'"
           v-model:visible="paymentConfirmVisible"
           :header="frozenPayment ? '确认核对原付款' : detail.claimType === 'reimbursement' ? '确认登记公司补付' : '确认登记实际付款'"
           :close-on-overlay-click="false"
           :confirm-btn="{ content: '确认写入', loading: paymentSubmitting }"
           @confirm="recordPayment"
         >
+          <t-alert
+            v-if="workbenchAction && actionError"
+            theme="error"
+            :message="actionError"
+          />
           登记将写入实际付款金额、日期、方式和凭证审计事实；请确认已核对付款主体与凭证。
         </t-dialog>
         <JgDetailTabs
+          v-if="!workbenchAction"
           v-model="tab"
           :tabs="tabs"
         />
         <t-card
-          v-if="tab === 'business'"
+          v-if="!workbenchAction && tab === 'business'"
           title="费用信息"
           :bordered="true"
         >
@@ -1380,7 +1680,7 @@ onMounted(() => void loadDetail());
           </dl>
         </t-card>
         <t-card
-          v-else-if="tab === 'lines'"
+          v-else-if="!workbenchAction && tab === 'lines'"
           class="jg-table-region jg-table-region--wide"
           :bordered="true"
         >
@@ -1434,7 +1734,7 @@ onMounted(() => void loadDetail());
           </div>
         </t-card>
         <t-card
-          v-else-if="tab === 'attachments'"
+          v-else-if="!workbenchAction && tab === 'attachments'"
           class="expense-claim-detail__attachment-panel jg-table-region jg-table-region--wide"
           :bordered="true"
         >
@@ -1562,11 +1862,11 @@ onMounted(() => void loadDetail());
           </div>
         </t-card>
         <ExpenseClaimSubmissionHistory
-          v-else-if="tab === 'history'"
+          v-else-if="!workbenchAction && tab === 'history'"
           :snapshots="detail.entrySnapshots ?? []"
         />
         <t-card
-          v-else
+          v-else-if="!workbenchAction"
           :bordered="true"
         >
           <t-descriptions
@@ -1660,11 +1960,12 @@ onMounted(() => void loadDetail());
       </template>
     </JgResultState>
     <DutySmsStatusPanel
-      v-if="detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
+      v-if="!workbenchAction && detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
       domain="expense-claims"
       :business-id="detail.id"
     />
     <ApprovalProgressPanel
+      v-if="!workbenchAction"
       id="expense-claim-progress"
       business-type="expense_claim"
       :business-id="detail?.id"
@@ -1674,7 +1975,235 @@ onMounted(() => void loadDetail());
 </template>
 
 <style scoped>
-.expense-claim-detail { display: grid; gap: var(--jg-space-lg); min-width: 0; }
+.expense-claim-detail { display: grid; gap: 16px; min-width: 0; max-width: 1320px; }
+.expense-payment-workbench__shell,
+.expense-payment-workbench__main {
+  display: grid;
+  gap: var(--jg-space-lg);
+  min-width: 0;
+}
+.expense-payment-workbench {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+.expense-payment-workbench__banner {
+  padding: var(--jg-space-lg-plus);
+}
+.expense-payment-workbench__title-block {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+.expense-payment-workbench__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm-plus);
+}
+.expense-payment-workbench__overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--jg-space-lg);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.expense-payment-workbench__meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md) var(--jg-space-xl);
+  margin: 0;
+  min-width: 0;
+}
+.expense-payment-workbench__meta-list > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.expense-payment-workbench__meta-list dt {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-payment-workbench__meta-list dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+.expense-payment-workbench__hero-amounts {
+  display: grid;
+  justify-items: end;
+  gap: var(--jg-space-xs);
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.expense-payment-workbench__hero-metric {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.expense-payment-workbench__hero-metric span {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-payment-workbench__hero-metric strong {
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-hero-amount);
+  line-height: 1.2;
+  font-weight: var(--jg-font-weight-bold);
+}
+.expense-payment-workbench__hero-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-payment-workbench__section {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.expense-payment-workbench__field {
+  display: grid;
+  gap: 0;
+  align-content: start;
+  min-width: 0;
+}
+.expense-payment-workbench__form-body :deep(.t-form__item) {
+  margin-bottom: 0;
+}
+.expense-payment-workbench__form-body :deep(.t-form__label) {
+  padding-bottom: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: 13px;
+  font-weight: var(--jg-font-weight-medium);
+}
+.expense-payment-workbench__upload-well {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) dashed var(--jg-color-border-strong);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.expense-payment-workbench__muted-note {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-payment-workbench__empty {
+  margin: 0;
+  padding: var(--jg-space-xl) 0 var(--jg-space-md);
+  text-align: center;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-table-secondary);
+}
+.expense-payment-workbench__confirm-column {
+  display: grid;
+  gap: var(--jg-space-md);
+  align-content: start;
+  min-width: 0;
+}
+.expense-payment-workbench__document {
+  padding: var(--jg-space-lg);
+}
+.expense-payment-workbench__records li.is-active {
+  padding-inline: var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-brand-soft);
+}
+@container jg-page (max-width: 640px) {
+  .expense-payment-workbench__hero-amounts,
+  .expense-payment-workbench__hero-metric {
+    justify-items: start;
+  }
+}
+.expense-payment-workbench__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+}
+.expense-payment-workbench__header p,
+.expense-payment-workbench__header h1 { margin: 0; }
+.expense-payment-workbench h2,
+.expense-payment-workbench__form h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
+.expense-payment-workbench__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.expense-payment-workbench__facts dt,
+.expense-payment-workbench__voucher > span,
+.expense-payment-workbench__header p {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-payment-workbench__facts dd { margin: 0; }
+.expense-payment-workbench__summary > div,
+.expense-payment-workbench__form,
+.expense-payment-workbench__history {
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+}
+.expense-payment-workbench__summary dd {
+  margin-top: var(--jg-space-xs);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.expense-payment-workbench__form {
+  display: grid;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-lg-plus);
+  min-width: 0;
+}
+.expense-payment-workbench__history {
+  padding: var(--jg-space-lg-plus);
+}
+.expense-payment-workbench__form-body,
+.expense-payment-workbench__voucher { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.expense-payment-workbench__form-fields { display: contents; }
+.expense-payment-workbench__form-body .expense-payment-workbench__form-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--jg-space-md);
+}
+.expense-payment-workbench__form-row {
+  align-items: start;
+}
+.expense-payment-workbench__form-row--top {
+  align-items: start;
+}
+.expense-payment-workbench__form-body :deep(.t-select),
+.expense-payment-workbench__form-body :deep(.t-input__wrap),
+.expense-payment-workbench__form-body :deep(.t-upload) { width: 100%; min-width: 0; }
+.expense-payment-workbench__form-body > p { margin: 0; }
+:deep(.expense-payment-workbench__form-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.expense-payment-workbench__header a, .expense-claim-detail > .jg-responsive-actions > a { color: var(--jg-color-brand); }
+.expense-payment-workbench__preview { min-width: 0; scroll-margin-block-start: var(--jg-space-md); }
+.expense-payment-workbench__records { margin: 0; padding: 0; list-style: none; }
+.expense-payment-workbench__records li {
+  padding: var(--jg-space-md) 0;
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
 .expense-claim-detail__source-link {
   margin: 0;
   overflow-wrap: anywhere;

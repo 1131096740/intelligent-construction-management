@@ -104,9 +104,8 @@ const projectOptions = computed(() =>
     label: `${project.code} · ${project.name}`
   }))
 );
-const authorityCategoryValues = new Set(["deposit", "assigned_management_salary"]);
 const authorityCaseOptions = computed(() => authorityOptions.value.filter((option) =>
-  caseForm.category === "deposit" ? option.optionKind === "guarantee" : option.optionKind === "assigned_wage"
+  option.optionKind === "guarantee"
 ));
 const isAuthorityCase = computed(() => Boolean(detail.value?.sourceDiscriminator));
 const sourceKindOptions = [
@@ -149,7 +148,7 @@ const actionTitle = computed(() => ({
 }[pendingAction.value ?? "submit"]));
 const actionDescription = computed(() => {
   if (pendingAction.value === "confirm") {
-    return "确认将以当前确认内容、显式分配和最新服务端权限生成正式清分与经营账投影。";
+    return "确认后将按本次分摊金额正式入账，并同步更新项目经营账。";
   }
   if (pendingAction.value === "attest") return "实名核验只追加当前 B 级证据的核验记录；正式确认仍必须由另一自然人财务负责人完成。";
   if (pendingAction.value === "submit") return "提交后生成新的不可变已提交版本，后续修改必须追加版本。";
@@ -259,11 +258,12 @@ function selectEventAction(key: typeof eventActionEntries[number]["key"], event:
 }
 
 const caseColumns = [
-  { colKey: "subject", title: "受控事项", minWidth: 180 },
+  { colKey: "subject", title: "受控事项", minWidth: 260 },
   { colKey: "category", title: "分类", width: 140 },
-  { colKey: "authoritativeGrossCapCents", title: "权威毛额（元）", width: 150, cell: (_h: unknown, { row }: { row: ClearingCaseReadModel }) => centsTextToYuanText(row.authoritativeGrossCapCents) },
-  { colKey: "revision", title: "修订", width: 80 },
-  { colKey: "status", title: "状态", width: 100 }
+  { colKey: "authoritativeGrossCapCents", title: "权威毛额（元）", width: 180, align: "right" as const },
+  { colKey: "revision", title: "版本", width: 110, align: "center" as const },
+  { colKey: "status", title: "状态", width: 110 },
+  { colKey: "actions", title: "操作", width: 100, align: "right" as const }
 ];
 const eventColumns = [
   { colKey: "kind", title: "经济类型", width: 140 },
@@ -369,12 +369,12 @@ async function saveCase() {
       expectedRevision: 0,
       category: caseForm.category
     };
-    if (authorityCategoryValues.has(caseForm.category)) {
+    if (caseForm.category === "deposit") {
       if (!caseForm.authoritySelectionRef) throw new Error("请选择服务端权威业务选项");
       await createClearingCaseWithCapability({
         ...base,
         authoritySelectionRef: caseForm.authoritySelectionRef,
-        guaranteeTrancheAmountCents: caseForm.category === "deposit" && caseForm.guaranteeTrancheYuan
+        guaranteeTrancheAmountCents: caseForm.guaranteeTrancheYuan
           ? yuanTextToCentsText(caseForm.guaranteeTrancheYuan)
           : undefined
       });
@@ -652,9 +652,6 @@ function assignStringValues(
 }
 
 function displaySubject(row: ClearingCaseReadModel) {
-  if (row.sourceDiscriminator === "construction_enterprise_assigned_wage") {
-    return `派驻工资 · ${row.coverageKind === "ROLE_SUMMARY" ? "岗位汇总" : "人员"}`;
-  }
   if (row.sourceDiscriminator === "construction_enterprise_guarantee") return "保证金义务";
   return row.governedSubjectKey;
 }
@@ -665,6 +662,16 @@ function authorityOptionLabel(option: import("../../api/clearing.api").Affiliate
   return `${option.label ?? "权威业务选项"}${period}${cap}`;
 }
 
+function caseStatusLabel(status: string) {
+  return ({ active: "进行中", open: "进行中", closed: "已结束", draft: "草稿", settled: "已结清" } as Record<string, string>)[status] ?? status;
+}
+
+function caseStatusTheme(status: string): "primary" | "success" | "default" | "warning" {
+  if (status === "closed" || status === "settled") return "success";
+  if (status === "active" || status === "open") return "primary";
+  return "default";
+}
+
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
 }
@@ -672,13 +679,9 @@ function formatDate(value: string | null) {
 
 <template>
   <section class="clearing-workbench jg-responsive-detail">
-    <BusinessPageHeader
-      title="清分工作台"
-      description="查阅清分事项、办理清分事件，并核对各版本的确认时间。"
-    >
+    <BusinessPageHeader title="施工企业扣款对账">
       <template #actions>
-        <t-button :loading="loading" variant="outline" @click="loadInitial">刷新</t-button>
-        <t-button v-if="capabilities.prepare" theme="primary" @click="openCaseCreate">新建清分事项</t-button>
+        <t-button v-if="capabilities.prepare" theme="primary" size="small" @click="openCaseCreate">新建扣款对账事项</t-button>
       </template>
     </BusinessPageHeader>
 
@@ -689,13 +692,14 @@ function formatDate(value: string | null) {
       :message="errorMessage"
     />
 
-    <t-card
-      class="panel"
-      title="项目与清分事项"
-    >
-      <div class="filters">
-        <label>
-          <span>项目</span>
+    <section class="jg-ledger-card clearing-ledger">
+      <div class="jg-ledger-card__tabs clearing-ledger__head">
+        <h2>项目与扣款对账事项</h2>
+        <span class="clearing-ledger__count">共 {{ cases.length }} 项</span>
+      </div>
+      <div class="jg-ledger-card__toolbar filters">
+        <label class="clearing-filter-project">
+          <span class="sr-only">项目</span>
           <t-select
             v-model="selectedProjectId"
             :options="projectOptions"
@@ -704,7 +708,7 @@ function formatDate(value: string | null) {
             @change="changeProject"
           />
         </label>
-        <label>
+        <label class="clearing-mobile-case-picker">
           <span>清分事项</span>
           <t-select
             :value="detail?.id || ''"
@@ -715,10 +719,12 @@ function formatDate(value: string | null) {
             @change="openCase"
           />
         </label>
+        <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
       </div>
       <div class="jg-table-region desktop-tables">
         <t-table
           row-key="id"
+          size="small"
           :columns="caseColumns"
           :data="cases"
           :loading="loading"
@@ -737,10 +743,73 @@ function formatDate(value: string | null) {
           <template #category="{ row }">
             {{ clearingCategoryLabel(row.category) }}
           </template>
+          <template #authoritativeGrossCapCents="{ row }">
+            <span class="clearing-amount">¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</span>
+          </template>
+          <template #revision="{ row }">
+            <span class="clearing-revision">第 {{ row.revision }} 版</span>
+          </template>
+          <template #status="{ row }">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="caseStatusTheme(row.status)"
+            >
+              {{ caseStatusLabel(row.status) }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <t-link
+              theme="primary"
+              :disabled="loading"
+              @click.stop="openCase(row.id)"
+            >
+              查看明细
+            </t-link>
+          </template>
         </t-table>
       </div>
-
-    </t-card>
+      <div class="clearing-mobile-cards">
+        <article
+          v-for="row in cases"
+          :key="row.id"
+          class="clearing-mobile-card"
+        >
+          <div class="clearing-mobile-card__head">
+            <strong>{{ displaySubject(row) }}</strong>
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="caseStatusTheme(row.status)"
+            >
+              {{ caseStatusLabel(row.status) }}
+            </t-tag>
+          </div>
+          <dl class="clearing-mobile-card__kv">
+            <div><dt>分类</dt><dd>{{ clearingCategoryLabel(row.category) }}</dd></div>
+            <div><dt>权威毛额</dt><dd>¥{{ centsTextToYuanText(row.authoritativeGrossCapCents) }}</dd></div>
+            <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
+          </dl>
+          <div class="clearing-mobile-card__foot">
+            <t-button
+              variant="outline"
+              theme="primary"
+              size="small"
+              :disabled="loading"
+              @click="openCase(row.id)"
+            >
+              查看明细
+            </t-button>
+          </div>
+        </article>
+        <p
+          v-if="!loading && !cases.length"
+          class="clearing-mobile-empty"
+        >
+          暂无扣款对账事项
+        </p>
+      </div>
+    </section>
 
     <t-card
       v-if="detail"
@@ -771,11 +840,7 @@ function formatDate(value: string | null) {
         </div>
         <div v-if="detail.sourceDiscriminator">
           <dt>来源</dt>
-          <dd>{{ detail.sourceDiscriminator === "construction_enterprise_guarantee" ? "保证金义务" : "派驻工资" }}</dd>
-        </div>
-        <div v-if="detail.sourceDiscriminator">
-          <dt>覆盖方式</dt>
-          <dd>{{ detail.coverageKind === "ROLE_SUMMARY" ? "岗位汇总（不含人员）" : "人员明细（系统核验）" }}</dd>
+          <dd>保证金义务</dd>
         </div>
         <div>
           <dt>权威毛额（元）</dt>
@@ -834,7 +899,7 @@ function formatDate(value: string | null) {
     <t-card
       v-if="detail"
       class="panel"
-      title="不可变版本时间线"
+      title="变更历史记录"
     >
       <div class="jg-table-region desktop-tables">
         <t-table row-key="key" :columns="timelineColumns" :data="timeline" empty="暂无版本记录">
@@ -873,11 +938,11 @@ function formatDate(value: string | null) {
           :definition="CLEARING_CASE_ENTRY_DEFINITION"
           :options-by-field="caseEntryOptions"
         />
-        <template v-if="authorityCategoryValues.has(caseForm.category)">
+        <template v-if="caseForm.category === 'deposit'">
           <t-alert
             theme="info"
             :close="false"
-            message="协议、人员或岗位、适用规则、金额上限和业务依据均由系统确认；这里只选择当前有效的业务选项。"
+            message="协议、返还条件和金额上限由系统确认。"
           />
         </template>
       </t-form>
@@ -885,7 +950,7 @@ function formatDate(value: string | null) {
 
     <t-dialog
       v-model:visible="eventDialogVisible"
-      :header="editingEvent ? '修订清分事件草稿' : '新增清分事件草稿'"
+      :header="editingEvent ? '修改扣款对账草稿' : '新增扣款对账草稿'"
       :confirm-btn="{ loading: submitting }"
       @confirm="saveEvent"
     >
@@ -930,22 +995,125 @@ function formatDate(value: string | null) {
 .clearing-workbench,
 .confirmation-fields {
   display: grid;
-  gap: var(--jg-space-lg);
-}
-
-.filters,
-.case-facts {
-  display: grid;
   gap: var(--jg-space-md);
-  margin: 0 0 var(--jg-space-md);
 }
 
-.filters {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: var(--jg-layout-form-max-width);
+.clearing-ledger__head {
+  justify-content: space-between;
+  min-height: 44px;
 }
-.filters label { display: grid; gap: var(--jg-space-xs); }
-.case-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.clearing-ledger__head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.clearing-ledger__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.clearing-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.clearing-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+.clearing-amount {
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-primary);
+}
+.clearing-revision {
+  color: var(--jg-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.clearing-mobile-cards {
+  display: none;
+}
+.clearing-mobile-card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+}
+.clearing-mobile-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.clearing-mobile-card__head strong {
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+.clearing-mobile-card__kv {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: var(--jg-font-size-meta);
+}
+.clearing-mobile-card__kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.clearing-mobile-card__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.clearing-mobile-empty {
+  margin: 0;
+  padding: var(--jg-space-md);
+  text-align: center;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+}
+.clearing-filter-project {
+  width: 280px;
+  max-width: 100%;
+}
+.clearing-mobile-case-picker {
+  display: none;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.clearing-toolbar-hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.case-facts { display: grid; gap: var(--jg-space-md); margin: 0 0 var(--jg-space-md); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .case-facts > div,
 .fact-card {
   min-width: 0;
@@ -965,7 +1133,11 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {
   .desktop-tables { display: none; }
-  .filters { grid-template-columns: minmax(0, 1fr); }
+  .clearing-filter-project,
+  .clearing-mobile-case-picker { width: 100%; }
+  .clearing-mobile-case-picker { display: grid; }
+  .clearing-toolbar-hint { display: none; }
+  .clearing-mobile-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
   .compact-items { display: grid; gap: var(--jg-space-sm); }
 }
 </style>

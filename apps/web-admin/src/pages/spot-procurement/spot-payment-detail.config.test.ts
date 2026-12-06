@@ -431,7 +431,7 @@ function task(
 
 function actionFixtures() {
   return [
-    { key: "edit_draft", label: "编辑 A5 付款草稿", kind: "normal" as const, enabled: true, disabledReason: null },
+    { key: "edit_draft", label: "编辑付款草稿", kind: "normal" as const, enabled: true, disabledReason: null },
     { key: "submit_approval", label: "提交付款审批", kind: "primary" as const, enabled: true, disabledReason: null },
     { key: "review_approval", label: "处理付款审批", kind: "primary" as const, enabled: true, disabledReason: null },
     { key: "record_execution", label: "登记实际付款", kind: "primary" as const, enabled: true, disabledReason: null }

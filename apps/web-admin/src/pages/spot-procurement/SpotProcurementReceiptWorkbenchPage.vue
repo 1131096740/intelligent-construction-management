@@ -111,27 +111,19 @@ watch([currentPage, status], load, { immediate: true });
 
 <template>
   <JgWorkbenchShell
-    title="历史收货记录"
-    description="查询历史收货明细、复核与随单档案。"
+    title="零星采购工作台"
   >
-    <template #actions>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
-        刷新
-      </t-button>
-    </template>
-
-    <ProcurementBusinessNav />
     <section
-      class="receipt-ledger"
+      class="jg-ledger-card receipt-ledger"
       aria-labelledby="receipt-ledger-heading"
     >
-      <header class="receipt-ledger__header">
-        <h2 id="receipt-ledger-heading">
-          收货档案
+      <div class="jg-ledger-card__tabs receipt-ledger__head">
+        <ProcurementBusinessNav />
+        <h2
+          id="receipt-ledger-heading"
+          class="sr-only"
+        >
+          历史收货台账
         </h2>
         <label class="receipt-ledger__filter">
           <span>记录状态</span>
@@ -141,7 +133,8 @@ watch([currentPage, status], load, { immediate: true });
             @change="updateLedger(1, String($event ?? ''))"
           />
         </label>
-      </header>
+      </div>
+
       <JgResultState
         :loading="loading"
         :error="error"
@@ -168,18 +161,20 @@ watch([currentPage, status], load, { immediate: true });
             </template>
           </t-table>
         </div>
-        <BusinessMobileCards
-          :items="mobileRows"
-          :loading="loading"
-          @open="router.push(detailLocation($event))"
-        />
+        <div class="receipt-ledger__mobile">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="router.push(detailLocation($event))"
+          />
+        </div>
       </JgResultState>
-      <div
-        v-if="listMeta.total > listMeta.pageSize"
-        class="receipt-ledger__pagination"
-      >
+
+      <footer class="jg-ledger-card__footer receipt-ledger__pagination">
         <span>共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} 页</span>
         <t-pagination
+          v-if="listMeta.total > listMeta.pageSize"
+          size="small"
           :current="listMeta.page"
           :page-size="listMeta.pageSize"
           :total="listMeta.total"
@@ -187,46 +182,79 @@ watch([currentPage, status], load, { immediate: true });
           :show-page-size="false"
           @current-change="updateLedger($event, status)"
         />
-      </div>
+      </footer>
     </section>
   </JgWorkbenchShell>
 </template>
 
 <style scoped>
-.receipt-ledger {
-  display: grid;
-  gap: var(--jg-space-md);
-  min-width: 0;
-  margin-top: var(--jg-space-lg);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
-.receipt-ledger__header,
-.receipt-ledger__pagination {
-  display: flex;
-  align-items: center;
+
+.receipt-ledger__head {
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm) var(--jg-space-md);
 }
-.receipt-ledger__header h2 {
-  margin: 0;
-  font-size: var(--jg-font-size-section-title);
-}
+
 .receipt-ledger__filter {
   display: flex;
   align-items: center;
   max-width: 100%;
   gap: var(--jg-space-sm);
 }
+
 .receipt-ledger__filter span,
 .receipt-ledger__pagination span {
   flex-shrink: 0;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
+
+.receipt-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.receipt-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
 .receipt-ledger__link {
   color: var(--jg-color-brand);
 }
+
+.receipt-ledger__mobile {
+  display: none;
+}
+
+.receipt-ledger__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
 @media (max-width: 720px) {
-  .receipt-ledger__filter { display: grid; width: 100%; }
+  .receipt-ledger__filter {
+    width: 100%;
+    padding-bottom: var(--jg-space-sm);
+  }
+  .receipt-ledger__mobile {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
 }
 </style>

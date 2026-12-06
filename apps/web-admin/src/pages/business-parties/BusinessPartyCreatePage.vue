@@ -8,8 +8,11 @@
       </template>
     </BusinessPageHeader>
 
-    <section class="party-form" aria-labelledby="party-form-title">
-      <h2 id="party-form-title">单位资料</h2>
+    <section class="jg-ledger-card party-form" aria-labelledby="party-form-title">
+      <div class="jg-ledger-card__tabs party-form__head">
+        <h2 id="party-form-title">单位资料</h2>
+      </div>
+      <div class="party-form__body">
       <t-alert
         v-if="recoveryVisible"
         theme="warning"
@@ -101,6 +104,7 @@
           message="当前账号没有创建合作单位的服务端授权。"
         />
       </template>
+      </div>
     </section>
 
     <t-dialog
@@ -959,26 +963,35 @@ onBeforeUnmount(() => {
 <style scoped>
 .page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
   min-width: 0;
 }
 
 .party-form {
   min-width: 0;
-  padding-block: var(--jg-space-md);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  overflow: hidden;
 }
 
-.party-form h2 {
-  margin: 0 0 var(--jg-space-lg);
-  font-size: var(--jg-font-size-section-title);
+.party-form__head {
+  padding: 12px 16px;
+}
+
+.party-form__head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.party-form__body {
+  padding: 20px 24px 24px;
 }
 
 .party-form :deep(.t-form) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-lg);
-  max-width: var(--jg-layout-ledger-table-min-width);
+  max-width: 760px;
 }
 
 .party-form :deep(.t-form__item) {

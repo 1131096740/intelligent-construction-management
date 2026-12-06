@@ -1,28 +1,25 @@
 <template>
   <section class="operating-takeover-page jg-responsive-detail">
-    <div class="page-head">
-      <div>
-        <span class="page-eyebrow">项目经营</span>
-        <h1>历史经营接管</h1>
-        <p>按项目完成页面录入、粘贴或 Excel 预检，整批复核后再激活正式经营事实。</p>
-      </div>
-      <div class="actions">
-        <t-button
-          :loading="loading"
-          @click="load"
-        >
-          刷新
-        </t-button>
+    <BusinessPageHeader title="老项目期初补录">
+      <template #actions>
         <t-button
           v-if="POL_215_WRITE_UI_ENABLED"
-          theme="primary"
+          variant="outline"
           :disabled="!selectedProjectId"
           @click="downloadTemplate"
         >
           下载组合模板
         </t-button>
-      </div>
-    </div>
+        <t-button
+          v-if="POL_215_WRITE_UI_ENABLED"
+          theme="primary"
+          :disabled="!selectedProjectId"
+          @click="takeoverTab = 'import'"
+        >
+          新建补录批次
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="message"
@@ -32,381 +29,455 @@
       {{ message }}
     </t-alert>
 
-    <t-card
-      class="panel"
-      title="项目与场景"
-    >
-      <div class="filters">
-        <label>
-          <span>项目</span>
-          <t-select
-            v-model="selectedProjectId"
-            :options="projectOptions"
-            :loading="loadingProjects"
-            @change="loadProject"
-          />
-        </label>
-        <label>
-          <span>接管场景</span>
-          <t-select
-            v-model="selectedSceneKey"
-            :options="sceneOptions"
-            :disabled="!selectedProjectId"
-          />
-        </label>
+    <section class="jg-ledger-card takeover-ledger-card">
+      <div class="jg-ledger-card__tabs">
+        <div class="takeover-tabs-bar" role="tablist" aria-label="老项目期初补录视图">
+          <t-button
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['takeover-tab', { 'is-active': takeoverTab === 'batches' }]"
+            :aria-selected="takeoverTab === 'batches'"
+            @click="takeoverTab = 'batches'"
+          >
+            <span>补录批次</span>
+            <span class="takeover-tab__count">{{ batches.length }}</span>
+          </t-button>
+          <t-button
+            v-if="POL_215_WRITE_UI_ENABLED"
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['takeover-tab', { 'is-active': takeoverTab === 'import' }]"
+            :aria-selected="takeoverTab === 'import'"
+            @click="takeoverTab = 'import'"
+          >
+            <span>页面录入 / 粘贴 / Excel 预检</span>
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['takeover-tab', { 'is-active': takeoverTab === 'financial' }]"
+            :aria-selected="takeoverTab === 'financial'"
+            @click="takeoverTab = 'financial'"
+          >
+            <span>历史应付与资金资料</span>
+            <span class="takeover-tab__count">{{ financialBatches.length }}</span>
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['takeover-tab', { 'is-active': takeoverTab === 'relationship' }]"
+            :aria-selected="takeoverTab === 'relationship'"
+            @click="takeoverTab = 'relationship'"
+          >
+            <span>签约关系与往来</span>
+          </t-button>
+        </div>
       </div>
-      <p
-        v-if="selectedScene"
-        class="scene-description"
-      >
-        {{ selectedScene.description }}
-      </p>
-    </t-card>
 
-    <t-card
-      v-if="selectedProjectId"
-      class="panel jg-table-region"
-      title="历史应付与资金资料"
-    >
-      <p class="helper-text">
-        可查已入库批次、证据分级和冲突。激活后，符合条件的 A、B 级资料进入正式经营账。C 级资料保留为缺口。
-      </p>
-      <t-alert
-        class="financial-notice"
-        theme="info"
-        message="历史应付与资金资料在本页只供查询。"
-      />
-      <p v-if="mobile && loading" class="helper-text" role="status">正在读取历史应付与资金资料…</p>
-      <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
-        <article v-for="row in financialBatches" :key="row.id" class="financial-card">
-          <header>
-            <strong>截止日 {{ row.asOfDate }}</strong>
-            <t-tag variant="light">{{ financialBatchStatusLabel(row.status) }}</t-tag>
-          </header>
-          <dl>
-            <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
-            <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
-            <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
-            <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
-            <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
-            <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
-          </dl>
-        </article>
+      <div class="jg-ledger-card__toolbar takeover-toolbar">
+        <div class="takeover-filters">
+          <label class="takeover-project-select">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="selectedProjectId"
+              :options="projectOptions"
+              :loading="loadingProjects"
+              placeholder="选择项目"
+              @change="loadProject"
+            />
+          </label>
+          <label v-if="takeoverTab === 'import'" class="takeover-scene-select">
+            <span class="sr-only">接管场景</span>
+            <t-select
+              v-model="selectedSceneKey"
+              :options="sceneOptions"
+              :disabled="!selectedProjectId"
+              placeholder="选择补录场景"
+            />
+          </label>
+          <span v-if="takeoverTab === 'batches'" class="takeover-summary">
+            共 {{ batches.length }} 个补录批次
+          </span>
+          <span v-else-if="takeoverTab === 'import' && selectedScene" class="takeover-summary">
+            {{ selectedScene.description }}
+          </span>
+          <span v-else-if="takeoverTab === 'financial'" class="takeover-summary">
+            历史应付与资金资料在本页只供查询
+          </span>
+        </div>
       </div>
-      <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
-      <t-table
-        v-if="!mobile"
-        row-key="id"
-        :columns="financialBatchColumns"
-        :data="financialBatches"
-        :loading="loading"
-        size="small"
-        empty="暂无历史应付与资金资料"
-      >
-        <template #status="{ row }">
-          {{ financialBatchStatusLabel(row.status) }}
-        </template>
-      </t-table>
-    </t-card>
 
-    <t-card
-      v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
-      class="panel jg-table-region"
-      title="页面录入 / 粘贴 / Excel 预检"
-    >
-      <div class="form-actions">
-        <t-button
-          variant="outline"
-          :disabled="!selectedSceneKey"
-          @click="openDraftCreate"
-        >
-          新增页面业务行
-        </t-button>
-        <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
-      </div>
-      <t-table
-        v-if="draftRows.length"
-        :columns="draftColumns"
-        :data="draftRows"
-        size="small"
-        class="draft-table"
-        :scroll="{ x: 670 }"
-      >
-        <template #sceneKey="{ row }">
-          {{ sceneLabel(row.sceneKey) }}
-        </template>
-        <template #businessRef="{ row }">
-          {{ String(row.values.businessRef ?? "—") }}
-        </template>
-        <template #occurredAt="{ row }">
-          {{ String(row.values.occurredAt ?? "—") }}
-        </template>
-        <template #amountYuan="{ row }">
-          {{ String(row.values.amountYuan ?? "—") }}
-        </template>
-        <template #actions="{ rowIndex }">
-          <t-space>
-            <t-link @click="openDraftEdit(rowIndex)">
-              编辑
-            </t-link>
-            <t-link
-              theme="danger"
-              @click="removeDraftRow(rowIndex)"
-            >
-              删除
-            </t-link>
-          </t-space>
-        </template>
-      </t-table>
-      <t-upload
-        :model-value="excelFiles"
-        theme="file-flow"
-        :multiple="false"
-        :auto-upload="false"
-        accept=".xlsx"
-        :size-limit="{ size: 10 * 1024 * 1024, unit: 'B' }"
-        @update:model-value="excelFiles = $event"
-      />
-      <div class="form-actions">
-        <t-button
-          :loading="submitting"
-          @click="precheck"
-        >
-          预检（零写入）
-        </t-button>
-        <t-button
-          :loading="submitting"
-          :disabled="!excelFiles.length"
-          @click="precheckExcel"
-        >
-          Excel 预检（零写入）
-        </t-button>
-        <t-button
-          theme="primary"
-          :loading="submitting"
-          :disabled="!precheckResult || !canCreate"
-          @click="createBatch"
-        >
-          {{ sourceError ? "重试生成整批草稿" : "生成整批草稿" }}
-        </t-button>
-      </div>
       <div
-        v-if="sourceError"
-        ref="sourceFeedback"
-        class="upload-feedback"
+        v-show="takeoverTab === 'batches'"
+        v-if="selectedProjectId"
+        class="takeover-pane jg-table-region"
       >
-        <t-alert
-          theme="error"
-          :message="sourceError"
-          role="alert"
-        />
-      </div>
-      <t-alert
-        v-if="precheckResult"
-        theme="info"
-        :close="false"
-        class="precheck-result"
-      >
-        预检结果：{{ precheckResult.summary?.totalRows ?? 0 }} 行，阻断 {{ precheckResult.summary?.blockedRows ?? 0 }} 行，警告 {{ precheckResult.summary?.warningRows ?? 0 }} 行。
-      </t-alert>
-    </t-card>
-
-    <t-card
-      v-if="selectedProjectId"
-      class="panel jg-table-region"
-      title="接管批次"
-    >
-      <div v-if="mobile" class="batch-mobile-list">
-        <BusinessMobileCards
-          :items="mobileBatches"
+        <div v-if="mobile" class="batch-mobile-list">
+          <BusinessMobileCards
+            :items="mobileBatches"
+            :loading="loading"
+            empty-text="暂无老项目补录批次"
+            @open="openBatchById"
+          />
+        </div>
+        <t-table
+          v-else
+          row-key="id"
+          :columns="batchColumns"
+          :data="batches"
           :loading="loading"
-          empty-text="暂无历史经营接管批次"
-          @open="openBatchById"
-        />
-      </div>
-      <t-table
-        v-else
-        row-key="id"
-        :columns="batchColumns"
-        :data="batches"
-        :loading="loading"
-        size="small"
-        empty="暂无历史经营接管批次"
-        @row-click="openBatch"
-      >
-        <template #status="{ row }">
-          {{ batchStatusLabel(row.status) }}
-        </template>
-        <template #actions="{ row }">
-          <t-button size="small" variant="text" theme="primary" @click.stop="openBatchById(row.id)">查看批次</t-button>
-        </template>
-      </t-table>
-    </t-card>
-
-    <t-card
-      v-if="detail"
-      class="panel jg-table-region"
-      title="批次行复核"
-    >
-      <div class="detail-head">
-        <span>{{ detail.batchNo }} · {{ batchStatusLabel(detail.status) }} · 修订 {{ detail.revision }}</span>
-        <t-popconfirm
-          v-if="detail.canDeleteDraft"
-          content="彻底删除此未确认接管草稿及其明细、附件关联？审计记录保留，删除后无法恢复。"
-          confirm-btn="确认删除"
-          cancel-btn="保留草稿"
-          @confirm="deleteBatchDraft"
+          size="small"
+          hover
+          empty="暂无老项目补录批次"
+          @row-click="openBatch"
         >
-          <t-button
-            theme="danger"
-            variant="outline"
-            :disabled="actionSubmitting"
-          >
-            删除批次草稿
-          </t-button>
-        </t-popconfirm>
-        <t-alert
-          v-if="deleteBatchError"
-          theme="error"
-          :message="deleteBatchError"
-          role="alert"
-        />
+          <template #status="{ row }">
+            <t-tag
+              size="small"
+              variant="light"
+              :theme="row.status === 'activated' ? 'success' : row.status === 'under_review' ? 'warning' : 'default'"
+            >
+              {{ batchStatusLabel(row.status) }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <t-button size="small" variant="text" theme="primary" @click.stop="openBatchById(row.id)">查看批次</t-button>
+          </template>
+        </t-table>
 
         <div
-          v-if="POL_215_WRITE_UI_ENABLED"
-          class="form-actions"
+          v-if="detail"
+          class="takeover-detail-section"
         >
-          <t-button
-            v-if="canConfirmProfession('finance')"
-            @click="requestConfirm('finance')"
-          >
-            财务确认
-          </t-button>
-          <t-button
-            v-if="canConfirmProfession('contract')"
-            @click="requestConfirm('contract')"
-          >
-            合同确认
-          </t-button>
-          <t-button
-            v-if="canActivate"
-            theme="primary"
-            @click="requestActivate"
-          >
-            激活批次
-          </t-button>
-        </div>
-      </div>
-      <t-table
-        row-key="id"
-        :columns="rowColumns"
-        :data="detail.rows"
-        size="small"
-        :scroll="{ x: 1160 }"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="暂无接管行"
-      >
-        <template #sceneKey="{ row }">
-          {{ sceneLabel(row.sceneKey) }}
-        </template>
-        <template #values="{ row }">
-          {{ String(row.values.businessRef ?? "—") }}
-        </template>
-        <template #amountYuan="{ row }">
-          {{ row.amountYuan ?? "—" }}
-        </template>
-        <template #issues="{ row }">
-          {{ issueMessages(row) }}
-        </template>
-        <template #evidenceLevel="{ row }">
-          {{ evidenceLabel(row.evidenceLevel) }}
-        </template>
-        <template #reviewStatus="{ row }">
-          {{ reviewStatusLabel(row.reviewStatus) }}
-        </template>
-        <template #actions="{ row }">
-          <t-space>
-            <t-link
-              v-if="POL_215_WRITE_UI_ENABLED"
-              :disabled="detail.status === 'activated'"
-              @click="openRowEdit(row)"
-            >
-              编辑
-            </t-link>
-            <t-link
-              v-if="POL_215_WRITE_UI_ENABLED"
-              :disabled="detail.status === 'activated'"
-              @click="selectAttachmentTarget(row)"
-            >
-              附件
-            </t-link>
-          </t-space>
-        </template>
-      </t-table>
-      <t-card
-        v-if="POL_215_WRITE_UI_ENABLED"
-        class="attachment-panel"
-        title="批次附件与证据来源"
-        :bordered="false"
-      >
-        <p class="helper-text">
-          原始 Excel 已绑定到批次；可继续补充批次或具体行的依据文件。附件只保存文件关联，不把附件文件名写入 Excel 字段。
-        </p>
-        <div class="attachment-form">
-          <div
-            v-if="attachmentTargetRow"
-            class="attachment-target"
-          >
-            当前附件目标：第 {{ attachmentTargetRow.rowNo }} 行 · {{ String(attachmentTargetRow.values.businessRef ?? "—") }}
-            <t-link @click="clearAttachmentTarget">
-              改为批次附件
-            </t-link>
+          <div class="detail-head">
+            <div class="detail-head__title">
+              <h2>批次行复核 · {{ detail.batchNo }}</h2>
+              <t-tag size="small" variant="light" :theme="detail.status === 'activated' ? 'success' : 'warning'">
+                {{ batchStatusLabel(detail.status) }}
+              </t-tag>
+              <span class="helper-text">修订 {{ detail.revision }}</span>
+            </div>
+            <div class="detail-head__actions">
+              <t-popconfirm
+                v-if="detail.canDeleteDraft"
+                content="彻底删除此未确认接管草稿及其明细、附件关联？审计记录保留，删除后无法恢复。"
+                confirm-btn="确认删除"
+                cancel-btn="保留草稿"
+                @confirm="deleteBatchDraft"
+              >
+                <t-button
+                  theme="danger"
+                  variant="outline"
+                  :disabled="actionSubmitting"
+                >
+                  删除批次草稿
+                </t-button>
+              </t-popconfirm>
+              <template v-if="POL_215_WRITE_UI_ENABLED">
+                <t-button
+                  v-if="canConfirmProfession('finance')"
+                  variant="outline"
+                  @click="requestConfirm('finance')"
+                >
+                  财务确认
+                </t-button>
+                <t-button
+                  v-if="canConfirmProfession('contract')"
+                  variant="outline"
+                  @click="requestConfirm('contract')"
+                >
+                  合同确认
+                </t-button>
+                <t-button
+                  v-if="canActivate"
+                  theme="primary"
+                  @click="requestActivate"
+                >
+                  激活批次
+                </t-button>
+              </template>
+            </div>
           </div>
-          <t-input
-            v-model="attachmentPurpose"
-            :disabled="actionSubmitting"
-            placeholder="附件用途，例如：付款凭据、对账单"
-          />
-          <t-upload
-            :model-value="attachmentFiles"
-            :disabled="actionSubmitting"
-            theme="file-flow"
-            :multiple="true"
-            :auto-upload="false"
-            @update:model-value="attachmentFiles = $event"
-          />
-          <t-button
-            :loading="actionSubmitting"
-            :disabled="!attachmentPurpose.trim() || !attachmentFiles.length"
-            @click="attachFiles"
-          >
-            {{ attachmentError ? "重试上传" : attachmentTargetRow ? "关联到当前行" : "关联到批次" }}
-          </t-button>
-        </div>
-        <div
-          v-if="attachmentError"
-          ref="attachmentFeedback"
-          class="upload-feedback"
-        >
           <t-alert
+            v-if="deleteBatchError"
             theme="error"
-            :message="attachmentError"
+            :message="deleteBatchError"
             role="alert"
           />
+          <t-table
+            row-key="id"
+            :columns="rowColumns"
+            :data="detail.rows"
+            size="small"
+            hover
+            :scroll="{ x: 1160 }"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无接管行"
+          >
+            <template #sceneKey="{ row }">
+              {{ sceneLabel(row.sceneKey) }}
+            </template>
+            <template #values="{ row }">
+              {{ String(row.values.businessRef ?? "—") }}
+            </template>
+            <template #amountYuan="{ row }">
+              <span class="jg-amount">{{ row.amountYuan ?? "—" }}</span>
+            </template>
+            <template #issues="{ row }">
+              {{ issueMessages(row) }}
+            </template>
+            <template #evidenceLevel="{ row }">
+              {{ evidenceLabel(row.evidenceLevel) }}
+            </template>
+            <template #reviewStatus="{ row }">
+              {{ reviewStatusLabel(row.reviewStatus) }}
+            </template>
+            <template #actions="{ row }">
+              <t-space>
+                <t-link
+                  v-if="POL_215_WRITE_UI_ENABLED"
+                  :disabled="detail.status === 'activated'"
+                  @click="openRowEdit(row)"
+                >
+                  编辑
+                </t-link>
+                <t-link
+                  v-if="POL_215_WRITE_UI_ENABLED"
+                  :disabled="detail.status === 'activated'"
+                  @click="selectAttachmentTarget(row)"
+                >
+                  附件
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+          <div
+            v-if="POL_215_WRITE_UI_ENABLED"
+            class="attachment-panel"
+          >
+            <h3 class="attachment-panel__title">批次附件与证据来源</h3>
+            <p class="helper-text">
+              原始 Excel 已绑定到批次；可继续补充批次或具体行的依据文件。附件只保存文件关联，不把附件文件名写入 Excel 字段。
+            </p>
+            <div class="attachment-form">
+              <div
+                v-if="attachmentTargetRow"
+                class="attachment-target"
+              >
+                当前附件目标：第 {{ attachmentTargetRow.rowNo }} 行 · {{ String(attachmentTargetRow.values.businessRef ?? "—") }}
+                <t-link @click="clearAttachmentTarget">
+                  改为批次附件
+                </t-link>
+              </div>
+              <t-input
+                v-model="attachmentPurpose"
+                :disabled="actionSubmitting"
+                placeholder="附件用途，例如：付款凭据、对账单"
+              />
+              <t-upload
+                :model-value="attachmentFiles"
+                :disabled="actionSubmitting"
+                theme="file-flow"
+                :multiple="true"
+                :auto-upload="false"
+                @update:model-value="attachmentFiles = $event"
+              />
+              <div>
+                <t-button
+                  :loading="actionSubmitting"
+                  :disabled="!attachmentPurpose.trim() || !attachmentFiles.length"
+                  @click="attachFiles"
+                >
+                  {{ attachmentError ? "重试上传" : attachmentTargetRow ? "关联到当前行" : "关联到批次" }}
+                </t-button>
+              </div>
+            </div>
+            <div
+              v-if="attachmentError"
+              ref="attachmentFeedback"
+              class="upload-feedback"
+            >
+              <t-alert
+                theme="error"
+                :message="attachmentError"
+                role="alert"
+              />
+            </div>
+            <t-alert
+              v-if="attachmentSuccess"
+              theme="success"
+              :message="attachmentSuccess"
+            />
+            <ul v-if="detail.rows.some((row) => row.attachmentGroups.length)" class="attachment-list">
+              <li v-for="group in detail.rows.flatMap((row) => row.attachmentGroups)" :key="group.id">
+                {{ group.purpose }} · {{ group.links.length }} 份文件
+              </li>
+            </ul>
+          </div>
         </div>
-        <t-alert
-          v-if="attachmentSuccess"
-          theme="success"
-          :message="attachmentSuccess"
-        />
-        <ul v-if="detail.rows.some((row) => row.attachmentGroups.length)" class="attachment-list">
-          <li v-for="group in detail.rows.flatMap((row) => row.attachmentGroups)" :key="group.id">
-            {{ group.purpose }} · {{ group.links.length }} 份文件
-          </li>
-        </ul>
-      </t-card>
-    </t-card>
-    <ContractRelationshipLedger :project-id="selectedProjectId" />
+      </div>
+
+      <div
+        v-show="takeoverTab === 'import'"
+        v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
+        class="takeover-pane takeover-form-pane jg-table-region"
+      >
+        <div class="takeover-import-inner">
+          <div class="form-actions takeover-import-head">
+            <t-button
+              variant="outline"
+              :disabled="!selectedSceneKey"
+              @click="openDraftCreate"
+            >
+              新增页面业务行
+            </t-button>
+            <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
+          </div>
+          <t-table
+            v-if="draftRows.length"
+            :columns="draftColumns"
+            :data="draftRows"
+            size="small"
+            class="draft-table"
+            :scroll="{ x: 670 }"
+          >
+            <template #sceneKey="{ row }">
+              {{ sceneLabel(row.sceneKey) }}
+            </template>
+            <template #businessRef="{ row }">
+              {{ String(row.values.businessRef ?? "—") }}
+            </template>
+            <template #occurredAt="{ row }">
+              {{ String(row.values.occurredAt ?? "—") }}
+            </template>
+            <template #amountYuan="{ row }">
+              {{ String(row.values.amountYuan ?? "—") }}
+            </template>
+            <template #actions="{ rowIndex }">
+              <t-space>
+                <t-link @click="openDraftEdit(rowIndex)">
+                  编辑
+                </t-link>
+                <t-link
+                  theme="danger"
+                  @click="removeDraftRow(rowIndex)"
+                >
+                  删除
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+          <t-upload
+            :model-value="excelFiles"
+            theme="file-flow"
+            :multiple="false"
+            :auto-upload="false"
+            accept=".xlsx"
+            :size-limit="{ size: 10 * 1024 * 1024, unit: 'B' }"
+            @update:model-value="excelFiles = $event"
+          />
+          <div class="form-actions">
+            <t-button
+              variant="outline"
+              :loading="submitting"
+              @click="precheck"
+            >
+              预检（零写入）
+            </t-button>
+            <t-button
+              variant="outline"
+              :loading="submitting"
+              :disabled="!excelFiles.length"
+              @click="precheckExcel"
+            >
+              Excel 预检（零写入）
+            </t-button>
+            <t-button
+              theme="primary"
+              :loading="submitting"
+              :disabled="!precheckResult || !canCreate"
+              @click="createBatch"
+            >
+              {{ sourceError ? "重试生成整批草稿" : "生成整批草稿" }}
+            </t-button>
+          </div>
+          <div
+            v-if="sourceError"
+            ref="sourceFeedback"
+            class="upload-feedback"
+          >
+            <t-alert
+              theme="error"
+              :message="sourceError"
+              role="alert"
+            />
+          </div>
+          <t-alert
+            v-if="precheckResult"
+            theme="info"
+            :close="false"
+            class="precheck-result"
+          >
+            预检结果：{{ precheckResult.summary?.totalRows ?? 0 }} 行，阻断 {{ precheckResult.summary?.blockedRows ?? 0 }} 行，警告 {{ precheckResult.summary?.warningRows ?? 0 }} 行。
+          </t-alert>
+        </div>
+      </div>
+
+      <div
+        v-show="takeoverTab === 'financial'"
+        v-if="selectedProjectId"
+        class="takeover-pane jg-table-region"
+      >
+        <div class="takeover-financial-note">
+          可查已入库批次、证据分级和冲突。激活后，符合条件的 A、B 级资料进入正式经营账，C 级资料保留为缺口。
+        </div>
+        <p v-if="mobile && loading" class="helper-text takeover-mobile-status" role="status">正在读取历史应付与资金资料…</p>
+        <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
+          <article v-for="row in financialBatches" :key="row.id" class="financial-card">
+            <header>
+              <strong>截止日 {{ row.asOfDate }}</strong>
+              <t-tag size="small" variant="light">{{ financialBatchStatusLabel(row.status) }}</t-tag>
+            </header>
+            <dl>
+              <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
+              <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
+              <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
+              <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
+              <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
+              <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
+            </dl>
+          </article>
+        </div>
+        <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
+        <t-table
+          v-if="!mobile"
+          row-key="id"
+          :columns="financialBatchColumns"
+          :data="financialBatches"
+          :loading="loading"
+          size="small"
+          hover
+          empty="暂无历史应付与资金资料"
+        >
+          <template #status="{ row }">
+            <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
+              {{ financialBatchStatusLabel(row.status) }}
+            </t-tag>
+          </template>
+        </t-table>
+      </div>
+
+      <div
+        v-if="takeoverTab === 'relationship'"
+        class="takeover-pane takeover-relationship-pane"
+      >
+        <ContractRelationshipLedger embedded :project-id="selectedProjectId" />
+      </div>
+    </section>
   </section>
 
   <t-dialog
@@ -493,6 +564,7 @@ import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
@@ -522,6 +594,8 @@ import {
 } from "../../api/operating-takeover.api";
 
 const POL_215_WRITE_UI_ENABLED = true;
+type TakeoverTab = "batches" | "import" | "financial" | "relationship";
+const takeoverTab = ref<TakeoverTab>("batches");
 
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -1120,38 +1194,145 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 </script>
 
 <style scoped>
-.operating-takeover-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-lg); min-width: 0; }
-.page-head, .detail-head, .actions, .form-actions, .filters { display: flex; gap: var(--jg-space-md); align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.page-head { align-items: flex-start; }
-.page-eyebrow { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-h1 { margin: var(--jg-space-xs) 0; font-size: var(--jg-font-size-page-title); }
-.page-head p, .scene-description { margin: 0; color: var(--td-text-color-secondary); }
-.filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: flex-end; }
-.filters label { min-width: 0; display: grid; gap: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.scene-description, .financial-notice { margin-block: var(--jg-space-md); }
-.financial-cards, .batch-mobile-list :deep(.business-mobile-cards) { display: grid; gap: var(--jg-space-md); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.operating-takeover-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); min-width: 0; }
+.takeover-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.takeover-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--jg-space-xs);
+}
+.takeover-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+.takeover-tab.is-active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.takeover-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+.takeover-tab__count {
+  margin-left: 4px;
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.takeover-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.takeover-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.takeover-project-select {
+  width: 280px;
+  max-width: 100%;
+}
+.takeover-scene-select {
+  width: 220px;
+  max-width: 100%;
+}
+.takeover-summary {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.takeover-pane { min-width: 0; }
+.takeover-form-pane { padding: var(--jg-space-lg); }
+.takeover-import-inner {
+  display: grid;
+  gap: var(--jg-space-md);
+  max-inline-size: var(--jg-layout-form-max-width);
+}
+.takeover-import-head { margin-top: 0; }
+.takeover-financial-note {
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.takeover-relationship-pane { padding: var(--jg-space-md); }
+.takeover-detail-section {
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: var(--jg-space-lg);
+  display: grid;
+  gap: var(--jg-space-md);
+}
+.detail-head { display: flex; gap: var(--jg-space-sm); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.detail-head__title, .detail-head__actions { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
+.detail-head__title h2 { margin: 0; font-size: var(--jg-font-size-section); }
+.form-actions { display: flex; gap: var(--jg-space-sm); align-items: center; flex-wrap: wrap; }
+.batch-mobile-list { padding: var(--jg-space-sm); }
+.financial-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
+.takeover-mobile-status { padding: var(--jg-space-md); }
 .financial-card {
   min-width: 0;
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
   overflow-wrap: anywhere;
 }
 .financial-card header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--jg-space-sm); }
 .financial-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-sm); margin-bottom: 0; }
-.financial-card dt { color: var(--jg-color-text-secondary); }
+.financial-card dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .financial-card dd { margin: 0; font-variant-numeric: tabular-nums; }
-.form-actions { justify-content: flex-start; margin-top: var(--jg-space-md); }
-.precheck-result { margin-top: var(--jg-space-md); }
-.helper-text { margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.draft-table, .attachment-panel { margin-top: var(--jg-space-md); }
+.precheck-result { margin-top: 0; }
+.helper-text { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.draft-table { margin-top: 0; }
+.attachment-panel {
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding-top: var(--jg-space-md);
+  display: grid;
+  gap: var(--jg-space-sm);
+  max-inline-size: var(--jg-layout-form-max-width);
+}
+.attachment-panel__title { margin: 0; font-size: var(--jg-font-size-section); }
 .upload-feedback { scroll-margin-block: var(--jg-space-md); }
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
-.attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-md) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
-@container jg-page (max-width: 620px) {
-  .page-head, .filters { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .actions, .form-actions { justify-content: flex-start; }
+.attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-xs) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
+@media (max-width: 720px) {
+  .takeover-project-select,
+  .takeover-scene-select { width: 100%; }
+  .takeover-form-pane,
+  .takeover-detail-section { padding: var(--jg-space-md); }
 }
-@media (max-width: 720px) { .page-head, .detail-head { align-items: stretch; } .actions, .actions .t-button { width: 100%; } .filters label { min-width: 100%; } }
 </style>

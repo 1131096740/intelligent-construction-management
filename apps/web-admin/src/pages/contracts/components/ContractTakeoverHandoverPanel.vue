@@ -66,13 +66,6 @@
       >
         {{ model?.registered ? "保存新分工" : "登记分工" }}
       </t-button>
-      <t-button
-        variant="outline"
-        :disabled="saving"
-        @click="load"
-      >
-        刷新
-      </t-button>
       <span v-if="!canManage">仅合同部主管可以登记或更换接管分工。</span>
     </div>
 

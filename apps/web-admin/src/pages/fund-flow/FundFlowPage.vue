@@ -13,7 +13,6 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
@@ -205,11 +204,12 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 </script>
 
 <template>
-  <section class="page-shell">
+  <section class="page-shell jg-responsive-ledger">
     <BusinessPageHeader title="资金流水">
       <template #actions>
         <t-button
           theme="primary"
+          size="small"
           :loading="exporting"
           @click="exportRows"
         >
@@ -217,92 +217,217 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         </t-button>
       </template>
     </BusinessPageHeader>
-    <div
-      class="filter-bar"
-      aria-label="资金流水筛选"
-      role="group"
-    >
-      <label>
-        项目
-        <t-select v-model="projectId" :options="projectOptions" placeholder="选择项目" />
-      </label>
-      <label>
-        资金主体
-        <t-select v-model="companyEntityId" :options="companyOptions" placeholder="选择资金主体" :disabled="!projectId" />
-      </label>
-      <label>
-        资金类型
-        <t-select v-model="type" :options="typeOptions" placeholder="选择资金类型" />
-      </label>
-      <label class="filter-bar__date">
-        开始日期
-        <t-date-picker v-model="dateFrom" placeholder="选择开始日期" clearable />
-      </label>
-      <label class="filter-bar__date">
-        结束日期
-        <t-date-picker v-model="dateTo" placeholder="选择结束日期" clearable />
-      </label>
-    </div>
-    <BusinessStatusSummary
-      v-if="summary.length && !loading && !errorMessage"
-      class="flow-summary"
-      :items="summary"
-      appearance="metrics"
-    />
-    <JgResultState
-      :loading="loading"
-      :has-results="displayRows.length > 0"
-      :error="errorMessage"
-      empty-title="当前筛选暂无可查看的资金流水"
-      @retry="load"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-        bordered
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          :columns="columns"
-          :data="displayRows"
-          :loading="loading"
-          :scroll="{ x: 1650 }"
-          horizontal-scroll-affixed-bottom
+
+    <section class="jg-ledger-card flow-ledger">
+      <div class="jg-ledger-card__tabs flow-ledger__head">
+        <h2>资金流水明细</h2>
+        <div
+          v-if="summary.length && !loading && !errorMessage"
+          class="flow-summary-inline"
+          aria-label="资金流水汇总"
         >
-          <template #action="{ row }">
-            <t-button
-              variant="text"
-              size="small"
-              @click="openSource(row)"
-            >
-              查看原记录
-            </t-button>
-          </template>
-        </t-table>
-      </t-card>
-      <BusinessMobileCards
-        :items="mobileRows"
+          <span
+            v-for="item in summary"
+            :key="item.label"
+            class="flow-summary-chip"
+          >
+            <span>{{ item.label }}</span>
+            <strong>{{ item.value }}</strong>
+          </span>
+        </div>
+      </div>
+
+      <div
+        class="jg-ledger-card__toolbar filter-bar"
+        aria-label="资金流水筛选"
+        role="group"
+      >
+        <label>
+          <span>项目</span>
+          <t-select v-model="projectId" :options="projectOptions" placeholder="选择项目" />
+        </label>
+        <label>
+          <span>资金主体</span>
+          <t-select v-model="companyEntityId" :options="companyOptions" placeholder="选择资金主体" :disabled="!projectId" />
+        </label>
+        <label>
+          <span>资金类型</span>
+          <t-select v-model="type" :options="typeOptions" placeholder="选择资金类型" />
+        </label>
+        <label class="filter-bar__date">
+          <span>开始日期</span>
+          <t-date-picker v-model="dateFrom" placeholder="选择开始日期" clearable />
+        </label>
+        <label class="filter-bar__date">
+          <span>结束日期</span>
+          <t-date-picker v-model="dateTo" placeholder="选择结束日期" clearable />
+        </label>
+      </div>
+
+      <JgResultState
         :loading="loading"
-        @open="openMobileSource"
-      />
-    </JgResultState>
-    <div class="pager">
-      <t-button variant="outline" :disabled="page <= 1" @click="previousPage">上一页</t-button>
-      <span>第 {{ result?.meta.page ?? 1 }} / {{ result?.meta.totalPages || 1 }} 页</span>
-      <t-button variant="outline" :disabled="!result || page >= result.meta.totalPages" @click="nextPage">下一页</t-button>
-    </div>
+        :has-results="displayRows.length > 0"
+        :error="errorMessage"
+        empty-title="当前筛选暂无可查看的资金流水"
+        @retry="load"
+      >
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="displayRows"
+            :loading="loading"
+            :scroll="{ x: 1650 }"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #occurredText="{ row }">
+              <span class="jg-mono-code">{{ row.occurredText }}</span>
+            </template>
+            <template #directionLabel="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="row.directionLabel === '流入' ? 'success' : 'default'"
+              >
+                {{ row.directionLabel }}
+              </t-tag>
+            </template>
+            <template #amountText="{ row }">
+              <span class="flow-amount flow-amount--strong">{{ row.amountText }}</span>
+            </template>
+            <template #balanceText="{ row }">
+              <span class="flow-amount">{{ row.balanceText }}</span>
+            </template>
+            <template #sourceBusinessCode="{ row }">
+              <span class="jg-mono-code">{{ row.sourceBusinessCode }}</span>
+            </template>
+            <template #action="{ row }">
+              <t-link
+                theme="primary"
+                @click="openSource(row)"
+              >
+                查看原记录
+              </t-link>
+            </template>
+          </t-table>
+        </div>
+        <div class="flow-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileSource"
+          />
+        </div>
+      </JgResultState>
+
+      <footer class="jg-ledger-card__footer pager">
+        <span>第 {{ result?.meta.page ?? 1 }} / {{ result?.meta.totalPages || 1 }} 页</span>
+        <t-space size="small">
+          <t-button size="small" variant="outline" :disabled="page <= 1" @click="previousPage">上一页</t-button>
+          <t-button size="small" variant="outline" :disabled="!result || page >= result.meta.totalPages" @click="nextPage">下一页</t-button>
+        </t-space>
+      </footer>
+    </section>
   </section>
 </template>
 
 <style scoped>
-.page-shell { display: grid; gap: var(--jg-space-lg); min-width: 0; }
-.filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-summary-item-min-width)), 1fr)); gap: var(--jg-space-sm); }
-.filter-bar label { display: grid; min-width: 0; gap: var(--jg-space-xs); font-size: var(--jg-font-size-meta); }
-.pager { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); justify-content: flex-end; }
+.page-shell {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.flow-ledger__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.flow-ledger__head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.flow-summary-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+
+.flow-summary-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  white-space: nowrap;
+}
+
+.flow-summary-chip strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: var(--jg-space-sm);
+}
+
+.filter-bar label {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.flow-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.flow-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.flow-amount {
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-secondary);
+}
+
+.flow-amount--strong {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.flow-mobile-wrap {
+  display: none;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
 @media (max-width: 720px) {
-  .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filter-bar label:not(.filter-bar__date) { grid-column: 1 / -1; }
-  .pager { order: 1; }
-  .flow-summary { order: 2; }
+  .flow-mobile-wrap {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
 }
 </style>

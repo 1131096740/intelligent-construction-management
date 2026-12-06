@@ -3,145 +3,142 @@
     class="global-search-page jg-responsive-ledger"
     title="全局搜索"
   >
-    <template #filters>
-      <div class="search-bar">
-        <label class="search-field">
-          <span>搜索关键词</span>
+    <section class="jg-ledger-card search-ledger-card">
+      <div class="jg-ledger-card__tabs search-tabs-bar">
+        <t-tabs v-model="activeType">
+          <t-tab-panel value="all" :label="`全部 ${allItems.length}`" />
+          <t-tab-panel value="合同" :label="`合同 ${typeCount('合同')}`" />
+          <t-tab-panel value="结算" :label="`结算 ${typeCount('结算')}`" />
+          <t-tab-panel value="付款" :label="`付款 ${typeCount('付款')}`" />
+          <t-tab-panel value="资料" :label="`资料 ${typeCount('资料')}`" />
+        </t-tabs>
+        <span class="search-tabs-count">当前匹配 {{ filteredItems.length }} 条</span>
+      </div>
+
+      <div class="jg-ledger-card__toolbar search-toolbar">
+        <div class="search-bar">
           <t-input
             v-model="query"
+            class="search-input"
+            size="small"
             clearable
+            aria-label="搜索关键词"
             placeholder="输入项目、编号、相对方、状态、文件名，可用空格组合"
             @enter="applySearch"
           />
-        </label>
-        <div class="search-actions">
-          <t-button
-            theme="primary"
-            @click="applySearch"
-          >
-            搜索
-          </t-button>
-          <t-button @click="resetSearch">
-            重置
-          </t-button>
-          <t-button
-            variant="outline"
-            :loading="loading"
-            @click="loadSearchIndex"
-          >
-            刷新索引
-          </t-button>
-        </div>
-      </div>
-
-      <details class="column-settings">
-        <summary>显示设置</summary>
-        <div class="column-strip">
-          <t-checkbox
-            v-for="option in columnOptions"
-            :key="option.key"
-            :checked="visibleColumnKeys.includes(option.key)"
-            @change="toggleColumn(option.key)"
-          >
-            {{ option.title }}
-          </t-checkbox>
-        </div>
-      </details>
-    </template>
-
-    <template #summary>
-      <div class="summary-strip">
-        <span>全部 {{ allItems.length }} 条</span>
-        <span>合同 {{ typeCount("合同") }} 条</span>
-        <span>结算 {{ typeCount("结算") }} 条</span>
-        <span>付款 {{ typeCount("付款") }} 条</span>
-        <span>资料 {{ typeCount("资料") }} 条</span>
-        <strong>当前结果 {{ filteredItems.length }} 条</strong>
-      </div>
-    </template>
-
-    <h2 class="search-result-title">
-      搜索结果
-    </h2>
-    <JgResultState
-      :loading="loading"
-      :has-results="filteredItems.length > 0"
-      :error="loadError"
-      empty-title="未找到匹配业务"
-      empty-description="请调整关键词或先刷新索引后重试。"
-      @retry="loadSearchIndex"
-    >
-      <div
-        v-if="message"
-        class="list-message"
-        role="status"
-      >
-        {{ message }}
-      </div>
-
-      <div class="search-result-cards">
-        <BusinessRecordCard
-          v-for="row in filteredItems"
-          :key="row.id"
-          :title="visibleColumnKeys.includes('title') ? row.title : undefined"
-          :context="searchResultContext(row)"
-        >
-          <template
-            v-if="visibleColumnKeys.includes('status')"
-            #status
-          >
-            <strong>{{ row.status }}</strong>
-          </template>
-          <template
-            v-if="visibleColumnKeys.includes('updatedAt')"
-            #details
-          >
-            <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
-          </template>
-          <template #actions>
+          <div class="search-actions">
             <t-button
               theme="primary"
-              variant="text"
-              @click="openResult(row.targetPath)"
+              size="small"
+              @click="applySearch"
             >
-              打开
+              搜索
             </t-button>
-          </template>
-        </BusinessRecordCard>
+            <t-button
+              variant="outline"
+              size="small"
+              @click="resetSearch"
+            >
+              重置
+            </t-button>
+            <details class="column-settings">
+              <summary>显示列</summary>
+              <div class="column-strip">
+                <t-checkbox
+                  v-for="option in columnOptions"
+                  :key="option.key"
+                  :checked="visibleColumnKeys.includes(option.key)"
+                  @change="toggleColumn(option.key)"
+                >
+                  {{ option.title }}
+                </t-checkbox>
+              </div>
+            </details>
+          </div>
+        </div>
       </div>
 
-      <t-card
-        class="result-panel jg-table-region jg-table-region--wide"
-        :bordered="true"
+      <JgResultState
+        :loading="loading"
+        :has-results="filteredItems.length > 0"
+        :error="loadError"
+        empty-title="未找到匹配业务"
+        empty-description="请调整关键词或切换上方业务分类后重试。"
+        @retry="loadSearchIndex"
       >
-        <t-table
-          row-key="id"
-          size="small"
-          :columns="visibleGlobalSearchColumns"
-          :data="filteredItems"
-          :loading="loading"
-          :horizontal-scroll-affixed-bottom="true"
+        <div
+          v-if="message"
+          class="list-message"
+          role="status"
         >
-          <template #type="{ row }">
-            <t-tag
-              size="small"
-              :theme="typeTheme(row.type)"
-              variant="light"
+          {{ message }}
+        </div>
+
+        <div class="search-result-cards">
+          <BusinessRecordCard
+            v-for="row in filteredItems"
+            :key="row.id"
+            :title="visibleColumnKeys.includes('title') ? row.title : undefined"
+            :context="searchResultContext(row)"
+          >
+            <template
+              v-if="visibleColumnKeys.includes('status')"
+              #status
             >
-              {{ row.type }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="openResult(row.targetPath)"
+              <t-tag size="small" variant="light" :theme="typeTheme(row.type)">
+                {{ row.status }}
+              </t-tag>
+            </template>
+            <template
+              v-if="visibleColumnKeys.includes('updatedAt')"
+              #details
             >
-              打开
-            </t-link>
-          </template>
-        </t-table>
-      </t-card>
-    </JgResultState>
+              <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
+            </template>
+            <template #actions>
+              <t-button
+                theme="primary"
+                variant="text"
+                size="small"
+                @click="openResult(row.targetPath)"
+              >
+                打开
+              </t-button>
+            </template>
+          </BusinessRecordCard>
+        </div>
+
+        <div class="result-panel jg-table-region jg-table-region--wide">
+          <t-table
+            row-key="id"
+            size="small"
+            hover
+            :columns="visibleGlobalSearchColumns"
+            :data="filteredItems"
+            :loading="loading"
+            :horizontal-scroll-affixed-bottom="true"
+          >
+            <template #type="{ row }">
+              <t-tag
+                size="small"
+                :theme="typeTheme(row.type)"
+                variant="light"
+              >
+                {{ row.type }}
+              </t-tag>
+            </template>
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                @click="openResult(row.targetPath)"
+              >
+                打开
+              </t-link>
+            </template>
+          </t-table>
+        </div>
+      </JgResultState>
+    </section>
   </JgWorkbenchShell>
 </template>
 
@@ -176,6 +173,7 @@ import {
 const router = useRouter();
 const auth = useAuthStore();
 const query = ref("");
+const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const message = ref("");
 const loadError = ref("");
@@ -185,7 +183,10 @@ const configurableColumnKeys = globalSearchColumns
   .filter((key) => key !== "operation");
 const visibleColumnKeys = ref<string[]>([...configurableColumnKeys]);
 
-const filteredItems = computed(() => filterGlobalSearchItems(allItems.value, query.value));
+const filteredItems = computed(() => {
+  const byQuery = filterGlobalSearchItems(allItems.value, query.value);
+  return activeType.value === "all" ? byQuery : byQuery.filter((item) => item.type === activeType.value);
+});
 const preferenceStorageKey = computed(() =>
   auth.user?.id ? `jiangkong:web-admin:global-search:${auth.user.id}` : ""
 );
@@ -251,6 +252,7 @@ function applySearch() {
 
 function resetSearch() {
   query.value = "";
+  activeType.value = "all";
   message.value = "";
 }
 
@@ -317,38 +319,75 @@ function getPreferenceStorage(): Storage | null {
 </script>
 
 <style scoped>
-.search-bar { display: grid; gap: var(--jg-space-md); }
-.search-field { display: grid; min-width: 0; gap: var(--jg-space-xs); }
-.search-field span { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-
-.search-actions,
-.summary-strip,
-.column-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
-
+.search-ledger-card { overflow: hidden; }
+.search-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline-end: 16px;
+}
+.search-tabs-count {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.search-input {
+  flex: 1 1 360px;
+  min-width: min(100%, 240px);
+  max-width: 560px;
+}
+.search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .column-settings {
-  margin-top: var(--jg-space-sm);
+  position: relative;
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: 12px;
 }
-.column-settings summary { width: fit-content; cursor: pointer; }
-.column-strip { margin-top: var(--jg-space-xs); padding: var(--jg-space-sm); }
-
-.summary-strip,
+.column-settings summary {
+  cursor: pointer;
+  color: var(--jg-brand);
+  list-style: none;
+  padding: 4px 8px;
+}
+.column-strip {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 240px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 12px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+}
 .list-message {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--jg-border);
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: 12px;
+  background: var(--jg-color-bg-subtle);
 }
-.summary-strip strong { margin-inline-start: auto; }
-.list-message { margin-bottom: var(--jg-space-sm); }
-
-.search-result-title { margin: 0 0 var(--jg-space-sm); font-size: var(--jg-font-size-section-title); }
-.result-panel :deep(.t-card__body) { padding: 0; }
-.search-result-cards { display: none; }
+.result-panel { min-width: 0; }
+.search-result-cards { display: none; padding: 12px; }
 @container jg-workbench-shell (max-width: 840px) {
   .result-panel { display: none; }
-  .search-result-cards { display: grid; gap: var(--jg-space-sm); }
+  .search-result-cards { display: grid; gap: 10px; }
+  .search-tabs-count { display: none; }
+  .column-strip { left: 0; right: auto; }
 }
 </style>

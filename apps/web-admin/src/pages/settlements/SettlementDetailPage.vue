@@ -16,13 +16,6 @@
     >
       <template #actions>
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadSettlementDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
           variant="text"
           :disabled="detailLoading || !settlementDetail"
           @click="openChainLink('/audit')"
@@ -143,8 +136,8 @@
         <section class="content-panel content-panel--plain">
           <header class="section-heading">
             <div>
-              <h2>版本与期间</h2>
-              <p>结算始终追溯创建时绑定的有效合同版本和付款条款版本。</p>
+              <h2>结算期间与依据</h2>
+              <p>结算始终追溯创建时绑定的合同与付款约定。</p>
             </div>
           </header>
           <dl class="meta-grid">
@@ -198,8 +191,8 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>税务事实快照</h2>
-              <p>展示结算提交时冻结的发票类型、税率模式和税务修订，不跟随合同后续更正变化。</p>
+              <h2>开票与税率信息</h2>
+              <p>展示结算提交时锁定的发票类型、税率模式与税率，不跟随合同后续更正变化。</p>
             </div>
           </header>
           <dl class="meta-grid">
@@ -239,15 +232,15 @@
 
         <div class="business-boundary">
           <span aria-hidden="true" />
-          <strong>付款申请边界</strong>
+          <strong>付款前置说明</strong>
           <p>{{ settlementPaymentBlockMessageView }}</p>
         </div>
 
         <section class="rule-section">
           <header class="section-heading">
             <div>
-              <h2>归档职责边界</h2>
-              <p>颜色不作为唯一表达，岗位和动作责任以文字为准。</p>
+              <h2>归档办理说明</h2>
+              <p>各岗位办理要求以文字说明为准。</p>
             </div>
           </header>
           <ul class="rule-list">
@@ -537,7 +530,7 @@
           <header class="section-heading">
             <div>
               <h2>付款执行规则</h2>
-              <p>付款阶段、比例、账期和发票要求来自本结算绑定的付款条款版本。</p>
+              <p>付款阶段、比例、账期和发票要求按本结算对应的合同付款约定执行。</p>
             </div>
           </header>
           <t-table
@@ -629,6 +622,7 @@ import type {
 } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import { formatContractVersionLabel } from "../contracts/contract-labels";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -723,9 +717,13 @@ const settlementArchiveForm = reactive({
 
 const settlementDetailMetaView = computed(() => settlementDetail.value?.meta ?? []);
 const settlementBaseInfoView = computed(() => settlementDetail.value?.baseInfo ?? []);
-const settlementOverviewMetaView = computed(() => settlementDetailMetaView.value.filter((item) =>
-  !["当前状态", "责任部门", "下一步动作"].includes(item.label)
-));
+const settlementOverviewMetaView = computed(() => settlementDetailMetaView.value
+  .filter((item) => !["当前状态", "责任部门", "下一步动作", "付款条款版本"].includes(item.label))
+  .map((item) => item.label === "关联合同版本"
+    ? { ...item, label: "依据合同", value: formatContractVersionLabel(item.value) }
+    : item
+  )
+);
 const settlementBaseInfoUniqueView = computed(() =>
   settlementOverviewBaseInfo(settlementBaseInfoView.value)
 );
@@ -866,7 +864,7 @@ function openPrimaryAction() {
   const action = settlementHeaderPrimaryAction.value;
   if (!action) return;
   if (action.key === "create_payment") {
-    void router.push("/付款工作台");
+    void router.push("/付款工作台/新建");
     return;
   }
   activeTab.value = "evidence";
@@ -1311,48 +1309,54 @@ onBeforeUnmount(() => {
   display: grid;
   container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-lg);
+  gap: 16px;
   min-width: 0;
-  color: var(--jg-color-text-primary);
+  max-width: 1320px;
+  color: var(--jg-text-strong);
 }
 
 .detail-navigation {
   min-width: 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 0 16px;
+  background: var(--jg-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  overflow-x: auto;
 }
 
 .detail-navigation :deep(.t-tabs__nav-wrap) {
   padding: 0;
 }
 
+.detail-navigation :deep(.t-tabs__nav-container::after),
+.detail-navigation :deep(.t-tabs__content) {
+  display: none;
+}
+
 .tab-content {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
   min-width: 0;
 }
 
-.content-panel {
-  min-width: 0;
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
-
+.content-panel,
 .content-panel--plain,
 .rule-section {
-  padding: var(--jg-space-sm) 0 var(--jg-space-lg);
-  border: 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0;
+  min-width: 0;
+  padding: 20px 24px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-bg-panel);
 }
 
 .section-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--jg-space-lg);
-  margin-bottom: var(--jg-space-lg);
+  gap: var(--jg-space-md);
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .section-heading h2,
@@ -1364,47 +1368,54 @@ onBeforeUnmount(() => {
 }
 
 .section-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jg-text-strong);
 }
 
 .section-heading p {
-  margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin-top: 4px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-lg) var(--jg-space-xl);
+  gap: 16px 24px;
   margin: 0;
 }
 
 .meta-grid > div {
   display: grid;
-  gap: var(--jg-space-xs);
+  align-content: start;
+  gap: 4px;
 }
 
 .meta-grid dt,
 .info-list dt,
 .payable-item span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .meta-grid dd,
 .info-list dd {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
 }
 
 .overview-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--jg-space-xl);
+  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.9fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .entry-history {
@@ -1420,25 +1431,31 @@ onBeforeUnmount(() => {
 
 .entry-history__item > p {
   margin: 0;
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .overview-section {
   min-width: 0;
+  padding: 20px 24px;
+}
+
+.overview-section + .overview-section {
+  border-inline-start: var(--jg-border-width-base) solid var(--jg-border);
+  background: var(--jg-bg-muted);
 }
 
 .info-list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-md) var(--jg-space-lg);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
   margin: 0;
 }
 
 .info-list > div {
   display: grid;
   align-content: start;
-  gap: var(--jg-space-xs);
+  gap: 4px;
 }
 
 .info-list dd,
@@ -1448,16 +1465,23 @@ onBeforeUnmount(() => {
 
 .flow-list {
   display: grid;
-  gap: var(--jg-space-md);
+  gap: 0;
 }
 
 .flow-row {
   display: grid;
-  grid-template-columns: var(--jg-layout-detail-flow-marker-width) 1fr auto;
+  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--jg-space-sm);
-  min-height: var(--jg-layout-detail-flow-row-min-height);
-  font-size: var(--jg-font-size-body);
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+  font-size: 13px;
+  color: var(--jg-text-strong);
+}
+
+.flow-row:last-child {
+  border-bottom: 0;
 }
 
 .flow-dot {
@@ -1486,16 +1510,19 @@ onBeforeUnmount(() => {
 .payable-calculation {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-muted);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
 
 .payable-item {
   display: grid;
-  gap: var(--jg-space-sm);
+  gap: 6px;
   min-width: 0;
-  padding: var(--jg-space-lg);
-  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 16px 18px;
+  border-right: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .payable-item:last-child {
@@ -1503,8 +1530,9 @@ onBeforeUnmount(() => {
 }
 
 .payable-item strong {
-  font-size: var(--jg-font-size-stat);
-  font-weight: var(--jg-font-weight-semibold);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .tone-primary {
@@ -1524,18 +1552,20 @@ onBeforeUnmount(() => {
 }
 
 .calculation-note {
-  margin-top: var(--jg-space-md);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin-top: 12px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .business-boundary {
   display: grid;
-  grid-template-columns: var(--jg-border-width-accent) auto 1fr;
+  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  background: var(--jg-color-bg-muted);
+  gap: 12px;
+  padding: 12px 16px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-brand-soft);
 }
 
 .business-boundary > span {
@@ -1743,6 +1773,11 @@ onBeforeUnmount(() => {
 
   .overview-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-section + .overview-section {
+    border-inline-start: 0;
+    border-top: var(--jg-border-width-base) solid var(--jg-border);
   }
 }
 

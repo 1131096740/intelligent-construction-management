@@ -1,14 +1,14 @@
 <template>
-  <section class="payment-detail-page">
+  <section class="payment-detail-page jg-responsive-detail" :class="{ 'payment-detail-page--review': paymentReviewEnabled }">
     <BusinessDetailHeader
       :business-code="paymentDetailHeaderView.businessCode"
       :title="paymentDetailHeaderView.title"
       :status="paymentDetailHeaderView.status"
       :status-tone="paymentDetailHeaderView.statusTone"
-      :owner="paymentDetailHeaderView.owner"
-      :current-node="paymentDetailHeaderView.currentNode"
-      :next-step="paymentDetailHeaderView.nextStep"
-      :requested-amount="paymentRequestedAmountView"
+      :owner="paymentReviewEnabled ? '-' : paymentDetailHeaderView.owner"
+      :current-node="paymentReviewEnabled ? '-' : paymentDetailHeaderView.currentNode"
+      :next-step="paymentReviewEnabled ? '-' : paymentDetailHeaderView.nextStep"
+      :requested-amount="paymentReviewEnabled ? '' : paymentRequestedAmountView"
       :primary-action-label="paymentHeaderPrimaryActionLabel"
       :primary-action-disabled="detailLoading"
       @primary-action="openPrimaryAction"
@@ -22,13 +22,7 @@
           返回付款台账
         </t-button>
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadPaymentDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
+          v-if="!paymentReviewEnabled"
           variant="text"
           :disabled="detailLoading || !paymentDetail"
           @click="openChainLink('/audit')"
@@ -80,6 +74,27 @@
     />
 
     <template v-if="paymentDetail">
+      <template v-if="paymentReviewEnabled">
+        <dl class="payment-review-facts" aria-label="付款审批摘要">
+          <div>
+            <dt>申请金额</dt>
+            <dd class="payment-review-facts__amount">{{ paymentRequestedAmountView }}</dd>
+          </div>
+          <div>
+            <dt>收款方</dt>
+            <dd>{{ paymentReviewPayeeView }}</dd>
+          </div>
+          <div v-if="paymentReviewMatterView" class="payment-review-facts__matter">
+            <dt>付款事由</dt>
+            <dd>{{ paymentReviewMatterView }}</dd>
+          </div>
+          <div class="payment-review-facts__node">
+            <dt>当前节点</dt>
+            <dd>{{ paymentReviewNodeView }}</dd>
+          </div>
+        </dl>
+      </template>
+
       <DutySmsStatusPanel
         v-if="auth.user?.id && paymentReviewEnabled"
         :key="`${auth.user.id}:${paymentDetail.id}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalInstanceId}:${paymentApprovalCapability?.reviewApprovalContext?.expectedNodeIndex}:${paymentApprovalCapability?.reviewApprovalContext?.expectedApprovalUpdatedAt}`"
@@ -92,7 +107,7 @@
       >
         <t-tabs v-model="activeTab">
           <t-tab-panel
-            v-for="tab in paymentDetailTabs"
+            v-for="tab in visiblePaymentDetailTabs"
             :key="tab.value"
             :value="tab.value"
             :label="tab.label"
@@ -101,42 +116,10 @@
       </nav>
 
       <section
-        v-if="activeTab === 'overview'"
+        v-if="!paymentReviewEnabled && activeTab === 'overview'"
         class="tab-content"
         aria-label="付款概览"
       >
-        <section
-          v-if="paymentSourceDocumentLinks.length || paymentEvidenceFilesView.length"
-          class="content-panel"
-          aria-label="付款原单与附件"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>原单与附件</h2>
-              <p v-if="paymentSourceDocumentLinks.some((link) => link.label === '关联结算')">
-                结算详情的「关联与审计」可继续查看关联合同。
-              </p>
-            </div>
-          </header>
-          <div class="chain-links">
-            <t-button
-              v-for="link in paymentSourceDocumentLinks"
-              :key="link.to"
-              variant="outline"
-              @click="openChainLink(link.to)"
-            >
-              {{ link.actionLabel }}
-            </t-button>
-            <t-button
-              v-if="paymentEvidenceFilesView.length"
-              variant="outline"
-              @click="activeTab = 'evidence'"
-            >
-              查看付款凭证资料
-            </t-button>
-          </div>
-        </section>
-
         <section
           v-if="paymentDetail.businessEntryHistory?.length"
           class="content-panel"
@@ -160,7 +143,7 @@
         <section class="content-panel content-panel--plain">
           <header class="section-heading">
             <div>
-              <h2>审批与版本</h2>
+              <h2>审批与合同信息</h2>
               <p>审批状态与实际付款状态分开呈现，避免把审批通过误解为已付款。</p>
             </div>
           </header>
@@ -226,7 +209,7 @@
 
         <div class="execution-boundary">
           <span aria-hidden="true" />
-          <strong>实付登记边界</strong>
+          <strong>实付办理说明</strong>
           <p>{{ paymentExecutionBlockMessageView }}</p>
         </div>
       </section>
@@ -237,14 +220,17 @@
         aria-label="付款流程"
       >
         <section class="content-panel">
-          <header class="section-heading">
+          <header v-if="!paymentReviewEnabled" class="section-heading">
             <div>
               <h2>当前办理动作</h2>
               <p>敏感动作先校验当前输入，再通过统一确认对话框提交。</p>
             </div>
           </header>
 
-          <BusinessActionPanel :actions="paymentOperationalActions" />
+          <BusinessActionPanel
+            v-if="!paymentReviewEnabled"
+            :actions="paymentOperationalActions"
+          />
 
           <BusinessDraftAction
             :actions="paymentDetail.availableActions"
@@ -338,23 +324,44 @@
             >
               <div class="action-title">
                 <strong>付款审批</strong>
-                <span>{{ parallelPaymentReview ? '并联办理' : '董事长/总经理或签' }}</span>
+                <span>{{ paymentReviewNodeView }}</span>
               </div>
               <div
                 v-if="paymentReviewEnabled"
                 class="action-fields"
               >
-                <MoneyInput
-                  v-if="!parallelPaymentReview"
-                  v-model="paymentActionForm.approvedAmountYuan"
-                  label="审批金额（可选）"
-                />
+                <div class="payment-review-amount">
+                  <template v-if="canAdjustApprovedAmount && editingApprovedAmount">
+                    <MoneyInput
+                      v-model="paymentActionForm.approvedAmountYuan"
+                      label="审批金额（可选）"
+                      :placeholder="paymentRequestedAmountInput || '输入调整后的金额'"
+                    />
+                    <t-button variant="text" theme="primary" @click="useRequestedApprovalAmount">
+                      按申请金额
+                    </t-button>
+                  </template>
+                  <template v-else>
+                    <dl class="payment-review-fixed-amount">
+                      <dt>审批金额</dt>
+                      <dd>{{ paymentRequestedAmountView }}</dd>
+                    </dl>
+                    <t-button
+                      v-if="canAdjustApprovedAmount"
+                      variant="text"
+                      theme="primary"
+                      @click="editingApprovedAmount = true"
+                    >
+                      调整金额
+                    </t-button>
+                  </template>
+                </div>
                 <label class="action-field action-field--wide">
                   <span>审批意见</span>
                   <t-textarea
                     v-model="paymentActionForm.approvalComment"
                     :autosize="{ minRows: 2, maxRows: 4 }"
-                    placeholder="驳回时必须填写原因"
+                    :placeholder="parallelPaymentReview ? '退回修改时必须填写原因' : '驳回时必须填写原因'"
                   />
                 </label>
                 <div
@@ -379,8 +386,8 @@
               <div class="action-buttons">
                 <t-button
                   v-if="paymentReviewEnabled"
-                  :theme="buttonTheme('review_approval')"
-                  :variant="buttonVariant('review_approval')"
+                  theme="primary"
+                  variant="outline"
                   :loading="actionBusy === 'approval'"
                   @click="requestApproval('approve', $event)"
                 >
@@ -635,64 +642,6 @@
             </div>
           </div>
         </section>
-
-        <div class="timeline-grid">
-          <section class="content-panel">
-            <header class="section-heading">
-              <div><h2>付款审批链</h2></div>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in paymentApprovalStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  class="flow-marker"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <em>{{ step.owner }}</em>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
-            </div>
-          </section>
-
-          <section class="content-panel">
-            <header class="section-heading">
-              <div>
-                <h2>实际付款执行</h2>
-              </div>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in paymentExecutionStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  class="flow-marker"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <em>{{ step.owner }}</em>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
-            </div>
-          </section>
-        </div>
       </section>
 
       <section
@@ -795,7 +744,7 @@
       </section>
 
       <section
-        v-else
+        v-else-if="activeTab === 'audit'"
         class="tab-content"
         aria-label="付款审计"
       >
@@ -818,7 +767,7 @@
     </template>
 
     <section
-      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false"
+      v-if="routePaymentId() && registeredExecutionCapability?.supportedDomain !== false && (!paymentReviewEnabled || activeTab === 'execution')"
       id="registered-payment-entry"
       aria-label="统一实付办理"
     >
@@ -852,6 +801,7 @@
     <SensitiveActionDialog
       v-if="paymentReviewActionEnabled('review_approval') && sensitiveAction.kind === 'approvalApprove'"
       v-model="sensitiveAction.visible"
+      placement="center"
       :title="sensitiveAction.title"
       :description="sensitiveAction.description"
       :confirm-text="sensitiveAction.confirmText"
@@ -863,7 +813,20 @@
       :error="sensitiveAction.error"
       @confirm="confirmPaymentApprovalApprove"
       @cancel="cancelPaymentApprovalReview"
-    />
+    >
+      <template #summary>
+        <dl class="payment-confirmation-facts" aria-label="本次批准付款信息">
+          <div>
+            <dt>最终批准金额</dt>
+            <dd>{{ paymentReviewConfirmation.amountText }}</dd>
+          </div>
+          <div>
+            <dt>收款方</dt>
+            <dd>{{ paymentReviewConfirmation.payeeName }}</dd>
+          </div>
+        </dl>
+      </template>
+    </SensitiveActionDialog>
     <SensitiveActionDialog
       v-if="paymentReviewActionEnabled('review_approval') && sensitiveAction.kind === 'approvalReject' && paymentReviewConfirmation.decision === 'reject'"
       v-model="sensitiveAction.visible"
@@ -925,7 +888,9 @@
       @cancel="sensitiveAction.error = ''"
     />
     <ApprovalProgressPanel
+      v-if="!paymentReviewEnabled || activeTab === 'process' || activeTab === 'audit'"
       business-type="payment_request"
+      presentation="diagram"
       :business-id="paymentDetail?.id"
       :refresh-key="JSON.stringify(paymentDetail)"
     />
@@ -949,7 +914,6 @@ import {
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
-import { fetchRecordedPaymentItems } from "../../api/registered-payment-execution.api";
 import {
   createPrivateFileDownloadTicket,
   createPaymentExecutionRecordAttemptState,
@@ -995,6 +959,7 @@ import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
+import { formatContractVersionLabel } from "../contracts/contract-labels";
 import {
   CORE_ARCHIVE_UPLOAD_POLICY,
   PDF_ARCHIVE_UPLOAD_POLICY
@@ -1050,6 +1015,9 @@ interface PaymentReviewConfirmationState {
   expectedApprovalUpdatedAt: string;
   requiresSelfReviewConfirmation: boolean;
   decision?: PaymentApprovalReviewActionDecision;
+  approvedAmountCents?: string;
+  amountText: string;
+  payeeName: string;
 }
 
 interface PaymentExecutionSelection {
@@ -1084,7 +1052,16 @@ const paymentApprovalCapability =
 let paymentApprovalCapabilityGeneration = 0;
 const detailLoading = ref(false);
 const paymentDetailLoadError = ref("");
-const activeTab = ref("overview");
+const props = defineProps<{ initialRecordTab?: "execution" }>();
+const selectedTab = ref<string | null>(props.initialRecordTab ?? (route.query?.tab === "execution" ? "execution" : null));
+const activeTab = computed({
+  get: () => selectedTab.value ?? (paymentReviewEnabled.value ? "process" : "overview"),
+  set: (value: string) => { selectedTab.value = value; }
+});
+const [paymentSourceTab, paymentProcessTab, ...paymentRecordTabs] = paymentDetailTabs;
+const visiblePaymentDetailTabs = computed(() => paymentReviewEnabled.value
+  ? [{ ...paymentProcessTab, label: "审批办理" }, paymentSourceTab, ...paymentRecordTabs]
+  : paymentDetailTabs);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
 const actionBusy = ref("");
 const actionMessage = ref("");
@@ -1134,8 +1111,11 @@ const paymentReviewConfirmation =
     expectedApprovalInstanceId: "",
     expectedNodeIndex: -1,
     expectedApprovalUpdatedAt: "",
-    requiresSelfReviewConfirmation: false
+    requiresSelfReviewConfirmation: false,
+    amountText: "",
+    payeeName: ""
   });
+const editingApprovedAmount = ref(false);
 const paymentActionForm = reactive({
   bankReceiptReference:"",
   approvedAmountYuan: "",
@@ -1161,17 +1141,35 @@ const paymentRevisionForm = reactive({ amountYuan: "", paymentMatter: "", amount
 
 const paymentDetailMetaView = computed(() => paymentDetail.value?.meta ?? []);
 const paymentBaseInfoView = computed(() => paymentDetail.value?.baseInfo ?? []);
-const paymentOverviewMetaView = computed(() => paymentDetailMetaView.value.filter((item) =>
-  !["责任部门", "下一步动作"].includes(item.label) &&
-  !(["审批状态", "实付状态"].includes(item.label) && item.value === paymentDetailHeaderView.value.status)
-));
+const paymentOverviewMetaView = computed(() => paymentDetailMetaView.value
+  .filter((item) =>
+    !["责任部门", "下一步动作", "付款条款版本"].includes(item.label) &&
+    !(["审批状态", "实付状态"].includes(item.label) && item.value === paymentDetailHeaderView.value.status)
+  )
+  .map((item) => item.label === "关联合同版本"
+    ? { ...item, label: "依据合同", value: formatContractVersionLabel(item.value) }
+    : item
+  )
+);
 const paymentBaseInfoUniqueView = computed(() => paymentBaseInfoView.value.filter((item) =>
   !["付款编号", "申请金额"].includes(item.label)
 ));
 const paymentRequestedAmountView = computed(() =>
   paymentBaseInfoView.value.find((item) => item.label === "申请金额")?.value ?? "-"
 );
-const paymentApprovalStepsView = computed(() => paymentDetail.value?.approvalSteps ?? []);
+const paymentRequestedAmountInput = computed(() => {
+  const value = paymentRequestedAmountView.value.replace(/[¥￥,]/gu, "").trim();
+  return /^\d+(?:\.\d{1,2})?$/u.test(value) ? value : "";
+});
+const paymentReviewPayeeView = computed(() =>
+  paymentBaseInfoView.value.find((item) => ["收款方", "收款方名称", "收款单位"].includes(item.label))?.value || "未登记"
+);
+const paymentReviewMatterView = computed(() =>
+  paymentBaseInfoView.value.find((item) => item.label === "本次付款事项")?.value.trim() || ""
+);
+const paymentReviewNodeView = computed(() =>
+  paymentDetailHeaderView.value.currentNode
+);
 const paymentExecutionStepsView = computed(() => paymentDetail.value?.executionSteps ?? []);
 const paymentDetailHeaderView = computed(() => {
   const routeCode = String(route.params.paymentId ?? "").trim() || "-";
@@ -1218,16 +1216,6 @@ const paymentExecutionBlockMessageView = computed(
   () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
 );
 const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLinks ?? []);
-const paymentSourceDocumentLinks = computed(() =>
-  paymentDetailChainLinksView.value.filter((link) =>
-    ["关联合同", "关联结算", "关联已签结算"].includes(link.label)
-  ).map(link => {
-    if (link.label !== "关联合同") return { ...link, actionLabel: "查看关联结算文件" };
-    const { versionId, sourceDocument } = router.resolve(link.to).query;
-    const hasSourceVersion = typeof versionId === "string" && versionId && sourceDocument === "1";
-    return { ...link, actionLabel: hasSourceVersion ? "查看关联合同原件" : "查看关联合同" };
-  })
-);
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
@@ -1291,10 +1279,11 @@ const paymentHeaderPrimaryAction = computed(() => {
   return action?.enabled && action.key !== "abandon_application" ? action : null;
 });
 const paymentHeaderPrimaryActionLabel = computed(() => {
-  if (!paymentHeaderPrimaryAction.value) return undefined;
-  return paymentHeaderPrimaryAction.value.key === "record_execution"
+  const action = paymentHeaderPrimaryAction.value;
+  if (!action || action.key === "review_approval") return undefined;
+  return action.key === "record_execution"
     ? "前往实付登记"
-    : paymentHeaderPrimaryAction.value.label;
+    : action.label;
 });
 function paymentReviewActionEnabled(key: "review_approval") {
   return Boolean(
@@ -1326,6 +1315,7 @@ const paymentReviewEnabled = computed(() => {
   );
 });
 const parallelPaymentReview = computed(() => paymentApprovalCapability.value?.reviewApprovalContext?.executionMode === "parallel");
+const canAdjustApprovedAmount = computed(() => !parallelPaymentReview.value);
 const requiresPaymentSelfReviewConfirmation = computed(
   () =>
     paymentApprovalCapability.value?.availableActions.find(
@@ -1477,15 +1467,6 @@ async function refreshRegisteredPaymentDetail(paymentId: string, paymentReferenc
   if (!reference || (reference !== paymentReference && reference !== paymentId)) return;
   registeredDetailRefreshWarning.value = "";
   try {
-    // The successful write/query already confirmed payment. This read only
-    // resolves its canonical ID against the current route before refreshing.
-    const history = await fetchRecordedPaymentItems();
-    if (!isCurrent()) return;
-    const current = history.items.find(item => item.paymentId === paymentId && (item.paymentId === reference || item.code === reference));
-    if (!current) {
-      registeredDetailRefreshWarning.value = "实际付款已登记，详情关联资料暂未核对，请点击刷新重新读取；无需重复登记。";
-      return;
-    }
     const refreshed = await reloadPaymentDetail();
     if (!isCurrent()) return;
     if (!refreshed) registeredDetailRefreshWarning.value = "实际付款已登记，付款详情暂未刷新，请点击刷新核对；无需重复登记。";
@@ -1595,6 +1576,9 @@ function clearPaymentReviewConfirmation() {
   paymentReviewConfirmation.expectedApprovalUpdatedAt = "";
   paymentReviewConfirmation.requiresSelfReviewConfirmation = false;
   paymentReviewConfirmation.decision = undefined;
+  paymentReviewConfirmation.approvedAmountCents = undefined;
+  paymentReviewConfirmation.amountText = "";
+  paymentReviewConfirmation.payeeName = "";
 }
 
 function invalidatePaymentReviewDialog(close: boolean) {
@@ -1638,7 +1622,7 @@ function clearPaymentDetailTransientState() {
   paymentDetail.value = null;
   detailLoading.value = false;
   paymentDetailLoadError.value = "";
-  activeTab.value = "overview";
+  selectedTab.value = null;
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
   paymentVoucherFiles.value = [];
@@ -1648,7 +1632,7 @@ function clearPaymentDetailTransientState() {
   sensitiveAction.withdrawal = undefined;
   sensitiveAction.delegation = undefined;
   sensitiveAction.error = "";
-  paymentActionForm.approvedAmountYuan = "";
+  useRequestedApprovalAmount();
   paymentActionForm.approvalComment = "";
   paymentActionForm.selfReviewReason = "";
   paymentActionForm.executionAmountYuan = "";
@@ -1735,9 +1719,15 @@ function openSensitiveAction(
   });
 }
 
+function useRequestedApprovalAmount() {
+  editingApprovedAmount.value = false;
+  paymentActionForm.approvedAmountYuan = "";
+}
+
 function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: MouseEvent) {
   const paymentId = paymentApprovalCapability.value?.id;
   const coordinates = paymentApprovalCapability.value?.reviewApprovalContext;
+  let approvedAmountCents: string | undefined;
   try {
     if (
       !paymentReviewEnabled.value ||
@@ -1751,8 +1741,8 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: 
     if (actionBusy.value || paymentReviewBusyOwnerId !== 0) {
       throw new Error("当前审批正在提交，请等待本次操作完成");
     }
-    if (decision === "approve" && !parallelPaymentReview.value) {
-      optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
+    if (decision === "approve" && canAdjustApprovedAmount.value) {
+      approvedAmountCents = optionalYuanAmount(paymentActionForm.approvedAmountYuan, "审批金额");
     } else if (decision !== "approve") {
       requiredText(paymentActionForm.approvalComment, "驳回原因");
     }
@@ -1778,6 +1768,9 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: 
     expectedNodeIndex: coordinates.expectedNodeIndex,
     expectedApprovalUpdatedAt: coordinates.expectedApprovalUpdatedAt,
     decision,
+    approvedAmountCents,
+    amountText: approvedAmountCents ? formatCents(approvedAmountCents) : paymentRequestedAmountView.value,
+    payeeName: paymentReviewPayeeView.value,
     requiresSelfReviewConfirmation:
       requiresPaymentSelfReviewConfirmation.value
   });
@@ -1786,7 +1779,7 @@ function requestApproval(decision: PaymentApprovalReviewActionDecision, event?: 
     description: decision === "approve"
       ? parallelPaymentReview.value
         ? "所有待办岗位都通过后，付款申请才进入已批待付。"
-        : "通过后只会进入已批待付，仍需财务或出纳登记实际付款。"
+        : "全部审批通过后，仍需财务或出纳登记实际付款。"
       : decision === "return_to_applicant" ? "本轮审批将终止，原申请人修改后可重新提交。" : "驳回后本轮审批将终止，驳回原因会写入审批历史。",
     confirmText: decision === "approve" ? "确认通过" : decision === "return_to_applicant" ? "确认退回" : "确认驳回",
     confirmTheme: decision === "approve" ? "primary" : "danger",
@@ -1840,7 +1833,8 @@ function paymentReviewSelectionMatches(
     paymentReviewConfirmation.expectedApprovalUpdatedAt ===
       context.expectedApprovalUpdatedAt &&
     paymentReviewConfirmation.requiresSelfReviewConfirmation ===
-      context.requiresSelfReviewConfirmation
+      context.requiresSelfReviewConfirmation &&
+    paymentReviewConfirmation.approvedAmountCents === context.approvedAmountCents
   );
 }
 
@@ -1888,13 +1882,7 @@ function capturePaymentReviewContext(
   }
 
   try {
-    const approvedAmountCents =
-      decision === "approve" && !parallelPaymentReview.value
-        ? optionalYuanAmount(
-            paymentActionForm.approvedAmountYuan,
-            "审批金额"
-          )
-        : undefined;
+    const { approvedAmountCents } = coordinates;
     const comment = paymentActionForm.approvalComment.trim() || undefined;
     if (decision !== "approve" && !comment) {
       throw new Error("退回或驳回原因不能为空");
@@ -2683,21 +2671,113 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 .payment-detail-page,
 .tab-content {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
   min-width: 0;
 }
 
 .payment-detail-page {
   width: 100%;
+  max-width: 1320px;
+  color: var(--jg-text-strong);
+}
+
+.payment-detail-page--review {
+  gap: var(--jg-space-md);
+}
+
+.payment-detail-page--review :deep(.business-detail-header__facts:empty),
+.payment-detail-page--review :deep(.business-detail-header__actions:empty) {
+  display: none;
+}
+
+.payment-review-facts,
+.payment-confirmation-facts {
+  display: grid;
+  gap: var(--jg-space-md) var(--jg-space-lg);
+  margin: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+.payment-review-facts {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1fr);
+}
+
+.payment-confirmation-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+.payment-review-fixed-amount {
+  margin: 0;
+}
+
+.payment-review-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+
+.payment-review-amount :deep(.money-input) {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.payment-review-facts dt,
+.payment-review-fixed-amount dt,
+.payment-confirmation-facts dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.payment-review-facts dd,
+.payment-review-fixed-amount dd,
+.payment-confirmation-facts dd {
+  margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.payment-review-facts__amount {
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-hero-amount);
+  font-weight: var(--jg-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.payment-review-fixed-amount dd,
+.payment-confirmation-facts dd {
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+@container jg-page (max-width: 840px) {
+  .payment-review-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container jg-page (max-width: 620px) {
+  .payment-review-facts__matter,
+  .payment-review-facts__node {
+    grid-column: 1 / -1;
+  }
+
+  .payment-detail-page--review .detail-navigation {
+    padding-inline: 0;
+  }
 }
 
 .content-panel {
   min-width: 0;
+  padding: 20px 24px;
   overflow: hidden;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  background: var(--jg-bg-panel);
 }
 
 .detail-navigation {
@@ -2705,32 +2785,37 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  padding: 0 var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 0 16px;
+  background: var(--jg-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
   overflow-x: auto;
+}
+
+.detail-navigation :deep(.t-tabs__nav-container::after) {
+  display: none;
 }
 
 .detail-navigation :deep(.t-tabs__content) {
   display: none;
 }
 
-.content-panel {
-  padding: var(--jg-space-lg);
-}
-
 .content-panel--plain {
-  padding: var(--jg-space-sm) 0 0;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
+  padding: 20px 24px;
+  overflow: hidden;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-bg-panel);
 }
 
 .section-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--jg-space-lg);
-  margin-bottom: var(--jg-space-lg);
+  gap: var(--jg-space-md);
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .section-heading h2,
@@ -2739,75 +2824,75 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 .section-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jg-text-strong);
 }
 
 .section-heading p {
-  margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin-top: 4px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
   margin: 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .meta-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
   min-width: 0;
-  min-height: 68px;
-  padding: var(--jg-space-md);
-  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 .meta-grid dt,
 .info-list dt {
-  color: var(--jg-color-text-muted);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .meta-grid dd {
-  margin: var(--jg-space-sm) 0 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-}
-
-.overview-grid,
-.timeline-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-lg);
+  margin: 0;
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
 }
 
 .overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
   gap: 0;
   padding: 0;
 }
 
 .overview-section {
   min-width: 0;
-  padding: var(--jg-space-lg);
+  padding: 20px 24px;
 }
 
 .overview-section + .overview-section {
-  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-left: var(--jg-border-width-base) solid var(--jg-border);
+  background: var(--jg-bg-muted);
 }
 
 .execution-boundary {
   display: grid;
   grid-template-columns: var(--jg-layout-dot-sm) auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-warning-soft);
+  color: var(--jg-text-main);
+  font-size: 13px;
 }
 
 .execution-boundary > span {
@@ -2889,14 +2974,16 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 .info-list {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
-  gap: var(--jg-space-md) var(--jg-space-lg);
+  gap: 12px 20px;
   margin: 0;
+  align-items: baseline;
 }
 
 .info-list dd {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -2992,34 +3079,6 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   justify-content: flex-end;
 }
 
-.flow-list {
-  display: grid;
-  gap: var(--jg-space-sm);
-}
-
-.flow-row {
-  display: grid;
-  grid-template-columns: var(--jg-layout-dot-sm) minmax(0, 1fr) 112px auto;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  min-height: var(--jg-layout-detail-flow-row-min-height);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.flow-row em {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-style: normal;
-}
-
-.flow-marker {
-  width: var(--jg-layout-dot-sm);
-  height: var(--jg-layout-dot-sm);
-  border-radius: 50%;
-  background: var(--jg-color-border-strong);
-}
-
 .table-panel {
   padding: 0;
 }
@@ -3066,8 +3125,7 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .overview-grid,
-  .timeline-grid {
+  .overview-grid {
     grid-template-columns: 1fr;
   }
 
@@ -3092,12 +3150,5 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
     grid-column: auto;
   }
 
-  .flow-row {
-    grid-template-columns: var(--jg-layout-dot-sm) minmax(0, 1fr) auto;
-  }
-
-  .flow-row em {
-    display: none;
-  }
 }
 </style>

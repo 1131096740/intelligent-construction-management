@@ -1,7 +1,6 @@
 <template>
   <section class="project-lifecycle" aria-label="项目启停管理">
     <p>建错且尚无业务的空项目可以停用和恢复。已有业务请走结项流程，继续保留历史查询和尾款办理。</p>
-    <t-button variant="outline" :loading="loading" :disabled="saving" @click="load">刷新项目列表</t-button>
     <BusinessFeedback v-if="message" state="error" title="暂时无法办理" :description="message" />
     <ul class="project-lifecycle-list">
       <li v-for="project in projects" :key="project.id">

@@ -49,54 +49,113 @@ onBeforeUnmount(() => { generation++; controller?.abort(); controller = null; })
 </script>
 <template>
   <section class="related-approvals">
-    <p>{{ introText ?? "查看你发起或参与的全部审批，包括尚未轮到、已经处理和已结束的流程。" }}</p>
-    <t-button
-      :loading="loading"
-      @click="load()"
-    >
-      刷新相关流程
-    </t-button>
-    <t-alert
+    <div class="jg-ledger-card__toolbar related-approvals__toolbar">
+      <span class="related-approvals__meta">{{ introText ?? "与你相关的审批流程" }} · 共 {{ items.length }} 项</span>
+    </div>
+    <div
       v-if="error"
-      theme="error"
-      :message="error"
-    />
-    <p v-if="!loading && !error && !items.length">
+      class="related-approvals__alert"
+    >
+      <t-alert
+        theme="error"
+        :message="error"
+      >
+        <template #operation>
+          <t-button
+            size="small"
+            variant="text"
+            :loading="loading"
+            @click="load()"
+          >
+            重试
+          </t-button>
+        </template>
+      </t-alert>
+    </div>
+    <p
+      v-if="!loading && !error && !items.length"
+      class="related-approvals__empty"
+    >
       {{ emptyText ?? "暂无与你相关的审批流程。" }}
     </p>
-    <t-card
-      v-for="item in items"
-      :key="item.id"
-      :bordered="true"
+    <div
+      v-if="items.length"
+      class="related-approvals__rows"
     >
-      <strong>{{ item.title }} · {{ item.businessCode }}</strong>
-      <p>{{ item.projectName }} · {{ item.applicant.name }}发起 · {{ item.currentNodeName }}<span v-if="item.parallelCompletion"> · 并联完成 {{ item.parallelCompletion.completed }}/{{ item.parallelCompletion.total }}</span></p>
-      <p v-if="item.viewerOnly">
-        仅可查看进度与催办，不显示办理按钮。
-      </p>
-      <t-button
-        variant="text"
-        @click="selected = selected === item.id ? '' : item.id"
+      <article
+        v-for="item in items"
+        :key="item.id"
+        class="related-approvals__row"
       >
-        {{ selected === item.id ? '收起进度' : '查看完整进度与短信催办' }}
-      </t-button>
-      <ApprovalProgressPanel
-        v-if="selected === item.id"
-        :instance-id="item.id"
-        :refresh-key="String(refreshVersion)"
-        :viewer="view === 'viewable'"
-      />
-    </t-card>
-    <t-button
+        <div class="related-approvals__row-head">
+          <div class="related-approvals__row-main">
+            <strong>{{ item.title }}</strong>
+            <span class="jg-mono-code">{{ item.businessCode }}</span>
+          </div>
+          <t-button
+            variant="text"
+            theme="primary"
+            @click="selected = selected === item.id ? '' : item.id"
+          >
+            {{ selected === item.id ? '收起进度' : item.viewerOnly ? '查看完整进度' : '查看完整进度与短信催办' }}
+          </t-button>
+        </div>
+        <p class="related-approvals__row-meta">
+          {{ item.projectName }} · {{ item.applicant.name }}发起 · {{ item.currentNodeName }}<span v-if="item.parallelCompletion"> · 并联完成 {{ item.parallelCompletion.completed }}/{{ item.parallelCompletion.total }}</span>
+          <span v-if="item.viewerOnly"> · 仅可查看审批进度</span>
+        </p>
+        <ApprovalProgressPanel
+          v-if="selected === item.id"
+          :instance-id="item.id"
+          :refresh-key="String(refreshVersion)"
+          :viewer="view === 'viewable'"
+        />
+      </article>
+    </div>
+    <div
       v-if="cursor"
-      :loading="loading"
-      @click="load(true)"
+      class="jg-ledger-card__footer"
     >
-      加载更多流程
-    </t-button>
+      <span>已加载 {{ items.length }} 条流程</span>
+      <t-button
+        size="small"
+        variant="outline"
+        :loading="loading"
+        @click="load(true)"
+      >
+        加载更多流程
+      </t-button>
+    </div>
   </section>
 </template>
 <style scoped>
-.related-approvals { display: grid; gap: var(--jg-space-md); min-width: 0; overflow-wrap: anywhere; }
-.related-approvals p { margin: var(--jg-space-sm) 0; }
+.related-approvals { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.related-approvals__toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); flex-wrap: wrap; }
+.related-approvals__meta { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.related-approvals__alert { padding: var(--jg-space-sm) var(--jg-space-md); }
+.related-approvals__empty { margin: 0; padding: var(--jg-space-xl) var(--jg-space-lg); text-align: center; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.related-approvals__rows { display: grid; }
+.related-approvals__row {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.related-approvals__row:last-child { border-bottom: 0; }
+.related-approvals__row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  flex-wrap: wrap;
+}
+.related-approvals__row-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--jg-space-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.related-approvals__row-main strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
+.related-approvals__row-meta { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 </style>

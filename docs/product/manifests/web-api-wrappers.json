@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 444,
-    "reachableProductionModuleCount": 414
+    "productionModuleCount": 445,
+    "reachableProductionModuleCount": 415
   },
   "wrappers": [
     {
@@ -19802,7 +19802,6 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
       ],
       "testConsumers": [],

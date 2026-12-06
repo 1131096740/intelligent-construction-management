@@ -34,7 +34,6 @@ describe("contract ledger page configuration", () => {
       "项目",
       "合同状态",
       "归档状态",
-      "付款条款版本",
       "关键词"
     ]);
   });
@@ -285,11 +284,6 @@ describe("contract ledger page configuration", () => {
         { label: "待归档确认", value: "待归档确认" },
         { label: "未进入归档", value: "未进入归档" },
         { label: "已生效", value: "已生效" }
-      ],
-      paymentTermsVersion: [
-        { label: "全部付款条款版本", value: "" },
-        { label: "条款 v1", value: "条款 v1" },
-        { label: "条款 v2", value: "条款 v2" }
       ]
     });
     expect(contractPaginationBlockReason).toContain("服务端分页");
@@ -301,7 +295,9 @@ describe("contract ledger page configuration", () => {
       "合同编号",
       "合同名称",
       "项目",
-      "相对方",
+      "甲方",
+      "乙方",
+      "经办人",
       "类型/计价方式",
       "金额/控制金额",
       "版本",
@@ -341,7 +337,6 @@ describe("contract ledger page configuration", () => {
         project: "E2E",
         contractStatus: "归档",
         archiveStatus: "待归档确认",
-        paymentTermsVersion: "v2",
         keyword: "钢材"
       }).map((row) => row.id)
     ).toEqual(["contract-1"]);

@@ -3,7 +3,6 @@ import type { WorkItemReadModel } from "../../api/core-flow-read.api";
 import {
   approvalCenterTabs,
   readApprovalCenterQuery,
-  approvalItemInstanceId,
   approvalItemSummary,
   filterApprovalItems,
   parallelCompletionText,
@@ -54,13 +53,11 @@ describe("审批中心四视图与筛选", () => {
     expect(filterApprovalItems(items, { ...emptyApprovalCenterFilters, overdueOnly: true }).map(i => i.id)).toEqual(["approval:instance-2"]);
   });
 
-  it("摘要显示主要事项、对象/金额和并联完成数，并能定位实例", () => {
+  it("摘要显示主要事项、对象/金额和并联完成数", () => {
     const summary = approvalItemSummary(item());
     expect(summary).toEqual({ title: "付款审批：钢材采购合同", object: "一号项目 · FK-001", amount: "¥1,200.00", current: "财务主管" });
     expect(parallelCompletionText(item())).toBe("并联完成 2/5");
     expect(parallelCompletionText(item({ parallelCompletion: undefined }))).toBe("");
-    expect(approvalItemInstanceId(item())).toBe("instance-1");
-    expect(approvalItemInstanceId(item({ id: "handled-approval:log-1" }))).toBeNull();
   });
 
   it("从 query 恢复视图与筛选，未知视图回落到待我审批", () => {

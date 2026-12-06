@@ -4,10 +4,11 @@ type Action = "edit" | "submit" | "attest" | "confirm" | "return" | "increase";
 withDefaults(defineProps<{
   actions: Record<Exclude<Action, "increase">, boolean>;
   canAppend: boolean;
+  canDeleteDraft?: boolean;
   witnessLabel: string;
   size?: "small" | "medium";
-}>(), { size: "small" });
-const emit = defineEmits<{ select: [action: Action] }>();
+}>(), { size: "small", canDeleteDraft: false });
+const emit = defineEmits<{ select: [action: Action]; delete: [] }>();
 </script>
 
 <template>
@@ -20,6 +21,20 @@ const emit = defineEmits<{ select: [action: Action] }>();
     >
       修改草稿
     </t-button>
+    <t-popconfirm
+      v-if="canDeleteDraft"
+      theme="danger"
+      content="确认删除此未提交草稿？删除后不可恢复。"
+      @confirm="emit('delete')"
+    >
+      <t-button
+        :size="size"
+        variant="text"
+        theme="danger"
+      >
+        删除草稿
+      </t-button>
+    </t-popconfirm>
     <t-button
       v-if="actions.submit"
       :size="size"

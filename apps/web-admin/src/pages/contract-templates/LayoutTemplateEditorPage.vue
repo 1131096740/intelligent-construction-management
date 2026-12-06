@@ -2,11 +2,12 @@
   <section class="layout-editor jg-responsive-workspace">
     <BusinessPageHeader
       :title="isCreateMode ? '上传 Word 模板' : '版式模板治理'"
-      :description="isCreateMode ? '填写版式信息并上传 DOCX 源文件。' : form.name"
+      :description="isCreateMode ? undefined : form.name"
     >
       <template #actions>
         <t-button
           variant="outline"
+          size="small"
           @click="router.push('/合同模板库/主管维护')"
         >
           返回维护列表
@@ -14,6 +15,8 @@
         <template v-if="currentVersion">
           <t-button
             v-if="governance.canSubmit"
+            variant="outline"
+            size="small"
             :disabled="!inspectionCurrent || !mappingConfirmed"
             @click="submitCurrent"
           >
@@ -22,6 +25,7 @@
           <t-button
             v-if="governance.canPublish"
             theme="primary"
+            size="small"
             :disabled="!canPublish"
             @click="publishCurrent"
           >
@@ -30,6 +34,7 @@
           <t-button
             v-if="governance.canClone"
             theme="primary"
+            size="small"
             @click="cloneCurrent"
           >
             复制为新草稿
@@ -38,6 +43,7 @@
             v-if="riskStopCandidateAction"
             theme="danger"
             variant="outline"
+            size="small"
             :disabled="!riskStopCandidateAction.enabled || riskStopLoading"
             :title="riskStopCandidateAction.disabledReason ?? undefined"
             @click="openRiskStopDialog"
@@ -216,12 +222,6 @@
                 @click="queuePreview"
               >
                 生成当前修订样张
-              </t-button>
-              <t-button
-                variant="outline"
-                @click="loadPreview"
-              >
-                刷新预览状态
               </t-button>
             </t-space>
             <PrivatePdfActions

@@ -7,7 +7,9 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
-import type { ExpenseClaimListItemReadModel } from "../../api/expense-claim.api";
+import {
+  type ExpenseClaimListItemReadModel
+} from "../../api/expense-claim.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchOtherProjectPaymentDetail,
@@ -21,7 +23,12 @@ import { centsTextToYuanText } from "../../lib/money";
 const router = useRouter();
 const loading = ref(false);
 const loadError = ref("");
-type OtherProjectPaymentRow = ExpenseClaimListItemReadModel & { payeeNameSnapshot?: string | null };
+type OtherProjectPaymentRow = ExpenseClaimListItemReadModel & {
+  payeeNameSnapshot?: string | null;
+  payerName?: string | null;
+  paymentSubjectNameSnapshot?: string | null;
+  companyEntityNameSnapshot?: string | null;
+};
 const rows = ref<OtherProjectPaymentRow[]>([]);
 const entry = ref<OtherProjectPaymentEntryReadModel | null>(null);
 const detailVisible = ref(false);
@@ -47,16 +54,21 @@ const paymentAmounts = computed(() => {
   ] : [];
 });
 
+function payerLabel(row: Pick<OtherProjectPaymentRow, "payerName" | "paymentSubjectNameSnapshot" | "companyEntityNameSnapshot">) {
+  return row.payerName?.trim() || row.paymentSubjectNameSnapshot?.trim() || row.companyEntityNameSnapshot?.trim() || "待确定";
+}
+
 const columns = [
-  { colKey: "code", title: "正式编号", width: 170, fixed: "left" as const },
-  { colKey: "project", title: "项目", minWidth: 180 },
-  { colKey: "category", title: "类别", width: 150 },
-  { colKey: "reason", title: "付款事由", minWidth: 180 },
-  { colKey: "payee", title: "收款对象", width: 160 },
+  { colKey: "code", title: "正式编号", width: 165, fixed: "left" as const },
+  { colKey: "project", title: "项目", minWidth: 160 },
+  { colKey: "payer", title: "甲方（付款方）", minWidth: 160 },
+  { colKey: "payee", title: "乙方（收款方）", minWidth: 150 },
+  { colKey: "category", title: "类别", width: 130 },
+  { colKey: "reason", title: "付款事由", minWidth: 170 },
   { colKey: "amount", title: "确认金额", width: 130, align: "right" as const },
-  { colKey: "funded", title: "已付", width: 130, align: "right" as const },
-  { colKey: "status", title: "状态", width: 130 },
-  { colKey: "actions", title: "办理", width: 120 }
+  { colKey: "funded", title: "已付", width: 120, align: "right" as const },
+  { colKey: "status", title: "状态", width: 110 },
+  { colKey: "actions", title: "操作", width: 100, fixed: "right" as const }
 ];
 
 const executionColumns = [
@@ -75,8 +87,9 @@ const mobileRows = computed<BusinessMobileCard[]>(() => rows.value.map((row) => 
   tone: row.status === "paid" ? "success" : row.status === "draft" ? "default" : "warning",
   amount: `确认 ${amount(row.companyPayableAmountCents)}`,
   facts: [
+    { label: "甲方（付款方）", value: payerLabel(row) },
+    { label: "乙方（收款方）", value: row.payeeNameSnapshot || "未填写" },
     { label: "类别", value: categoryLabel(row.incidentalExpenseCategory) },
-    { label: "收款对象", value: row.payeeNameSnapshot || "未填写" },
     { label: "已付", value: amount(row.fundedAmountCents) }
   ],
   nextAction: "查看详情"
@@ -91,6 +104,14 @@ function statusLabel(value: string) {
     paid: "已付清",
     rejected: "已驳回"
   } as Record<string, string>)[value] ?? value;
+}
+
+function statusTone(value: string): "default" | "primary" | "warning" | "danger" | "success" {
+  if (value === "paid") return "success";
+  if (value === "rejected") return "danger";
+  if (value === "draft") return "default";
+  if (value === "approval_pending") return "primary";
+  return "warning";
 }
 
 function categoryLabel(value: string | null) {
@@ -165,102 +186,117 @@ onMounted(() => void load());
     <template #actions>
       <t-button
         theme="primary"
+        size="small"
         @click="openCreateInExpenseClaims"
       >
         前往费用与报销工作台
       </t-button>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
-        刷新数据
-      </t-button>
     </template>
 
-    <template #summary>
-      <t-card
-        class="other-project-payment__summary"
-        :bordered="true"
-      >
-        <p>{{ entryDescription }} 从费用与报销工作台选择“零星费用”办理。</p>
-        <dl class="other-project-payment__rules">
-          <div>
-            <dt>并联审批岗位</dt><dd>{{ dutyText }}</dd>
+    <section class="jg-ledger-card other-payment-ledger">
+      <div class="jg-ledger-card__tabs other-payment-ledger__head">
+        <div class="other-payment-ledger__title-group">
+          <h2 class="other-project-payment__ledger-title">
+            其他项目付款台账
+          </h2>
+          <span class="other-payment-ledger__count">共 {{ rows.length }} 条</span>
+        </div>
+        <details class="other-payment-rules-toggle">
+          <summary>办理说明</summary>
+          <div class="other-payment-rules-body">
+            <p>{{ entryDescription }} 从费用与报销工作台选择“零星费用”办理。</p>
+            <dl class="other-project-payment__rules">
+              <div>
+                <dt>并联审批岗位</dt><dd>{{ dutyText }}</dd>
+              </div>
+              <div>
+                <dt>成本口径</dt><dd>{{ entry?.costCountingRule ?? "费用确认后计成本一次；分次实付不重复计成本。" }}</dd>
+              </div>
+            </dl>
           </div>
-          <div>
-            <dt>成本口径</dt><dd>{{ entry?.costCountingRule ?? "费用确认后计成本一次；分次实付不重复计成本。" }}</dd>
-          </div>
-        </dl>
-      </t-card>
-    </template>
+        </details>
+      </div>
 
-    <h2 class="other-project-payment__ledger-title">其他项目付款台账</h2>
-    <JgResultState
-      :loading="loading"
-      :has-results="rows.length > 0"
-      :error="loadError"
-      empty-title="暂无其他项目付款"
-      empty-description="登记无合同特殊项目支出后，将在这里看到审批、实付、退款和更正进度。"
-      @retry="load"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-        :bordered="true"
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="rows"
-          :loading="loading"
-          :scroll="{ x: 1300 }"
-          horizontal-scroll-affixed-bottom
-        >
-          <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="openPaymentDetail(row.id)"
-            >
-              {{ row.code }}
-            </t-link>
-          </template>
-          <template #project="{ row }">
-            {{ row.project ? `${row.project.code} · ${row.project.name}` : "未关联项目" }}
-          </template>
-          <template #category="{ row }">
-            {{ categoryLabel(row.incidentalExpenseCategory) }}
-          </template>
-          <template #payee="{ row }">
-            {{ row.payeeNameSnapshot || "未填写" }}
-          </template>
-          <template #amount="{ row }">
-            {{ amount(row.companyPayableAmountCents) }}
-          </template>
-          <template #funded="{ row }">
-            {{ amount(row.fundedAmountCents) }}
-          </template>
-          <template #status="{ row }">
-            <JgStatusTag :label="statusLabel(row.status)" />
-          </template>
-          <template #actions="{ row }">
-            <t-button
-              theme="primary"
-              variant="text"
-              @click="openPaymentDetail(row.id)"
-            >
-              查看详情
-            </t-button>
-          </template>
-        </t-table>
-      </t-card>
-      <BusinessMobileCards
-        :items="mobileRows"
+      <JgResultState
         :loading="loading"
-        @open="openPaymentDetail"
-      />
-    </JgResultState>
+        :has-results="rows.length > 0"
+        :error="loadError"
+        empty-title="暂无其他项目付款"
+        empty-description="登记无合同特殊项目支出后，将在这里看到审批、实付、退款和更正进度。"
+        @retry="load"
+      >
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="rows"
+            :loading="loading"
+            :scroll="{ x: 1300 }"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #code="{ row }">
+              <t-link
+                class="jg-mono-code"
+                theme="primary"
+                @click="openPaymentDetail(row.id)"
+              >
+                {{ row.code }}
+              </t-link>
+            </template>
+            <template #project="{ row }">
+              {{ row.project ? `${row.project.code} · ${row.project.name}` : "未关联项目" }}
+            </template>
+            <template #payer="{ row }">
+              {{ payerLabel(row) }}
+            </template>
+            <template #category="{ row }">
+              {{ categoryLabel(row.incidentalExpenseCategory) }}
+            </template>
+            <template #payee="{ row }">
+              {{ row.payeeNameSnapshot || "未填写" }}
+            </template>
+            <template #amount="{ row }">
+              <span class="other-payment-amount other-payment-amount--strong">{{ amount(row.companyPayableAmountCents) }}</span>
+            </template>
+            <template #funded="{ row }">
+              <span class="other-payment-amount">{{ amount(row.fundedAmountCents) }}</span>
+            </template>
+            <template #status="{ row }">
+              <JgStatusTag
+                :label="statusLabel(row.status)"
+                :tone="statusTone(row.status)"
+              />
+            </template>
+            <template #actions="{ row }">
+              <t-space size="small">
+                <t-link
+                  theme="primary"
+                  @click="openPaymentDetail(row.id)"
+                >
+                  查看详情
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </div>
+        <div class="other-payment-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openPaymentDetail"
+          />
+        </div>
+      </JgResultState>
+
+      <footer
+        v-if="rows.length"
+        class="jg-ledger-card__footer"
+      >
+        <span>共 {{ rows.length }} 条其他项目付款记录</span>
+      </footer>
+    </section>
 
     <t-dialog
       v-model:visible="detailVisible"
@@ -292,8 +328,9 @@ onMounted(() => void load());
             <dt>项目</dt>
             <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : "未关联项目" }}</dd>
           </div>
+          <div><dt>甲方（付款方）</dt><dd>{{ payerLabel(detail) }}</dd></div>
+          <div><dt>乙方（收款方）</dt><dd>{{ detail.payeeNameSnapshot || "未填写" }}</dd></div>
           <div><dt>类别</dt><dd>{{ categoryLabel(detail.incidentalExpenseCategory) }}</dd></div>
-          <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot || "未填写" }}</dd></div>
         </dl>
         <BusinessStatusSummary
           v-if="paymentAmounts.length"
@@ -364,13 +401,71 @@ onMounted(() => void load());
 </template>
 
 <style scoped>
-.other-project-payment__summary {
-  background: var(--jg-color-bg-subtle);
+.other-payment-ledger__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.other-payment-ledger__title-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--jg-space-sm);
+}
+
+.other-payment-ledger__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.other-payment-rules-toggle {
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
 }
 
-.other-project-payment__summary p {
-  margin: 0 0 var(--jg-space-md);
+.other-payment-rules-toggle summary {
+  cursor: pointer;
+  color: var(--jg-color-text-secondary);
+  user-select: none;
+}
+
+.other-payment-rules-body {
+  margin-top: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.other-payment-rules-body p {
+  margin: 0 0 var(--jg-space-sm);
+}
+
+.other-payment-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.other-payment-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.other-payment-amount {
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-secondary);
+}
+
+.other-payment-amount--strong {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.other-payment-mobile-wrap {
+  display: none;
 }
 
 .other-project-payment__rules,
@@ -400,7 +495,15 @@ onMounted(() => void load());
 }
 
 .other-project-payment__ledger-title {
-  margin: 0 0 var(--jg-space-md);
+  margin: 0;
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+@media (max-width: 720px) {
+  .other-payment-mobile-wrap {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
 }
 
 .other-project-payment__detail h3 {

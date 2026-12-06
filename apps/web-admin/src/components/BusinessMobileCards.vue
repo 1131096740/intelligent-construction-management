@@ -28,7 +28,7 @@ const emit = defineEmits<{ open: [id: string] }>();
     <t-empty
       v-else-if="!items.length && emptyText"
       :title="emptyText"
-      description="可以调整筛选条件，或刷新查看最新记录。"
+      description="可调整筛选条件后再次查看。"
     />
     <article
       v-for="item in items"
@@ -75,6 +75,7 @@ const emit = defineEmits<{ open: [id: string] }>();
         <t-button
           variant="outline"
           theme="primary"
+          class="business-mobile-card__action"
           @click="emit('open', item.id)"
         >
           {{ item.nextAction }}
@@ -97,6 +98,8 @@ const emit = defineEmits<{ open: [id: string] }>();
   dt { color: var(--jg-color-text-tertiary); }
   dd { margin: 0; overflow-wrap: anywhere; }
   footer { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
-  .business-mobile-card__amount { margin-right: auto; font-variant-numeric: tabular-nums; }
+  .business-mobile-card__code { font-family: var(--jg-font-family-mono); font-variant-numeric: tabular-nums; }
+  .business-mobile-card__amount { margin-right: auto; font-size: var(--jg-font-size-section-title); color: var(--jg-color-text-primary); font-variant-numeric: tabular-nums; }
+  .business-mobile-card__action { min-height: 44px; }
 }
 </style>

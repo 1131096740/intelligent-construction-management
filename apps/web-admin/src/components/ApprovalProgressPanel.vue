@@ -5,7 +5,14 @@ import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
 import { fetchApprovalProgress, fetchRelatedApprovals, remindApprovalBySms, ApprovalProgressApiError, type ApprovalProgress, type ApprovalPerson } from "../api/approval-progress.api";
 
-const props = defineProps<{ instanceId?: string; businessType?: string; businessId?: string; refreshKey?: string; viewer?: boolean }>();
+const props = defineProps<{
+  instanceId?: string;
+  businessType?: string;
+  businessId?: string;
+  refreshKey?: string;
+  viewer?: boolean;
+  presentation?: "diagram";
+}>();
 const auth = useAuthStore();
 const transitionSmsTypes = new Set([
   "project_expense_request", "project_financing_quota", "project_settlement_exception_quota", "fund_execution_case"
@@ -21,6 +28,20 @@ const requests = new Map<string, { requestId: string; reminderToken: string; rec
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
 const names = (people: ApprovalPerson[]) => people.map(p => p.name).join("、") || "暂无有效人员";
 const time = (value: string) => new Date(value).toLocaleString("zh-CN");
+const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
+const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+
+function parallelResult(flow: ApprovalProgress) {
+  if (flow.status === "approved") return "审批已通过";
+  if (flow.status === "rejected") return "已驳回";
+  if (flow.status === "returned" || flow.status === "returned_to_applicant") return "已退回修改";
+  if (flow.status === "withdrawn") return "已撤回";
+  if (flow.status === "in_progress" || flow.status === "approval_pending") {
+    const counts = flow.parallelCompletion;
+    if (counts) return `等待 ${counts.total - counts.completed} 项职责`;
+  }
+  return "本轮已结束";
+}
 
 async function load() {
   const own = ++generation;
@@ -82,7 +103,7 @@ async function sendReminderWithCapability(instanceId: string, requestId: string,
 }
 
 async function remind(flow: ApprovalProgress) {
-  if (sending.value || !flow.canRemind) return;
+  if (sending.value || flow.viewerOnly || !flow.canRemind) return;
   const recipientIds = selectedRecipients(flow).map(user => user.id);
   if (!recipientIds.length) return;
   const own = generation;
@@ -141,49 +162,147 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
       v-for="flow in flows"
       :key="flow.id"
       class="approval-progress__flow"
+      :class="{ 'approval-progress__flow--parallel': flow.parallelCompletion }"
+      :style="flow.parallelCompletion ? { '--approval-duty-count': flow.nodes.length } : undefined"
     >
-      <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
-      <p>{{ flow.projectName }} · {{ flow.applicant.name }}发起 · {{ time(flow.createdAt) }}</p>
-      <p><strong>当前：{{ flow.currentNodeName }}</strong><span v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</span></p>
-      <p v-if="flow.parallelCompletion">
-        并联完成 {{ flow.parallelCompletion.completed }}/{{ flow.parallelCompletion.total }} 项职责
-      </p>
-      <p v-if="flow.viewerOnly">
-        你当前只有查看权，没有办理按钮；办理仍在业务详情页由当前有效职责完成。
-      </p>
-      <ol class="approval-progress__nodes">
-        <li
-          v-for="(node, index) in flow.nodes"
-          :key="index"
+      <header class="approval-progress__flow-head">
+        <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
+        <t-popconfirm
+          v-if="!flow.viewerOnly"
+          placement="bottom-right"
+          :confirm-btn="{ content: '发送短信', disabled: !selectedRecipients(flow).length || sending }"
+          @confirm="remind(flow)"
         >
-          <strong>{{ index + 1 }}. {{ node.name }} · {{ node.status }}</strong>
-          <p>{{ node.mode }} · {{ names(node.participants) }}</p>
-          <p v-if="node.pending.length">
-            待处理：{{ names(node.pending) }}
-          </p>
-          <p v-if="node.signatures?.length">
-            已签字：{{ node.signatures.map(signature => `${signature.name}（${time(signature.signedAt)}）`).join('、') }}
-          </p>
-          <p v-else-if="flow.status === 'in_progress' || flow.status === 'approval_pending'">
-            未签（审批中，审批单对应位置留空）
-          </p>
-          <small v-if="node.legacyRoster">此历史节点未保存人员名单，以上为当前岗位人员；实际处理人以处理记录为准。</small>
-          <DutySmsStatusPanel
-            v-if="flow.businessType === 'expense_claim' && isOwnPendingDuty(flow, node)"
-            domain="expense-claim-approvals"
-            :business-id="flow.businessId"
-            :expected-approval-instance-id="flow.id"
-            :duty-key="String(index)"
-            :label="`${node.name}待办短信`"
-          />
-          <DutySmsStatusPanel
-            v-if="transitionSmsTypes.has(flow.businessType) && index === flow.currentNodeIndex && isOwnPendingDuty(flow, node)"
-            domain="approval-progress"
-            :business-id="flow.id"
-            :label="`${node.name}待办短信`"
-          />
-        </li>
-      </ol>
+          <template #content>
+            <div class="approval-progress__remind-content">
+              <p v-if="selectedRecipients(flow).length">向{{ names(selectedRecipients(flow)) }}发送审批催办短信？</p>
+              <p v-else>请选择催办对象</p>
+              <t-checkbox-group
+                v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
+                :value="selectedRecipients(flow).map(user => user.id)"
+                :options="eligibleRecipients(flow).map(user => ({label: user.name, value: user.id}))"
+                :disabled="sending"
+                aria-label="选择催办对象"
+                @change="selectRecipients(flow, $event)"
+              />
+            </div>
+          </template>
+          <t-button
+            theme="primary"
+            variant="outline"
+            :disabled="!flow.canRemind || !eligibleRecipients(flow).length || sending"
+            :loading="sending"
+          >
+            短信催办
+          </t-button>
+        </t-popconfirm>
+        <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">
+          {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}）</span>
+        </p>
+      </header>
+      <p v-if="flow.viewerOnly">
+        你当前只有查看权。
+      </p>
+      <template v-if="flow.parallelCompletion">
+        <div class="approval-progress__parallel-caption">
+          <strong>并签审批</strong>
+          <div class="approval-progress__parallel-completion">
+            <progress :value="flow.parallelCompletion.completed" :max="flow.parallelCompletion.total" aria-label="已通过职责数" />
+            <span>{{ flow.parallelCompletion.completed }} / {{ flow.parallelCompletion.total }} 已通过</span>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <p>{{ flow.projectName }} · {{ flow.applicant.name }}发起 · {{ time(flow.createdAt) }}</p>
+        <p><strong>当前：{{ flow.currentNodeName }}</strong><span v-if="flow.pendingRecipients.length"> · 等待{{ names(flow.pendingRecipients) }}</span></p>
+      </template>
+      <div
+        :class="{
+          'approval-progress__map': flow.parallelCompletion,
+          'approval-progress__map--row': flow.parallelCompletion && flow.nodes.length <= 7
+        }"
+      >
+        <p v-if="flow.parallelCompletion" class="approval-progress__parallel-endpoint approval-progress__parallel-start">
+          <strong>提交申请</strong>
+          <span>{{ flow.applicant.name }} · {{ flow.projectName }} · <time :datetime="flow.createdAt" :title="time(flow.createdAt)">{{ minuteDateTime(flow.createdAt) }}</time></span>
+        </p>
+        <ol
+          class="approval-progress__nodes"
+          :class="{
+            'approval-progress__nodes--diagram': presentation === 'diagram' || flow.parallelCompletion,
+            'approval-progress__nodes--parallel': flow.parallelCompletion
+          }"
+          :aria-label="presentation === 'diagram' || flow.parallelCompletion ? '审批流程图' : undefined"
+        >
+          <li
+            v-if="presentation === 'diagram' && !flow.parallelCompletion"
+            class="approval-progress__submission-node"
+            data-status="已提交"
+          >
+            <strong>提交付款申请</strong>
+            <p>{{ flow.applicant.name }} · {{ time(flow.createdAt) }}</p>
+            <span class="approval-progress__node-status">已提交</span>
+          </li>
+          <li
+            v-for="(node, index) in flow.nodes"
+            :key="index"
+            :data-status="presentation === 'diagram' || flow.parallelCompletion ? node.status : undefined"
+            :aria-current="presentation === 'diagram' && !flow.parallelCompletion && node.status === '处理中' ? 'step' : undefined"
+          >
+            <template v-if="presentation === 'diagram' || flow.parallelCompletion">
+              <strong>{{ node.name }}</strong>
+              <p v-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
+                {{ names(node.signatures) }}
+              </p>
+              <p v-else class="approval-progress__node-people">
+                <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
+                {{ names(node.pending.length ? node.pending : node.participants) }}
+              </p>
+              <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
+            </template>
+            <template v-else>
+              <strong>{{ index + 1 }}. {{ node.name }} · {{ node.status }}</strong>
+              <p>{{ node.mode }} · {{ names(node.participants) }}</p>
+            </template>
+            <p v-if="presentation !== 'diagram' && !flow.parallelCompletion && node.pending.length">
+              待处理：{{ names(node.pending) }}
+            </p>
+            <p v-if="node.signatures?.length && flow.parallelCompletion" class="approval-progress__signed-time">
+              <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
+                <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
+              </template>
+            </p>
+            <p v-else-if="node.signatures?.length">
+              已签字：{{ node.signatures.map(signature => `${signature.name}（${time(signature.signedAt)}）`).join('、') }}
+            </p>
+            <p v-else-if="presentation !== 'diagram' && !flow.parallelCompletion && (flow.status === 'in_progress' || flow.status === 'approval_pending')">
+              未签（审批中，审批单对应位置留空）
+            </p>
+            <small v-if="node.legacyRoster">此历史节点未保存人员名单，以上为当前岗位人员；实际处理人以处理记录为准。</small>
+            <DutySmsStatusPanel
+              v-if="flow.businessType === 'expense_claim' && isOwnPendingDuty(flow, node)"
+              domain="expense-claim-approvals"
+              :business-id="flow.businessId"
+              :expected-approval-instance-id="flow.id"
+              :duty-key="String(index)"
+              :label="`${node.name}待办短信`"
+            />
+            <DutySmsStatusPanel
+              v-if="transitionSmsTypes.has(flow.businessType) && index === flow.currentNodeIndex && isOwnPendingDuty(flow, node)"
+              domain="approval-progress"
+              :business-id="flow.id"
+              :label="`${node.name}待办短信`"
+            />
+          </li>
+        </ol>
+        <p
+          v-if="flow.parallelCompletion"
+          class="approval-progress__parallel-endpoint approval-progress__parallel-result"
+          :data-approved="flow.status === 'approved' || undefined"
+        >
+          <strong>本轮结果</strong> · {{ parallelResult(flow) }}
+        </p>
+      </div>
       <DutySmsStatusPanel
         v-if="flow.businessType === 'expense_claim' && isOwnCorrection(flow)"
         domain="expense-claim-approvals"
@@ -207,32 +326,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           :approval-instance-id="flow.businessType === 'expense_claim' ? flow.id : undefined"
           :refresh-key="`${flow.id}:${flow.status}`"
         />
-        <small>当前轮审批单：已签节点显示签字，未签留空；办理中下载带水印并记录下载。</small>
       </div>
-      <t-checkbox-group
-        v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
-        :value="selectedRecipients(flow).map(user => user.id)"
-        :options="eligibleRecipients(flow).map(user => ({label: user.name, value: user.id}))"
-        :disabled="sending"
-        aria-label="选择催办对象"
-        @change="selectRecipients(flow, $event)"
-      />
-      <t-popconfirm
-        :content="`向${names(selectedRecipients(flow))}发送审批催办短信？`"
-        confirm-btn="发送短信"
-        @confirm="remind(flow)"
-      >
-        <t-button
-          theme="primary"
-          :disabled="!flow.canRemind || !selectedRecipients(flow).length || sending"
-          :loading="sending"
-        >
-          短信催办
-        </t-button>
-      </t-popconfirm>
-      <p v-if="flow.reminderUnavailableReason">
-        {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}）</span>
-      </p>
       <details
         v-if="flow.history.length"
         open
@@ -275,13 +369,262 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 </template>
 
 <style scoped>
-.approval-progress { display: grid; gap: var(--jg-space-lg); min-width: 0; padding: var(--jg-space-lg); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); overflow-wrap: anywhere; }
-.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
-.approval-progress__head h2 { margin: 0; font-size: 18px; }
-.approval-progress__flow { min-width: 0; border-top: 1px solid var(--jg-color-border); }
+.approval-progress { display: grid; gap: 16px; min-width: 0; padding: 20px 24px; background: var(--jg-bg-panel); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
+.approval-progress__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding-bottom: 12px; border-bottom: var(--jg-border-width-base) solid var(--jg-border); }
+.approval-progress__head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--jg-text-strong); }
+.approval-progress__flow { min-width: 0; padding-top: 12px; border-top: var(--jg-border-width-base) solid var(--jg-border); }
+.approval-progress__flow:first-of-type { padding-top: 0; border-top: 0; }
+.approval-progress__flow--parallel { container: approval-flow / inline-size; }
+.approval-progress__flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  margin-block: var(--jg-space-md);
+}
+.approval-progress__flow-head h3 { margin: 0; }
+.approval-progress__remind-content { max-inline-size: min(20rem, 70vw); }
+.approval-progress__remind-content p { margin: 0 0 var(--jg-space-sm); }
+.approval-progress__remind-content :deep(.t-checkbox-group) { display: grid; gap: var(--jg-space-xs); }
+.approval-progress .approval-progress__remind-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
 .approval-progress__nodes { display: grid; gap: var(--jg-space-md); padding: 0; list-style: none; }
 .approval-progress__nodes li { border-left: 3px solid var(--jg-color-brand); padding-left: var(--jg-space-md); }
+.approval-progress__nodes--diagram {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(11rem, 1fr);
+  gap: var(--jg-space-xl);
+  overflow-x: auto;
+}
+.approval-progress__nodes--diagram > li {
+  position: relative;
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+.approval-progress__nodes--diagram > li::after {
+  position: absolute;
+  inset-inline-start: 100%;
+  inset-block-start: 50%;
+  width: var(--jg-space-xl);
+  transform: translateY(-50%);
+  color: var(--jg-color-text-secondary);
+  text-align: center;
+  content: "→" / "";
+}
+.approval-progress__nodes--diagram > li:last-child::after,
+.approval-progress__nodes--parallel > li::after { content: none; }
+.approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li[data-status="处理中"] {
+  border-color: var(--jg-color-brand);
+  background: var(--jg-color-bg-brand-soft);
+}
+.approval-progress__nodes--diagram li > p { color: var(--jg-color-text-secondary); }
+.approval-progress__node-status { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
+[data-status="处理中"] .approval-progress__node-status { color: var(--jg-color-brand); }
+[data-status="已提交"] .approval-progress__node-status,
+[data-status="已通过"] .approval-progress__node-status {
+  color: color-mix(in srgb, var(--jg-color-success) 65%, var(--jg-color-text-primary));
+}
+[data-status="已驳回"] .approval-progress__node-status { color: var(--jg-color-danger); }
+.approval-progress__parallel-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel) var(--jg-radius-panel) 0 0;
+  background: var(--jg-color-bg-muted);
+}
+.approval-progress__parallel-completion {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+.approval-progress__parallel-completion progress {
+  appearance: none;
+  inline-size: clamp(3rem, 10cqi, 6rem);
+  block-size: var(--jg-space-sm);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-border);
+  color: var(--jg-color-brand);
+}
+.approval-progress__parallel-completion progress::-webkit-progress-bar { background: var(--jg-color-border); }
+.approval-progress__parallel-completion progress::-webkit-progress-value { background: var(--jg-color-brand); }
+.approval-progress__parallel-completion progress::-moz-progress-bar { background: var(--jg-color-brand); }
+.approval-progress__map {
+  --approval-connector-color: var(--jg-color-border-strong);
+  --approval-rail-indent: var(--jg-space-xs);
+  --approval-rail-span: var(--jg-space-md);
+  --approval-slot-gap: var(--jg-space-md);
+  --approval-connector-offset: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-block-start: 0;
+  border-radius: 0 0 var(--jg-radius-panel) var(--jg-radius-panel);
+  background: var(--jg-color-bg-page);
+}
+.approval-progress__nodes--parallel {
+  position: relative;
+  grid-auto-flow: row;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  overflow: visible;
+  margin: 0 0 0 var(--approval-rail-indent);
+  padding: var(--jg-space-sm) 0 var(--jg-space-sm) var(--approval-rail-span);
+  border-inline-start: var(--jg-border-width-base) solid var(--approval-connector-color);
+}
+.approval-progress__nodes--parallel > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  padding: var(--jg-space-xs) var(--jg-space-md);
+}
+.approval-progress__nodes--parallel > li::before {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 100%;
+  inline-size: var(--approval-rail-span);
+  border-block-start: var(--jg-border-width-base) solid var(--approval-connector-color);
+  content: "";
+}
+.approval-progress__nodes--parallel > li > strong { font-size: var(--jg-font-size-subtitle); }
+.approval-progress__nodes--parallel .approval-progress__node-status {
+  justify-self: end;
+  grid-column: 2;
+  grid-row: 1;
+  padding-inline: var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+.approval-progress__nodes--parallel .approval-progress__node-people { grid-column: 1; grid-row: 2; margin: 0; }
+.approval-progress__nodes--parallel .approval-progress__signed-time {
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
+  text-align: end;
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+.approval-progress__nodes--parallel > li[data-status="已通过"] .approval-progress__node-status { background: var(--jg-color-bg-success-soft); }
+.approval-progress__nodes--parallel > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
+.approval-progress__nodes--parallel > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
+.approval-progress__nodes--parallel > li:is([data-status="待配置"], [data-status="待其他有权人员"]) .approval-progress__node-status {
+  background: var(--jg-color-bg-warning-soft);
+  color: color-mix(in srgb, var(--jg-color-warning) 46%, var(--jg-color-text-primary));
+}
+.approval-progress .approval-progress__parallel-endpoint {
+  position: relative;
+  margin: 0;
+  padding-inline-start: calc(var(--approval-rail-indent) + var(--approval-rail-span));
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.approval-progress__parallel-endpoint::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: var(--jg-space-sm);
+  block-size: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-brand);
+  border-radius: 50%;
+  background: var(--jg-color-bg-panel);
+  content: "";
+}
+.approval-progress__parallel-start::before { inset-block-end: 0; background: var(--jg-color-brand); }
+.approval-progress__parallel-result::before { inset-block-start: 0; }
+.approval-progress__parallel-result[data-approved]::before { border-color: var(--jg-color-success); background: var(--jg-color-success); }
+.approval-progress__parallel-endpoint strong { color: var(--jg-color-text-primary); }
+.approval-progress__parallel-start > span { display: block; }
+@container approval-flow (min-width: 58rem) {
+  .approval-progress__map--row .approval-progress__nodes--parallel {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--approval-slot-gap);
+    max-inline-size: calc(var(--approval-duty-count) * 13rem);
+    margin-inline: auto;
+    padding: calc(var(--approval-connector-offset) * 2) 0;
+    border-inline-start: 0;
+  }
+  .approval-progress__map--row .approval-progress__nodes--parallel::before,
+  .approval-progress__map--row .approval-progress__nodes--parallel::after {
+    position: absolute;
+    inset-inline: calc((100% + var(--approval-slot-gap)) / (2 * var(--approval-duty-count)) - var(--approval-slot-gap) / 2);
+    border-block-start: var(--jg-border-width-base) solid var(--approval-connector-color);
+    content: "";
+  }
+  .approval-progress__map--row .approval-progress__nodes--parallel::before { inset-block-start: var(--approval-connector-offset); }
+  .approval-progress__map--row .approval-progress__nodes--parallel::after { inset-block-end: var(--approval-connector-offset); }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li { padding: var(--jg-space-md); }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li::before,
+  .approval-progress__map--row .approval-progress__nodes--parallel > li::after {
+    position: absolute;
+    inset-inline: 50% auto;
+    inline-size: 0;
+    block-size: var(--approval-connector-offset);
+    transform: none;
+    border: 0;
+    border-inline-start: var(--jg-border-width-base) solid var(--approval-connector-color);
+    content: "";
+  }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li::before { inset-block: auto 100%; }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li::after { inset-block: 100% auto; }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li > strong { grid-column: 1 / -1; }
+  .approval-progress__map--row .approval-progress__nodes--parallel .approval-progress__node-people { grid-column: 1 / -1; }
+  .approval-progress__map--row .approval-progress__nodes--parallel .approval-progress__node-status {
+    justify-self: start;
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .approval-progress__map--row .approval-progress__nodes--parallel .approval-progress__signed-time { grid-row: 3; }
+  .approval-progress__map--row .approval-progress__parallel-endpoint { padding-inline-start: 0; text-align: center; }
+  .approval-progress__map--row .approval-progress__parallel-endpoint::before { display: none; }
+  .approval-progress__map--row .approval-progress__parallel-start::after,
+  .approval-progress__map--row .approval-progress__parallel-result::after {
+    position: absolute;
+    inset-inline-start: 50%;
+    block-size: var(--approval-connector-offset);
+    border-inline-start: var(--jg-border-width-base) solid var(--approval-connector-color);
+    content: "";
+  }
+  .approval-progress__map--row .approval-progress__parallel-start::after { inset-block-start: 100%; }
+  .approval-progress__map--row .approval-progress__parallel-result::after { inset-block-end: 100%; }
+}
 .approval-progress p { margin: var(--jg-space-sm) 0; }
+.approval-progress__nodes--parallel .approval-progress__node-people,
+.approval-progress__nodes--parallel .approval-progress__signed-time {
+  color: var(--jg-color-text-secondary);
+}
+@container jg-page (max-width: 980px) {
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .approval-progress__nodes--diagram:not(.approval-progress__nodes--parallel) > li:not(:last-child)::after {
+    inset-inline-start: 50%;
+    inset-block-start: 100%;
+    height: var(--jg-space-xl);
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    content: "↓" / "";
+  }
+}
 .approval-progress small { color: var(--jg-color-text-secondary); }
 .approval-progress__document { display: grid; gap: var(--jg-space-xs); align-items: start; }
 .approval-progress details { margin-top: var(--jg-space-md); }

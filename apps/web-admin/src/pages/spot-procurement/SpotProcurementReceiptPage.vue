@@ -59,7 +59,7 @@ const refundForm = reactive({
 
 const procurementId = computed(() => String(route.params.procurementId || ""));
 const receiptLedgerLocation = computed(() => ({
-  path: "/收货确认工作台",
+  path: "/零星采购工作台/历史收货",
   query: { status: route.query.status, page: route.query.page }
 }));
 const latestApprovedReview = computed(() => [...(receipt.value?.reviews ?? [])].reverse().find((item) => item.decision === "approved"));
@@ -1063,11 +1063,11 @@ onBeforeUnmount(() => {
           </div>
           <t-alert
             theme="info"
-            title="付款归档版本"
+            title="付款归档文件"
             :message="paymentDetail.archiveStatus?.label ?? '付款审批完成后生成归档包；后续付款、退款和发票均以新版本追加。'"
           />
           <p v-if="paymentDetail.approvalOriginal">
-            A5 付款审批原件已冻结：{{ paymentDetail.approvalOriginal.fileId }}
+            付款审批原件已留档：{{ paymentDetail.approvalOriginal.fileId }}
           </p>
           <p v-if="receipt.latestPdf">
             收货确认原件：{{ receipt.latestPdf.fileId }}
@@ -1097,7 +1097,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.receipt-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-lg); }
+.receipt-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1320px; }
 .receipt-detail > * { min-width: 0; }
 .receipt-detail__back {
   justify-self: start;

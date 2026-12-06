@@ -2,7 +2,7 @@
 withDefaults(defineProps<{
   title: string;
   description?: string;
-  appearance?: "card" | "plain";
+  appearance?: "card" | "plain" | "embedded";
 }>(), {
   description: "",
   appearance: "card"
@@ -10,7 +10,21 @@ withDefaults(defineProps<{
 </script>
 
 <template>
+  <div
+    v-if="appearance === 'embedded'"
+    class="business-table-toolbar business-table-toolbar--embedded"
+  >
+    <div class="business-table-toolbar__embedded-row">
+      <div class="business-table-toolbar__filters business-table-toolbar__filters--embedded">
+        <slot />
+      </div>
+      <div class="business-table-toolbar__actions">
+        <slot name="actions" />
+      </div>
+    </div>
+  </div>
   <t-card
+    v-else
     :class="['business-table-toolbar', `business-table-toolbar--${appearance}`]"
     :bordered="appearance === 'card'"
   >
@@ -41,6 +55,27 @@ withDefaults(defineProps<{
 
 .business-table-toolbar--plain :deep(.t-card__body) {
   padding: var(--jg-space-sm) 0 0;
+}
+
+.business-table-toolbar--embedded {
+  background: var(--jg-color-bg-surface);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.business-table-toolbar__embedded-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.business-table-toolbar__filters--embedded {
+  flex: 1 1 520px;
+  margin-top: 0;
+  gap: var(--jg-space-sm);
+  align-items: center;
 }
 
 .business-table-toolbar__header {

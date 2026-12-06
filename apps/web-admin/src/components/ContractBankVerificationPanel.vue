@@ -65,11 +65,6 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       @click="start()"
     >
       提交银行流水核验
-    </t-button><t-button
-      variant="text"
-      @click="load"
-    >
-      刷新核验
     </t-button>
     <t-input
       v-if="data?.rows.some(r=>r.canConfirm)"

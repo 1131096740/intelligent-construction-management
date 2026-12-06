@@ -1,279 +1,333 @@
 <template>
   <div class="settings-page jg-responsive-flow">
     <BusinessPageHeader title="系统配置" />
-    <t-card
-      title="我的账号"
-      :bordered="true"
-      class="settings-card account-settings-card"
-    >
-      <dl v-if="auth.user" class="account-facts">
-        <div>
-          <dt>当前账号</dt>
-          <dd>{{ auth.user.name }}</dd>
-        </div>
-        <div v-if="auth.user.globalRoleKeys.length">
-          <dt>公司岗位</dt>
-          <dd>{{ roleNames(auth.user.globalRoleKeys) }}</dd>
-        </div>
-      </dl>
-      <p class="hint">
-        维护本人真实姓名和登录手机号。保存资料、修改密码都需要当前密码确认，并会记录安全审计。
-      </p>
-      <div class="account-grid">
-        <form
-          v-if="loadedDefinition?.key === 'user_self_profile'"
-          class="account-form"
-          @submit.prevent="submitProfile"
-        >
-          <h2>基本资料</h2>
-          <BusinessEntryForm
-            v-if="loadedDefinition?.key === 'user_self_profile'"
-            v-model="profileDraft"
-            :definition="loadedDefinition"
-            :errors="profileErrors"
-            :readonly="profileBusy"
-          />
-          <label class="settings-field">
-            <span>当前密码</span>
-            <t-input
-              v-model="profileForm.currentPassword"
-              type="password"
-              placeholder="用于确认是本人操作"
-              autocomplete="current-password"
-            />
-          </label>
-          <SmsCodeField
-            v-if="phoneVerificationRequired"
-            v-model="profileForm.code"
-            :phone="String(profileDraft.values.phone ?? '')"
-            purpose="change_phone"
-            :disabled="profileBusy || !smsAvailable"
-          />
-          <t-alert
-            v-if="phoneVerificationRequired && !smsAvailable"
-            theme="warning"
-            message="短信验证暂不可用，无法更换手机号。请保留原号码以修改其他资料，或待短信恢复后重试。"
-          />
-          <t-alert
-            v-if="profileMessage"
-            :theme="profileTone"
-            :message="profileMessage"
-          />
+
+    <section class="jg-ledger-card settings-shell">
+      <aside class="settings-rail" aria-label="系统配置导航">
+        <t-tabs v-model="activeTab" class="settings-mobile-tabs">
+          <t-tab-panel value="account" label="账号与安全" />
+          <t-tab-panel value="signature" label="个人签名" />
+          <t-tab-panel value="governance" label="审批流与字典" />
+          <t-tab-panel value="policy" label="运行参数" />
+          <t-tab-panel v-if="isSuperAdmin" value="retention" label="临时数据保留" />
+        </t-tabs>
+
+        <nav class="settings-desktop-nav" aria-label="设置分类">
           <t-button
-            theme="primary"
-            type="submit"
-            :loading="profileBusy"
-            :disabled="loadedDefinition?.key !== 'user_self_profile' || (phoneVerificationRequired && !smsAvailable)"
+            v-for="item in navItems"
+            :key="item.value"
+            variant="text"
+            :class="['settings-nav-item', { active: activeTab === item.value }]"
+            @click="activeTab = item.value"
           >
-            保存基本资料
+            {{ item.label }}
           </t-button>
-        </form>
+        </nav>
+      </aside>
 
-        <form
-          class="account-form"
-          @submit.prevent="submitPassword"
-        >
-          <h2>修改登录密码</h2>
-          <label class="settings-field">
-            <span>当前密码</span>
-            <t-input
-              v-model="passwordForm.currentPassword"
-              type="password"
-              placeholder="请输入当前密码"
-              autocomplete="current-password"
-            />
-          </label>
-          <label class="settings-field">
-            <span>新密码</span>
-            <t-input
-              v-model="passwordForm.newPassword"
-              type="password"
-              placeholder="至少 8 位"
-              autocomplete="new-password"
-            />
-          </label>
-          <label class="settings-field">
-            <span>确认新密码</span>
-            <t-input
-              v-model="passwordForm.confirmPassword"
-              type="password"
-              placeholder="请再次输入新密码"
-              autocomplete="new-password"
-            />
-          </label>
-          <t-alert
-            v-if="passwordMessage"
-            :theme="passwordTone"
-            :message="passwordMessage"
-          />
-          <t-button
-            theme="primary"
-            type="submit"
-            :loading="passwordBusy"
+      <div class="settings-body">
+        <div v-show="activeTab === 'account'" class="settings-pane">
+          <t-card
+            title="我的账号"
+            :bordered="false"
+            class="settings-inner-card"
           >
-            保存新密码
-          </t-button>
-        </form>
-      </div>
-      <div v-if="canGenerateRecoveryCode" class="account-session-actions">
-        <span class="muted">董事长可保存一份一次性恢复码，在忘记密码时自行找回。</span>
-        <t-button variant="outline" @click="recoveryDialogOpen = true">生成董事长恢复码</t-button>
-      </div>
-      <div class="account-session-actions">
-        <span class="muted">退出后需要使用当前登录手机号和密码重新登录。</span>
-        <t-button
-          theme="danger"
-          variant="outline"
-          :loading="logoutBusy"
-          @click="submitLogout"
-        >
-          退出登录
-        </t-button>
-      </div>
-    </t-card>
-    <AccountCredentialDialog v-if="recoveryDialogOpen" recovery @close="recoveryDialogOpen = false" />
-
-    <t-card
-      title="个人签名"
-      :bordered="true"
-      class="settings-card"
-    >
-      <JgSignaturePanel
-        v-if="signatureActionEnabled('upload_canvas_signature')"
-        :preview-url="signaturePreviewUrl"
-        :preview-source="signatureSource"
-        :busy="signatureBusy"
-        :saved-version="signatureSavedVersion"
-        :save-error="signatureTone === 'danger' ? signatureMessage : ''"
-        @save="submitCanvasSignature"
-      />
-      <details class="signature-handoff-option">
-        <summary>使用其他手机扫码签名</summary>
-        <JgSignatureHandoff @completed="loadSignature" />
-      </details>
-      <div
-        v-if="signatureMessage"
-        role="status"
-        aria-live="polite"
-        :class="['msg', signatureTone]"
-      >
-        {{ signatureMessage }}
-      </div>
-    </t-card>
-
-    <ApprovalFlowReadonlyPanel />
-
-    <t-card
-      title="业务字典只读页"
-      :bordered="true"
-      class="settings-card governance-settings-card"
-    >
-      <p class="hint">
-        业务状态、岗位、支出类型和文件用途由代码与后端校验共同保护。此处只用于试运行查阅，不开放在线编辑。
-      </p>
-      <div class="dictionary-grid">
-        <section
-          v-for="group in readonlyDictionaryGroups"
-          :key="group.id"
-          class="dictionary-group"
-        >
-          <header>
-            <strong>{{ group.title }}</strong>
-            <span>{{ group.description }}</span>
-          </header>
-          <dl>
-            <template
-              v-for="entry in group.entries"
-              :key="`${group.id}-${entry.key}`"
-            >
-              <dt>
-                {{ entry.label }}
-                <code>{{ entry.key }}</code>
-              </dt>
-              <dd>{{ entry.description }}</dd>
-            </template>
-          </dl>
-        </section>
-      </div>
-    </t-card>
-
-    <t-card
-      title="系统治理配置只读页"
-      :bordered="true"
-      class="settings-card governance-settings-card"
-    >
-      <p class="hint">
-        登录、下载、上传和通知配置遵循生产内控口径。普通管理员暂不在页面内修改这些开关。
-      </p>
-      <div class="config-grid">
-        <section
-          v-for="group in readonlyConfigGroups"
-          :key="group.id"
-          class="config-group"
-        >
-          <header>
-            <strong>{{ group.title }}</strong>
-            <span>{{ group.summary }}</span>
-          </header>
-          <ul>
-            <li
-              v-for="item in group.items"
-              :key="`${group.id}-${item.name}`"
-            >
-              <div>
-                <strong>{{ item.name }}</strong>
-                <span>{{ item.description }}</span>
+            <div v-if="auth.user" class="account-identity-bar">
+              <div class="account-identity-main">
+                <span class="account-avatar" aria-hidden="true">{{ auth.user.name.slice(0, 1) }}</span>
+                <div class="account-identity-meta">
+                  <strong>{{ auth.user.name }}</strong>
+                  <span class="jg-mono-code">{{ auth.user.phone }}</span>
+                </div>
               </div>
-              <em>{{ item.value }}</em>
-            </li>
-          </ul>
-        </section>
-      </div>
-    </t-card>
+              <div v-if="auth.user.globalRoleKeys.length" class="account-role-tags">
+                <t-tag
+                  v-for="role in roleNames(auth.user.globalRoleKeys).split('、')"
+                  :key="role"
+                  size="small"
+                  variant="light"
+                >
+                  {{ role }}
+                </t-tag>
+              </div>
+            </div>
 
-    <t-card
-      v-if="isSuperAdmin"
-      title="技术临时数据保留预览"
-      :bordered="true"
-      class="settings-card governance-settings-card"
-    >
-      <p class="hint">
-        仅盘点超过保留期的候选记录，不自动删除。物理清理入口默认拒绝，必须另行授权并在执行时重新扫描全部文件引用。
-      </p>
-      <t-alert
-        v-if="retentionError"
-        theme="error"
-        :message="retentionError"
-      />
-      <BusinessStatusSummary
-        v-if="retentionPreview"
-        :items="[
-          { label: '候选总数', value: String(retentionPreview.totalCandidateCount), tone: 'warning' },
-          { label: '策略版本', value: retentionPreview.policyVersion, tone: 'default' },
-          { label: '执行权限', value: retentionPreview.executionAllowed ? '允许' : '默认拒绝', tone: 'danger' }
-        ]"
-        appearance="metrics"
-      />
-      <t-table
-        v-if="retentionPreview"
-        class="jg-table-region"
-        row-key="key"
-        size="small"
-        :horizontal-scroll-affixed-bottom="true"
-        :columns="retentionColumns"
-        :data="retentionPreview.categories"
-      />
-      <div class="actions">
-        <t-button
-          variant="outline"
-          :loading="retentionLoading"
-          @click="loadRetentionPreview"
-        >
-          刷新只读预览
-        </t-button>
-        <span class="muted">{{ retentionPreview?.notice }}</span>
+            <p class="hint">
+              维护本人真实姓名和登录手机号。保存资料、修改密码都需要当前密码确认，并会记录安全审计。
+            </p>
+
+            <div class="account-grid">
+              <form
+                v-if="loadedDefinition?.key === 'user_self_profile'"
+                class="account-form"
+                @submit.prevent="submitProfile"
+              >
+                <h2>基本资料</h2>
+                <BusinessEntryForm
+                  v-if="loadedDefinition?.key === 'user_self_profile'"
+                  v-model="profileDraft"
+                  class="settings-entry-form"
+                  :definition="loadedDefinition"
+                  :errors="profileErrors"
+                  :readonly="profileBusy"
+                />
+                <label class="settings-field">
+                  <span>当前密码</span>
+                  <t-input
+                    v-model="profileForm.currentPassword"
+                    type="password"
+                    placeholder="用于确认是本人操作"
+                    autocomplete="current-password"
+                  />
+                </label>
+                <SmsCodeField
+                  v-if="phoneVerificationRequired"
+                  v-model="profileForm.code"
+                  :phone="String(profileDraft.values.phone ?? '')"
+                  purpose="change_phone"
+                  :disabled="profileBusy || !smsAvailable"
+                />
+                <t-alert
+                  v-if="phoneVerificationRequired && !smsAvailable"
+                  theme="warning"
+                  message="短信验证暂不可用，无法更换手机号。请保留原号码以修改其他资料，或待短信恢复后重试。"
+                />
+                <t-alert
+                  v-if="profileMessage"
+                  :theme="profileTone"
+                  :message="profileMessage"
+                />
+                <t-button
+                  theme="primary"
+                  size="small"
+                  type="submit"
+                  :loading="profileBusy"
+                  :disabled="loadedDefinition?.key !== 'user_self_profile' || (phoneVerificationRequired && !smsAvailable)"
+                >
+                  保存基本资料
+                </t-button>
+              </form>
+
+              <form
+                class="account-form"
+                @submit.prevent="submitPassword"
+              >
+                <h2>修改登录密码</h2>
+                <label class="settings-field">
+                  <span>当前密码</span>
+                  <t-input
+                    v-model="passwordForm.currentPassword"
+                    type="password"
+                    placeholder="请输入当前密码"
+                    autocomplete="current-password"
+                  />
+                </label>
+                <label class="settings-field">
+                  <span>新密码</span>
+                  <t-input
+                    v-model="passwordForm.newPassword"
+                    type="password"
+                    placeholder="至少 8 位"
+                    autocomplete="new-password"
+                  />
+                </label>
+                <label class="settings-field">
+                  <span>确认新密码</span>
+                  <t-input
+                    v-model="passwordForm.confirmPassword"
+                    type="password"
+                    placeholder="请再次输入新密码"
+                    autocomplete="new-password"
+                  />
+                </label>
+                <t-alert
+                  v-if="passwordMessage"
+                  :theme="passwordTone"
+                  :message="passwordMessage"
+                />
+                <t-button
+                  theme="primary"
+                  size="small"
+                  type="submit"
+                  :loading="passwordBusy"
+                >
+                  保存新密码
+                </t-button>
+              </form>
+            </div>
+
+            <div class="account-security-footer">
+              <div v-if="canGenerateRecoveryCode" class="account-session-actions">
+                <div>
+                  <strong>董事长一次性恢复码</strong>
+                  <span class="muted">忘记密码时可凭离线保存的恢复码自助找回账号。</span>
+                </div>
+                <t-button variant="outline" size="small" @click="recoveryDialogOpen = true">生成恢复码</t-button>
+              </div>
+              <div class="account-session-actions">
+                <div>
+                  <strong>退出当前会话</strong>
+                  <span class="muted">退出后需使用登录手机号和密码重新验证身份。</span>
+                </div>
+                <t-button
+                  theme="danger"
+                  variant="outline"
+                  size="small"
+                  :loading="logoutBusy"
+                  @click="submitLogout"
+                >
+                  退出登录
+                </t-button>
+              </div>
+            </div>
+          </t-card>
+        </div>
+
+        <div v-show="activeTab === 'signature'" class="settings-pane">
+          <t-card
+            title="个人签名"
+            :bordered="false"
+            class="settings-inner-card"
+          >
+            <JgSignaturePanel
+              v-if="signatureActionEnabled('upload_canvas_signature')"
+              :preview-url="signaturePreviewUrl"
+              :preview-source="signatureSource"
+              :busy="signatureBusy"
+              :saved-version="signatureSavedVersion"
+              :save-error="signatureTone === 'danger' ? signatureMessage : ''"
+              @save="submitCanvasSignature"
+            />
+            <details class="signature-handoff-option">
+              <summary>使用其他手机扫码签名</summary>
+              <JgSignatureHandoff @completed="loadSignature" />
+            </details>
+            <div
+              v-if="signatureMessage"
+              role="status"
+              aria-live="polite"
+              :class="['msg', signatureTone]"
+            >
+              {{ signatureMessage }}
+            </div>
+          </t-card>
+        </div>
+
+        <div v-show="activeTab === 'governance'" class="settings-pane settings-pane--stack">
+          <ApprovalFlowReadonlyPanel />
+          <t-card
+            title="业务字典对照"
+            :bordered="true"
+            class="settings-readonly-card"
+          >
+            <p class="hint">
+              业务状态、岗位、支出类型和文件用途由代码与后端校验共同保护。此处仅用于查阅，不开放在线编辑。
+            </p>
+            <div class="dictionary-grid">
+              <section
+                v-for="group in readonlyDictionaryGroups"
+                :key="group.id"
+                class="dictionary-group"
+              >
+                <header>
+                  <strong>{{ group.title }}</strong>
+                  <span>{{ group.description }}</span>
+                </header>
+                <dl>
+                  <template
+                    v-for="entry in group.entries"
+                    :key="`${group.id}-${entry.key}`"
+                  >
+                    <dt>
+                      {{ entry.label }}
+                      <code>{{ entry.key }}</code>
+                    </dt>
+                    <dd>{{ entry.description }}</dd>
+                  </template>
+                </dl>
+              </section>
+            </div>
+          </t-card>
+        </div>
+
+        <div v-show="activeTab === 'policy'" class="settings-pane">
+          <t-card
+            title="系统运行参数"
+            :bordered="false"
+            class="settings-inner-card"
+          >
+            <p class="hint">
+              登录、下载、上传和通知配置遵循生产内控口径。普通管理员暂不在页面内修改这些开关。
+            </p>
+            <div class="config-grid">
+              <section
+                v-for="group in readonlyConfigGroups"
+                :key="group.id"
+                class="config-group"
+              >
+                <header>
+                  <strong>{{ group.title }}</strong>
+                  <span>{{ group.summary }}</span>
+                </header>
+                <ul>
+                  <li
+                    v-for="item in group.items"
+                    :key="`${group.id}-${item.name}`"
+                  >
+                    <div>
+                      <strong>{{ item.name }}</strong>
+                      <span>{{ item.description }}</span>
+                    </div>
+                    <em>{{ item.value }}</em>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </t-card>
+        </div>
+
+        <div v-if="isSuperAdmin" v-show="activeTab === 'retention'" class="settings-pane">
+          <t-card
+            title="技术临时数据保留预览"
+            :bordered="false"
+            class="settings-inner-card"
+          >
+            <p class="hint">
+              仅盘点超过保留期的候选记录，不自动删除。物理清理入口默认拒绝，必须另行授权并在执行时重新扫描全部文件引用。
+            </p>
+            <t-alert
+              v-if="retentionError"
+              theme="error"
+              :message="retentionError"
+            />
+            <BusinessStatusSummary
+              v-if="retentionPreview"
+              :items="[
+                { label: '候选总数', value: String(retentionPreview.totalCandidateCount), tone: 'warning' },
+                { label: '清理规则编号', value: retentionPreview.policyVersion, tone: 'default' },
+                { label: '执行权限', value: retentionPreview.executionAllowed ? '允许' : '默认拒绝', tone: 'danger' }
+              ]"
+              appearance="metrics"
+            />
+            <t-table
+              v-if="retentionPreview"
+              class="jg-table-region"
+              row-key="key"
+              size="small"
+              hover
+              :horizontal-scroll-affixed-bottom="true"
+              :columns="retentionColumns"
+              :data="retentionPreview.categories"
+            />
+            <p v-if="retentionPreview?.notice" class="muted retention-notice">
+              {{ retentionPreview.notice }}
+            </p>
+          </t-card>
+        </div>
       </div>
-    </t-card>
+    </section>
+
+    <AccountCredentialDialog v-if="recoveryDialogOpen" recovery @close="recoveryDialogOpen = false" />
   </div>
 </template>
 
@@ -309,6 +363,17 @@ import {
 
 const router = useRouter();
 const auth = useAuthStore();
+const activeTab = ref<"account" | "signature" | "governance" | "policy" | "retention">("account");
+const navItems = computed(() => {
+  const base: Array<{ value: "account" | "signature" | "governance" | "policy" | "retention"; label: string }> = [
+    { value: "account", label: "账号与安全" },
+    { value: "signature", label: "个人签名" },
+    { value: "governance", label: "审批流与业务字典" },
+    { value: "policy", label: "系统运行参数" }
+  ];
+  if (isSuperAdmin.value) base.push({ value: "retention", label: "临时数据保留预览" });
+  return base;
+});
 const recoveryDialogOpen = ref(false);
 const smsAvailable = ref(false);
 const canGenerateRecoveryCode = computed(() => auth.user?.globalRoleKeys?.includes("chairman") === true);
@@ -322,7 +387,7 @@ const retentionColumns = [
   { colKey: "retentionDays", title: "保留天数", width: 100 },
   { colKey: "candidateCount", title: "候选数量", width: 100 },
   { colKey: "oldestCandidateAt", title: "最早候选时间", width: 180 },
-  { colKey: "rule", title: "只读候选规则", minWidth: 260 }
+  { colKey: "rule", title: "清理条件说明", minWidth: 260 }
 ];
 
 async function loadRetentionPreview() {
@@ -608,61 +673,143 @@ function submitCanvasSignature(signature: File) {
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
 }
 
-.settings-card {
-  max-width: 720px;
+.settings-shell {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  min-height: 560px;
+  overflow: hidden;
 }
 
-.account-settings-card {
-  max-width: 1120px;
+.settings-rail {
+  border-inline-end: 1px solid var(--jg-border);
+  background: var(--jg-bg-muted);
+  padding: 12px 8px;
+}
+
+.settings-mobile-tabs { display: none; }
+
+.settings-desktop-nav {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-nav-item {
+  justify-content: flex-start;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--jg-radius-control);
+  color: var(--jg-text-main);
+  font-weight: 400;
+}
+
+.settings-nav-item.active {
+  background: var(--jg-bg-panel);
+  color: var(--jg-brand);
+  font-weight: 600;
+}
+
+.settings-body {
+  padding: 24px 32px;
+  min-width: 0;
+}
+
+.settings-pane {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 920px;
+}
+
+.settings-pane--stack { gap: 16px; max-width: 1120px; }
+.settings-inner-card :deep(.t-card__header) { padding: 0 0 14px; border-bottom: 1px solid var(--jg-border); }
+.settings-inner-card :deep(.t-card__body) { padding: 18px 0 0; }
+.retention-notice { margin: 12px 0 0; font-size: 12px; }
+
+.account-identity-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-muted);
+}
+
+.account-identity-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--jg-brand);
+  color: var(--jg-bg-panel);
+  font-size: 16px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.account-identity-meta {
+  display: grid;
+  gap: 2px;
+}
+
+.account-identity-meta strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.account-identity-meta span {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+}
+
+.account-role-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .account-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-lg);
-}
-
-.account-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
-  margin: 0 0 var(--jg-space-md);
-}
-
-.account-facts > div {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  overflow-wrap: anywhere;
-}
-
-.account-facts dt {
-  color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.account-facts dd {
-  margin: var(--jg-space-xs) 0 0;
-  font-weight: var(--jg-font-weight-semibold);
+  gap: 16px;
+  align-items: stretch;
 }
 
 .account-form {
   display: grid;
   min-width: 0;
   align-content: start;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
-  background: var(--jg-color-bg-subtle);
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-panel);
 }
 
 .account-form h2 {
   margin: 0;
-  font-size: var(--jg-font-size-section-title);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--jg-border);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jg-text-strong);
 }
 
 .account-form > .t-button {
@@ -671,9 +818,24 @@ function submitCanvasSignature(signature: File) {
 
 .settings-field {
   display: grid;
+  gap: 6px;
   min-width: 0;
-  gap: var(--jg-space-xs);
-  font-size: var(--jg-font-size-meta);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--jg-text-strong);
+}
+
+.account-form :deep(.business-entry-form) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.account-security-footer {
+  margin-top: 20px;
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-panel);
+  padding: 0 16px;
 }
 
 .account-session-actions {
@@ -681,9 +843,27 @@ function submitCanvasSignature(signature: File) {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--td-border-level-1-color, #ddd);
+  padding: 14px 0;
+  border-top: 1px solid var(--jg-border);
+}
+
+.account-session-actions:first-child {
+  border-top: 0;
+}
+
+.account-session-actions > div {
+  display: grid;
+  gap: 2px;
+}
+
+.account-session-actions strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.account-session-actions .muted {
+  font-size: 12px;
 }
 
 .approval-settings-card {
@@ -695,8 +875,9 @@ function submitCanvasSignature(signature: File) {
 }
 
 .hint {
-  color: var(--td-text-color-secondary, #666);
-  margin-bottom: 12px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--jg-text-secondary);
 }
 
 .signature-row {
@@ -704,11 +885,11 @@ function submitCanvasSignature(signature: File) {
 }
 
 .signature-handoff-option { margin-top: var(--jg-space-lg); }
-.signature-handoff-option summary { cursor: pointer; color: var(--jg-color-text-secondary); margin-bottom: var(--jg-space-md); }
+.signature-handoff-option summary { cursor: pointer; color: var(--jg-text-secondary); margin-bottom: var(--jg-space-md); }
 
 .signature-preview {
   max-height: 80px;
-  border: 1px solid var(--td-border-level-1-color, #ddd);
+  border: 1px solid var(--jg-border);
   padding: 4px;
 }
 
@@ -720,7 +901,7 @@ function submitCanvasSignature(signature: File) {
 }
 
 .muted {
-  color: var(--td-text-color-placeholder, #999);
+  color: var(--jg-text-secondary);
 }
 
 .msg {
@@ -728,11 +909,11 @@ function submitCanvasSignature(signature: File) {
 }
 
 .msg.success {
-  color: var(--td-success-color, #2ba471);
+  color: var(--jg-color-success);
 }
 
 .msg.danger {
-  color: var(--td-error-color, #d54941);
+  color: var(--jg-color-danger);
 }
 
 .approval-flow-grid {
@@ -745,9 +926,9 @@ function submitCanvasSignature(signature: File) {
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--td-border-level-1-color, #ddd);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-panel);
 }
 
 .approval-flow header {
@@ -764,7 +945,7 @@ function submitCanvasSignature(signature: File) {
 
 .approval-flow header span,
 .approval-flow header small {
-  color: var(--td-text-color-secondary, #666);
+  color: var(--jg-text-secondary);
 }
 
 .approval-flow ol,
@@ -790,21 +971,21 @@ function submitCanvasSignature(signature: File) {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  color: #fff;
-  background: #165dff;
+  color: var(--jg-bg-panel);
+  background: var(--jg-brand);
   font-size: 12px;
   font-weight: 700;
 }
 
 .approval-flow ol p {
   margin: 4px 0 0;
-  color: var(--td-text-color-secondary, #666);
+  color: var(--jg-text-secondary);
 }
 
 .guardrail-list {
   padding-top: 8px;
-  border-top: 1px solid var(--td-border-level-1-color, #ddd);
-  color: var(--td-text-color-secondary, #666);
+  border-top: 1px solid var(--jg-border);
+  color: var(--jg-text-secondary);
 }
 
 .dictionary-grid,
@@ -819,9 +1000,9 @@ function submitCanvasSignature(signature: File) {
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--td-border-level-1-color, #ddd);
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-panel);
 }
 
 .dictionary-group header,
@@ -833,7 +1014,7 @@ function submitCanvasSignature(signature: File) {
 .dictionary-group header span,
 .config-group header span,
 .config-group li span {
-  color: var(--td-text-color-secondary, #666);
+  color: var(--jg-text-secondary);
 }
 
 .dictionary-group dl {
@@ -851,7 +1032,7 @@ function submitCanvasSignature(signature: File) {
 .dictionary-group dt code {
   display: block;
   margin-top: 2px;
-  color: var(--td-text-color-placeholder, #999);
+  color: var(--jg-text-muted);
   font-size: 12px;
   white-space: normal;
   word-break: break-word;
@@ -859,7 +1040,7 @@ function submitCanvasSignature(signature: File) {
 
 .dictionary-group dd {
   margin: 0;
-  color: var(--td-text-color-secondary, #666);
+  color: var(--jg-text-secondary);
 }
 
 .config-group ul {
@@ -876,7 +1057,7 @@ function submitCanvasSignature(signature: File) {
   gap: 12px;
   align-items: start;
   padding-top: 10px;
-  border-top: 1px solid var(--td-border-level-1-color, #ddd);
+  border-top: 1px solid var(--jg-border);
 }
 
 .config-group li:first-child {
@@ -893,6 +1074,24 @@ function submitCanvasSignature(signature: File) {
   font-style: normal;
   font-weight: 700;
   text-align: right;
+}
+
+@container jg-page (max-width: 900px) {
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
+
+  .settings-rail {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--jg-border);
+    background: var(--jg-bg-panel);
+    padding: 0;
+  }
+
+  .settings-desktop-nav { display: none; }
+  .settings-mobile-tabs { display: block; }
+  .settings-body { padding: 16px; }
 }
 
 @container jg-page (max-width: 840px) {

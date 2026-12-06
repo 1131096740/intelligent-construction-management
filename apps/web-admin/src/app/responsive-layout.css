@@ -68,6 +68,7 @@ body {
 .jg-responsive-ledger,
 .jg-responsive-workspace,
 .jg-responsive-flow,
+.jg-responsive-review,
 .jg-responsive-detail {
   box-sizing: border-box;
   width: 100%;
@@ -83,6 +84,41 @@ body {
   min-width: 0;
 }
 
+.jg-responsive-review__split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--jg-space-lg);
+  min-width: 0;
+}
+
+.jg-responsive-review__primary,
+.jg-responsive-review__document {
+  min-width: 0;
+}
+
+.jg-form-grid--2,
+.jg-form-grid--3 {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.jg-form-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jg-form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container jg-page (min-width: 1280px) {
+  .jg-responsive-review__split {
+    grid-template-columns: minmax(var(--jg-layout-review-pane-min), var(--jg-layout-review-pane-max)) minmax(0, 1fr);
+    gap: var(--jg-space-xl);
+  }
+}
+
 .jg-table-region {
   width: 100%;
   max-width: 100%;
@@ -95,6 +131,11 @@ body {
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
+}
+
+.jg-table-region .t-table__content > table {
+  inline-size: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 .jg-table-region .t-card__body,
@@ -143,7 +184,8 @@ body {
 
 @container jg-page (max-width: 840px) {
   .jg-responsive-grid--four,
-  .jg-responsive-grid--three {
+  .jg-responsive-grid--three,
+  .jg-form-grid--3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -155,7 +197,9 @@ body {
 @container jg-page (max-width: 620px) {
   .jg-responsive-grid--four,
   .jg-responsive-grid--three,
-  .jg-responsive-grid--two {
+  .jg-responsive-grid--two,
+  .jg-form-grid--3,
+  .jg-form-grid--2 {
     grid-template-columns: 1fr;
   }
 }
