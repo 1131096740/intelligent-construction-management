@@ -142,4 +142,35 @@ describe("ContractEffectiveTaxService", () => {
     expect(result.get("v-null")).toEqual({ effectiveAmountYuan: null });
     expect(result.has("v-none")).toBe(false);
   });
+
+  it("falls back to direct ContractSignedChange table read only on PG 42883 (undefined_function) and fails closed on 42501", async () => {
+    const missingFnError = new Prisma.PrismaClientKnownRequestError(
+      "function public.jg_read_effective_contract_change_amount_v1(text, text, text) does not exist",
+      { code: "P2010", clientVersion: "5.22.0", meta: { code: "42883" } }
+    );
+    const deniedError = new Prisma.PrismaClientKnownRequestError(
+      "当前数据库身份无合同版本读取权限",
+      { code: "P2010", clientVersion: "5.22.0", meta: { code: "42501" } }
+    );
+    const findMany = jest.fn().mockResolvedValue([
+      { contractId: "c-1", baseVersionId: "v-1", effectiveAmountYuan: new Prisma.Decimal("150000.0000"), contract: { projectId: "p-1" } },
+      { contractId: "c-1", baseVersionId: "v-1", effectiveAmountYuan: new Prisma.Decimal("120000.0000"), contract: { projectId: "p-1" } }
+    ]);
+    const queryRaw = jest.fn().mockRejectedValueOnce(missingFnError).mockRejectedValueOnce(deniedError);
+    const service = new ContractEffectiveTaxService(
+      { $queryRaw: queryRaw, contractSignedChange: { findMany } } as never,
+      {} as never
+    );
+
+    const fallback = await service.readEffectiveContractChangeAmounts([
+      { versionId: "v-1", projectId: "p-1", contractId: "c-1" }
+    ]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(fallback.get("v-1")?.effectiveAmountYuan?.toFixed(4)).toBe("150000.0000");
+
+    await expect(
+      service.readEffectiveContractChangeAmounts([{ versionId: "v-1", projectId: "p-1", contractId: "c-1" }])
+    ).rejects.toBe(deniedError);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
 });
