@@ -24,7 +24,6 @@ const canRegisterConstructionPayment = computed(
       ["comprehensive_director", "finance_staff", "finance_director"].includes(role)
     ) ?? false
 );
-const activeSection = ref<"items" | "relationship">("items");
 const view = ref<FundsWorkbenchView>("all");
 const source = ref<FundsWorkbenchSource>("all");
 const loading = ref(false);
@@ -162,9 +161,9 @@ onMounted(() => void loadWorkbench());
             :key="option.value"
             variant="text"
             size="small"
-            :class="['funds-tab', { 'funds-tab--active': activeSection === 'items' && view === option.value }]"
-            :aria-pressed="activeSection === 'items' && view === option.value"
-            @click="activeSection = 'items'; view = option.value as FundsWorkbenchView"
+            :class="['funds-tab', { 'funds-tab--active': view === option.value }]"
+            :aria-pressed="view === option.value"
+            @click="view = option.value as FundsWorkbenchView"
           >
             {{ option.label }}
             <span
@@ -172,30 +171,10 @@ onMounted(() => void loadWorkbench());
               class="funds-tab__count"
             >{{ counts[option.value as FundsWorkbenchView] }}</span>
           </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            :class="['funds-tab', { 'funds-tab--active': activeSection === 'relationship' }]"
-            :aria-pressed="activeSection === 'relationship'"
-            @click="activeSection = 'relationship'"
-          >
-            签约关系与往来
-          </t-button>
         </div>
       </div>
 
-      <div
-        v-if="activeSection === 'relationship'"
-        class="funds-ledger__relationship"
-      >
-        <ContractRelationshipLedger
-          embedded
-          initial-section="payments"
-        />
-      </div>
-
-      <template v-else>
-        <div class="jg-ledger-card__toolbar funds-ledger__toolbar">
+      <div class="jg-ledger-card__toolbar funds-ledger__toolbar">
           <label class="funds-workbench__filter-field">
             <span class="sr-only">来源</span>
             <t-select
@@ -292,8 +271,9 @@ onMounted(() => void loadWorkbench());
         >
           <span>共 {{ rows.length }} 条资金办理事项</span>
         </footer>
-      </template>
     </section>
+
+    <ContractRelationshipLedger initial-section="payments" />
   </JgWorkbenchShell>
 </template>
 

@@ -28,7 +28,7 @@
       </div>
 
       <details v-if="workbench.projection" class="projection-drilldown">
-        <summary>查看经营汇总数据</summary>
+        <summary>查看统一经营投影事实</summary>
         <p>以下金额与本页确认共用同一截止时间的汇总数据，不另行计算。</p>
         <dl>
           <div v-for="item in projectionFactItems" :key="item.label">
@@ -346,7 +346,7 @@ const profitSummary = computed(() => {
 const projectionFactItems = computed(() => {
   const projection = props.workbench?.projection;
   return [
-    { label: "统计截止时间", value: projection ? formatDateTime(projection.cutoffAt) : "—" },
+    { label: "投影截止时间", value: projection ? formatDateTime(projection.cutoffAt) : "—" },
     { label: "完整性", value: projection?.view.integrity.statusLabel ?? "—" },
     { label: "已确认收入", value: formatCents(projection?.view.operating.confirmedIncomeCents) },
     { label: "已确认成本", value: formatCents(projection?.view.operating.confirmedCostCents) },

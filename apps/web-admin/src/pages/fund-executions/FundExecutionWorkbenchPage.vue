@@ -4,7 +4,7 @@ import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
 import {
@@ -59,7 +59,6 @@ const reversalObservations = ref<FundExecutionObservationOption[]>([]);
 const reversalOptions = ref<FundExecutionReversalOption[]>([]);
 const selectedCase = ref<FundExecutionCaseListItem | null>(null);
 const selectedEntrySnapshots = ref<FundExecutionEntrySnapshot[]>([]);
-const activeSection = ref<"cases" | "relationship">("cases");
 const caseDrawerVisible = ref(false);
 const classificationPlans = ref<FundExecutionClassificationPlan[]>([]);
 const selectedPlanIndex = ref("");
@@ -623,6 +622,17 @@ function openMobileCase(caseRef: string) {
   if (row) void openCase(row);
 }
 
+const mobileMedia =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 720px)")
+    : undefined;
+const isMobile = ref(mobileMedia?.matches ?? false);
+const updateIsMobile = (event: MediaQueryListEvent) => {
+  isMobile.value = event.matches;
+};
+mobileMedia?.addEventListener("change", updateIsMobile);
+onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateIsMobile));
+
 const createDrawerVisible = ref(false);
 function openCreateDrawer() {
   createDrawerVisible.value = true;
@@ -665,34 +675,10 @@ function statusTone(row: FundExecutionCaseListItem) {
 
     <section class="jg-ledger-card fund-execution-ledger">
       <div class="jg-ledger-card__tabs fund-execution-ledger__head">
-        <div
-          class="fund-execution-tabs"
-          role="group"
-          aria-label="资金执行视图"
-        >
-          <t-button
-            variant="text"
-            size="small"
-            :class="['fund-execution-tab', { 'fund-execution-tab--active': activeSection === 'cases' }]"
-            :aria-pressed="activeSection === 'cases'"
-            @click="activeSection = 'cases'"
-          >
-            流水认领台账
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            :class="['fund-execution-tab', { 'fund-execution-tab--active': activeSection === 'relationship' }]"
-            :aria-pressed="activeSection === 'relationship'"
-            @click="activeSection = 'relationship'"
-          >
-            签约关系与往来
-          </t-button>
+        <div class="fund-execution-tabs">
+          <span class="fund-execution-tab fund-execution-tab--active">流水认领台账</span>
         </div>
-        <div
-          v-if="activeSection === 'cases'"
-          class="fund-execution-metrics"
-        >
+        <div class="fund-execution-metrics">
           <span>全部 <strong>{{ caseSummary.total }}</strong></span>
           <span>可修改草稿 <strong>{{ caseSummary.draft }}</strong></span>
           <span>审批中 <strong class="tone-warning">{{ caseSummary.submitted }}</strong></span>
@@ -700,18 +686,7 @@ function statusTone(row: FundExecutionCaseListItem) {
         </div>
       </div>
 
-      <div
-        v-if="activeSection === 'relationship'"
-        class="fund-execution-relationship"
-      >
-        <ContractRelationshipLedger
-          embedded
-          initial-section="payments"
-        />
-      </div>
-
       <JgResultState
-        v-else
         :loading="loading"
         :has-results="cases.length > 0"
         :error="''"
@@ -719,7 +694,10 @@ function statusTone(row: FundExecutionCaseListItem) {
         empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
         @retry="loadWorkbench"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div
+          v-if="!isMobile"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        >
           <t-table
             row-key="caseRef"
             size="small"
@@ -771,7 +749,10 @@ function statusTone(row: FundExecutionCaseListItem) {
             </template>
           </t-table>
         </div>
-        <div class="fund-execution-mobile-wrap">
+        <div
+          v-else
+          class="fund-execution-mobile-wrap"
+        >
           <BusinessMobileCards
             :items="mobileCases"
             :loading="loading"
@@ -780,6 +761,8 @@ function statusTone(row: FundExecutionCaseListItem) {
         </div>
       </JgResultState>
     </section>
+
+    <ContractRelationshipLedger initial-section="payments" />
 
     <t-drawer
       v-model:visible="createDrawerVisible"

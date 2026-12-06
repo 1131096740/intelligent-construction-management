@@ -41,11 +41,6 @@
       <div class="jg-ledger-card__tabs org-tabs-header">
         <t-tabs v-model="activeSection">
           <t-tab-panel value="users" :label="`人员目录 ${filteredUsers.length}`" />
-          <t-tab-panel
-            v-if="capabilities?.canReviewApplications"
-            value="applications"
-            label="入职申请"
-          />
           <t-tab-panel value="structure" :label="`部门与岗位 ${directory.summary.departments}`" />
           <t-tab-panel
             v-if="isTechnicalAdmin"
@@ -78,6 +73,17 @@
       </div>
 
       <div v-show="activeSection === 'users'" class="org-tab-pane">
+        <div
+          v-if="capabilities?.canReviewApplications"
+          class="org-applications-inline"
+        >
+          <EmployeeApplicationsCard
+            :directory="directory"
+            :capabilities="capabilities"
+            :refresh-key="applicationRefreshKey"
+            @approved="loadDirectory"
+          />
+        </div>
         <div class="jg-ledger-card__toolbar filter-bar">
           <t-input
             v-model="filters.keyword"
@@ -210,19 +216,6 @@
             </template>
           </t-table>
         </div>
-      </div>
-
-      <div
-        v-if="capabilities?.canReviewApplications"
-        v-show="activeSection === 'applications'"
-        class="org-tab-pane org-tab-pane--padded"
-      >
-        <EmployeeApplicationsCard
-          :directory="directory"
-          :capabilities="capabilities"
-          :refresh-key="applicationRefreshKey"
-          @approved="loadDirectory"
-        />
       </div>
 
       <div v-show="activeSection === 'structure'" class="org-tab-pane org-tab-pane--padded">
@@ -529,7 +522,7 @@ function canManagePersonRoles(id: string) { return (capabilities.value?.manageab
 async function finishManagement() { createUserVisible.value = false; detailsVisible.value = false; roleMode.value = null; await refreshPage(); }
 const permissionIntegrity = ref<PermissionIntegrityReadModel | null>(null);
 const directoryLoading = ref(false);
-const activeSection = ref<"users" | "applications" | "structure" | "integrity">("users");
+const activeSection = ref<"users" | "structure" | "integrity">("users");
 const integrityLoading = ref(false);
 const refreshing = ref(false);
 const directoryMessage = ref("");
@@ -555,7 +548,7 @@ const userColumns = [
   { colKey: "globalPositions", title: "全局岗位", minWidth: 150 },
   { colKey: "rosterProjects", title: "项目归属", minWidth: 160 },
   { colKey: "projectPositions", title: "项目岗位", minWidth: 160 },
-  { colKey: "operation", title: "操作", width: 204, fixed: "right" as const }
+  { colKey: "operation", title: "操作", width: 320, fixed: "right" as const }
 ];
 const integrityColumns = [
   { colKey: "severity", title: "严重级别", width: 92 },
@@ -834,6 +827,10 @@ async function refreshPage() {
 
 .org-tab-pane { display: grid; min-width: 0; }
 .org-tab-pane--padded { padding: 16px; }
+.org-applications-inline {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--jg-border);
+}
 
 .organization-grid {
   display: grid;

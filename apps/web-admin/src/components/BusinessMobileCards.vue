@@ -37,7 +37,12 @@ const emit = defineEmits<{ open: [id: string] }>();
       class="business-mobile-card"
     >
       <div class="business-mobile-card__heading">
-        <h3>{{ item.title }}</h3>
+        <h3
+          class="business-mobile-card__title"
+          @click="emit('open', item.id)"
+        >
+          {{ item.title }}
+        </h3>
         <t-tag
           v-if="item.status"
           :theme="item.tone || 'default'"
@@ -91,7 +96,7 @@ const emit = defineEmits<{ open: [id: string] }>();
   .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
   .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
   .business-mobile-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
-  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); }
+  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); cursor: pointer; }
   p { margin: var(--jg-space-xs) 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
   dl { margin: var(--jg-space-md) 0; display: grid; gap: var(--jg-space-sm); }
   dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--jg-space-sm); font-size: var(--jg-font-size-body); }

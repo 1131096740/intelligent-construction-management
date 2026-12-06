@@ -41,10 +41,6 @@
             value="ended"
             :label="`已结束 ${lifecycleSummary.ended}`"
           />
-          <t-tab-panel
-            value="relationship"
-            label="签约关系与往来"
-          />
         </t-tabs>
         <h2
           id="contract-ledger-title"
@@ -52,25 +48,11 @@
         >
           {{ formalLedgerOnly ? "合同记录" : activeLifecycleTitle }}
         </h2>
-        <span
-          v-if="activeTab !== 'relationship'"
-          class="contract-card-count"
-        >
+        <span class="contract-card-count">
           {{ noticeMessage ? "当前记录暂不可用" : `当前显示 ${displayedRows.length} 条` }}
         </span>
       </div>
 
-      <div
-        v-if="!formalLedgerOnly && activeTab === 'relationship'"
-        class="contract-relationship-tab"
-      >
-        <ContractRelationshipLedger
-          embedded
-          initial-section="contracts"
-        />
-      </div>
-
-      <template v-else>
       <template v-if="isLedgerView">
         <div
           v-if="noticeMessage"
@@ -414,8 +396,12 @@
         :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
         description="可调整筛选条件后再次查看。"
       />
-      </template>
     </section>
+
+    <ContractRelationshipLedger
+      v-if="!formalLedgerOnly"
+      initial-section="contracts"
+    />
   </section>
 </template>
 
@@ -503,19 +489,7 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
     ? "formal_ledger"
     : requested;
 }
-type ContractWorkbenchTab = DraftLedgerView | "relationship";
-function initialContractWorkbenchTab(): ContractWorkbenchTab {
-  if (props.formalLedgerOnly) return "formal_ledger";
-  if (
-    route.query.view === "relationship" ||
-    Boolean(route.query.ledgerSection) ||
-    Boolean(route.query.contractHandling)
-  ) {
-    return "relationship";
-  }
-  return routeLifecycleView(route.query.view);
-}
-const activeTab = ref<ContractWorkbenchTab>(initialContractWorkbenchTab());
+const activeTab = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const contractFilters = reactive(emptyContractLedgerFilters());
 const formalFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
@@ -621,15 +595,13 @@ const activeLifecycleTitle = computed(() => ({
   formal_ledger: "正式台账",
   my_drafts: "我的草稿",
   returned_for_revision: "退回待修改",
-  ended: "已结束",
-  relationship: "签约关系与往来"
+  ended: "已结束"
 })[activeTab.value]);
 const activeLifecycleDescription = computed(() => ({
   formal_ledger: "只展示已归档生效或保留的正式合同记录，不含草稿与已结束申请。",
   my_drafts: "仅显示当前账号可继续办理的合同草稿；合同部主管与超级管理员可查看全部未提交草稿。",
   returned_for_revision: "只显示退回给当前账号修改的合同草稿，可继续办理或放弃申请。",
-  ended: "展示已放弃或最终驳回的合同申请记录；仅保留查看详情能力。",
-  relationship: ""
+  ended: "展示已放弃或最终驳回的合同申请记录；仅保留查看详情能力。"
 })[activeTab.value]);
 
 function optionsForFilter(key: ContractFilterKey) {
@@ -639,7 +611,6 @@ function optionsForFilter(key: ContractFilterKey) {
 
 let ledgerRequestId = 0;
 async function loadContractLifecycleLedger() {
-  if (activeTab.value === "relationship") return;
   const requestId = ++ledgerRequestId;
   const formal = props.formalLedgerOnly ? formalApplied.value : undefined;
   ledgerLoading.value = true;
@@ -845,9 +816,7 @@ async function loadFormalProjects() {
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
 watch([() => props.formalLedgerOnly, () => route.query.view], ([formal, value], [previousFormal]) => {
-  const next: ContractWorkbenchTab = !formal && (
-    value === "relationship" || Boolean(route.query.ledgerSection) || Boolean(route.query.contractHandling)
-  ) ? "relationship" : routeLifecycleView(value);
+  const next = routeLifecycleView(value);
   if (activeTab.value !== next) {
     activeTab.value = next;
   } else if (formal !== previousFormal) {
@@ -858,10 +827,8 @@ watch([() => props.formalLedgerOnly, () => route.query.view], ([formal, value], 
 });
 watch(contractPreferenceStorageKey, loadContractColumnPreferences, { immediate: true });
 watch(activeTab, (tab) => {
-  if (tab !== "relationship") {
-    lifecycleMeta.value.page = 1;
-    void loadContractLifecycleLedger();
-  }
+  lifecycleMeta.value.page = 1;
+  void loadContractLifecycleLedger();
   if (!props.formalLedgerOnly && route.query.view !== tab) {
     void router.replace({ query: { ...route.query, view: tab } });
   }

@@ -25,7 +25,7 @@ describe("project close profit panel structure", () => {
     expect(panel).toContain("最终公司差额");
     expect(panel).toContain("需要重新确认");
     expect(panel).toContain("预计待清算费用");
-    expect(panel).toContain("查看经营汇总数据");
+    expect(panel).toContain("查看统一经营投影事实");
     expect(panel).toContain("workbench.history.stageVersions");
     expect(panel).toContain("workbench.history.profitConfirmations");
     expect(panel).toContain("workbench.history.distributions");

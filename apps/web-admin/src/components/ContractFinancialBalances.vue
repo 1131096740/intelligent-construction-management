@@ -83,26 +83,21 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         </p>
 
         <div class="financial-balances__summary-strip">
-          <div class="financial-balances__kpi">
-            <span>{{ companyEntityId ? "应收余额" : "对外应收" }}</span>
-            <strong>{{ checkedAmount(data.operating.receivableCents, data.operating.receivableYuan) }}</strong>
-          </div>
-          <div class="financial-balances__kpi">
-            <span>应付余额</span>
-            <strong>{{ checkedAmount(data.operating.payableCents) }}</strong>
-          </div>
-          <div
+          <p class="financial-balances__kpi">
+            <span>{{ companyEntityId ? "应收余额：" : "对外应收：" }}</span><strong>{{ checkedAmount(data.operating.receivableCents, data.operating.receivableYuan) }}</strong>
+          </p>
+          <p class="financial-balances__kpi">
+            <span>应付余额：</span><strong>{{ checkedAmount(data.operating.payableCents) }}</strong>
+          </p>
+          <p
             v-if="!companyEntityId"
             class="financial-balances__kpi"
           >
-            <span>对上内部应收（项目合并单列）</span>
-            <strong>{{ checkedAmount(data.operating.internalReceivableCents === undefined ? '0' : data.operating.internalReceivableCents, data.operating.internalReceivableYuan) }}</strong>
-          </div>
-          <div class="financial-balances__kpi">
-            <span>{{ companyEntityId ? '该公司项目资金' : '我方公司项目资金合计' }}</span>
-            <strong>{{ amount(data.actualFunds.companyProjectFundsCents) }} 元</strong>
-            <small>代垫：{{ amount(data.actualFunds.companyAdvanceForProjectCents) }} 元</small>
-          </div>
+            <span>对上内部应收：</span><strong>{{ checkedAmount(data.operating.internalReceivableCents === undefined ? '0' : data.operating.internalReceivableCents, data.operating.internalReceivableYuan) }}</strong><small>（项目合并单列）</small>
+          </p>
+          <p class="financial-balances__kpi">
+            <span>{{ companyEntityId ? '该公司项目资金：' : '我方公司项目资金合计：' }}</span><strong>{{ amount(data.actualFunds.companyProjectFundsCents) }} 元</strong><small>；代垫：{{ amount(data.actualFunds.companyAdvanceForProjectCents) }} 元</small>
+          </p>
         </div>
 
         <div
@@ -115,24 +110,20 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
             class="financial-balances__card"
           >
             <strong class="financial-balances__card-title">{{ row.label }}</strong>
-            <dl class="financial-balances__kv">
-              <div>
-                <dt>确认成本</dt>
-                <dd>{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${row.confirmedCostYuan} 元` }}</dd>
-              </div>
-              <div>
-                <dt>应收余额</dt>
-                <dd>{{ checkedAmount(row.receivableCents, row.receivableYuan) }}</dd>
-              </div>
-              <div>
-                <dt>应付余额</dt>
-                <dd>{{ checkedAmount(row.payableCents) }}</dd>
-              </div>
-              <div>
-                <dt>代付往来应收 / 应还代付款</dt>
-                <dd>{{ amount(row.interSubjectReceivableCents) }} 元 / {{ amount(row.interSubjectPayableCents) }} 元</dd>
-              </div>
-            </dl>
+            <div class="financial-balances__kv">
+              <p class="financial-balances__kv-line">
+                <span>确认成本：</span><strong>{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${row.confirmedCostYuan} 元` }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>应收余额：</span><strong>{{ checkedAmount(row.receivableCents, row.receivableYuan) }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>应付余额：</span><strong>{{ checkedAmount(row.payableCents) }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>代付往来应收：</span><strong>{{ amount(row.interSubjectReceivableCents) }} 元</strong><span>；应还代付款：</span><strong>{{ amount(row.interSubjectPayableCents) }} 元</strong>
+              </p>
+            </div>
           </article>
         </div>
 
@@ -243,11 +234,11 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
   margin-top: var(--jg-space-xs);
 }
 .financial-balances__kpi {
-  display: grid;
-  gap: 4px;
+  margin: 0;
   padding: var(--jg-space-sm) var(--jg-space-md);
   border-right: var(--jg-border-width-base) solid var(--jg-color-border);
   font-variant-numeric: tabular-nums;
+  line-height: 1.6;
   min-width: 0;
 }
 .financial-balances__kpi:last-child {
@@ -258,7 +249,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
   color: var(--jg-color-text-secondary);
 }
 .financial-balances__kpi strong {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
 }
@@ -295,21 +286,17 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
-.financial-balances__kv > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--jg-space-sm);
+.financial-balances__kv-line {
+  margin: 0;
   font-size: var(--jg-font-size-meta);
+  line-height: 1.5;
 }
-.financial-balances__kv dt {
+.financial-balances__kv-line span {
   color: var(--jg-color-text-secondary);
 }
-.financial-balances__kv dd {
-  margin: 0;
+.financial-balances__kv-line strong {
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-medium);
-  text-align: right;
 }
 .financial-balances__transfers {
   display: grid;

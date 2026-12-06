@@ -14,7 +14,7 @@
           v-if="POL_215_WRITE_UI_ENABLED"
           theme="primary"
           :disabled="!selectedProjectId"
-          @click="takeoverTab = 'import'"
+          @click="focusImportSection"
         >
           新建补录批次
         </t-button>
@@ -30,56 +30,8 @@
     </t-alert>
 
     <section class="jg-ledger-card takeover-ledger-card">
-      <div class="jg-ledger-card__tabs">
-        <div class="takeover-tabs-bar" role="tablist" aria-label="老项目期初补录视图">
-          <t-button
-            variant="text"
-            size="small"
-            role="tab"
-            :class="['takeover-tab', { 'is-active': takeoverTab === 'batches' }]"
-            :aria-selected="takeoverTab === 'batches'"
-            @click="takeoverTab = 'batches'"
-          >
-            <span>补录批次</span>
-            <span class="takeover-tab__count">{{ batches.length }}</span>
-          </t-button>
-          <t-button
-            v-if="POL_215_WRITE_UI_ENABLED"
-            variant="text"
-            size="small"
-            role="tab"
-            :class="['takeover-tab', { 'is-active': takeoverTab === 'import' }]"
-            :aria-selected="takeoverTab === 'import'"
-            @click="takeoverTab = 'import'"
-          >
-            <span>页面录入 / 粘贴 / Excel 预检</span>
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            role="tab"
-            :class="['takeover-tab', { 'is-active': takeoverTab === 'financial' }]"
-            :aria-selected="takeoverTab === 'financial'"
-            @click="takeoverTab = 'financial'"
-          >
-            <span>历史应付与资金资料</span>
-            <span class="takeover-tab__count">{{ financialBatches.length }}</span>
-          </t-button>
-          <t-button
-            variant="text"
-            size="small"
-            role="tab"
-            :class="['takeover-tab', { 'is-active': takeoverTab === 'relationship' }]"
-            :aria-selected="takeoverTab === 'relationship'"
-            @click="takeoverTab = 'relationship'"
-          >
-            <span>签约关系与往来</span>
-          </t-button>
-        </div>
-      </div>
-
       <div class="jg-ledger-card__toolbar takeover-toolbar">
-        <div class="takeover-filters">
+        <div class="takeover-filters filters">
           <label class="takeover-project-select">
             <span class="sr-only">项目</span>
             <t-select
@@ -90,7 +42,7 @@
               @change="loadProject"
             />
           </label>
-          <label v-if="takeoverTab === 'import'" class="takeover-scene-select">
+          <label class="takeover-scene-select">
             <span class="sr-only">接管场景</span>
             <t-select
               v-model="selectedSceneKey"
@@ -99,23 +51,175 @@
               placeholder="选择补录场景"
             />
           </label>
-          <span v-if="takeoverTab === 'batches'" class="takeover-summary">
-            共 {{ batches.length }} 个补录批次
-          </span>
-          <span v-else-if="takeoverTab === 'import' && selectedScene" class="takeover-summary">
+          <span v-if="selectedScene" class="takeover-summary">
             {{ selectedScene.description }}
           </span>
-          <span v-else-if="takeoverTab === 'financial'" class="takeover-summary">
-            历史应付与资金资料在本页只供查询
+          <span v-else class="takeover-summary">
+            共 {{ batches.length }} 个补录批次 · 历史应付与资金资料 {{ financialBatches.length }} 批
           </span>
         </div>
       </div>
 
       <div
-        v-show="takeoverTab === 'batches'"
         v-if="selectedProjectId"
-        class="takeover-pane jg-table-region"
+        class="takeover-pane takeover-section-block jg-table-region"
       >
+        <div class="takeover-section-head">
+          <h2>历史应付与资金资料</h2>
+          <span class="helper-text">历史应付与资金资料在本页只供查询；激活后 A、B 级资料进入正式经营账，C 级资料保留为缺口。</span>
+        </div>
+        <p v-if="mobile && loading" class="helper-text takeover-mobile-status" role="status">正在读取历史应付与资金资料…</p>
+        <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
+          <article v-for="row in financialBatches" :key="row.id" class="financial-card">
+            <header>
+              <strong>截止日 {{ row.asOfDate }}</strong>
+              <t-tag size="small" variant="light">{{ financialBatchStatusLabel(row.status) }}</t-tag>
+            </header>
+            <dl>
+              <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
+              <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
+              <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
+              <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
+              <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
+              <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
+            </dl>
+          </article>
+        </div>
+        <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
+        <t-table
+          v-if="!mobile"
+          row-key="id"
+          :columns="financialBatchColumns"
+          :data="financialBatches"
+          :loading="loading"
+          size="small"
+          hover
+          empty="暂无历史应付与资金资料"
+        >
+          <template #status="{ row }">
+            <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
+              {{ financialBatchStatusLabel(row.status) }}
+            </t-tag>
+          </template>
+        </t-table>
+      </div>
+
+      <div
+        v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
+        ref="importSectionRef"
+        class="panel takeover-pane takeover-form-pane takeover-section-block jg-table-region"
+      >
+        <div class="takeover-section-head">
+          <h2>页面录入 / 粘贴 / Excel 预检</h2>
+        </div>
+        <div class="takeover-import-inner">
+          <div class="form-actions takeover-import-head">
+            <t-button
+              variant="outline"
+              :disabled="!selectedSceneKey"
+              @click="openDraftCreate"
+            >
+              新增页面业务行
+            </t-button>
+            <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
+          </div>
+          <t-table
+            v-if="draftRows.length"
+            :columns="draftColumns"
+            :data="draftRows"
+            size="small"
+            class="draft-table"
+            :scroll="{ x: 670 }"
+          >
+            <template #sceneKey="{ row }">
+              {{ sceneLabel(row.sceneKey) }}
+            </template>
+            <template #businessRef="{ row }">
+              {{ String(row.values.businessRef ?? "—") }}
+            </template>
+            <template #occurredAt="{ row }">
+              {{ String(row.values.occurredAt ?? "—") }}
+            </template>
+            <template #amountYuan="{ row }">
+              {{ String(row.values.amountYuan ?? "—") }}
+            </template>
+            <template #actions="{ rowIndex }">
+              <t-space>
+                <t-link @click="openDraftEdit(rowIndex)">
+                  编辑
+                </t-link>
+                <t-link
+                  theme="danger"
+                  @click="removeDraftRow(rowIndex)"
+                >
+                  删除
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+          <t-upload
+            :model-value="excelFiles"
+            theme="file-flow"
+            :multiple="false"
+            :auto-upload="false"
+            accept=".xlsx"
+            :size-limit="{ size: 10 * 1024 * 1024, unit: 'B' }"
+            @update:model-value="excelFiles = $event"
+          />
+          <div class="form-actions">
+            <t-button
+              variant="outline"
+              :loading="submitting"
+              @click="precheck"
+            >
+              预检（零写入）
+            </t-button>
+            <t-button
+              variant="outline"
+              :loading="submitting"
+              :disabled="!excelFiles.length"
+              @click="precheckExcel"
+            >
+              Excel 预检（零写入）
+            </t-button>
+            <t-button
+              theme="primary"
+              :loading="submitting"
+              :disabled="!precheckResult || !canCreate"
+              @click="createBatch"
+            >
+              {{ sourceError ? "重试生成整批草稿" : "生成整批草稿" }}
+            </t-button>
+          </div>
+          <div
+            v-if="sourceError"
+            ref="sourceFeedback"
+            class="upload-feedback"
+          >
+            <t-alert
+              theme="error"
+              :message="sourceError"
+              role="alert"
+            />
+          </div>
+          <t-alert
+            v-if="precheckResult"
+            theme="info"
+            :close="false"
+            class="precheck-result"
+          >
+            预检结果：{{ precheckResult.summary?.totalRows ?? 0 }} 行，阻断 {{ precheckResult.summary?.blockedRows ?? 0 }} 行，警告 {{ precheckResult.summary?.warningRows ?? 0 }} 行。
+          </t-alert>
+        </div>
+      </div>
+
+      <div
+        v-if="selectedProjectId"
+        class="takeover-pane takeover-section-block jg-table-region"
+      >
+        <div class="takeover-section-head">
+          <h2>补录批次</h2>
+        </div>
         <div v-if="mobile" class="batch-mobile-list">
           <BusinessMobileCards
             :items="mobileBatches"
@@ -155,11 +259,8 @@
         >
           <div class="detail-head">
             <div class="detail-head__title">
-              <h2>批次行复核 · {{ detail.batchNo }}</h2>
-              <t-tag size="small" variant="light" :theme="detail.status === 'activated' ? 'success' : 'warning'">
-                {{ batchStatusLabel(detail.status) }}
-              </t-tag>
-              <span class="helper-text">修订 {{ detail.revision }}</span>
+              <h2>批次行复核</h2>
+              <span class="helper-text">{{ detail.batchNo }} · {{ batchStatusLabel(detail.status) }} · 修订 {{ detail.revision }}</span>
             </div>
             <div class="detail-head__actions">
               <t-popconfirm
@@ -321,163 +422,9 @@
         </div>
       </div>
 
-      <div
-        v-show="takeoverTab === 'import'"
-        v-if="selectedProjectId && POL_215_WRITE_UI_ENABLED"
-        class="takeover-pane takeover-form-pane jg-table-region"
-      >
-        <div class="takeover-import-inner">
-          <div class="form-actions takeover-import-head">
-            <t-button
-              variant="outline"
-              :disabled="!selectedSceneKey"
-              @click="openDraftCreate"
-            >
-              新增页面业务行
-            </t-button>
-            <span class="helper-text">可直接录入多行；批量复制粘贴和 Excel 预检使用同一套场景字段与校验。</span>
-          </div>
-          <t-table
-            v-if="draftRows.length"
-            :columns="draftColumns"
-            :data="draftRows"
-            size="small"
-            class="draft-table"
-            :scroll="{ x: 670 }"
-          >
-            <template #sceneKey="{ row }">
-              {{ sceneLabel(row.sceneKey) }}
-            </template>
-            <template #businessRef="{ row }">
-              {{ String(row.values.businessRef ?? "—") }}
-            </template>
-            <template #occurredAt="{ row }">
-              {{ String(row.values.occurredAt ?? "—") }}
-            </template>
-            <template #amountYuan="{ row }">
-              {{ String(row.values.amountYuan ?? "—") }}
-            </template>
-            <template #actions="{ rowIndex }">
-              <t-space>
-                <t-link @click="openDraftEdit(rowIndex)">
-                  编辑
-                </t-link>
-                <t-link
-                  theme="danger"
-                  @click="removeDraftRow(rowIndex)"
-                >
-                  删除
-                </t-link>
-              </t-space>
-            </template>
-          </t-table>
-          <t-upload
-            :model-value="excelFiles"
-            theme="file-flow"
-            :multiple="false"
-            :auto-upload="false"
-            accept=".xlsx"
-            :size-limit="{ size: 10 * 1024 * 1024, unit: 'B' }"
-            @update:model-value="excelFiles = $event"
-          />
-          <div class="form-actions">
-            <t-button
-              variant="outline"
-              :loading="submitting"
-              @click="precheck"
-            >
-              预检（零写入）
-            </t-button>
-            <t-button
-              variant="outline"
-              :loading="submitting"
-              :disabled="!excelFiles.length"
-              @click="precheckExcel"
-            >
-              Excel 预检（零写入）
-            </t-button>
-            <t-button
-              theme="primary"
-              :loading="submitting"
-              :disabled="!precheckResult || !canCreate"
-              @click="createBatch"
-            >
-              {{ sourceError ? "重试生成整批草稿" : "生成整批草稿" }}
-            </t-button>
-          </div>
-          <div
-            v-if="sourceError"
-            ref="sourceFeedback"
-            class="upload-feedback"
-          >
-            <t-alert
-              theme="error"
-              :message="sourceError"
-              role="alert"
-            />
-          </div>
-          <t-alert
-            v-if="precheckResult"
-            theme="info"
-            :close="false"
-            class="precheck-result"
-          >
-            预检结果：{{ precheckResult.summary?.totalRows ?? 0 }} 行，阻断 {{ precheckResult.summary?.blockedRows ?? 0 }} 行，警告 {{ precheckResult.summary?.warningRows ?? 0 }} 行。
-          </t-alert>
-        </div>
-      </div>
-
-      <div
-        v-show="takeoverTab === 'financial'"
-        v-if="selectedProjectId"
-        class="takeover-pane jg-table-region"
-      >
-        <div class="takeover-financial-note">
-          可查已入库批次、证据分级和冲突。激活后，符合条件的 A、B 级资料进入正式经营账，C 级资料保留为缺口。
-        </div>
-        <p v-if="mobile && loading" class="helper-text takeover-mobile-status" role="status">正在读取历史应付与资金资料…</p>
-        <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
-          <article v-for="row in financialBatches" :key="row.id" class="financial-card">
-            <header>
-              <strong>截止日 {{ row.asOfDate }}</strong>
-              <t-tag size="small" variant="light">{{ financialBatchStatusLabel(row.status) }}</t-tag>
-            </header>
-            <dl>
-              <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
-              <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
-              <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
-              <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
-              <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
-              <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
-            </dl>
-          </article>
-        </div>
-        <t-empty v-else-if="mobile" title="暂无历史应付与资金资料" />
-        <t-table
-          v-if="!mobile"
-          row-key="id"
-          :columns="financialBatchColumns"
-          :data="financialBatches"
-          :loading="loading"
-          size="small"
-          hover
-          empty="暂无历史应付与资金资料"
-        >
-          <template #status="{ row }">
-            <t-tag size="small" variant="light" :theme="row.status === 'activated' ? 'success' : 'default'">
-              {{ financialBatchStatusLabel(row.status) }}
-            </t-tag>
-          </template>
-        </t-table>
-      </div>
-
-      <div
-        v-if="takeoverTab === 'relationship'"
-        class="takeover-pane takeover-relationship-pane"
-      >
-        <ContractRelationshipLedger embedded :project-id="selectedProjectId" />
-      </div>
     </section>
+
+    <ContractRelationshipLedger :project-id="selectedProjectId" />
   </section>
 
   <t-dialog
@@ -594,8 +541,10 @@ import {
 } from "../../api/operating-takeover.api";
 
 const POL_215_WRITE_UI_ENABLED = true;
-type TakeoverTab = "batches" | "import" | "financial" | "relationship";
-const takeoverTab = ref<TakeoverTab>("batches");
+const importSectionRef = ref<HTMLElement | null>(null);
+function focusImportSection() {
+  importSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -1274,7 +1223,24 @@ function professionLabel(profession: OperatingTakeoverProfession) {
   font-size: var(--jg-font-size-meta);
 }
 .takeover-pane { min-width: 0; }
-.takeover-form-pane { padding: var(--jg-space-lg); }
+.takeover-section-block + .takeover-section-block {
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.takeover-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-md) var(--jg-space-lg) var(--jg-space-sm);
+}
+.takeover-section-head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.takeover-form-pane { padding: var(--jg-space-md) var(--jg-space-lg) var(--jg-space-lg); }
+.takeover-form-pane .takeover-section-head { padding: 0 0 var(--jg-space-sm); }
 .takeover-import-inner {
   display: grid;
   gap: var(--jg-space-md);

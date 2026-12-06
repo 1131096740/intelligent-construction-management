@@ -311,7 +311,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 </script>
 <template>
   <section class="company-transfer-page jg-responsive-ledger">
-    <BusinessPageHeader title="公司间互转与还债">
+    <BusinessPageHeader title="公司互转审批与台账">
       <template
         v-if="!isTransferDetail"
         #actions

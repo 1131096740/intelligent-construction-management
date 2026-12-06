@@ -217,7 +217,7 @@
   {
     "path": "apps/web-admin/src/components/BusinessMobileCards.vue",
     "expected": "4dca6dc338e3ea13383489d0eb76c3248d2ebb116f48218d7d017fbfde153b7c",
-    "candidate": "cf2accaab2b2e32ce988f610ffc2d9c280319a2ffccc084a39a0b1d62c04e8ac"
+    "candidate": "273d33a97cf55f6832f1179a72b5749bec0785c800985b1b1390d097e10e57f4"
   },
   {
     "path": "apps/web-admin/src/components/BusinessPageHeader.vue",
@@ -247,7 +247,7 @@
   {
     "path": "apps/web-admin/src/components/ContractFinancialBalances.vue",
     "expected": "dd2091b6ed35034821cdbfc2143253679a02399fd16ddac5e79ab63d7b8b436d",
-    "candidate": "ed9705c618fd72e4c7895474d23f47e1f9bd131ed417f757dadd4f01e954c28d"
+    "candidate": "9d232657b5bd74fa7f20467ae39a287dcdb747c1eaac12094d8f7f48f91d92b1"
   },
   {
     "path": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
@@ -442,7 +442,7 @@
   {
     "path": "apps/web-admin/src/pages/contracts/ContractListPage.vue",
     "expected": "0c569f260e772c566dcc2660f1af32614806fb09d0ba0c3d3fd195f8f60759ad",
-    "candidate": "7e37da05d0f32a564dd8f44b2be04a7f692f5f57692e52282404b3d7d17bf3c5"
+    "candidate": "a29df16afc8ec91e30406eaa83d26d40044153cd68eb9d8b765b9850100d48e8"
   },
   {
     "path": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
@@ -562,12 +562,12 @@
   {
     "path": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
     "expected": "37e92470121e100e2d86c04ffdbe4575e5f25e399ae15c48a5831d4c0dc3a2a5",
-    "candidate": "6546e0e51ec613f26d3a0632e67f83fa11d52a46fb991a5f432e031426c639d6"
+    "candidate": "369be0faecf0846fee11e94b6497e7a88b1ee1d238a9f08a59f85ea8ccd3afde"
   },
   {
     "path": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
     "expected": "6f755eccb31a22d998f1901bd055f0fdf015bca65631aa043f85ea95c1d44152",
-    "candidate": "a70eb7fa65a8232d3337cbc1fbe4b85b61cc242b5071d42bf420174e9c241ca2"
+    "candidate": "76555a56f2cb9b6b3e18bbfcdc92c869720bd6296574be60d28dce46db06ed7c"
   },
   {
     "path": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
@@ -592,7 +592,7 @@
   {
     "path": "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
     "expected": "86252f0442ff5b6fe676342bc574934c055290dc03554cb08a0ad4e5ed25b3a8",
-    "candidate": "d7f9c06782b266e491817fca0f631754fa269647b4017ec6089b6d60e73f0106"
+    "candidate": "3c6e7372e44991eda0be5455249e719cd2660a14dd412ff61dc611bd15e57695"
   },
   {
     "path": "apps/web-admin/src/pages/funds/PublicCashHandoverPanel.vue",
@@ -672,7 +672,7 @@
   {
     "path": "apps/web-admin/src/pages/organization/OrganizationManagementPage.vue",
     "expected": "cda17a6014d0e9c09856a41dafab30717fd82087a4d2b89eb305d57e8d49194d",
-    "candidate": "2d22a512810ab20652c20f359334004761ddaa0739092f6946ec206e0cf35a84"
+    "candidate": "c27874b50d37d02f7ff0fe1d62e95d2c8a553c0a5817a9243874ccdcaf5ab332"
   },
   {
     "path": "apps/web-admin/src/pages/organization/components/EmployeeApplicationsCard.vue",
@@ -682,7 +682,7 @@
   {
     "path": "apps/web-admin/src/pages/organization/components/OrganizationPersonActions.vue",
     "expected": "c0e079d455f53269eca78b6be02fd695b6d54aaaaa6d1733fd3620f8b1def671",
-    "candidate": "1aacd1561166d72beb955d5e68dfd86e591a5ba8c11248d35c70820a9e3997d7"
+    "candidate": "b9b4e0f9b7110efea6841ce7b74b1d7172632ed000986f966ee4a0a61028c126"
   },
   {
     "path": "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue",
@@ -752,7 +752,7 @@
   {
     "path": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
     "expected": "2409e8f3b96e23b31104cc90f99fad62f40404760d0c91160b395d39cad7d5ec",
-    "candidate": "66dcf7da11a6a7c7679f1b63451365ee5f5efbab4e33aa932bb5c45a7fc13ac9"
+    "candidate": "6e266d906d20626ff2d042b95529ccb5e9fb1d83833a046787dcf630f91b9601"
   },
   {
     "path": "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",
@@ -767,7 +767,7 @@
   {
     "path": "apps/web-admin/src/pages/projects/components/ProjectCloseProfitPanel.vue",
     "expected": "343a37dcdd38ff797ad728e546d9b9b99bc13db4a1d386bcfb175ad9962aad06",
-    "candidate": "23b1d9f560df8d132ada5cadc7b14bbb1f2d3e797898c0c4ebb43055f24fe223"
+    "candidate": "9ac5ad31fd3eb8b8bebd70e52ac80f827bed280d9f1dd6ef7c1581bef97a4ff5"
   },
   {
     "path": "apps/web-admin/src/pages/projects/components/ProjectFinancingQuotaPanel.vue",
