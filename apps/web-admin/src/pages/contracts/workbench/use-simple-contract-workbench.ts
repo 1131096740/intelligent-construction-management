@@ -3,7 +3,7 @@ import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
   createSimpleContractDraft, deleteSimpleContractFile, exportSimpleBillXlsx, fetchSimpleContractWorkbench, generateRichBody,
-  importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
+  getRichBody, importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
   submitRichContractForApproval, uploadSimpleContractFile,
   type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave, type SimpleContractWorkbench
 } from "../../../api/simple-contract-workbench.api";
@@ -11,8 +11,101 @@ import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
 import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../../api/error-message";
-import type { ContractHtmlTemplateKey, ContractRichBodyDocument } from "../../../api/contract-workbench.api";
+import { fetchContractCreateCapabilities } from "../../../api/contract-workbench.api";
+import type { ContractDraftV2SubmissionIntent, ContractHtmlTemplateKey, ContractRichBodyDocument } from "../../../api/contract-workbench.api";
 import { emptyNotionBill, exportBillCsv, importBillCsv } from "./notion-bill.utils";
+
+async function createDraftWithCapability(payload: SimpleContractSave & { projectId: string; originalContractId?: string }) {
+  const capability = await fetchContractCreateCapabilities(payload.projectId);
+  const sameProject = capability.projectId === payload.projectId;
+  if (!sameProject) throw new Error("读取的项目与当前项目不一致");
+  const operationAllowed = capability.availableActions.includes("create_contract_draft");
+  if (!operationAllowed) throw new Error("当前账号不能在此项目新建合同");
+  return createSimpleContractDraft(payload);
+}
+
+async function saveDraftWithCapability(versionId: string, payload: SimpleContractSave) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSaveDraft;
+  const sameVersion = latest.version.id === versionId;
+  if (!operationAllowed) throw new Error("当前合同不可编辑，请刷新后核对");
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  return saveSimpleContractWorkbench(versionId, payload);
+}
+
+async function generateInitialBodyWithCapability(versionId: string, templateKey: ContractHtmlTemplateKey) {
+  const capability = await getRichBody(versionId);
+  const operationAllowed = capability.canEdit;
+  const document = capability.document;
+  if (!operationAllowed) throw new Error("当前合同正文不可编辑，请刷新后核对");
+  if (document) throw new Error("当前合同正文已变化，请重新读取后核对");
+  return generateRichBody(versionId, { templateKey, expectedRevision: 0 });
+}
+
+async function uploadFileWithCapability(versionId: string, purpose: SimpleContractFilePurpose, file: File) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSaveDraft;
+  const sameVersion = latest.version.id === versionId;
+  if (!operationAllowed) throw new Error("当前合同不可上传附件，请刷新后核对");
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  return uploadSimpleContractFile(versionId, purpose, file);
+}
+
+async function deleteFileWithCapability(versionId: string, fileId: string) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSaveDraft;
+  const sameVersion = latest.version.id === versionId;
+  if (!operationAllowed) throw new Error("当前合同不可删除附件，请刷新后核对");
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  return deleteSimpleContractFile(versionId, fileId);
+}
+
+async function importBillWithCapability(versionId: string, file: File) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSaveDraft;
+  const sameVersion = latest.version.id === versionId;
+  if (!operationAllowed) throw new Error("当前合同不可导入清单，请刷新后核对");
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  return importSimpleBillXlsx(versionId, file);
+}
+
+async function exportBillWithCapability(versionId: string, input: Parameters<typeof exportSimpleBillXlsx>[1]) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSaveDraft;
+  const sameVersion = latest.version.id === versionId;
+  if (!operationAllowed) throw new Error("当前合同不可从工作台导出清单，请刷新后核对");
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  return exportSimpleBillXlsx(versionId, input);
+}
+
+type RichSubmissionIntent = Extract<ContractDraftV2SubmissionIntent, { bodySource: "rich_html_pdf" }>;
+
+async function submitWithCapability(
+  versionId: string,
+  contentSha256: string | undefined,
+  idempotencyKey: (intent: RichSubmissionIntent) => string
+) {
+  const latest = await fetchSimpleContractWorkbench(versionId);
+  const operationAllowed = latest.readiness.canSubmitApproval;
+  const sameVersion = latest.version.id === versionId;
+  if (!sameVersion) throw new Error("读取的合同与当前草稿不一致");
+  if (!operationAllowed) throw new Error("当前合同不能发起审批，请刷新后核对办理条件");
+  const fingerprint = latest.version.documentContentFingerprint;
+  const currentBody = latest.richBody;
+  if (!fingerprint) throw new Error("当前合同没有可核对的正文，请返回第 2 步");
+  if (!currentBody) throw new Error("当前合同没有可核对的正文，请返回第 2 步");
+  const sameBody = currentBody.contentSha256 === contentSha256;
+  if (!sameBody) throw new Error("合同正文已变化，请返回第 2 步核对后再提交");
+  const intent: RichSubmissionIntent = {
+    bodySource: "rich_html_pdf",
+    submissionProtocolVersion: 2,
+    expectedRevision: latest.version.draftRevision,
+    documentContentRevision: latest.version.documentContentRevision,
+    documentContentFingerprint: fingerprint,
+    counterpartySignedFileIds: latest.counterpartyScans.map(file => file.id)
+  };
+  return submitRichContractForApproval(versionId, { ...intent, idempotencyKey: idempotencyKey(intent) });
+}
 
 export const editableDraftStates = ["draft", "rejected", "withdrawn"];
 export const contractTypeOptions: Array<{ label: string; value: ContractHtmlTemplateKey }> = [
@@ -227,8 +320,8 @@ export function useSimpleContractWorkbench() {
     const original = originalContractId.value;
     if (!version && !Object.values(current.partyA).some(Boolean)) delete payload.form.partyA;
     if (!version && original && !Object.values(current.partyB).some(Boolean)) delete payload.form.partyB;
-    const next = version ? await saveSimpleContractWorkbench(version, payload)
-      : await createSimpleContractDraft({ ...payload, projectId: projectId.value, ...(original ? { originalContractId: original } : {}) });
+    const next = version ? await saveDraftWithCapability(version, payload)
+      : await createDraftWithCapability({ ...payload, projectId: projectId.value, ...(original ? { originalContractId: original } : {}) });
     const dismissed = staleDismissed.value === signature.value;
     applySnapshot(next);
     if (dismissed) staleDismissed.value = signature.value;
@@ -238,7 +331,7 @@ export function useSimpleContractWorkbench() {
   async function uploadPending() {
     for (const entry of pendingFiles.value) {
       try {
-        applyFiles(await uploadSimpleContractFile(id.value, entry.purpose, entry.file));
+        applyFiles(await uploadFileWithCapability(id.value, entry.purpose, entry.file));
         pendingFiles.value = pendingFiles.value.filter(file => file.id !== entry.id);
       } catch (failure) {
         throw new Error(`${entry.file.name}：${formatUnknownApiError(failure, "上传合同附件失败")}`);
@@ -264,7 +357,7 @@ export function useSimpleContractWorkbench() {
     if (!saved) return;
     if (!richBody.value) {
       await run("generate", async () => {
-        const result = await generateRichBody(id.value, { templateKey: form.value.contractTypeKey, expectedRevision: 0 });
+        const result = await generateInitialBodyWithCapability(id.value, form.value.contractTypeKey);
         bodySaved(result.document, result.formChangedSinceGenerate);
       });
     }
@@ -293,7 +386,7 @@ export function useSimpleContractWorkbench() {
       pendingFiles.value = pendingFiles.value.filter(entry => entry.id !== fileId);
       return;
     }
-    void run("file", async () => { applyFiles(await deleteSimpleContractFile(id.value, fileId)); });
+    void run("file", async () => { applyFiles(await deleteFileWithCapability(id.value, fileId)); });
   }
 
   function importBill(file: File) {
@@ -302,7 +395,7 @@ export function useSimpleContractWorkbench() {
         if (!canSave.value) throw new Error("请先选择项目并填写合同名称以导入 XLSX，或直接导入 CSV");
         await persist();
       }
-      if (id.value) notionBill.value = (await importSimpleBillXlsx(id.value, file)).notionBill;
+      if (id.value) notionBill.value = (await importBillWithCapability(id.value, file)).notionBill;
       else {
         if (file.size > 10 * 1024 * 1024 || !/\.csv$/iu.test(file.name)) throw new Error("请选择不超过十兆的 CSV 合同清单");
         notionBill.value = importBillCsv(await file.text());
@@ -313,7 +406,7 @@ export function useSimpleContractWorkbench() {
   function exportBill() {
     return run("bill", async () => {
       if (id.value) {
-        const file = await exportSimpleBillXlsx(id.value, { notionBill: notionBill.value, contractName: form.value.contractName });
+        const file = await exportBillWithCapability(id.value, { notionBill: notionBill.value, contractName: form.value.contractName });
         saveBlob(file.blob, file.fileName);
       } else saveBlob(exportBillCsv(notionBill.value), "合同清单.csv");
     });
@@ -324,23 +417,12 @@ export function useSimpleContractWorkbench() {
     await run("submit", async () => {
       await persist();
       await uploadPending();
-      const latest = await fetchSimpleContractWorkbench(id.value);
-      if (!latest.readiness.canSubmitApproval) throw new Error(latest.readiness.missingForApproval.join("；") || "当前合同不能发起审批");
-      const fingerprint = latest.version.documentContentFingerprint;
-      if (!fingerprint || latest.richBody?.contentSha256 !== richBody.value?.contentSha256) {
-        throw new Error("合同正文已变化，请返回第 2 步核对后再提交");
-      }
-      const intent = {
-        bodySource: "rich_html_pdf" as const,
-        submissionProtocolVersion: 2 as const,
-        expectedRevision: latest.version.draftRevision,
-        documentContentRevision: latest.version.documentContentRevision,
-        documentContentFingerprint: fingerprint,
-        counterpartySignedFileIds: latest.counterpartyScans.map(file => file.id)
-      };
-      const coordinates = JSON.stringify([id.value, intent]);
-      if (submission?.coordinates !== coordinates) submission = { coordinates, key: crypto.randomUUID() };
-      await submitRichContractForApproval(id.value, { ...intent, idempotencyKey: submission.key });
+      const versionId = id.value;
+      await submitWithCapability(versionId, richBody.value?.contentSha256, intent => {
+        const coordinates = JSON.stringify([versionId, intent]);
+        if (submission?.coordinates !== coordinates) submission = { coordinates, key: crypto.randomUUID() };
+        return submission.key;
+      });
       MessagePlugin.success("合同审批已发起，系统将向审批人发送短信提醒");
       if (details.value) await router.push(details.value);
     });

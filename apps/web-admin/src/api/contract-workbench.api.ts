@@ -278,9 +278,8 @@ export interface ContractCreateCapabilityReadModel {
   availableActions: string[];
 }
 
-export function fetchContractCreateCapabilities(projectId: string, options?: GuardedRequestOptions, relationship?: "upward") {
-  const path = `/contracts/create-capability?projectId=${encodeURIComponent(projectId)}`;
-  return readJson<ContractCreateCapabilityReadModel>(relationship ? `${path}&relationship=${relationship}` : path, false, undefined, options);
+export function fetchContractCreateCapabilities(projectId: string) {
+  return readJson<ContractCreateCapabilityReadModel>(`/contracts/create-capability?projectId=${encodeURIComponent(projectId)}`);
 }
 
 export function createWorkbenchDraft(body: CreateWorkbenchDraftPayload, responseIsCurrent?: () => boolean) {
@@ -469,23 +468,9 @@ export interface SaveDirectPendingDraftResult {
   availableActions: [];
 }
 
-export function fetchDirectPendingSaveResult(contractVersionId: string, idempotencyKey: string, responseIsCurrent: () => boolean) {
-  return readJson<{ status: "unknown" } | { status: "saved"; result: SaveDirectPendingDraftResult; latestRevision: number }>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/save-requests/${encodeURIComponent(idempotencyKey)}`, false,
-    { "x-contract-numeric-protocol": "2" }, { retryUnauthorized: false, responseIsCurrent }
-  );
-}
-
 export function fetchContractWorkbench(contractId: string) {
   return readJson<ContractWorkbenchReadModel>(
     `/contract-workbench/${encodeURIComponent(contractId)}`, false, { "x-contract-numeric-protocol": "2" }
-  );
-}
-
-export function fetchContractDraftSaveResult(contractVersionId: string, idempotencyKey: string) {
-  return readJson<{ status: "unknown" } | { status: "saved"; result: SaveContractDraftAggregateResult; latestRevision: number }>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/save-requests/${encodeURIComponent(idempotencyKey)}`, false,
-    { "x-contract-numeric-protocol": "2" }
   );
 }
 
@@ -568,14 +553,6 @@ function normalizeBodyWarnings(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 8 || value.some(item => typeof item !== "string" || item.length > 256 || !approvedBodyWarnings.has(item))) return [incompleteBodyWarning];
   return [...new Set(value as string[])];
 }
-export function fetchContractPaperDraftIdentity(contractVersionId: string) {
-  return readJson<Pick<ContractDraftBodyReadModel,
-    "contractVersionId" | "draftRevision" | "documentContentRevision" | "layoutTemplateVersionId" | "sourceSha256" | "mechanicalContactLayoutVersion">>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/document-body`, true,
-    { "x-contract-numeric-protocol": "2" }
-  );
-}
-
 export async function fetchContractDraftBody(contractVersionId: string) {
   const body = await readJson<ContractDraftBodyReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/document-body`, true,
@@ -593,17 +570,6 @@ export async function fetchContractDraftBody(contractVersionId: string) {
   const validLaborRecovery=laborRecovery&&Array.isArray(laborRecovery.entries)&&laborRecovery.entries.length>0&&laborRecovery.entries.length<=64&&laborRecovery.entries.every(entry=>entry&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000&&(entry.kind==="edit"||entry.kind==="deletion"))&&new Set(laborRecovery.entries.map(entry=>entry.id)).size===laborRecovery.entries.length&&Array.isArray(laborRecovery.groups)&&laborRecovery.groups.length<=3000&&laborRecovery.groups.every(group=>Array.isArray(group)&&group.length<=3000&&group.every(id=>typeof id==="string"&&/^[a-f0-9]{64}$/u.test(id)))&&laborRecovery.groups.flat().length<=3000&&new Set(laborRecovery.groups.flat()).size===laborRecovery.groups.flat().length;
   const validReview=review&&typeof review.digest==="string"&&/^[a-f0-9]{64}$/u.test(review.digest)&&typeof review.confirmed==="boolean"&&(review.scope===undefined||review.scope==="company-and-bank"||review.scope==="labor-company-and-bank")&&Array.isArray(review.entries)&&review.entries.length>0&&review.entries.length<=32&&review.entries.every(entry=>entry&&(entry.role==="party_a"||entry.role==="party_b")&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000)&&review.entries.reduce((sum,entry)=>sum+entry.text.length,0)<=500000;
   return { ...body, warnings: normalizeBodyWarnings(body.warnings),partyDetailsRecovery:accepted?{roleIds:roles,groups}:undefined,laborSignatureRecovery:validLaborRecovery?laborRecovery:undefined,signatureSupplementReview:validReview?review:undefined };
-}
-
-export function fetchContractDraftOperationCapabilities(
-  contractVersionId: string,
-  options?: GuardedRequestOptions
-) {
-  return readJson<ContractDraftWorkbenchReadModel>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/workbench`,
-    true,
-    { "x-contract-numeric-protocol": "2" }, options
-  );
 }
 
 export function acquireContractDraftEditLease(contractVersionId: string, options?: GuardedRequestOptions) {
@@ -708,12 +674,6 @@ export type ContractDraftSubmissionLookup = { status: "unknown" } | {
   requestSha256: string;
   intent: ContractDraftV2SubmissionIntent;
 };
-
-export function fetchContractDraftSubmissionResult(contractVersionId: string, idempotencyKey: string) {
-  return readJson<ContractDraftSubmissionLookup>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/submission-requests/${encodeURIComponent(idempotencyKey)}`
-  );
-}
 
 export function deletePristineContractDraft(
   contractVersionId: string,
@@ -1289,29 +1249,6 @@ export interface CounterpartySignedConfirmationReceipt {
   confirmationValid: true;
 }
 
-export function uploadCounterpartySignedFiles(
-  contractVersionId: string,
-  body: UploadCounterpartySignedFilesPayload
-) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/formal-files/counterparty`, body);
-}
-
-export function confirmCounterpartySignedFile(
-  contractVersionId: string,
-  body: ConfirmCounterpartySignedFilePayload
-) {
-  return postJson<CounterpartySignedConfirmationReceipt>(
-    `/contracts/${contractVersionId}/formal-files/counterparty/confirmation`,
-    body
-  );
-}
-
-export function listCounterpartySignedFiles(contractVersionId: string) {
-  return readJson<CounterpartySignedReadModel>(
-    `/contracts/${contractVersionId}/formal-files/counterparty`
-  );
-}
-
 export function uploadContractWorkbenchPrivateFile(
   contractVersionId: string,
   file: Blob,
@@ -1487,12 +1424,6 @@ export interface ContractDraftTransferCapabilityReadModel {
   availableActions: string[];
 }
 
-export function fetchContractDraftTransferCapabilities(contractId: string) {
-  return readJson<ContractDraftTransferCapabilityReadModel>(
-    `/contract-workbench/${encodeURIComponent(contractId)}/transfer-capability`
-  );
-}
-
 export function transferContractDraft(contractId: string, body: TransferContractDraftPayload) {
   return postJson<unknown>(`/contract-workbench/${contractId}/transfer`, body);
 }
@@ -1503,10 +1434,6 @@ export interface VoidContractDraftPayload {
 
 export function voidContractDraft(contractId: string, body: VoidContractDraftPayload) {
   return postJson<unknown>(`/contract-workbench/${contractId}/void`, body);
-}
-
-export function restoreContractDraft(contractId: string) {
-  return postJson<unknown>(`/contract-workbench/${contractId}/restore`);
 }
 
 // ---------------------------------------------------------------------------
@@ -2429,13 +2356,6 @@ export async function downloadContractDraftBillExcelTemplate(
   return downloadBillExcelTemplateFromPath(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/bills/${encodeURIComponent(billKey)}/template?numericProtocolVersion=2`,
     `合同清单模板-${billKey}.xlsx`
-  );
-}
-
-export async function exportContractDraftBill(contractVersionId: string, billKey: string): Promise<void> {
-  return downloadBillExcelTemplateFromPath(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/bills/${encodeURIComponent(billKey)}/export`,
-    "合同清单.xlsx", "导出合同清单失败，请稍后重试"
   );
 }
 

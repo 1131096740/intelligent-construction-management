@@ -268,7 +268,7 @@
                 title="恢复自动计算"
                 aria-label="手动金额，恢复自动计算"
                 :disabled="disabled"
-                @mousedown.prevent
+                @mousedown="keepCellFocus"
                 @click="resetAmount(row)"
               >
                 手动 ↺
@@ -404,6 +404,10 @@ async function addRow(focus = false) {
 
 function changeRow(row: NotionBillRow, replacement: NotionBillRow, columns = props.modelValue.columns) {
   update(props.modelValue.rows.map(item => item.id === row.id ? replacement : item), columns);
+}
+
+function keepCellFocus(event: MouseEvent) {
+  event.preventDefault();
 }
 
 function resetAmount(row: NotionBillRow) {

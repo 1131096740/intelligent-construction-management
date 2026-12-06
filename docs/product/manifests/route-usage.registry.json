@@ -4,23 +4,23 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 918,
-    "classificationOverrideCount": 309,
-    "derivedProductionPageCount": 609,
-    "classificationOverrideSha256": "8198f42c84d17402265d582ecdba41242aee5fa0e958caa2eeaf9c61b7c2e5dc",
-    "consumerSurfaceOverrideSha256": "07bb84252da2aeea37ad68eec2debefaf55ce8e9ed557555e6624a2e7ea4efb4",
+    "classificationOverrideCount": 335,
+    "derivedProductionPageCount": 583,
+    "classificationOverrideSha256": "80cbf594ab342b031e1d4592f37a5dbed1dd686a5b7d6fdab54e554963c7a42d",
+    "consumerSurfaceOverrideSha256": "e8761fa9c48afeeba266fe541b75e0a9db82986d799794cac48a9da77fc513af",
     "usageCounts": {
-      "page": 628,
+      "page": 602,
       "external_takeover": 70,
       "exit_candidate": 138,
-      "internal_task": 82,
+      "internal_task": 108,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 680,
+      "web_api_wrapper": 654,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 80,
+      "operator_endpoint": 106,
       "none": 149
     }
   },
@@ -1832,52 +1832,208 @@
       "reason": "issue_425_legacy_contract_readiness_retained_for_controlled_diagnostics"
     },
     {
-      "method": "POST",
-      "path": "/contract-drafts/simple",
+      "method": "DELETE",
+      "path": "/contract-drafts/:contractVersionId/edit-lease",
       "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/contract-drafts/:contractVersionId/simple",
-      "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-drafts/:contractVersionId/simple",
-      "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/files",
-      "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
-      "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "DELETE",
-      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
       "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-bills/:billId/excel-template",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/export",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/template",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/document-body",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/save-requests/:idempotencyKey",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/submission-requests/:idempotencyKey",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions/options",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-workbench/:contractId/transfer-capability",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-workbench/:contractVersionId/documents",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/bill/import-xlsx",
+      "path": "/contract-bills/:billId/rows/:rowKey/remainder-cancellation",
       "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/bill/export-xlsx",
+      "path": "/contract-documents/:documentId/retry",
       "usage": "internal_task",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/import-preview",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease/heartbeat",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease/takeover",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/files",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/preview-generation",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractId/transfer",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/documents",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/settlement-mode/confirm",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/type-change",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/type-change-preview",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/authorizations",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty/confirmation",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
+      "usage": "internal_task",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2354,52 +2510,208 @@
       "reason": "issue_425_legacy_contract_readiness_retained_for_controlled_diagnostics"
     },
     {
-      "method": "POST",
-      "path": "/contract-drafts/simple",
+      "method": "DELETE",
+      "path": "/contract-drafts/:contractVersionId/edit-lease",
       "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/contract-drafts/:contractVersionId/simple",
-      "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-drafts/:contractVersionId/simple",
-      "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/files",
-      "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "DELETE",
-      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
       "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-bills/:billId/excel-template",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/export",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/template",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/document-body",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/save-requests/:idempotencyKey",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/submission-requests/:idempotencyKey",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-layout-templates",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions/options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-workbench/:contractId/transfer-capability",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contract-workbench/:contractVersionId/documents",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "GET",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/bill/import-xlsx",
+      "path": "/contract-bills/:billId/rows/:rowKey/remainder-cancellation",
       "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
       "method": "POST",
-      "path": "/contract-drafts/:contractVersionId/simple/bill/export-xlsx",
+      "path": "/contract-documents/:documentId/retry",
       "consumerSurface": "operator_endpoint",
-      "reason": "stage_1_simple_contract_workbench_api_pending_web_consumer"
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/bills/:billKey/import-preview",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease/heartbeat",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/edit-lease/takeover",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/files",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/preview-generation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractId/transfer",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/documents",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/settlement-mode/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/type-change",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-workbench/:contractVersionId/type-change-preview",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/authorizations",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/formal-files/counterparty/confirmation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-versions/:toContractVersionId/bill-transitions",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     }
   ]
 }

@@ -7,7 +7,8 @@ import { emptyNotionBill } from "./workbench/notion-bill.utils";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(), fetch: vi.fn(), save: vi.fn(), generate: vi.fn(), submit: vi.fn(), upload: vi.fn(),
-  replace: vi.fn(), push: vi.fn(), success: vi.fn(), regenerate: vi.fn(), delete: vi.fn(), detail: vi.fn()
+  replace: vi.fn(), push: vi.fn(), success: vi.fn(), regenerate: vi.fn(), delete: vi.fn(), detail: vi.fn(),
+  createCapability: vi.fn(), readBody: vi.fn()
 }));
 const route = reactive<{ params: Record<string, string>; query: Record<string, string> }>({ params: {}, query: {} });
 vi.mock("vue-router", () => ({
@@ -15,6 +16,7 @@ vi.mock("vue-router", () => ({
 }));
 vi.mock("tdesign-vue-next", () => ({ MessagePlugin: { success: mocks.success, error: vi.fn() } }));
 vi.mock("../../api/core-flow-read.api", () => ({ fetchContractDetail: mocks.detail, saveBlob: vi.fn() }));
+vi.mock("../../api/contract-workbench.api", () => ({ fetchContractCreateCapabilities: mocks.createCapability }));
 vi.mock("../../api/project-operating-profile.api", () => ({
   fetchProjectOperatingProfile: async () => ({
     participatingCompanies: [{ companyEntityId: "a", companyName: "我方公司", status: "active", effectiveFrom: "2026-12-01" }],
@@ -24,7 +26,7 @@ vi.mock("../../api/project-operating-profile.api", () => ({
 vi.mock("../../api/company-entity.api", () => ({ fetchActiveCompanyEntities: async () => [] }));
 vi.mock("../../api/simple-contract-workbench.api", () => ({
   SimpleWorkbenchApiError: Error, createSimpleContractDraft: mocks.create, fetchSimpleContractWorkbench: mocks.fetch,
-  saveSimpleContractWorkbench: mocks.save, generateRichBody: mocks.generate, submitRichContractForApproval: mocks.submit,
+  saveSimpleContractWorkbench: mocks.save, getRichBody: mocks.readBody, generateRichBody: mocks.generate, submitRichContractForApproval: mocks.submit,
   uploadSimpleContractFile: mocks.upload, deleteSimpleContractFile: mocks.delete, fetchSimpleContractFileBlob: vi.fn(),
   listSimpleContractProjects: async () => [{ id: "p1", name: "滨河项目" }]
 }));
@@ -63,6 +65,8 @@ beforeEach(() => {
   route.query = { projectId: "p1", contractTypeKey: "material_purchase" };
   mocks.replace.mockImplementation(async (path: string) => { route.params = { contractId: path.split("/").at(-1)! }; route.query = {}; });
   mocks.generate.mockResolvedValue({ document: body, formChangedSinceGenerate: false });
+  mocks.createCapability.mockImplementation(async (projectId: string) => ({ projectId, availableActions: ["create_contract_draft"] }));
+  mocks.readBody.mockResolvedValue({ canEdit: true, document: null });
   mocks.fetch.mockResolvedValue(workbench());
 });
 afterEach(() => unmount?.());
@@ -135,6 +139,15 @@ describe("ContractWorkbenchPage state", () => {
     expect(await page.saveDraft()).toBe(true);
     await page.saveDraft();
     expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves the form when the project no longer allows draft creation", async () => {
+    mocks.createCapability.mockResolvedValue({ projectId: "p1", availableActions: [] });
+    const page = await mount();
+    page.form.value.contractName = form.contractName;
+    expect(await page.saveDraft()).toBe(false);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(page.form.value.contractName).toBe(form.contractName);
   });
 
   it("retains a stale manual body and allows dismissing the warning until the form changes again", async () => {

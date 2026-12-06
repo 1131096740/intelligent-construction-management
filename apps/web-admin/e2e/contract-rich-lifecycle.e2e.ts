@@ -177,6 +177,10 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
     if (path === "/me/work-items") return json({ visibleProjectCount: 1, queues: { pending: [], blocked: [], started: [] },
       approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] } });
     if (path === "/projects/contract-create-options") return json([{ id: projectId, code: "BH", name: "滨河产业园二期" }]);
+    if (path === "/contracts/create-capability") {
+      expect(new URL(request.url()).searchParams.get("projectId")).toBe(projectId);
+      return json({ projectId, availableActions: ["create_contract_draft"] });
+    }
     if (path === `/projects/${projectId}/operating-profile`) return json({
       participatingCompanies: [{ companyEntityId: "company-a", companyName: "滨河建设公司", status: "active", effectiveFrom: signDate }],
       constructionEnterprise: null
@@ -359,12 +363,9 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
     await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(detailPath);
   });
 
-  await test.step("详情显示五步进度，重试短信并下载审批单", async () => {
-    const progress = page.locator(".t-steps").filter({ hasText: "双方盖章件归档入台账" });
-    await expect(progress.locator(".t-steps-item__title")).toHaveText([
-      "起草与正文", "乙方盖章回传", "合同审批（可下审批单）", "我方盖章", "双方盖章件归档入台账"
-    ]);
-    await expect(progress.locator(".t-steps-item.t-steps-item--process")).toContainText("合同审批（可下审批单）");
+  await test.step("详情显示审批中，流程办理可重试短信并下载审批单", async () => {
+    await expect(page.getByText("审批中", { exact: true }).first()).toBeVisible();
+    await page.getByRole("navigation", { name: "详情分区" }).getByText("流程办理", { exact: true }).click();
     const sms = page.getByRole("region", { name: "合同待办短信" });
     await expect(sms.getByText("发送失败", { exact: true })).toBeVisible();
     await sms.getByRole("button", { name: "重新发送提醒短信" }).click();
@@ -538,18 +539,18 @@ test("合同主管编辑条款、预览未发布样张、发布并恢复内置�
   });
   await page.goto("/login");
   await login(page, "/合同模板库");
-  await page.getByRole("button", { name: "合同正文模板", exact: true }).click();
-  const clause = page.getByText("条款内容", { exact: true }).locator("..").getByRole("textbox");
+  const studio = page.getByRole("region", { name: "合同正文模板工作室" });
+  const clause = studio.getByRole("textbox", { name: /^条款内容/u });
   await clause.fill("现场复核规格和数量后验收。");
-  await page.getByRole("button", { name: "预览样张 PDF", exact: true }).click();
+  await studio.getByRole("button", { name: "实时预览样稿 A4 PDF", exact: true }).click();
   const frame = page.locator('iframe[title="合同正文样张 PDF"]');
   await expect(frame).toHaveAttribute("src", /^blob:/u);
   await page.locator(".t-dialog").filter({ has: frame }).locator(".t-dialog__close").click();
   expect(previewed).toBe(true);
-  await page.getByRole("button", { name: "发布模板", exact: true }).click();
+  await studio.getByRole("button", { name: "保存并发布", exact: true }).click();
   await page.getByRole("button", { name: "确认发布", exact: true }).click();
   await expect(page.getByText("已发布自定义版本", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "恢复内置模板", exact: true }).click();
+  await studio.getByRole("button", { name: "重置为默认模板", exact: true }).click();
   await page.getByRole("button", { name: "确认恢复", exact: true }).click();
   await expect(clause).toHaveValue("按供货清单验收。");
   expect(revision).toBe(2);

@@ -33,8 +33,11 @@ const HTTP_HELPERS = new Map([
 ]);
 
 const API_FILES = [
+  "apps/web-admin/src/api/archive-bundle.api.ts",
+  "apps/web-admin/src/api/contract-detail.api.ts",
   "apps/web-admin/src/api/contract-workbench.api.ts",
-  "apps/web-admin/src/api/core-flow-read.api.ts"
+  "apps/web-admin/src/api/core-flow-read.api.ts",
+  "apps/web-admin/src/api/simple-contract-workbench.api.ts"
 ];
 
 export const DEFAULT_LEGACY_ROUTES = [
@@ -708,9 +711,8 @@ function requireLiveProductionConsumers(index, key) {
 }
 
 function importedApiModule(specifier) {
-  return /(?:^|\/)(?:contract-workbench|core-flow-read)\.api(?:\.[cm]?[jt]s)?$/.test(
-    specifier
-  );
+  const moduleName = specifier.split("/").at(-1)?.replace(/\.[cm]?[jt]s$/, "");
+  return API_FILES.some((path) => path.endsWith(`/${moduleName}.ts`));
 }
 
 function identifierUseCount(ast, name) {

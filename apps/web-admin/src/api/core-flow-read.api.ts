@@ -5,7 +5,6 @@ import type {
   ContractApprovalWithdrawalContextReadModel,
   ContractWorkbenchLedgerPage,
   ContractWorkbenchView,
-  ContractDetailReadModel,
   ContractSigningMaterialChangeStatus,
   ContractPaymentApplicationPreviewReadModel,
   DetailActionReadModel,
@@ -30,7 +29,7 @@ import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import { formatApiErrorMessage } from "./error-message";
-import type { ContractDetailResponse } from "./contract-detail.api";
+import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
 
 export class CoreFlowApiError extends Error {
   constructor(
@@ -128,7 +127,7 @@ export function fetchContractDetail(contractId: string, options?: { versionId?: 
   const query = options?.versionId
     ? `?versionId=${encodeURIComponent(options.versionId)}`
     : "";
-  return readJson<ContractDetailResponse>(
+  return readJson<ContractDetailReadModel>(
     `/contracts/${encodeURIComponent(contractId)}${query}`,
     { "x-contract-numeric-protocol": "2" }
   );
@@ -187,11 +186,6 @@ export function archiveSignedContractV2(
   const options = { retryUnauthorized: false, responseIsCurrent };
   return postJson<ContractSignedArchiveV2Result>(`/contracts/${encodeURIComponent(versionId)}/signed-archive`, body, options);
 }
-export function fetchDirectSignedContractResult(versionId: string, key: string, responseIsCurrent: () => boolean) {
-  return readJson<ContractDirectRegistrationLookup>(`/contracts/${encodeURIComponent(versionId)}/archive-requests/${encodeURIComponent(key)}`,
-    undefined, { retryUnauthorized: false, responseIsCurrent });
-}
-
 export interface ContractSigningMaterialChangeActionContext {
   routeContractId: string;
   contractId: string;

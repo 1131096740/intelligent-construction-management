@@ -59,7 +59,6 @@
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests.",
       "wrappers": [
-        "abandonContractDraft",
         "addBillRow",
         "cloneContractTemplateVersion",
         "createContractNumberRule",
@@ -67,7 +66,6 @@
         "createDraftCheckpoint",
         "createStandardClause",
         "deleteBillRow",
-        "deletePristineContractDraft",
         "discardContractTemplateVersion",
         "discardLayoutTemplateVersion",
         "discardStandardClauseVersion",
@@ -90,14 +88,6 @@
         "updateContractTemplateVersion",
         "uploadContractFormalApprovalFile",
         "voidContractDraft"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "classification": "unreferenced",
-      "reason": "No production or test consumer; not part of the active Phase 1 UI surface.",
-      "wrappers": [
-        "restoreContractDraft"
       ]
     },
     {
@@ -259,6 +249,50 @@
         "fetchSettlementSourceLines",
         "previewSettlementImport",
         "previewSettlementLines"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+      "classification": "test_only",
+      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters.",
+      "wrappers": [
+        "acquireContractDraftEditLease",
+        "applyContractTypeChange",
+        "confirmContractBillTransitions",
+        "confirmContractSettlementMode",
+        "createWorkbenchDraft",
+        "discardContractBillTransitions",
+        "downloadBillExcelTemplate",
+        "downloadContractDraftBillExcelTemplate",
+        "executeAbandonContractDraftAction",
+        "executeContractBillRemainderCancellation",
+        "executeDeletePristineContractDraftAction",
+        "fetchContractBillTransitionOptions",
+        "fetchContractBillTransitions",
+        "fetchContractDraftBody",
+        "heartbeatContractDraftEditLease",
+        "listContractDocuments",
+        "listPublishedLayoutTemplates",
+        "previewContractDraftBillExcelImport",
+        "previewContractTypeChange",
+        "queueContractDocument",
+        "queueContractDraftPreview",
+        "releaseContractDraftEditLease",
+        "retryContractDocument",
+        "saveContractBillTransitions",
+        "saveContractDraftAggregate",
+        "setContractAuthorization",
+        "takeOverContractDraftEditLease",
+        "transferContractDraft",
+        "uploadContractWorkbenchPrivateFile"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "classification": "test_only",
+      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters.",
+      "wrappers": [
+        "fetchContractCreateProjects"
       ]
     }
   ]

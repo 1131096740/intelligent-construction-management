@@ -39,6 +39,13 @@
           一键打包电子归档 (ZIP)
         </t-button>
         <t-button
+          v-if="contractDetail?.richBodyLifecycle?.status === 'effective'"
+          variant="outline"
+          @click="router.push('/合同台账')"
+        >
+          前往合同台账查看
+        </t-button>
+        <t-button
           variant="outline"
           :disabled="detailLoading"
           @click="reloadContractDetail"
@@ -2381,6 +2388,15 @@ async function resolveContractRecordId(routeId: string) {
   return contractId;
 }
 
+async function downloadArchiveBundleWithCapability(contractId: string, archiveRequestIsCurrent: () => boolean) {
+  const capability = await getArchiveBundleCapability("contract", contractId);
+  const operationAllowed = capability.canDownload;
+  if (!operationAllowed) throw new Error("当前账号无权下载该合同的归档资料");
+  const stillCurrent = archiveRequestIsCurrent();
+  if (!stillCurrent) throw new Error("当前合同已变化，请重新打开档案下载");
+  return downloadContractArchiveBundle(contractId);
+}
+
 async function downloadArchiveBundle() {
   if (!isEffectiveContract.value || archiveBundleBusy.value) return;
   const routeId = routeContractId();
@@ -2393,12 +2409,9 @@ async function downloadArchiveBundle() {
   try {
     const contractId = await resolveContractRecordId(routeId);
     if (!current()) return;
-    const capability = await getArchiveBundleCapability("contract", contractId);
+    const file = await downloadArchiveBundleWithCapability(contractId, current);
     if (!current()) return;
-    if (!capability.canDownload) throw new Error("当前账号无权下载该合同的归档资料");
-    const { blob, fileName } = await downloadContractArchiveBundle(contractId);
-    if (!current()) return;
-    saveBlob(blob, fileName);
+    saveBlob(file.blob, file.fileName);
     archiveBundleDialog.value = false;
   } catch (error) {
     if (current()) archiveBundleError.value = formatUnknownApiError(error, "打包下载档案失败，请重试");
