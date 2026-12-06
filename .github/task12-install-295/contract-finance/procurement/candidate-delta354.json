@@ -567,7 +567,7 @@
   {
     "path": "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
     "expected": "6f755eccb31a22d998f1901bd055f0fdf015bca65631aa043f85ea95c1d44152",
-    "candidate": "76555a56f2cb9b6b3e18bbfcdc92c869720bd6296574be60d28dce46db06ed7c"
+    "candidate": "b81e9234cfe550ddb8eb020c5b0ad7490d33041ef354ae32148428e9eef8a562"
   },
   {
     "path": "apps/web-admin/src/pages/fund-movements/FundMovementPage.vue",
@@ -637,7 +637,7 @@
   {
     "path": "apps/web-admin/src/pages/login/EmployeeApplicationPage.vue",
     "expected": "c7bac4291b9110ec0b2b85039ea43b57ae57581f094e7def4d75db64be6ce872",
-    "candidate": "deebb930c2d8ba42e594444a9ea278bf18597104de27ff7fe0594fc5592ec775"
+    "candidate": "f624df89dbeedb6da78d7a43d4b5259a50d34914faeacd2392d971085102a371"
   },
   {
     "path": "apps/web-admin/src/pages/login/EmployeeRegisterPage.vue",
@@ -752,7 +752,7 @@
   {
     "path": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",
     "expected": "2409e8f3b96e23b31104cc90f99fad62f40404760d0c91160b395d39cad7d5ec",
-    "candidate": "6e266d906d20626ff2d042b95529ccb5e9fb1d83833a046787dcf630f91b9601"
+    "candidate": "accc0fe7056ad0a9686a7adcda8eaa39784c10f98bb3b52abb3a8d5c318bbecd"
   },
   {
     "path": "apps/web-admin/src/pages/projects/ProjectRosterPage.vue",

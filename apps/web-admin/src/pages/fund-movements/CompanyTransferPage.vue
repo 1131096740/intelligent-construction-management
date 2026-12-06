@@ -15,6 +15,13 @@ import {formatUnknownApiError} from "../../api/error-message";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 const auth = useAuthStore();
+const mobileMedia = typeof window !== "undefined" && typeof window.matchMedia === "function"
+  ? window.matchMedia("(max-width: 720px)")
+  : undefined;
+const isMobile = ref(mobileMedia?.matches ?? false);
+const updateIsMobile = (event: MediaQueryListEvent) => { isMobile.value = event.matches; };
+mobileMedia?.addEventListener("change", updateIsMobile);
+onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateIsMobile));
 const route=useRoute(),data=ref<TransferData|null>(null),error=ref(""),busy=ref(false),page=ref(1),project=ref(typeof route.query.projectId==="string"?route.query.projectId:""),company=ref(typeof route.query.companyId==="string"?route.query.companyId:""),asOf=ref(typeof route.query.asOf==="string"?route.query.asOf:""),bankProject=ref<string|null>(null);
 const transferLink = computed(() => route.query.transferId);
 const isTransferDetail = computed(() => transferLink.value !== undefined);
@@ -388,7 +395,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       </p>
       <h3>资金变动与未清往来（元）</h3>
       <div
-        v-if="balanceRows.length"
+        v-if="!isMobile && balanceRows.length"
         class="jg-table-region jg-table-region--wide jg-desktop-record-list transfer-table-wrap"
       >
         <t-table
@@ -400,7 +407,10 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           horizontal-scroll-affixed-bottom
         />
       </div>
-      <div class="jg-mobile-record-list">
+      <div
+        v-else-if="isMobile && balanceRows.length"
+        class="jg-mobile-record-list"
+      >
         <section
           v-for="balance in balanceRows"
           :key="balance.id"
