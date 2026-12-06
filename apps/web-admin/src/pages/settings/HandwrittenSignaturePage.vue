@@ -4,6 +4,7 @@
     title="手机手写签名"
     :show-back="false"
     :show-filing="false"
+    :show-background="false"
   >
     <div class="handwritten-signature-content">
       <p v-if="loading" role="status">正在验证签名二维码</p>

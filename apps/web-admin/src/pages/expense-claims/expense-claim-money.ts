@@ -20,6 +20,14 @@ export function validateExpenseQuantity(input: string, label: string): void {
   }
 }
 
+function formatYuanDecimalWithCommas(value: string): string {
+  const trimmed = value.trim();
+  const match = /^(-?)(\d+)(\.\d+)?$/u.exec(trimmed);
+  if (!match) return trimmed;
+  const [, sign, intPart, fracPart = ""] = match;
+  return `${sign}${intPart.replace(/\B(?=(\d{3})+(?!\d))/gu, ",")}${fracPart}`;
+}
+
 export function displayExpenseAmount(amountYuan: string | null | undefined, amountCents: string) {
-  return `¥${amountYuan ?? centsTextToYuanText(amountCents)}`;
+  return `¥${amountYuan != null ? formatYuanDecimalWithCommas(amountYuan) : centsTextToYuanText(amountCents)}`;
 }

@@ -76,12 +76,6 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
     >
       登记真实代付
     </t-button>
-    <t-button
-      variant="text"
-      @click="load"
-    >
-      刷新往来
-    </t-button>
     <article
       v-for="entry in data?.entries ?? []"
       :key="entry.id"

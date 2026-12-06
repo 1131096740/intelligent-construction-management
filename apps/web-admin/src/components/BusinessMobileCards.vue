@@ -28,7 +28,7 @@ const emit = defineEmits<{ open: [id: string] }>();
     <t-empty
       v-else-if="!items.length && emptyText"
       :title="emptyText"
-      description="可以调整筛选条件，或刷新查看最新记录。"
+      description="可调整筛选条件后再次查看。"
     />
     <article
       v-for="item in items"
@@ -37,7 +37,12 @@ const emit = defineEmits<{ open: [id: string] }>();
       class="business-mobile-card"
     >
       <div class="business-mobile-card__heading">
-        <h3>{{ item.title }}</h3>
+        <h3
+          class="business-mobile-card__title"
+          @click="emit('open', item.id)"
+        >
+          {{ item.title }}
+        </h3>
         <t-tag
           v-if="item.status"
           :theme="item.tone || 'default'"
@@ -75,6 +80,7 @@ const emit = defineEmits<{ open: [id: string] }>();
         <t-button
           variant="outline"
           theme="primary"
+          class="business-mobile-card__action"
           @click="emit('open', item.id)"
         >
           {{ item.nextAction }}
@@ -90,13 +96,15 @@ const emit = defineEmits<{ open: [id: string] }>();
   .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
   .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
   .business-mobile-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
-  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); }
+  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); cursor: pointer; }
   p { margin: var(--jg-space-xs) 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
   dl { margin: var(--jg-space-md) 0; display: grid; gap: var(--jg-space-sm); }
   dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--jg-space-sm); font-size: var(--jg-font-size-body); }
   dt { color: var(--jg-color-text-tertiary); }
   dd { margin: 0; overflow-wrap: anywhere; }
   footer { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
-  .business-mobile-card__amount { margin-right: auto; font-variant-numeric: tabular-nums; }
+  .business-mobile-card__code { font-family: var(--jg-font-family-mono); font-variant-numeric: tabular-nums; }
+  .business-mobile-card__amount { margin-right: auto; font-size: var(--jg-font-size-section-title); color: var(--jg-color-text-primary); font-variant-numeric: tabular-nums; }
+  .business-mobile-card__action { min-height: 44px; }
 }
 </style>

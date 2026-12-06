@@ -4,14 +4,7 @@
     bordered
   >
     <div class="applications-content">
-      <p>综合部审核普通员工；管理层、重要岗位和全部财务人员由董事长审核。董事长可直接审核所有申请。</p>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
-        刷新申请
-      </t-button>
+      <p class="applications-hint">综合部审核普通员工；管理层、重要岗位和全部财务人员由董事长审核。董事长可直接审核所有申请。</p>
       <t-alert
         v-if="message"
         theme="error"
@@ -264,7 +257,7 @@ function changeRole(index: number, draft: BusinessEntryDraftPayload) {
 }
 function canProcess(row: EmployeeApplication) { return row.status !== "chairman_review" || props.capabilities.canApproveImportantEmployees; }
 onMounted(load); watch(() => props.refreshKey, load);
-async function load() { if (loading.value) return; loading.value = true; try { const result = await fetchEmployeeApplications(); applications.value = result.applications; pendingCount.value = result.pendingCount; message.value = ""; } catch (error) { message.value = formatUnknownApiError(error, "读取入职申请失败"); } finally { loading.value = false; } }
+async function load() { if (loading.value) return; loading.value = true; try { const result = await fetchEmployeeApplications(); applications.value = Array.isArray(result.applications) ? result.applications : []; pendingCount.value = typeof result.pendingCount === "number" ? result.pendingCount : applications.value.length; message.value = ""; } catch (error) { message.value = formatUnknownApiError(error, "读取入职申请失败"); } finally { loading.value = false; } }
 function open(row: EmployeeApplication) {
   selected.value = row; departmentId.value = row.departmentId ?? "";
   roles.value = row.proposedRoles?.length ? row.proposedRoles.map((role) => ({ roleKey: role.roleKey,

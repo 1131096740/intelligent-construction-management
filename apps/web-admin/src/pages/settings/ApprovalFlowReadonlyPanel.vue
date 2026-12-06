@@ -1,6 +1,6 @@
 <template>
   <t-card
-    title="审批规则只读配置"
+    title="审批流程规则"
     :bordered="true"
     class="settings-card approval-settings-card"
   >

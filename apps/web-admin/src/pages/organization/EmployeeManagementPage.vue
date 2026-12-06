@@ -19,26 +19,27 @@ const entries = [
 
 <template>
   <section class="employee-management jg-responsive-workspace">
-    <BusinessPageHeader title="员工管理" />
-    <template v-if="canReadDirectory">
-      <nav class="employee-entries" aria-label="员工管理入口">
-        <div v-for="entry in entries" :key="entry.view" class="employee-entry">
-          <div>
-            <strong>{{ entry.name }}</strong>
-            <p>{{ entry.description }}</p>
-          </div>
+    <BusinessPageHeader title="员工管理">
+      <template v-if="canReadDirectory" #actions>
+        <nav class="employee-switcher" aria-label="员工管理入口">
           <t-button
+            v-for="entry in entries"
+            :key="entry.view"
+            size="small"
             :theme="view === entry.view ? 'primary' : 'default'"
-            :variant="view === entry.view ? 'light' : 'outline'"
+            :variant="view === entry.view ? 'base' : 'outline'"
             :aria-pressed="view === entry.view"
             :aria-label="(view === entry.view ? '当前查看' : '进入') + entry.name"
             aria-controls="employee-management-content"
             @click="view = entry.view"
           >
-            {{ view === entry.view ? '当前查看' : '进入' }}
+            {{ entry.name }}
           </t-button>
-        </div>
-      </nav>
+        </nav>
+      </template>
+    </BusinessPageHeader>
+
+    <template v-if="canReadDirectory">
       <div id="employee-management-content">
         <OrganizationManagementPage v-if="view === 'people'" embedded />
         <ProjectRosterPage
@@ -55,38 +56,16 @@ const entries = [
 </template>
 
 <style scoped>
-.employee-management,
-.employee-entries {
+.employee-management {
   display: grid;
   min-width: 0;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
 }
 
-.employee-entries {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-sm);
-}
-
-.employee-entry {
-  display: flex;
+.employee-switcher {
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-  gap: var(--jg-space-sm);
-  padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
-  background: var(--jg-bg-panel);
-}
-
-.employee-entry p {
-  margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-meta);
-}
-
-@container jg-page (max-width: 720px) {
-  .employee-entries { grid-template-columns: 1fr; }
+  gap: 8px;
 }
 </style>

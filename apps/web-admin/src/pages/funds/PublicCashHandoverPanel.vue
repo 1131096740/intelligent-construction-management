@@ -154,7 +154,6 @@ watch(actor, owner => {
 <template>
   <t-card title="公共现金保管交接">
     <t-space direction="vertical" size="medium">
-      <t-button variant="outline" :loading="loading" @click="load">刷新交接</t-button>
       <t-alert v-if="error" theme="error" :message="error" />
       <t-alert v-if="success" theme="success" :message="success" />
       <p v-if="model">

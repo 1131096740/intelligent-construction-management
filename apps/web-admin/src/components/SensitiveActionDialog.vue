@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   description: string;
   confirmText?: string;
   confirmTheme?: "primary" | "danger";
+  placement?: "top" | "center";
   requireReason?: boolean;
   requirePassword?: boolean;
   reasonLabel?: string;
@@ -69,6 +70,7 @@ function confirm() {
   <t-dialog
     v-model:visible="visible"
     :header="title"
+    :placement="placement"
     :close-btn="!loading"
     :close-on-overlay-click="false"
     :close-on-esc-keydown="!loading"
@@ -76,6 +78,7 @@ function confirm() {
     @close="close"
   >
     <div class="sensitive-action-dialog">
+      <slot name="summary" />
       <t-alert
         theme="warning"
         title="请确认业务影响"

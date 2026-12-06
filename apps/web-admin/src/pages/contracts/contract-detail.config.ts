@@ -116,7 +116,6 @@ export const contractDetailTitle = "HT-2026-001 · 钢材采购合同";
 export const contractDetailMeta: DetailMetaItem[] = [
   { label: "当前状态", value: "待用章", tone: "warning" },
   { label: "当前版本", value: "原合同 v1" },
-  { label: "付款条款", value: "v1 随合同生效" },
   { label: "责任部门", value: "合同部" },
   { label: "当前处理人", value: "王工" },
   { label: "下一步动作", value: "办理用章", tone: "warning" }

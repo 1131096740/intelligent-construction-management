@@ -3,16 +3,6 @@
     class="ended-retention-panel"
     title="结束申请保留预览"
   >
-    <template #actions>
-      <t-button
-        :loading="loading"
-        variant="outline"
-        @click="loadPreview"
-      >
-        刷新预览
-      </t-button>
-    </template>
-
     <t-alert
       theme="warning"
       :message="notice"
@@ -153,6 +143,7 @@ import {
   type ContractEndedApplicationRetentionPreview,
   type ContractEndedApplicationRetentionRecord
 } from "../../../api/contract-ended-retention.api";
+import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 
 const preview = ref<ContractEndedApplicationRetentionPreview | null>(null);
@@ -204,7 +195,7 @@ async function loadPreview() {
     }
     preview.value = nextPreview;
   } catch (error) {
-    const detail = error instanceof Error ? error.message : "未知错误";
+    const detail = formatUnknownApiError(error, "未知错误");
     messageState.value = "error";
     message.value = `结束申请保留预览读取失败：${detail}`;
   } finally {
@@ -244,7 +235,7 @@ async function submitCreateHold() {
       void Promise.resolve().then(() => loadPreview());
     },
     async (error) => {
-      const detail = error instanceof Error ? error.message : "未知错误";
+      const detail = formatUnknownApiError(error, "未知错误");
       await MessagePlugin.error(`设置结束申请保留失败：${detail}`);
     }
   );
@@ -264,7 +255,7 @@ async function submitReleaseHold() {
       void Promise.resolve().then(() => loadPreview());
     },
     async (error) => {
-      const detail = error instanceof Error ? error.message : "未知错误";
+      const detail = formatUnknownApiError(error, "未知错误");
       await MessagePlugin.error(`解除结束申请保留失败：${detail}`);
     }
   );

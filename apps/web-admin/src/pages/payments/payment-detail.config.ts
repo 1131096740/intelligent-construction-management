@@ -65,7 +65,6 @@ export const paymentDetailTitle = "FK-2026-006 · 5月材料结算付款申请";
 export const paymentDetailMeta: PaymentDetailMetaItem[] = [
   { label: "审批状态", value: "已通过", tone: "success" },
   { label: "实付状态", value: "已批待付", tone: "warning" },
-  { label: "付款条款版本", value: "v1 随合同生效" },
   { label: "关联合同版本", value: "合同 v1" },
   { label: "责任部门", value: "财务部" },
   { label: "下一步动作", value: "出纳付款登记", tone: "primary" }

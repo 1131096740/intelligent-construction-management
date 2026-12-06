@@ -52,7 +52,6 @@ if voucher_sha:
       'services/api/src/contract/contract-upward-direct-archive-native.ts',
       'services/api/src/contract/contract-upward-direct-source-pins.ts','services/api/src/file/file-business-binding.ts'))
 if voucher_bank:
-<<<<<<< HEAD
     history_expense_page='apps/web-admin/src/pages/projects/HistoryExpensePage.vue'
     onboarding_pins=json.loads((plan/'onboarding'/'onboarding-354-source-drift.json').read_bytes())
     approved_candidate_digests={history_expense_page:onboarding_pins.get(history_expense_page)}
@@ -65,10 +64,8 @@ if voucher_bank:
         for row in json.loads((plan/'procurement'/'candidate-delta354.json').read_bytes())
         if row['path'] in linked_document_sources
     })
-=======
     verify_jxc_inputs = runpy.run_path(str(plan / 'jxc_sso_354_inputs.py'))['jxc_sso_inputs']
     jxc_inputs = verify_jxc_inputs(repo, workspace, voucher_sha, scope='bank')
->>>>>>> feat/452-deputy-gm-parallel-approval
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
     if not name.startswith(lane + '/'):
         continue

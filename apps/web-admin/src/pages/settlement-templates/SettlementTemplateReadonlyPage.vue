@@ -7,17 +7,10 @@
       <template #actions>
         <t-button
           variant="outline"
+          size="small"
           @click="router.push('/结算模板库')"
         >
           返回模板库
-        </t-button>
-        <t-button
-          v-if="!isLegacyCreateLink"
-          variant="outline"
-          :loading="loading"
-          @click="loadDetail"
-        >
-          刷新
         </t-button>
       </template>
     </BusinessPageHeader>

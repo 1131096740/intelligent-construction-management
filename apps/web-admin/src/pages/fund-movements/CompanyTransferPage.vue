@@ -310,29 +310,23 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 }
 </script>
 <template>
-  <section class="company-transfer-page">
-    <BusinessPageHeader
-      title="公司互转审批与台账"
-      description="查看互转申请、实际出款、到账及往来核销。项目代付归还按原往来办理。"
-    >
+  <section class="company-transfer-page jg-responsive-ledger">
+    <BusinessPageHeader title="公司互转审批与台账">
       <template
         v-if="!isTransferDetail"
         #actions
       >
         <t-button
           variant="outline"
-          @click="load"
-        >
-          刷新台账
-        </t-button>
-        <t-button
-          variant="outline"
+          size="small"
           @click="exportLedger"
         >
           导出互转台账
         </t-button>
         <t-button
           v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink"
+          theme="primary"
+          size="small"
           @click="start('create')"
         >
           发起公司互转
@@ -347,16 +341,25 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     </template>
     <div
       v-if="!isTransferDetail"
-      class="transfer-ledger"
+      class="jg-ledger-card transfer-ledger"
     >
-      <router-link v-if="hasOriginalLink" to="/公司互转台账">返回全部互转台账</router-link>
+      <div class="jg-ledger-card__tabs transfer-ledger__head">
+        <h2>{{ hasOriginalLink ? '原往来归还记录' : '互转台账与资金变动' }}</h2>
+        <router-link
+          v-if="hasOriginalLink"
+          class="transfer-row__link"
+          to="/公司互转台账"
+        >
+          返回全部互转台账
+        </router-link>
+      </div>
       <div
-        class="transfer-filters"
+        class="jg-ledger-card__toolbar transfer-filters"
         aria-label="互转台账筛选"
         role="group"
       >
         <label>
-          互转项目
+          <span>互转项目</span>
           <t-select
             v-model="project"
             :options="[{ value: '', label: '全部授权项目及资金' }, ...(data?.projects ?? []).map(p => ({ value: p.id, label: p.name }))]"
@@ -364,7 +367,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           />
         </label>
         <label>
-          互转公司
+          <span>互转公司</span>
           <t-select
             v-model="company"
             :options="[{ value: '', label: '全部公司' }, ...companyOptions]"
@@ -372,18 +375,21 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           />
         </label>
         <label>
-          台账基准日
+          <span>台账基准日</span>
           <t-date-picker v-model="asOf" placeholder="选择台账基准日" />
         </label>
       </div>
-      <p v-if="data?.notice">
+      <div class="transfer-ledger__body">
+      <p
+        v-if="data?.notice"
+        class="transfer-notice"
+      >
         {{ data.notice }}
       </p>
       <h3>资金变动与未清往来（元）</h3>
-      <t-card
+      <div
         v-if="balanceRows.length"
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-        bordered
+        class="jg-table-region jg-table-region--wide jg-desktop-record-list transfer-table-wrap"
       >
         <t-table
           row-key="id"
@@ -393,7 +399,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           :scroll="{ x: 1300 }"
           horizontal-scroll-affixed-bottom
         />
-      </t-card>
+      </div>
       <div class="jg-mobile-record-list">
         <section
           v-for="balance in balanceRows"
@@ -412,6 +418,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <p v-else-if="hasOriginalLink && data?.originalSourceFound">当前不可发起归还，已有记录仍可查看。</p>
       <t-pagination v-if="data && !hasTransferLink && !hasOriginalLink" v-model="page" :total="data.total" :page-size="50" :show-page-size="false" @current-change="load" />
       <p v-if="data && !visibleRows.length">{{ hasTransferLink ? '互转记录不存在或当前账号无权查看。' : hasOriginalLink ? '该往来暂无归还记录。' : '当前范围暂无公司互转。' }}</p>
+      </div>
     </div>
     <article
       v-for="r in visibleRows"
@@ -472,10 +479,29 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         </t-button>
       </div>
     </article>
-    <template v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink">
-      <h3>办理前核验银行账户和流水</h3><t-select v-model="bankProject" :options="projectOptions" placeholder="选择流水所属项目或公司自有资金" aria-label="银行核验资金归属" />
-      <ContractBankVerificationPanel v-if="bankProject!==null" :project-id="bankProject" @changed="load" />
-    </template>
+    <section
+      v-if="data?.canCreate && !hasOriginalLink && !hasTransferLink"
+      class="jg-ledger-card transfer-bank-card"
+    >
+      <div class="jg-ledger-card__tabs transfer-ledger__head">
+        <h3>办理前核验银行账户和流水</h3>
+      </div>
+      <div class="transfer-bank-card__body">
+        <div class="transfer-bank-card__select">
+          <t-select
+            v-model="bankProject"
+            :options="projectOptions"
+            placeholder="选择流水所属项目或公司自有资金"
+            aria-label="银行核验资金归属"
+          />
+        </div>
+        <ContractBankVerificationPanel
+          v-if="bankProject !== null"
+          :project-id="bankProject"
+          @changed="load"
+        />
+      </div>
+    </section>
     <t-drawer v-if="!!mode" :visible="true" header="公司互转办理" size="90%" :footer="false" :close-on-overlay-click="false" @close="mode='';password=''">
       <t-alert v-if="error" theme="error" :message="error" />
       <t-form label-align="top">
@@ -534,17 +560,31 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   </section>
 </template>
 <style scoped>
-.company-transfer-page { display: grid; gap: var(--jg-space-lg); min-width: 0; }
-.transfer-ledger, .transfer-balances { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.company-transfer-page { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-ledger { display: grid; min-width: 0; }
+.transfer-ledger__head { justify-content: space-between; min-height: 44px; }
+.transfer-ledger__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.transfer-ledger__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); min-width: 0; }
+.transfer-notice { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.transfer-table-wrap { border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); }
+.transfer-ledger :deep(.t-table th) { background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
+.transfer-ledger :deep(.t-table td) { font-size: var(--jg-font-size-body); }
+.transfer-balances { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .transfer-ledger :is(h3, h4, p) { margin: 0; }
+.transfer-ledger h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .transfer-balances + .transfer-balances { margin-top: var(--jg-space-md); }
-.transfer-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-sm); }
-.transfer-filters label { display: grid; gap: var(--jg-space-xs); min-width: 0; font-size: var(--jg-font-size-meta); }
+.transfer-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--jg-space-md); }
+.transfer-filters label { display: grid; gap: var(--jg-space-xs); width: 220px; max-width: 100%; min-width: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.transfer-bank-card { display: grid; min-width: 0; }
+.transfer-bank-card h3 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.transfer-bank-card__body { padding: var(--jg-space-md); display: grid; gap: var(--jg-space-md); }
+.transfer-bank-card__select { width: 320px; max-width: 100%; }
 .transfer-row-heading, .transfer-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
 .transfer-row-actions { margin-top: var(--jg-space-md); }
 @media (max-width: 720px) {
-  .transfer-filters { grid-template-columns: 1fr; }
+  .transfer-filters label,
+  .transfer-bank-card__select { width: 100%; }
 }
 .transfer-hint {color:var(--jg-text-secondary);font-size:var(--jg-font-size-sm);margin:0;}
 .transfer-row {

@@ -8481,7 +8481,6 @@
             "normalizedPath": "/payment-executions/recorded-items",
             "normalizedKey": "GET /payment-executions/recorded-items",
             "productionConsumers": [
-              "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
               "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
             ]
           }

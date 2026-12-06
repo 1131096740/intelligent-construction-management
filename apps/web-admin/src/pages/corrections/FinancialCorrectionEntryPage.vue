@@ -60,71 +60,230 @@ function open(action: { path: string; enabled: boolean }) {
 </script>
 
 <template>
-  <section class="correction-entry jg-responsive-flow">
-    <BusinessPageHeader title="更正中心" description="按原单类型、状态和岗位找到对应的更正入口。" />
+  <section class="correction-entry jg-responsive-ledger">
+    <BusinessPageHeader title="单据纠错中心" />
 
-    <t-card class="correction-entry__panel">
-      <t-form label-align="top" @submit="search">
-        <div class="correction-entry__filters">
-          <label>
-            <span>单据类型</span>
-            <t-select v-model="type" :options="types" />
-          </label>
-          <label>
-            <span>业务单号</span>
-            <t-input v-model="businessId" placeholder="输入原业务单号" />
-          </label>
+    <section class="jg-ledger-card correction-entry__card">
+      <div class="jg-ledger-card__tabs correction-entry__head">
+        <h2>查询原单与办理路径</h2>
+        <span class="correction-entry__head-note">按原单类型、状态和岗位定位对应的更正入口；正式更正保留原单和历史事实</span>
+      </div>
+
+      <t-form
+        class="jg-ledger-card__toolbar correction-entry__toolbar"
+        label-align="top"
+        :colon="false"
+        @submit="search"
+      >
+        <div class="correction-entry__query-row">
+          <t-form-item
+            class="correction-entry__type-field"
+            label="单据类型"
+          >
+            <t-select
+              v-model="type"
+              :options="types"
+            />
+          </t-form-item>
+          <t-form-item
+            class="correction-entry__id-field"
+            label="业务单号"
+          >
+            <t-input
+              v-model="businessId"
+              placeholder="输入原业务单号，例如 FK-202612-019"
+              clearable
+            />
+          </t-form-item>
+          <div class="correction-entry__submit-wrap">
+            <t-button
+              type="submit"
+              theme="primary"
+              size="medium"
+              :loading="loading"
+            >
+              查询原单
+            </t-button>
+          </div>
         </div>
-        <t-button type="submit" theme="primary" :loading="loading">查询原单</t-button>
       </t-form>
-      <t-alert v-if="error" class="correction-entry__feedback" theme="error" :message="error" />
-    </t-card>
 
-    <t-card class="correction-entry__panel">
-      <template #title><h2>办理路径</h2></template>
-      <template v-if="capability">
-        <div class="correction-entry__title">
-          <strong>{{ capability.title }}</strong>
-          <t-tag variant="light">{{ capability.status }}</t-tag>
+      <div class="correction-entry__body">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+
+        <div
+          v-if="capability"
+          class="correction-entry__result"
+        >
+          <div class="correction-entry__title">
+            <strong>{{ capability.title }}</strong>
+            <t-tag
+              size="small"
+              variant="light"
+              theme="primary"
+            >
+              {{ capability.status }}
+            </t-tag>
+          </div>
+          <p class="correction-entry__guidance">{{ capability.guidance }}</p>
+          <ul
+            v-if="capability.actions.length"
+            class="correction-entry__actions"
+          >
+            <li
+              v-for="action in capability.actions"
+              :key="action.key"
+            >
+              <t-button
+                size="small"
+                :theme="action.enabled ? 'primary' : 'default'"
+                :variant="action.enabled ? 'base' : 'outline'"
+                :disabled="!action.enabled"
+                @click="open(action)"
+              >
+                {{ action.label }}
+              </t-button>
+              <span v-if="action.reason">{{ action.reason }}</span>
+            </li>
+          </ul>
+          <p
+            v-else
+            class="correction-entry__muted"
+          >
+            当前状态没有可执行的更正动作，请从原单据查看处理进度。
+          </p>
         </div>
-        <p>{{ capability.guidance }}</p>
-        <ul v-if="capability.actions.length" class="correction-entry__actions">
-          <li v-for="action in capability.actions" :key="action.key">
-            <t-button :disabled="!action.enabled" @click="open(action)">{{ action.label }}</t-button>
-            <span v-if="action.reason">{{ action.reason }}</span>
-          </li>
-        </ul>
-        <t-alert v-else theme="info" message="当前状态没有可执行的更正动作，请从原单据查看处理进度。" />
-      </template>
-      <t-alert
-        v-else
-        theme="info"
-        message="查询后显示当前单据可办理的补偿或更正入口。正式更正保留原单和历史事实。"
-      />
-    </t-card>
+
+        <div
+          v-else
+          class="correction-entry__guide"
+        >
+          <p class="correction-entry__muted">
+            查询后显示当前单据可办理的补偿或更正入口。正式更正保留原单和历史事实，以下为常见纠错场景：
+          </p>
+          <div class="correction-entry__guide-grid">
+            <article class="correction-entry__guide-item">
+              <strong>付款申请</strong>
+              <p>未付款前可退回或作废重提；已批待付调整需按原单状态走补偿路径。</p>
+            </article>
+            <article class="correction-entry__guide-item">
+              <strong>已确认实付</strong>
+              <p>已出款事实不可直接覆盖，可在此发起退款登记、红冲或重归类补录。</p>
+            </article>
+            <article class="correction-entry__guide-item">
+              <strong>已签结算</strong>
+              <p>已确认结算单保留原定稿记录，差额调整通过补充结算或更正审批入账。</p>
+            </article>
+            <article class="correction-entry__guide-item">
+              <strong>已签合同</strong>
+              <p>归档合同不可直接覆写，金额、条款或相对方调整通过补充变更协议办理。</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
   </section>
 </template>
 
 <style scoped>
 .correction-entry {
   display: grid;
-  gap: var(--jg-space-lg);
-  max-width: var(--jg-layout-form-max-width);
+  gap: var(--jg-space-md);
+  min-width: 0;
 }
 
-.correction-entry__panel { min-width: 0; }
-.correction-entry__panel h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
-.correction-entry__filters {
+.correction-entry__card {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-md);
+  min-width: 0;
 }
-.correction-entry__filters label { display: grid; gap: var(--jg-space-xs); min-width: 0; }
-.correction-entry__feedback { margin-top: var(--jg-space-md); }
+
+.correction-entry__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: var(--jg-space-sm);
+}
+
+.correction-entry__head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.correction-entry__head-note,
+.correction-entry__muted {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.correction-entry__toolbar {
+  padding: var(--jg-space-md);
+}
+
+.correction-entry__query-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--jg-space-md);
+  width: 100%;
+}
+
+.correction-entry__type-field {
+  width: 220px;
+  margin-bottom: 0;
+}
+
+.correction-entry__id-field {
+  flex: 1 1 280px;
+  max-width: 440px;
+  margin-bottom: 0;
+}
+
+.correction-entry__submit-wrap {
+  padding-bottom: 1px;
+}
+
+.correction-entry__body {
+  padding: var(--jg-space-md);
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.correction-entry__result {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.correction-entry__guidance {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+}
+
 .correction-entry__title,
-.correction-entry__actions li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
-.correction-entry__title strong { overflow-wrap: anywhere; }
+.correction-entry__actions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.correction-entry__title strong {
+  overflow-wrap: anywhere;
+  font-size: var(--jg-font-size-section-title);
+  color: var(--jg-color-text-primary);
+}
+
 .correction-entry__actions {
   display: grid;
   gap: var(--jg-space-sm);
@@ -132,9 +291,61 @@ function open(action: { path: string; enabled: boolean }) {
   padding: 0;
   list-style: none;
 }
-.correction-entry__actions span { color: var(--jg-color-text-secondary); }
 
-@container jg-page (max-width: 620px) {
-  .correction-entry__filters { grid-template-columns: minmax(0, 1fr); }
+.correction-entry__actions span {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.correction-entry__guide {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.correction-entry__guide-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+}
+
+.correction-entry__guide-item {
+  display: grid;
+  gap: 6px;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.correction-entry__guide-item strong {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.correction-entry__guide-item p {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  line-height: 1.5;
+}
+
+@media (max-width: 1080px) {
+  .correction-entry__guide-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .correction-entry__type-field,
+  .correction-entry__id-field,
+  .correction-entry__submit-wrap {
+    width: 100%;
+    max-width: none;
+  }
+
+  .correction-entry__guide-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

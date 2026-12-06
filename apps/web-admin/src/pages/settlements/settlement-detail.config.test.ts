@@ -97,11 +97,10 @@ describe("settlement detail page configuration", () => {
     }], "最终结算文件生成失败")).toBe("failed");
   });
 
-  it("shows settlement detail metadata tied to contract and terms versions", () => {
+  it("shows settlement detail metadata tied to contract version", () => {
     expect(settlementDetailMeta.map((item) => item.label)).toEqual([
       "当前状态",
       "关联合同版本",
-      "付款条款版本",
       "结算期间",
       "责任部门",
       "下一步动作"
@@ -223,14 +222,14 @@ describe("settlement detail page configuration", () => {
 
   it("renders the frozen tax fact summary once in the overview", () => {
     const source = readFileSync(new URL("./SettlementDetailPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("税务事实快照");
+    expect(source).toContain("开票与税率信息");
     expect(source).toContain("settlementTaxFactSummaryView");
-    expect(source.match(/税务事实快照/gu)).toHaveLength(1);
+    expect(source.match(/开票与税率信息/gu)).toHaveLength(1);
   });
 
   it("blocks payment request creation before settlement effectiveness", () => {
     expect(settlementPaymentBlockMessage).toBe(
-      "结算尚未生效，暂不可创建付款申请；付款比例和账期按绑定的付款条款版本执行。"
+      "结算尚未生效，暂不可创建付款申请；付款比例和账期按关联合同的付款约定执行。"
     );
   });
 

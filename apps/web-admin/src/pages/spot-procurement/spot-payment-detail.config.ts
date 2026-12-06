@@ -142,7 +142,7 @@ export function spotPaymentCurrentTaskPresentation(input: {
   switch (currentTask.key) {
     case "complete_payment_draft": {
       const actions: SpotPaymentCurrentTaskAction[] = [];
-      if (enabledAction("edit_draft")) actions.push(action("edit_draft", "编辑 A5 付款草稿", "normal"));
+      if (enabledAction("edit_draft")) actions.push(action("edit_draft", "编辑付款草稿", "normal"));
       if (enabledAction("submit_approval")) actions.push(action("submit_approval", "提交付款审批"));
       return {
         title: "补全付款信息并提交",

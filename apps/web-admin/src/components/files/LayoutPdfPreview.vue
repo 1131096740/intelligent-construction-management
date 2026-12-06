@@ -1,29 +1,40 @@
 <template>
   <section
     class="pdf-preview"
-    :class="{ 'pdf-preview--zoomable': allowZoom }"
+    :class="{ 'pdf-preview--zoomable': allowZoom, 'pdf-preview--full-height': fullHeight }"
     :data-pdf-source="url"
     :aria-label="`${previewLabel} PDF 预览`"
   >
     <div class="pdf-controls">
-      <t-button
-        size="small"
-        :disabled="busy || pageNumber <= 1"
-        @click="showPage(pageNumber - 1)"
-      >
-        上一页
-      </t-button>
-      <span>第 {{ pageNumber }} 页 / 共 {{ pageCount }} 页</span>
-      <t-button
-        size="small"
-        :disabled="busy || pageNumber >= pageCount"
-        @click="showPage(pageNumber + 1)"
-      >
-        下一页
-      </t-button>
-      <template v-if="allowZoom">
+      <div class="pdf-pagination">
         <t-button
           size="small"
+          :theme="fullHeight ? 'default' : 'primary'"
+          :variant="fullHeight ? 'outline' : 'base'"
+          :disabled="busy || pageNumber <= 1"
+          @click="showPage(pageNumber - 1)"
+        >
+          上一页
+        </t-button>
+        <span>第 {{ pageNumber }} 页 / 共 {{ pageCount }} 页</span>
+        <t-button
+          size="small"
+          :theme="fullHeight ? 'default' : 'primary'"
+          :variant="fullHeight ? 'outline' : 'base'"
+          :disabled="busy || pageNumber >= pageCount"
+          @click="showPage(pageNumber + 1)"
+        >
+          下一页
+        </t-button>
+      </div>
+      <div
+        v-if="allowZoom"
+        class="pdf-zoom"
+      >
+        <t-button
+          size="small"
+          :theme="fullHeight ? 'default' : 'primary'"
+          :variant="fullHeight ? 'outline' : 'base'"
           :disabled="busy || !renderedPage || renderedScale <= 0.2"
           @click="changeZoom(-0.25)"
         >
@@ -37,6 +48,8 @@
         </span>
         <t-button
           size="small"
+          :theme="fullHeight ? 'default' : 'primary'"
+          :variant="fullHeight ? 'outline' : 'base'"
           :disabled="busy || !renderedPage || renderedScale >= 3"
           @click="changeZoom(0.25)"
         >
@@ -44,12 +57,14 @@
         </t-button>
         <t-button
           size="small"
+          :theme="fullHeight ? 'default' : 'primary'"
+          :variant="fullHeight ? 'outline' : 'base'"
           :disabled="busy || !renderedPage"
           @click="fitPage"
         >
           适宽
         </t-button>
-      </template>
+      </div>
     </div>
     <p
       v-if="busy"
@@ -65,6 +80,8 @@
     <div
       ref="shell"
       class="pdf-canvas-shell"
+      :tabindex="fullHeight ? 0 : undefined"
+      :aria-label="fullHeight ? 'PDF 页面' : undefined"
     >
       <canvas
         ref="canvas"
@@ -84,11 +101,11 @@
 
 <script setup lang="ts">
 import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
-const props = withDefaults(defineProps<{ url: string; contextLabel?: string; allowZoom?: boolean }>(), {
-  contextLabel: "版式样张", allowZoom: false
+const props = withDefaults(defineProps<{ url: string; contextLabel?: string; allowZoom?: boolean; fullHeight?: boolean }>(), {
+  contextLabel: "版式样张", allowZoom: false, fullHeight: false
 });
 const previewLabel = computed(() => props.contextLabel.trim() || "版式样张");
 const zoomMode = ref<"fit" | "manual">("fit");
@@ -107,6 +124,8 @@ let document: PDFDocumentProxy | undefined;
 let renderTask: RenderTask | undefined;
 let generation = 0;
 let renderGeneration = 0;
+let observer: ResizeObserver | undefined;
+let renderedWidth = 0;
 
 function release() {
   generation += 1;
@@ -177,9 +196,11 @@ async function showPage(number: number) {
     const [, text] = await Promise.all([task.promise, page.getTextContent()]);
     if (current !== renderGeneration || pdf !== document) return;
     pageText.value = text.items.flatMap((item) => "str" in item ? [item.str] : []).join(" ");
+    if (pageNumber.value !== number) shell.value?.scrollTo(0, 0);
     pageNumber.value = number;
     renderedPage.value = number;
     renderedScale.value = scale;
+    renderedWidth = width;
     busy.value = false;
   } catch {
     if (current !== renderGeneration || pdf !== document) return;
@@ -199,14 +220,35 @@ function fitPage() {
   void showPage(renderedPage.value);
 }
 watch(() => props.url, () => void load(), { immediate: true, flush: "post" });
-onBeforeUnmount(release);
+onMounted(() => {
+  if (!props.fullHeight || !shell.value) return;
+  observer = new ResizeObserver(() => {
+    if (zoomMode.value === "fit" && !busy.value && shell.value?.clientWidth !== renderedWidth) {
+      void showPage(pageNumber.value);
+    }
+  });
+  observer.observe(shell.value);
+});
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  release();
+});
 </script>
 
 <style scoped>
 .pdf-preview { min-width: 0; }
 .pdf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); margin-bottom: var(--jg-space-sm); }
-.pdf-canvas-shell { max-height: 65vh; overflow: auto; background: var(--jg-color-bg-muted); }
-.pdf-canvas-shell canvas { display: block; margin: auto; max-width: 100%; }
+.pdf-pagination, .pdf-zoom { display: flex; align-items: center; gap: var(--jg-space-sm); }
+.pdf-canvas-shell { max-height: 65vh; overflow: auto; background: var(--jg-color-bg-document-tray); padding: var(--jg-space-md); border-radius: var(--jg-radius-panel); }
+.pdf-canvas-shell canvas { display: block; margin: auto; max-width: 100%; background: var(--jg-color-bg-surface); }
 .pdf-preview--zoomable .pdf-canvas-shell canvas { max-width: none; }
+.pdf-preview--full-height { display: flex; flex-direction: column; height: 100%; }
+.pdf-preview--full-height .pdf-controls { justify-content: center; }
+.pdf-preview--full-height .pdf-canvas-shell { flex: 1; min-width: 0; min-height: 0; max-height: none; overscroll-behavior: contain; }
+.pdf-preview--full-height .pdf-canvas-shell canvas { background: var(--jg-color-bg-surface); }
+.pdf-preview--full-height details[open] { max-height: 25%; overflow: auto; }
+@media (width <= 620px) {
+  .pdf-preview--full-height .pdf-controls { flex-direction: column; }
+}
 .pdf-page-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

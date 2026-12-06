@@ -1,20 +1,22 @@
 <template>
-  <main class="account-page">
-    <section class="account-panel">
-      <div class="account-area">
-        <span>建工智管</span>
-        <span aria-hidden="true">／</span>
-        <span>{{ area }}</span>
-      </div>
-      <header class="account-heading">
-        <h1>{{ title }}</h1>
-        <p v-if="description">{{ description }}</p>
-      </header>
-      <slot />
-      <div v-if="showBack" class="account-actions account-back">
-        <router-link class="account-link" to="/login">返回登录</router-link>
-      </div>
-    </section>
+  <main :class="['account-page', { 'account-page--plain': !showBackground }]">
+    <div class="account-center">
+      <section class="account-panel">
+        <div class="account-area">
+          <span class="account-brand">建工智管</span>
+          <span class="account-sep" aria-hidden="true">/</span>
+          <span>{{ area }}</span>
+        </div>
+        <header class="account-heading">
+          <h1>{{ title }}</h1>
+          <p v-if="description">{{ description }}</p>
+        </header>
+        <slot />
+        <div v-if="showBack" class="account-actions account-back">
+          <router-link class="account-link" to="/login">返回登录</router-link>
+        </div>
+      </section>
+    </div>
     <SiteFilingFooter v-if="showFiling" />
   </main>
 </template>
@@ -28,7 +30,8 @@ withDefaults(defineProps<{
   description?: string;
   showBack?: boolean;
   showFiling?: boolean;
-}>(), { showBack: true, showFiling: true });
+  showBackground?: boolean;
+}>(), { showBack: true, showFiling: true, showBackground: true });
 </script>
 
 <style scoped>
@@ -37,61 +40,98 @@ withDefaults(defineProps<{
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--jg-bg-panel);
+  background-color: var(--jg-bg-page);
+  background-image: url("/images/auth-background.png");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
   color: var(--jg-text-strong);
 }
 
-.account-panel {
-  width: min(100%, 464px);
-  margin: 0 auto;
-  padding: var(--jg-space-lg) var(--jg-space-lg) var(--jg-space-xxl);
-  box-sizing: border-box;
+.account-page--plain {
+  background-image: none;
+}
+
+.account-center {
   flex: 1 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.account-panel {
+  width: min(100%, 420px);
+  padding: 32px 32px 28px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--jg-bg-panel) 92%, transparent);
+  border: 1px solid var(--jg-border);
+  border-radius: var(--jg-radius-lg);
+  backdrop-filter: blur(10px);
+}
+
+.account-page :deep(.site-filing-footer) {
+  background: color-mix(in srgb, var(--jg-bg-panel) 82%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 .account-area {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-  padding-bottom: var(--jg-space-xl);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--jg-border);
   color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: 13px;
+}
+
+.account-brand {
+  color: var(--jg-brand);
+  font-weight: 600;
+}
+
+.account-sep {
+  color: var(--jg-border);
 }
 
 .account-heading {
-  margin: var(--jg-space-lg) 0 var(--jg-space-xl);
+  margin: 18px 0 20px;
 }
 
 .account-heading h1 {
   margin: 0;
-  font-size: var(--jg-font-size-page-title);
-  line-height: var(--jg-line-height-title);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--jg-text-strong);
 }
 
 .account-heading p {
-  margin: var(--jg-space-sm) 0 0;
+  margin: 6px 0 0;
   color: var(--jg-text-secondary);
+  font-size: 13px;
 }
 
 :deep(.account-form) {
   display: grid;
   min-width: 0;
-  gap: var(--jg-space-md);
+  gap: 14px;
 }
 
 :deep(.account-form p) {
   margin: 0;
+  font-size: 13px;
+  color: var(--jg-text-secondary);
   overflow-wrap: anywhere;
 }
 
 :deep(.account-field) {
   display: grid;
   min-width: 0;
-  gap: var(--jg-space-xs);
-  color: var(--jg-text-main);
-  font-size: var(--jg-font-size-meta);
+  gap: 6px;
+  color: var(--jg-text-strong);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .account-actions,
@@ -99,12 +139,15 @@ withDefaults(defineProps<{
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--jg-space-sm);
+  gap: 10px;
 }
 
 .account-back,
 :deep(.account-back) {
-  margin-top: var(--jg-space-md);
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--jg-border);
+  justify-content: space-between;
 }
 
 .account-link,
@@ -112,18 +155,15 @@ withDefaults(defineProps<{
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  min-height: var(--jg-layout-control-min-height);
-  padding: 0 var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  color: var(--jg-text-main);
-  font-size: var(--jg-font-size-body);
+  min-height: 32px;
+  padding: 0 4px;
+  color: var(--jg-brand);
+  font-size: 13px;
   text-decoration: none;
 }
 
 .account-link:hover,
 :deep(.account-link:hover) {
-  border-color: var(--jg-color-border-strong);
-  background: var(--jg-bg-muted);
+  text-decoration: underline;
 }
 </style>

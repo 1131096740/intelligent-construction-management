@@ -244,14 +244,6 @@ async function submit(proposal: FundTransferCommand | null) {
       >
         公司转公共现金
       </t-button>
-      <t-button
-        variant="outline"
-        :disabled="busy"
-        :loading="loading"
-        @click="load"
-      >
-        刷新转款记录
-      </t-button>
     </div>
     <t-alert
       v-if="!storageReady && actorId"

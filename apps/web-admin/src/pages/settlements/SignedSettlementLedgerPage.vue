@@ -176,131 +176,142 @@ onMounted(async () => {
 </script>
 
 <template>
-  <JgWorkbenchShell title="结算台账" description="查询主管已复核的结算记录。">
+  <JgWorkbenchShell title="结算台账">
     <template #actions>
-      <t-button variant="outline" :disabled="loading || !result || Boolean(error)" @click="showExport = true">
+      <t-button variant="outline" size="small" :disabled="loading || !result || Boolean(error)" @click="showExport = true">
         导出当前筛选
       </t-button>
     </template>
 
-    <template #filters>
-      <form aria-label="结算查询" class="ledger-search" @submit.prevent="search">
-        <div class="ledger-search__bar">
-          <t-input
-            v-model="filters.keyword"
-            aria-label="关键词"
-            placeholder="结算编号、合同或业务双方"
-            clearable
-          />
-          <t-button type="submit" :loading="loading">查询</t-button>
-          <t-button
-            variant="outline"
-            aria-controls="signed-ledger-filters"
-            :aria-expanded="showFilters"
-            @click="showFilters = !showFilters"
-          >
-            {{ showFilters ? "收起筛选" : "筛选" }}
-          </t-button>
-          <t-button variant="text" :disabled="!result" @click="showColumns = !showColumns">
-            {{ showColumns ? "收起列设置" : "列设置" }}
-          </t-button>
-        </div>
-        <div v-show="showFilters" id="signed-ledger-filters" class="ledger-filters">
-          <label>
-            项目
-            <t-select v-model="filters.projectId" :options="[{ label: '全部授权项目', value: '' }, ...projectOptions]" />
-          </label>
-          <label>
-            开始日期
-            <t-date-picker v-model="filters.dateFrom" value-type="YYYY-MM-DD" clearable />
-          </label>
-          <label>
-            结束日期
-            <t-date-picker v-model="filters.dateTo" value-type="YYYY-MM-DD" clearable />
-          </label>
-          <label>
-            排序
-            <t-select v-model="filters.sort" :options="sortOptions" />
-          </label>
-        </div>
-      </form>
-      <div v-if="exportFilters.length" class="ledger-search__bar applied-filters" aria-label="当前筛选">
-        <t-tag v-for="filter in exportFilters" :key="filter.label" variant="outline">
-          {{ filter.label }} · {{ filter.value }}
-        </t-tag>
+    <section class="jg-ledger-card signed-settlement-ledger-card">
+      <div class="jg-ledger-card__tabs signed-ledger-head">
+        <span class="signed-ledger-head__title">已复核结算记录</span>
+        <span class="signed-ledger-head__count">共 {{ result?.meta.total ?? 0 }} 条</span>
       </div>
-      <BusinessFeedback v-if="projectError" state="info" title="项目筛选暂不可用" :description="projectError" />
-      <LedgerColumnSettings
-        v-if="showColumns"
-        :columns="columnOptions"
-        :visible-column-keys="visibleKeys"
-        :column-order="columnOrder"
-        :column-widths="widths"
-        @update:visible-column-keys="updatePreferences($event)"
-        @update:column-order="updatePreferences(visibleKeys, $event)"
-        @update:column-widths="updatePreferences(visibleKeys, columnOrder, $event)"
-      />
-    </template>
 
-    <BusinessFeedback v-if="error" state="error" title="结算台账读取失败" :description="error" action-label="重试" @action="search" />
-    <template v-else>
-      <div class="jg-table-region jg-desktop-record-list">
-        <t-table row-key="id" size="small" table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading">
-          <template #amountYuan="{ row }"><span class="ledger-amount">{{ row.amount }}</span></template>
-          <template #operation="{ row }">
-            <RouterLink :to="originalRoute(row)" class="ledger-original-link">查看原单</RouterLink>
-          </template>
-          <template #empty>当前条件下暂无已复核结算</template>
-        </t-table>
-      </div>
-      <div class="jg-mobile-record-list" :aria-busy="loading">
-        <BusinessFeedback v-if="loading" state="loading" title="正在读取结算台账" description="" />
-        <EmptyBusinessState
-          v-else-if="!result?.rows.length"
-          title="当前条件下暂无已复核结算"
-          description="可以调整筛选条件后重新查询。"
+      <div class="jg-ledger-card__toolbar">
+        <form aria-label="结算查询" class="ledger-search" @submit.prevent="search">
+          <div class="ledger-search__bar">
+            <t-input
+              v-model="filters.keyword"
+              size="small"
+              aria-label="关键词"
+              placeholder="结算编号、合同或业务双方"
+              clearable
+            />
+            <t-button type="submit" theme="primary" size="small" :loading="loading">查询</t-button>
+            <t-button
+              variant="outline"
+              size="small"
+              aria-controls="signed-ledger-filters"
+              :aria-expanded="showFilters"
+              @click="showFilters = !showFilters"
+            >
+              {{ showFilters ? "收起筛选" : "筛选" }}
+            </t-button>
+            <t-button variant="text" size="small" :disabled="!result" @click="showColumns = !showColumns">
+              {{ showColumns ? "收起列设置" : "列设置" }}
+            </t-button>
+          </div>
+          <div v-show="showFilters" id="signed-ledger-filters" class="ledger-filters">
+            <label>
+              <span>项目</span>
+              <t-select v-model="filters.projectId" size="small" :options="[{ label: '全部授权项目', value: '' }, ...projectOptions]" />
+            </label>
+            <label>
+              <span>开始日期</span>
+              <t-date-picker v-model="filters.dateFrom" size="small" value-type="YYYY-MM-DD" clearable />
+            </label>
+            <label>
+              <span>结束日期</span>
+              <t-date-picker v-model="filters.dateTo" size="small" value-type="YYYY-MM-DD" clearable />
+            </label>
+            <label>
+              <span>排序</span>
+              <t-select v-model="filters.sort" size="small" :options="sortOptions" />
+            </label>
+          </div>
+        </form>
+        <div v-if="exportFilters.length" class="ledger-search__bar applied-filters" aria-label="当前筛选">
+          <t-tag v-for="filter in exportFilters" :key="filter.label" size="small" variant="outline">
+            {{ filter.label }} · {{ filter.value }}
+          </t-tag>
+        </div>
+        <BusinessFeedback v-if="projectError" state="info" title="项目筛选暂不可用" :description="projectError" />
+        <LedgerColumnSettings
+          v-if="showColumns"
+          :columns="columnOptions"
+          :visible-column-keys="visibleKeys"
+          :column-order="columnOrder"
+          :column-widths="widths"
+          @update:visible-column-keys="updatePreferences($event)"
+          @update:column-order="updatePreferences(visibleKeys, $event)"
+          @update:column-widths="updatePreferences(visibleKeys, columnOrder, $event)"
         />
-        <t-table
-          v-else
-          class="ledger-compact"
-          aria-label="已复核结算"
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="compactColumns"
-          :data="result.rows"
-        >
-          <template #settlementNo="{ row }">
-            <strong>{{ row.settlementNo }}</strong>
-            <span v-if="showContract && row.contractName" class="ledger-compact__contract">{{ row.contractName }}</span>
-            <details v-if="detailColumns.length" class="ledger-compact__details">
-              <summary>台账字段</summary>
-              <dl>
-                <div v-for="column in detailColumns" :key="column.colKey">
-                  <dt>{{ column.title }}</dt>
-                  <dd>{{ row[column.colKey as keyof SignedSettlementLedgerRow] ?? "—" }}</dd>
-                </div>
-              </dl>
-            </details>
-          </template>
-          <template #amountYuan="{ row }">
-            <span class="ledger-amount">{{ row.amount }}</span>
-            <span v-if="showStatus" class="ledger-compact__status">{{ row.statusLabel }}</span>
-            <RouterLink v-if="canOpenOriginal" :to="originalRoute(row)" class="ledger-original-link">
-              查看原单
-            </RouterLink>
-          </template>
-        </t-table>
       </div>
-      <t-pagination
-        v-if="result && result.meta.totalPages > 1"
-        :current="result.meta.page"
-        :total="result.meta.total"
-        :page-size="result.meta.pageSize"
-        :show-page-size="false"
-        @current-change="load($event)"
-      />
-    </template>
+
+      <BusinessFeedback v-if="error" state="error" title="结算台账读取失败" :description="error" action-label="重试" @action="search" />
+      <template v-else>
+        <div class="jg-table-region jg-desktop-record-list">
+          <t-table row-key="id" size="small" hover table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading">
+            <template #settlementNo="{ row }"><span class="jg-mono-code">{{ row.settlementNo }}</span></template>
+            <template #amountYuan="{ row }"><span class="ledger-amount">{{ row.amount }}</span></template>
+            <template #operation="{ row }">
+              <RouterLink :to="originalRoute(row)" class="ledger-original-link">查看原单</RouterLink>
+            </template>
+            <template #empty>当前条件下暂无已复核结算</template>
+          </t-table>
+        </div>
+        <div class="jg-mobile-record-list signed-mobile-list" :aria-busy="loading">
+          <BusinessFeedback v-if="loading" state="loading" title="正在读取结算台账" description="" />
+          <EmptyBusinessState
+            v-else-if="!result?.rows.length"
+            title="当前条件下暂无已复核结算"
+            description="可以调整筛选条件后重新查询。"
+          />
+          <t-table
+            v-else
+            class="ledger-compact"
+            aria-label="已复核结算"
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="compactColumns"
+            :data="result.rows"
+          >
+            <template #settlementNo="{ row }">
+              <strong class="jg-mono-code">{{ row.settlementNo }}</strong>
+              <span v-if="showContract && row.contractName" class="ledger-compact__contract">{{ row.contractName }}</span>
+              <details v-if="detailColumns.length" class="ledger-compact__details">
+                <summary>台账字段</summary>
+                <dl>
+                  <div v-for="column in detailColumns" :key="column.colKey">
+                    <dt>{{ column.title }}</dt>
+                    <dd>{{ row[column.colKey as keyof SignedSettlementLedgerRow] ?? "—" }}</dd>
+                  </div>
+                </dl>
+              </details>
+            </template>
+            <template #amountYuan="{ row }">
+              <span class="ledger-amount">{{ row.amount }}</span>
+              <span v-if="showStatus" class="ledger-compact__status">{{ row.statusLabel }}</span>
+              <RouterLink v-if="canOpenOriginal" :to="originalRoute(row)" class="ledger-original-link">
+                查看原单
+              </RouterLink>
+            </template>
+          </t-table>
+        </div>
+        <div v-if="result && result.meta.totalPages > 1" class="signed-ledger-pagination">
+          <t-pagination
+            :current="result.meta.page"
+            :total="result.meta.total"
+            :page-size="result.meta.pageSize"
+            :show-page-size="false"
+            @current-change="load($event)"
+          />
+        </div>
+      </template>
+    </section>
 
     <LedgerExportDialog
       v-model:visible="showExport"
@@ -316,16 +327,33 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.signed-settlement-ledger-card { overflow: hidden; }
+.signed-ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+.signed-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
+.signed-ledger-head__count { font-size: 12px; color: var(--jg-text-secondary); font-variant-numeric: tabular-nums; }
+.signed-mobile-list { padding: 12px; }
+.signed-ledger-pagination {
+  padding: 12px 16px;
+  border-top: 1px solid var(--jg-border);
+  display: flex;
+  justify-content: flex-end;
+}
+
 .ledger-search {
   display: grid;
-  gap: var(--jg-space-md);
+  gap: var(--jg-space-sm);
 }
 
 .ledger-search__bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--jg-space-sm);
+  gap: 8px;
 }
 
 .ledger-search__bar :deep(.t-input__wrap) {
@@ -334,20 +362,25 @@ onMounted(async () => {
 }
 
 .applied-filters {
-  margin-top: var(--jg-space-sm);
+  margin-top: 8px;
 }
 
 .ledger-filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   align-items: end;
-  gap: var(--jg-space-md);
+  gap: 10px 12px;
 }
 
 .ledger-filters label {
   display: grid;
-  gap: var(--jg-space-xs);
+  gap: 4px;
   min-width: 0;
+}
+
+.ledger-filters label > span {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
 }
 
 .ledger-compact :deep(table) {

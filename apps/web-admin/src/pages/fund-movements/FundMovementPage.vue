@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
@@ -87,77 +86,78 @@ async function load() {
     loading.value = false;
   }
 }
-function showBoundaryNotice() {
-  MessagePlugin.info("资金移动确认会重新核验分腿、往来、余额和职责分离；本页不直接执行付款。");
-}
-
 onMounted(() => void load());
 </script>
 
 <template>
-  <section class="fund-movement-page">
-    <BusinessPageHeader
-      title="项目与公司资金移动"
-      description="每条资金移动按项目分腿形成经营事实；确认前会重新核验余额、往来和职责分离。"
-    >
-      <template #actions>
-        <t-button variant="outline" @click="showBoundaryNotice">查看办理边界</t-button>
-        <t-button variant="outline" :loading="loading" @click="load">刷新</t-button>
-      </template>
-    </BusinessPageHeader>
-    <router-link to="/公司互转台账">
-      办理公司互转审批及查询资金台账
-    </router-link>
+  <section class="fund-movement-page jg-responsive-ledger">
+    <BusinessPageHeader title="跨项目挪用与垫资" />
 
-    <JgResultState
-      :loading="loading"
-      :has-results="rows.length > 0"
-      :error="errorMessage"
-      empty-title="暂无资金移动"
-      empty-description="资金移动由受控来源流程产生，本页不创建银行付款事实。"
-      @retry="load"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-        :bordered="true"
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="rows"
-          :loading="loading"
-          :scroll="{ x: 980 }"
-          horizontal-scroll-affixed-bottom
-        >
-          <template #kind="{ row }">
-            {{ kindLabel(row.kind) }}
-          </template>
-          <template #scope="{ row }">
-            来源项目与受益项目已冻结（{{ row.legs.length }} 条项目腿）
-          </template>
-          <template #paymentAmountCents="{ row }">
-            {{ amount(row.paymentAmountCents) }}
-          </template>
-          <template #legs="{ row }">
-            {{ row.legs.length }} 条项目腿
-          </template>
-          <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <router-link :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}">申请归还</router-link></p></template>
-          <template #status="{ row }">
-            <JgStatusTag :label='statusLabels[row.status] ?? "待处理"' :tone="statusTone(row.status)" />
-          </template>
-          <template #createdAt="{ row }">
-            {{ dateTime(row.createdAt) }}
-          </template>
-        </t-table>
-      </t-card>
-      <BusinessMobileCards
-        :items="mobileRows"
+    <section class="jg-ledger-card movement-ledger">
+      <div class="jg-ledger-card__tabs movement-ledger__head">
+        <h2>跨项目挪用与垫资台账</h2>
+        <details class="movement-rules-toggle">
+          <summary>办理说明</summary>
+          <p>每条资金移动按项目分腿形成经营事实；确认前会重新核验分腿、往来、余额和职责分离，本页不直接执行付款。</p>
+        </details>
+      </div>
+
+      <JgResultState
         :loading="loading"
-        @open="openMovement"
-      />
-    </JgResultState>
+        :has-results="rows.length > 0"
+        :error="errorMessage"
+        empty-title="暂无资金移动"
+        empty-description="资金移动由受控来源流程产生，本页不创建银行付款事实。"
+        @retry="load"
+      >
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="rows"
+            :loading="loading"
+            :scroll="{ x: 980 }"
+            horizontal-scroll-affixed-bottom
+          >
+            <template #kind="{ row }">
+              {{ kindLabel(row.kind) }}
+            </template>
+            <template #scope="{ row }">
+              来源项目与受益项目已冻结（{{ row.legs.length }} 条项目腿）
+            </template>
+            <template #paymentAmountCents="{ row }">
+              <span class="movement-amount">{{ amount(row.paymentAmountCents) }}</span>
+            </template>
+            <template #legs="{ row }">
+              {{ row.legs.length }} 条项目腿
+            </template>
+            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <router-link class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}">申请归还</router-link></p></template>
+            <template #status="{ row }">
+              <JgStatusTag :label='statusLabels[row.status] ?? "待处理"' :tone="statusTone(row.status)" />
+            </template>
+            <template #createdAt="{ row }">
+              <span class="jg-mono-code">{{ dateTime(row.createdAt) }}</span>
+            </template>
+          </t-table>
+        </div>
+        <div class="movement-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMovement"
+          />
+        </div>
+      </JgResultState>
+
+      <footer
+        v-if="rows.length"
+        class="jg-ledger-card__footer"
+      >
+        <span>共 {{ rows.length }} 条资金移动记录</span>
+      </footer>
+    </section>
     <t-dialog
       v-if="selectedMovement"
       :visible="true"
@@ -186,9 +186,21 @@ onMounted(() => void load());
 </template>
 
 <style scoped>
-.fund-movement-page { display: grid; gap: var(--jg-space-lg); min-width: 0; }
+.fund-movement-page { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.movement-ledger__head { justify-content: space-between; flex-wrap: wrap; min-height: 44px; gap: var(--jg-space-sm); }
+.movement-ledger__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.movement-rules-toggle { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
+.movement-rules-toggle summary { cursor: pointer; user-select: none; }
+.movement-rules-toggle p { margin: var(--jg-space-xs) 0 var(--jg-space-sm); padding: var(--jg-space-xs) var(--jg-space-sm); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.movement-ledger :deep(.t-table th) { background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
+.movement-ledger :deep(.t-table td) { font-size: var(--jg-font-size-body); }
+.movement-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; color: var(--jg-color-text-primary); }
+.movement-repayment { margin: 0; font-size: var(--jg-font-size-meta); }
+.movement-link { color: var(--jg-color-brand); }
+.movement-mobile-wrap { display: none; }
 .fund-movement-page__facts { display: grid; gap: var(--jg-space-sm); margin: 0; }
 .fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }
 .fund-movement-page__facts dt { color: var(--jg-color-text-tertiary); }
 .fund-movement-page__facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
 </style>

@@ -1,3 +1,23 @@
+export function formatContractVersionLabel(value?: string | number | null): string {
+  if (value === null || value === undefined) return "原合同";
+  const text = String(value).trim();
+  if (!text || text === "-") return "-";
+  if (text === "原合同") return "原合同";
+  const match = /^(?:原合同\s*|合同\s*)?[vV]?(\d+)$/u.exec(text);
+  if (!match) return text;
+  const num = Number(match[1]);
+  if (num <= 1) return "原合同";
+  return `第 ${num - 1} 次补充协议`;
+}
+
+export function isOriginalContractVersion(value?: string | number | null): boolean {
+  if (value === null || value === undefined) return true;
+  const text = String(value).trim();
+  if (!text || text === "-" || text === "原合同") return true;
+  const match = /^(?:原合同\s*|合同\s*)?[vV]?(\d+)$/u.exec(text);
+  return Boolean(match && Number(match[1]) <= 1);
+}
+
 export function contractTypeLabel(value?: string | null) {
   return (
     {
@@ -38,6 +58,7 @@ export function templateStatusLabel(value?: string | null) {
       draft: "草稿",
       submitted: "待发布",
       published: "已发布",
+      archived: "已归档",
       stopped: "已停用",
       revoked: "已撤销",
       queued: "排队中",

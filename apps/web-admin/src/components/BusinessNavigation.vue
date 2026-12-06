@@ -1,63 +1,208 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import type { AdminNavigationGroup, AdminNavigationItem } from "../routes/route-records";
-defineProps<{ groups: AdminNavigationGroup[]; activePath: string; counts: Record<string, number> }>();
+import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
+
+defineProps<{
+  groups: AdminNavigationGroup[];
+  activePath: string;
+  counts: Record<string, number>;
+  collapsed?: boolean;
+}>();
 const emit = defineEmits<{ navigate: [path: string]; external: [item: AdminNavigationItem] }>();
+
+const collapsedGroups = ref<Record<string, boolean>>({});
+function toggleGroup(label: string) {
+  collapsedGroups.value = { ...collapsedGroups.value, [label]: !collapsedGroups.value[label] };
+}
+
+function iconForPath(path: string): JgNavIconName {
+  if (path === "/首页") return "home";
+  if (path === "/全局搜索") return "search";
+  if (path === "/审批中心") return "approval";
+  if (path === "/审批单留存" || path === "/资料库") return "archive";
+  if (path === "/项目经营" || path === "/历史经营接管" || path === "/项目花名册") return "project";
+  if (path === "/合同工作台" || path === "/历史合同接管") return "contract";
+  if (path === "/结算工作台") return "settlement";
+  if (path === "/合同模板库") return "template";
+  if (path === "/零星采购工作台" || path === "/综合采购申请") return "procurement";
+  if (path === "/费用与报销工作台" || path === "/历史费用核实入账") return "expense";
+  if (path === "/付款工作台" || path === "/其他项目付款") return "payment";
+  if (path === "/资金账户" || path === "/统一资金办理工作台" || path === "/必要费用准备" || path === "/一般争议资金") return "fund";
+  if (path === "/资金流水" || path === "/清分工作台") return "flow";
+  if (path === "/公司互转台账" || path === "/资金移动工作台" || path === "/资金执行案件") return "transfer";
+  if (path === "/更正中心") return "correction";
+  if (path === "/合同台账" || path === "/结算台账" || path === "/付款管理") return "ledger";
+  if (path === "/审计日志") return "audit";
+  if (path === "/我方公司主体" || path === "/business-parties") return "company";
+  if (path === "/员工管理" || path === "/组织权限") return "users";
+  if (path === "/系统配置") return "settings";
+  return "ledger";
+}
 </script>
 
 <template>
   <nav
     class="business-navigation"
+    :class="{ 'business-navigation--collapsed': collapsed }"
     aria-label="业务导航"
   >
     <section
       v-for="group in groups"
       :key="group.label"
     >
-      <h2>{{ group.label }}</h2>
-      <template
-        v-for="item in group.items"
-        :key="item.path"
-      >
+      <div v-if="!collapsed" class="business-navigation__group-head">
+        <h2>{{ group.label }}</h2>
         <t-button
-          v-if="item.externalAction"
+          class="business-navigation__group-toggle"
+          size="small"
           variant="text"
-          class="business-navigation__item business-navigation__external"
-          :aria-label="`${item.label}（新窗口打开）`"
-          @click="emit('external', item)"
+          :aria-expanded="!collapsedGroups[group.label]"
+          :aria-label="`${collapsedGroups[group.label] ? '展开' : '收起'}${group.label}`"
+          @click="toggleGroup(group.label)"
         >
-          <span>{{ item.label }}</span>
-          <span
-            class="business-navigation__external-icon"
-            aria-hidden="true"
-          >↗</span>
-        </t-button>
-        <router-link
-          v-else
-          :to="item.path"
-          :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
-          :aria-current="activePath === item.path ? 'page' : undefined"
-          @click="emit('navigate', item.path)"
-        >
-          <span>{{ item.label }}</span>
-          <t-badge
-            v-if="counts[item.path]"
-            :count="counts[item.path]"
-            :max-count="99"
+          <JgNavIcon
+            :class="{ 'is-open': !collapsedGroups[group.label] }"
+            class="business-navigation__chevron"
+            name="chevron-right"
+            :size="13"
           />
-        </router-link>
-      </template>
+        </t-button>
+      </div>
+      <div v-show="collapsed || !collapsedGroups[group.label]" class="business-navigation__list">
+        <template
+          v-for="item in group.items"
+          :key="item.path"
+        >
+          <t-button
+            v-if="item.externalAction"
+            variant="text"
+            class="business-navigation__item business-navigation__external"
+            :title="collapsed ? item.label : undefined"
+            :aria-label="`${item.label}（新窗口打开）`"
+            @click="emit('external', item)"
+          >
+            <span class="business-navigation__label">
+              <JgNavIcon :name="iconForPath(item.path)" :size="16" />
+              <span v-if="!collapsed">{{ item.label }}</span>
+            </span>
+            <span
+              v-if="!collapsed"
+              class="business-navigation__external-icon"
+              aria-hidden="true"
+            >↗</span>
+          </t-button>
+          <router-link
+            v-else
+            :to="item.path"
+            :title="collapsed ? item.label : undefined"
+            :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
+            :aria-current="activePath === item.path ? 'page' : undefined"
+            @click="emit('navigate', item.path)"
+          >
+            <span class="business-navigation__label">
+              <JgNavIcon :name="iconForPath(item.path)" :size="16" />
+              <span v-if="!collapsed">{{ item.label }}</span>
+            </span>
+            <t-badge
+              v-if="!collapsed && counts[item.path]"
+              :count="counts[item.path]"
+              :max-count="99"
+            />
+          </router-link>
+        </template>
+      </div>
     </section>
   </nav>
 </template>
 
 <style scoped>
-.business-navigation { padding: var(--jg-space-lg) var(--jg-space-md) var(--jg-space-xxl); }
-.business-navigation section + section { margin-top: var(--jg-space-section); }
-.business-navigation h2 { margin: 0 0 var(--jg-space-xs); padding: 0 var(--jg-space-md); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); color: var(--jg-color-text-tertiary); font-weight: var(--jg-font-weight-medium); }
-.business-navigation__item { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); width: 100%; min-height: 38px; text-align: left; padding: var(--jg-space-sm) var(--jg-space-md); border-radius: var(--jg-radius-control); white-space: normal; overflow-wrap: anywhere; text-decoration: none; color: var(--jg-color-text-secondary); }
-.business-navigation__external { border: 0; background: transparent; font: inherit; cursor: pointer; }
-.business-navigation__external-icon { flex: 0 0 auto; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
-.business-navigation__item:focus-visible { outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline); outline-offset: var(--jg-space-xs); }
-.business-navigation__item.is-active { background: var(--jg-color-bg-brand-soft); color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
-@media (max-width: 720px) { .business-navigation__item { min-height: 44px; } }
+.business-navigation {
+  padding: var(--jg-space-sm) var(--jg-space-sm) var(--jg-space-xxl);
+}
+.business-navigation section + section {
+  margin-top: var(--jg-space-sm-plus);
+  padding-top: var(--jg-space-sm-plus);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.business-navigation__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--jg-space-xs) 2px var(--jg-space-sm-plus);
+}
+.business-navigation h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.4;
+  color: var(--jg-color-text-tertiary);
+  font-weight: var(--jg-font-weight-medium);
+}
+.business-navigation__group-toggle {
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--jg-color-text-tertiary);
+}
+.business-navigation__chevron.is-open {
+  transform: rotate(90deg);
+}
+.business-navigation__list {
+  display: grid;
+  gap: 2px;
+}
+.business-navigation__item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  width: 100%;
+  min-height: 36px;
+  text-align: left;
+  padding: 6px var(--jg-space-sm-plus);
+  border-radius: var(--jg-radius-control);
+  font-size: var(--jg-font-size-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: var(--jg-color-text-secondary);
+}
+.business-navigation__external {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.business-navigation__external-icon {
+  flex: 0 0 auto;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+.business-navigation__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm-plus);
+  min-width: 0;
+}
+.business-navigation__item:hover {
+  background: var(--jg-color-bg-hover);
+  color: var(--jg-color-text-primary);
+}
+.business-navigation__item:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: 2px;
+}
+.business-navigation__item.is-active {
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-medium);
+}
+.business-navigation--collapsed .business-navigation__item {
+  justify-content: center;
+  padding: 8px 0;
+}
+@media (max-width: 720px) {
+  .business-navigation__item { min-height: 44px; }
+}
 </style>

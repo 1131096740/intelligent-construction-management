@@ -45,11 +45,6 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
       @click="open()"
     >
       匹配对上应收
-    </t-button><t-button
-      variant="text"
-      @click="load"
-    >
-      刷新待匹配
     </t-button>
     <t-alert
       v-if="error"

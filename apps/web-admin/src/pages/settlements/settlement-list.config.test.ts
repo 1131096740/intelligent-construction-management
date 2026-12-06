@@ -73,7 +73,7 @@ describe("settlement ledger page configuration", () => {
     ]);
   });
 
-  it("shows period, amount, payment terms version, and owner columns", () => {
+  it("shows period, amount, and owner columns", () => {
     expect(settlementLedgerColumns.map((column) => column.title)).toEqual([
       "合同分类",
       "结算编号",
@@ -81,7 +81,6 @@ describe("settlement ledger page configuration", () => {
       "项目",
       "结算期间",
       "结算金额",
-      "付款条款版本",
       "当前节点",
       "当前处理人",
       "停留时长",
@@ -97,7 +96,7 @@ describe("settlement ledger page configuration", () => {
       "只能从已生效合同版本创建结算",
       "结算单签字盖章并归档确认后才生效",
       "结算未生效前不可创建付款申请",
-      "历史结算绑定当时的付款条款版本"
+      "历史结算沿用当时绑定的合同版本与付款约定"
     ]);
     expect(settlementPaginationBlockReason).toContain("服务端分页");
   });

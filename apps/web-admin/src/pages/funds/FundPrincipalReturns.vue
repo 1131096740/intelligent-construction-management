@@ -274,13 +274,6 @@ function dutyName(keys: string[]) {
         </t-button>
       </div>
     </t-card>
-    <t-button
-      variant="outline"
-      :loading="loading"
-      @click="load"
-    >
-      刷新待归还账
-    </t-button>
     <p v-if="model && !visibleSources.length">
       {{ applicationId ? '当前没有可查看的归还申请。' : '当前没有可查看的垫资本金。' }}
     </p>

@@ -78,12 +78,6 @@ export interface HomeWorkItemRow extends WorkItemViewModel {
   sourceIndex: number;
 }
 
-export interface HomeSummaryItem {
-  label: string;
-  value: string;
-  tone: "default" | "primary" | "warning" | "danger" | "success";
-}
-
 export function toWorkbenchCards(
   summary: WorkbenchSummaryReadModel | null | undefined
 ): WorkbenchCardViewModel[] {
@@ -196,20 +190,6 @@ export function toHomeActionGroups(
   }));
 }
 
-export function homeWorkItemSummaryItems(
-  queues: readonly WorkItemQueueViewModel[],
-  visibleProjectCount: number
-): HomeSummaryItem[] {
-  const counts = new Map(queues.map((queue) => [queue.id, queue.total]));
-  return [
-    { label: "待我处理", value: String(counts.get("pending") ?? 0), tone: "primary" },
-    { label: "阻塞事项", value: String(counts.get("blocked") ?? 0), tone: "danger" },
-    { label: "我发起的进行中", value: String(counts.get("started") ?? 0), tone: "default" },
-    { label: "我的草稿", value: String(counts.get("drafts") ?? 0), tone: "default" },
-    { label: "可见项目", value: String(visibleProjectCount), tone: "default" }
-  ];
-}
-
 export function toHomeWorkItemRows(
   queues: readonly WorkItemQueueViewModel[]
 ): HomeWorkItemRow[] {
@@ -280,7 +260,7 @@ export function homeWorkItemFilterOptions(rows: readonly HomeWorkItemRow[]) {
   ));
   return {
     project: selectOptions(rows.map((row) => row.projectName), "全部项目"),
-    businessType: selectOptions(rows.map((row) => row.businessTypeLabel), "全部类型"),
+    businessType: selectOptions(rows.map((row) => row.businessTypeLabel), "全部业务类型"),
     status: selectOptions(rows.map((row) => row.statusLabel), "全部状态"),
     group: [
       { label: "全部分组", value: "" },

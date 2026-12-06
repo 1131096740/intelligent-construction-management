@@ -4,6 +4,7 @@
       <template #actions>
         <t-button
           theme="primary"
+          size="small"
           :disabled="!duties.length"
           @click="openCreate"
         >
@@ -12,9 +13,6 @@
       </template>
     </BusinessPageHeader>
 
-    <p class="delegation-scope">
-      可为清单中的待审职责新建临时委托，包括零星材料、综合采购及资金余额复核。本人和受托人均可办理，任一人完成后对应待办同步结束。
-    </p>
     <t-alert
       v-if="message"
       :theme="messageTheme"
@@ -23,77 +21,112 @@
     />
 
     <section
-      class="delegation-records"
+      class="jg-ledger-card delegation-ledger"
       aria-labelledby="delegation-records-title"
       :aria-busy="loading"
     >
-      <h2 id="delegation-records-title">
-        我的委托
-      </h2>
+      <div class="jg-ledger-card__tabs delegation-head">
+        <div class="delegation-filter-pills" role="tablist" aria-label="委托状态筛选">
+          <t-button
+            variant="text"
+            size="small"
+            :class="['delegation-tab', { active: statusFilter === 'all' }]"
+            @click="statusFilter = 'all'"
+          >
+            全部委托 {{ rows.length }}
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            :class="['delegation-tab', { active: statusFilter === 'active' }]"
+            @click="statusFilter = 'active'"
+          >
+            生效中 {{ activeCount }}
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            :class="['delegation-tab', { active: statusFilter === 'revoked' }]"
+            @click="statusFilter = 'revoked'"
+          >
+            已撤销 {{ rows.length - activeCount }}
+          </t-button>
+        </div>
+        <h2 id="delegation-records-title" class="sr-only">
+          我的委托
+        </h2>
+        <span class="delegation-head__hint">本人与受托人均可办理，任一人完成后待办同步结束</span>
+      </div>
+
       <p
         v-if="loading"
+        class="delegation-state"
         role="status"
       >
         正在读取委托记录…
       </p>
-      <t-empty
-        v-else-if="!rows.length && !message"
-        title="暂无委托记录"
-      />
-      <BusinessRecordCard
-        v-for="row in rows"
-        :key="row.id"
-        :title="row.scopeLabel"
-        :context="row.actingLabel"
-      >
-        <template #status>
-          <t-tag
-            size="small"
-            :theme="row.enabled ? 'success' : 'default'"
-            variant="light"
-          >
-            {{ row.enabled ? "生效中" : "已撤销" }}
-          </t-tag>
-          <t-tag
-            v-if="row.enabled"
-            size="small"
-            :theme="row.deadlineTone"
-            variant="light"
-          >
-            {{ row.deadlineLabel }}
-          </t-tag>
-        </template>
-        <template #details>
-          <dl>
-            <dt>委托人</dt><dd>{{ row.fromUserName || row.fromUserId }}</dd>
-            <dt>受托人</dt><dd>{{ row.toUserName || row.toUserId }}</dd>
-            <dt>生效时间</dt><dd>{{ row.startsAt }}</dd>
-            <dt>失效时间</dt><dd>{{ row.endsAt }}</dd>
-          </dl>
-        </template>
-        <template
-          v-if="(row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)) || (row.fromUserId === auth.user?.id && row.enabled)"
-          #actions
+      <div v-else-if="!visibleRows.length && !message" class="delegation-empty">
+        <t-empty title="暂无委托记录" />
+      </div>
+      <div v-else class="delegation-table-wrap">
+        <BusinessRecordCard
+          v-for="row in visibleRows"
+          :key="row.id"
+          class="delegation-record-row"
+          :title="row.scopeLabel"
+          :context="`${row.actingLabel} · 委托人：${row.fromUserName || row.fromUserId} → 受托人：${row.toUserName || row.toUserId} · ${formatDelegationTime(row.startsAt)} 至 ${formatDelegationTime(row.endsAt)}`"
         >
-          <t-button
-            v-if="row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)"
-            variant="text"
-            theme="primary"
-            @click="$router.push(row.reviewPath)"
+          <template #status>
+            <t-tag
+              size="small"
+              :theme="row.enabled ? 'success' : 'default'"
+              variant="light"
+            >
+              {{ row.enabled ? "生效中" : "已撤销" }}
+            </t-tag>
+            <t-tag
+              v-if="row.enabled"
+              size="small"
+              :theme="row.deadlineTone"
+              variant="light"
+            >
+              {{ row.deadlineLabel }}
+            </t-tag>
+          </template>
+          <template #details>
+            <dl>
+              <dt>委托人</dt><dd>{{ row.fromUserName || row.fromUserId }}</dd>
+              <dt>受托人</dt><dd>{{ row.toUserName || row.toUserId }}</dd>
+              <dt>生效时间</dt><dd>{{ formatDelegationTime(row.startsAt) }}</dd>
+              <dt>失效时间</dt><dd>{{ formatDelegationTime(row.endsAt) }}</dd>
+            </dl>
+          </template>
+          <template
+            v-if="(row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)) || (row.fromUserId === auth.user?.id && row.enabled)"
+            #actions
           >
-            办理本次余额复核
-          </t-button>
-          <t-button
-            v-if="row.fromUserId === auth.user?.id && row.enabled"
-            variant="text"
-            theme="primary"
-            :disabled="saving"
-            @click="revoke(row.id)"
-          >
-            撤销委托
-          </t-button>
-        </template>
-      </BusinessRecordCard>
+            <t-button
+              v-if="row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)"
+              variant="text"
+              size="small"
+              theme="primary"
+              @click="$router.push(row.reviewPath)"
+            >
+              办理本次余额复核
+            </t-button>
+            <t-button
+              v-if="row.fromUserId === auth.user?.id && row.enabled"
+              variant="text"
+              size="small"
+              theme="danger"
+              :disabled="saving"
+              @click="revoke(row.id)"
+            >
+              撤销委托
+            </t-button>
+          </template>
+        </BusinessRecordCard>
+      </div>
     </section>
     <t-dialog
       v-if="createVisible"
@@ -195,6 +228,13 @@ import { mapDelegationLedgerRows } from "./delegation-list.config";
 const auth = useAuthStore();
 const rawRows = ref<ApprovalDelegationReadModel[]>([]);
 const rows = computed(() => mapDelegationLedgerRows(rawRows.value, auth.user?.id));
+const statusFilter = ref<"all" | "active" | "revoked">("all");
+const activeCount = computed(() => rows.value.filter((row) => row.enabled).length);
+const visibleRows = computed(() => {
+  if (statusFilter.value === "active") return rows.value.filter((row) => row.enabled);
+  if (statusFilter.value === "revoked") return rows.value.filter((row) => !row.enabled);
+  return rows.value;
+});
 const loading = ref(false);
 const message = ref("");
 
@@ -289,27 +329,127 @@ async function loadDelegations() {
   }
 }
 
+function formatDelegationTime(value: string) {
+  if (!value || !value.includes("T")) return value;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).replaceAll("/", "-");
+}
+
 onMounted(() => void loadDelegations());
 </script>
 
 <style scoped>
 .delegation-page,
-.delegation-records,
 .delegation-form { display: grid; gap: var(--jg-space-md); min-width: 0; }
 
-.delegation-records { gap: var(--jg-space-sm); }
-.delegation-records h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
-.delegation-scope {
+.delegation-ledger { overflow: hidden; }
+.delegation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 16px;
+  min-height: 44px;
+}
+
+.delegation-filter-pills {
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.delegation-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 11px 0;
+  font-size: 14px;
+  color: var(--jg-text-secondary);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.delegation-tab.active {
+  color: var(--jg-brand);
+  font-weight: 600;
+  border-bottom-color: var(--jg-brand);
+}
+
+.delegation-head__hint {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+}
+
+.delegation-state,
+.delegation-empty {
+  padding: 28px 16px;
   margin: 0;
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
+  text-align: center;
+  color: var(--jg-text-secondary);
+}
+
+.delegation-table-wrap {
+  display: grid;
+  gap: 0;
+}
+
+.delegation-record-row {
+  border: 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--jg-border) !important;
+  padding: 14px 16px !important;
+  background: var(--jg-bg-panel);
+}
+
+.delegation-record-row:last-child {
+  border-bottom: 0 !important;
+}
+
+.delegation-record-row:hover {
+  background: var(--jg-bg-muted);
+}
+
+.delegation-record-row :deep(dl) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  font-variant-numeric: tabular-nums;
 }
 
 .delegation-form label { display: grid; min-width: 0; gap: var(--jg-space-xs); }
 .delegation-form label > span { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .delegation-form :deep(.t-date-picker) { width: 100%; }
+
+@container jg-page (max-width: 820px) {
+  .delegation-head__hint { display: none; }
+  .delegation-record-row { padding: 12px !important; }
+  .delegation-record-row :deep(dl) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+  }
+}
 </style>

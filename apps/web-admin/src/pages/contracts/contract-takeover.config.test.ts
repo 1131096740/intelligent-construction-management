@@ -234,10 +234,10 @@ describe("contract takeover page configuration", () => {
       "合同编号",
       "合同名称",
       "接管批次",
-      "相对方",
+      "甲方",
+      "乙方",
+      "经办人",
       "合同金额",
-      "系统建议",
-      "确认等级",
       "接管状态",
       "履约状态",
       "接管截止日",
@@ -803,25 +803,22 @@ describe("contract takeover page configuration", () => {
     expect(takeoverSuggestionApplyDisabledReason("B", suggestion)).toBe("");
   });
 
-  it("describes the takeover workbench as a five-step office workflow", () => {
+  it("describes the takeover workbench as a four-step contract lifecycle workflow", () => {
     expect(takeoverWorkbenchSteps(null).map((step) => step.label)).toEqual([
-      "接管准备",
-      "导入预检",
+      "草稿录入",
       "资料核验",
       "复核确认",
-      "接管后核验"
+      "已接管生效"
     ]);
 
     expect(takeoverWorkbenchSteps(null).map((step) => step.description)).toEqual([
-      "明确项目、接管日和责任人",
-      "预检通过后生成草稿，避免逐份重复录入",
-      "单合同补录并核对合同、结算、付款凭证",
-      "主管先核对必需资料；缺资料点“退回补充”，齐全后输入当前密码确认",
-      "用新结算和付款验证账本"
+      "录入历史合同基本信息、甲乙方及期初金额",
+      "上传并核对原合同、历史结算与付款凭证",
+      "主管核对必需资料；缺资料点“退回补充”，齐全后输入当前密码确认",
+      "正式进入唯一账本，可继续办理后续结算与付款"
     ]);
 
     expect(takeoverWorkbenchSteps(takeover()).map((step) => step.status)).toEqual([
-      "已完成",
       "已完成",
       "已完成",
       "处理中",
@@ -829,29 +826,27 @@ describe("contract takeover page configuration", () => {
     ]);
 
     expect(takeoverWorkbenchSteps({ ...takeover(), takeoverStatus: "confirmed" }).at(-1)).toMatchObject({
-      label: "接管后核验",
-      status: "待核验",
-      tone: "warning"
+      label: "已接管生效",
+      status: "已完成",
+      tone: "success"
     });
   });
 
-  it("names the operation sections with the same five-step office workflow", () => {
+  it("names the operation sections with the same four-step lifecycle workflow", () => {
     expect(takeoverOperationSections.map((section) => section.label)).toEqual([
-      "接管准备",
-      "导入预检",
+      "草稿录入",
       "资料核验",
       "复核确认",
-      "接管后核验"
+      "已接管生效"
     ]);
     expect(takeoverOperationSections.map((section) => section.id)).toEqual([
       "takeover-step-ready",
-      "takeover-step-precheck",
       "takeover-step-evidence",
       "takeover-step-review",
       "takeover-step-after"
     ]);
-    expect(takeoverOperationSections.at(1)?.description).toContain("生成接管草稿");
-    expect(takeoverOperationSections.at(4)?.description).toContain("唯一账本");
+    expect(takeoverOperationSections.at(0)?.description).toContain("生成历史合同接管草稿");
+    expect(takeoverOperationSections.at(3)?.description).toContain("唯一账本");
   });
 
   it("builds a confirmation summary with historical money and business consequence", () => {

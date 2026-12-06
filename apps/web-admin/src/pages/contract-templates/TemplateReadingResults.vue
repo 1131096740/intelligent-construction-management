@@ -4,7 +4,7 @@ defineProps<{ loading: boolean; hasResults: boolean; emptyText: string }>();
 
 <template>
   <div class="template-reading-results">
-    <div class="template-reading-results__table">
+    <div class="template-reading-results__table jg-ledger-card">
       <slot name="table" />
     </div>
     <div

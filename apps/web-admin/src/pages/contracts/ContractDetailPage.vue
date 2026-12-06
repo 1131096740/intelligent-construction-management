@@ -1,5 +1,5 @@
 <template>
-  <section class="contract-detail-page">
+  <section class="contract-detail-page jg-responsive-detail">
     <JgPageHeader
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
@@ -46,14 +46,8 @@
           前往合同台账查看
         </t-button>
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadContractDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
           variant="text"
+          size="small"
           :disabled="detailLoading || !contractDetail"
           @click="openAuditTab"
         >
@@ -175,105 +169,180 @@
         class="tab-content"
         aria-label="合同概览"
       >
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <h2>合同基本信息</h2>
-          </header>
-          <template v-if="contractSummary">
-            <div class="contract-parties">
-              <section
-                v-for="party in contractSummary.parties"
-                :key="party.label"
-              >
-                <h3>{{ party.label }}</h3>
-                <dl class="meta-grid">
+        <div class="contract-overview-split">
+          <div class="contract-overview-main">
+            <section class="content-panel overview-section">
+              <header class="section-heading">
+                <h2>基础信息</h2>
+                <t-button
+                  v-if="!contractDetail.v2Lifecycle && contractFormalPreviewDocuments.some(document => document.available)"
+                  size="small"
+                  theme="primary"
+                  variant="text"
+                  @click="openEvidenceTab"
+                >
+                  查看原件与凭证
+                </t-button>
+              </header>
+              <template v-if="contractSummary">
+                <div class="contract-parties">
+                  <section
+                    v-for="party in contractSummary.parties"
+                    :key="party.label"
+                  >
+                    <h3>{{ party.label }}</h3>
+                    <dl class="meta-grid">
+                      <div
+                        v-for="item in party.facts"
+                        :key="item.label"
+                      >
+                        <dt>{{ item.label }}</dt>
+                        <dd>{{ item.value }}</dd>
+                      </div>
+                    </dl>
+                  </section>
+                </div>
+                <dl class="meta-grid contract-terms">
                   <div
-                    v-for="item in party.facts"
+                    v-for="item in contractSummary.terms"
                     :key="item.label"
+                    :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
                   >
                     <dt>{{ item.label }}</dt>
                     <dd>{{ item.value }}</dd>
                   </div>
                 </dl>
-              </section>
-            </div>
-            <dl class="meta-grid contract-terms">
-              <div
-                v-for="item in contractSummary.terms"
-                :key="item.label"
-                :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
+              </template>
+              <dl
+                v-else
+                class="meta-grid"
               >
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </div>
-            </dl>
-          </template>
-          <dl
-            v-else
-            class="meta-grid"
-          >
-            <div
-              v-for="item in contractOverviewBaseInfoView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
-            </div>
-          </dl>
-        </section>
+                <div
+                  v-for="item in contractOverviewBaseInfoView"
+                  :key="item.label"
+                >
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+            </section>
 
-        <section
-          v-if="contractDetail.notionBill?.rows.length"
-          class="content-panel content-panel--plain"
-        >
-          <header class="section-heading">
-            <h2>合同清单</h2>
-          </header>
-          <div class="jg-table-region jg-table-region--wide">
-            <t-table
-              row-key="id"
-              size="small"
-              :columns="billColumns"
-              :data="contractDetail.notionBill.rows"
-              horizontal-scroll-affixed-bottom
+            <section
+              v-if="contractDetail.notionBill?.rows.length"
+              class="content-panel"
             >
-              <template
-                v-for="column in billColumns"
-                :key="column.colKey"
-                #[column.colKey]="{ row }"
-              >
-                <t-space
-                  v-if="column.source.type === 'multi_select'"
+              <header class="section-heading">
+                <h2>合同清单</h2>
+              </header>
+              <div class="jg-table-region jg-table-region--wide">
+                <t-table
+                  row-key="id"
                   size="small"
-                  break-line
+                  :columns="billColumns"
+                  :data="contractDetail.notionBill.rows"
+                  horizontal-scroll-affixed-bottom
                 >
-                  <t-tag
-                    v-for="option in row.cells[column.source.id]"
-                    :key="option"
-                    size="small"
-                    shape="round"
-                    variant="light"
-                    :theme="billOptionTheme(column.source.options, option)"
+                  <template
+                    v-for="column in billColumns"
+                    :key="column.colKey"
+                    #[column.colKey]="{ row }"
                   >
-                    {{ option }}
-                  </t-tag>
-                </t-space>
-                <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
-              </template>
-              <template #footerSummary>
-                <t-space
+                    <t-space
+                      v-if="column.source.type === 'multi_select'"
+                      size="small"
+                      break-line
+                    >
+                      <t-tag
+                        v-for="option in row.cells[column.source.id]"
+                        :key="option"
+                        size="small"
+                        shape="round"
+                        variant="light"
+                        :theme="billOptionTheme(column.source.options, option)"
+                      >
+                        {{ option }}
+                      </t-tag>
+                    </t-space>
+                    <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
+                  </template>
+                  <template #footerSummary>
+                    <t-space
+                      size="small"
+                      break-line
+                    >
+                      <strong
+                        v-for="total in billTotals"
+                        :key="total.label"
+                      >{{ total.label }} {{ total.value }}</strong>
+                    </t-space>
+                  </template>
+                </t-table>
+              </div>
+            </section>
+
+            <section
+              v-if="contractOverviewMetaView.length"
+              class="content-panel"
+            >
+              <header class="section-heading">
+                <h2>合同补充与变更</h2>
+                <t-button
                   size="small"
-                  break-line
+                  theme="primary"
+                  variant="text"
+                  @click="openVersionsTab"
                 >
-                  <strong
-                    v-for="total in billTotals"
-                    :key="total.label"
-                  >{{ total.label }} {{ total.value }}</strong>
-                </t-space>
-              </template>
-            </t-table>
+                  查看变更记录
+                </t-button>
+              </header>
+              <dl class="meta-grid">
+                <div
+                  v-for="item in contractOverviewMetaView"
+                  :key="item.label"
+                >
+                  <dt>{{ item.label }}</dt>
+                  <dd>
+                    <t-tag
+                      v-if="item.tone"
+                      size="small"
+                      :theme="tagTheme(item.tone)"
+                      variant="light"
+                    >
+                      {{ item.value }}
+                    </t-tag>
+                    <span v-else>{{ item.value }}</span>
+                  </dd>
+                </div>
+              </dl>
+            </section>
           </div>
-        </section>
+
+          <section class="content-panel contract-overview-aside">
+            <header class="section-heading">
+              <h2>生效进度</h2>
+            </header>
+            <div class="flow-list">
+              <div
+                v-for="step in contractEffectivenessStepsView"
+                :key="step.label"
+                class="flow-row"
+              >
+                <span
+                  :class="['flow-dot', `flow-dot--${step.tone}`]"
+                  aria-hidden="true"
+                />
+                <span>{{ step.label }}</span>
+                <t-tag
+                  size="small"
+                  :theme="tagTheme(step.tone)"
+                  variant="light"
+                >
+                  {{ step.status }}
+                </t-tag>
+              </div>
+            </div>
+          </section>
+        </div>
 
         <section
           v-if="contractDetail.simpleForm?.extraClausesText.trim()"
@@ -422,7 +491,7 @@
 
         <div class="business-boundary">
           <span aria-hidden="true" />
-          <strong>生效与结算边界</strong>
+          <strong>结算前置说明</strong>
           <p>{{ contractSettlementBlockMessageView }}</p>
         </div>
       </section>
@@ -640,8 +709,8 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>合同版本历史</h2>
-              <p>新版本归档生效后替代旧版本，历史结算和付款仍引用原版本。</p>
+              <h2>合同补充与变更记录</h2>
+              <p>补充协议归档生效后替代旧协议，历史结算和付款仍保留当时的合同依据。</p>
             </div>
           </header>
           <div
@@ -654,7 +723,7 @@
               class="version-history-row"
             >
               <div>
-                <strong>合同 v{{ version.versionNo }}</strong>
+                <strong>{{ formatContractVersionLabel(version.versionNo) }}</strong>
                 <span>{{ version.changeReason || changeTypeLabel(version.changeType) }}</span>
               </div>
               <t-tag
@@ -676,8 +745,8 @@
         <section class="content-panel table-panel">
           <header class="section-heading">
             <div>
-              <h2>付款条款版本记录</h2>
-              <p>付款阶段、比例、账期和触发事件来自对应合同版本，不在本页重算。</p>
+              <h2>合同付款约定</h2>
+              <p>付款阶段、比例、账期和触发事件随对应合同版本确定，不在本页重算。</p>
             </div>
           </header>
           <t-table
@@ -691,7 +760,7 @@
             <template #operation="{ row }">
               <t-link
                 theme="primary"
-                @click="showContractNotice(`付款条款 ${row.version} 已在当前表格展示。`)"
+                @click="showContractNotice(`对应付款约定（${row.contractVersion || row.version}）已在当前表格展示。`)"
               >
                 查看
               </t-link>
@@ -699,8 +768,8 @@
           </t-table>
           <EmptyBusinessState
             v-else
-            title="暂无付款条款"
-            description="合同录入并保存付款阶段后，将在此显示版本化条款。"
+            title="暂无付款约定"
+            description="合同录入并保存付款阶段后，将在此展示对应的付款约定。"
           />
         </section>
 
@@ -1367,7 +1436,7 @@ import {
   normalizeContractChangeVersions,
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
-import { contractVersionStatusLabel } from "./contract-labels";
+import { contractVersionStatusLabel, formatContractVersionLabel, isOriginalContractVersion } from "./contract-labels";
 
 function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
   return {
@@ -1909,6 +1978,16 @@ const contractArchiveForm = reactive({
 
 const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
 const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
+const contractOverviewMetaView = computed(() => contractDetailMetaView.value
+  .filter((item) =>
+    !["当前状态", "当前处理人", "责任部门", "下一步动作", "付款条款", "付款条款版本"].includes(item.label) &&
+    !(item.label === "当前版本" && isOriginalContractVersion(item.value))
+  )
+  .map((item) => item.label === "当前版本"
+    ? { ...item, label: "当前生效", value: formatContractVersionLabel(item.value) }
+    : item
+  )
+);
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
 const contractDetailHeaderView = computed(() => {
   const routeCode = routeContractId() || "-";
@@ -3958,13 +4037,14 @@ onBeforeUnmount(() => {
 
 .contract-detail-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
   min-width: 0;
-  color: var(--jg-color-text-primary);
+  max-width: 1320px;
+  color: var(--jg-text-strong);
 }
 
 .detail-navigation {
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .detail-navigation :deep(.t-tabs__nav-wrap) {
@@ -3973,31 +4053,51 @@ onBeforeUnmount(() => {
 
 .tab-content {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
+  min-width: 0;
+}
+
+.contract-overview-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.contract-overview-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.contract-overview-aside {
   min-width: 0;
 }
 
 .content-panel {
   min-width: 0;
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 20px 24px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  background: var(--jg-bg-panel);
 }
 
 .content-panel--plain {
-  padding: var(--jg-space-sm) 0 var(--jg-space-lg);
-  border: 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0;
+  padding: 20px 24px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-bg-panel);
 }
 
 .section-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-lg);
-  margin-bottom: var(--jg-space-lg);
+  gap: var(--jg-space-md);
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .section-heading h2,
@@ -4009,43 +4109,70 @@ onBeforeUnmount(() => {
 }
 
 .section-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jg-text-strong);
 }
 
 .section-heading p {
-  margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin-top: 4px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-lg) var(--jg-space-xl);
+  gap: 16px 24px;
   margin: 0;
 }
 
 .meta-grid > div {
   display: grid;
+  align-content: start;
   min-width: 0;
   overflow-wrap: anywhere;
-  gap: var(--jg-space-xs);
+  gap: 4px;
 }
 
 .meta-grid dt,
 .money-summary-item span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .meta-grid dd {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
 }
 
+.flow-list {
+  display: grid;
+  gap: 0;
+}
+
+.flow-row {
+  display: grid;
+  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+  font-size: 13px;
+  color: var(--jg-text-strong);
+}
+
+.flow-row:last-child {
+  border-bottom: 0;
+}
+
+.flow-dot,
 .fund-dot {
   width: var(--jg-layout-dot-sm);
   height: var(--jg-layout-dot-sm);
@@ -4071,11 +4198,13 @@ onBeforeUnmount(() => {
 
 .business-boundary {
   display: grid;
-  grid-template-columns: var(--jg-border-width-accent) auto 1fr;
+  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  background: var(--jg-color-bg-muted);
+  gap: 12px;
+  padding: 12px 16px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-brand-soft);
 }
 
 .business-boundary > span {
@@ -4292,14 +4421,17 @@ onBeforeUnmount(() => {
 }
 
 .table-panel :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
+  height: 40px;
   background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .table-panel :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
+  height: 50px;
+  font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .detail-loading-skeleton {
@@ -4372,7 +4504,11 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 980px) {
+@container jg-page (max-width: 960px) {
+  .contract-overview-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .meta-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -4401,14 +4537,15 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 720px) {
+@container jg-page (max-width: 640px) {
   .meta-grid {
     grid-template-columns: 1fr;
   }
 
-  .content-panel:not(.content-panel--plain),
+  .content-panel,
+  .content-panel--plain,
   .action-group {
-    padding: var(--jg-space-md);
+    padding: 16px;
   }
 
   .action-title {

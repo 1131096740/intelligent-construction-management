@@ -7,7 +7,6 @@ const categoryOptions = [
   { value: "deposit", label: "保证金" },
   { value: "insurance_fee", label: "保险费" },
   { value: "service_fee", label: "服务费" },
-  { value: "assigned_management_salary", label: "委派管理人员工资" },
   { value: "other_controlled_deduction", label: "其他受控扣项" }
 ] as const;
 
@@ -57,7 +56,7 @@ export const CLEARING_CASE_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
     field("authoritySelectionRef", "服务端权威业务选项", {
       type: "single_select",
       required: true,
-      visibleWhen: { fieldKey: "category", operator: "in", value: ["deposit", "assigned_management_salary"] }
+      visibleWhen: { fieldKey: "category", operator: "eq", value: "deposit" }
     }),
     field("guaranteeTrancheYuan", "本次暂扣金额", {
       type: "money",
@@ -67,14 +66,14 @@ export const CLEARING_CASE_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
     }),
     field("governedSubjectKey", "受控事项", {
       required: true,
-      visibleWhen: { fieldKey: "category", operator: "not_in", value: ["deposit", "assigned_management_salary"] }
+      visibleWhen: { fieldKey: "category", operator: "not_in", value: ["deposit"] }
     }),
     field("authoritativeGrossCapYuan", "权威毛额", {
       type: "money",
       unit: "元",
       precision: 2,
       required: true,
-      visibleWhen: { fieldKey: "category", operator: "not_in", value: ["deposit", "assigned_management_salary"] }
+      visibleWhen: { fieldKey: "category", operator: "not_in", value: ["deposit"] }
     })
   ],
   rules: []

@@ -101,7 +101,3 @@ export function approvalItemSummary(item: WorkItemReadModel) {
     current: item.currentNode
   };
 }
-
-export function approvalItemInstanceId(item: WorkItemReadModel): string | null {
-  return item.id.startsWith("approval:") ? item.id.slice("approval:".length) : null;
-}

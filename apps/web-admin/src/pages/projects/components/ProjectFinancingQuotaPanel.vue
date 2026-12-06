@@ -12,7 +12,7 @@
           <h2 id="project-financing-quota-title">
             项目垫资额度
           </h2>
-          <p>额度生命周期与实际付款分配记录以服务端台账为准。</p>
+          <p>额度使用记录与实际付款分配均以系统台账为准。</p>
         </div>
         <div class="panel-heading-actions">
           <t-tag
@@ -79,7 +79,7 @@
     </t-card>
 
     <t-card
-      title="额度生命周期"
+      title="额度使用记录"
       :bordered="true"
       class="financing-quota-card jg-table-region jg-table-region--standard"
     >

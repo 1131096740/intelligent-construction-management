@@ -1,15 +1,14 @@
 <template>
   <section class="settlement-page jg-responsive-ledger">
     <BusinessPageHeader
-      title="结算工作台"
+      title="历史结算记录"
     >
       <template #actions>
         <t-button
-          v-if="canRegisterSignedSettlement"
-          theme="primary"
-          @click="router.push('/结算工作台/已签登记')"
+          variant="text"
+          @click="router.push('/结算工作台')"
         >
-          已签结算登记
+          返回结算工作台
         </t-button>
         <t-button
           v-if="canExportLedger"
@@ -18,13 +17,6 @@
           @click="exportSettlementLedger"
         >
           导出可见台账
-        </t-button>
-        <t-button
-          variant="outline"
-          :loading="ledgerLoading"
-          @click="loadSettlementLedger"
-        >
-          刷新
         </t-button>
       </template>
     </BusinessPageHeader>
@@ -37,11 +29,6 @@
         v-if="canManageSettlements"
         value="my_drafts"
         :label="`历史草稿 ${lifecycleSummary.my_drafts}`"
-      />
-      <t-tab-panel
-        v-if="canManageSettlements"
-        value="in_approval"
-        :label="`审批中 ${lifecycleSummary.in_approval}`"
       />
       <t-tab-panel
         value="pending_archive"
@@ -736,8 +723,10 @@ onMounted(() => {
 
 .ledger-section {
   min-width: 0;
-  border-block: var(--jg-border-width-base) solid var(--jg-color-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
+  overflow: hidden;
 }
 
 .draft-heading,

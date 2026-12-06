@@ -1,11 +1,9 @@
 <template>
   <section class="template-list-page jg-responsive-ledger">
-    <BusinessPageHeader
-      :title="isWorkbench ? '结算模板工作台' : '结算模板库'"
-      :description="isWorkbench ? '维护结算 XLSX 模板、兼容规则与发布版本。' : '查看结算模板、兼容范围与已发布版本。'"
-    >
+    <BusinessPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
       <template #actions>
         <t-button
+          size="small"
           :theme="isWorkbench ? 'primary' : 'default'"
           :variant="isWorkbench ? 'base' : 'outline'"
           @click="router.push(isWorkbench ? '/结算模板工作台/新建' : '/结算模板工作台')"
@@ -21,16 +19,23 @@
       :message="message"
     />
 
-    <div class="templates-table jg-table-region jg-table-region--standard">
-      <t-table
-        row-key="id"
-        :columns="columns"
-        :data="rows"
-        :loading="loading"
-        table-layout="fixed"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="尚未创建结算模板"
-      >
+    <section class="jg-ledger-card template-ledger-card">
+      <div class="jg-ledger-card__tabs template-ledger-head">
+        <span class="template-ledger-head__title">模板与版本</span>
+        <span class="template-ledger-head__count">共 {{ rows.length }} 份</span>
+      </div>
+      <div class="templates-table jg-table-region jg-table-region--standard">
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="columns"
+          :data="rows"
+          :loading="loading"
+          table-layout="fixed"
+          :horizontal-scroll-affixed-bottom="true"
+          empty="尚未创建结算模板"
+        >
         <template #templateName="{ row }">
           <div class="name-cell">
             <strong>{{ row.name }}</strong>
@@ -101,6 +106,7 @@
         </div>
       </t-card>
     </div>
+    </section>
   </section>
 </template>
 
@@ -181,8 +187,18 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
 <style scoped>
 .template-list-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
 }
+
+.template-ledger-card { overflow: hidden; }
+.template-ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
+.template-ledger-head__count { font-size: 12px; color: var(--jg-text-secondary); font-variant-numeric: tabular-nums; }
 
 .name-cell span {
   color: var(--jg-color-text-tertiary);
