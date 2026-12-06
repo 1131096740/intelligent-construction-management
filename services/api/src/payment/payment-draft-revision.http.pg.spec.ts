@@ -46,7 +46,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       { projectId: project.id, userId: applicant, positionKey: "contract_staff" },
       { projectId: project.id, userId: reviewer, positionKey: "project_manager" }
     ] });
-    for (const role of ["comprehensive_director", "finance_director", "contract_director", "chairman"]) {
+    for (const role of ["comprehensive_director", "finance_director", "contract_director", "deputy_general_manager", "chairman"]) {
       const position = await prisma.position.upsert({ where: { key: role }, create: { key: role, name: role }, update: {} });
       await prisma.userPosition.create({ data: { userId: reviewer, positionId: position.id } });
     }
@@ -409,7 +409,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       await prisma.approvalDelegation.create({ data: {
         fromUserId: reviewer, toUserId: delegate.userId, startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 120_000)
       } });
-      for (const index of [4, 2, 0, 3, 1]) {
+      for (const index of [5, 4, 2, 0, 3, 1]) {
         const [open, source] = await Promise.all([
           prisma.approvalInstance.findUniqueOrThrow({ where: { id: latest.id } }),
           prisma.paymentRequest.findUniqueOrThrow({ where: { id: payment.id } })
@@ -455,7 +455,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       expect(completedPdf.status).toBe(201);
       expect(Buffer.from(await completedPdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
       expect(await prisma.approvalActionLog.findMany({ where: { approvalInstanceId: latest.id, action: "approve" } }))
-        .toHaveLength(5);
+        .toHaveLength(6);
 
       const transferred = await signatoryWithoutRole("13900004226", "parallel-last-duty-transfer.png");
       const transferCode = `${code}-transfer`;
@@ -491,7 +491,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
         })).resolves
           .toMatchObject({ status: "mapped" });
       });
-      for (const index of [4, 2, 3]) await approveTransferDuty(reviewerToken, index);
+      for (const index of [5, 4, 2, 3]) await approveTransferDuty(reviewerToken, index);
       await approveTransferDuty(transferred.token, 1);
       expect(await prisma.paymentRequest.findUnique({ where: { id: transferPayment.id } })).toMatchObject({
         status: "approved_pending_payment", requestedAmountCents: 100n, approvedAmountCents: 100n, paidAmountCents: 0n

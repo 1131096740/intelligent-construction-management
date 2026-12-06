@@ -637,13 +637,19 @@ describePg("多项目业务范围公开 HTTP / PostgreSQL 16", () => {
     expect(claim.status).toBe(201);
     const claimRoute = `/expense-claims/${claim.body.id}`;
     expect((await request(`${claimRoute}/submission`, director, {})).status).toBe(201);
+    const deputyGeneralManager = await person("deputy_general_manager", [null]);
+    {
+      const sigForm = new FormData();
+      sigForm.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "合成签名.png");
+      expect((await fetch(`${base}/me/signature/canvas`, { method: "POST", headers: { authorization: `Bearer ${deputyGeneralManager.token}` }, body: sigForm })).status).toBe(201);
+    }
     const managerView = await request(claimRoute, secondManager);
     expectStatus(managerView, 200);
     const approvalInstanceId = managerView.body.approval.approvalInstanceId;
     expect((await request(`${claimRoute}/approval`, firstManager, {
       decision: "approve", approvalInstanceId, approvalDutyIndex: 1
     })).status).toBe(403);
-    for (const [reviewer, approvalDutyIndex] of [[financeDirector, 2], [chairman, 3], [secondManager, 1], [director, 0]] as const) {
+    for (const [reviewer, approvalDutyIndex] of [[financeDirector, 2], [deputyGeneralManager, 3], [chairman, 4], [secondManager, 1], [director, 0]] as const) {
       expectStatus(await request(`${claimRoute}/approval`, reviewer, {
         decision: "approve", approvalInstanceId, approvalDutyIndex,
         ...(reviewer.id === director.id ? { selfReviewReason: "按已归档采购办理", confirmationPassword: password } : {})

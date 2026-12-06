@@ -136,12 +136,14 @@ run("line A contract candidate on real PostgreSQL and HTTP", () => {
       { key: "finance_staff", name: "财务" },
       { key: "finance_director", name: "财务主管" },
       { key: "comprehensive_director", name: "综合部主管" },
+      { key: "deputy_general_manager", name: "副总经理" },
       { key: "chairman", name: "董事长" }
     ], skipDuplicates: true });
-    const positions = await owner.position.findMany({ where: { key: { in: ["contract_director", "contract_staff", "project_manager", "finance_staff", "finance_director", "comprehensive_director", "chairman"] } } });
+    const positions = await owner.position.findMany({ where: { key: { in: ["contract_director", "contract_staff", "project_manager", "finance_staff", "finance_director", "comprehensive_director", "deputy_general_manager", "chairman"] } } });
     const positionId = (key: string) => positions.find(position => position.key === key)!.id;
     await owner.userPosition.createMany({ data: [
       { userId: ids.director, positionId: positionId("contract_director"), projectId: null },
+      { userId: ids.director, positionId: positionId("deputy_general_manager"), projectId: null },
       { userId: ids.finance, positionId: positionId("finance_staff"), projectId: null },
       { userId: ids.finance, positionId: positionId("finance_director"), projectId: null }
     ] });
@@ -151,6 +153,7 @@ run("line A contract candidate on real PostgreSQL and HTTP", () => {
       { projectId: ids.project, userId: ids.manager, positionKey: "project_manager" },
       { projectId: ids.project, userId: ids.managerPeer, positionKey: "project_manager" },
       { projectId: ids.project, userId: ids.finance, positionKey: "finance_staff" },
+      { projectId: ids.project, userId: ids.director, positionKey: "deputy_general_manager" },
       { projectId: ids.project, userId: ids.director, positionKey: "chairman" }
     ] });
 

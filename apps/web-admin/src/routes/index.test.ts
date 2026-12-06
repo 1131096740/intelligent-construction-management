@@ -781,6 +781,7 @@ describe("web admin routes", () => {
       "super_admin",
       "chairman",
       "general_manager",
+      "deputy_general_manager",
       "finance_director",
       "finance_staff",
       "material_director",

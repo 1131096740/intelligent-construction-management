@@ -25,7 +25,8 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         { index: 1, actor: "director", role: "contract_director", projectId: null },
         { index: 2, actor: "manager", role: "project_manager", projectId: draft.projectId },
         { index: 3, actor: "finance", role: "finance_director", projectId: null },
-        { index: 4, actor: "employee", role: "general_manager", projectId: null }
+        { index: 4, actor: "employee", role: "deputy_general_manager", projectId: null },
+        { index: 5, actor: "employee", role: "general_manager", projectId: null }
       ];
       const signatureBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9e0AAAAASUVORK5CYII=", "base64");
       const tokens = new Map<string, string>();
@@ -226,6 +227,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["contract_director"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["project_manager"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["finance_director"] }),
+        expect.objectContaining({ executionMode: "parallel", roleKeys: ["deputy_general_manager"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["chairman", "general_manager"] })
       ]);
       installed = false;
@@ -265,7 +267,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       expect(withdrawnRound).toMatchObject({ status: "withdrawn", frozenNodes: [
         expect.objectContaining({ submissionSnapshot: submitted!.readinessSnapshot, approvedRoleKeys: [] }),
         expect.objectContaining({ approvedRoleKeys: ["contract_director"] }),
-        expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] })
+        expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] }), expect.objectContaining({ approvedRoleKeys: [] })
       ] });
       expect([403, 409]).toContain((await review(firstReviewAfter, "director")).status);
       expect(await (await readReceipt()).json()).toMatchObject({ status: "submitted", result });
@@ -301,22 +303,22 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       expect((await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } }))!.firstSubmittedAt).toEqual(submitted!.firstSubmittedAt);
       const secondRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: secondRoundId } });
       expect(secondRound).toMatchObject({ status: "in_progress" });
-      expect((secondRound!.frozenNodes as Array<Prisma.JsonObject>).map(node => node.approvedRoleKeys)).toEqual([[], [], [], [], []]);
+      expect((secondRound!.frozenNodes as Array<Prisma.JsonObject>).map(node => node.approvedRoleKeys)).toEqual([[], [], [], [], [], []]);
       expect([403, 409]).toContain((await review(firstReviewAfter, "director")).status);
       expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(0);
 
-      for (const duty of duties.slice(0, 4)) {
+      for (const duty of duties.slice(0, 5)) {
         const reviewed = await review(await coordinate(secondRoundId, duty.index), duty.actor);
         expect({ status: reviewed.status, body: await reviewed.json() }).toMatchObject({ status: 201, body: { status: "in_approval" } });
         expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
       }
-      const fifth = duties[4];
+      const fifth = duties[5];
       const fifthCoordinates = await coordinate(secondRoundId, fifth.index);
       const assertNoHandoff = async () => {
         expect(await coordinate(secondRoundId, fifth.index)).toEqual(fifthCoordinates);
         expect((await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } }))!.status).toBe("in_approval");
         expect((await server.store.prisma.approvalInstance.findUnique({ where: { id: secondRoundId } }))!.status).toBe("in_progress");
-        expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(4);
+        expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(5);
         expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
         expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.seal_task.create" } })).toBe(0);
       };
@@ -349,10 +351,10 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
 
       expect([403, 409]).toContain((await review(fifthCoordinates, fifth.actor)).status);
       expect([403, 409]).toContain((await review(firstReviewAfter, "director")).status);
-      expect((await withdraw(await coordinate(secondRoundId, 5))).status).toBe(409);
+      expect((await withdraw(await coordinate(secondRoundId, 6))).status).toBe(409);
       expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(1);
       expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.seal_task.create" } })).toBe(1);
-      expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(5);
+      expect(await server.store.prisma.approvalActionLog.count({ where: { approvalInstanceId: secondRoundId, action: "approve" } })).toBe(6);
       expect(await (await readReceipt()).json()).toMatchObject({ status: "submitted", result, intent: { documentContentFingerprint: input.documentContentFingerprint } });
       expect(await (await readReceipt(secondInput.idempotencyKey)).json()).toMatchObject({ status: "submitted", result: secondResult, intent: { documentContentFingerprint: secondInput.documentContentFingerprint } });
       expect(await (await submit()).json()).toEqual(result);
@@ -514,6 +516,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["contract_director"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["project_manager"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["finance_director"] }),
+        expect.objectContaining({ executionMode: "parallel", roleKeys: ["deputy_general_manager"] }),
         expect.objectContaining({ executionMode: "parallel", roleKeys: ["chairman", "general_manager"] })
       ]);
       const receipt = await readReceipt();
@@ -529,6 +532,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         { actor: "director", role: "contract_director", projectId: null },
         { actor: "manager", role: "project_manager", projectId: draft.projectId },
         { actor: "finance", role: "finance_director", projectId: null },
+        { actor: "employee", role: "deputy_general_manager", projectId: null },
         { actor: "employee", role: "general_manager", projectId: null }
       ];
       const signatureBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9e0AAAAASUVORK5CYII=", "base64");
@@ -550,7 +554,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           body: JSON.stringify({ decision: "approve", expectedContractUpdatedAt: current!.updatedAt,
             expectedApprovalInstanceId: round!.id, expectedApprovalUpdatedAt: round!.updatedAt, expectedNodeIndex: index })
         });
-        expect({ status: approval.status, body: await approval.json() }).toMatchObject({ status: 201, body: { status: index === 4 ? "approved_pending_seal" : "in_approval" } });
+        expect({ status: approval.status, body: await approval.json() }).toMatchObject({ status: 201, body: { status: index === 5 ? "approved_pending_seal" : "in_approval" } });
       }
       const tasks = await server.store.prisma.contractSealTask.findMany({ where: { contractVersionId: draft.version.id } });
       expect(tasks).toEqual([expect.objectContaining({ status: "in_seal", handlerUserId: "staff", approvalInstanceId: result.approvalInstanceId })]);
@@ -730,7 +734,8 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           { index: 1, actor: "director", role: "contract_director", projectId: null },
           { index: 2, actor: "manager", role: "project_manager", projectId: draft.projectId },
           { index: 3, actor: "finance", role: "finance_director", projectId: null },
-          { index: 4, actor: "staff", role: "general_manager", projectId: null }
+          { index: 4, actor: "deputy", role: "deputy_general_manager", projectId: null },
+          { index: 5, actor: "staff", role: "general_manager", projectId: null }
       ];
       if (parallelRace) {
         for (const duty of duties) {
@@ -878,9 +883,10 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       expect(rounds[0].frozenNodes).toEqual(expect.arrayContaining([
         expect.objectContaining({ protocolVersion: 1, executionMode: "parallel", roleKeys: [firstDutyRole] }),
         expect.objectContaining({ roleKeys: ["contract_director"] }), expect.objectContaining({ roleKeys: ["project_manager"] }),
-        expect.objectContaining({ roleKeys: ["finance_director"] }), expect.objectContaining({ roleKeys: ["chairman", "general_manager"] })
+        expect.objectContaining({ roleKeys: ["finance_director"] }), expect.objectContaining({ roleKeys: ["deputy_general_manager"] }),
+        expect.objectContaining({ roleKeys: ["chairman", "general_manager"] })
       ]));
-      expect((rounds[0].frozenNodes as unknown[])).toHaveLength(5);
+      expect((rounds[0].frozenNodes as unknown[])).toHaveLength(6);
       const frozen = await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } });
       expect(frozen!.readinessSnapshot).toMatchObject({ submissionProtocolVersion: 2, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint, amountYuan: sourceAmount, paymentTerms: { originalText: "", stages: [] } });
       expect(await (await submit()).json()).toEqual(result);
@@ -961,12 +967,12 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           expect(await readVersion()).toMatchObject({ status: "in_approval" });
           expect(await countSealTasks()).toBe(0);
         } else if (scenario === "terminalRace" || scenario === "rejectedThenLate") {
-          const firstFour = await Promise.all(contexts.slice(0, 4).map((context, index) => postReview(index, context)));
-          expect(firstFour.map(response => response.status)).toEqual([201, 201, 201, 201]);
-          const rejectionContext = await getReviewContext(0, 4);
-          expect(rejectionContext.expectedParallelApprovalEpoch).toBe(contexts[4].expectedParallelApprovalEpoch);
+          const firstFive = await Promise.all(contexts.slice(0, 5).map((context, index) => postReview(index, context)));
+          expect(firstFive.map(response => response.status)).toEqual([201, 201, 201, 201, 201]);
+          const rejectionContext = await getReviewContext(0, 5);
+          expect(rejectionContext.expectedParallelApprovalEpoch).toBe(contexts[5].expectedParallelApprovalEpoch);
           const reject = () => postReview(0, rejectionContext, "reject");
-          const approve = () => postReview(4, contexts[4]);
+          const approve = () => postReview(5, contexts[5]);
           const [rejection, approval] = scenario === "terminalRace"
             ? await Promise.all([reject(), approve()])
             : [await reject(), await approve()];
@@ -974,17 +980,17 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           if (scenario === "rejectedThenLate") expect(rejection.status).toBe(201);
           const rejected = rejection.status === 201;
           const actions = await readActions();
-          expect(actions).toHaveLength(5);
+          expect(actions).toHaveLength(6);
           expect(await readRound()).toMatchObject({ status: rejected ? "rejected" : "approved" });
           expect(await readVersion()).toMatchObject({ status: rejected ? "draft" : "approved_pending_seal" });
           expect(await countSealTasks()).toBe(rejected ? 0 : 1);
           expect(actions.filter(action => action.action === "reject")).toHaveLength(rejected ? 1 : 0);
-          expect(actions.filter(action => action.signatureFileIdSnapshot)).toHaveLength(rejected ? 0 : 5);
-          expect((await postReview(4, contexts[4])).status).toBe(409);
+          expect(actions.filter(action => action.signatureFileIdSnapshot)).toHaveLength(rejected ? 0 : 6);
+          expect((await postReview(5, contexts[5])).status).toBe(409);
           expect(await readActions()).toEqual(actions);
         } else {
           const outcomes = await Promise.all(contexts.map((context, index) => postReview(index, context)));
-          expect(outcomes.map(response => response.status)).toEqual([201, 201, 201, 201, 201]);
+          expect(outcomes.map(response => response.status)).toEqual([201, 201, 201, 201, 201, 201]);
           const actions = await readActions();
           expect(actions.map(action => action.approvedRoleKey).sort()).toEqual(duties.map(duty => duty.role).sort());
           expect(actions.every(action => action.action === "approve" && action.signatureFileIdSnapshot)).toBe(true);
@@ -1169,7 +1175,8 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         { index: 3, actor: "finance", role: "finance_director", projectId: null },
         { index: 0, actor: "employee", role: firstDutyRole, projectId: null },
         { index: 2, actor: "manager", role: "project_manager", projectId: draft.projectId },
-        { index: 4, actor: "staff", role: "general_manager", projectId: null }
+        { index: 4, actor: "employee", role: "deputy_general_manager", projectId: null },
+        { index: 5, actor: "staff", role: "general_manager", projectId: null }
       ];
       for (const duty of remainingDuties) {
         await server.store.prisma.position.upsert({ where: { id: duty.role }, create: { id: duty.role, key: duty.role }, update: {} });
@@ -1188,8 +1195,8 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           }
         }
         const approval = await fetch(`${await server.app.getUrl()}/contracts/${draft.version.id}/approval`, { method: "POST", headers: { ...draft.headers, authorization: `Bearer ${actorToken}` }, body: JSON.stringify({ decision: "approve", expectedContractUpdatedAt: current!.updatedAt, expectedApprovalInstanceId: round!.id, expectedNodeIndex: duty.index, expectedApprovalUpdatedAt: round!.updatedAt, ...(duty.actor === "staff" ? { selfReviewReason: "本人承担总经理职责并确认当前全部正文", confirmationPassword: server.password } : {}) }) });
-        expect({ status: approval.status, body: await approval.json() }).toMatchObject({ status: 201, body: { status: duty.index === 4 ? "approved_pending_seal" : "in_approval" } });
-        if (duty.index !== 4) expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
+        expect({ status: approval.status, body: await approval.json() }).toMatchObject({ status: 201, body: { status: duty.index === 5 ? "approved_pending_seal" : "in_approval" } });
+        if (duty.index !== 5) expect(await server.store.prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
       }
       expect(await server.store.prisma.contractSealTask.findMany({ where: { contractVersionId: draft.version.id } })).toEqual([expect.objectContaining({ approvalInstanceId: secondRound!.id, handlerUserId: "staff", status: "in_seal", approvedByUserId: "staff", approvedAt: expect.any(Date) })]);
       expect(await server.store.prisma.auditLog.count({ where: { businessType: "contract_version", businessId: draft.version.id, action: "contract.seal_task.create" } })).toBe(1);

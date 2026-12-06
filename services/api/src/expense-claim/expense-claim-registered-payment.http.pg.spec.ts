@@ -188,7 +188,7 @@ acceptance("real expense HTTP records two independent registered payers and pres
     // V1 source documents are historical. The current public create endpoint emits V2,
     // which has no V1 expense-payment entry. Start from a valid archived V1 fixture.
     const reviewers: string[] = [];
-    for (const role of ["comprehensive_director", "project_manager", "finance_director", "chairman"]) {
+    for (const role of ["comprehensive_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"]) {
       const actor = await db.user.create({
         data: { name: `合成采购审批${role}`, phone: `${role}-${suffix}`, passwordHash: await hash(password, 4),
           mustChangePassword: false }

@@ -129,9 +129,11 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
       expect(batchSubmission).toMatchObject({ status: 201, body: { status: "approval_pending" } });
       const approvalInstanceId = batchSubmission.body.approvalInstanceId;
 
+      const deputyGeneralManager = await actor("deputy_general_manager");
+      await sign(deputyGeneralManager.token);
       // Each role can act immediately. Approval order differs from the document's fixed duty slots.
       const reviews = [
-        { reviewer: financeDirector, index: 2 }, { reviewer: chairman, index: 3 },
+        { reviewer: financeDirector, index: 2 }, { reviewer: deputyGeneralManager, index: 3 }, { reviewer: chairman, index: 4 },
         { reviewer: director, index: 0 }, { reviewer: manager, index: 1 }
       ];
       for (const { reviewer, index } of reviews) {
@@ -153,8 +155,8 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
       }
       const bytes = await verifyApprovedPdf({ db: app.get(PrismaService), baseUrl: base, token: director.token, password,
         businessType: "expense_claim", businessId: batchClaim.body.id,
-        roles: ["finance_director", "chairman", "comprehensive_director", "project_manager"], label: "综合采购实际批次付款" });
-      const dutyLabels = ["综合部主管", "项目经理", "财务主管", "董事长"];
+        roles: ["finance_director", "deputy_general_manager", "chairman", "comprehensive_director", "project_manager"], label: "综合采购实际批次付款" });
+      const dutyLabels = ["综合部主管", "项目经理", "财务主管", "副总经理", "董事长"];
       const { pdfPublicTextItems } = await import("../approval/approval-pdf-text.test-support");
       const visibleRoles = pdfPublicTextItems(bytes).map(item => item.text.trim())
         .filter(label => dutyLabels.includes(label) || label === "物资部主管");
@@ -512,10 +514,12 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     expect(await request(claimPath, "GET", undefined, generalManager.token)).toMatchObject({ status: 200, body: { status: "draft" } });
     expect((await request(claimPath, "GET", undefined, employee.token)).status).toBe(404);
     expect((await request(`${claimPath}/submission`, "POST", {}, director.token)).status).toBe(201);
+    const linkedDeputyGm = await actor("deputy_general_manager");
+    await sign(linkedDeputyGm.token);
     expect((await request(`${claimPath}/approval`, "POST", { decision: "approve" }, director.token)).status).toBe(409);
     const alternateLeader = await request(claimPath, "GET", undefined, generalManager.token);
-    expect(alternateLeader.body.approval).toMatchObject({ canReview: true, actionableDuties: [{ index: 3 }] });
-    for (const reviewer of [financeDirector, chairman, director, manager]) {
+    expect(alternateLeader.body.approval).toMatchObject({ canReview: true, actionableDuties: [{ index: 4 }] });
+    for (const reviewer of [financeDirector, linkedDeputyGm, chairman, director, manager]) {
       const detail = await request(claimPath, "GET", undefined, reviewer.token);
       const { approvalInstanceId, actionableDuties } = detail.body.approval;
       const result = await request(`${claimPath}/approval`, "POST", {
@@ -524,13 +528,13 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
       }, reviewer.token);
       expect(result).toMatchObject({ status: 201 });
       if (reviewer.id === chairman.id) {
-        expect((await request(`${claimPath}/approval`, "POST", { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 }, generalManager.token)).status).toBe(409);
+        expect((await request(`${claimPath}/approval`, "POST", { decision: "approve", approvalInstanceId, approvalDutyIndex: 4 }, generalManager.token)).status).toBe(409);
       }
     }
     expect((await request(claimPath, "GET", undefined, finance.token)).body).toMatchObject({ status: "approved_pending_payment", companyPayableAmountCents: "20000" });
     await verifyApprovedPdf({ db: app.get(PrismaService), baseUrl: base, token: director.token, password,
       businessType: "expense_claim", businessId: claim.body.id,
-      roles: ["finance_director", "chairman", "comprehensive_director", "project_manager"], label: "综合采购付款" });
+      roles: ["finance_director", "deputy_general_manager", "chairman", "comprehensive_director", "project_manager"], label: "综合采购付款" });
     const uploadVoucher = async (token: string) => {
       const form = new FormData(); form.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "合成银行付款凭证.png");
       const response = await fetch(`${base}${claimPath}/payment-voucher-file-uploads`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form });
