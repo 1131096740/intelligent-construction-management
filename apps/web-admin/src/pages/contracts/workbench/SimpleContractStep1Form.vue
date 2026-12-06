@@ -405,18 +405,29 @@ const capitalAmount = computed(() => {
 </script>
 
 <style scoped>
-.form-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-lg); }
+.form-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
+.form-layout :deep(.t-card) { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.form-layout :deep(.t-card__header) { padding: var(--jg-space-md) var(--jg-space-lg); border-bottom: 1px solid var(--jg-color-border-subtle); }
+.form-layout :deep(.t-card__title) { font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.form-layout :deep(.t-card__body) { padding: var(--jg-space-lg); }
 .fields, .parties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); align-items: start; }
 .full { grid-column: 1 / -1; min-width: 0; }
-.party { display: grid; gap: var(--jg-space-md); min-width: 0; align-content: start; }
-.party h3 { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); }
-label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); }
+.party { display: grid; gap: var(--jg-space-md); min-width: 0; align-content: start; padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-panel); }
+.party h3 { margin: 0; padding-bottom: var(--jg-space-xs); border-bottom: 1px solid var(--jg-color-border);
+  color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
+label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
-.supporting { color: var(--jg-color-brand); }
+.supporting { color: var(--jg-color-brand); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
 .amount-field label { width: 100%; }
-.bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin: 0; }
-.bill-tax-totals dd { margin: 0; font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-lg); width: 100%; margin: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-muted);
+  border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
+.bill-tax-totals dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.bill-tax-totals dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
 @media (max-width: 960px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
 </style>

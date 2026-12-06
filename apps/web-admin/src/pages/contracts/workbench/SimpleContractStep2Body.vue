@@ -90,6 +90,8 @@ const editor = ref<InstanceType<typeof ContractWordEditor>>();
 </script>
 
 <style scoped>
-.body-step { display: grid; gap: var(--jg-space-lg); min-width: 0; }
-.step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.body-step { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.step-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--jg-space-sm);
+  padding: var(--jg-space-md) var(--jg-space-lg); background: var(--jg-color-bg-panel);
+  border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 </style>

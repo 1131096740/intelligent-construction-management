@@ -117,8 +117,14 @@ defineExpose({ requestSubmit: () => { if (ready.value && !props.disabled) confir
 </script>
 
 <style scoped>
-.submit-step { display: grid; gap: var(--jg-space-lg); }
-.checklist { display: grid; gap: var(--jg-space-md); padding: 0; margin: 0; list-style: none; }
-.checklist li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); }
-.submit-action { justify-self: start; }
+.submit-step { display: grid; gap: var(--jg-space-md); }
+.submit-step :deep(.t-card) { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.submit-step :deep(.t-card__header) { padding: var(--jg-space-md) var(--jg-space-lg); border-bottom: 1px solid var(--jg-color-border-subtle); }
+.submit-step :deep(.t-card__title) { font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.submit-step :deep(.t-card__body) { padding: var(--jg-space-lg); }
+.checklist { display: grid; gap: var(--jg-space-sm); padding: 0; margin: 0; list-style: none; }
+.checklist li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm-plus) var(--jg-space-md); background: var(--jg-color-bg-muted);
+  border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
+.submit-action { justify-self: end; }
 </style>

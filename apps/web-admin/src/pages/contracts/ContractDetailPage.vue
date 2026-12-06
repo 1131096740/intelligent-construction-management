@@ -169,180 +169,105 @@
         class="tab-content"
         aria-label="合同概览"
       >
-        <div class="contract-overview-split">
-          <div class="contract-overview-main">
-            <section class="content-panel overview-section">
-              <header class="section-heading">
-                <h2>基础信息</h2>
-                <t-button
-                  v-if="!contractDetail.v2Lifecycle && contractFormalPreviewDocuments.some(document => document.available)"
-                  size="small"
-                  theme="primary"
-                  variant="text"
-                  @click="openEvidenceTab"
-                >
-                  查看原件与凭证
-                </t-button>
-              </header>
-              <template v-if="contractSummary">
-                <div class="contract-parties">
-                  <section
-                    v-for="party in contractSummary.parties"
-                    :key="party.label"
-                  >
-                    <h3>{{ party.label }}</h3>
-                    <dl class="meta-grid">
-                      <div
-                        v-for="item in party.facts"
-                        :key="item.label"
-                      >
-                        <dt>{{ item.label }}</dt>
-                        <dd>{{ item.value }}</dd>
-                      </div>
-                    </dl>
-                  </section>
-                </div>
-                <dl class="meta-grid contract-terms">
+        <section class="content-panel overview-section">
+          <header class="section-heading">
+            <h2>合同基本信息</h2>
+          </header>
+          <template v-if="contractSummary">
+            <div class="contract-parties">
+              <section
+                v-for="party in contractSummary.parties"
+                :key="party.label"
+              >
+                <h3>{{ party.label }}</h3>
+                <dl class="meta-grid">
                   <div
-                    v-for="item in contractSummary.terms"
+                    v-for="item in party.facts"
                     :key="item.label"
-                    :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
                   >
                     <dt>{{ item.label }}</dt>
                     <dd>{{ item.value }}</dd>
                   </div>
                 </dl>
-              </template>
-              <dl
-                v-else
-                class="meta-grid"
-              >
-                <div
-                  v-for="item in contractOverviewBaseInfoView"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>{{ item.value }}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section
-              v-if="contractDetail.notionBill?.rows.length"
-              class="content-panel"
-            >
-              <header class="section-heading">
-                <h2>合同清单</h2>
-              </header>
-              <div class="jg-table-region jg-table-region--wide">
-                <t-table
-                  row-key="id"
-                  size="small"
-                  :columns="billColumns"
-                  :data="contractDetail.notionBill.rows"
-                  horizontal-scroll-affixed-bottom
-                >
-                  <template
-                    v-for="column in billColumns"
-                    :key="column.colKey"
-                    #[column.colKey]="{ row }"
-                  >
-                    <t-space
-                      v-if="column.source.type === 'multi_select'"
-                      size="small"
-                      break-line
-                    >
-                      <t-tag
-                        v-for="option in row.cells[column.source.id]"
-                        :key="option"
-                        size="small"
-                        shape="round"
-                        variant="light"
-                        :theme="billOptionTheme(column.source.options, option)"
-                      >
-                        {{ option }}
-                      </t-tag>
-                    </t-space>
-                    <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
-                  </template>
-                  <template #footerSummary>
-                    <t-space
-                      size="small"
-                      break-line
-                    >
-                      <strong
-                        v-for="total in billTotals"
-                        :key="total.label"
-                      >{{ total.label }} {{ total.value }}</strong>
-                    </t-space>
-                  </template>
-                </t-table>
-              </div>
-            </section>
-
-            <section
-              v-if="contractOverviewMetaView.length"
-              class="content-panel"
-            >
-              <header class="section-heading">
-                <h2>合同补充与变更</h2>
-                <t-button
-                  size="small"
-                  theme="primary"
-                  variant="text"
-                  @click="openVersionsTab"
-                >
-                  查看变更记录
-                </t-button>
-              </header>
-              <dl class="meta-grid">
-                <div
-                  v-for="item in contractOverviewMetaView"
-                  :key="item.label"
-                >
-                  <dt>{{ item.label }}</dt>
-                  <dd>
-                    <t-tag
-                      v-if="item.tone"
-                      size="small"
-                      :theme="tagTheme(item.tone)"
-                      variant="light"
-                    >
-                      {{ item.value }}
-                    </t-tag>
-                    <span v-else>{{ item.value }}</span>
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          </div>
-
-          <section class="content-panel contract-overview-aside">
-            <header class="section-heading">
-              <h2>生效进度</h2>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in contractEffectivenessStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  :class="['flow-dot', `flow-dot--${step.tone}`]"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
+              </section>
             </div>
-          </section>
-        </div>
+            <dl class="meta-grid contract-terms">
+              <div
+                v-for="item in contractSummary.terms"
+                :key="item.label"
+                :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </template>
+          <dl
+            v-else
+            class="meta-grid"
+          >
+            <div
+              v-for="item in contractOverviewBaseInfoView"
+              :key="item.label"
+            >
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          v-if="contractDetail.notionBill?.rows.length"
+          class="content-panel"
+        >
+          <header class="section-heading">
+            <h2>合同清单</h2>
+          </header>
+          <div class="jg-table-region jg-table-region--wide">
+            <t-table
+              row-key="id"
+              size="small"
+              :columns="billColumns"
+              :data="contractDetail.notionBill.rows"
+              horizontal-scroll-affixed-bottom
+            >
+              <template
+                v-for="column in billColumns"
+                :key="column.colKey"
+                #[column.colKey]="{ row }"
+              >
+                <t-space
+                  v-if="column.source.type === 'multi_select'"
+                  size="small"
+                  break-line
+                >
+                  <t-tag
+                    v-for="option in row.cells[column.source.id]"
+                    :key="option"
+                    size="small"
+                    shape="round"
+                    variant="light"
+                    :theme="billOptionTheme(column.source.options, option)"
+                  >
+                    {{ option }}
+                  </t-tag>
+                </t-space>
+                <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
+              </template>
+              <template #footerSummary>
+                <t-space
+                  size="small"
+                  break-line
+                >
+                  <strong
+                    v-for="total in billTotals"
+                    :key="total.label"
+                  >{{ total.label }} {{ total.value }}</strong>
+                </t-space>
+              </template>
+            </t-table>
+          </div>
+        </section>
 
         <section
           v-if="contractDetail.simpleForm?.extraClausesText.trim()"
@@ -1978,16 +1903,6 @@ const contractArchiveForm = reactive({
 
 const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
 const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
-const contractOverviewMetaView = computed(() => contractDetailMetaView.value
-  .filter((item) =>
-    !["当前状态", "当前处理人", "责任部门", "下一步动作", "付款条款", "付款条款版本"].includes(item.label) &&
-    !(item.label === "当前版本" && isOriginalContractVersion(item.value))
-  )
-  .map((item) => item.label === "当前版本"
-    ? { ...item, label: "当前生效", value: formatContractVersionLabel(item.value) }
-    : item
-  )
-);
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
 const contractDetailHeaderView = computed(() => {
   const routeCode = routeContractId() || "-";

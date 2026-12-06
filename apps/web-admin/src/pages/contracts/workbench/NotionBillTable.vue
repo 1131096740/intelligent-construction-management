@@ -652,10 +652,13 @@ function finishDrag() {
 .bill { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .bill-toolbar, .bill-actions, .bill-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .bill-toolbar, .bill-summary { justify-content: space-between; }
-.bill-summary { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.bill-summary { padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-muted);
+  border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control);
+  color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .bill-summary strong { color: var(--jg-color-text-primary); font-variant-numeric: tabular-nums; }
-.bill-scroll { border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.bill-scroll :deep(th) { background: var(--jg-color-bg-subtle); white-space: nowrap; }
+.bill-scroll { border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-panel); }
+.bill-scroll :deep(th) { background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); white-space: nowrap; }
 .bill-scroll :deep(td) { padding-block: var(--jg-space-xs); height: var(--jg-layout-table-row-height); }
 .row-control { white-space: nowrap; }
 .drag-handle { margin-inline-end: var(--jg-space-xs); color: var(--jg-color-text-muted); cursor: grab; }

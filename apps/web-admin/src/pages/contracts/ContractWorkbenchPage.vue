@@ -8,6 +8,7 @@
       <div class="workbench-title">
         <h1>{{ form.contractName || "新建合同" }}</h1>
         <t-tag
+          class="jg-mono-code"
           variant="light"
           theme="primary"
         >
@@ -297,18 +298,26 @@ function confirmImport() {
 </script>
 
 <style scoped>
-.contract-workbench { display: grid; gap: var(--jg-space-lg); max-width: var(--jg-layout-page-max-width); margin-inline: auto; min-width: 0; }
-.workbench-header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center;
-  justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-lg); background: var(--jg-color-bg-panel);
-  border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.workbench-title, .workbench-actions, .bottom-actions, .workbench-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
+.contract-workbench { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-page-max-width); margin-inline: auto; min-width: 0; }
+.workbench-header { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
+  background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.workbench-title, .workbench-actions, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .workbench-title { flex: 1; min-width: 0; }
-.workbench-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); overflow-wrap: anywhere; }
-.save-time { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-.workbench-steps { flex-basis: 100%; border-top: 1px solid var(--jg-color-border); padding-top: var(--jg-space-sm); }
-.step-number { margin-inline-end: var(--jg-space-xs); font-variant-numeric: tabular-nums; }
-.workbench-step { display: grid; gap: var(--jg-space-lg); min-width: 0; }
-.bottom-actions { justify-content: flex-end; padding-block: var(--jg-space-sm); }
+.workbench-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
+.save-time { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
+.workbench-steps { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs); background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-panel); }
+.workbench-steps :deep(.t-button) { border-radius: var(--jg-radius-control); font-weight: var(--jg-font-weight-medium); }
+.step-number { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  margin-inline-end: var(--jg-space-xs); border-radius: var(--jg-radius-pill); background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-mini); font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums; }
+.workbench-steps :deep(.t-button--variant-base) .step-number { background: var(--jg-color-bg-brand-soft); color: var(--jg-color-brand); }
+.workbench-step { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.bottom-actions { justify-content: flex-end; padding: var(--jg-space-md) var(--jg-space-lg);
+  background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 @media (max-width: 600px) {
   .workbench-header { padding: var(--jg-space-sm); }
   .workbench-title { flex-basis: 100%; }
