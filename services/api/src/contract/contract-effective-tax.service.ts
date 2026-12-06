@@ -56,6 +56,40 @@ export class ContractEffectiveTaxService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
+  async readEffectiveContractChangeAmounts(
+    targets: ReadonlyArray<{ versionId: string; projectId: string; contractId: string }>
+  ): Promise<Map<string, { effectiveAmountYuan: Prisma.Decimal | null }>> {
+    if (!targets.length) return new Map();
+    const versionIds = targets.map((target) => target.versionId);
+    const projectIds = targets.map((target) => target.projectId);
+    const contractIds = targets.map((target) => target.contractId);
+    const rows = await this.prisma.$queryRaw<
+      Array<{ versionId: string; effectiveAmountYuan: Prisma.Decimal | string | number | null }>
+    >`
+      SELECT input."versionId", change."effectiveAmountYuan"
+      FROM unnest(${versionIds}::text[], ${projectIds}::text[], ${contractIds}::text[])
+        AS input("versionId", "projectId", "contractId")
+      CROSS JOIN LATERAL public.jg_read_effective_contract_change_amount_v1(
+        input."versionId",
+        input."projectId",
+        input."contractId"
+      ) AS change
+    `;
+    return new Map(
+      (rows ?? []).map((row) => [
+        row.versionId,
+        {
+          effectiveAmountYuan:
+            row.effectiveAmountYuan == null
+              ? null
+              : row.effectiveAmountYuan instanceof Prisma.Decimal
+                ? row.effectiveAmountYuan
+                : new Prisma.Decimal(row.effectiveAmountYuan)
+        }
+      ])
+    );
+  }
+
   list(versionId: string, actorUserId: string) {
     return this.prisma.$transaction(async tx => {
       const { version, projectId, access } = await this.scope(tx, versionId, actorUserId, false);

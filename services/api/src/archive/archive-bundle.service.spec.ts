@@ -238,4 +238,135 @@ describe("ArchiveBundleService", () => {
     expect(files.getFileBuffer).toHaveBeenCalledTimes(200);
     expect(audit.record).not.toHaveBeenCalled();
   });
+
+  it("includes only confirmed signed_change_appendix files in deterministic order across contract and project bundles", async () => {
+    const { service, contract, project, prisma, objects, file, files } = fixture();
+    objects.set("appendix-1", file("appendix-1", "第1号补充协议.pdf"));
+    objects.set("appendix-2", file("appendix-2", "第2号补充协议.pdf"));
+    objects.set("appendix-pending", file("appendix-pending", "待复核补充协议.pdf"));
+    objects.set("appendix-rejected", file("appendix-rejected", "已驳回补充协议.pdf"));
+    objects.set("appendix-invalidated", file("appendix-invalidated", "已失效补充协议.pdf"));
+    objects.set("appendix-tampered", { ...file("appendix-tampered", "哈希不一致补充协议.pdf"), contentSha256: "other-sha" });
+
+    // Intentionally return mixed statuses and unsorted timestamps to verify both query shape and JS defense-in-depth
+    prisma.contractFormalFile.findMany.mockResolvedValue([
+      {
+        id: "ff-scan",
+        purpose: "counterparty_signed",
+        fileId: "scan",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: null,
+        confirmedByUserId: null,
+        createdAt: new Date("2026-11-01T00:00:00.000Z")
+      },
+      {
+        id: "ff-appendix-2",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-2",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: new Date("2026-11-20T00:00:00.000Z"),
+        confirmedByUserId: "director-1",
+        createdAt: new Date("2026-11-19T00:00:00.000Z")
+      },
+      {
+        id: "ff-appendix-1",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-1",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: new Date("2026-11-10T00:00:00.000Z"),
+        confirmedByUserId: "director-1",
+        createdAt: new Date("2026-11-09T00:00:00.000Z")
+      },
+      {
+        id: "ff-pending",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-pending",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: null,
+        confirmedByUserId: null,
+        createdAt: new Date("2026-11-21T00:00:00.000Z")
+      },
+      {
+        id: "ff-rejected",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-rejected",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: null,
+        confirmedByUserId: "director-1",
+        createdAt: new Date("2026-11-22T00:00:00.000Z")
+      },
+      {
+        id: "ff-invalidated",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-invalidated",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: new Date("2026-11-23T00:00:00.000Z"),
+        confirmedAt: new Date("2026-11-22T12:00:00.000Z"),
+        confirmedByUserId: "director-1",
+        createdAt: new Date("2026-11-22T00:00:00.000Z")
+      },
+      {
+        id: "ff-tampered",
+        purpose: "signed_change_appendix",
+        fileId: "appendix-tampered",
+        contentSha256: "sha",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: new Date("2026-11-25T00:00:00.000Z"),
+        confirmedByUserId: "director-1",
+        createdAt: new Date("2026-11-24T00:00:00.000Z")
+      }
+    ]);
+
+    const contractBundle = await service.downloadContract(contract.id, "actor");
+    const contractZip = new PizZip(contractBundle.buffer);
+    const manifest = JSON.parse(contractZip.file("档案清单.json")!.asText());
+    const signedEntries = manifest.included
+      .map(({ path }: { path: string }) => path)
+      .filter((entry: string) => entry.startsWith("03-双方盖章归档件/"));
+
+    expect(prisma.contractFormalFile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: "active",
+          invalidatedAt: null,
+          OR: expect.arrayContaining([
+            { purpose: "counterparty_signed" },
+            {
+              purpose: "signed_change_appendix",
+              confirmedAt: { not: null },
+              confirmedByUserId: { not: null }
+            }
+          ])
+        })
+      })
+    );
+    expect(signedEntries).toEqual([
+      "03-双方盖章归档件/___归档.pdf",
+      "03-双方盖章归档件/___归档 (2).pdf",
+      "03-双方盖章归档件/第1号补充协议.pdf",
+      "03-双方盖章归档件/第2号补充协议.pdf"
+    ]);
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("appendix-pending");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("appendix-rejected");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("appendix-invalidated");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("appendix-tampered");
+
+    const projectBundle = await service.downloadProject(project.id, "actor");
+    const projectZip = new PizZip(projectBundle.buffer);
+    expect(projectZip.file("01-合同档案/HT-01-施工合同/03-双方盖章归档件/第1号补充协议.pdf")).not.toBeNull();
+    expect(projectZip.file("01-合同档案/HT-01-施工合同/03-双方盖章归档件/第2号补充协议.pdf")).not.toBeNull();
+    expect(projectZip.file("01-合同档案/HT-01-施工合同/03-双方盖章归档件/待复核补充协议.pdf")).toBeNull();
+  });
 });
