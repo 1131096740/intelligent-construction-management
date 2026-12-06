@@ -1376,6 +1376,7 @@ onMounted(() => {
 .create-form,
 .attachment-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   min-width: 0;
   color: var(--jg-color-text-primary);

@@ -857,12 +857,12 @@
   {
     "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
     "expected": "5bcf5d38242174a9c45c174204be153eea5ddbaf3f9a19be4d6741ff55da2fa1",
-    "candidate": "b7fcfcdecd3ea57cabc73cd4f7413da41f55a1485160c75024d9a9140eca1b48"
+    "candidate": "36ee01cd46147aef5b17d2b51c5f5334cf4a349736b5e93acceb3270f54e8a6d"
   },
   {
     "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
     "expected": "1d71e5d640a0f728a665237030e91c2ddda4ba103c5e3cee926261d2f54355a0",
-    "candidate": "0ab8498862fc2048c93608c5a748ff2beb7498abf0ed3289f249b164e2c54e60"
+    "candidate": "07cdb4c6653167ec52d88f836033a13bd1c8d87613eff943b3ccb703f66eb3f8"
   },
   {
     "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
@@ -882,7 +882,7 @@
   {
     "path": "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
     "expected": "b39180b0f37a54de0edd172cf6521183930bada012397d9d5e0580e3909b1ecc",
-    "candidate": "b271626920057c07d67c7c4de5bbad1271a509ac5901823571c80cb4a85371fb"
+    "candidate": "ace2d988e30900e1a682093dce3e398f87a83c801072c57d030d1a302448b36b"
   },
   {
     "path": "apps/web-admin/src/pages/spot-procurement/components/PaymentApplicationStepper.vue",

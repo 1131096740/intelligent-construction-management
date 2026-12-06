@@ -2090,7 +2090,7 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
           <t-button
             variant="outline"
             size="small"
-            @click="router.push('/付款工作台/零星材料')"
+            @click="router.push('/零星材料付款工作台')"
           >
             返回工作台
           </t-button>
