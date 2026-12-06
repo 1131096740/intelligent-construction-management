@@ -100,7 +100,7 @@
   "apps/web-admin/src/pages/settings/ApprovalFlowReadonlyPanel.vue": "10e0e327e28d51d2d4b33204d9c28d53fd03dc5dffe7b07b6895e74e2c2e7479",
   "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue": "7f1d94ba37e3df5c090fd5874621713a44d3b4a0032927836153ac9ee954f684",
   "apps/web-admin/src/pages/settings/SettingsPage.vue": "5005470f3aa5a1e1befc524d17a9ec9b1c704d8411af8c43b0633c29e0c58ebd",
-  "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue": "7f56fbc52b08e72c62925b9c429c2a33b3364e39382030a321153815a7548923",
+  "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue": "b5cdaee7f83e6abc339ecc1cac4d8eee28acc51b70cbd82303e0a34700988792",
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateListPage.vue": "67b532fdb4a7d7785e571162521505b0235d0730ea5c5303901352f3aef85e17",
   "apps/web-admin/src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": "69f1eb0881a590693ad89b69c5428951dec224466ea0c3ab6a543244ec627526",
   "apps/web-admin/src/pages/settlements/settlement-detail.config.ts": "f7397df9e2c99797f2545c76e0dd78a4d4490975846d5d2097c92962683a6051",

@@ -812,7 +812,7 @@
   {
     "path": "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue",
     "expected": "def9257947ed3fcc2cadf451223bf1fd3d91988e974688a45c8c0e5dc6b43fbb",
-    "candidate": "7f56fbc52b08e72c62925b9c429c2a33b3364e39382030a321153815a7548923"
+    "candidate": "b5cdaee7f83e6abc339ecc1cac4d8eee28acc51b70cbd82303e0a34700988792"
   },
   {
     "path": "apps/web-admin/src/pages/settlement-templates/SettlementTemplateListPage.vue",

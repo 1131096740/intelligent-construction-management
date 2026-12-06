@@ -933,8 +933,13 @@ onMounted(async () => {
 
   .source-row,
   .publication-row {
-    align-items: stretch;
+    align-items: flex-start;
     flex-direction: column;
+  }
+
+  .source-row :deep(.t-upload),
+  .publication-row > :first-child {
+    width: 100%;
   }
 }
 </style>
