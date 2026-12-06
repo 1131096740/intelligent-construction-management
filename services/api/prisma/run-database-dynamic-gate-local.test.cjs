@@ -155,11 +155,22 @@ test("offline task01 validation rejects a one-byte helper comment change before 
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(source, destination);
   }
-  // The candidate terminal migration can be untracked until the final commit.
-  const terminal = loadManifest().migrationBaseline.terminalMigration;
+  // The candidate terminal migration and newly added runners can be untracked until the final commit.
+  const manifestForCopy = loadManifest();
+  const terminal = manifestForCopy.migrationBaseline.terminalMigration;
   const terminalPath = path.join("services/api/prisma/migrations", terminal, "migration.sql");
   fs.mkdirSync(path.dirname(path.join(copy, terminalPath)), { recursive: true });
   fs.copyFileSync(path.join(repository, terminalPath), path.join(copy, terminalPath));
+  for (const group of manifestForCopy.coveredGroups ?? []) {
+    const relRunner = group.runner?.path;
+    if (!relRunner) continue;
+    const srcRunner = path.join(repository, relRunner);
+    const dstRunner = path.join(copy, relRunner);
+    if (fs.lstatSync(srcRunner, { throwIfNoEntry: false }) && !fs.lstatSync(dstRunner, { throwIfNoEntry: false })) {
+      fs.mkdirSync(path.dirname(dstRunner), { recursive: true });
+      fs.copyFileSync(srcRunner, dstRunner);
+    }
+  }
   const cli = path.join(copy, "services/api/prisma/run-database-dynamic-gate-local.cjs");
   const helper = path.join(copy, "services/api/prisma/enterprise-task01-resources.cjs");
   const run = () => spawnSync(process.execPath, [cli, "--validate-manifest"], {
@@ -436,8 +447,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 46, files: 112, tests: 639 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 641);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 113, tests: 642 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 644);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -528,9 +539,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 45, files: 111, tests: 631 });
-  assert.equal(receipt.coveredFiles, 111);
-  assert.equal(receipt.coveredTests, 631);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 112, tests: 634 });
+  assert.equal(receipt.coveredFiles, 112);
+  assert.equal(receipt.coveredTests, 634);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -802,19 +813,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 114,
-    fullyPendingSuites: 94,
+    pendingFiles: 115,
+    fullyPendingSuites: 95,
     partiallyPendingSuites: 20,
-    pendingTests: 641,
-    coveredFiles: 114,
-    coveredTests: 641,
+    pendingTests: 644,
+    coveredFiles: 115,
+    coveredTests: 644,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 639);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 642);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1250,7 +1261,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=641/u
+    /inventory\.coveredTests=26，派生值=644/u
   );
 });
 
@@ -2237,4 +2248,25 @@ test("employee onboarding prepares once and gives both Jest batches their own co
     assert.equal(directoriesRemoved.length, 1);
     assert.equal(fakeProcess.exitCode, failFirstBatch ? 1 : undefined);
   }
+});
+
+test("356 admits contract_simple_takeover with exact SHA while 355 fails closed", () => {
+  const manifest = loadManifest();
+  const group = manifest.coveredGroups.find(item => item.id === "contract_simple_takeover");
+  assert.ok(group);
+  assert.equal(group.pendingTests, 3);
+  assert.deepEqual(group.testFiles, [{
+    path: "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
+    pendingTests: 3,
+    suiteStatus: "fully_pending",
+    runFlag: "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+    databaseEnv: ["DATABASE_URL"]
+  }]);
+  const sha = "c".repeat(40);
+  const resolved = resolveGroupCommand(group, { candidateSha: sha, migrationCount: 356 });
+  assert.equal(resolved.command, "bash");
+  assert.match(resolved.args[0], /services\/api\/prisma\/run-contract-simple-takeover-356\.sh$/u);
+  assert.deepEqual(resolved.args.slice(1), [sha]);
+  assert.throws(() => resolveGroupCommand(group, { migrationCount: 356 }), /完整候选 SHA/u);
+  assert.throws(() => resolveGroupCommand(group, { candidateSha: sha, migrationCount: 355 }), /355 PostgreSQL 动态组未接入/u);
 });

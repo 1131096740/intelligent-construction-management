@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 114,
-    "fullyPendingSuites": 94,
+    "pendingFiles": 115,
+    "fullyPendingSuites": 95,
     "partiallyPendingSuites": 20,
-    "pendingTests": 641,
-    "coveredFiles": 114,
-    "coveredTests": 641,
+    "pendingTests": 644,
+    "coveredFiles": 115,
+    "coveredTests": 644,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -1192,14 +1192,35 @@
       "ciExecution": "manual-only",
       "executionStatus": "NOT_EXECUTED",
       "scope": "isolated macOS arm64 project chain; exact SHA and explicit materials; separate acceptance required"
+    },
+    {
+      "id": "contract_simple_takeover",
+      "pendingTests": 3,
+      "testFiles": [
+        {
+          "path": "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
+          "pendingTests": 3,
+          "suiteStatus": "fully_pending",
+          "runFlag": "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+          "databaseEnv": [
+            "DATABASE_URL"
+          ]
+        }
+      ],
+      "runner": {
+        "kind": "workspaceScript",
+        "script": "verify:contract-simple-takeover:local",
+        "path": "services/api/prisma/run-contract-simple-takeover-local.cjs"
+      },
+      "state": "executable_local_runner"
     }
   ],
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 46,
-      "files": 112,
-      "tests": 639
+      "groups": 47,
+      "files": 113,
+      "tests": 642
     },
     "manualOnly": {
       "groups": 2,

@@ -88,10 +88,14 @@ function matchesBaseline355(baseline) {
     baseline.terminalMigrationChecksum==='f632e7fbb09a21e8a1255707a03a799c43aec87e7194f82a914f56fbbc9dbf0e';
 }
 function commandFor356(groupId,sha,shard) {
+  if(!shard && groupId==='contract_simple_takeover') {
+    return ['services/api/prisma/run-contract-simple-takeover-356.sh',sha];
+  }
   return commandFor355(groupId,sha,shard);
 }
 function unadmittedGroups356(groups) {
-  return unadmittedGroups355(groups);
+  return groups.filter(group=>group.ciExecution!=='manual-only'&&
+    !commandFor356(group.id,undefined,group.pol113Pol115Shard)).map(group=>group.id);
 }
 function matchesBaseline356(baseline) {
   return baseline?.expectedDirectoryCount===356&&

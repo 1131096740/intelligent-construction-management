@@ -185,7 +185,7 @@ export function inspectPol21CrossDomainAcceptance({
     const groups = dynamicGateManifest.coveredGroups ?? [];
     const manualIds = new Set(["enterprise_task01_entry", "task426_sealed_project_chain"]);
     const invalid353Classification = migrationCount >= 353 && (
-      groups.filter(group => !manualIds.has(group.id)).length !== 46 ||
+      groups.filter(group => !manualIds.has(group.id)).length !== (migrationCount === 356 ? 47 : 46) ||
       new Set(groups.map(group => group.id)).size !== groups.length ||
       groups.some(group => manualIds.has(group.id)
         ? group.ciExecution !== "manual-only" || group.executionStatus !== "NOT_EXECUTED"

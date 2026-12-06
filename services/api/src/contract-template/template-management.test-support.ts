@@ -21,8 +21,10 @@ import { confirmDirectReviewFromRaw, createDirectReviewFromRaw, directReviewObse
 import { ContractEconomicReviewOperatingSourceAdapter } from "../contract-ledger/contract-economic-review-operating-source.adapter";
 import { MeController } from "../me/me.controller";
 import { MeService } from "../me/me.service";
+import { ArchiveBundleService } from "../archive/archive-bundle.service";
 import { ArchiveController } from "../archive/archive.controller";
 import { ArchiveService } from "../archive/archive.service";
+import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { ContractEconomicReviewService } from "../contract-ledger/contract-economic-review.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -1233,7 +1235,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
       // Real creation and read-only project choices join the same guarded workbench seam.
       { provide: ContractFormalFileService, useFactory: (files: FileService) => new ContractFormalFileService(prisma, audit, files), inject: [FileService] },
       { provide: ContractAuthorizationService, useFactory: (formal: ContractFormalFileService) => new ContractAuthorizationService(prisma, formal, audit), inject: [ContractFormalFileService] },
-      ArchiveService, ContractApprovalRouteService, BusinessNumberingService, ContractV2SubmissionService, ContractV2ArchiveService, ContractVersionActivationService,
+      ArchiveService, SpotProcurementAccessService, ArchiveBundleService, ContractApprovalRouteService, BusinessNumberingService, ContractV2SubmissionService, ContractV2ArchiveService, ContractVersionActivationService,
       ...(options.dutyNotifications ? [ContractDutyNotificationService,
         { provide: ApprovalSmsService, useValue: { available: () => false } }] : []),
       { provide: GENERATED_UPWARD_OPERATING_ACTIVATION, useValue: nativeGeneratedUpwardOperatingActivation },
