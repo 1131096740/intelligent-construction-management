@@ -10,9 +10,12 @@ import { ContractHtmlPdfService } from "./contract-html-pdf.service";
 import { ContractRichTemplateController } from "./contract-rich-template.controller";
 import { ContractRichTemplateService } from "./contract-rich-template.service";
 
+import { ContractSimpleWorkbenchController } from "./contract-simple-workbench.controller";
+import { ContractSimpleWorkbenchService } from "./contract-simple-workbench.service";
+
 @Module({
   imports: [AuditModule, AuthModule, ContractModule, FileModule],
-  controllers: [ContractHtmlDocumentController, ContractRichTemplateController],
-  providers: [ContractHtmlDocumentService, ContractHtmlPdfService, ContractRichTemplateService]
+  controllers: [ContractHtmlDocumentController, ContractRichTemplateController, ContractSimpleWorkbenchController],
+  providers: [ContractHtmlDocumentService, ContractHtmlPdfService, ContractRichTemplateService, ContractSimpleWorkbenchService]
 })
 export class ContractHtmlDocumentModule {}

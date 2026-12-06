@@ -1,3 +1,5 @@
+import { canEditSimpleWorkbench, isSimpleWorkbenchEditable, readSimpleWorkbenchData } from "../contract-html-document/contract-simple-workbench-read";
+import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
 import { isConfirmedTextAgreementContract } from "../payment/payment-text-agreement";
 import { isLegacyContractParallelRound, isPendingLegacyContractCutover } from "./contract-approval-cutover";
 import { contractApprovalFormHasReaderRole, contractParallelApprovalEpoch, contractParallelDutyIdentity, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "./contract-parallel-duty-access";
@@ -30,6 +32,7 @@ import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canCreatePaymentFromSettlementStatus,
   canUseCurrentContractApprovalForm,
+  canPerform,
   contractInvoiceTypeLabel,
   resolveEffectiveRoleKeys,
   type ContractVisibilityLevel,
@@ -141,6 +144,15 @@ const MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS: Record<
   in_seal: "in_seal",
   seal_approved_pending_archive: "completed",
   pending_archive_confirm: "completed"
+};
+
+type SimpleWorkbenchDetail = {
+  simpleForm?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["form"];
+  notionBill?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["notionBill"];
+  qualificationFiles?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["qualificationFiles"];
+  counterpartyScans?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["counterpartyScans"];
+  richBody?: NonNullable<ReturnType<typeof readRichBodyDocument>> & { pdfDownloadUrl: string | null };
+  canEditInSimpleWorkbench?: boolean;
 };
 
 @Injectable()
@@ -1353,7 +1365,7 @@ export class ContractReadService {
     actorUserId?: string,
     requestedVersionId?: string,
     numericProtocol?: string
-  ): Promise<ContractDetailReadModel> {
+  ): Promise<ContractDetailReadModel & SimpleWorkbenchDetail> {
     if (process.env.SKIP_DATABASE_CONNECT === "true") {
       return this.sampleDetail(contractId);
     }
@@ -1464,6 +1476,8 @@ export class ContractReadService {
     }
 
     if (!this.canReadContractVersionDraft(version, contract.ownerUserId, actorUserId, roleKeys)) throw new NotFoundException("未找到合同，请刷新合同台账后重试");
+    const simpleWorkbench = Object.hasOwn(recordValue(version.draftData), SIMPLE_FORM_KEY);
+    if (simpleWorkbench) numericProtocol ??= "2";
     assertContractDraftNumericProtocol(version, numericProtocol);
 
     const directPending = hasDirectSigningInput(version.draftData);
@@ -1473,7 +1487,7 @@ export class ContractReadService {
       ? typeof sourceMarker?.fixedPaymentTermsVersionId === "string" ? await this.prisma.paymentTermsVersion.findUnique({ where: { id: sourceMarker.fixedPaymentTermsVersionId } }) : null
       : await this.prisma.paymentTermsVersion.findFirst({ where: { contractVersionId: version.id }, orderBy: { versionNo: "desc" } });
     if (directPending && terms && (terms.contractVersionId !== version.id || terms.contractId !== contract.id)) throw new NotFoundException("付款约定来源与本合同不一致，请核对后重试");
-    if (!terms && !directPending) {
+    if (!terms && !directPending && !simpleWorkbench) {
       throw new NotFoundException("未找到合同付款条款版本，请刷新合同台账后重试");
     }
 
@@ -1833,10 +1847,24 @@ export class ContractReadService {
     const richBody = readRichBodyDocument(version.draftData);
     let richBodyLifecycle: ContractDetailReadModel["richBodyLifecycle"];
     let richBodyDocument: ContractDetailReadModel["richBodyDocument"];
-    if (richBody?.pdfFileId && richBody.pdfFileName && actorUserId) {
+    let simpleDetail: SimpleWorkbenchDetail = {
+      canEditInSimpleWorkbench: Boolean(actorUserId && contract.ownerUserId === actorUserId &&
+        draftLifecycle.capabilities.canEdit && isSimpleWorkbenchEditable(contract, version) && canPerform("contract.create", roleKeys))
+    };
+    if ((simpleWorkbench || richBody) && actorUserId) {
       try {
         await this.assertCanReadVersionFile(this.prisma, version.id, actorUserId);
-        richBodyDocument = { title: richBody.title, revision: richBody.revision, pdfFileName: richBody.pdfFileName };
+        const data = await readSimpleWorkbenchData(this.prisma, contract, version);
+        simpleDetail = {
+          simpleForm: data.form, notionBill: data.notionBill, qualificationFiles: data.qualificationFiles,
+          counterpartyScans: data.counterpartyScans,
+          canEditInSimpleWorkbench: Boolean(this.projectVisibility &&
+            await canEditSimpleWorkbench(this.prisma, this.projectVisibility, contract, version, actorUserId)),
+          ...(data.richBody ? { richBody: { ...data.richBody, pdfDownloadUrl: `/contract-drafts/${version.id}/rich-body/pdf` } } : {})
+        };
+        if (richBody?.pdfFileId && richBody.pdfFileName) {
+          richBodyDocument = { title: richBody.title, revision: richBody.revision, pdfFileName: richBody.pdfFileName };
+        }
         const snapshot = recordValue(version.readinessSnapshot);
         if (snapshot.bodySource === "rich_html_pdf" && Array.isArray(snapshot.counterpartySignedFiles)) {
           richBodyLifecycle = { status: version.status, counterpartySignedFiles: snapshot.counterpartySignedFiles.flatMap(value => {
@@ -1903,6 +1931,7 @@ export class ContractReadService {
       settlementBlockMessage: this.settlementBlockMessage(version.status, contract.contractTypeKey),
       settlementPayment: financialReadModel,
       archiveFiles: contractArchiveFiles,
+      ...simpleDetail,
       ...(richBodyDocument ? { richBodyDocument } : {}),
       ...(richBodyLifecycle ? { richBodyLifecycle } : {}),
       ...(v2Lifecycle ? { v2Lifecycle } : {}),

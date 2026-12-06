@@ -14,10 +14,10 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "192d38bdfde7ab27a18c7a1379bbb35c8892df5e87541bd36929daf2b0729f36",
+      "sha256": "fda40326e23208c570405cced1f8846a18d99763c6ef9e4045ddf6d60fe6794b",
       "status": "ready",
       "summary": {
-        "routeCount": 910
+        "routeCount": 918
       }
     },
     "webApiWrappers": {
@@ -64,28 +64,28 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "088186c06f3d45911e44a8286b2cd29b6679b2c9ec0c7ca81641b229ab5aa447",
+      "sha256": "ef2d07e241767005b680326b4ba106890f62bc4efedc123b2c24a4950078c5a6",
       "status": "ready",
       "summary": {
-        "routeCount": 910,
-        "exactRouteCount": 910,
-        "normalizedRouteCount": 910,
-        "classificationOverrideCount": 301,
-        "consumerSurfaceOverrideCount": 76,
-        "classificationOverrideSha256": "8ab76be36b8e6846dca04b7ee021dede876a613986c512c84f1e939f82be8231",
-        "consumerSurfaceOverrideSha256": "c14620f08f076d0b1bc3a7ecfb258a147bdeb7ca120f68c23cdb9ce10521ad49",
+        "routeCount": 918,
+        "exactRouteCount": 918,
+        "normalizedRouteCount": 918,
+        "classificationOverrideCount": 309,
+        "consumerSurfaceOverrideCount": 84,
+        "classificationOverrideSha256": "8198f42c84d17402265d582ecdba41242aee5fa0e958caa2eeaf9c61b7c2e5dc",
+        "consumerSurfaceOverrideSha256": "07bb84252da2aeea37ad68eec2debefaf55ce8e9ed557555e6624a2e7ea4efb4",
         "derivedProductionPageCount": 609,
         "pageRouteCount": 628,
         "externalTakeoverCount": 70,
         "exitCandidateCount": 138,
-        "internalTaskCount": 74,
+        "internalTaskCount": 82,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
           "web_api_wrapper": 680,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
-          "operator_endpoint": 72,
+          "operator_endpoint": 80,
           "none": 149
         },
         "blockerCount": 0
@@ -93,11 +93,11 @@
     }
   },
   "summary": {
-    "routeCount": 910,
+    "routeCount": 918,
     "pageRouteCount": 628,
     "externalTakeoverRouteCount": 70,
     "exitCandidateRouteCount": 138,
-    "internalTaskRouteCount": 74,
+    "internalTaskRouteCount": 82,
     "unclassifiedRouteCount": 0,
     "mainRequestBindingCount": 843,
     "webRequestWithoutNestCount": 0,
@@ -383,6 +383,33 @@
         }
       ],
       "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "DELETE",
+        "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+        "normalizedKey": "DELETE /contract-drafts/:param/simple/files/:param",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "remove",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -3054,6 +3081,60 @@
           "testConsumers": []
         }
       ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/contract-drafts/:contractVersionId/simple",
+        "normalizedKey": "GET /contract-drafts/:param/simple",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "get",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+        "normalizedKey": "GET /contract-drafts/:param/simple/files/:param",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "file",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
       "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",
@@ -23634,6 +23715,87 @@
     {
       "route": {
         "method": "POST",
+        "path": "/contract-drafts/:contractVersionId/simple/bill/export-xlsx",
+        "normalizedKey": "POST /contract-drafts/:param/simple/bill/export-xlsx",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "exportBill",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-drafts/:contractVersionId/simple/bill/import-xlsx",
+        "normalizedKey": "POST /contract-drafts/:param/simple/bill/import-xlsx",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "importBill",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-drafts/:contractVersionId/simple/files",
+        "normalizedKey": "POST /contract-drafts/:param/simple/files",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "upload",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
         "path": "/contract-drafts/:contractVersionId/submission",
         "normalizedKey": "POST /contract-drafts/:param/submission",
         "controller": "ContractDraftController",
@@ -23699,6 +23861,33 @@
         }
       ],
       "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-drafts/simple",
+        "normalizedKey": "POST /contract-drafts/simple",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "create",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -52219,6 +52408,33 @@
         }
       ],
       "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "PUT",
+        "path": "/contract-drafts/:contractVersionId/simple",
+        "normalizedKey": "PUT /contract-drafts/:param/simple",
+        "controller": "ContractSimpleWorkbenchController",
+        "handler": "save",
+        "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": true,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "internal_task",
+      "consumerSurface": "operator_endpoint",
+      "wrapperRequests": [],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {

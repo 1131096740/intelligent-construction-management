@@ -6,9 +6,10 @@ import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
+import { QUALIFICATION_FILES_KEY, simpleFileIds } from "../contract-html-document/contract-simple-workbench.types";
 import { ContractReadService } from "../contract/contract-read.service";
 import { PrismaService } from "../database/prisma.service";
-import { contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
+import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
 import { FileService } from "../file/file.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
@@ -148,6 +149,7 @@ export class ArchiveBundleService {
     const body: BundleFile[] = [];
     const scans: BundleFile[] = [];
     const signed: BundleFile[] = [];
+    const qualifications: BundleFile[] = [];
     const versions = await this.prisma.contractVersion.findMany({
       where: { contractId: contract.id, status: { notIn: ["draft", "deleting"] }, abandonedAt: null },
       select: { id: true, draftData: true, readinessSnapshot: true },
@@ -198,8 +200,22 @@ export class ArchiveBundleService {
       const { id } = version;
       const snapshot = recordValue(version.readinessSnapshot);
       const frozen = snapshot.bodySource === "rich_html_pdf";
-      const rich = readRichBodyDocument(frozen ? snapshot.draftData : version.draftData);
+      const draft = recordValue(frozen ? snapshot.draftData : version.draftData);
+      const rich = readRichBodyDocument(draft);
       const authorize = () => this.contracts.assertCanReadVersionFile(this.prisma, id, actorUserId);
+      const frozenQualifications = Array.isArray(snapshot.qualificationFiles) ? snapshot.qualificationFiles.map(recordValue) : [];
+      for (const fileId of simpleFileIds(draft[QUALIFICATION_FILES_KEY])) {
+        const ref = frozenQualifications.find(item => item.fileId === fileId);
+        if (frozen && (!ref || typeof ref.contentSha256 !== "string" ||
+            typeof ref.mimeType !== "string" || typeof ref.sizeBytes !== "number")) {
+          qualifications.push({ fileId: null });
+          continue;
+        }
+        qualifications.push({ fileId, authorize, facts: {
+          objectPrefix: contractQualificationObjectPrefix(id),
+          ...(ref ? { contentSha256: ref.contentSha256 as string, mimeType: ref.mimeType as string, sizeBytes: ref.sizeBytes as number } : {})
+        } });
+      }
       if (rich?.pdfFileId && rich.pdfSha256) {
         body.push({
           fileId: rich.pdfFileId, authorize,
@@ -232,6 +248,7 @@ export class ArchiveBundleService {
       if (generated?.docxFileId) body.push({ fileId: generated.docxFileId, authorize, facts: { mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } });
     }
     folders[3].files = approvals;
+    if (qualifications.length) folders.push({ path: "04-资质与参考附件", files: qualifications });
     return folders;
   }
 

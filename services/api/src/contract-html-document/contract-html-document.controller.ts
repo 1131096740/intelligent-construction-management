@@ -4,6 +4,7 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
+import { fileContentDisposition } from "../file/download-content-disposition";
 import { ContractHtmlDocumentService } from "./contract-html-document.service";
 import { CONTRACT_HTML_TEMPLATE_KEYS, RICH_BODY_MAX_LENGTH, type ContractHtmlTemplateKey } from "./contract-html-document.types";
 
@@ -69,10 +70,9 @@ export class ContractHtmlDocumentController {
   async readCounterpartyScan(@Param("contractVersionId", ParseUUIDPipe) id: string, @Param("fileId", ParseUUIDPipe) fileId: string,
     @CurrentUser() user: AuthenticatedUser, @Query("download") download?: string) {
     const { buffer, fileName, mimeType } = await this.documents.readCounterpartyScan(id, fileId, user.id);
-    const encoded = encodeURIComponent(fileName).replace(/['()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
     return new StreamableFile(buffer, {
       type: mimeType,
-      disposition: `${download === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encoded}`
+      disposition: fileContentDisposition(fileName, download === "1" ? "attachment" : "inline")
     });
   }
 
@@ -82,10 +82,9 @@ export class ContractHtmlDocumentController {
   async readRichBodyPdf(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
     @Query("download") download?: string) {
     const { buffer, fileName } = await this.documents.readPdf(id, user.id);
-    const encoded = encodeURIComponent(Buffer.from(fileName).toString("utf8")).replace(/['()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
     return new StreamableFile(buffer, {
       type: "application/pdf",
-      disposition: `${download === "1" ? "attachment" : "inline"}; filename*=UTF-8''${encoded}`
+      disposition: fileContentDisposition(fileName, download === "1" ? "attachment" : "inline")
     });
   }
 }

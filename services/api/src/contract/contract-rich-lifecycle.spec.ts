@@ -201,7 +201,7 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
 
   const approvalForm = new ApprovalFormService(prisma as never, fileService as never, auditor as never, auth as never);
   const downloadForm = () => approvalForm.renderForDownload("contract_version", versionId, "handler", "test-password", "核对本轮审批");
-  expect(await downloadForm()).toMatchObject({ fileName: "审批未完成-审批单-HT-001.pdf" });
+  expect(await downloadForm()).toMatchObject({ fileName: "《测试材料合同》-合同审批单.pdf" });
   for (const expectedNodeIndex of approvalNodes.keys()) {
     const approved = await submissions.reviewIfV2(versionId, "reviewer", { decision: "approve", expectedNodeIndex,
       expectedApprovalInstanceId: receipt.approvalInstanceId, expectedApprovalUpdatedAt: date.toISOString(), expectedContractUpdatedAt: date.toISOString() });
@@ -214,7 +214,7 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   jest.spyOn(approvalForm, "getOrCreateByBusiness").mockResolvedValue({ id: "form-document", fileId: generated.pdfFileId,
     approvalInstanceId: receipt.approvalInstanceId } as never);
   const finalForm = await downloadForm();
-  expect(finalForm.fileName).toBe("审批单-HT-001.pdf");
+  expect(finalForm.fileName).toBe("《测试材料合同》-合同审批单.pdf");
   expect((await PDFDocument.load(finalForm.buffer)).getPageCount()).toBeGreaterThan(0);
 
   expect(await readContractV2LifecycleContext(tx as never, contract as never, version as never, "director", false)).toMatchObject({

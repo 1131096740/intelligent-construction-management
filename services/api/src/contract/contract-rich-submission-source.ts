@@ -1,9 +1,10 @@
+import { QUALIFICATION_FILES_KEY, SIMPLE_SCAN_FILES_KEY, simpleFileIds } from "../contract-html-document/contract-simple-workbench.types";
 import { ConflictException } from "@nestjs/common";
 import { Prisma, type FileObject } from "@prisma/client";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   CONTRACT_COUNTERPARTY_SCAN_LIMIT, CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES, CONTRACT_COUNTERPARTY_SCAN_SLOT,
-  contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix
+  contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix
 } from "../file/contract-rich-body-file";
 
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -26,10 +27,11 @@ export async function readRichSubmissionFiles(
   if (!document?.pdfFileId || document.revision !== revision || document.contentSha256 !== fingerprint) {
     throw new ConflictException("请先保存当前合同正文并生成正文 PDF");
   }
-  const ids = requestedIds ?? (await tx.contractDraftAttachment.findMany({
+  const draft = recordValue(draftData);
+  const ids = requestedIds ?? (Object.hasOwn(draft, SIMPLE_SCAN_FILES_KEY) ? simpleFileIds(draft[SIMPLE_SCAN_FILES_KEY]) : (await tx.contractDraftAttachment.findMany({
     where: { contractVersionId: versionId, slotKey: CONTRACT_COUNTERPARTY_SCAN_SLOT },
     orderBy: { displayOrder: "asc" }
-  })).map(row => row.fileId);
+  })).map(row => row.fileId));
   if (!ids.length || ids.length > CONTRACT_COUNTERPARTY_SCAN_LIMIT || new Set(ids).size !== ids.length) {
     throw new ConflictException("请上传 1 至 20 份不同的乙方盖章回传件");
   }
@@ -53,7 +55,12 @@ export async function readRichSubmissionFiles(
   const { html: _html, plainTextExcerpt: _text, ...richBodyDocumentMeta } = document;
   void _html;
   void _text;
-  return { pdf: fileReference(pdf), counterpartySignedFiles, richBodyDocumentMeta };
+  const qualificationIds = simpleFileIds(draft[QUALIFICATION_FILES_KEY]);
+  const qualificationFiles = qualificationIds.length ? (await tx.fileObject.findMany({
+    where: { id: { in: qualificationIds } }, orderBy: { id: "asc" }
+  })).flatMap(file => validFile(file, contractQualificationObjectPrefix(versionId), CONTRACT_COUNTERPARTY_SCAN_MIME_TYPES)
+    ? [{ ...fileReference(file), originalName: file.originalName }] : []) : [];
+  return { pdf: fileReference(pdf), counterpartySignedFiles, richBodyDocumentMeta, qualificationFiles };
 }
 
 export async function assertRichSubmissionFiles(tx: Prisma.TransactionClient, versionId: string, snapshot: Record<string, unknown>) {

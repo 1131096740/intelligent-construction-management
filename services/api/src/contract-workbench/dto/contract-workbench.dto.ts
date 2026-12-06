@@ -496,7 +496,11 @@ export class SubmitContractDraftDto {
   @IsIn(["legacy_docx", "rich_html_pdf"])
   bodySource?: "legacy_docx" | "rich_html_pdf";
 
-  @ValidateIf(o => o.bodySource === "rich_html_pdf" && o.counterpartySignedFileIds !== undefined)
+  @IsOptional()
+  @IsBoolean()
+  richBody?: boolean;
+
+  @ValidateIf(o => o.counterpartySignedFileIds !== undefined)
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(20)
@@ -505,15 +509,15 @@ export class SubmitContractDraftDto {
   @MaxLength(128, { each: true })
   counterpartySignedFileIds?: string[];
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2 && o.bodySource !== "rich_html_pdf")
+  @ValidateIf((_o, value) => value !== undefined)
   @IsUUID("4")
   generatedDocumentId?: string;
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2 && o.bodySource !== "rich_html_pdf")
+  @ValidateIf((_o, value) => value !== undefined)
   @Matches(/^[a-f0-9]{64}$/u)
   sourceSha256?: string;
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2 && o.bodySource !== "rich_html_pdf")
+  @ValidateIf((_o, value) => value !== undefined)
   @IsBoolean()
   blanksReviewed?: boolean;
 

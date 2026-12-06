@@ -12,10 +12,10 @@
     "deletionAuthorized": false
   },
   "summary": {
-    "routeCount": 89,
+    "routeCount": 95,
     "authorityCounts": {
       "aggregate_member_writer": 1,
-      "governed_specialized_command": 63,
+      "governed_specialized_command": 69,
       "exit_candidate": 25
     },
     "actionTargetCount": 29,
@@ -46,6 +46,15 @@
       "path": "/contract-drafts/:contractVersionId/edit-lease",
       "controller": "ContractDraftController",
       "handler": "releaseEditLease",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "DELETE",
+      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "remove",
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"
@@ -268,9 +277,45 @@
     },
     {
       "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/bill/export-xlsx",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "exportBill",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/bill/import-xlsx",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "importBill",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/files",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "upload",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
       "path": "/contract-drafts/:contractVersionId/submission",
       "controller": "ContractDraftController",
       "handler": "submitDraft",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/simple",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "create",
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"
@@ -784,6 +829,15 @@
       "path": "/contract-drafts/:contractVersionId/rich-body",
       "controller": "ContractHtmlDocumentController",
       "handler": "saveRichBody",
+      "tombstoned": false,
+      "authority": "governed_specialized_command",
+      "authorityRule": "governed_specialized_command"
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId/simple",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "save",
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"

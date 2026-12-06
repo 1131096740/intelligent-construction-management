@@ -110,8 +110,8 @@ describe("在线合同正文服务", () => {
     expect(tx.contractVersion.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "base", contractId: contract.id } }));
     const saved = await service.save(ID, OWNER, { html: document.html + "<p>调整后的交货期限</p>", expectedRevision: document.revision });
     expect(saved.document.html).toContain("调整后的交货期限");
-    expect(await service.generatePdf(ID, OWNER)).toMatchObject({ revision: saved.document.revision, fileName: "合同补充协议.pdf" });
-    expect(await service.readPdf(ID, OWNER)).toEqual({ fileName: "合同补充协议.pdf", buffer: PDF });
+    expect(await service.generatePdf(ID, OWNER)).toMatchObject({ revision: saved.document.revision, fileName: "《钢材采购合同》-合同正文.pdf" });
+    expect(await service.readPdf(ID, OWNER)).toEqual({ fileName: "《钢材采购合同》-合同正文.pdf", buffer: PDF });
   });
 
   it.each(["affiliate", "upward"])("保留 %s 新签草稿的在线正文权限", async subject => {
@@ -119,7 +119,7 @@ describe("在线合同正文服务", () => {
     version.signingSubjectType = subject;
     expect(await service.get(ID, OWNER)).toMatchObject({ canEdit: true });
     expect((await service.generate(ID, OWNER, {})).document.templateKey).toBe("material_purchase");
-    await expect(service.generatePdf(ID, OWNER)).resolves.toMatchObject({ fileName: "钢材采购合同.pdf" });
+    await expect(service.generatePdf(ID, OWNER)).resolves.toMatchObject({ fileName: "《钢材采购合同》-合同正文.pdf" });
   });
 
   it("经办权限和草稿状态同时成立才允许修改或生成", async () => {
@@ -147,7 +147,7 @@ describe("在线合同正文服务", () => {
     expect(readRichBodyDocument(version.draftData)?.pdfFileId).toBeNull();
     expect(files.discardUnlinkedContractRichBodyPdf).toHaveBeenCalledWith("1");
     const next = await service.readPdf(ID, OWNER);
-    expect(next).toEqual({ fileName: "钢材采购合同.pdf", buffer: PDF });
+    expect(next).toEqual({ fileName: "《钢材采购合同》-合同正文.pdf", buffer: PDF });
     expect(readRichBodyDocument(version.draftData)?.pdfFileId).toBe("2");
 
     version.status = "effective";

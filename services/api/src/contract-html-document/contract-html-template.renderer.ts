@@ -5,7 +5,10 @@ import { formatChineseUppercaseMoney, formatMoneyCents } from "../contract-docum
 import { escapeContractHtml } from "./contract-html-sanitizer";
 import { recordValue, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
 
+import { computeSimpleSourceSha256, type NotionBillDocument, type SimpleContractForm } from "./contract-simple-workbench.types";
+
 export interface ContractHtmlForm {
+  simple?: { form: SimpleContractForm; notionBill: NotionBillDocument; original?: { name: string; code: string } };
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "counterparty" | "contractTypeKey">;
   version: Pick<ContractVersion, "draftData" | "clauseSnapshot" | "amountCents" | "amountYuan" |
     "amountLimitType" | "invoiceType" | "defaultTaxRatePercent" | "taxMode" | "changeType" | "changeReason">;
@@ -91,7 +94,8 @@ export function richBodyContentSha256(title: string, html: string) {
   return hash(JSON.stringify([title, html]));
 }
 
-export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "contract" | "version">): ContractHtmlTemplateKey {
+export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "contract" | "version" | "simple">): ContractHtmlTemplateKey {
+  if (form.simple) return form.simple.form.contractTypeKey;
   if (form.version.changeType !== "original") return "change_supplement";
   const businessType = first(recordValue(recordValue(form.version.draftData).contractBasics).businessType, form.contract.contractTypeKey);
   switch (businessType) {
@@ -235,7 +239,7 @@ function normalizedForm(form: ContractHtmlForm) {
 }
 
 export function contractHtmlSourceFormSha256(form: ContractHtmlForm) {
-  return hash(JSON.stringify(normalizedForm(form)));
+  return form.simple ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill) : hash(JSON.stringify(normalizedForm(form)));
 }
 
 export function renderContractHtmlTemplate(
@@ -244,19 +248,40 @@ export function renderContractHtmlTemplate(
   override?: ContractRichTemplateContent
 ) {
   const normalized = normalizedForm(form);
+  const simple = form.simple?.form;
+  if (simple) {
+    const cents = BigInt(Math.round((simple.amountYuan ?? 0) * 100));
+    Object.assign(normalized, {
+      name: simple.contractName, code: simple.contractNo, signDate: simple.signDate,
+      change: undefined, notes: "", clauses: [], stages: [], uncapped: false,
+      paymentText: simple.paymentTermsText,
+      parties: [simple.partyA, simple.partyB].map(party => [[
+        party.name, "", "", "", party.contactName ?? "", party.contactPhone ?? "", "",
+        party.bankName ?? "", party.bankAccountNo ?? "", "", "", simple.invoiceType, simple.taxRatePercent ? `${simple.taxRatePercent}%` : "",
+        party.bankAccountName ?? ""
+      ]]),
+      scope: [
+        ["履行地点", simple.deliveryLocation], ["开始日期", simple.startDate], ["结束日期", simple.endDate],
+        ["质量标准", simple.qualityRequirement], ["结算约定", simple.settlementMethod], ["计价方式", simple.pricingMode]
+      ].filter(([, value]) => value),
+      amount: simple.amountYuan === null ? "" : displayAmount(cents),
+      uppercase: simple.amountYuan === null ? "" : uppercaseAmount(cents)
+    });
+  }
   const template = override ?? builtInContractRichTemplate(templateKey);
-  const title = normalized.change || override ? template.title : normalized.name || template.title;
+  const title = simple ? simple.contractName || template.title : normalized.change || override ? template.title : normalized.name || template.title;
   const partyLabels = [
     "单位名称", "统一社会信用代码", "法定代表人", "委托代理人", "联系人", "联系电话",
     "联系地址", "开户行", "银行账号", "实际收款开户行", "实际收款账号", "发票类型", "适用税率"
   ];
+  if (simple && (simple.partyA.bankAccountName || simple.partyB.bankAccountName)) partyLabels.push("银行账户名称");
   const parties = partyLabels.map((label, index) => row([
     label,
     ...normalized.parties.map((group) => group.map((party) => party[index] || "待填写").join("\n"))
   ])).join("");
   const amount = normalized.uncapped ? "金额待确定（开口合同）"
     : normalized.amount ? `${normalized.pricing}金额人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。` : "合同金额待填写。";
-  const bills = normalized.bills.map((bill) => `<h3>${e(bill.name)}</h3><table class="bill-table">
+  const bills = form.simple ? renderNotionBill(form.simple.notionBill) : normalized.bills.map((bill) => `<h3>${e(bill.name)}</h3><table class="bill-table">
     ${header(["序号", "项目名称", "规格型号", "单位", "数量", bill.priceLabel, "含税金额（元）"])}
     <tbody>${bill.rows.map((item, index) => row([String(index + 1), ...item])).join("")}</tbody></table>`).join("");
   const stages = normalized.stages.length ? `<ol>${normalized.stages.map((stage) =>
@@ -277,6 +302,7 @@ export function renderContractHtmlTemplate(
     `<p class="contract-meta">${normalized.change ? "原合同编号" : "合同编号"}：${shown(normalized.code)}<br>项目名称：${shown(normalized.projectName)}<br>签订日期：${shown(normalized.signDate)}</p>`,
     normalized.change ? paragraph(`原合同名称：${normalized.change.originalTitle}`) :
       normalized.name && normalized.name !== title ? paragraph(`合同名称：${normalized.name}`) : "",
+    form.simple?.original ? paragraph(`原合同：${form.simple.original.name}（${form.simple.original.code}）`) : "",
     template.introduction ? paragraph(template.introduction) : "",
     `<h2>一、合同双方</h2><table class="info-table">${header(["项目", "甲方", "乙方"])}<tbody>${parties}</tbody></table>`,
     normalized.change ? "<h2>二、变更事项与价款</h2>" : "<h2>二、合同范围与价款</h2>",
@@ -294,9 +320,22 @@ export function renderContractHtmlTemplate(
     normalized.clauses.length || normalized.notes ? "<h2>五、特别约定</h2>" : "",
     normalized.clauses.map((clause) => paragraph(clause.label ? `${clause.label}：${clause.content}` : clause.content)).join(""),
     normalized.notes ? paragraph(normalized.notes) : "",
+    simple?.extraClausesText ? `<h2>特别约定及补充条款</h2>${simple.extraClausesText.split("\n").filter(line => line.trim()).map(paragraph).join("")}` : "",
     "<h2>合同签署</h2>",
     template.signatureNote ? paragraph(template.signatureNote) : "",
     `<table class="signature-table"><tbody><tr>${signatures}</tr></tbody></table>`
   ].join("");
-  return { templateKey, title, html, sourceFormSha256: hash(JSON.stringify(normalized)) };
+  return { templateKey, title, html, sourceFormSha256: form.simple ? computeSimpleSourceSha256(form.simple.form, form.simple.notionBill) : hash(JSON.stringify(normalized)) };
+}
+
+function renderNotionBill(bill: NotionBillDocument) {
+  if (!bill.rows.length) return "";
+  const body = bill.rows.map(item => `<tr>${bill.columns.map(column => {
+    const value = item.cells[column.id];
+    return `<td><p>${e(Array.isArray(value) ? value.join("、") : String(value ?? ""))}</p></td>`;
+  }).join("")}</tr>`).join("");
+  const total = bill.columns.map(column => `<td><strong>${column.systemKey === "name" ? "合计"
+    : column.systemKey === "amount" ? bill.totalAmountYuan.toFixed(2) : ""}</strong></td>`).join("");
+  return `<h3>合同清单</h3><table class="bill-table">${header(bill.columns.map(column => column.name))}
+    <tbody>${body}</tbody><tfoot><tr>${total}</tr></tfoot></table>`;
 }

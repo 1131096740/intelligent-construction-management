@@ -1,5 +1,9 @@
 import { assertRichSubmissionFiles, readRichSubmissionFiles } from "./contract-rich-submission-source";
-import { recordValue } from "../contract-html-document/contract-html-document.types";
+import { ModuleRef } from "@nestjs/core";
+import { ContractHtmlDocumentService } from "../contract-html-document/contract-html-document.service";
+import { readSimpleWorkbenchForm } from "../contract-html-document/contract-simple-workbench-read";
+import { SIMPLE_EDITABLE_STATUSES, SIMPLE_FORM_KEY, SIMPLE_SCAN_FILES_KEY, simpleFileIds } from "../contract-html-document/contract-simple-workbench.types";
+import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import { CONTRACT_COUNTERPARTY_SCAN_SLOT } from "../file/contract-rich-body-file";
 import { ContractDutyNotificationService } from "./contract-duty-notification.service";
 import { assertNotDirectPendingVersion } from "./contract-direct-pending-policy";
@@ -48,7 +52,8 @@ export class ContractV2SubmissionService {
   constructor(private readonly prisma: PrismaService, private readonly files: FileService,
     private readonly routes: ContractApprovalRouteService, private readonly numbers: BusinessNumberingService,
     private readonly audit: AuditService, private readonly auth: AuthService,
-    @Optional() private readonly notifications?: ContractDutyNotificationService) {}
+    @Optional() private readonly notifications?: ContractDutyNotificationService,
+    @Optional() private readonly modules?: ModuleRef) {}
 
   async reviewIfV2(contractVersionId: string, actorUserId: string, input: ReviewContractApprovalDto) {
     let notificationQueued = false;
@@ -237,13 +242,8 @@ export class ContractV2SubmissionService {
   }
 
   async submit(contractVersionId: string, actorUserId: string, input: SubmitContractDraftDto, leaseToken?: string) {
-    const rich = input.bodySource === "rich_html_pdf";
-    const requestSha256 = hash(JSON.stringify({ contractVersionId, actorUserId,
-      expectedRevision: input.expectedRevision, submissionProtocolVersion: input.submissionProtocolVersion,
-      documentContentRevision: input.documentContentRevision, documentContentFingerprint: input.documentContentFingerprint,
-      ...(rich ? { bodySource: input.bodySource, counterpartySignedFileIds: input.counterpartySignedFileIds }
-        : { generatedDocumentId: input.generatedDocumentId, sourceSha256: input.sourceSha256, blanksReviewed: input.blanksReviewed }) }));
-    const expected = { contractVersionId, actorUserId, requestSha256 };
+    if (this.modules) await this.prepareSimpleBodyPdf(contractVersionId, actorUserId, input);
+    let expected: SubmissionIdentity;
     let notificationQueued = false;
     return this.prisma.$transaction(async tx => {
       const boundary = await lockContractDraftMutationBoundary<NonNullable<Awaited<ReturnType<typeof tx.contractVersion.findUnique>>>>(tx, contractVersionId);
@@ -251,17 +251,35 @@ export class ContractV2SubmissionService {
       const version = boundary.version;
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
       const receipt = await tx.contractDraftSubmissionRequest.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+      const draft = recordValue(version.draftData);
+      const simple = Object.hasOwn(draft, SIMPLE_FORM_KEY);
+      const rich = input.bodySource === "rich_html_pdf" || input.richBody === true || Boolean(readRichBodyDocument(draft));
+      const requestSha256 = hash(JSON.stringify({ contractVersionId, actorUserId,
+        expectedRevision: input.expectedRevision, submissionProtocolVersion: input.submissionProtocolVersion,
+        documentContentRevision: input.documentContentRevision, documentContentFingerprint: input.documentContentFingerprint,
+        ...(rich ? { bodySource: "rich_html_pdf", counterpartySignedFileIds: input.counterpartySignedFileIds }
+          : { generatedDocumentId: input.generatedDocumentId, sourceSha256: input.sourceSha256, blanksReviewed: input.blanksReviewed }) }));
+      expected = { contractVersionId, actorUserId, requestSha256 };
       if (receipt) return this.replaySubmission(tx, receipt, expected, contract, version);
-      if (!contract || contract.voidedAt || version.numericProtocolVersion !== 2 || version.changeType !== "original" || version.status !== "draft" || boundary.formalBlockers.length) conflict("当前合同不能从新版草稿入口提交");
+      if (!contract || contract.voidedAt || version.numericProtocolVersion !== 2 || version.changeType !== "original" || !SIMPLE_EDITABLE_STATUSES.includes(version.status) || boundary.formalBlockers.length) conflict("当前合同不能从新版草稿入口提交");
       if (contract.ownerUserId !== actorUserId) throw new ForbiddenException("只有当前合同经办人可以提交审批");
       assertNotDirectPendingVersion(version);
-      await tx.$queryRaw(Prisma.sql`SELECT "contractVersionId" FROM "ContractDraftEditLease" WHERE "contractVersionId" = ${contractVersionId} FOR UPDATE`);
-      const lease = await tx.contractDraftEditLease.findUnique({ where: { contractVersionId } });
-      if (!leaseToken || !lease || lease.holderUserId !== actorUserId || lease.expiresAt.getTime() <= Date.now() || lease.tokenHash !== hash(leaseToken)) conflict("编辑权已变化，请重新取得编辑权后提交");
+      if (!simple || !rich) {
+        await tx.$queryRaw(Prisma.sql`SELECT "contractVersionId" FROM "ContractDraftEditLease" WHERE "contractVersionId" = ${contractVersionId} FOR UPDATE`);
+        const lease = await tx.contractDraftEditLease.findUnique({ where: { contractVersionId } });
+        if (!leaseToken || !lease || lease.holderUserId !== actorUserId || lease.expiresAt.getTime() <= Date.now() || lease.tokenHash !== hash(leaseToken)) conflict("编辑权已变化，请重新取得编辑权后提交");
+      }
       if (version.draftRevision !== input.expectedRevision || version.documentContentRevision !== input.documentContentRevision || version.documentContentFingerprint !== input.documentContentFingerprint) conflict("合同正文或资料已变化，请保存并重新检查当前正文");
       let legacy: Awaited<ReturnType<ContractV2SubmissionService["legacySubmissionSource"]>> | undefined;
       let richSource: Awaited<ReturnType<typeof readRichSubmissionFiles>> | undefined;
       if (rich) {
+        if (simple) {
+          const form = await readSimpleWorkbenchForm(tx, contract, version);
+          if (!form.contractName || !contract.projectId || !form.partyA.name || !form.partyB.name || version.amountCents <= 0n) {
+            conflict("请填写合同名称、所属项目、甲乙方名称及大于零的合同金额");
+          }
+          if (!readRichBodyDocument(draft)?.html.trim()) conflict("请先保存合同正文");
+        }
         if (version.versionNo !== 1 || version.supersedesVersionId || contract.source !== "system" ||
           recordValue(recordValue(version.draftData).contractBasics).relationship !== "inside") {
           conflict("当前签约关系请使用原版式文书办理审批归档");
@@ -272,7 +290,8 @@ export class ContractV2SubmissionService {
         const newIds = input.counterpartySignedFileIds?.filter(id => !savedScans.some(scan => scan.fileId === id)) ?? [];
         if (newIds.length) await this.files.assertCanBindContractDraftAttachments(tx, contractVersionId, newIds, actorUserId);
         richSource = await readRichSubmissionFiles(tx, contractVersionId, version.draftData, input.documentContentRevision,
-          input.documentContentFingerprint, input.counterpartySignedFileIds ?? savedScans.map(scan => scan.fileId), true);
+          input.documentContentFingerprint, input.counterpartySignedFileIds ?? (Object.hasOwn(draft, SIMPLE_SCAN_FILES_KEY)
+            ? simpleFileIds(draft[SIMPLE_SCAN_FILES_KEY]) : savedScans.map(scan => scan.fileId)), true);
         const nextOrder = (savedScans.at(-1)?.displayOrder ?? -1) + 1;
         for (const [index, fileId] of newIds.entries()) {
           await tx.contractDraftAttachment.create({ data: { contractVersionId, slotKey: CONTRACT_COUNTERPARTY_SCAN_SLOT,
@@ -287,11 +306,16 @@ export class ContractV2SubmissionService {
       ]);
       if (rich && !parties.some(party => party.roleKey === "party_b")) conflict("请先保存合同乙方资料");
       // Freeze the route's project lock before taking either signing-party lock.
-      const route = await this.routes.freezeNewContractRoute(tx, contract, actorUserId, true);
+      const route = simple && contract.contractTypeKey === "change_supplement"
+        ? (await this.routes.freezeContractChangeRoute(tx, contract, actorUserId)).map(node => ({
+          ...node, protocolVersion: 1 as const, executionMode: "parallel" as const, approvedRoleKeys: []
+        }))
+        : await this.routes.freezeNewContractRoute(tx, simple && contract.contractTypeKey === "generic"
+          ? { ...contract, contractTypeKey: "generic_contract" } : contract, actorUserId, true);
       const submissionTime = new Date();
       const signing = await freezeGeneratedContractSigningIdentity(tx, version, contract, parties, legacy?.document.inputSnapshot ?? null, submissionTime);
       const { formalVersion, identity, upward: upwardSigning } = signing;
-      const rows = await tx.contractBillRow.findMany({ where: { contractBillId: { in: bills.map(bill => bill.id) } } });
+      const rows = bills.length ? await tx.contractBillRow.findMany({ where: { contractBillId: { in: bills.map(bill => bill.id) } } }) : [];
       const stages = paymentTerms ? await tx.paymentTermsStage.findMany({ where: { paymentTermsVersionId: paymentTerms.id } }) : [];
       const originatorUserIds = [...new Set([...(await resolveContractOriginators(tx, version.id)), actorUserId])].sort();
       const frozenNodes = route.map(node => ({ ...node, originatorUserIds }));
@@ -301,17 +325,20 @@ export class ContractV2SubmissionService {
       // submitted round. Omit its prior projection to avoid recursive snapshots.
       const { readinessSnapshot: _previousSubmission, ...versionFacts } = formalVersion;
       void _previousSubmission;
+      const submittedDraft = simple && richSource ? {
+        ...draft, [SIMPLE_SCAN_FILES_KEY]: richSource.counterpartySignedFiles.map(file => file.fileId)
+      } as Prisma.InputJsonObject : undefined;
       const snapshot = json({ submissionProtocolVersion: 2, contractVersionId, applicantUserId: actorUserId, draftRevision: version.draftRevision,
         documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
         layoutTemplateVersionId: legacy?.layout.id ?? null, businessTemplateVersionId: version.businessTemplateVersionId, sourceSha256: legacy?.mapping.sourceSha256 ?? null,
-        formalCode, versionFacts, signingIdentity: identity, templateSnapshot: version.templateSnapshot, layoutSnapshot: legacy?.layout ?? null, draftData: version.draftData, clauseSnapshot: version.clauseSnapshot,
+        formalCode, versionFacts, signingIdentity: identity, templateSnapshot: version.templateSnapshot, layoutSnapshot: legacy?.layout ?? null, draftData: submittedDraft ?? version.draftData, clauseSnapshot: version.clauseSnapshot,
         amountYuan: version.amountYuan?.toFixed(4) ?? null,
         taxFacts: { invoiceType: version.invoiceType, taxMode: version.taxMode, defaultTaxRatePercent: version.defaultTaxRatePercent }, parties, bills, rows, paymentTerms: paymentTerms ? { ...paymentTerms, stages } : null,
         attachments, generatedDocumentId: legacy?.document.id ?? null, files: richSource ? [richSource.pdf] : legacy?.files, blanksReviewed: true,
         ...(richSource && { bodySource: "rich_html_pdf", counterpartySignedFiles: richSource.counterpartySignedFiles,
-          richBodyDocumentMeta: richSource.richBodyDocumentMeta, requestedCounterpartySignedFileIds: input.counterpartySignedFileIds }) });
+          richBodyDocumentMeta: richSource.richBodyDocumentMeta, qualificationFiles: richSource.qualificationFiles, requestedCounterpartySignedFileIds: input.counterpartySignedFileIds }) });
       const round = await tx.approvalInstance.create({ data: { businessType: "contract_version", businessId: contractVersionId, flowType: "contract.approve", applicantUserId: actorUserId, status: "in_progress", currentNodeIndex: 0, frozenNodes: json(frozenNodes.map((node, index) => index === 0 ? { ...node, submissionSnapshot: snapshot } : node)) } });
-      await tx.contractVersion.update({ where: { id: contractVersionId }, data: { ...upwardSigning?.subjectUpdate, ...(rich && { numericProtocolVersion: 2 }), status: "in_approval", firstSubmittedAt: version.firstSubmittedAt ?? submissionTime, readinessSnapshot: snapshot } });
+      await tx.contractVersion.update({ where: { id: contractVersionId }, data: { ...upwardSigning?.subjectUpdate, ...(rich && { numericProtocolVersion: 2 }), ...(submittedDraft && { draftData: submittedDraft }), status: "in_approval", firstSubmittedAt: version.firstSubmittedAt ?? submissionTime, readinessSnapshot: snapshot } });
       await tx.contract.update({ where: { id: contract.id }, data: { code: formalCode } });
       const response = { contractVersionId, approvalInstanceId: round.id, formalCode, status: "in_approval" };
       try {
@@ -350,6 +377,20 @@ export class ContractV2SubmissionService {
       if (notificationQueued) void this.notifications?.afterCommit();
       return result;
     });
+  }
+
+  private async prepareSimpleBodyPdf(id: string, actor: string, input: SubmitContractDraftDto) {
+    const version = await this.prisma.contractVersion.findUnique({ where: { id } });
+    if (!version || !SIMPLE_EDITABLE_STATUSES.includes(version.status)) return;
+    const draft = recordValue(version.draftData);
+    const body = readRichBodyDocument(draft);
+    if (!Object.hasOwn(draft, SIMPLE_FORM_KEY) || !body?.html.trim() || body.pdfFileId ||
+        version.draftRevision !== input.expectedRevision || body.revision !== input.documentContentRevision ||
+        body.contentSha256 !== input.documentContentFingerprint ||
+        !(input.counterpartySignedFileIds ?? simpleFileIds(draft[SIMPLE_SCAN_FILES_KEY])).length) return;
+    // The renderer takes the same mutation lock when publishing. Submit locks again
+    // and checks the current form revision and the exact persisted evidence.
+    await this.modules!.get(ContractHtmlDocumentService, { strict: false }).generatePdf(id, actor);
   }
 
   private async legacySubmissionSource(tx: Prisma.TransactionClient, contract: Contract, version: ContractVersion, input: SubmitContractDraftDto) {

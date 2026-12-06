@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import PizZip from "pizzip";
 import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { contractQualificationObjectPrefix } from "../file/contract-rich-body-file";
 import { ArchiveBundleService } from "./archive-bundle.service";
 import { ArchiveController } from "./archive.controller";
 
@@ -101,6 +102,27 @@ describe("ArchiveBundleService", () => {
     await expect(service.getDownloadCapability("contract", contract.id, "actor")).rejects.toBeInstanceOf(ForbiddenException);
     expect(files.getFileBuffer).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("exports frozen version-bound qualifications in both bundle scopes", async () => {
+    const { service, contract, project, prisma, file, objects, files } = fixture();
+    objects.set("qualification", { ...file("qualification", "营业材料.pdf"),
+      ...{ objectKey: contractQualificationObjectPrefix("version-a") + "supplied.pdf" } });
+    objects.set("foreign", { ...file("foreign", "跨合同.pdf"),
+      ...{ objectKey: contractQualificationObjectPrefix("version-b") + "foreign.pdf" } });
+    prisma.contractVersion.findMany.mockResolvedValue([{ id: "version-a",
+      draftData: { simpleQualificationFileIds: ["different"] },
+      readinessSnapshot: {
+        bodySource: "rich_html_pdf", draftData: { simpleQualificationFileIds: ["qualification", "foreign"] },
+        qualificationFiles: ["qualification", "foreign"].map(fileId => ({ fileId, mimeType: "application/pdf", sizeBytes: 3, contentSha256: "sha" }))
+      }
+    }]);
+    const contractArchive = await service.downloadContract(contract.id, "actor");
+    const projectArchive = await service.downloadProject(project.id, "actor");
+    expect(new PizZip(contractArchive.buffer).file("04-资质与参考附件/营业材料.pdf")).not.toBeNull();
+    expect(new PizZip(projectArchive.buffer).file("01-合同档案/HT-01-施工合同/04-资质与参考附件/营业材料.pdf")).not.toBeNull();
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("foreign");
+    expect(files.getFileBuffer).not.toHaveBeenCalledWith("different");
   });
 
   it("returns both bundles as private ZIP attachments with their UTF-8 names", async () => {

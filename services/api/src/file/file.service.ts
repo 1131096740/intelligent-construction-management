@@ -1,4 +1,4 @@
-import { contractCounterpartyScanObjectPrefix, contractRichBodyObjectPrefix, isContractRichBodyObjectKey } from "./contract-rich-body-file";
+import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix, isContractQualificationObjectKey, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
@@ -74,6 +74,7 @@ export interface UploadPrivateFileInput {
   signedSettlementProjectId?: string;
   contractRichBodyVersionId?: string;
   contractCounterpartyScanVersionId?: string;
+  contractQualificationVersionId?: string;
   approvalFormGenerationClaim?: {
     approvalInstanceId: string;
     claimToken: string;
@@ -922,7 +923,7 @@ export class FileService {
 
     const extension = extname(input.originalName).toLowerCase();
     if (!ALLOWED_EXTENSIONS.has(extension) &&
-      !(input.contractCounterpartyScanVersionId && input.mimeType === "image/webp" && extension === ".webp")) {
+      !((input.contractCounterpartyScanVersionId || input.contractQualificationVersionId) && input.mimeType === "image/webp" && extension === ".webp")) {
       throw new BadRequestException("文件格式不支持，请上传 PDF、Word、Excel 或图片资料");
     }
 
@@ -960,11 +961,18 @@ export class FileService {
     if (scanVersionId && !UUID_V4_PATTERN.test(scanVersionId)) {
       throw new BadRequestException("乙方盖章回传件的合同版本不正确");
     }
+    const qualificationVersionId = input.contractQualificationVersionId;
+    if (qualificationVersionId && !UUID_V4_PATTERN.test(qualificationVersionId)) {
+      throw new BadRequestException("合同资质附件所属版本不正确");
+    }
     const scanPrefix = scanVersionId ? contractCounterpartyScanObjectPrefix(scanVersionId) : null;
+    const qualificationPrefix = qualificationVersionId ? contractQualificationObjectPrefix(qualificationVersionId) : null;
     const objectKey = richBodyVersionId
       ? `${contractRichBodyObjectPrefix(richBodyVersionId)}${randomUUID()}.pdf`
       : scanPrefix
       ? `${scanPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      : qualificationPrefix
+      ? `${qualificationPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : signedSettlementPrefix
       ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : settlementClaimToken
@@ -986,7 +994,8 @@ export class FileService {
       file.storageStatus === "active" &&
       file.supersedesFileObjectId === null &&
       (signedSettlementPrefix ? file.objectKey.startsWith(signedSettlementPrefix) : !isSignedSettlementObjectKey(file.objectKey)) &&
-      (scanPrefix ? file.objectKey.startsWith(scanPrefix) : !file.objectKey.startsWith("uploads/contract-counterparty-scan/"));
+      (scanPrefix ? file.objectKey.startsWith(scanPrefix) : !file.objectKey.startsWith("uploads/contract-counterparty-scan/")) &&
+      (qualificationPrefix ? file.objectKey.startsWith(qualificationPrefix) : !isContractQualificationObjectKey(file.objectKey));
 
     if (idempotencyKey) {
       const existing = await this.prisma.fileObject.findUnique({
@@ -1748,7 +1757,11 @@ export class FileService {
     if (!UUID_V4_PATTERN.test(versionId)) return;
     const discarded = await this.prisma.$transaction(async (tx) => {
       const [version] = await tx.$queryRaw<Array<{ bound: boolean }>>(Prisma.sql`
-        SELECT ("draftData" #>> '{richBodyDocument,pdfFileId}' = ${fileId}) AS "bound"
+        SELECT ("draftData" #>> '{richBodyDocument,pdfFileId}' = ${fileId} OR EXISTS (
+          SELECT 1 FROM "ApprovalInstance" a
+          WHERE a."businessType" = 'contract_version' AND a."businessId" = ${versionId}
+            AND a."frozenNodes" #>> '{0,submissionSnapshot,draftData,richBodyDocument,pdfFileId}' = ${fileId}
+        )) AS "bound"
         FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE
       `);
       if (version?.bound || await this.isFileReferenced(tx, fileId)) return false;
@@ -2479,7 +2492,7 @@ export class FileService {
     delegatorUserId?: string,
     purpose?: "ticket"
   ): Promise<GlobalInvoiceFileAccessContext | ContractReviewFileAccess | undefined> {
-    if (isContractRichBodyObjectKey(file.objectKey)) {
+    if (isContractRichBodyObjectKey(file.objectKey) || isContractQualificationObjectKey(file.objectKey)) {
       throw new ForbiddenException("合同正文必须通过合同工作台下载");
     }
     if (isSignedSettlementObjectKey(file.objectKey)) {

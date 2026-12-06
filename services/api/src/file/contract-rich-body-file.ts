@@ -23,3 +23,14 @@ export function isContractCounterpartyScan(mimeType: string, buffer: Buffer) {
   return mimeType === "image/webp" && buffer.subarray(0, 4).toString("latin1") === "RIFF" &&
     buffer.subarray(8, 12).toString("latin1") === "WEBP";
 }
+
+export const CONTRACT_SIMPLE_QUALIFICATION_SLOT = "simple_qualification";
+const CONTRACT_QUALIFICATION_ROOT = "uploads/contract-qualification/";
+
+export function contractQualificationObjectPrefix(versionId: string) {
+  return `${CONTRACT_QUALIFICATION_ROOT}${versionId}/`;
+}
+
+export function isContractQualificationObjectKey(key: string | undefined) {
+  return key?.startsWith(CONTRACT_QUALIFICATION_ROOT) === true;
+}

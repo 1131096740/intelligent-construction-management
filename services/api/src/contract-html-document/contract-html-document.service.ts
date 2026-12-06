@@ -18,6 +18,8 @@ import {
 } from "./contract-html-document.types";
 import { findContractRichTemplateOverride } from "./contract-rich-template.store";
 import { ContractHtmlPdfService } from "./contract-html-pdf.service";
+import { readSimpleWorkbenchForm } from "./contract-simple-workbench-read";
+import { NOTION_BILL_KEY, SIMPLE_EDITABLE_STATUSES, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "./contract-simple-workbench.types";
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
 import {
   contractHtmlSourceFormSha256, recommendedContractHtmlTemplate, renderContractHtmlTemplate,
@@ -39,7 +41,7 @@ function canUseRichBody({ contract, version }: VersionScope) {
 }
 
 function assertDraft(scope: VersionScope) {
-  if (scope.version.status !== "draft" || scope.contract.voidedAt || !canUseRichBody(scope)) {
+  if (!SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) || scope.contract.voidedAt || !canUseRichBody(scope)) {
     throw new ConflictException("当前合同不能编辑在线正文");
   }
 }
@@ -59,12 +61,6 @@ function sanitizedBody(title: string, html: string) {
     plainTextExcerpt: Array.from(clean.plainText).slice(0, 200).join(""),
     contentSha256: richBodyContentSha256(title, clean.html)
   };
-}
-
-function fileNameFor(title: string) {
-  // eslint-disable-next-line no-control-regex -- Strip control characters from an HTTP filename.
-  const basename = title.replace(/[<>:"/\\|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, "_").trim();
-  return `${Array.from(basename || "合同正文").slice(0, 100).join("")}.pdf`;
 }
 
 function publicPdf(document: ContractRichBodyDocument) {
@@ -97,14 +93,14 @@ export class ContractHtmlDocumentService {
       const scope = await this.loadScope(tx, id);
       await this.contractRead.assertCanReadVersionFile(tx, id, actor);
       const document = readRichBodyDocument(scope.version.draftData);
-      const canEdit = scope.version.status === "draft" && !scope.contract.voidedAt &&
+      const canEdit = SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) && !scope.contract.voidedAt &&
         canUseRichBody(scope) && await this.canWrite(tx, scope, actor);
       return {
         document,
         canEdit,
         contractStatus: scope.version.status,
         recommendedTemplateKey: recommendedContractHtmlTemplate(scope),
-        formChangedSinceGenerate: scope.version.status === "draft" && document !== null &&
+        formChangedSinceGenerate: SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) && document !== null &&
           document.sourceFormSha256 !== contractHtmlSourceFormSha256(await this.loadForm(tx, scope))
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -162,12 +158,12 @@ export class ContractHtmlDocumentService {
   }
 
   async readPdf(id: string, actor: string) {
-    const { document, buffer } = await this.resolvePdf(id, actor, false);
+    const { document, buffer, contractName } = await this.resolvePdf(id, actor, false);
     await this.audit.record(this.prisma, {
       actorUserId: actor, action: "contract.rich_body.pdf.read", businessType: "contract_version", businessId: id,
       metadata: { revision: document.revision, contentSha256: document.contentSha256 }
     });
-    return { buffer, fileName: fileNameFor(document.title) };
+    return { buffer, fileName: simpleContractPdfName(contractName, "合同正文") };
   }
 
   async readCounterpartyScan(id: string, fileId: string, actor: string) {
@@ -193,19 +189,22 @@ export class ContractHtmlDocumentService {
     const snapshot = await this.prisma.$transaction(async (tx) => {
       const scope = await this.loadScope(tx, id);
       if (requireWrite) assertDraft(scope);
-      const ownerCanWrite = scope.version.status === "draft" && !scope.contract.voidedAt &&
+      const ownerCanWrite = SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) && !scope.contract.voidedAt &&
         canUseRichBody(scope) && await this.canWrite(tx, scope, actor);
       if (requireWrite && !ownerCanWrite) throw new ForbiddenException("只有具备项目权限的合同经办人可以生成正文 PDF");
       if (!requireWrite) await this.contractRead.assertCanReadVersionFile(tx, id, actor);
       const frozen = recordValue(scope.version.readinessSnapshot);
-      const submitted = scope.version.status !== "draft" && frozen.bodySource === "rich_html_pdf";
+      const submitted = !SIMPLE_EDITABLE_STATUSES.includes(scope.version.status) && frozen.bodySource === "rich_html_pdf";
       const document = submitted ? readRichBodyDocument(frozen.draftData) : requireDocument(scope.version);
       if (!document || submitted && !document.pdfFileId) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
       const cutover = process.env.CONTRACT_CUTOVER_MODE?.trim() || "release-a";
       const persist = requireWrite || (ownerCanWrite && ["release-a", "release-b"].includes(cutover) &&
         !this.freeze.isFrozen("contract") && !this.freeze.isFrozen("files"));
       if (requireWrite) this.freeze.assertCanWrite("files");
-      return { document, persist, submitted };
+      const draft = recordValue(submitted ? frozen.draftData : scope.version.draftData);
+      const contractName = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractName) ||
+        simpleText(draft.contractName) || scope.contract.name || document.title;
+      return { document, persist, submitted, contractName };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const { document } = snapshot;
     const clean = sanitizedBody(document.title, document.html);
@@ -224,15 +223,15 @@ export class ContractHtmlDocumentService {
           } });
         });
       }
-      return cached;
+      return { ...cached, contractName: snapshot.contractName };
     }
     if (snapshot.submitted) throw new ConflictException("本轮冻结的合同正文 PDF 不可读取");
 
     const buffer = await this.pdf.render(clean.html);
-    if (!snapshot.persist) return { document, buffer };
+    if (!snapshot.persist) return { document, buffer, contractName: snapshot.contractName };
 
     const file = await this.files.uploadPrivateFile({
-      originalName: fileNameFor(document.title),
+      originalName: simpleContractPdfName(snapshot.contractName, "合同正文"),
       mimeType: "application/pdf", sizeBytes: buffer.length, uploadedByUserId: actor,
       buffer, contractRichBodyVersionId: id
     });
@@ -265,10 +264,10 @@ export class ContractHtmlDocumentService {
       await this.discard(file.id);
       const winner = await this.readCachedPdf(id, attached);
       if (!winner) throw contentChanged();
-      return winner;
+      return { ...winner, contractName: snapshot.contractName };
     }
     if (document.pdfFileId) await this.discard(document.pdfFileId);
-    return { document: attached, buffer };
+    return { document: attached, buffer, contractName: snapshot.contractName };
   }
 
   private async activePdfFile(tx: Pick<Tx, "fileObject">, versionId: string, doc: ContractRichBodyDocument) {
@@ -334,6 +333,19 @@ export class ContractHtmlDocumentService {
 
   private async loadForm(tx: Tx, scope: VersionScope): Promise<ContractHtmlForm> {
     const contractVersionId = scope.version.id;
+    const draft = recordValue(scope.version.draftData);
+    if (Object.hasOwn(draft, SIMPLE_FORM_KEY)) {
+      const [form, project] = await Promise.all([
+        readSimpleWorkbenchForm(tx, scope.contract, scope.version),
+        tx.project.findUnique({ where: { id: scope.contract.projectId }, select: { name: true } })
+      ]);
+      const link = recordValue(draft.simpleOriginalContract);
+      const original = simpleText(link.id) ? { name: simpleText(link.name), code: simpleText(link.code) } : undefined;
+      return {
+        ...scope, projectName: project?.name ?? "", parties: [], bills: [], paymentText: "", paymentStages: [],
+        simple: { form, notionBill: normalizeNotionBill(draft[NOTION_BILL_KEY]), ...(original ? { original } : {}) }
+      };
+    }
     const [project, parties, bills, terms, baseVersion] = await Promise.all([
       tx.project.findUnique({ where: { id: scope.contract.projectId }, select: { name: true } }),
       tx.contractPartySnapshot.findMany({ where: { contractVersionId }, orderBy: [{ roleKey: "asc" }, { displayOrder: "asc" }] }),
