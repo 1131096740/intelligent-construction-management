@@ -28,10 +28,10 @@ const emit = defineEmits<{
 }>();
 
 const visibleFacts = computed(() => [
-  { label: props.amountLabel, value: props.requestedAmount },
-  { label: "责任人/部门", value: props.owner },
-  { label: "当前节点", value: props.currentNode },
-  { label: "下一步", value: props.nextStep }
+  { label: props.amountLabel, value: props.requestedAmount, isAmount: true },
+  { label: "责任人/部门", value: props.owner, isAmount: false },
+  { label: "当前节点", value: props.currentNode, isAmount: false },
+  { label: "下一步", value: props.nextStep, isAmount: false }
 ].filter((item, index, facts) =>
   item.value &&
   item.value !== "-" &&
@@ -44,7 +44,7 @@ const visibleFacts = computed(() => [
   <header class="business-detail-header">
     <div class="business-detail-header__layout">
       <div class="business-detail-header__main">
-        <span class="business-detail-header__code">{{ businessCode }}</span>
+        <span class="business-detail-header__code jg-mono-code">{{ businessCode }}</span>
         <div class="business-detail-header__title-row">
           <div>
             <h1>{{ title }}</h1>
@@ -59,6 +59,7 @@ const visibleFacts = computed(() => [
           <div
             v-for="fact in visibleFacts"
             :key="fact.label"
+            :class="{ 'business-detail-header__fact--amount': fact.isAmount }"
           >
             <dt>{{ fact.label }}</dt>
             <dd>{{ fact.value }}</dd>
@@ -83,8 +84,10 @@ const visibleFacts = computed(() => [
 <style scoped>
 .business-detail-header {
   min-width: 0;
-  padding-bottom: var(--jg-space-lg);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 20px 24px;
+  background: var(--jg-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
   container-name: jg-detail-header;
   container-type: inline-size;
 }
@@ -103,8 +106,9 @@ const visibleFacts = computed(() => [
 
 .business-detail-header__title-row {
   display: flex;
-  align-items: flex-start;
-  gap: var(--jg-space-md);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .business-detail-header__title-row > div {
@@ -113,18 +117,19 @@ const visibleFacts = computed(() => [
 }
 
 .business-detail-header__code {
-  display: block;
-  margin-bottom: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  display: inline-block;
+  margin-bottom: 6px;
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .business-detail-header h1 {
   margin: 0;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-page-title);
-  line-height: var(--jg-line-height-title);
+  color: var(--jg-text-strong);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .business-detail-header__title-row :deep(.t-tag) {
@@ -136,38 +141,78 @@ const visibleFacts = computed(() => [
 .business-detail-header__facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--jg-space-xl);
-  margin: var(--jg-space-md) 0 0;
+  align-items: flex-end;
+  gap: 14px 28px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: var(--jg-border-width-base) solid var(--jg-border);
+  font-variant-numeric: tabular-nums;
 }
 
-.business-detail-header__facts div {
+.business-detail-header__facts > div {
   display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 132px;
+  gap: 4px;
+  min-width: 112px;
+}
+
+.business-detail-header__facts > div + div {
+  padding-inline-start: 24px;
+  border-inline-start: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .business-detail-header dt {
-  color: var(--jg-color-text-muted);
-  font-size: var(--jg-font-size-meta);
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .business-detail-header dd {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.business-detail-header__fact--amount dd {
+  color: var(--jg-brand);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .business-detail-header__actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--jg-space-sm);
 }
 
 @container jg-detail-header (max-width: 760px) {
+  .business-detail-header {
+    padding: 16px;
+  }
+
   .business-detail-header__layout {
     flex-direction: column;
+    gap: 14px;
+  }
+
+  .business-detail-header__facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    align-items: start;
+  }
+
+  .business-detail-header__facts > div + div {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .business-detail-header__fact--amount {
+    grid-column: 1 / -1;
   }
 }
 </style>

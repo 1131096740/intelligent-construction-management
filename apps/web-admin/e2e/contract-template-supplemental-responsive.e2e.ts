@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
-  expectHorizontalScrollOwner,
+  expectBusinessContentWithinViewport,
+  expectHorizontalScrollOwnerIfNeeded,
   expectNoDocumentHorizontalOverflow,
   expectNoNestedHorizontalScrollers
 } from "./helpers/responsive-assertions";
@@ -13,7 +14,9 @@ const viewports = [
   { width: 1280, height: 800 },
   { width: 1180, height: 820 },
   { width: 1024, height: 768 },
-  { width: 900, height: 768 }
+  { width: 900, height: 768 },
+  { width: 820, height: 1180 },
+  { width: 390, height: 844 }
 ] as const;
 
 const usagePreview = {
@@ -131,18 +134,15 @@ async function mockSession(page: Page) {
     contentType: "application/json",
     body: JSON.stringify([publishedTemplate])
   }));
-  await page.route("**/api/contract-layout-templates/layout-responsive?*", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({
-      template: {
-        id: "layout-responsive",
-        name: "材料采购标准版式",
-        contractTypeKey: "material_purchase"
-      },
-      versions: [{
+  const template = {
+    id: "layout-responsive",
+    name: "材料采购标准版式",
+    contractTypeKey: "material_purchase"
+  };
+  const draft = {
         id: "layout-version-responsive",
         layoutTemplateId: "layout-responsive",
-        versionNo: 1,
+        versionNo: 3,
         status: "draft",
         docxFileId: "file-responsive",
         placeholderSchema: { bills: [] },
@@ -158,10 +158,34 @@ async function mockSession(page: Page) {
         },
         inspectionRevision: 1,
         previewPdfFileId: null,
-        latestPreview: null
-      }]
-    })
-  }));
+        latestPreview: null,
+        updatedAt: "2026-07-12T09:00:00.000Z"
+  };
+  const versions = [
+    draft,
+    { ...draft, id: "layout-published", versionNo: 2, status: "published" },
+    { ...draft, id: "layout-stopped", versionNo: 1, status: "stopped" }
+  ];
+  await page.route("**/api/contract-layout-templates/layout-responsive?*", (route) =>
+    route.fulfill({ json: { template, versions } })
+  );
+  await page.route("**/api/contract-layout-templates/creation-capability", (route) =>
+    route.fulfill({ json: { canCreate: true } })
+  );
+  await page.route("**/api/contract-layout-templates/maintenance", (route) =>
+    route.fulfill({ json: [{ ...template, versions }] })
+  );
+  await page.route("**/api/contract-layout-template-versions/*/source-positions", (route) =>
+    route.fulfill({ json: {
+      versionId: "layout-version-responsive",
+      draftRevision: 1,
+      fields: [{ key: "contract.name", label: "合同名称", required: true }],
+      positions: [{ positionId: "position-responsive", part: "document", paragraphIndex: 0, text: "合同名称：合成工程合同" }],
+      bindings: [],
+      availableActions: [{ key: "map_source", enabled: true }],
+      confirmed: false
+    } })
+  );
 }
 
 async function login(page: Page) {
@@ -177,7 +201,17 @@ async function assertPageFrame(page: Page) {
   await expectNoNestedHorizontalScrollers(page);
 }
 
-test("合同模板治理子页面在六档桌面窗口中保持局部横向滚动", async ({ page }, testInfo) => {
+async function assertReadingPageFrame(page: Page) {
+  await assertPageFrame(page);
+  const table = page.locator(".jg-table-region .t-table__content");
+  if (await table.isVisible()) {
+    await expectHorizontalScrollOwnerIfNeeded(table);
+  } else {
+    await expectBusinessContentWithinViewport(page);
+  }
+}
+
+test("合同模板只读与 Word 维护入口在桌面、平板和手机保持可操作", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await mockSession(page);
   const pageErrors: string[] = [];
@@ -187,16 +221,19 @@ test("合同模板治理子页面在六档桌面窗口中保持局部横向滚�
   const screenshotDir = process.env.UI_RESPONSIVE_SCREENSHOT_DIR ?? testInfo.outputDir;
   mkdirSync(screenshotDir, { recursive: true });
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/contract-number-rules");
+  await expect(page.getByText("材料采购合同编号", { exact: true }).filter({ visible: true })).toBeVisible();
+  await page.getByRole("button", { name: "返回模板库" }).click();
+  await expect(page.getByRole("heading", { name: "合同模板库" })).toBeVisible();
+
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
 
     await page.goto("/合同模板库/编号规则");
     await expect(page.getByRole("heading", { name: "合同编号规则" })).toBeVisible();
-    await expect(page.getByText("材料采购合同编号")).toBeVisible();
-    await assertPageFrame(page);
-    if (viewport.width <= 1280) {
-      await expectHorizontalScrollOwner(page.locator(".jg-table-region .t-table__content").last());
-    }
+    await expect(page.getByText("材料采购合同编号", { exact: true }).filter({ visible: true })).toBeVisible();
+    await assertReadingPageFrame(page);
     await page.screenshot({
       path: path.join(screenshotDir, `contract-number-rules-${viewport.width}x${viewport.height}.png`),
       fullPage: true
@@ -204,11 +241,9 @@ test("合同模板治理子页面在六档桌面窗口中保持局部横向滚�
 
     await page.goto("/合同模板库/标准条款");
     await expect(page.getByRole("heading", { name: "标准条款库" })).toBeVisible();
-    await expect(page.getByText("材料付款标准条款")).toBeVisible();
-    await assertPageFrame(page);
-    if (viewport.width <= 1280) {
-      await expectHorizontalScrollOwner(page.locator(".jg-table-region .t-table__content").last());
-    }
+    await expect(page.getByText("材料付款标准条款", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("材料到场验收合格并取得有效票据后，按合同约定办理付款。", { exact: true }).filter({ visible: true })).toBeVisible();
+    await assertReadingPageFrame(page);
     await page.screenshot({
       path: path.join(screenshotDir, `standard-clause-library-${viewport.width}x${viewport.height}.png`),
       fullPage: true
@@ -216,23 +251,53 @@ test("合同模板治理子页面在六档桌面窗口中保持局部横向滚�
 
     await page.goto("/合同业务场景");
     await expect(page.getByRole("heading", { name: "合同业务场景" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "材料采购·模板映射" })).toBeVisible();
-    await assertPageFrame(page);
-    if (viewport.width <= 1180) {
-      await expectHorizontalScrollOwner(page.locator(".jg-table-region .t-table__content").first());
-    }
+    await expect(page.getByText("材料采购标准模板 V2", { exact: false }).filter({ visible: true })).toBeVisible();
+    await assertReadingPageFrame(page);
     await page.screenshot({
       path: path.join(screenshotDir, `contract-scenario-governance-${viewport.width}x${viewport.height}.png`),
       fullPage: true
     });
 
     await page.goto("/合同模板库/版式/layout-responsive");
+    await expect(page.getByRole("heading", { name: "材料采购标准版式" })).toBeVisible();
+    await expect(page.getByText("V2", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("V1", { exact: true })).toHaveCount(0);
+    await page.getByText("显示历史已发布版本", { exact: true }).click();
+    await expect(page.getByText("V1", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("V3", { exact: true })).toHaveCount(0);
+    await assertReadingPageFrame(page);
+    await page.screenshot({
+      path: path.join(screenshotDir, `layout-template-readonly-${viewport.width}x${viewport.height}.png`),
+      fullPage: true
+    });
+
+    await page.getByRole("button", { name: "返回模板库" }).click();
+    await page.getByRole("button", { name: "维护合同模板" }).click();
+    await expect(page.getByRole("button", { name: "上传Word模板" })).toBeVisible();
+    await assertPageFrame(page);
+    await page.screenshot({
+      path: path.join(screenshotDir, `layout-template-management-${viewport.width}x${viewport.height}.png`),
+      fullPage: true
+    });
+    if ([1280, 820, 390].includes(viewport.width)) {
+      await page.getByRole("button", { name: "上传Word模板" }).click();
+      await expect(page.getByRole("heading", { name: "上传 Word 模板" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "创建版式草稿" })).toBeVisible();
+      await assertPageFrame(page);
+      await expectBusinessContentWithinViewport(page);
+      await page.screenshot({
+        path: path.join(screenshotDir, `layout-template-create-${viewport.width}x${viewport.height}.png`),
+        fullPage: true
+      });
+      await page.getByRole("button", { name: "返回维护列表" }).click();
+    }
+
+    await page.getByRole("button", { name: "维护此版本" }).first().click();
     await expect(page.getByRole("heading", { name: "版式模板治理" })).toBeVisible();
     await expect(page.getByPlaceholder("请输入版式名称")).toHaveValue("材料采购标准版式");
+    await expect(page.getByRole("region", { name: "合同名称填写位置" })).toBeVisible();
     await assertPageFrame(page);
-    if (viewport.width <= 1024) {
-      await expectHorizontalScrollOwner(page.locator(".inspection-workspace"));
-    }
+    await expectBusinessContentWithinViewport(page);
     await page.screenshot({
       path: path.join(screenshotDir, `layout-template-editor-${viewport.width}x${viewport.height}.png`),
       fullPage: true

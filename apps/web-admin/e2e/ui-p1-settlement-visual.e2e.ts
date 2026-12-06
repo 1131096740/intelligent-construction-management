@@ -84,16 +84,11 @@ const approvalDetailBody = settlementDetail({
   statusTone: "primary",
   nextAction: "预算负责人审批",
   actions: [
-    action("review_approval", "处理结算审批", "primary", true),
-    action("download_approval_form", "下载最新审批 PDF", "normal", true),
-    action("withdraw_approval", "撤回审批", "normal", true),
-    action("remind_approval", "催办审批", "normal", true),
-    action("transfer_approval", "转审", "normal", false, "当前用户不是当前审批节点处理人"),
-    action("delegate_approval", "委托", "normal", false, "当前用户不是当前审批节点处理人"),
-    action("generate_pdf_archive", "生成 PDF 归档", "normal", true)
+    action("download_approval_form", "下载结算单 PDF", "normal", false, "仅最终审批通过后可下载正式结算单"),
+    action("generate_pdf_archive", "生成 PDF 归档", "normal", false)
   ],
-  primaryAction: "review_approval",
-  disabledReasons: ["转审：当前用户不是当前审批节点处理人", "委托：当前用户不是当前审批节点处理人"]
+  primaryAction: null,
+  disabledReasons: ["旧结算审批已停止办理，历史记录可查"]
 });
 
 const archiveDetailBody = settlementDetail({
@@ -308,7 +303,11 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
   await capture(page, "settlement-ledger-empty-1440x900.png");
   ledgerMode = "normal";
 
-  await page.goto("/settlements/JS-UI-001");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/结算工作台");
+  const workbenchRow = page.getByRole("row").filter({ hasText: "JS-UI-001" });
+  await expect(workbenchRow.getByText("¥320,000.00", { exact: true })).toBeVisible();
+  await workbenchRow.getByRole("button", { name: "查看详情" }).click();
   await expect(page.getByRole("heading", { name: "6月材料结算单" })).toBeVisible();
   await expect(page.locator(".business-detail-header")).toContainText("结算金额");
   await expect(page.locator(".business-detail-header")).toContainText("¥320,000.00");
@@ -332,9 +331,9 @@ test("captures the settlement P1.1 ledger and detail states", async ({ page }) =
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByText("流程办理", { exact: true }).click();
-  await page.getByRole("button", { name: "处理结算审批" }).click();
+  await expect(page.getByRole("button", { name: "处理结算审批" })).toHaveCount(0);
   await expect(page.getByText("当前办理动作")).toBeVisible();
-  await expect(page.getByText("当前不可办理原因")).toBeVisible();
+  await expect(page.getByText("旧结算审批已停止办理，历史记录可查", { exact: true })).toBeVisible();
   await capture(page, "settlement-detail-process-1440x900.png");
 
   await page.goto("/settlements/JS-UI-ARCHIVE");
@@ -618,7 +617,7 @@ async function login(page: Page) {
 }
 
 async function captureRequiredViewports(page: Page, compactPrefix: string, widePrefix: string) {
-  for (const viewport of responsiveViewports) {
+  for (const viewport of [...responsiveViewports, { width: 820, height: 1024 }]) {
     await page.setViewportSize(viewport);
     await page.evaluate(() => new Promise<void>((resolveFrame) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolveFrame()));

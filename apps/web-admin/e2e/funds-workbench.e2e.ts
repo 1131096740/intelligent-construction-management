@@ -41,6 +41,25 @@ test("统一资金办理工作台只读取服务端聚合并按视图和来源�
   await expect.poll(() => requests).toContain("/api/funds-workbench?view=pending_evidence&source=expense_reimbursement");
 });
 
+test("手机资金办理在原入口显示金额、状态与来源单据", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockFundsSession(page, []);
+  await login(page);
+  await page.goto("/统一资金办理工作台");
+
+  await expect(page.getByRole("heading", { name: "统一资金办理工作台" })).toBeVisible();
+  const reimbursement = page.getByRole("article").filter({ hasText: "BX-20260723-001" });
+  await expect(reimbursement.getByText("现场交通")).toBeVisible();
+  await expect(reimbursement.getByText("已批待付")).toBeVisible();
+  await expect(reimbursement.getByText("¥0.00", { exact: true })).toBeVisible();
+
+  const payment = page.getByRole("article").filter({ hasText: "FK-20260723-001" });
+  await expect(payment.getByText("待核对", { exact: true })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await payment.getByRole("button", { name: "查看原单" }).click();
+  await expect(page).toHaveURL(/payment-1$/);
+});
+
 async function mockFundsSession(page: Page, requests: string[]) {
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
@@ -65,7 +84,7 @@ async function mockFundsSession(page: Page, requests: string[]) {
       approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] }
     })
   }));
-  await page.route("**/api/funds-workbench*", (route) => {
+  await page.route((url) => url.pathname === "/api/funds-workbench", (route) => {
     const url = new URL(route.request().url());
     requests.push(`${url.pathname}${url.search}`);
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({
@@ -83,7 +102,7 @@ async function mockFundsSession(page: Page, requests: string[]) {
         {
           id: "payment-1", code: "FK-20260723-001", source: "contract_payment",
           project: { id: "project-1", code: "JG-001", name: "科技园" }, sourceDocument: "合同结算付款", reason: "合同付款申请", payeeName: null, payerName: null,
-          requestedAmountCents: "200000", paidAmountCents: "0", remainingAmountCents: "200000",
+          requestedAmountCents: "200000", paidAmountCents: null, remainingAmountCents: "200000",
           status: "approved_pending_payment", statusLabel: "已批待付", pendingRefund: false, pendingEvidence: false, pendingMyAction: false, updatedAt: "2026-07-23T09:00:00.000Z"
         }
       ]
@@ -96,4 +115,5 @@ async function login(page: Page) {
   await page.getByPlaceholder("请输入手机号").fill("13900000003");
   await page.getByPlaceholder("请输入密码").fill("E2e@2026");
   await page.getByRole("button", { name: "登录" }).click();
+  await expect(page).toHaveURL(new URL("/首页", page.url()).href);
 }

@@ -1089,7 +1089,7 @@ describe("spot procurement web pages", () => {
     });
 
     expect(workbench).toContain("fetchSpotProcurements");
-    expect(workbench).toContain("历史收货记录");
+    expect(workbench).toContain("历史收货台账");
     expect(workbench).toContain("materialSummary");
     expect(workbench).toContain("approvedQuantitySummary");
     expect(workbench).toContain("actualPaidAmountCents");

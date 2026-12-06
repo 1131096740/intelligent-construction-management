@@ -17,7 +17,6 @@ describe("组织管理入口", () => {
     for (const component of ["OrganizationUserCreationDrawer", "OrganizationRoleAdditionDrawer", "OrganizationRoleRemovalDrawer", "OrganizationDetailsDrawer"]) expect(pageSource).toContain(component);
     expect(pageSource).not.toContain("OrganizationBatchRoleRemovalDrawer");
     expect(pageSource).toContain("fetchPermissionIntegrity");
-    expect(pageSource).toContain('@click="refreshPage"');
     expect(pageSource).toContain("{{ position.name }}");
     expect(pageSource).not.toContain("{{ position.key }}");
   });

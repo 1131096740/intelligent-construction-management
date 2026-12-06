@@ -7,7 +7,6 @@ import {
   emptyHomeWorkItemFilters,
   filterAndSortHomeWorkItemRows,
   homeWorkItemQuery,
-  homeWorkItemSummaryItems,
   readHomeWorkItemQuery,
   toHomeActionGroups,
   toHomeWorkItemRows,
@@ -149,18 +148,6 @@ describe("home workbench card helpers", () => {
     });
   });
 
-  it("builds compact summary items without changing the three queue meanings", () => {
-    const queues = toWorkItemQueues(workItemsFixture());
-
-    expect(homeWorkItemSummaryItems(queues, 2)).toEqual([
-      { label: "待我处理", value: "2", tone: "primary" },
-      { label: "阻塞事项", value: "1", tone: "danger" },
-      { label: "我发起的进行中", value: "1", tone: "default" },
-      { label: "我的草稿", value: "1", tone: "default" },
-      { label: "可见项目", value: "2", tone: "default" }
-    ]);
-  });
-
   it("keeps saved drafts in an independent queue without counting them as pending", () => {
     const queues = toWorkItemQueues(workItemsFixture());
     const rows = toHomeWorkItemRows(queues);
@@ -178,11 +165,7 @@ describe("home workbench card helpers", () => {
       statusLabel: "草稿",
       statusTone: "default"
     });
-    expect(homeWorkItemSummaryItems(queues, 2)[0]).toEqual({
-      label: "待我处理",
-      value: "2",
-      tone: "primary"
-    });
+    expect(queues[0].tabLabel).toBe("待我处理 2");
   });
 
   it("uses the server draft total when the returned draft queue is truncated", () => {
@@ -197,11 +180,7 @@ describe("home workbench card helpers", () => {
     const queues = toWorkItemQueues(workItems);
 
     expect(queues[3]).toMatchObject({ total: 42, truncated: true });
-    expect(homeWorkItemSummaryItems(queues, 2)).toContainEqual({
-      label: "我的草稿",
-      value: "42",
-      tone: "default"
-    });
+    expect(queues[3].tabLabel).toBe("我的草稿 42");
   });
 
   it("uses actual business type for procurement and expense approvals", () => {

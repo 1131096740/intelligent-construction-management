@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { expectNoDocumentHorizontalOverflow } from "./helpers/responsive-assertions";
 
 interface CompanyEntityFixture {
   id: string;
@@ -30,7 +31,9 @@ const entityB: CompanyEntityFixture = {
   updatedAt: "2026-07-17T03:00:00.000Z"
 };
 
-async function mockSession(page: Page) {
+const isManagementList = (url: URL) => url.pathname === "/api/company-entities/management";
+
+async function mockSession(page: Page, role = "contract_staff") {
   await page.route("**/api/auth/login", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({
@@ -39,8 +42,8 @@ async function mockSession(page: Page) {
         name: "合同部成员",
         phone: "13900000000",
         mustChangePassword: false,
-        roleKeys: ["contract_staff"],
-        globalRoleKeys: ["contract_staff"]
+        roleKeys: [role],
+        globalRoleKeys: [role]
       },
       tokens: { accessToken: "access-token", refreshToken: "refresh-token", expiresIn: 900 }
     })
@@ -56,6 +59,7 @@ async function mockSession(page: Page) {
       }
     })
   }));
+  await page.route("**/api/company-entities/management-capability", (route) => route.fulfill({ json: { availableActions: [] } }));
 }
 
 async function login(page: Page) {
@@ -91,10 +95,29 @@ function historyPayload(entity: CompanyEntityFixture, actorName: string) {
   };
 }
 
+test("合同经办可在手机主体卡片查看历史并保持只读权限", async ({ page }) => {
+  await mockSession(page);
+  await page.route(isManagementList, (route) => route.fulfill({ json: [entityA] }));
+  await page.route("**/api/company-entities/entity-a/history", (route) => route.fulfill({ json: historyPayload(entityA, "原维护人员") }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLedger(page);
+  const card = page.getByRole("article").filter({ hasText: entityA.name });
+  await expect(card).toContainText(entityA.unifiedSocialCreditCode);
+  await expect(card).toContainText(entityA.registeredAddress);
+  await expect(page.getByRole("button", { name: "新增我方公司", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "修改", exact: true })).toHaveCount(0);
+  await expectNoDocumentHorizontalOverflow(page);
+  const history = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/company-entities/entity-a/history");
+  await card.getByRole("button", { name: "查看历史", exact: true }).click();
+  await history;
+  await expect(page.getByText("原维护人员 · 合同部成员", { exact: true })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+});
+
 test("清空关键词后保留最新查询结果", async ({ page }) => {
   await mockSession(page);
   let requestCount = 0;
-  await page.route("**/api/company-entities/management*", async (route) => {
+  await page.route(isManagementList, async (route) => {
     requestCount += 1;
     await route.fulfill({
       contentType: "application/json",
@@ -116,7 +139,7 @@ test("清空关键词后保留最新查询结果", async ({ page }) => {
 
 test("快速切换主体时丢弃较早的历史响应", async ({ page }) => {
   await mockSession(page);
-  await page.route("**/api/company-entities/management*", (route) => route.fulfill({
+  await page.route(isManagementList, (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify([entityA, entityB])
   }));
@@ -155,11 +178,21 @@ test("快速切换主体时丢弃较早的历史响应", async ({ page }) => {
 });
 
 test("连续触发保存只创建一次主体", async ({ page }) => {
-  await mockSession(page);
-  await page.route("**/api/company-entities/management*", (route) => route.fulfill({
+  await mockSession(page, "comprehensive_director");
+  await page.route(isManagementList, (route) => route.fulfill({
     contentType: "application/json",
     body: "[]"
   }));
+  await page.route("**/api/company-entities/management-capability", (route) => route.fulfill({ json: {
+    availableActions: ["create_company_entity", "update_company_entity"],
+    definition: {
+      key: "company_entity", entityType: "company_entity", name: "我方公司主体", version: 1, rules: [],
+      fields: [["name", "公司名称"], ["unifiedSocialCreditCode", "统一社会信用代码"], ["registeredAddress", "注册地址"]].map(([key, label]) => ({
+        key, label, type: "text", scope: "header", required: key !== "registeredAddress",
+        display: { formHint: `请填写${label}` }
+      }))
+    }
+  } }));
   let createCount = 0;
   await page.route("**/api/company-entities", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -172,9 +205,9 @@ test("连续触发保存只创建一次主体", async ({ page }) => {
   });
 
   await openLedger(page);
-  await page.getByRole("button", { name: "新增主体" }).click();
-  await page.getByPlaceholder("请填写营业执照上的公司全称").fill(entityA.name);
-  await page.getByPlaceholder("18 位统一社会信用代码").fill(entityA.unifiedSocialCreditCode);
+  await page.getByRole("button", { name: "新增我方公司", exact: true }).click();
+  await page.getByPlaceholder("请填写公司名称", { exact: true }).fill(entityA.name);
+  await page.getByPlaceholder("请填写统一社会信用代码", { exact: true }).fill(entityA.unifiedSocialCreditCode);
   const save = page.locator(".t-drawer__footer").getByRole("button", { name: "保存" });
   await save.evaluate((element: HTMLElement) => {
     element.click();
@@ -182,6 +215,6 @@ test("连续触发保存只创建一次主体", async ({ page }) => {
   });
 
   await expect.poll(() => createCount).toBe(1);
-  await expect(page.getByText("我方公司主体已保存。")).toBeVisible();
+  await expect(page.getByText("我方公司资料已保存", { exact: true })).toBeVisible();
   expect(createCount).toBe(1);
 });

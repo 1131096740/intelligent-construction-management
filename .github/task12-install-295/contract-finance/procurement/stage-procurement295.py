@@ -52,7 +52,7 @@ port = json.loads((plan / 'port-pins.json').read_bytes())
 original = json.loads((prior / 'pins.json').read_bytes())[lane]
 delta_file = 'candidate-delta320.json' if forward else 'candidate-delta.json'
 delta = {row['path']: row for row in json.loads((plan / delta_file).read_bytes())}
-for candidate_count in (version for version in (330, 331, 332, 334, 346, 349, 350, 352, 353) if version <= count):
+for candidate_count in (version for version in (330, 331, 332, 334, 346, 349, 350, 352, 353, 354) if version <= count):
     delta.update({row['path']: row for row in
                   json.loads((plan / f'candidate-delta{candidate_count}.json').read_bytes())})
 digest = lambda data: sha256(data).hexdigest()

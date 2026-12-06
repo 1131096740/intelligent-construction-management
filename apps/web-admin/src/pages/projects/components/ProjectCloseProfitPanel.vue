@@ -3,7 +3,7 @@
     <div class="panel-head">
       <div>
         <h2>项目收口与盈亏</h2>
-        <p>七阶段逐项确认；金额、公司分配和历史版本均以同一经营快照为准。</p>
+        <p>七阶段逐项确认；金额、公司分配和历史记录均以同一截止时间的经营汇总数据为准。</p>
         <p>工程完工后仍可继续办理结算、付款和查询历史，不等同停用项目或资金结清。</p>
       </div>
       <span v-if="workbench?.projection" class="snapshot-time">
@@ -29,7 +29,7 @@
 
       <details v-if="workbench.projection" class="projection-drilldown">
         <summary>查看统一经营投影事实</summary>
-        <p>以下金额与本页确认共用同一投影指纹和截止时间，不另行计算。</p>
+        <p>以下金额与本页确认共用同一截止时间的汇总数据，不另行计算。</p>
         <dl>
           <div v-for="item in projectionFactItems" :key="item.label">
             <dt>{{ item.label }}</dt>

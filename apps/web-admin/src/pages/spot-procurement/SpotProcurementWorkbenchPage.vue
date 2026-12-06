@@ -149,6 +149,7 @@ const filters = reactive({
   view: "active" as "active" | "ended"
 });
 const tableSort = ref<PersonalTableSort | null>(null);
+const advancedFiltersOpen = ref(false);
 const showColumnSettings = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
@@ -839,6 +840,7 @@ function resetCreateForm() {
   createError.value = "";
 }
 
+const mobilePaymentShortcutIds = computed(() => new Set(rows.value.filter(canFillPaymentDraft).map((row) => row.id)));
 const mobileRows = computed(() => rows.value.map((row) => ({
   id: row.id, title: row.receiptWorkbench.materialSummary || "零星材料采购", code: row.code,
   meta: `${row.project.code} · ${row.project.name}`, status: row.statusLabel, tone: statusTheme(row.status),
@@ -846,7 +848,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "到位日期", value: arrivalDateText(row) },
     ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }, { label: "收货", value: receiptLabel(row) }]),
     { label: "当前办理", value: row.approval.currentNodeName || row.statusLabel }],
-  nextAction: canFillPaymentDraft(row) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度"
+  nextAction: mobilePaymentShortcutIds.value.has(row.id) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度"
 })));
 function openMobileRow(id: string) {
   const row = rows.value.find((item) => item.id === id);
@@ -863,33 +865,24 @@ onMounted(() => {
 
 <template>
   <section class="spot-procurement-workbench jg-responsive-ledger">
-    <BusinessPageHeader
-      title="零星采购工作台"
-      description="沿用公司《零星/小额材料采购申请表》：本单只确认材料、数量、到位日期与采购原因，价格和商户在后续付款申请中确定。"
-    >
+    <BusinessPageHeader title="零星采购工作台">
       <template #actions>
         <t-button
           variant="outline"
-          :loading="loading"
-          @click="loadWorkbench(1)"
-        >
-          刷新数据
-        </t-button>
-        <t-button
-          variant="outline"
+          size="small"
           @click="showExport = true"
         >
           导出当前筛选
         </t-button>
         <t-button
           theme="primary"
+          size="small"
           @click="openCreate"
         >
           新建采购申请
         </t-button>
       </template>
     </BusinessPageHeader>
-    <ProcurementBusinessNav />
 
     <BusinessFeedback
       v-if="referenceError"
@@ -900,245 +893,294 @@ onMounted(() => {
       @action="loadReferenceData"
     />
 
-    <ProcurementStatusSummary
-      :total="summary.total"
-      :draft="summary.draft"
-      :pending="summary.pending"
-      :in-progress="summary.inProgress"
-      :closed="summary.closed"
-    />
-
-    <BusinessTableToolbar
-      title="采购台账筛选"
-      description="项目、状态和关键词按当前账号的业务可见范围查询。"
-      appearance="plain"
-    >
-      <template #actions>
-        <t-button
-          size="small"
-          variant="text"
-          @click="resetFilters"
-        >
-          重置筛选
-        </t-button>
-        <t-button
-          size="small"
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-        <t-button
-          size="small"
-          variant="outline"
-          :loading="loading"
-          @click="loadWorkbench(1)"
-        >
-          查询
-        </t-button>
-      </template>
-      <label class="filter-field">
-        <span>项目</span>
-        <t-select
-          v-model="filters.projectId"
-          :options="projectOptions"
-          placeholder="全部项目"
-        />
-      </label>
-      <label class="filter-field">
-        <span>生命周期</span>
-        <t-select
-          v-model="filters.view"
-          :options="[{ label: '办理中记录', value: 'active' }, { label: '已放弃草稿', value: 'ended' }]"
-          @change="changeLifecycleView"
-        />
-      </label>
-      <label class="filter-field">
-        <span>采购状态</span>
-        <t-select
-          v-model="filters.status"
-          :options="visibleStatusOptions"
-        />
-      </label>
-      <label class="filter-field">
-        <span>开始日期</span>
-        <t-date-picker
-          v-model="filters.dateFrom"
-          value-type="YYYY-MM-DD"
-          clearable
-        />
-      </label>
-      <label class="filter-field">
-        <span>结束日期</span>
-        <t-date-picker
-          v-model="filters.dateTo"
-          value-type="YYYY-MM-DD"
-          clearable
-        />
-      </label>
-      <label class="filter-field filter-field--keyword">
-        <span>关键词</span>
-        <t-input
-          v-model="filters.keyword"
-          clearable
-          placeholder="申请编号、申请人、材料或采购原因"
-          @enter="loadWorkbench(1)"
-        />
-      </label>
-    </BusinessTableToolbar>
-
-    <LedgerColumnSettings
-      v-if="showColumnSettings"
-      :columns="visibleColumnOptions"
-      :visible-column-keys="preferences.visibleColumnKeys"
-      :column-order="preferences.columnOrder"
-      :column-widths="preferences.columnWidths"
-      @update:visible-column-keys="onColumnsChange"
-      @update:column-order="onColumnOrderChange"
-      @update:column-widths="onColumnWidthsChange"
-    />
-
-    <BusinessFeedback
-      v-if="loading && !rows.length"
-      state="loading"
-      title="正在读取零星采购台账"
-      description="系统正在按当前账号的业务可见范围读取记录。"
-    />
-    <BusinessFeedback
-      v-else-if="loadError"
-      state="error"
-      title="零星采购台账暂不可用"
-      :description="loadError"
-      action-label="重新加载"
-      @action="loadWorkbench(1)"
-    />
-
     <section
-      v-else
-      class="data-panel"
+      class="jg-ledger-card spot-procurement-ledger"
       aria-labelledby="spot-procurement-table-title"
     >
-      <header class="section-heading">
-        <div>
-          <h2 id="spot-procurement-table-title">
-            采购记录
-          </h2>
-          <p>材料需求与预计金额可以未知留空；批准后在原单查看采购待办，既有历史单据保留关联记录。</p>
-        </div>
-        <span>当前返回 {{ rows.length }} 条</span>
-      </header>
-      <div
-        v-if="rows.length"
-        class="jg-table-region jg-table-region--wide jg-desktop-record-list"
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="rows"
-          :loading="loading"
-          :scroll="{ x: 1_430 }"
-          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-          horizontal-scroll-affixed-bottom
-          @sort-change="onSortChange"
+      <div class="jg-ledger-card__tabs spot-procurement-ledger__head">
+        <ProcurementBusinessNav />
+        <h2
+          id="spot-procurement-table-title"
+          class="sr-only"
         >
-          <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="openDetail(row.id)"
-            >
-              {{ row.code }}
-            </t-link>
-          </template>
-          <template #project="{ row }">
-            {{ row.project.code }} · {{ row.project.name }}
-          </template>
-          <template #arrival="{ row }">
-            {{ arrivalDateText(row) }}
-          </template>
-          <template #participants="{ row }">
-            <div class="two-line-cell">
-              <strong>申请：{{ row.applicationName ?? row.applicant.name }}</strong>
-              <span>采购：{{ row.purchaserName ?? row.handler.name }}</span>
-            </div>
-          </template>
-          <template #estimatedAmount="{ row }">
-            {{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : (row.approvedAmountCents ? `¥${centsTextToYuanText(row.approvedAmountCents)}` : "待确定") }}
-          </template>
-          <template #materialReason="{ row }">
-            <div class="two-line-cell">
-              <strong>{{ row.receiptWorkbench.materialSummary }}</strong>
-              <span>{{ row.reason }}</span>
-            </div>
-          </template>
-          <template #fulfillment="{ row }">
-            <div class="two-line-cell">
-              <span v-if="row.purchaseTask?.pending">{{ row.purchaseTask.label }}：{{ row.purchaseTask.canHandle ? '请按需求线下采购' : '等待本项目物资员办理' }}</span>
-              <span v-else-if="row.requestProtocolVersion === 2">申请预计金额：{{ row.estimatedTotalAmount ?? '待确定' }}</span>
-              <span v-else>付款：{{ paymentLabel(row) }}</span>
-              <span v-if="row.requestProtocolVersion !== 2">收货：{{ receiptLabel(row) }}</span>
-              <t-link
-                v-if="canFillPaymentDraft(row)"
-                theme="primary"
-                :href="paymentDetailUrl(row.payment.paymentId)"
-                @click.prevent="router.push(paymentDetailUrl(row.payment.paymentId))"
-              >
-                填写付款申请
-              </t-link>
-              <span
-                v-else-if="row.requestProtocolVersion !== 2 && row.status === 'approved_in_progress' && isRealPaymentSummary(row.payment) && row.payment.paymentId === null"
-                class="payment-draft-hint"
-              >
-                采购审批完成后将自动生成付款草稿
-              </span>
-            </div>
-          </template>
-          <template #status="{ row }">
-            <div class="two-line-cell">
-              <t-tag
-                :theme="statusTheme(row.status)"
-                variant="light"
-              >
-                {{ row.statusLabel }}
-              </t-tag>
-              <span>{{ row.approval.currentNodeName || "—" }}</span>
-            </div>
-          </template>
-          <template #updatedAt="{ row }">
-            {{ updatedAt(row.updatedAt) }}
-          </template>
-          <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="openDetail(row.id)"
-            >
-              查看详情
-            </t-link>
-          </template>
-        </t-table>
+          采购记录
+        </h2>
+        <ProcurementStatusSummary
+          class="spot-procurement-ledger__metrics"
+          :total="summary.total"
+          :draft="summary.draft"
+          :pending="summary.pending"
+          :in-progress="summary.inProgress"
+          :closed="summary.closed"
+          inline
+        />
       </div>
-      <EmptyBusinessState
-        v-else
-        title="当前条件下暂无零星采购"
-        description="可以调整筛选条件，或使用页头的“新建采购申请”按钮开始填写。"
-      />
-      <BusinessMobileCards
-        :items="mobileRows"
-        :loading="loading"
-        @open="openMobileRow"
-      />
-      <t-pagination
-        v-if="listMeta.total > listMeta.pageSize"
-        :current="listMeta.page"
-        :page-size="listMeta.pageSize"
-        :total="listMeta.total"
-        @current-change="changePage"
-      />
-      <footer class="data-footer">
-        <span>数据范围</span>
-        <p>共 {{ listMeta.total }} 条当前账号可见记录，当前第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页。</p>
-      </footer>
+
+      <BusinessTableToolbar
+        title="采购台账筛选"
+        appearance="embedded"
+      >
+        <template #actions>
+          <t-button
+            size="small"
+            variant="outline"
+            :loading="loading"
+            @click="loadWorkbench(1)"
+          >
+            查询
+          </t-button>
+          <t-button
+            class="advanced-filters-toggle"
+            size="small"
+            variant="outline"
+            :aria-expanded="advancedFiltersOpen"
+            aria-controls="spot-procurement-advanced-filters"
+            @click="advancedFiltersOpen = !advancedFiltersOpen"
+          >
+            {{ advancedFiltersOpen ? "收起筛选" : "更多筛选" }}
+          </t-button>
+          <t-button
+            size="small"
+            variant="text"
+            @click="showColumnSettings = !showColumnSettings"
+          >
+            {{ showColumnSettings ? "收起列设置" : "列设置" }}
+          </t-button>
+          <t-button
+            v-if="advancedFiltersOpen || filters.projectId || filters.keyword || filters.status || filters.dateFrom || filters.dateTo || filters.view !== 'active'"
+            size="small"
+            variant="text"
+            @click="resetFilters"
+          >
+            重置筛选
+          </t-button>
+        </template>
+        <label class="filter-field filter-field--project">
+          <span class="sr-only">项目</span>
+          <t-select
+            v-model="filters.projectId"
+            :options="projectOptions"
+            placeholder="全部项目"
+          />
+        </label>
+        <label class="filter-field filter-field--keyword">
+          <span class="sr-only">关键词</span>
+          <t-input
+            v-model="filters.keyword"
+            clearable
+            placeholder="申请编号、申请人、材料或采购原因"
+            @enter="loadWorkbench(1)"
+          />
+        </label>
+        <div
+          id="spot-procurement-advanced-filters"
+          class="advanced-filters"
+          :class="{ 'advanced-filters--collapsed': !advancedFiltersOpen }"
+        >
+          <label class="filter-field">
+            <span>生命周期</span>
+            <t-select
+              v-model="filters.view"
+              :options="[{ label: '办理中记录', value: 'active' }, { label: '已放弃草稿', value: 'ended' }]"
+              @change="changeLifecycleView"
+            />
+          </label>
+          <label class="filter-field">
+            <span>采购状态</span>
+            <t-select
+              v-model="filters.status"
+              :options="visibleStatusOptions"
+            />
+          </label>
+          <label class="filter-field">
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="filters.dateFrom"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+          <label class="filter-field">
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="filters.dateTo"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+        </div>
+      </BusinessTableToolbar>
+
+      <div
+        v-if="showColumnSettings"
+        class="spot-procurement-column-panel"
+      >
+        <LedgerColumnSettings
+          :columns="visibleColumnOptions"
+          :visible-column-keys="preferences.visibleColumnKeys"
+          :column-order="preferences.columnOrder"
+          :column-widths="preferences.columnWidths"
+          @update:visible-column-keys="onColumnsChange"
+          @update:column-order="onColumnOrderChange"
+          @update:column-widths="onColumnWidthsChange"
+        />
+      </div>
+
+      <div
+        v-if="loading && !rows.length"
+        class="spot-procurement-feedback"
+      >
+        <BusinessFeedback
+          state="loading"
+          title="正在读取零星采购台账"
+          description="系统正在按当前账号的业务可见范围读取记录。"
+        />
+      </div>
+      <div
+        v-else-if="loadError"
+        class="spot-procurement-feedback"
+      >
+        <BusinessFeedback
+          state="error"
+          title="零星采购台账暂不可用"
+          :description="loadError"
+          action-label="重新加载"
+          @action="loadWorkbench(1)"
+        />
+      </div>
+
+      <template v-else>
+        <div
+          v-if="rows.length"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        >
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="columns"
+            :data="rows"
+            :loading="loading"
+            :scroll="{ x: 1_430 }"
+            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+            horizontal-scroll-affixed-bottom
+            @sort-change="onSortChange"
+          >
+            <template #code="{ row }">
+              <t-link
+                class="jg-mono-code"
+                theme="primary"
+                @click="openDetail(row.id)"
+              >
+                {{ row.code }}
+              </t-link>
+            </template>
+            <template #project="{ row }">
+              {{ row.project.code }} · {{ row.project.name }}
+            </template>
+            <template #arrival="{ row }">
+              <span class="jg-mono-code">{{ arrivalDateText(row) }}</span>
+            </template>
+            <template #participants="{ row }">
+              <div class="two-line-cell">
+                <strong>{{ row.applicationName ?? row.applicant.name }}</strong>
+                <span>采购：{{ row.purchaserName ?? row.handler.name }}</span>
+              </div>
+            </template>
+            <template #estimatedAmount="{ row }">
+              <span class="spot-amount-cell">{{ row.requestProtocolVersion === 2 ? (row.estimatedTotalAmount == null ? "待确定" : `${row.estimatedTotalAmount} 元`) : (row.approvedAmountCents ? `¥${centsTextToYuanText(row.approvedAmountCents)}` : "待确定") }}</span>
+            </template>
+            <template #materialReason="{ row }">
+              <div class="two-line-cell">
+                <strong>{{ row.receiptWorkbench.materialSummary }}</strong>
+                <span>{{ row.reason }}</span>
+              </div>
+            </template>
+            <template #fulfillment="{ row }">
+              <div class="two-line-cell">
+                <span v-if="row.purchaseTask?.pending">{{ row.purchaseTask.label }}：{{ row.purchaseTask.canHandle ? '请按需求线下采购' : '等待本项目物资员办理' }}</span>
+                <span v-else-if="row.requestProtocolVersion === 2">申请预计金额：{{ row.estimatedTotalAmount ?? '待确定' }}</span>
+                <span v-else>付款：{{ paymentLabel(row) }}</span>
+                <span v-if="row.requestProtocolVersion !== 2">收货：{{ receiptLabel(row) }}</span>
+                <t-link
+                  v-if="canFillPaymentDraft(row)"
+                  theme="primary"
+                  :href="paymentDetailUrl(row.payment.paymentId)"
+                  @click.prevent="router.push(paymentDetailUrl(row.payment.paymentId))"
+                >
+                  填写付款申请
+                </t-link>
+                <span
+                  v-else-if="row.requestProtocolVersion !== 2 && row.status === 'approved_in_progress' && isRealPaymentSummary(row.payment) && row.payment.paymentId === null"
+                  class="payment-draft-hint"
+                >
+                  采购审批完成后将自动生成付款草稿
+                </span>
+              </div>
+            </template>
+            <template #status="{ row }">
+              <div class="two-line-cell">
+                <t-tag
+                  size="small"
+                  :theme="statusTheme(row.status)"
+                  variant="light"
+                >
+                  {{ row.statusLabel }}
+                </t-tag>
+                <span>{{ row.approval.currentNodeName || "—" }}</span>
+              </div>
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="jg-mono-code">{{ updatedAt(row.updatedAt) }}</span>
+            </template>
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                @click="openDetail(row.id)"
+              >
+                查看详情
+              </t-link>
+            </template>
+          </t-table>
+        </div>
+        <div
+          v-else
+          class="spot-procurement-feedback"
+        >
+          <EmptyBusinessState
+            title="当前条件下暂无零星采购"
+            description="可调整筛选条件，或点击右上角“新建采购申请”开始填写。"
+          />
+        </div>
+        <div class="spot-procurement-mobile">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileRow"
+          >
+            <template #actions="{ item }">
+              <router-link
+                v-if="mobilePaymentShortcutIds.has(item.id)"
+                class="procurement-detail-link"
+                :to="`/零星采购/${encodeURIComponent(item.id)}`"
+              >
+                查看采购详情
+              </router-link>
+            </template>
+          </BusinessMobileCards>
+        </div>
+        <footer class="jg-ledger-card__footer spot-procurement-footer">
+          <span>共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页</span>
+          <t-pagination
+            v-if="listMeta.total > listMeta.pageSize"
+            size="small"
+            :current="listMeta.page"
+            :page-size="listMeta.pageSize"
+            :total="listMeta.total"
+            @current-change="changePage"
+          />
+        </footer>
+      </template>
     </section>
 
 
@@ -1331,13 +1373,87 @@ onMounted(() => {
 
 <style scoped>
 .spot-procurement-workbench,
-.data-panel,
 .create-form,
 .attachment-section {
   display: grid;
-  gap: var(--jg-space-lg);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
   min-width: 0;
   color: var(--jg-color-text-primary);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.spot-procurement-ledger__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.spot-procurement-column-panel,
+.spot-procurement-feedback {
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.spot-procurement-mobile {
+  display: none;
+}
+
+.spot-procurement-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.spot-amount-cell {
+  display: block;
+  text-align: right;
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-primary);
+}
+
+.spot-procurement-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.spot-procurement-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+  vertical-align: top;
+}
+
+.advanced-filters {
+  display: flex;
+  flex: 2 1 100%;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  min-width: 0;
+  padding-top: var(--jg-space-xs);
+}
+
+.advanced-filters--collapsed {
+  display: none;
+}
+
+.procurement-detail-link {
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-body);
 }
 
 .filter-field,
@@ -1348,15 +1464,21 @@ onMounted(() => {
 }
 
 .filter-field {
-  flex: 1 1 var(--jg-control-width-md);
+  flex: 1 1 160px;
+}
+
+.filter-field--project {
+  flex: 0 1 200px;
+}
+
+.filter-field--keyword {
+  flex: 1 1 280px;
 }
 
 .filter-field > span,
 .form-field > span,
 .form-field > small,
-.section-heading p,
 .attachment-section p,
-.data-footer,
 .form-field b {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
@@ -1378,35 +1500,24 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
-.section-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.section-heading h2,
-.section-heading p,
 .attachment-section h3,
-.attachment-section p,
-.data-footer p {
+.attachment-section p {
   margin: 0;
 }
 
-.section-heading h2,
 .attachment-section h3 {
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-section-title);
 }
 
-.section-heading p,
 .attachment-section p {
   margin-top: var(--jg-space-xs);
 }
 
 .two-line-cell {
   display: grid;
-  gap: var(--jg-space-xs);
+  justify-items: start;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -1416,6 +1527,8 @@ onMounted(() => {
 }
 
 .two-line-cell strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1428,44 +1541,29 @@ onMounted(() => {
   background: var(--jg-color-bg-surface);
 }
 
-.column-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
 .export-error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
-}
-
-.data-footer {
-  display: flex;
-  align-items: baseline;
-  gap: var(--jg-space-sm);
-  padding-top: var(--jg-space-sm);
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
 @media (max-width: 720px) {
-  .form-grid { grid-template-columns: 1fr; }
-  .form-field--wide { grid-column: auto; }
-  .section-heading,
-  .column-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.export-error {
-  color: var(--jg-color-danger);
-  font-size: var(--jg-font-size-meta);
-}
-
-.data-footer { align-items: flex-start; flex-direction: column; }
+  .spot-procurement-ledger__metrics {
+    display: none;
+  }
+  .spot-procurement-mobile {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
+  .filter-field,
+  .filter-field--project,
+  .filter-field--keyword {
+    flex-basis: 100%;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .form-field--wide {
+    grid-column: auto;
+  }
 }
 </style>

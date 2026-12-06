@@ -93,7 +93,6 @@ export const settlementLedgerColumns: PrimaryTableCol<SettlementLedgerRow>[] = [
   { colKey: "project", title: "项目", minWidth: 140 },
   { colKey: "period", title: "结算期间", width: 112 },
   { colKey: "amount", title: "结算金额", width: 112, align: "right" },
-  { colKey: "paymentTermsVersion", title: "付款条款版本", width: 126 },
   { colKey: "currentNode", title: "当前节点", width: 116 },
   { colKey: "pendingOwner", title: "当前处理人", width: 104 },
   { colKey: "stalledFor", title: "停留时长", width: 88 },
@@ -147,7 +146,7 @@ export const settlementRules = [
   "只能从已生效合同版本创建结算",
   "结算单签字盖章并归档确认后才生效",
   "结算未生效前不可创建付款申请",
-  "历史结算绑定当时的付款条款版本"
+  "历史结算沿用当时绑定的合同版本与付款约定"
 ];
 
 export const settlementPaginationBlockReason =
@@ -172,10 +171,10 @@ export function emptySettlementLedgerFilters(): SettlementLedgerFilters {
   };
 }
 
-export function filterSettlementLedgerRows(
-  rows: readonly SettlementLedgerRow[],
+export function filterSettlementLedgerRows<Row extends SettlementLedgerRow>(
+  rows: readonly Row[],
   filters: SettlementLedgerFilters
-): SettlementLedgerRow[] {
+): Row[] {
   return rows.filter((row) => {
     const statusText = `${row.currentNode} ${row.nextAction} ${row.returnReason}`;
     const keywordText = [

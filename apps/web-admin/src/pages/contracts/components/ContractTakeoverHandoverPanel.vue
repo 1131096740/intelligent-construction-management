@@ -66,13 +66,6 @@
       >
         {{ model?.registered ? "保存新分工" : "登记分工" }}
       </t-button>
-      <t-button
-        variant="outline"
-        :disabled="saving"
-        @click="load"
-      >
-        刷新
-      </t-button>
       <span v-if="!canManage">仅合同部主管可以登记或更换接管分工。</span>
     </div>
 
@@ -124,6 +117,7 @@ const props = defineProps<{
   canManage: boolean;
 }>();
 
+const emit = defineEmits<{ "contract-read": [model: ContractTakeoverHandoverReadModel] }>();
 const dutyRows: Array<{
   key: ContractTakeoverHandoverDuty;
   label: string;
@@ -186,9 +180,12 @@ async function load() {
   if (!props.projectId || !props.takeover.id) return;
   error.value = "";
   try {
-    applyModel(
-      await getContractTakeoverHandover(props.projectId, props.takeover.id)
-    );
+    const projectId = props.projectId;
+    const takeoverId = props.takeover.id;
+    const next = await getContractTakeoverHandover(projectId, takeoverId);
+    if (projectId !== props.projectId || takeoverId !== props.takeover.id) return;
+    applyModel(next);
+    emit("contract-read", next);
   } catch (cause) {
     error.value = formatUnknownApiError(cause, "接管分工读取失败");
   }

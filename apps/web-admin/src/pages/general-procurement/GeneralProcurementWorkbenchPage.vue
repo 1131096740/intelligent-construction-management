@@ -32,6 +32,7 @@ const loading = ref(true);
 const error = ref("");
 const rows = ref<ProcurementListItem[]>([]);
 const canCreate = ref(false);
+
 const createVisible = ref(false);
 const options = ref<ProcurementOptions | null>(null);
 const total = ref(0);
@@ -46,6 +47,7 @@ const dateTo = ref("");
 const keyword = ref("");
 const tableSort = ref<PersonalTableSort | null>(null);
 const showColumnSettings = ref(false);
+const advancedFiltersOpen = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
@@ -94,6 +96,7 @@ const orderedColumns = computed(() => {
       title: column.title,
       width: preferences.value.columnWidths[column.key] ?? ("width" in column ? column.width : undefined),
       minWidth: "minWidth" in column ? column.minWidth : undefined,
+      align: column.key === "estimatedAmount" || column.key === "actualAmount" ? ("right" as const) : ("left" as const),
       ellipsis: true,
       sorter: column.sortable
     }));
@@ -101,7 +104,10 @@ const orderedColumns = computed(() => {
 
 const visibleTableColumns = computed(() => {
   const visible = new Set(preferences.value.visibleColumnKeys);
-  return orderedColumns.value.filter((column) => visible.has(String(column.colKey)));
+  return [
+    ...orderedColumns.value.filter((column) => visible.has(String(column.colKey))),
+    { colKey: "operation", title: "操作", width: 96, align: "left" as const, fixed: "right" as const }
+  ];
 });
 
 const visibleColumnOptions = computed(() =>
@@ -145,9 +151,17 @@ const mobileRows = computed(() =>
   }))
 );
 
+function formatYuanDecimalWithCommas(value: string) {
+  const trimmed = value.trim();
+  const match = /^(-?)(\d+)(\.\d+)?$/u.exec(trimmed);
+  if (!match) return trimmed;
+  const [, sign, intPart, fracPart = ""] = match;
+  return `${sign}${intPart.replace(/\B(?=(\d{3})+(?!\d))/gu, ",")}${fracPart}`;
+}
+
 function estimatedAmountText(row: ProcurementListItem) {
   if (row.requestProtocolVersion === 2) {
-    return row.estimatedAmount == null ? "预计金额待明确" : `${row.estimatedAmount} 元`;
+    return row.estimatedAmount == null ? "预计金额待明确" : `${formatYuanDecimalWithCommas(row.estimatedAmount)} 元`;
   }
   return row.requestedAmountCents == null
     ? "预计金额待明确"
@@ -310,102 +324,23 @@ onMounted(() => void load());
   <JgWorkbenchShell
     class="jg-responsive-ledger general-procurement-ledger"
     title="综合采购台账"
-    description="按项目、日期、状态和关键字查看综合采购；草稿留在申请办理，已提交单据按状态进入台账。导出与列表使用同一筛选与可见范围。"
   >
     <template #actions>
       <t-button
-        v-if="canCreate"
-        @click="createVisible = true"
-      >
-        新建综合采购申请
-      </t-button>
-      <t-button
-        theme="default"
-        :loading="loading"
-        @click="load(currentPage)"
-      >
-        刷新
-      </t-button>
-      <t-button
         variant="outline"
+        size="small"
         @click="openExport"
       >
         导出当前筛选
       </t-button>
-    </template>
-
-    <template #filters>
-      <div class="procurement-filters">
-        <label>
-          <span>项目</span>
-          <t-select
-            v-model="projectFilter"
-            :options="[{ label: '全部项目', value: '' }, ...(options?.projects ?? []).map((project) => ({ label: project.name, value: project.id }))]"
-            placeholder="全部项目"
-          />
-        </label>
-        <label>
-          <span>状态</span>
-          <t-select
-            v-model="statusFilter"
-            :options="statusOptions"
-            aria-label="申请状态"
-          />
-        </label>
-        <label>
-          <span>开始日期</span>
-          <t-date-picker
-            v-model="dateFrom"
-            value-type="YYYY-MM-DD"
-            clearable
-          />
-        </label>
-        <label>
-          <span>结束日期</span>
-          <t-date-picker
-            v-model="dateTo"
-            value-type="YYYY-MM-DD"
-            clearable
-          />
-        </label>
-        <label class="procurement-filters__keyword">
-          <span>关键词</span>
-          <t-input
-            v-model="keyword"
-            placeholder="编号、项目、用途、申请人或供应商"
-            clearable
-            @enter="load(1)"
-          />
-        </label>
-        <t-button
-          :loading="loading"
-          @click="load(1)"
-        >
-          查询
-        </t-button>
-        <t-button
-          variant="text"
-          @click="resetFilters"
-        >
-          重置筛选
-        </t-button>
-        <t-button
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-      </div>
-      <LedgerColumnSettings
-        v-if="showColumnSettings"
-        :columns="visibleColumnOptions"
-        :visible-column-keys="preferences.visibleColumnKeys"
-        :column-order="preferences.columnOrder"
-        :column-widths="preferences.columnWidths"
-        @update:visible-column-keys="onColumnsChange"
-        @update:column-order="onColumnOrderChange"
-        @update:column-widths="onColumnWidthsChange"
-      />
+      <t-button
+        v-if="canCreate"
+        theme="primary"
+        size="small"
+        @click="createVisible = true"
+      >
+        新建综合采购申请
+      </t-button>
     </template>
 
     <t-alert
@@ -413,82 +348,209 @@ onMounted(() => void load());
       theme="info"
       message="当前账号暂不能发起采购申请，请联系综合部核对账号状态。"
     />
-    <p>共 {{ total }} 条 · 第 {{ currentPage }} 页</p>
 
-    <JgResultState
-      :loading="loading"
-      :error="error"
-      :has-results="rows.length > 0"
-      empty-title="当前条件下暂无综合采购"
-      empty-description="可以调整筛选条件，或新建申请；未定内容可留空后保存草稿。"
-      @retry="load(currentPage)"
-    >
-      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="visibleTableColumns"
-          :data="rows"
-          :loading="loading"
-          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-          horizontal-scroll-affixed-bottom
-          @sort-change="onSortChange"
-        >
-          <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="open(row.id)"
-            >
-              {{ row.code }}
-            </t-link>
-          </template>
-          <template #estimatedAmount="{ row }">
-            {{ estimatedAmountText(row) }}
-          </template>
-          <template #actualAmount="{ row }">
-            {{ actualAmountText(row) }}
-          </template>
-          <template #statusLabel="{ row }">
-            <t-tag
-              size="small"
-              :theme="row.status === 'archived' ? 'success' : 'warning'"
-              variant="light"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-          </template>
-          <template #updatedAt="{ row }">
-            {{ row.updatedAt?.replace("T", " ").slice(0, 16) }}
-          </template>
-        </t-table>
+    <section class="jg-ledger-card gp-ledger-card">
+      <div class="jg-ledger-card__tabs gp-ledger-card__head">
+        <h2>采购记录</h2>
+        <span class="gp-ledger-card__count">共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
       </div>
-      <BusinessMobileCards
-        :items="mobileRows"
-        :loading="loading"
-        @open="open"
-      />
-    </JgResultState>
 
-    <t-space
-      v-if="total > pageSize"
-      break-line
-    >
-      <t-button
-        theme="default"
-        :disabled="loading || currentPage <= 1"
-        @click="load(currentPage - 1)"
+      <div class="jg-ledger-card__toolbar gp-ledger-toolbar">
+        <div class="procurement-filters">
+          <label class="procurement-filters__project">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="projectFilter"
+              :options="[{ label: '全部项目', value: '' }, ...(options?.projects ?? []).map((project) => ({ label: project.name, value: project.id }))]"
+              placeholder="全部项目"
+            />
+          </label>
+          <label class="procurement-filters__keyword">
+            <span class="sr-only">关键词</span>
+            <t-input
+              v-model="keyword"
+              placeholder="编号、项目、用途、申请人或供应商"
+              clearable
+              @enter="load(1)"
+            />
+          </label>
+          <div class="procurement-filters__actions">
+            <t-button
+              variant="outline"
+              size="small"
+              :loading="loading"
+              @click="load(1)"
+            >
+              查询
+            </t-button>
+            <t-button
+              class="procurement-filters__toggle"
+              variant="outline"
+              size="small"
+              :aria-expanded="advancedFiltersOpen"
+              aria-controls="general-procurement-advanced-filters"
+              @click="advancedFiltersOpen = !advancedFiltersOpen"
+            >
+              {{ advancedFiltersOpen ? "收起筛选" : "更多筛选" }}
+            </t-button>
+            <t-button
+              variant="text"
+              size="small"
+              @click="showColumnSettings = !showColumnSettings"
+            >
+              {{ showColumnSettings ? "收起列设置" : "列设置" }}
+            </t-button>
+            <t-button
+              v-if="advancedFiltersOpen || projectFilter || keyword || statusFilter !== 'all' || dateFrom || dateTo"
+              variant="text"
+              size="small"
+              @click="resetFilters"
+            >
+              重置筛选
+            </t-button>
+          </div>
+          <div
+            id="general-procurement-advanced-filters"
+            class="procurement-filters__advanced"
+            :class="{ 'procurement-filters__advanced--collapsed': !advancedFiltersOpen }"
+          >
+            <label>
+              <span>状态</span>
+              <t-select
+                v-model="statusFilter"
+                :options="statusOptions"
+                aria-label="申请状态"
+              />
+            </label>
+            <label>
+              <span>开始日期</span>
+              <t-date-picker
+                v-model="dateFrom"
+                value-type="YYYY-MM-DD"
+                clearable
+              />
+            </label>
+            <label>
+              <span>结束日期</span>
+              <t-date-picker
+                v-model="dateTo"
+                value-type="YYYY-MM-DD"
+                clearable
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-if="showColumnSettings"
+        class="gp-column-panel"
       >
-        上一页
-      </t-button>
-      <t-button
-        theme="default"
-        :disabled="loading || currentPage * pageSize >= total"
-        @click="load(currentPage + 1)"
+        <LedgerColumnSettings
+          :columns="visibleColumnOptions"
+          :visible-column-keys="preferences.visibleColumnKeys"
+          :column-order="preferences.columnOrder"
+          :column-widths="preferences.columnWidths"
+          @update:visible-column-keys="onColumnsChange"
+          @update:column-order="onColumnOrderChange"
+          @update:column-widths="onColumnWidthsChange"
+        />
+      </div>
+
+      <JgResultState
+        :loading="loading"
+        :error="error"
+        :has-results="rows.length > 0"
+        empty-title="当前条件下暂无综合采购"
+        empty-description="可调整筛选条件，或新建申请；未定内容可留空后保存草稿。"
+        @retry="load(currentPage)"
       >
-        下一页
-      </t-button>
-    </t-space>
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="visibleTableColumns"
+            :data="rows"
+            :loading="loading"
+            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+            horizontal-scroll-affixed-bottom
+            @sort-change="onSortChange"
+          >
+            <template #code="{ row }">
+              <t-link
+                class="jg-mono-code"
+                theme="primary"
+                @click="open(row.id)"
+              >
+                {{ row.code }}
+              </t-link>
+            </template>
+            <template #estimatedAmount="{ row }">
+              <span class="gp-amount">{{ estimatedAmountText(row) }}</span>
+            </template>
+            <template #actualAmount="{ row }">
+              <span class="gp-amount gp-amount--strong">{{ actualAmountText(row) }}</span>
+            </template>
+            <template #statusLabel="{ row }">
+              <t-tag
+                size="small"
+                :theme="row.status === 'archived' ? 'success' : 'warning'"
+                variant="light"
+              >
+                {{ row.statusLabel }}
+              </t-tag>
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="jg-mono-code">{{ row.updatedAt?.replace("T", " ").slice(0, 16) }}</span>
+            </template>
+            <template #operation="{ row }">
+              <t-space size="small">
+                <t-link
+                  theme="primary"
+                  hover="color"
+                  @click="open(row.id)"
+                >
+                  查看详情
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </div>
+        <div class="gp-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="open"
+          />
+        </div>
+      </JgResultState>
+
+      <footer class="jg-ledger-card__footer gp-ledger-footer">
+        <span>共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
+        <t-space
+          v-if="total > pageSize"
+          size="small"
+        >
+          <t-button
+            size="small"
+            variant="outline"
+            :disabled="loading || currentPage <= 1"
+            @click="load(currentPage - 1)"
+          >
+            上一页
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            :disabled="loading || currentPage * pageSize >= total"
+            @click="load(currentPage + 1)"
+          >
+            下一页
+          </t-button>
+        </t-space>
+      </footer>
+    </section>
 
     <p
       v-if="exportError"
@@ -523,40 +585,139 @@ onMounted(() => void load());
   min-width: 0;
 }
 
-.procurement-filters {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.gp-ledger-card__head {
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+.gp-ledger-card__head h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.gp-ledger-card__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.gp-ledger-card :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.gp-amount {
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-color-text-secondary);
+}
+
+.gp-amount--strong {
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.gp-column-panel {
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.procurement-filters,
+.procurement-filters__advanced {
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm) var(--jg-space-md);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.procurement-filters__advanced {
+  flex-basis: 100%;
   align-items: flex-end;
+  padding-top: var(--jg-space-xs);
+}
+
+.procurement-filters__advanced--collapsed {
+  display: none;
 }
 
 .procurement-filters label {
   display: grid;
   gap: var(--jg-space-xs);
-  flex: 1 1 var(--jg-control-width-md);
-  min-width: 140px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.procurement-filters .procurement-filters__project {
+  flex: 0 1 200px;
+}
+
+.procurement-filters .procurement-filters__keyword {
+  flex: 1 1 280px;
+}
+
+.procurement-filters__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-left: auto;
 }
 
 .procurement-filters label > span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
 }
 
-.procurement-filters__keyword {
-  flex: 2 1 260px;
+.gp-mobile-wrap {
+  display: none;
 }
 
-.procurement-columns {
+.gp-ledger-footer {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  gap: var(--jg-space-sm);
 }
 
 .procurement-error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 720px) {
+  .procurement-filters .procurement-filters__project,
+  .procurement-filters .procurement-filters__keyword,
+  .procurement-filters label {
+    flex-basis: 100%;
+  }
+  .procurement-filters__actions {
+    margin-left: 0;
+  }
+  .gp-mobile-wrap {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
 }
 </style>

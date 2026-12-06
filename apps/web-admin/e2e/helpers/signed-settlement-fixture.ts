@@ -36,7 +36,9 @@ export async function signedSettlementFixture(page: Page, state?: SignedSettleme
     const request = route.request();
     const suffix = new URL(request.url()).pathname.slice(path.length);
     if (request.method() === "GET") {
-      if (suffix === "/contracts") return route.fulfill({ json: [contract] });
+      if (suffix === "/contracts") return route.fulfill({ json: [
+        { ...contract, id: "other-contract", label: "同项目其他合同" }, contract
+      ] });
       if (suffix === "/contract-overview") return route.fulfill({ json: {
         name: contract.label, party: "建设公司", counterparty: "钢材供应商", confirmedYuan: "100.0000", canRegister: true
       } });

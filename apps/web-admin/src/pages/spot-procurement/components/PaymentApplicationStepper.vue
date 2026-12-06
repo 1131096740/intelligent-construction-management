@@ -205,7 +205,7 @@ function snapshot() {
   >
     <header class="payment-application-stepper__header">
       <div>
-        <span class="payment-application-stepper__eyebrow">A5 付款申请</span>
+        <span class="payment-application-stepper__eyebrow">零星材料付款申请</span>
         <h2 id="payment-application-title">
           继续填写付款申请
         </h2>

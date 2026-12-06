@@ -1,106 +1,129 @@
 <template>
   <section class="company-entity-page jg-responsive-ledger">
-    <BusinessPageHeader
-      title="我方公司主体"
-      description="统一管理签约主体当前资料和不可覆盖的历史版本。"
-    >
+    <BusinessPageHeader title="我方公司主体">
       <template #actions>
-        <t-button v-if="canMaintain" theme="primary" @click="openCreate">新增我方公司</t-button>
+        <details class="company-rules-toggle">
+          <summary>我方公司资料维护</summary>
+          <p>综合部主管和董事长可新增、修改或启停主体；变更保留不可覆盖的历史版本，停用后不再用于新增业务。</p>
+        </details>
+        <t-button v-if="canMaintain" theme="primary" size="small" @click="openCreate">新增我方公司</t-button>
       </template>
     </BusinessPageHeader>
 
-    <BusinessFeedback
-      state="info"
-      title="我方公司资料维护"
-      description="综合部主管和董事长可新增、修改或启停主体；变更保留历史版本。停用后不再用于新增业务。"
-    />
+    <t-alert v-if="maintenanceMessage" theme="success" :message="maintenanceMessage" />
 
-    <BusinessTableToolbar
-      title="主体台账"
-      description="搜索会同时匹配当前资料与历史版本。"
-      appearance="plain"
-    >
-      <t-input
-        v-model="filters.keyword"
-        clearable
-        placeholder="公司全称 / 统一社会信用代码"
-        @enter="load"
-        @clear="load"
-      />
-      <t-select
-        v-model="filters.status"
-        :options="statusOptions"
-      />
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="load"
-      >
-        查询
-      </t-button>
-    </BusinessTableToolbar>
+    <section class="jg-ledger-card company-ledger-card">
+      <div class="jg-ledger-card__tabs company-tabs-bar">
+        <t-tabs v-model="filters.status" @change="load">
+          <t-tab-panel value="all" label="全部主体" />
+          <t-tab-panel value="active" label="启用中" />
+          <t-tab-panel value="inactive" label="已停用" />
+        </t-tabs>
+        <span class="company-tabs-count">当前共 {{ rows.length }} 家</span>
+      </div>
 
-    <BusinessFeedback
-      v-if="errorMessage"
-      state="error"
-      title="主体台账加载失败"
-      :description="errorMessage"
-      action-label="重试"
-      @action="load"
-    />
-
-    <BusinessFeedback
-      v-if="!loading && !errorMessage && rows.length === 0"
-      state="info"
-      title="暂无符合条件的主体"
-      description="请调整搜索条件，或由综合部主管、董事长新增我方公司。"
-    />
-
-    <t-card
-      v-else
-      :bordered="true"
-      class="jg-table-region jg-table-region--standard"
-    >
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="columns"
-        :data="rows"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-      >
-        <template #registeredAddress="{ row }">
-          {{ row.registeredAddress || "未填写" }}
-        </template>
-        <template #dataStatus="{ row }">
-          <t-tag :theme="row.dataStatus === 'complete' ? 'success' : 'warning'">
-            {{ companyEntityDataStatusLabel(row.dataStatus) }}
-          </t-tag>
-        </template>
-        <template #isActive="{ row }">
-          <t-tag :theme="row.isActive ? 'success' : 'default'">
-            {{ row.isActive ? "启用" : "停用" }}
-          </t-tag>
-        </template>
-        <template #updatedAt="{ row }">
-          {{ formatDateTime(row.updatedAt) }}
-        </template>
-        <template #operation="{ row }">
-          <t-button v-if="canMaintain" variant="text" size="small" @click="openEdit(row)">修改</t-button>
-          <t-button v-if="canMaintain" variant="text" size="small" @click="statusEntity = row">
-            {{ row.isActive ? "停用" : "重新启用" }}
-          </t-button>
-          <t-button
-            variant="text"
+      <div class="jg-ledger-card__toolbar company-toolbar">
+        <BusinessTableToolbar
+          title=""
+          appearance="plain"
+          class="company-embedded-toolbar"
+        >
+          <t-input
+            v-model="filters.keyword"
+            class="company-search-input"
             size="small"
-            theme="primary"
-            @click="openHistory(row)"
-          >
-            查看历史
+            clearable
+            aria-label="关键词"
+            placeholder="搜索公司全称或统一社会信用代码（含历史版本）"
+            @enter="load"
+            @clear="load"
+          />
+          <t-button theme="primary" size="small" :loading="loading" @click="load">
+            查询
           </t-button>
-        </template>
-      </t-table>
-    </t-card>
+        </BusinessTableToolbar>
+      </div>
+
+      <BusinessFeedback
+        v-if="errorMessage"
+        state="error"
+        title="主体台账加载失败"
+        :description="errorMessage"
+        action-label="重试"
+        @action="load"
+      />
+
+      <div v-else-if="mobile" class="company-cards" :aria-busy="loading">
+        <p v-if="loading && !rows.length" class="company-empty" role="status">正在读取公司主体…</p>
+        <t-empty v-else-if="!rows.length" title="暂无符合条件的主体" />
+        <article v-for="row in rows" :key="row.id" class="company-card">
+          <div class="company-card__heading">
+            <h3>{{ row.name }}</h3>
+            <t-tag :theme="row.isActive ? 'success' : 'default'" size="small" variant="light">
+              {{ row.isActive ? '启用' : '停用' }}
+            </t-tag>
+          </div>
+          <dl>
+            <div><dt>信用代码</dt><dd class="jg-mono-code">{{ row.unifiedSocialCreditCode }}</dd></div>
+            <div><dt>注册地址</dt><dd>{{ row.registeredAddress || '未填写' }}</dd></div>
+            <div><dt>资料状态</dt><dd>{{ companyEntityDataStatusLabel(row.dataStatus) }}</dd></div>
+            <div><dt>更新时间</dt><dd>{{ formatDateTime(row.updatedAt) }}</dd></div>
+          </dl>
+          <div class="company-card__actions">
+            <t-button v-if="canMaintain" variant="text" size="small" @click="openEdit(row)">修改</t-button>
+            <t-button v-if="canMaintain" variant="text" size="small" @click="statusEntity = row">
+              {{ row.isActive ? '停用' : '重新启用' }}
+            </t-button>
+            <t-button variant="text" size="small" theme="primary" @click="openHistory(row)">查看历史</t-button>
+          </div>
+        </article>
+      </div>
+
+      <div
+        v-else
+        class="jg-table-region jg-table-region--standard"
+      >
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="columns"
+          :data="rows"
+          :loading="loading"
+          empty="暂无符合条件的我方公司主体"
+          :horizontal-scroll-affixed-bottom="true"
+        >
+          <template #unifiedSocialCreditCode="{ row }">
+            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode }}</span>
+          </template>
+          <template #registeredAddress="{ row }">
+            {{ row.registeredAddress || "未填写" }}
+          </template>
+          <template #dataStatus="{ row }">
+            <t-tag size="small" variant="light" :theme="row.dataStatus === 'complete' ? 'success' : 'warning'">
+              {{ companyEntityDataStatusLabel(row.dataStatus) }}
+            </t-tag>
+          </template>
+          <template #isActive="{ row }">
+            <t-tag size="small" variant="light" :theme="row.isActive ? 'success' : 'default'">
+              {{ row.isActive ? "启用" : "停用" }}
+            </t-tag>
+          </template>
+          <template #updatedAt="{ row }">
+            <span class="jg-mono-code">{{ formatDateTime(row.updatedAt) }}</span>
+          </template>
+          <template #operation="{ row }">
+            <t-space size="small">
+              <t-button v-if="canMaintain" variant="text" size="small" @click="openEdit(row)">修改</t-button>
+              <t-button v-if="canMaintain" variant="text" size="small" @click="statusEntity = row">
+                {{ row.isActive ? "停用" : "重新启用" }}
+              </t-button>
+              <t-button variant="text" size="small" theme="primary" @click="openHistory(row)">查看历史</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </div>
+    </section>
 
     <CompanyEntityFormDrawer v-model="formVisible" :entity="editingEntity" @saved="afterSave" />
     <t-dialog
@@ -116,7 +139,6 @@
       @cancel="statusEntity = null"
       @close="statusEntity = null"
     />
-    <p v-if="maintenanceMessage" role="status">{{ maintenanceMessage }}</p>
     <CompanyEntityHistoryDrawer
       v-model="historyVisible"
       :entity-id="historyEntityId"
@@ -136,6 +158,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import CompanyEntityFormDrawer from "./components/CompanyEntityFormDrawer.vue";
 import CompanyEntityHistoryDrawer from "./components/CompanyEntityHistoryDrawer.vue";
 import {
@@ -143,6 +166,7 @@ import {
   createCompanyEntityRequestGate
 } from "./company-entity.config";
 
+const mobile = usePersonnelMobile();
 const maintenanceActions = ref<string[]>([]);
 const canMaintain = computed(() => maintenanceActions.value.includes("update_company_entity"));
 const formVisible = ref(false);
@@ -157,19 +181,14 @@ const filters = reactive<{ keyword: string; status: "all" | "active" | "inactive
   keyword: "",
   status: "all"
 });
-const statusOptions = [
-  { label: "全部状态", value: "all" },
-  { label: "启用", value: "active" },
-  { label: "停用", value: "inactive" }
-];
 const columns = [
   { colKey: "name", title: "公司全称", minWidth: 220 },
   { colKey: "unifiedSocialCreditCode", title: "统一社会信用代码", minWidth: 190 },
   { colKey: "registeredAddress", title: "注册地址", minWidth: 220 },
-  { colKey: "dataStatus", title: "资料状态", width: 120 },
-  { colKey: "isActive", title: "启停状态", width: 100 },
-  { colKey: "updatedAt", title: "更新时间", width: 180 },
-  { colKey: "operation", title: "操作", width: 260, fixed: "right" }
+  { colKey: "dataStatus", title: "资料状态", width: 110 },
+  { colKey: "isActive", title: "启停状态", width: 96 },
+  { colKey: "updatedAt", title: "更新时间", width: 184 },
+  { colKey: "operation", title: "操作", width: 200, fixed: "right" }
 ];
 const historyVisible = ref(false);
 const historyEntityId = ref<string | null>(null);
@@ -262,9 +281,133 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 <style scoped>
 .company-entity-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-md);
   min-width: 0;
   color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
+}
+
+.company-rules-toggle {
+  position: relative;
+  font-size: 13px;
+}
+
+.company-rules-toggle summary {
+  cursor: pointer;
+  color: var(--jg-text-secondary);
+  list-style: none;
+  padding: 4px 10px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+}
+
+.company-rules-toggle p {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(340px, 86vw);
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+  color: var(--jg-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.company-ledger-card { overflow: hidden; }
+
+.company-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline-end: 16px;
+}
+
+.company-tabs-count {
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.company-toolbar {
+  padding: 10px 16px;
+}
+
+.company-embedded-toolbar {
+  width: 100%;
+}
+
+.company-search-input {
+  flex: 1 1 300px;
+  max-width: 440px;
+}
+
+.company-empty {
+  margin: 0;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--jg-text-secondary);
+}
+
+.company-cards {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+}
+
+.company-card {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+  overflow-wrap: anywhere;
+}
+
+.company-card h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.company-card__heading,
+.company-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.company-card__heading { justify-content: space-between; }
+.company-card__actions {
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px dashed var(--jg-border);
+}
+
+.company-card dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.company-card dt,
+.company-card dd { display: inline; margin: 0; }
+.company-card dt { margin-right: 8px; color: var(--jg-text-secondary); }
+
+@media (max-width: 720px) {
+  .company-tabs-count { display: none; }
+  .company-rules-toggle p { left: 0; right: auto; }
 }
 </style>

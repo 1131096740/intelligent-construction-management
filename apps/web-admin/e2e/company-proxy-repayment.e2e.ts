@@ -5,6 +5,17 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
   const project = { id: "project", name: "验收项目" };
   const debtor = { id: "debtor", name: "验收甲公司" };
   const creditor = { id: "creditor", name: "验收乙公司" };
+  const transfer = {
+    id: "transfer", code: "验收申请", kind: "repayment", kindLabel: "归还", status: "submitted",
+    statusLabel: "待项目审批", sourceCompany: debtor.name, destinationCompany: creditor.name,
+    sourceScope: project.name, destinationScope: project.name, originalReference: "验收原债",
+    originalSource: "inter_entity:exhausted", sourceProjectId: project.id,
+    amountCents: "400", sentCents: "0", receivedCents: "0", returnedCents: "0", inTransitCents: "400",
+    approvalActions: [], events: [], canApprove: true, approvalFlow: "proxy_repayment_parallel",
+    approvalDuties: [{ nodeIndex: 0, roleKeys: [applicant], requiresSelfPassword: true }],
+  };
+  const authorizedDetailPath = "/api/company-transfers/transfer";
+  let authorizedDetailReads = 0;
   const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
   await page.addInitScript(role => {
     localStorage.setItem("jiangkong-web-admin-auth", JSON.stringify({
@@ -21,6 +32,10 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
     if (request.method() === "POST") {
       requests.push({ path, body: request.headers()["content-type"]?.includes("json") ? request.postDataJSON() : {} });
       return route.fulfill({ json: { id: "submitted" } });
+    }
+    if (request.method() === "GET" && path === authorizedDetailPath) {
+      authorizedDetailReads++;
+      return route.fulfill({ json: transfer });
     }
     if (path === "/api/company-transfers") {
       const original = url.searchParams.get("originalSource");
@@ -40,13 +55,7 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
           destinationProjectId: project.id, remainingCents: "800", availableCents: "800",
           approvalFlow: "proxy_repayment_parallel",
         }],
-        rows: url.searchParams.has("transferId") && url.searchParams.get("transferId") !== "transfer" ? [] : [{ id: "transfer", code: "验收申请", kind: "repayment", kindLabel: "归还", status: "submitted",
-          statusLabel: "待项目审批", sourceCompany: debtor.name, destinationCompany: creditor.name,
-          sourceScope: project.name, destinationScope: project.name, originalReference: "验收原债", originalSource: "inter_entity:exhausted", sourceProjectId: project.id,
-          amountCents: "400", sentCents: "0", receivedCents: "0", returnedCents: "0", inTransitCents: "400",
-          approvalActions: [], events: [], canApprove: true, approvalFlow: "proxy_repayment_parallel",
-          approvalDuties: [{ nodeIndex: 0, roleKeys: [applicant], requiresSelfPassword: true }],
-        }],
+        rows: url.searchParams.has("transferId") && url.searchParams.get("transferId") !== transfer.id ? [] : [transfer],
       } });
     }
     return route.fulfill({ json: {} });
@@ -65,7 +74,7 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
   const drawer = page.locator(".t-drawer:visible");
   const field = (label: string) => drawer.locator(".t-form__item").filter({ has: page.getByText(label, { exact: true }) });
   await expect(field("原借款或代付往来").locator("input")).toBeDisabled();
-  await expect(field("转出公司").locator("input")).toHaveValue(debtor.name);
+  await expect(field("转出公司（实际出款）").locator("input")).toHaveValue(debtor.name);
   await expect(field("转入公司").locator("input")).toHaveValue(creditor.name);
   await expect(drawer.getByRole("button", { name: "提交项目审批" })).toBeVisible();
   await expect(page.getByText("办理前核验银行账户和流水")).toHaveCount(0);
@@ -94,21 +103,26 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
     action: "approve", nodeIndex: 0, comment: "本次职责独立确认",
   });
 
+  const repaymentTitle = page.getByRole("heading", { name: "验收申请 · 归还", exact: true });
+  const repaymentCard = page.getByRole("article").filter({ has: repaymentTitle });
+  expect(authorizedDetailReads).toBe(0);
   await page.goto("/公司互转台账?transferId=transfer");
-  await expect(page.getByText("验收申请 · 归还 · 待项目审批")).toBeVisible();
+  await expect(repaymentTitle).toBeVisible();
+  await expect(repaymentCard.getByText("待项目审批", { exact: true })).toBeVisible();
   await expect(drawer).toHaveCount(0);
 
   await page.getByRole("link", { name: "查看原往来归还记录" }).click();
   await expect(page).toHaveURL(/originalInterEntityRelationshipId=exhausted/);
   await expect(page.getByText("原往来归还记录")).toBeVisible();
   await expect(page.getByText("当前不可发起归还，已有记录仍可查看。")).toBeVisible();
-  await expect(page.getByText("验收申请 · 归还 · 待项目审批")).toBeVisible();
+  await expect(repaymentTitle).toBeVisible();
+  await expect(repaymentCard.getByText("待项目审批", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "申请归还该往来" })).toHaveCount(0);
   await expect(drawer).toHaveCount(0);
 
   await page.goto("/公司互转台账?transferId=unavailable");
-  await expect(page.getByText("互转记录不存在或当前账号无权查看。")).toBeVisible();
-  await expect(page.getByText("验收申请 · 归还 · 待项目审批")).toHaveCount(0);
+  await expect(page.getByText("互转记录不存在或当前账号无权查看", { exact: true })).toBeVisible();
+  await expect(repaymentCard).toHaveCount(0);
 
   await page.goto(`${route}&originalOperationalPaymentId=operational-payment`);
   await expect(field("原借款或代付往来").locator("input")).toBeDisabled();
@@ -122,6 +136,7 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
     originalOperationalPaymentId: "operational-payment", sourceCompanyId: debtor.id,
     destinationCompanyId: creditor.id, amountCents: "300",
   });
+  expect(authorizedDetailReads).toBe(1);
 });
 
 test("原债更正沿用出款流水，恢复原申请后由财务主管复核", async ({ page }) => {
@@ -178,7 +193,10 @@ test("原债更正沿用出款流水，恢复原申请后由财务主管复核",
   });
   await page.goto("/公司互转台账?transferId=transfer&correctionEventId=settled-out");
   const open = page.getByRole("button", { name: "查看归还原债与更正" });
-  await expect(page.getByText("归还验收单 · 归还 · 执行完成")).toBeVisible();
+  const repaymentTitle = page.getByRole("heading", { name: "归还验收单 · 归还", exact: true });
+  const repaymentCard = page.getByRole("article").filter({ has: repaymentTitle });
+  await expect(repaymentTitle).toBeVisible();
+  await expect(repaymentCard.getByText("执行完成", { exact: true })).toBeVisible();
   await expect(open).toHaveCount(0);
   expect(correctionReads).toBe(0);
   canReadCorrections = true;

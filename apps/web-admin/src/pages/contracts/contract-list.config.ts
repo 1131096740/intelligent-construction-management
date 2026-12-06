@@ -6,7 +6,6 @@ export interface ContractLedgerFilters {
   project: string;
   contractStatus: string;
   archiveStatus: string;
-  paymentTermsVersion: string;
   keyword: string;
 }
 
@@ -40,7 +39,11 @@ export interface ContractLedgerRow {
   contractNo: string;
   name: string;
   project: string;
+  signingParty?: string;
+  partyA?: string;
+  partyB?: string;
   counterparty: string;
+  initiatorName?: string;
   typePricing?: string;
   amount: string;
   version: string;
@@ -131,12 +134,6 @@ export const contractFilterFields: ContractFilterField[] = [
     type: "select"
   },
   {
-    key: "paymentTermsVersion",
-    label: "付款条款版本",
-    placeholder: "全部",
-    type: "select"
-  },
-  {
     key: "keyword",
     label: "关键词",
     placeholder: "编号/名称/相对方",
@@ -152,21 +149,23 @@ export const contractSummaryItems: ContractSummaryItem[] = [
 ];
 
 export const contractLedgerColumns: PrimaryTableCol<ContractLedgerRow>[] = [
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 180 },
-  { colKey: "contractNo", title: "合同编号", width: 110 },
-  { colKey: "name", title: "合同名称", minWidth: 150 },
-  { colKey: "project", title: "项目", width: 116 },
-  { colKey: "counterparty", title: "相对方", width: 116 },
+  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 120 },
+  { colKey: "contractNo", title: "合同编号", width: 128 },
+  { colKey: "name", title: "合同名称", minWidth: 168 },
+  { colKey: "project", title: "项目", width: 112 },
+  { colKey: "partyA", title: "甲方", minWidth: 148 },
+  { colKey: "partyB", title: "乙方", minWidth: 148 },
+  { colKey: "initiatorName", title: "经办人", width: 88 },
   { colKey: "typePricing", title: "类型/计价方式", minWidth: 152 },
-  { colKey: "amount", title: "金额/控制金额", width: 128, align: "right" },
-  { colKey: "version", title: "版本", width: 64 },
-  { colKey: "currentNode", title: "当前节点", width: 96 },
+  { colKey: "amount", title: "金额/控制金额", width: 132, align: "right" },
+  { colKey: "version", title: "版本", width: 108 },
+  { colKey: "currentNode", title: "当前节点", width: 104 },
   { colKey: "pendingOwner", title: "当前处理人", width: 104 },
   { colKey: "stalledFor", title: "停留时长", width: 88 },
   { colKey: "returnReason", title: "退回原因", minWidth: 136 },
   { colKey: "nextAction", title: "下一步动作", width: 112 },
-  { colKey: "updatedAt", title: "更新时间", width: 104 },
-  { colKey: "operation", title: "操作", width: 128, fixed: "right" }
+  { colKey: "updatedAt", title: "更新时间", width: 108 },
+  { colKey: "operation", title: "操作", width: 136, fixed: "right" }
 ];
 
 export const contractLedgerRows: ContractLedgerRow[] = [];
@@ -178,11 +177,7 @@ export function contractLedgerFilterOptions(rows: readonly ContractLedgerRow[]) 
   return {
     project: ledgerSelectOptions(rows.map((row) => row.project), "全部项目"),
     contractStatus: ledgerSelectOptions(rows.map((row) => row.currentNode), "全部合同状态"),
-    archiveStatus: ledgerSelectOptions(rows.map(contractArchiveStatus), "全部归档状态"),
-    paymentTermsVersion: ledgerSelectOptions(
-      rows.map((row) => row.paymentTermsVersion ?? row.version),
-      "全部付款条款版本"
-    )
+    archiveStatus: ledgerSelectOptions(rows.map(contractArchiveStatus), "全部归档状态")
   };
 }
 
@@ -191,22 +186,24 @@ export function emptyContractLedgerFilters(): ContractLedgerFilters {
     project: "",
     contractStatus: "",
     archiveStatus: "",
-    paymentTermsVersion: "",
     keyword: ""
   };
 }
 
-export function filterContractLedgerRows(
-  rows: readonly ContractLedgerRow[],
+export function filterContractLedgerRows<Row extends ContractLedgerRow>(
+  rows: readonly Row[],
   filters: ContractLedgerFilters
-): ContractLedgerRow[] {
+): Row[] {
   return rows.filter((row) => {
     const statusText = `${row.currentNode} ${row.nextAction} ${row.returnReason}`;
     const keywordText = [
       row.contractNo,
       row.name,
       row.project,
+      row.partyA ?? row.signingParty ?? "",
+      row.partyB ?? row.counterparty,
       row.counterparty,
+      row.initiatorName ?? "",
       row.currentNode,
       row.pendingOwner,
       row.nextAction
@@ -216,7 +213,6 @@ export function filterContractLedgerRows(
       includesText(row.project, filters.project) &&
       includesText(statusText, filters.contractStatus) &&
       includesText(contractArchiveStatus(row), filters.archiveStatus) &&
-      includesText(row.paymentTermsVersion ?? row.version, filters.paymentTermsVersion) &&
       includesText(keywordText, filters.keyword)
     );
   });

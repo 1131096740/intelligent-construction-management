@@ -1,5 +1,5 @@
 <template>
-  <AuthPageShell title="新员工注册">
+  <AuthPageShell area="员工入职" title="新员工注册" :show-back="false">
     <form
       class="account-form"
       @submit.prevent="submit"
@@ -8,22 +8,27 @@
         theme="info"
         message="填写本人资料并提交申请，负责人审核通过后即可使用。"
       />
-      <t-input
-        v-model="form.name"
-        label="真实姓名"
-        placeholder="请输入本人真实姓名"
-        autocomplete="name"
-        :disabled="busy"
-        :maxlength="100"
-      />
-      <t-input
-        v-model="form.phone"
-        label="手机号"
-        placeholder="请输入本人手机号"
-        autocomplete="tel"
-        :disabled="busy"
-        :maxlength="11"
-      />
+      <label class="account-field">
+        <span>真实姓名</span>
+        <t-input
+          v-model="form.name"
+          placeholder="请输入本人真实姓名"
+          autocomplete="name"
+          :disabled="busy"
+          :maxlength="100"
+        />
+      </label>
+      <label class="account-field">
+        <span>手机号</span>
+        <t-input
+          v-model="form.phone"
+          type="tel"
+          placeholder="请输入本人手机号"
+          autocomplete="tel"
+          :disabled="busy"
+          :maxlength="11"
+        />
+      </label>
       <SmsCodeField
         v-if="options?.smsEnabled"
         v-model="form.code"
@@ -36,22 +41,26 @@
         theme="info"
         message="短信验证暂未开通，负责人会核对本人身份及手机号。"
       />
-      <t-input
-        v-model="form.password"
-        type="password"
-        label="设置密码"
-        placeholder="请设置至少8位密码"
-        autocomplete="new-password"
-        :disabled="busy"
-      />
-      <t-input
-        v-model="form.confirm"
-        type="password"
-        label="确认密码"
-        placeholder="请再输入一次密码"
-        autocomplete="new-password"
-        :disabled="busy"
-      />
+      <label class="account-field">
+        <span>设置密码</span>
+        <t-input
+          v-model="form.password"
+          type="password"
+          placeholder="请设置至少8位密码"
+          autocomplete="new-password"
+          :disabled="busy"
+        />
+      </label>
+      <label class="account-field">
+        <span>确认密码</span>
+        <t-input
+          v-model="form.confirm"
+          type="password"
+          placeholder="请再输入一次密码"
+          autocomplete="new-password"
+          :disabled="busy"
+        />
+      </label>
       <t-alert
         v-if="message"
         theme="error"
@@ -65,14 +74,16 @@
       >
         重新读取注册设置
       </t-button>
-      <t-button
-        type="submit"
-        block
-        :loading="busy"
-        :disabled="!options"
-      >
-        提交入职申请
-      </t-button>
+      <div class="account-actions">
+        <t-button
+          type="submit"
+          :loading="busy"
+          :disabled="!options"
+        >
+          提交入职申请
+        </t-button>
+        <router-link class="account-link" to="/login">返回登录</router-link>
+      </div>
       <p>已有申请或账号，请返回登录查看；停用账号请联系负责人重新启用。</p>
     </form>
   </AuthPageShell>

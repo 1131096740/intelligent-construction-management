@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../auth/auth.store";
 import { centsTextToYuanText } from "../lib/money";
 import { formatUnknownApiError } from "../api/error-message";
@@ -24,6 +25,8 @@ const props = defineProps<{
 }>();
 
 const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
 const batches = ref<ActualPurchaseBatchView[]>([]);
 const loading = ref(false);
 const busy = ref(false);
@@ -197,14 +200,20 @@ async function createBatch() {
   });
 }
 
+function paymentLocation(paymentId: string) {
+  return { path: `/零星材料付款/${encodeURIComponent(paymentId)}`, query: { tab: "current" } };
+}
+
 async function createPayment() {
+  if (!props.canPay || props.kind !== "spot_material") return;
+  const sourcePath = route.fullPath;
   await run(async () => {
     const batch = paymentBatch.value;
-    if (!batch) return;
+    if (!batch || batch.capacity.suspended) return;
     if (!paymentForm.requestedAmountCents) throw new Error("请填写本次实际付款申请金额");
     if (!paymentForm.payeeName.trim()) throw new Error("请填写收款对象");
     if (!paymentForm.accountNumber.trim() || !paymentForm.bankName.trim() || !paymentForm.accountName.trim()) throw new Error("请填写收款账户名称、账号和开户银行");
-    await createActualPurchaseBatchSpotPayment(batch.id, {
+    const payment = await createActualPurchaseBatchSpotPayment(batch.id, {
       requestedAmountCents: paymentForm.requestedAmountCents,
       paymentType: paymentForm.paymentType,
       payeeName: paymentForm.payeeName.trim(),
@@ -216,7 +225,10 @@ async function createPayment() {
       idempotencyKey: newKey()
     });
     paymentVisible.value = false;
-    notice.value = "批次付款草稿已创建，请到原付款入口提交并联审批。";
+    notice.value = "付款草稿已创建。";
+    if (route.fullPath === sourcePath) {
+      void router.push(paymentLocation(payment.id));
+    }
   });
 }
 
@@ -376,6 +388,12 @@ onMounted(load);
           <div>
             申请 {{ yuan(payment.requestedAmountCents) }} · 已付 {{ yuan(payment.paidAmountCents) }} · 已退 {{ yuan(payment.refundedAmountCents) }}
           </div>
+          <RouterLink
+            v-if="payment.paymentKind === 'spot_procurement_payment'"
+            :to="paymentLocation(payment.id)"
+          >
+            {{ payment.status === "draft" ? "继续付款申请" : "查看付款" }}
+          </RouterLink>
           <div
             v-for="execution in payment.executions ?? []"
             :key="execution.id"

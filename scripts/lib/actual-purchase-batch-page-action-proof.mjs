@@ -114,7 +114,7 @@ const ACTIONS = {
     read: READ,
     loader: LOAD,
     helper: { name: "run", source: RUN },
-    call: `await createActualPurchaseBatchSpotPayment(batch.id, {
+    call: `const payment = await createActualPurchaseBatchSpotPayment(batch.id, {
       requestedAmountCents: paymentForm.requestedAmountCents,
       paymentType: paymentForm.paymentType,
       payeeName: paymentForm.payeeName.trim(),

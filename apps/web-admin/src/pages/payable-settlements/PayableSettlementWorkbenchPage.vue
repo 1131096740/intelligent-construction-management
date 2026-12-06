@@ -3,7 +3,9 @@ import { useRouter } from "vue-router";
 import { computed, onMounted, ref } from "vue";
 
 import { formatUnknownApiError } from "../../api/error-message";
+import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import {
   fetchInterEntityRelationships,
   fetchPayableSettlementCapabilities,
@@ -31,6 +33,61 @@ const capabilities = ref<PayableSettlementCapabilities>({ ...emptyCapabilities }
 const wageCases = ref<WagePayableCaseOption[]>([]);
 const workbench = ref<PayableSettlementWorkbenchItem[]>([]);
 const interEntityRelationships = ref<InterEntityRelationshipReadModel[]>([]);
+const mobile = usePersonnelMobile();
+const relationshipDescription = "实际付款主体与原债务主体不一致时，系统只记录实际付款主体对原债务主体的等额往来；归还不会改写工资应付或付款事实。";
+type MobileHistoryRecord = {
+  id: string;
+  title: string;
+  status: string;
+  facts: Array<{ label: string; value: string }>;
+  returnRelationshipId?: string;
+};
+
+const mobilePanels = computed<Array<{ title: string; empty: string; description?: string; records: MobileHistoryRecord[] }>>(() => [
+  {
+    title: "历史工资应付",
+    empty: "暂无历史工资应付",
+    records: wageCases.value.map(row => ({
+      id: row.payableRef,
+      title: row.displayLabel,
+      status: row.statusLabel,
+      facts: [
+        { label: "债务主体", value: row.debtorCompanyLabel },
+        { label: "剩余金额（元）", value: formatCents(row.remainingAmountCents) }
+      ]
+    }))
+  },
+  {
+    title: "历史核销案件",
+    empty: "暂无核销案件",
+    records: workbench.value.map(row => ({
+      id: row.settlementCaseId,
+      title: row.statusLabel,
+      status: "",
+      facts: [
+        { label: "已分配金额（元）", value: formatCents(row.allocatedAmountCents) },
+        { label: "更新时间", value: formatDate(row.updatedAt) }
+      ]
+    }))
+  },
+  {
+    title: "跨主体代付往来",
+    empty: "暂无跨主体代付往来",
+    description: relationshipDescription,
+    records: interEntityRelationships.value.map(row => ({
+      id: row.relationshipEntryId,
+      title: row.creditorLabel,
+      status: row.statusLabel,
+      facts: [
+        { label: "原债务主体", value: row.debtorLabel },
+        { label: "批准付款主体", value: row.approvedPayerLabel },
+        { label: "代付金额（元）", value: formatCents(row.amountCents) },
+        { label: "未结余额（元）", value: formatCents(row.remainingAmountCents) }
+      ],
+      returnRelationshipId: canReturnRelationship(row) ? row.relationshipEntryId : undefined
+    }))
+  }
+]);
 
 const overSettledCases = computed(() => wageCases.value.filter(
   (item) => item.status === "over_settled_reconciliation_required"
@@ -79,10 +136,14 @@ async function loadInitial() {
   }
 }
 
-function requestRelationshipReturn(row: InterEntityRelationshipReadModel) {
+function canReturnRelationship(row: InterEntityRelationshipReadModel) {
+  return row.status === "open" && capabilities.value.returnRelationship;
+}
+
+function requestRelationshipReturn(relationshipId: string) {
   void router.push({
     path: "/公司互转台账",
-    query: { originalInterEntityRelationshipId: row.relationshipEntryId }
+    query: { originalInterEntityRelationshipId: relationshipId }
   });
 }
 
@@ -106,98 +167,156 @@ function formatCents(value: string) {
 </script>
 
 <template>
-  <section class="payable-settlement-page">
-    <header>
-      <div>
-        <h1>历史工资应付核销</h1>
-        <p>工资应付核销已停止办理，历史案件、核销记录和余额可查询。</p>
-      </div>
+  <JgWorkbenchShell
+    title="历史工资应付核销"
+    description="工资应付核销已停止办理，历史案件、核销记录和余额可查询。"
+  >
+    <template #actions>
       <t-button variant="outline" :loading="loading" @click="loadInitial">刷新</t-button>
-    </header>
+    </template>
 
-    <t-alert v-if="errorMessage" theme="error" title="暂时无法加载" :message="errorMessage" />
-    <t-alert
-      v-if="overSettledCases.length"
-      theme="warning"
-      title="超额核销待核对"
-      :message="`${overSettledCases.length} 条工资应付的有效金额低于已确认核销额，已停止新增核销，请先完成核对。`"
-    />
-
-    <t-card class="panel" title="历史工资应付">
-      <t-table
-        row-key="payableRef"
-        :columns="wageHistoryColumns"
-        :data="wageCases"
-        :loading="loading"
-        empty="暂无历史工资应付"
-      >
-        <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
-      </t-table>
-    </t-card>
-
-    <t-card class="panel" title="历史核销案件">
-      <t-table
-        row-key="settlementCaseId"
-        :columns="workbenchColumns"
-        :data="workbench"
-        :loading="loading"
-        empty="暂无核销案件"
-      >
-        <template #updatedAt="{ row }">{{ formatDate(row.updatedAt) }}</template>
-        <template #allocatedAmountCents="{ row }">{{ formatCents(row.allocatedAmountCents) }}</template>
-      </t-table>
-    </t-card>
-
-    <t-card class="panel" title="跨主体代付往来">
+    <div class="payable-settlement-panels">
+      <t-alert v-if="errorMessage" theme="error" title="暂时无法加载" :message="errorMessage" />
       <t-alert
-        theme="info"
-        title="独立往来事实"
-        message="实际付款主体与原债务主体不一致时，系统只记录实际付款主体对原债务主体的等额往来；归还不会改写工资应付或付款事实。"
+        v-if="overSettledCases.length"
+        theme="warning"
+        title="超额核销待核对"
+        :message="`${overSettledCases.length} 条工资应付的有效金额低于已确认核销额，已停止新增核销，请先完成核对。`"
       />
-      <t-table
-        row-key="relationshipEntryId"
-        :columns="relationshipColumns"
-        :data="interEntityRelationships"
-        :loading="loading"
-        empty="暂无跨主体代付往来"
-      >
-        <template #amountCents="{ row }">{{ formatCents(row.amountCents) }}</template>
-        <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
-        <template #actions="{ row }">
-          <t-link
-            v-if="row.status === 'open' && capabilities.returnRelationship"
-            theme="primary"
-            @click="requestRelationshipReturn(row)"
-          >追加归还</t-link>
-          <span v-else>—</span>
-        </template>
-      </t-table>
-    </t-card>
 
-  </section>
+      <template v-if="!mobile">
+        <t-card class="jg-table-region" title="历史工资应付">
+          <t-table
+            row-key="payableRef"
+            :columns="wageHistoryColumns"
+            :data="wageCases"
+            :loading="loading"
+            empty="暂无历史工资应付"
+          >
+            <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
+          </t-table>
+        </t-card>
+
+        <t-card class="jg-table-region" title="历史核销案件">
+          <t-table
+            row-key="settlementCaseId"
+            :columns="workbenchColumns"
+            :data="workbench"
+            :loading="loading"
+            empty="暂无核销案件"
+          >
+            <template #updatedAt="{ row }">{{ formatDate(row.updatedAt) }}</template>
+            <template #allocatedAmountCents="{ row }">{{ formatCents(row.allocatedAmountCents) }}</template>
+          </t-table>
+        </t-card>
+
+        <t-card class="jg-table-region" title="跨主体代付往来">
+          <t-alert
+            theme="info"
+            title="独立往来事实"
+            :message="relationshipDescription"
+          />
+          <t-table
+            row-key="relationshipEntryId"
+            :columns="relationshipColumns"
+            :data="interEntityRelationships"
+            :loading="loading"
+            :scroll="{ x: 1030 }"
+            empty="暂无跨主体代付往来"
+          >
+            <template #amountCents="{ row }">{{ formatCents(row.amountCents) }}</template>
+            <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
+            <template #actions="{ row }">
+              <t-link
+                v-if="canReturnRelationship(row)"
+                theme="primary"
+                @click="requestRelationshipReturn(row.relationshipEntryId)"
+              >追加归还</t-link>
+              <span v-else>—</span>
+            </template>
+          </t-table>
+        </t-card>
+      </template>
+      <template v-else>
+        <t-card v-for="panel in mobilePanels" :key="panel.title" :title="panel.title">
+          <div class="mobile-history-records" :aria-busy="loading">
+            <t-alert
+              v-if="panel.description"
+              theme="info"
+              title="独立往来事实"
+              :message="panel.description"
+            />
+            <p v-if="loading" role="status">正在读取记录…</p>
+            <t-empty v-else-if="!panel.records.length" :title="panel.empty" />
+            <article v-for="record in panel.records" :key="record.id" class="mobile-history-record">
+              <header>
+                <h3>{{ record.title }}</h3>
+                <t-tag v-if="record.status" variant="light">{{ record.status }}</t-tag>
+              </header>
+              <dl>
+                <div v-for="fact in record.facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
+              </dl>
+              <t-button
+                v-if="record.returnRelationshipId"
+                variant="outline"
+                @click="requestRelationshipReturn(record.returnRelationshipId)"
+              >
+                追加归还
+              </t-button>
+            </article>
+          </div>
+        </t-card>
+      </template>
+    </div>
+  </JgWorkbenchShell>
 </template>
 
 <style scoped>
-.payable-settlement-page {
+.payable-settlement-panels {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
 }
 
-header {
+.mobile-history-records {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.mobile-history-record {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-md);
+}
+
+.mobile-history-record header {
   align-items: flex-start;
   display: flex;
-  gap: var(--jg-space-lg);
+  gap: var(--jg-space-sm);
   justify-content: space-between;
 }
 
-h1,
-p {
+.mobile-history-record h3,
+.mobile-history-record dd {
   margin: 0;
 }
 
-header p {
+.mobile-history-record dl {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: var(--jg-space-sm) 0;
+}
+
+.mobile-history-record dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--jg-space-sm);
+}
+
+.mobile-history-record dt {
   color: var(--jg-color-text-secondary);
-  margin-top: var(--jg-space-xs);
 }
 
 </style>

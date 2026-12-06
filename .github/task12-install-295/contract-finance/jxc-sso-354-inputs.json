@@ -4,7 +4,7 @@
   "files": {
     "apps/web-admin/src/app/AdminLayout.vue": {
       "historicalSha256": "8637add4352275a833efb60013d1dab3887d0051650f2d6e2a3593f9a620ef96",
-      "candidateSha256": "42cee86b94db9c2642813d4ba7feafae96652bf52743e88ca655b39c7b8b0392",
+      "candidateSha256": "f4415555e016c359eed6ac6cd80537818756a875b5f5c892b7c8c29157bb97f8",
       "scopes": [
         "onboarding",
         "procurement"
@@ -12,7 +12,7 @@
     },
     "apps/web-admin/src/components/BusinessNavigation.vue": {
       "historicalSha256": "7f6c73cf17116a0f3772b40b4ead557160904829dc05a7826da51020996b84e1",
-      "candidateSha256": "7ea21d6731b43aeacad42aec58dc2054161583619949d8b1d993dca940e774f5",
+      "candidateSha256": "0bba2436653e24b12c720216bdac5f48834778e2977b28613add1207db43ade7",
       "scopes": [
         "onboarding",
         "procurement"

@@ -1,21 +1,32 @@
 <template>
-  <t-layout class="admin-shell">
+  <t-layout
+    class="admin-shell"
+    :class="{ 'admin-shell--workbench': workbenchChrome, 'admin-shell--home': homeChrome }"
+  >
     <a
       class="skip-link"
+      :inert="navigationOpen ? true : undefined"
       href="#main-content"
     >跳到主内容</a>
     <t-aside
       v-if="!compactNavigation"
       class="aside"
-      width="var(--jg-layout-sidebar-width)"
+      :class="{ 'aside--collapsed': sidebarCollapsed }"
+      :width="sidebarCollapsed ? 'var(--jg-layout-sidebar-collapsed-width)' : 'var(--jg-layout-sidebar-width)'"
     >
       <div class="brand">
-        建工智管 <small>项目与经营协作</small>
+        <span
+          v-if="workbenchChrome"
+          class="brand-mark"
+          aria-hidden="true"
+        >建</span>
+        <span v-if="!sidebarCollapsed">建工智管</span>
       </div>
       <BusinessNavigation
         :groups="adminNavigationGroups"
         :active-path="activePath"
-        :counts="navigationBadgeCounts"
+        :counts="workbenchNavigationCounts"
+        :collapsed="sidebarCollapsed"
         @navigate="closeNavigation"
         @external="handleExternalNavigation"
       />
@@ -27,7 +38,7 @@
       :header="false"
       :close-btn="false"
       placement="left"
-      size="min(340px, calc(100vw - 32px))"
+      size="min(336px, calc(100vw - var(--jg-space-section)))"
       :footer="false"
       :inert="navigationOpen ? undefined : true"
       @focus="handleDrawerFocus"
@@ -55,7 +66,7 @@
           id="compact-business-navigation"
           :groups="adminNavigationGroups"
           :active-path="activePath"
-          :counts="navigationBadgeCounts"
+          :counts="workbenchNavigationCounts"
           @navigate="closeNavigation"
           @external="handleExternalNavigation"
         />
@@ -67,7 +78,7 @@
     >
       <t-header class="header">
         <t-button
-          v-if="compactNavigation"
+          v-if="compactNavigation && !homeChrome"
           ref="navigationToggle"
           class="navigation-toggle"
           variant="text"
@@ -78,30 +89,95 @@
         >
           全部业务
         </t-button>
-        <span class="header-title">{{ activeTitle }}</span>
+        <div
+          v-if="!compactNavigation"
+          class="header-left"
+        >
+          <t-button
+            class="sidebar-toggle"
+            variant="text"
+            size="small"
+            :aria-label="sidebarCollapsed ? '展开左侧导航' : '收起左侧导航'"
+            :aria-expanded="!sidebarCollapsed"
+            @click="sidebarCollapsed = !sidebarCollapsed"
+          >
+            <JgNavIcon :name="sidebarCollapsed ? 'unfold' : 'fold'" :size="16" />
+          </t-button>
+          <div
+            class="header-breadcrumb"
+            aria-label="当前位置"
+          >
+            <span
+              v-if="activeGroupLabel"
+              class="header-breadcrumb__group"
+            >{{ activeGroupLabel }}</span>
+            <span
+              v-if="activeGroupLabel"
+              class="header-breadcrumb__sep"
+              aria-hidden="true"
+            >/</span>
+            <span class="header-breadcrumb__current">{{ activeTitle }}</span>
+          </div>
+        </div>
         <span
-          class="header-user"
-          :title="currentUserText"
-        >{{ currentUserText }}</span>
+          v-if="compactNavigation"
+          class="header-title"
+        >
+          <span
+            v-if="homeChrome"
+            class="brand-mark"
+            aria-hidden="true"
+          >建</span>
+          {{ homeChrome ? "建工智管" : activeTitle }}
+        </span>
+        <div class="header-tools">
+          <router-link
+            v-if="!compactNavigation && canGlobalSearch"
+            class="header-search-link"
+            to="/全局搜索"
+          >
+            <JgNavIcon name="search" :size="14" />
+            <span>全局搜索</span>
+          </router-link>
+          <WorkItemNotifications
+            v-if="auth.user?.id && workbenchChrome"
+            id="workbench-header-notices"
+            :key="auth.user.id"
+            header
+            :pending="pendingNotifications"
+            :count="navigationBadgeCounts['/首页'] ?? 0"
+            :newest="newWorkItemNotices"
+            :newest-count="newWorkItemNoticeCount"
+            :offset="workItemNoticePage.offset"
+            :page-size="workItemNoticePage.size"
+            @page="loadWorkItemPage"
+            @dismiss="dismissWorkItemNotices"
+          />
+          <span
+            class="header-divider"
+            aria-hidden="true"
+          />
+          <span
+            class="header-user"
+            :title="currentUserText"
+          >
+            <span
+              v-if="workbenchChrome && auth.user"
+              class="account-mark"
+              aria-hidden="true"
+            >{{ auth.user.name.slice(0, 1) }}</span>
+            <span>{{ currentUserText }}</span>
+          </span>
+        </div>
       </t-header>
-      <WorkItemNotifications
-        v-if="auth.user?.id"
-        :key="auth.user.id"
-        :pending="pendingNotifications"
-        :count="navigationBadgeCounts['/首页'] ?? 0"
-        :newest="newWorkItemNotices"
-        :newest-count="newWorkItemNoticeCount"
-        :offset="workItemNoticePage.offset"
-        :page-size="workItemNoticePage.size"
-        @page="loadWorkItemPage"
-        @dismiss="dismissWorkItemNotices"
-      />
       <t-content
         id="main-content"
         class="content"
         tabindex="-1"
       >
-        <router-view />
+        <div class="content__main">
+          <router-view />
+        </div>
         <SiteFilingFooter />
       </t-content>
       <nav
@@ -111,32 +187,48 @@
         <t-button
           variant="text"
           :class="{ 'is-active': activePath === '/首页' }"
+          :aria-current="activePath === '/首页' ? 'page' : undefined"
           @click="go('/首页')"
         >
-          首页
+          <span class="mobile-bottom__item">
+            <JgNavIcon name="home" :size="18" />
+            <span>首页</span>
+          </span>
         </t-button>
         <t-button
           variant="text"
           :class="{ 'is-active': activePath === '/审批中心' }"
+          :aria-current="activePath === '/审批中心' ? 'page' : undefined"
           @click="go('/审批中心')"
         >
-          待办审批
+          <span class="mobile-bottom__item">
+            <JgNavIcon name="approval" :size="18" />
+            <span>待办审批</span>
+          </span>
         </t-button>
         <t-button
           v-if="canViewProjects"
           variant="text"
           :class="{ 'is-active': activePath === '/项目经营' }"
+          :aria-current="activePath === '/项目经营' ? 'page' : undefined"
           @click="go('/项目经营')"
         >
-          项目
+          <span class="mobile-bottom__item">
+            <JgNavIcon name="project" :size="18" />
+            <span>项目</span>
+          </span>
         </t-button>
         <t-button
           variant="text"
+          :aria-label="homeChrome ? '打开导航' : undefined"
           aria-controls="compact-business-navigation"
           :aria-expanded="navigationOpen"
           @click="openNavigation"
         >
-          全部业务
+          <span class="mobile-bottom__item">
+            <JgNavIcon name="menu" :size="18" />
+            <span>全部业务</span>
+          </span>
         </t-button>
       </nav>
     </t-layout>
@@ -150,6 +242,7 @@ import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
+import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
 import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
@@ -166,12 +259,18 @@ const router = useRouter();
 const auth = useAuthStore();
 const compactNavigationQuery = window.matchMedia("(max-width: 1280px)");
 const compactNavigation = ref(compactNavigationQuery.matches);
+const homeChrome = computed(() => route.path === "/首页");
+const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
+const sidebarCollapsed = ref(false);
 const navigationToggle = ref<{ $el: HTMLElement } | null>(null);
 const compactNavigationContent = ref<HTMLElement | null>(null);
 let navigationFocusFrame: number | undefined;
 let navigationReturnTarget: HTMLElement | null = null;
 const navigationBadgeCounts = ref<Record<string, number>>({});
+const workbenchNavigationCounts = computed(() => workbenchChrome.value
+  ? Object.fromEntries(Object.entries(navigationBadgeCounts.value).filter(([path]) => !["/首页", "/审批中心"].includes(path)))
+  : navigationBadgeCounts.value);
 let workItemBadgeRequestId = 0;
 let notificationRefreshTimer: number | undefined;
 const pendingNotifications = ref<WorkItemReadModel[]>([]);
@@ -191,7 +290,17 @@ const activePath = computed(() => {
   return items.value.filter((item) => route.path.startsWith(item.path + "/"))
     .sort((left, right) => right.path.length - left.path.length)[0]?.path ?? route.path;
 });
-const activeTitle = computed(() => items.value.find((item) => item.path === activePath.value)?.label ?? "业务办理");
+const activeTitle = computed(() => {
+  const entry = items.value.find((item) => item.path === activePath.value);
+  if (entry) return entry.label;
+  if (typeof route.meta.title === "string") return route.meta.title;
+  if (route.path === "/委托台账") return "审批委托台账";
+  return "业务办理";
+});
+const activeGroupLabel = computed(() =>
+  adminNavigationGroups.value.find((group) => group.items.some((item) => item.path === activePath.value))?.label ?? ""
+);
+const canGlobalSearch = computed(() => items.value.some((item) => item.path === "/全局搜索"));
 const canViewProjects = computed(() => items.value.some((item) => item.path === "/项目经营"));
 const currentUserText = computed(() => {
   if (!auth.user) return "未登录";
@@ -387,27 +496,188 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 </script>
 
 <style scoped>
-.admin-shell { min-height: 100vh; background: var(--jg-color-bg-page); color: var(--jg-color-text-primary); font-family: var(--jg-font-family-sans); }
+.admin-shell { min-height: 100vh; background: var(--jg-color-bg-surface); color: var(--jg-color-text-primary); font-family: var(--jg-font-family-sans); }
+.admin-shell--workbench .brand {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm-plus);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+}
+.brand-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-brand);
+  color: var(--jg-color-text-inverse);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-bold);
+}
+.admin-shell--workbench .header {
+  background: var(--jg-color-bg-surface);
+  flex-wrap: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+.sidebar-toggle {
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--jg-color-text-secondary);
+}
+.header-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  font-size: var(--jg-font-size-body);
+}
+.header-breadcrumb__group,
+.header-breadcrumb__sep {
+  color: var(--jg-color-text-tertiary);
+}
+.header-breadcrumb__current {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-md);
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+}
+.header-search-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 196px;
+  height: 32px;
+  padding: 0 var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  text-decoration: none;
+}
+.header-search-link:hover {
+  border-color: var(--jg-color-border-strong);
+  color: var(--jg-color-text-primary);
+  background: var(--jg-color-bg-surface);
+}
+.header-divider {
+  width: var(--jg-border-width-base);
+  height: 18px;
+  background: var(--jg-color-border);
+}
+.admin-shell--workbench #workbench-header-notices { margin-inline-start: 0; flex: none; }
+.admin-shell--workbench .header-user {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  flex: 0 1 auto;
+  margin-left: 0;
+  white-space: nowrap;
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
+}
+.admin-shell--workbench .header-user > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 50%;
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.admin-shell--home .header-title { display: inline-flex; flex: none; align-items: center; gap: var(--jg-space-sm); }
+.admin-shell--workbench .content {
+  display: flex;
+  flex-direction: column;
+  background: var(--jg-color-bg-page);
+}
+.content__main {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+.mobile-bottom__item {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font-size: var(--jg-font-size-mini);
+  line-height: 1.2;
+}
+
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 2000; padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-text-primary); color: var(--jg-color-text-inverse); border-radius: var(--jg-radius-control); transform: translateY(-160%); }
 .skip-link:focus-visible { transform: translateY(0); }
-.aside { box-sizing: border-box; flex: 0 0 var(--jg-layout-sidebar-width); min-width: var(--jg-layout-sidebar-width); max-width: var(--jg-layout-sidebar-width); padding: 0; position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--jg-color-bg-muted); border-right: var(--jg-border-width-base) solid var(--jg-color-border); }
-.brand { min-height: 86px; padding: var(--jg-space-section) var(--jg-space-xl); font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-bold); }
+.aside { box-sizing: border-box; flex: 0 0 var(--jg-layout-sidebar-width); min-width: var(--jg-layout-sidebar-width); max-width: var(--jg-layout-sidebar-width); padding: 0; position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--jg-color-bg-sidebar); border-right: var(--jg-border-width-base) solid var(--jg-color-border); }
+.aside--collapsed { flex: 0 0 var(--jg-layout-sidebar-collapsed-width); min-width: var(--jg-layout-sidebar-collapsed-width); max-width: var(--jg-layout-sidebar-collapsed-width); }
+.aside--collapsed .brand { justify-content: center; padding: 0; }
+.brand { min-height: var(--jg-layout-header-height); padding: 0 var(--jg-space-lg); font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-text-primary); }
 .brand small { display: block; margin-top: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
 .main-shell { min-width: 0; min-height: 100vh; }
-.header { box-sizing: border-box; width: 100%; max-width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm) var(--jg-space-md); padding: var(--jg-space-sm) var(--jg-layout-content-padding); min-height: var(--jg-layout-header-height); height: auto; background: var(--jg-color-bg-page); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
-.header-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-body); color: var(--jg-color-text-secondary); }
+.header { box-sizing: border-box; width: 100%; max-width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm) var(--jg-space-md); padding: var(--jg-space-sm) var(--jg-layout-content-padding); min-height: var(--jg-layout-header-height); height: auto; background: var(--jg-color-bg-muted); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
+.header-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-text-primary); }
 .header-user { flex: 1 1 220px; margin-left: auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); text-align: right; }
-.navigation-toggle { flex: 0 0 auto; }
+.navigation-toggle { flex: 0 0 auto; color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
 .navigation-drawer :deep(.t-drawer__body) { padding: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .navigation-dialog { min-width: 0; min-height: 100%; }
 .navigation-dialog__header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: var(--jg-layout-header-height); padding: var(--jg-space-sm) var(--jg-space-lg); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); color: var(--jg-color-text-primary); }
-.content { width: 100%; max-width: 100%; min-width: 0; min-height: 0; flex: 1; padding: var(--jg-layout-content-padding); overflow-x: clip; background: var(--jg-color-bg-page); container-name: jg-content; container-type: inline-size; }
+.content { width: 100%; max-width: 100%; min-width: 0; min-height: 0; flex: 1; padding: var(--jg-layout-content-padding); overflow-x: clip; background: var(--jg-color-bg-surface); container-name: jg-content; container-type: inline-size; }
 .mobile-bottom { display: none; }
+@media (max-width: 1280px) {
+  .content { padding-inline: var(--jg-layout-content-padding-compact); }
+  .admin-shell--home .header-user > :last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (721px <= width <= 1280px) {
+  .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
+  .admin-shell--home .mobile-bottom {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    gap: var(--jg-space-sm);
+    padding: var(--jg-space-xs) var(--jg-space-sm);
+    background: var(--jg-color-bg-surface);
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
+  .admin-shell--home .mobile-bottom .t-button { flex: 1; min-height: 44px; }
+  .admin-shell--home .mobile-bottom .is-active {
+    background: var(--jg-color-bg-brand-soft);
+    color: var(--jg-color-brand);
+  }
+}
 @media (max-width: 720px) {
   .admin-shell { min-height: 0; }
+  .header-divider { display: none; }
+  .header-tools { gap: var(--jg-space-sm); }
   .main-shell { position: fixed; inset-inline: 0; top: var(--jg-visible-top, 0px); height: var(--jg-visible-height, 100dvh); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
   .header { flex: 0 0 auto; min-height: 56px; padding: var(--jg-space-sm) var(--jg-space-md); gap: var(--jg-space-sm); }
   .header-title { flex: 1; }
+  .admin-shell--workbench .header-title { flex: 0 1 auto; white-space: nowrap; }
+  .admin-shell--workbench .content { padding-block-start: var(--jg-space-md); }
   .header-user {
     flex-basis: 100%;
     margin-left: 0;
@@ -417,10 +687,10 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     -webkit-line-clamp: 2;
     overflow: hidden;
   }
-  .content { overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-section) var(--jg-space-lg); }
+  .content { overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-section) var(--jg-layout-content-padding-compact); }
   .mobile-bottom { flex: 0 0 auto; display: flex; gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) max(var(--jg-space-xs), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
-  .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-  .mobile-bottom .is-active { color: var(--jg-color-brand); background: var(--jg-color-bg-brand-soft); }
+  .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+  .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
   html[data-keyboard="open"] .mobile-bottom { display: none; }
 }
 </style>

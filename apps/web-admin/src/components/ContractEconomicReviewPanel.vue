@@ -69,13 +69,6 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
       :message="error"
     />
     <t-button
-      :loading="busy"
-      variant="outline"
-      @click="load"
-    >
-      刷新复核
-    </t-button>
-    <t-button
       v-if="data?.canPrepare"
       variant="outline"
       @click="start()"

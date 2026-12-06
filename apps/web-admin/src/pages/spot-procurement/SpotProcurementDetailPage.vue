@@ -50,6 +50,7 @@ import BusinessDraftAction, {
 import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
+import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY,
@@ -87,6 +88,15 @@ const loadError = ref("");
 const actionMessage = ref("");
 const actionState = ref<"success" | "error">("success");
 const activeTab = ref("overview");
+const detailTabs = computed(() => [
+  { value: "overview", label: "采购申请" },
+  { value: "materials", label: "材料与附件" },
+  { value: "process", label: "审批与动作" },
+  ...(detail.value?.currentVersion.requestProtocolVersion === 2 ? [] : [
+    { value: "payments", label: "关联付款" },
+    { value: "receipt", label: "历史收货与发票" }
+  ])
+]);
 const editVisible = ref(false);
 const editMode = ref<"draft" | "version">("draft");
 const editError = ref("");
@@ -367,14 +377,21 @@ const draftActionSubject = computed(() => ({
   lastSavedAt: dateTime(detail.value?.procurement.updatedAt),
   impactScope: "结束当前采购草稿；已形成的审批、附件及父子流程事实继续保留"
 }));
-const materialColumns = [
-  { colKey: "sortOrder", title: "序号", width: 70 },
-  { colKey: "materialName", title: "名称", width: 180 },
+const materialFields = computed(() => [
   { colKey: "specification", title: "型号", width: 160 },
   { colKey: "unit", title: "单位", width: 90 },
   { colKey: "quantity", title: "数量", width: 120 },
+  ...(detail.value?.currentVersion.requestProtocolVersion === 2 ? [
+    { colKey: "estimatedUnitPrice", title: "预计单价（元）", width: 140 },
+    { colKey: "estimatedAmount", title: "预计金额（元）", width: 140 }
+  ] as const : []),
   { colKey: "note", title: "备注", width: 180 }
-];
+] as const);
+const materialColumns = computed(() => [
+  { colKey: "sortOrder", title: "序号", width: 70 },
+  { colKey: "materialName", title: "名称", width: 180 },
+  ...materialFields.value.map((field) => ({ ...field }))
+]);
 
 function statusTone(status: string): BusinessSummaryTone {
   if (status === "closed") return "success";
@@ -1808,12 +1825,23 @@ function clearDetailRouteContext() {
   abnormalTerminationConfirmProcurementId.value = "";
 }
 
+const mobileMedia =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 720px)")
+    : undefined;
+const isMobile = ref(mobileMedia?.matches ?? false);
+const updateIsMobile = (event: MediaQueryListEvent) => {
+  isMobile.value = event.matches;
+};
+mobileMedia?.addEventListener("change", updateIsMobile);
+
 watch(procurementId, () => {
   clearDetailRouteContext();
   void loadDetail();
 });
 onMounted(() => {if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeEditUnload); void loadDetail();});
 onBeforeUnmount(() => {
+  mobileMedia?.removeEventListener("change", updateIsMobile);
   if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeEditUnload);
   clearTimeout(editSaveTimer);
   reviewComponentActive = false;
@@ -1824,6 +1852,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="spot-procurement-detail">
+    <router-link
+      class="procurement-detail-back"
+      to="/零星采购工作台"
+    >
+      返回零星采购工作台
+    </router-link>
     <BusinessFeedback
       v-if="loading && !detail"
       state="loading"
@@ -1859,17 +1893,7 @@ onBeforeUnmount(() => {
         :primary-action-label="primaryAction?.label ?? ''"
         :primary-action-disabled="actionBusy"
         @primary-action="runPrimaryAction"
-      >
-        <template #actions>
-          <t-button
-            variant="outline"
-            :loading="loading"
-            @click="loadDetail"
-          >
-            刷新
-          </t-button>
-        </template>
-      </BusinessDetailHeader>
+      />
 
       <BusinessFeedback
         v-if="actionMessage"
@@ -1878,30 +1902,10 @@ onBeforeUnmount(() => {
         :description="actionMessage"
       />
 
-      <t-tabs v-model="activeTab">
-        <t-tab-panel
-          value="overview"
-          label="采购申请"
-        />
-        <t-tab-panel
-          value="materials"
-          label="材料与附件"
-        />
-        <t-tab-panel
-          value="process"
-          label="审批与动作"
-        />
-        <t-tab-panel
-          v-if="detail.currentVersion.requestProtocolVersion !== 2"
-          value="payments"
-          label="关联付款"
-        />
-        <t-tab-panel
-          v-if="detail.currentVersion.requestProtocolVersion !== 2"
-          value="receipt"
-          label="历史收货与发票"
-        />
-      </t-tabs>
+      <JgDetailTabs
+        v-model="activeTab"
+        :tabs="detailTabs"
+      />
 
       <section
         v-if="activeTab === 'overview'"
@@ -1937,6 +1941,7 @@ onBeforeUnmount(() => {
         <section class="version-list">
           <h3>版本记录</h3>
           <t-table
+            class="jg-table-region jg-table-region--standard"
             row-key="id"
             size="small"
             :columns="[
@@ -1963,22 +1968,54 @@ onBeforeUnmount(() => {
         v-else-if="activeTab === 'materials'"
         class="detail-panel"
       >
-        <header><h2>材料明细</h2><p>采购申请只保存材料名称、型号、单位、数量和备注；不显示价格、税率或发票条件。</p></header>
+        <header>
+          <h2>材料明细</h2>
+          <p v-if="detail.currentVersion.requestProtocolVersion === 2">
+            需求数量、预计单价和预计金额供实际采购核对。
+          </p>
+        </header>
         <t-table
+          v-if="!isMobile && detail.lines.length"
+          class="jg-table-region jg-table-region--standard jg-desktop-record-list"
           row-key="id"
           size="small"
           table-layout="fixed"
           :columns="materialColumns"
           :data="detail.lines"
-          :scroll="{ x: 800 }"
+          :scroll="{ x: detail.currentVersion.requestProtocolVersion === 2 ? 1080 : 800 }"
         >
-          <template #specification="{ row }">
-            {{ row.specification ?? "—" }}
-          </template>
-          <template #note="{ row }">
-            {{ row.note ?? "—" }}
+          <template
+            v-for="field in materialFields"
+            :key="field.colKey"
+            #[field.colKey]="{ row }"
+          >
+            {{ row[field.colKey] ?? "—" }}
           </template>
         </t-table>
+        <div
+          v-else-if="isMobile && detail.lines.length"
+          class="material-cards jg-mobile-record-list"
+        >
+          <article
+            v-for="line in detail.lines"
+            :key="line.id"
+            class="material-card"
+          >
+            <h3>{{ line.materialName }}</h3>
+            <dl>
+              <div
+                v-for="field in materialFields"
+                :key="field.colKey"
+              >
+                <dt>{{ field.title }}</dt><dd>{{ line[field.colKey] ?? "—" }}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+        <t-empty
+          v-else
+          description="暂无采购材料明细"
+        />
         <section><h3>申请附件</h3><EvidenceFileCards :files="detail.attachments" /></section>
       </section>
 
@@ -2396,17 +2433,28 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.spot-procurement-detail { max-width: 1320px; }
+
 .spot-procurement-detail,
 .detail-panel,
 .edit-form,
 .detail-panel > section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   min-width: 0;
   color: var(--jg-color-text-primary);
 }
 
-.detail-panel { padding-top: var(--jg-space-md); }
+.procurement-detail-back {
+  justify-self: start;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.spot-procurement-detail :deep(.business-detail-header__title-row) { flex-wrap: wrap; }
+.spot-procurement-detail :deep(.business-detail-header h1) { overflow-wrap: anywhere; }
 
 .detail-panel > header h2,
 .detail-panel > header p,
@@ -2422,10 +2470,26 @@ onBeforeUnmount(() => {
 
 .detail-panel > header p { margin-top: var(--jg-space-xs); }
 
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--jg-space-md); margin: 0; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: var(--jg-space-md); margin: 0; }
 .detail-grid > div { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
 .detail-grid__wide { grid-column: 1 / -1; }
-.detail-grid dd { margin: 0; color: var(--jg-color-text-primary); white-space: pre-wrap; }
+.detail-grid dd { margin: 0; color: var(--jg-color-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.material-card {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+.material-card dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: var(--jg-space-sm) 0 0;
+}
+.material-card dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.material-card dd { margin: 0; }
 
 .action-buttons { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .edit-form label { display: grid; gap: var(--jg-space-xs); }
@@ -2434,6 +2498,8 @@ onBeforeUnmount(() => {
 .existing-attachment-options { display: grid; gap: var(--jg-space-xs); }
 
 @media (max-width: 720px) {
+  .material-cards { display: grid; gap: var(--jg-space-sm); }
+  .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .edit-form__grid { grid-template-columns: 1fr; }
   .edit-form__grid label:last-child { grid-column: auto; }
 }

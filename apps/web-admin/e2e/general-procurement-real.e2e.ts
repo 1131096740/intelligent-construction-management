@@ -69,7 +69,10 @@ test("新申请保留元估价和重复保存身份，历史申请按顺序审�
   await submitDialog.getByRole("button", { name: "确认提交", exact: true }).click();
   const submittedResponse = await submitted;
   expect(submittedResponse.status(), await submittedResponse.text()).toBe(201);
-  await expect(page.getByText("当前办理：综合部主管", { exact: true })).toBeVisible();
+  const approvalDuty = page.locator(".procurement-facts > div").filter({
+    has: page.getByText("当前办理", { exact: true })
+  });
+  await expect(approvalDuty.getByText("综合部主管", { exact: true })).toBeVisible();
   for (const role of ["director", "manager", "chairman"]) {
     await test.step(`审批 ${role}`, async () => {
       await login(page, role);

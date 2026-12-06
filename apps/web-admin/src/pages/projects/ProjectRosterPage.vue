@@ -1,31 +1,17 @@
 <template>
   <section class="project-roster-page jg-responsive-ledger">
-    <div class="page-head">
-      <div>
-        <h1>项目花名册</h1>
-        <p>按项目查看人员；董事长和综合部主管可维护授权范围内的项目成员</p>
-      </div>
-      <div
-        v-if="canManage"
-        class="roster-actions"
-      >
+    <BusinessPageHeader title="项目花名册">
+      <template #actions>
         <t-button
+          v-if="canManage"
           theme="primary"
           :disabled="loading || (!pendingChange && (!selectedProjectId || !management))"
           @click="openJoin"
         >
           {{ pendingChange ? '继续核对人员调整' : '调入人员' }}
         </t-button>
-        <p>先选择项目，再调入人员。项目岗位可在员工管理中设置。</p>
-      </div>
-      <t-button
-        theme="primary"
-        :loading="loading"
-        @click="loadRoster"
-      >
-        刷新
-      </t-button>
-    </div>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="savedMessage"
@@ -33,36 +19,42 @@
       :title="savedMessage"
     />
 
-    <t-card
-      class="panel jg-table-region jg-table-region--wide"
-      :bordered="true"
-    >
-      <div class="filters">
-        <label>
-          <span>项目</span>
-          <t-select
-            v-model="selectedProjectId"
-            :options="projectOptions"
-            clearable
-            placeholder="全部可见项目"
-          />
-        </label>
+    <section class="jg-ledger-card roster-ledger-card jg-table-region jg-table-region--wide">
+      <div class="jg-ledger-card__toolbar roster-toolbar">
+        <div class="roster-filters">
+          <label class="roster-project-filter">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="selectedProjectId"
+              :options="projectOptions"
+              clearable
+              placeholder="全部可见项目"
+            />
+          </label>
+          <span class="roster-summary">
+            共 {{ visibleRows.length }} 人
+            <template v-if="canManage && !selectedProjectId"> · 选择具体项目后可调入人员</template>
+          </span>
+        </div>
       </div>
       <div
         v-if="mobile"
         class="roster-cards"
-
-        aria-label="项目花名册"
+        aria-label="项目人员"
+        :aria-busy="loading"
       >
         <article
           v-for="row in visibleRows"
           :key="row.rowKey"
           class="roster-card"
         >
-          <strong>{{ row.name }} · {{ row.phone }}</strong>
-          <span>{{ row.project }}</span>
-          <span>公司岗位：{{ row.globalPositions }}</span>
-          <span>项目岗位：{{ row.projectPositions }}</span>
+          <h3>{{ row.name }}</h3>
+          <dl>
+            <div><dt>手机号</dt><dd>{{ row.phone }}</dd></div>
+            <div><dt>项目</dt><dd>{{ row.project }}</dd></div>
+            <div><dt>公司岗位</dt><dd>{{ row.globalPositions }}</dd></div>
+            <div><dt>项目岗位</dt><dd>{{ row.projectPositions }}</dd></div>
+          </dl>
           <t-button
             v-if="canManagePerson(row.userId)"
             variant="text"
@@ -72,9 +64,9 @@
           >
             调出项目
           </t-button>
-          <span v-else-if="canManage">由董事长或其他有权管理员维护</span>
+          <span v-else-if="canManage" class="roster-readonly-hint">由董事长或其他有权管理员维护</span>
         </article>
-        <p v-if="!visibleRows.length">
+        <p v-if="!visibleRows.length" class="roster-empty">
           {{ loading ? '正在读取人员' : '暂无可查看的项目人员' }}
         </p>
       </div>
@@ -82,6 +74,7 @@
         v-else
         row-key="rowKey"
         size="small"
+        hover
         :columns="columns"
         :data="visibleRows"
         :loading="loading"
@@ -98,7 +91,7 @@
           >
             调出项目
           </t-button>
-          <span v-else-if="canManage">由董事长或其他有权管理员维护</span>
+          <span v-else-if="canManage" class="roster-readonly-hint">由董事长或其他有权管理员维护</span>
         </template>
         <template #globalPositions="{ row }">
           {{ row.globalPositions }}
@@ -113,7 +106,7 @@
       >
         {{ message }}
       </p>
-    </t-card>
+    </section>
     <ProjectRosterChangeDrawer
       :visible="drawerVisible"
       :operation="operation"
@@ -136,6 +129,7 @@ import { fetchProjectRosterManagementOptions, type ProjectRosterManagementOption
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import ProjectRosterChangeDrawer from "./components/ProjectRosterChangeDrawer.vue";
 
 type RosterTableRow = ProjectRosterRowReadModel & {
@@ -232,67 +226,86 @@ async function loadRoster() {
 </script>
 
 <style scoped>
-.roster-cards, .roster-card { display: grid; min-width: 0; gap: var(--jg-space-md); }
-.roster-card { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); overflow-wrap: anywhere; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .project-roster-page {
   display: grid;
   min-width: 0;
-  gap: 16px;
+  gap: var(--jg-space-md);
 }
-
-.page-head {
+.roster-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.roster-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
+  gap: var(--jg-space-sm);
 }
-
-.page-head h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
-}
-
-.page-head p,
-.message {
-  margin: 0;
-  color: #5d6675;
-}
-
-.panel {
-  border-radius: 6px;
-}
-
-.filters {
+.roster-filters {
   display: flex;
-  gap: 12px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+  flex: 1 1 auto;
+  min-width: 0;
 }
-
-.filters label {
-  min-width: 260px;
+.roster-project-filter {
+  width: 280px;
+  max-width: 100%;
+}
+.roster-summary,
+.roster-readonly-hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.roster-cards {
   display: grid;
-  gap: 6px;
-  color: #5d6675;
-  font-size: 12px;
+  min-width: 0;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
 }
-
-.roster-actions { display: flex; align-items: center; gap: var(--jg-space-md); flex-wrap: wrap; margin-bottom: var(--jg-space-md); }
-.roster-actions p { margin: 0; color: var(--jg-text-secondary); }
-
+.roster-card {
+  display: grid;
+  min-width: 0;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  overflow-wrap: anywhere;
+}
+.roster-card h3, .roster-card dl, .roster-card dd { margin: 0; }
+.roster-card dl { display: grid; gap: var(--jg-space-xs); }
+.roster-card dl div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--jg-space-sm); }
+.roster-card dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.roster-card dd { font-variant-numeric: tabular-nums; }
+.roster-empty {
+  margin: 0;
+  padding: var(--jg-space-md);
+  text-align: center;
+  color: var(--jg-color-text-tertiary);
+}
 .message {
-  margin-top: 12px;
-  color: #b42318;
+  margin: var(--jg-space-md);
+  color: var(--jg-color-danger);
 }
-
 @container jg-page (max-width: 620px) {
-  .page-head {
-    flex-direction: column;
-  }
-
-  .filters,
-  .filters label {
+  .roster-project-filter {
     width: 100%;
-    min-width: 0;
   }
 }
 </style>

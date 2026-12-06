@@ -1,30 +1,47 @@
 <template>
   <section class="template-editor-page jg-responsive-workspace">
-    <header class="page-head">
-      <div>
-        <h1>{{ isCreateMode ? "新建结算模板" : "结算模板治理" }}</h1>
-        <p>源文件、兼容规则、检查和脱敏预览共同冻结为可发布版本。</p>
-      </div>
-      <t-button
-        variant="outline"
-        @click="router.push('/结算模板工作台')"
-      >
-        返回模板库
-      </t-button>
-    </header>
+    <BusinessPageHeader
+      :title="isCreateMode ? '新建结算模板' : '结算模板治理'"
+      :description="isCreateMode ? '填写兼容规则并上传 XLSX 源文件。' : detail?.template.name"
+    >
+      <template #actions>
+        <t-button
+          variant="outline"
+          @click="router.push('/结算模板工作台')"
+        >
+          返回模板库
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="message"
       :theme="messageTone"
       :message="message"
-      class="panel"
     />
 
     <t-card
       title="模板与版本"
       :bordered="true"
-      class="panel"
     >
+      <div
+        v-if="!isCreateMode"
+        class="version-picker"
+      >
+        <t-select
+          v-model="selectedVersionId"
+          label="当前版本"
+          :options="versionOptions"
+          :disabled="Boolean(busyAction)"
+          @change="selectVersion"
+        />
+        <t-tag
+          v-if="currentVersion"
+          variant="light"
+        >
+          {{ currentVersion.status === "draft" ? `草稿修订 R${currentVersion.draftRevision}` : settlementTemplateStatusLabel(currentVersion.status) }}
+        </t-tag>
+      </div>
       <BusinessEntryForm
         v-if="editorDefinition"
         :key="currentVersion ? `${currentVersion.id}:${currentVersion.draftRevision}:${currentVersion.status}` : 'create'"
@@ -32,16 +49,6 @@
         :definition="editorDefinition"
         :readonly="Boolean(busyAction) || (!isCreateMode && !governance.canSave)"
       />
-      <t-select
-        v-if="!isCreateMode"
-        v-model="selectedVersionId"
-        :options="versionOptions"
-        :disabled="Boolean(busyAction)"
-        @change="selectVersion"
-      />
-      <p v-if="currentVersion">
-        {{ settlementTemplateStatusLabel(currentVersion.status) }}
-      </p>
 
       <div class="source-row">
         <t-upload
@@ -83,7 +90,6 @@
       v-if="currentVersion"
       title="检查与脱敏预览"
       :bordered="true"
-      class="panel"
     >
       <t-alert
         v-if="!governance.inspectionCurrent || !governance.previewCurrent"
@@ -91,94 +97,92 @@
         message="当前修订尚未完成有效检查和 XLSX/PDF 脱敏预览，不能提交发布。"
         class="governance-alert"
       />
-      <div class="inspection-workspace jg-workspace-scroll">
-        <div class="inspection-layout jg-workspace-scroll__content--compact">
-          <div class="inspection-card">
-            <div class="section-head">
-              <strong>模板检查</strong>
-              <t-button
-                variant="outline"
-                :disabled="!governance.canInspect || isDirty || Boolean(busyAction)"
-                :loading="busyAction === 'inspect'"
-                @click="inspectCurrent"
-              >
-                执行检查
-              </t-button>
-            </div>
-            <div
-              v-if="currentVersion.inspectionReport"
-              class="report-groups"
+      <div class="inspection-layout jg-workspace-scroll">
+        <div class="inspection-card">
+          <div class="section-head">
+            <h3>模板检查</h3>
+            <t-button
+              variant="outline"
+              :disabled="!governance.canInspect || isDirty || Boolean(busyAction)"
+              :loading="busyAction === 'inspect'"
+              @click="inspectCurrent"
             >
-              <div>
-                <span>阻断项</span>
-                <ul v-if="currentVersion.inspectionReport.blockingErrors.length">
-                  <li
-                    v-for="item in currentVersion.inspectionReport.blockingErrors"
-                    :key="item"
-                  >
-                    {{ item }}
-                  </li>
-                </ul>
-                <strong
-                  v-else
-                  class="success-copy"
-                >未发现阻断项</strong>
-              </div>
-              <div v-if="currentVersion.inspectionReport.warnings.length">
-                <span>提醒</span>
-                <ul>
-                  <li
-                    v-for="item in currentVersion.inspectionReport.warnings"
-                    :key="item"
-                  >
-                    {{ item }}
-                  </li>
-                </ul>
-              </div>
-            </div>
-            <span
-              v-else
-              class="muted"
-            >尚未检查当前修订。</span>
+              执行检查
+            </t-button>
           </div>
+          <div
+            v-if="currentVersion.inspectionReport"
+            class="report-groups"
+          >
+            <div>
+              <span>阻断项</span>
+              <ul v-if="currentVersion.inspectionReport.blockingErrors.length">
+                <li
+                  v-for="item in currentVersion.inspectionReport.blockingErrors"
+                  :key="item"
+                >
+                  {{ item }}
+                </li>
+              </ul>
+              <strong
+                v-else
+                class="success-copy"
+              >未发现阻断项</strong>
+            </div>
+            <div v-if="currentVersion.inspectionReport.warnings.length">
+              <span>提醒</span>
+              <ul>
+                <li
+                  v-for="item in currentVersion.inspectionReport.warnings"
+                  :key="item"
+                >
+                  {{ item }}
+                </li>
+              </ul>
+            </div>
+          </div>
+          <span
+            v-else
+            class="muted"
+          >尚未检查当前修订。</span>
+        </div>
 
-          <div class="inspection-card">
-            <div class="section-head">
-              <strong>固定脱敏样张</strong>
-              <t-button
-                variant="outline"
-                :disabled="!governance.canPreview || isDirty || Boolean(busyAction)"
-                :loading="busyAction === 'preview'"
-                @click="generatePreview"
-              >
-                生成 XLSX/PDF
-              </t-button>
-            </div>
-            <span>{{ previewStatus }}</span>
-            <t-input
-              v-model="downloadReason"
-              label="下载原因"
-              placeholder="例如：发布前核对打印版式"
-            />
-            <t-space>
-              <t-button
-                variant="outline"
-                :disabled="!canDownloadPreview"
-                :loading="busyAction === 'download-xlsx'"
-                @click="downloadPreview('xlsx')"
-              >
-                下载 XLSX 样张
-              </t-button>
-              <t-button
-                variant="outline"
-                :disabled="!canDownloadPreview"
-                :loading="busyAction === 'download-pdf'"
-                @click="downloadPreview('pdf')"
-              >
-                下载 PDF 样张
-              </t-button>
-            </t-space>
+        <div class="inspection-card">
+          <div class="section-head">
+            <h3>固定脱敏样张</h3>
+            <t-button
+              variant="outline"
+              :disabled="!governance.canPreview || isDirty || Boolean(busyAction)"
+              :loading="busyAction === 'preview'"
+              @click="generatePreview"
+            >
+              生成 XLSX/PDF
+            </t-button>
           </div>
+          <span>{{ previewStatus }}</span>
+          <t-input
+            v-model="downloadReason"
+            label="下载原因"
+            placeholder="例如：发布前核对打印版式"
+          />
+          <t-space break-line>
+            <t-button
+              variant="outline"
+              :disabled="!canDownloadPreview"
+              :loading="busyAction === 'download-xlsx'"
+              @click="downloadPreview('xlsx')"
+            >
+              下载 XLSX 样张
+            </t-button>
+            <t-button
+              variant="outline"
+              :disabled="!canDownloadPreview"
+              :loading="busyAction === 'download-pdf'"
+              @click="downloadPreview('pdf')"
+            >
+              下载 PDF 样张
+            </t-button>
+          </t-space>
         </div>
       </div>
     </t-card>
@@ -187,7 +191,6 @@
       v-if="currentVersion"
       title="版本动作"
       :bordered="true"
-      class="panel"
     >
       <BusinessDraftAction
         v-if="currentVersion.availableActions?.some(action => action.enabled)"
@@ -205,7 +208,7 @@
           :disabled="!governance.canPublish"
           placeholder="发布时必须说明本版本变化"
         />
-        <t-space>
+        <t-space break-line>
           <t-button
             v-if="governance.canSubmit"
             :loading="busyAction === 'submit'"
@@ -245,7 +248,6 @@
     <t-card
       v-if="currentVersion?.submissionEntrySnapshot"
       title="提交时的模板内容"
-      class="panel"
     >
       <p>兼容范围留空表示兼容全部；规则未显式填写表示沿用系统规则。</p>
       <BusinessEntryReadonlySnapshot :submitted-record="currentVersion.submissionEntrySnapshot" />
@@ -253,7 +255,6 @@
     <t-card
       v-if="currentVersion?.publicationEntrySnapshot"
       title="发布时的模板内容"
-      class="panel"
     >
       <p>兼容范围未列明时适用于全部；未单独配置的安全检查仍按默认规则执行。</p>
       <BusinessEntryReadonlySnapshot
@@ -286,6 +287,7 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -829,89 +831,83 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.template-editor-page,
+.inspection-layout {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
 .template-editor-page {
-  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.template-editor-page > * {
   min-width: 0;
 }
 
-.page-head,
 .source-row,
 .section-head,
 .publication-row,
-.version-summary {
+.version-picker {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--jg-space-md);
 }
 
-.page-head {
+.version-picker {
+  justify-content: flex-start;
   margin-bottom: var(--jg-space-lg);
 }
 
-.page-head h1 {
-  margin: 0 0 var(--jg-space-xs);
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-page-title);
+.version-picker :deep(.t-select__wrap) {
+  width: fit-content;
+  max-width: 100%;
+  min-width: min(100%, 15rem);
 }
 
-.page-head p,
+.section-head h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+}
+
 .muted,
 .report-groups span {
-  margin: 0;
   color: var(--jg-text-muted);
   font-size: var(--jg-font-meta);
 }
 
-.panel {
-  margin-bottom: var(--jg-space-lg);
-}
-
-.version-lifecycle-action {
+.version-lifecycle-action,
+.governance-alert {
   margin-bottom: var(--jg-space-md);
 }
 
-.form-grid,
-.compatibility-grid,
-.inspection-layout {
-  display: grid;
-  gap: var(--jg-space-md);
-}
-
-.form-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.compatibility-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: var(--jg-space-md);
-}
-
 .source-row,
-.rule-alert,
-.governance-alert {
+.rule-alert {
   margin-top: var(--jg-space-md);
 }
 
-.source-row :deep(.t-upload) {
+.source-row :deep(.t-upload),
+.publication-row > :first-child {
   flex: 1;
+  min-width: 0;
 }
 
 .inspection-layout {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.inspection-workspace {
-  padding-bottom: var(--jg-space-xs);
 }
 
 .inspection-card {
   display: grid;
+  min-width: 0;
   align-content: start;
   gap: var(--jg-space-md);
   padding: var(--jg-space-md);
   background: var(--jg-bg-muted);
   border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  overflow-wrap: anywhere;
 }
 
 .report-groups {
@@ -921,7 +917,7 @@ onMounted(async () => {
 
 .report-groups ul {
   margin: var(--jg-space-xs) 0 0;
-  padding-left: var(--jg-space-lg);
+  padding-inline-start: var(--jg-space-lg);
 }
 
 .success-copy {
@@ -930,18 +926,11 @@ onMounted(async () => {
   color: var(--jg-success);
 }
 
-.publication-row > :first-child {
-  flex: 1;
-}
-
-@container jg-page (max-width: 840px) {
-  .compatibility-grid {
-    grid-template-columns: 1fr;
+@container jg-page (max-width: 680px) {
+  .inspection-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@container jg-page (max-width: 620px) {
-  .page-head,
   .source-row,
   .publication-row {
     align-items: flex-start;

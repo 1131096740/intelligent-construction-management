@@ -19,7 +19,7 @@ describe("零星费用既有 Web 入口", () => {
     const source = readPage("./ExpenseClaimDetailPage.vue");
 
     expect(source).toContain('incidental_expense: "零星费用"');
-    expect(source).toContain('label="零星费用分类"');
+    expect(source).toContain("<dt>零星费用分类</dt>");
     expect(source).toContain("incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory)");
   });
 });

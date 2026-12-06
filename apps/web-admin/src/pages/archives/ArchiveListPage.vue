@@ -1,208 +1,286 @@
 <template>
   <section class="archive-page jg-responsive-ledger">
-    <div class="page-head">
-      <div>
-        <h1>资料库</h1>
-        <p>按项目、合同、单位名称和业务编号查找归档资料，关联原单查看并批量打包下载</p>
-      </div>
-      <div class="actions">
+    <BusinessPageHeader title="资料库">
+      <template #actions>
         <t-button
           theme="primary"
+          size="small"
           @click="openBusinessArchive('/合同管理')"
         >
           去合同归档
         </t-button>
         <t-button
-          theme="primary"
           variant="outline"
+          size="small"
           @click="openBusinessArchive('/结算管理')"
         >
           去结算归档
         </t-button>
         <t-button
-          theme="primary"
           variant="outline"
+          size="small"
           @click="openBusinessArchive('/付款管理')"
         >
           去付款凭证
         </t-button>
-        <t-button @click="showNotice('下载与打包审计请在审计日志页查看。')">
-          下载审计
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push('/审计日志')"
+        >
+          查看下载审计
         </t-button>
-      </div>
-    </div>
+      </template>
+    </BusinessPageHeader>
 
-    <div class="summary-strip">
-      <div
-        v-for="item in summaryValues"
-        :key="item.label"
-        class="summary-item"
-      >
-        <span class="summary-label">{{ item.label }}</span>
-        <strong :class="['summary-value', `tone-${item.tone}`]">
-          {{ item.value }}
-        </strong>
-      </div>
-    </div>
-
-    <div class="rule-strip">
-      <span
-        v-for="rule in archiveRules"
-        :key="rule"
-      >
-        {{ rule }}
-      </span>
-    </div>
-
-    <div class="filter-bar">
-      <label
-        v-for="field in archiveFilterFields"
-        :key="field.key"
-        :class="['filter-field', { keyword: field.type === 'keyword' }]"
-      >
-        <span>{{ field.label }}</span>
-        <t-select
-          v-if="field.type === 'select'"
-          v-model="archiveFilters[field.key]"
-          :options="filterOptions(field.key)"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-        />
-        <t-date-picker
-          v-else-if="field.type === 'date'"
-          v-model="archiveFilters[field.key]"
-          value-type="YYYY-MM-DD"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-        />
-        <t-input
-          v-else
-          v-model="archiveFilters[field.key]"
-          :placeholder="field.placeholder"
-          size="small"
-          clearable
-        />
-      </label>
-
-      <t-button
-        class="filter-action"
-        theme="primary"
-        :loading="loading"
-        @click="applyArchiveFilters"
-      >
-        查询
-      </t-button>
-      <t-button
-        class="filter-action"
-        :disabled="loading"
-        @click="resetArchiveFilters"
-      >
-        重置
-      </t-button>
-    </div>
-
-    <div
-      v-if="message"
-      :class="['list-message', messageTone]"
-    >
-      {{ message }}
-    </div>
-
-    <div class="selection-bar">
-      <span>已选 {{ selectedRows.length }} 份资料</span>
-      <t-button
-        theme="primary"
-        size="small"
-        :loading="packageBusy"
-        :disabled="archivePackageSelectionMessage(selectedRows) !== ''"
-        @click="openPackageDialog"
-      >
-        打包下载
-      </t-button>
-      <span
-        v-if="selectedRows.length"
-        class="selection-hint"
-      >{{ archivePackageSelectionMessage(selectedRows) }}</span>
-    </div>
-
-    <t-card
-      class="ledger-panel jg-table-region jg-table-region--wide"
-      :bordered="true"
-    >
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="archiveLedgerColumns"
-        :data="archiveRows"
-        :selected-row-keys="selectedRowKeys"
-        empty="没有符合条件的资料，请调整筛选条件或回到业务单据补齐附件。"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-        @select-change="onSelectChange"
-      >
-        <template #archiveStatus="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.statusTone)"
-            variant="light"
-          >
-            {{ row.archiveStatus }}
-          </t-tag>
-        </template>
-        <template #counterpartyName="{ row }">
-          {{ row.counterpartyName || "未记录相对方" }}
-        </template>
-        <template #contractName="{ row }">
-          {{ row.contractName || "未关联合同" }}
-        </template>
-        <template #operation="{ row }">
-          <div class="table-actions">
-            <t-link
-              v-if="archiveFileCanPreview(row)"
-              theme="primary"
-              :disabled="!row.canDownload || fileBusyId === row.fileId"
-              @click="openFile(row, 'preview')"
+    <section class="jg-ledger-card archive-ledger-card">
+      <div class="archive-kpi-strip">
+        <div
+          v-for="item in summaryValues"
+          :key="item.label"
+          class="archive-kpi-item"
+        >
+          <span class="archive-kpi-label">{{ item.label }}</span>
+          <strong :class="['archive-kpi-value', `tone-${item.tone}`]">
+            {{ item.value }}
+          </strong>
+        </div>
+        <details class="archive-rules-toggle">
+          <summary>下载与留痕说明</summary>
+          <div class="archive-rules-body">
+            <p
+              v-for="rule in archiveRules"
+              :key="rule"
             >
-              预览
-            </t-link>
-            <t-tooltip
-              v-if="!row.canDownload"
-              :content="archiveDownloadActionDisabledReason(row)"
-            >
-              <t-link
-                disabled
-                theme="primary"
-              >
-                下载
-              </t-link>
-            </t-tooltip>
-            <t-link
-              v-else
-              theme="primary"
-              :disabled="fileBusyId === row.fileId"
-              @click="openFile(row, 'download')"
-            >
-              下载
-            </t-link>
+              {{ rule }}
+            </p>
           </div>
-        </template>
-      </t-table>
-    </t-card>
+        </details>
+      </div>
+
+      <div class="jg-ledger-card__toolbar archive-toolbar">
+        <div class="archive-filter-grid">
+          <label
+            v-for="field in shownFilterFields"
+            :key="field.key"
+            :class="['filter-field', { keyword: field.type === 'keyword' }]"
+          >
+            <span>{{ field.label }}</span>
+            <t-select
+              v-if="field.type === 'select'"
+              v-model="archiveFilters[field.key]"
+              :options="filterOptions(field.key)"
+              :placeholder="field.placeholder"
+              size="small"
+              clearable
+            />
+            <t-date-picker
+              v-else-if="field.type === 'date'"
+              v-model="archiveFilters[field.key]"
+              value-type="YYYY-MM-DD"
+              :placeholder="field.placeholder"
+              size="small"
+              clearable
+            />
+            <t-input
+              v-else
+              v-model="archiveFilters[field.key]"
+              :placeholder="field.placeholder"
+              size="small"
+              clearable
+              @enter="applyArchiveFilters"
+            />
+          </label>
+        </div>
+        <div class="archive-toolbar-actions">
+          <div class="filter-actions">
+            <t-button
+              theme="primary"
+              size="small"
+              :loading="loading"
+              @click="applyArchiveFilters"
+            >
+              查询
+            </t-button>
+            <t-button
+              variant="outline"
+              size="small"
+              :disabled="loading"
+              @click="resetArchiveFilters"
+            >
+              重置
+            </t-button>
+            <t-button
+              variant="text"
+              size="small"
+              :aria-expanded="showAllFilters"
+              @click="showAllFilters = !showAllFilters"
+            >
+              {{ showAllFilters ? "收起筛选" : "更多筛选" }}
+            </t-button>
+          </div>
+          <div class="selection-inline">
+            <span class="selection-count">已选 {{ selectedRows.length }} 份</span>
+            <t-button
+              theme="primary"
+              variant="outline"
+              size="small"
+              :loading="packageBusy"
+              :disabled="archivePackageSelectionMessage(selectedRows) !== ''"
+              @click="openPackageDialog"
+            >
+              打包下载
+            </t-button>
+          </div>
+        </div>
+        <p
+          v-if="selectedRows.length && archivePackageSelectionMessage(selectedRows)"
+          class="selection-hint"
+        >
+          {{ archivePackageSelectionMessage(selectedRows) }}
+        </p>
+      </div>
+
+      <div
+        v-if="message"
+        :class="['list-message', messageTone]"
+        role="status"
+      >
+        {{ message }}
+      </div>
+
+      <div class="record-cards" :aria-busy="loading">
+        <div
+          v-if="archiveRows.length"
+          class="record-cards__bar"
+        >
+          <t-checkbox
+            :checked="selectedRows.length === archiveRows.length"
+            :indeterminate="selectedRows.length > 0 && selectedRows.length < archiveRows.length"
+            :disabled="loading"
+            @change="selectAllCards"
+          >
+            选择全部资料
+          </t-checkbox>
+          <span>共 {{ archiveRows.length }} 份</span>
+        </div>
+        <p
+          v-if="loading"
+          role="status"
+        >
+          正在读取资料…
+        </p>
+        <t-empty
+          v-else-if="!archiveRows.length"
+          title="没有符合条件的资料"
+        />
+        <BusinessRecordCard
+          v-for="row in archiveRows"
+          :key="row.id"
+          :title="row.fileSource"
+          :context="`${row.documentType} · ${row.project} · ${row.businessRef}`"
+        >
+          <template #selection>
+            <t-checkbox
+              :aria-label="`选择 ${row.fileSource}`"
+              :checked="selectedRowKeys.includes(row.id)"
+              @change="selectCard(row.id, $event === true)"
+            />
+          </template>
+          <template #status>
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.statusTone)"
+              variant="light"
+            >
+              {{ row.archiveStatus }}
+            </t-tag>
+          </template>
+          <template #details>
+            <dl>
+              <dt>资料编号</dt><dd class="jg-mono-code">{{ row.documentNo }}</dd>
+              <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd>
+              <dt>合同</dt><dd>{{ row.contractName || "未关联合同" }}</dd>
+              <dt>单位</dt><dd>{{ row.counterpartyName || "未记录相对方" }}</dd>
+              <dt>上传部门</dt><dd>{{ row.uploadDepartment }}</dd>
+              <dt>确认/入账人</dt><dd>{{ row.confirmedBy }}</dd>
+              <dt>最近操作</dt><dd>{{ row.lastAction }}</dd>
+            </dl>
+          </template>
+          <template #actions>
+            <ArchiveFileActions
+              :row="row"
+              :busy="fileBusyId === row.fileId"
+              @open="openFile(row, $event)"
+            />
+          </template>
+        </BusinessRecordCard>
+      </div>
+
+      <div class="ledger-panel jg-table-region jg-table-region--wide">
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="archiveLedgerColumns"
+          :data="archiveRows"
+          :selected-row-keys="selectedRowKeys"
+          empty="没有符合条件的资料，请调整筛选条件或回到业务单据补齐附件。"
+          :loading="loading"
+          :horizontal-scroll-affixed-bottom="true"
+          @select-change="onSelectChange"
+        >
+          <template #documentNo="{ row }">
+            <span class="jg-mono-code">{{ row.documentNo }}</span>
+          </template>
+          <template #archiveStatus="{ row }">
+            <t-tag
+              size="small"
+              :theme="statusTagTheme(row.statusTone)"
+              variant="light"
+            >
+              {{ row.archiveStatus }}
+            </t-tag>
+          </template>
+          <template #counterpartyName="{ row }">
+            {{ row.counterpartyName || "未记录相对方" }}
+          </template>
+          <template #contractName="{ row }">
+            {{ row.contractName || "未关联合同" }}
+          </template>
+          <template #operation="{ row }">
+            <ArchiveFileActions
+              :row="row"
+              :busy="fileBusyId === row.fileId"
+              @open="openFile(row, $event)"
+            />
+          </template>
+        </t-table>
+      </div>
+    </section>
 
     <t-dialog
       v-model:visible="packageDialogVisible"
+      role="dialog"
+      aria-modal="true"
+      aria-label="打包下载资料"
       header="打包下载资料"
       :confirm-btn="{ content: '确认打包下载', loading: packageBusy }"
       cancel-btn="取消"
       :close-on-overlay-click="false"
+      width="520px"
       @confirm="confirmPackageDownload"
       @close="packageDialogVisible = false"
     >
       <p class="package-confirm-text">
         {{ packageConfirmText }}
       </p>
+      <t-alert
+        v-if="message && messageTone === 'danger'"
+        class="package-error"
+        theme="error"
+        :message="message"
+      />
     </t-dialog>
   </section>
 </template>
@@ -219,10 +297,11 @@ import {
   getPrivateFileDownloadTicketCapability,
   saveBlob
 } from "../../api/core-flow-read.api";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import ArchiveFileActions from "./ArchiveFileActions.vue";
 import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
-  archiveDownloadActionDisabledReason,
-  archiveFileCanPreview,
   archiveFilterFields,
   archiveLedgerColumns,
   archivePackageConfirmMessage,
@@ -253,6 +332,13 @@ const archivePackageAction = shallowRef<{
   enabled: boolean;
 } | null>(null);
 const archiveFilters = reactive(emptyArchiveLedgerFilters());
+const showAllFilters = ref(false);
+const shownFilterFields = computed(() => {
+  const primary = ["project", "documentType", "keyword"];
+  return showAllFilters.value
+    ? archiveFilterFields
+    : archiveFilterFields.filter(field => primary.includes(field.key) || archiveFilters[field.key]);
+});
 const summary = ref({
   total: 0,
   contractArchives: 0,
@@ -311,6 +397,15 @@ function filterOptions(key: keyof typeof archiveFilters) {
 
 function onSelectChange(keys: Array<string | number>) {
   selectedRowKeys.value = keys;
+}
+
+function selectAllCards(checked: boolean | Array<string | number>) {
+  if (typeof checked === "boolean") onSelectChange(checked ? archiveRows.value.map(row => row.id) : []);
+}
+
+function selectCard(id: string, checked: boolean) {
+  const keys = selectedRowKeys.value.filter(key => key !== id);
+  onSelectChange(checked ? [...keys, id] : keys);
 }
 
 async function loadArchives() {
@@ -384,8 +479,8 @@ async function openFile(row: ArchiveLedgerRow, accessMode: "preview" | "download
     const ticket = await createArchiveFileDownloadTicketWithCapability(row.fileId, accessMode);
     window.open(apiDownloadUrl(ticket.downloadUrl), "_blank", "noopener");
     showNotice(accessMode === "preview"
-      ? "已打开在线预览，后台已记录预览审计。"
-      : "资料已下载，后台已记录下载审计。", "success");
+      ? "已申请在线预览，请在新窗口查看。"
+      : "已申请资料下载，实际下载可在审计日志查看。", "success");
   } catch (error) {
     showNotice(formatUnknownApiError(error, "读取资料下载权限失败"), "danger");
   } finally {
@@ -396,10 +491,12 @@ async function openFile(row: ArchiveLedgerRow, accessMode: "preview" | "download
 function openPackageDialog() {
   if (archivePackageSelectionMessage(selectedRows.value)) return;
   packageConfirmText.value = archivePackageConfirmMessage(selectedRows.value.length);
+  showNotice("");
   packageDialogVisible.value = true;
 }
 
 async function confirmPackageDownload() {
+  if (packageBusy.value) return;
   const rows = selectedRows.value;
   const selectionError = archivePackageSelectionMessage(rows);
   if (selectionError) {
@@ -439,220 +536,165 @@ function statusTagTheme(tone: ArchiveTone) {
 
 <style scoped>
 .archive-page {
-  width: 100%;
+  display: grid;
+  gap: var(--jg-space-md);
   min-width: 0;
+}
+
+.archive-ledger-card {
   overflow: hidden;
-  color: #151922;
 }
 
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.2;
-  font-weight: 700;
-}
-
-.page-head p {
-  margin: 0;
-  color: #767f8d;
-  font-size: 12px;
-}
-
-.actions {
+.archive-kpi-strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--jg-border);
+  background: var(--jg-bg-panel);
+}
+
+.archive-kpi-item {
+  display: inline-flex;
+  align-items: baseline;
   gap: 8px;
 }
 
-.summary-strip,
-.rule-strip,
-.filter-bar {
-  background: #fff;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
-}
-
-.summary-strip {
-  min-height: 42px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 0 16px;
-  margin-bottom: 12px;
-}
-
-.summary-item {
-  display: flex;
-  gap: 10px;
-  padding-right: 24px;
-  margin-right: 22px;
-  border-right: 1px solid #dce1e8;
-}
-
-.summary-item:last-child {
-  border-right: 0;
-}
-
-.summary-label {
-  color: #767f8d;
-}
-
-.summary-value {
-  color: #151922;
-}
-
-.tone-primary {
-  color: #0052cc;
-}
-
-.tone-warning {
-  color: #9f4f06;
-}
-
-.tone-success {
-  color: #1b6b3a;
-}
-
-.rule-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
-  margin-bottom: 16px;
-}
-
-.rule-strip span {
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  padding: 0 14px;
-  border-right: 1px solid #dce1e8;
-  color: #424955;
+.archive-kpi-label {
+  color: var(--jg-text-secondary);
   font-size: 12px;
 }
 
-.rule-strip span:last-child {
-  border-right: 0;
+.archive-kpi-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--jg-text-strong);
 }
 
-.filter-bar {
+.archive-kpi-value.tone-primary { color: var(--jg-brand); }
+.archive-kpi-value.tone-success { color: var(--jg-color-success); }
+.archive-kpi-value.tone-warning { color: var(--jg-color-warning); }
+
+.archive-rules-toggle {
+  margin-inline-start: auto;
+  position: relative;
+  font-size: 12px;
+  color: var(--jg-text-secondary);
+}
+
+.archive-rules-toggle summary {
+  cursor: pointer;
+  color: var(--jg-brand);
+  list-style: none;
+}
+
+.archive-rules-body {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(360px, 86vw);
+  padding: 12px 14px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+  color: var(--jg-text-secondary);
   display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
-  gap: 8px 10px;
-  align-items: end;
-  padding: 10px 12px;
-  margin-bottom: 16px;
+  gap: 6px;
+}
+
+.archive-rules-body p { margin: 0; line-height: 1.5; }
+
+.archive-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.archive-filter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  flex: 1 1 560px;
 }
 
 .filter-field {
-  min-width: 0;
   display: grid;
   gap: 4px;
+  min-width: 0;
+  flex: 0 1 200px;
 }
+.filter-field.keyword { flex: 1 1 240px; max-width: 300px; }
+.filter-field span { font-size: 12px; color: var(--jg-text-secondary); }
 
-.filter-field span {
-  color: #767f8d;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.filter-action {
-  width: 76px;
-  min-width: 76px;
-}
-
-.selection-bar {
+.archive-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
   align-items: center;
-  margin-bottom: 10px;
-  color: #424955;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.filter-actions,
+.selection-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.selection-count {
   font-size: 12px;
+  color: var(--jg-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .selection-hint {
-  color: #9f4f06;
+  margin: 0;
+  font-size: 12px;
+  color: var(--jg-text-secondary);
 }
 
-.ledger-panel {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 3px;
+.ledger-panel { min-width: 0; }
+.ledger-panel :deep(.jg-mono-code) { white-space: nowrap; }
+.record-cards { display: none; padding: 12px; }
+.record-cards__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--jg-border);
+  font-size: 12px;
+  color: var(--jg-text-secondary);
 }
 
 .list-message {
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
-  background: #fff;
-  color: #424955;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.list-message.success {
-  color: #1b6b3a;
-  background: #f3faf5;
-}
-
-.list-message.danger {
-  color: #b51d2a;
-  background: #fff5f5;
-}
-
-.package-confirm-text {
   margin: 0;
-  color: #424955;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--jg-border);
+  background: var(--jg-color-bg-subtle);
+  color: var(--jg-color-text-secondary);
+  font-size: 13px;
 }
 
-:deep(.t-card__body) {
-  padding: 0;
-}
-
-:deep(.t-table th) {
-  background: #f6f8fb;
-  font-size: 12px;
-}
-
-.table-actions {
-  display: flex;
-  gap: 10px;
-  white-space: nowrap;
-}
+.list-message.success { background: var(--jg-color-bg-success-soft); color: var(--jg-color-success); }
+.list-message.danger { background: var(--jg-color-bg-danger-soft); color: var(--jg-color-danger); }
+.package-confirm-text { margin: 0; color: var(--jg-color-text-secondary); }
+.package-error { margin-top: var(--jg-space-sm); }
 
 @container jg-page (max-width: 840px) {
-  .rule-strip,
-  .filter-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .filter-field.keyword {
-    grid-column: span 2;
-  }
+  .ledger-panel { display: none; }
+  .record-cards { display: grid; gap: 10px; min-width: 0; }
 }
 
 @container jg-page (max-width: 620px) {
-  .page-head {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--jg-space-md);
-  }
-
-  .rule-strip,
-  .filter-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-field.keyword {
-    grid-column: auto;
-  }
+  .archive-kpi-strip { gap: 8px 16px; }
+  .archive-rules-toggle { margin-inline-start: 0; width: 100%; }
+  .archive-rules-body { left: 0; right: auto; }
 }
 </style>

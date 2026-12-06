@@ -24,6 +24,7 @@ const router = useRouter();
 const loading = ref(false);
 const loadError = ref("");
 const projectError = ref("");
+const mobileFiltersOpen = ref(false);
 const rows = ref<SpotProcurementPaymentListItemReadModel[]>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const activeView = ref<SpotPaymentWorkbenchView>("mine");
@@ -180,7 +181,6 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
   <section class="spot-payment-workbench jg-responsive-ledger">
     <BusinessPageHeader
       title="零星材料付款工作台"
-      description="先完成待办，再查询全部付款申请。"
     >
       <template #actions>
         <t-button
@@ -203,9 +203,19 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       @open-detail="openDetail"
     />
 
+    <t-button
+      class="mobile-filters-toggle"
+      variant="outline"
+      :aria-expanded="mobileFiltersOpen"
+      aria-controls="spot-payment-filters"
+      @click="mobileFiltersOpen = !mobileFiltersOpen"
+    >
+      {{ mobileFiltersOpen ? "收起筛选" : "筛选" }}
+    </t-button>
     <BusinessTableToolbar
+      id="spot-payment-filters"
+      :class="{ 'payment-filters--collapsed': !mobileFiltersOpen }"
       title="付款申请筛选"
-      description="按项目、付款状态或编号与商户关键词查找当前视图。"
       appearance="plain"
     >
       <template #actions>
@@ -288,12 +298,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       />
 
       <header class="section-heading">
-        <div>
-          <h2 id="spot-payment-table-title">
-            付款申请
-          </h2>
-          <p>工作台只保留六个核心信息组，完整财务事实在付款详情中查看。</p>
-        </div>
+        <h2 id="spot-payment-table-title">
+          付款申请
+        </h2>
         <span>当前返回 {{ rows.length }} / {{ listMeta.limit || "—" }} 条</span>
       </header>
       <t-alert
@@ -390,22 +397,22 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
   color: var(--jg-color-text-primary);
 }
 
+.mobile-filters-toggle { display: none; }
+
 .amount-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  gap: var(--jg-space-sm);
 }
 
 .amount-summary > div {
   display: grid;
   gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
-  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.amount-summary > div:last-child {
-  border-right: 0;
+  min-width: 0;
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
 }
 
 .amount-summary span,
@@ -419,6 +426,8 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 
 .amount-summary strong {
   font-size: var(--jg-font-size-section-title);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .section-heading {
@@ -469,23 +478,15 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .amount-summary > div:nth-child(2) {
-    border-right: 0;
-  }
-
   .section-heading {
     align-items: flex-start;
     flex-direction: column;
   }
 }
 
-@media (max-width: 560px) {
-  .amount-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .amount-summary > div {
-    border-right: 0;
-  }
+@media (max-width: 720px) {
+  .mobile-filters-toggle { display: inline-flex; justify-self: start; }
+  .payment-filters--collapsed { display: none; }
+  .filter-field { flex: 1 1 100%; min-width: 0; }
 }
 </style>

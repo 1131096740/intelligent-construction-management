@@ -14,7 +14,7 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
 
 <template>
   <section class="spot-entry-history" aria-label="采购申请提交记录">
-    <h3>提交冻结记录</h3>
+    <h3>历史提交记录</h3>
     <t-alert theme="info" message="以下内容来自提交时冻结的填写定义与业务值，不随当前规则变化。" />
     <p v-if="!snapshots.length">暂无提交记录；保存草稿不等于提交审批。</p>
     <article
@@ -22,7 +22,7 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
       :key="`${snapshot.sceneKey}-${snapshot.versionNo}-${snapshot.lineNumber ?? 'header'}-${snapshot.revision}`"
     >
       <h4>V{{ snapshot.versionNo }} {{ snapshot.lineNumber === null ? "申请表头" : `材料明细第 ${snapshot.lineNumber} 行` }}</h4>
-      <p>冻结时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
+      <p>提交时间：{{ new Date(snapshot.frozenAt).toLocaleString('zh-CN', { hour12: false }) }}</p>
       <dl>
         <div v-for="field in snapshot.definitionSnapshot.fields" :key="field.key">
           <dt>{{ field.label }}</dt><dd>{{ displayValue(field, snapshot.valuesSnapshot) }}</dd>

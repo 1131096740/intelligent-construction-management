@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import CashRestrictionEntryActions from "../necessary-expense-reserves/components/CashRestrictionEntryActions.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -114,6 +117,45 @@ const rows = computed(() => disputes.value.flatMap((dispute) => dispute.entries.
   disputeKind: dispute.disputeKind,
   actions: projectFundDisputeActions(entry, capabilities.value)
 }))));
+const selectedEntryId = ref("");
+const selectedDetail = ref<HTMLElement>();
+const selectedRow = computed(() => rows.value.find((row) => row.id === selectedEntryId.value));
+const selectedSubject = computed(() => disputes.value.find((item) => item.id === selectedRow.value?.disputeId));
+const holderName = computed(() => {
+  const subject = selectedSubject.value;
+  if (!subject) return "未显示";
+  if (subject.fundHolderKind === "construction_enterprise") {
+    const holder = profile.value?.constructionEnterprise;
+    return holder?.businessPartyVersionId === subject.fundHolderId ? holder.name : "施工企业（原档案）";
+  }
+  return profile.value?.participatingCompanies.find((company) => company.companyEntityId === subject.fundHolderId)?.companyName ??
+    "参与公司（原档案）";
+});
+const mobileCards = computed(() => rows.value.map((row) => ({
+  id: row.id,
+  title: row.disputeSummary,
+  code: row.businessCode,
+  meta: row.counterpartyNameSnapshot,
+  status: projectFundDisputeStatusLabels[row.status],
+  amount: `¥${centsTextToYuanText(row.amountCents)}`,
+  nextAction: "查看事项"
+})));
+
+async function selectEntry(id: string) {
+  selectedEntryId.value = id;
+  await nextTick();
+  selectedDetail.value?.focus();
+}
+
+function selectEntryAction(
+  row: typeof rows.value[number],
+  action: "edit" | "increase" | "submit" | "attest" | "confirm" | "return"
+) {
+  if (action === "edit") openEdit(row);
+  else if (action === "increase") openIncrease(disputes.value.find((item) => item.id === row.disputeId)!);
+  else openAction(row, action);
+}
+
 const actionTitle = computed(() => ({
   submit: "提交一般争议资金",
   attest: "见证一般争议资金",
@@ -121,20 +163,20 @@ const actionTitle = computed(() => ({
   return: "退回一般争议资金"
 }[pendingAction.value]));
 const actionDescription = computed(() => ({
-  submit: "提交会冻结当前金额、依据、业务发生日和证据哈希，后续见证与确认必须引用同一指纹。",
+  submit: "提交后会锁定本次金额、依据、业务日期和附件，后续复核确认将以本次内容为准。",
   attest: "项目经理或合同总监见证争议、实际持有主体和金额依据真实存在；见证人必须与准备人不同。",
   confirm: "财务总监确认后将同事务追加正式现金限制分录，但不会形成成本、应付或资金移动。",
-  return: "退回会保留当前版本和审计轨迹，财务修订后可重新提交。"
+  return: "退回后会保留本次修改记录，财务修改后可重新提交。"
 }[pendingAction.value]));
 
 const columns = [
   { colKey: "businessCode", title: "业务编号", minWidth: 150 },
   { colKey: "counterpartyNameSnapshot", title: "争议相对方", minWidth: 220 },
-  { colKey: "entryKind", title: "变化类型", width: 120 },
-  { colKey: "amountCents", title: "金额（元）", width: 130 },
-  { colKey: "occurredAt", title: "业务发生日", width: 130 },
-  { colKey: "status", title: "状态", minWidth: 150 },
-  { colKey: "actions", title: "操作", minWidth: 260 }
+  { colKey: "entryKind", title: "变化类型", width: 112 },
+  { colKey: "amountCents", title: "金额（元）", width: 136, align: "right" as const },
+  { colKey: "occurredAt", title: "业务发生日", width: 120 },
+  { colKey: "status", title: "状态", minWidth: 120 },
+  { colKey: "actions", title: "操作", minWidth: 240 }
 ];
 
 onMounted(loadInitial);
@@ -164,6 +206,10 @@ async function loadWorkbench() {
 }
 
 async function changeProject() {
+  selectedEntryId.value = "";
+  disputes.value = [];
+  profile.value = null;
+  capabilities.value = { ...emptyCapabilities };
   loading.value = true;
   errorMessage.value = "";
   try {
@@ -439,20 +485,19 @@ async function sha256File(file: File) {
 </script>
 
 <template>
-  <section class="dispute-workbench">
-    <header class="page-head">
-      <div>
-        <span class="eyebrow">项目现金限制来源</span>
-        <h1>一般争议资金工作台</h1>
-        <p>只保留当前可分配现金，不形成成本、应付或资金移动。</p>
-      </div>
-      <t-button
-        v-if="capabilities.prepare"
-        @click="openCreate"
-      >
-        建立争议资金
-      </t-button>
-    </header>
+  <section class="dispute-workbench jg-responsive-ledger">
+    <BusinessPageHeader title="争议冻结资金">
+      <template #actions>
+        <details class="restriction-rules-toggle">
+          <summary>办理与附件说明</summary>
+          <div class="restriction-rules-body">
+            <p>按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。</p>
+            <p>A级或B级真实依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。</p>
+          </div>
+        </details>
+        <t-button v-if="capabilities.prepare" theme="primary" @click="openCreate">建立争议资金</t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -462,103 +507,97 @@ async function sha256File(file: File) {
       :close="false"
     />
 
-    <t-card
-      class="panel"
-      :bordered="false"
-    >
-      <div class="project-filter">
-        <span>当前项目</span>
-        <t-select
-          v-model="selectedProjectId"
-          :options="projectOptions"
-          :loading="loading"
-          @change="changeProject"
-        />
+    <section class="jg-ledger-card restriction-ledger-card">
+      <div class="jg-ledger-card__toolbar restriction-toolbar">
+        <div class="restriction-filters">
+          <label class="project-filter">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="selectedProjectId"
+              :options="projectOptions"
+              :loading="loading"
+              :disabled="loading || submitting"
+              placeholder="选择授权项目"
+              @change="changeProject"
+            />
+          </label>
+          <span class="restriction-summary">共 {{ rows.length }} 笔争议分录</span>
+        </div>
       </div>
-      <t-alert
-        theme="info"
-        :close="false"
-        message="A级或B级真实依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。"
-      />
-    </t-card>
 
-    <t-card
-      class="panel"
-      :bordered="false"
-      title="争议事项与追加分录"
-    >
-      <t-table
-        :data="rows"
-        :columns="columns"
-        row-key="id"
-        :loading="loading"
-      >
-        <template #entryKind="{ row }">
-          {{ projectFundDisputeEntryKindLabels[row.entryKind as keyof typeof projectFundDisputeEntryKindLabels] }}
-        </template>
-        <template #amountCents="{ row }">
-          ¥{{ centsTextToYuanText(row.amountCents) }}
-        </template>
-        <template #status="{ row }">
-          <t-tag :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'">
-            {{ projectFundDisputeStatusLabels[row.status as keyof typeof projectFundDisputeStatusLabels] }}
-          </t-tag>
-        </template>
-        <template #actions="{ row }">
-          <div class="row-actions">
-            <t-button
-              v-if="row.actions.edit"
+      <div class="jg-table-region desktop-table">
+        <t-table
+          :data="rows"
+          :columns="columns"
+          row-key="id"
+          size="small"
+          hover
+          :loading="loading"
+          empty="暂无争议分录"
+        >
+          <template #businessCode="{ row }">
+            <span class="jg-mono-code">{{ row.businessCode }}</span>
+          </template>
+          <template #entryKind="{ row }">
+            {{ projectFundDisputeEntryKindLabels[row.entryKind as keyof typeof projectFundDisputeEntryKindLabels] }}
+          </template>
+          <template #amountCents="{ row }">
+            <span class="jg-amount">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+          </template>
+          <template #status="{ row }">
+            <t-tag
               size="small"
-              variant="text"
-              @click="openEdit(row)"
+              variant="light"
+              :theme="row.status === 'confirmed' ? 'success' : row.status === 'returned' ? 'danger' : 'warning'"
             >
-              修改草稿
-            </t-button>
-            <t-button
-              v-if="row.actions.submit"
-              size="small"
-              variant="text"
-              @click="openAction(row, 'submit')"
-            >
-              提交
-            </t-button>
-            <t-button
-              v-if="row.actions.attest"
-              size="small"
-              variant="text"
-              @click="openAction(row, 'attest')"
-            >
-              独立见证
-            </t-button>
-            <t-button
-              v-if="row.actions.confirm"
-              size="small"
-              variant="text"
-              @click="openAction(row, 'confirm')"
-            >
-              财务确认
-            </t-button>
-            <t-button
-              v-if="row.actions.return"
-              size="small"
-              variant="text"
-              theme="danger"
-              @click="openAction(row, 'return')"
-            >
-              退回
-            </t-button>
-            <t-button
-              v-if="row.status === 'confirmed' && capabilities.prepare"
-              size="small"
-              variant="text"
-              @click="openIncrease(disputes.find((item) => item.id === row.disputeId)!)"
-            >
-              追加变化
-            </t-button>
-          </div>
-        </template>
-      </t-table>
-    </t-card>
+              {{ projectFundDisputeStatusLabels[row.status as keyof typeof projectFundDisputeStatusLabels] }}
+            </t-tag>
+          </template>
+          <template #actions="{ row }">
+            <CashRestrictionEntryActions
+              :actions="row.actions"
+              :can-append="row.status === 'confirmed' && capabilities.prepare"
+              witness-label="独立见证"
+              @select="(action) => selectEntryAction(row, action)"
+            />
+          </template>
+        </t-table>
+      </div>
+      <div class="restriction-mobile-wrap">
+        <BusinessMobileCards
+          :items="mobileCards"
+          :loading="loading"
+          empty-text="暂无争议分录"
+          @open="selectEntry"
+        />
+        <section
+          v-if="selectedRow"
+          ref="selectedDetail"
+          class="mobile-entry-detail"
+          tabindex="-1"
+          aria-label="资金与证据"
+        >
+          <h2>资金与证据</h2>
+          <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
+          <dl>
+            <div><dt>分录金额（元）</dt><dd>¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
+            <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
+            <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
+            <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+            <div><dt>证据等级</dt><dd>{{ selectedRow.evidenceLevel }} 级</dd></div>
+            <div><dt>确认时间</dt><dd>{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
+          </dl>
+          <CashRestrictionEntryActions
+            :actions="selectedRow.actions"
+            size="medium"
+            :can-append="selectedRow.status === 'confirmed' && capabilities.prepare"
+            witness-label="独立见证"
+            @select="(action) => selectedRow && selectEntryAction(selectedRow, action)"
+          />
+        </section>
+      </div>
+    </section>
 
     <t-dialog
       v-model:visible="draftVisible"
@@ -643,7 +682,7 @@ async function sha256File(file: File) {
         <t-form-item label="依据类型">
           <t-input v-model="draft.basisKind" />
         </t-form-item>
-        <t-form-item label="依据业务编号（无编号时留空，使用文件哈希）">
+        <t-form-item label="关联业务单号（没有可留空，以所传附件为准）">
           <t-input v-model="draft.basisBusinessIdOrEvidenceSha256" />
         </t-form-item>
         <t-form-item label="外部案号或内部依据编号">
@@ -681,56 +720,113 @@ async function sha256File(file: File) {
 </template>
 
 <style scoped>
-.dispute-workbench,
-.draft-form,
-.panel {
-  display: grid;
-  gap: var(--jg-space-lg);
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .dispute-workbench {
-  gap: var(--jg-space-xl);
-}
-
-.page-head,
-.row-actions,
-.project-filter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: var(--jg-space-md);
 }
 
-.page-head h1,
-.page-head p {
+.draft-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.restriction-rules-toggle {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.restriction-rules-toggle summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.restriction-rules-body {
+  margin-top: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.restriction-rules-body p {
   margin: 0;
 }
 
-.eyebrow,
-.project-filter > span {
+.restriction-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
-.project-filter :deep(.t-select__wrap) {
-  width: 100%;
-}
-
-.row-actions {
-  justify-content: flex-start;
+.restriction-toolbar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
 }
 
-@media (max-width: 768px) {
-  .page-head,
-  .project-filter {
-    align-items: stretch;
-    flex-direction: column;
-  }
+.restriction-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
-  .project-filter :deep(.t-select__wrap) {
-    min-width: 0;
-    width: 100%;
-  }
+.project-filter {
+  width: 280px;
+  max-width: 100%;
+}
+
+.restriction-summary {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.restriction-mobile-wrap {
+  display: none;
+}
+
+.mobile-entry-detail { display: none; }
+.mobile-entry-detail h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
+.mobile-entry-detail p { margin: 0; color: var(--jg-color-text-secondary); }
+.mobile-entry-detail dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-sm);
+  margin: 0;
+}
+.mobile-entry-detail dl > div {
+  padding: var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+}
+.mobile-entry-detail dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.mobile-entry-detail dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .project-filter { width: 100%; }
+  .desktop-table { display: none; }
+  .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }
+  .mobile-entry-detail { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
+  .draft-form { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

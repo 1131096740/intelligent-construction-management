@@ -23,39 +23,62 @@ import {
   writePersonalTablePreferences,
   type PersonalTableSort
 } from "../../app/personal-table-preferences";
-import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import ExpenseClaimCreateDrawer from "./components/ExpenseClaimCreateDrawer.vue";
 
-const view = ref<ExpenseClaimWorkbenchView>("all");
 const router = useRouter();
 const auth = useAuthStore();
+
+interface ExpenseLedgerPosition {
+  userId: string;
+  claimId: string;
+  query: ExpenseClaimLedgerQuery;
+  sort: PersonalTableSort | null;
+  filtersExpanded: boolean;
+}
+
+const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLedgerPosition | undefined;
+const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
+const returnQuery = returnPosition?.query;
+const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
+const results = ref<HTMLElement | null>(null);
+const mobileResults = ref<HTMLElement | null>(null);
+const searchField = ref<HTMLElement | null>(null);
+let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<ExpenseClaimLedgerRow[]>([]);
 const createVisible = ref(false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
-const currentPage = ref(1);
+const currentPage = ref(returnQuery?.page ?? 1);
 const pageSize = 20;
 const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, knownAmountRows: 0 });
-const projectId = ref("");
-const dateFrom = ref("");
-const dateTo = ref("");
-const keyword = ref("");
-const status = ref("");
-const tableSort = ref<PersonalTableSort | null>(null);
+const summaryItems = computed(() => [
+  { label: "当前记录", value: `${summary.value.total} 条` },
+  { label: "草稿", value: `${summary.value.drafts} 条` },
+  { label: "审批中", value: `${summary.value.inProgress} 条` },
+  { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds} 条`, tone: "primary" as const }
+]);
+const projectId = ref(returnQuery?.projectId ?? "");
+const dateFrom = ref(returnQuery?.dateFrom ?? "");
+const dateTo = ref(returnQuery?.dateTo ?? "");
+const keyword = ref(returnQuery?.keyword ?? "");
+const status = ref(returnQuery?.status ?? "");
+const tableSort = ref<PersonalTableSort | null>(returnPosition?.sort ?? null);
+const filtersExpanded = ref(returnPosition?.filtersExpanded ?? false);
 const showColumnSettings = ref(false);
 const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 let latestRequest = 0;
+let displayedPosition: Pick<ExpenseLedgerPosition, "query" | "sort"> | undefined;
 
-const viewOptions = [
-  { label: "全部", value: "all" },
+const viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }> = [
+  { label: "当前", value: "all" },
   { label: "我的草稿", value: "drafts" },
   { label: "审批中", value: "in_progress" },
   { label: "待付款 / 待冲销", value: "pending_funds" }
@@ -117,7 +140,10 @@ const orderedColumns = computed(() => {
 
 const visibleTableColumns = computed(() => {
   const visible = new Set(preferences.value.visibleColumnKeys);
-  return orderedColumns.value.filter((column) => visible.has(String(column.colKey)));
+  return [
+    ...orderedColumns.value.filter((column) => visible.has(String(column.colKey))),
+    { colKey: "operation", title: "操作", width: 96, align: "left" as const, fixed: "right" as const }
+  ];
 });
 
 const visibleColumnOptions = computed(() =>
@@ -155,6 +181,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   amount: `申请 ${displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents)}`,
   facts: [
     { label: "报销单位", value: row.companyName },
+    { label: "报销人 / 借款人", value: row.applicantName },
     { label: "收款对象", value: row.payeeName }
   ],
   nextAction: row.status === "draft" && row.claimType !== "loan" ? "继续填写" : "查看办理进度"
@@ -183,11 +210,22 @@ function dateTime(value: string) {
   return value.replace("T", " ").slice(0, 16);
 }
 
-function openDetail(claimId: string) { void router.push(`/费用与报销/${encodeURIComponent(claimId)}`); }
+function openDetail(claimId: string) {
+  if (auth.user?.id) {
+    const expenseLedgerPosition: ExpenseLedgerPosition = {
+      userId: auth.user.id,
+      claimId,
+      query: displayedPosition?.query ?? queryParams(),
+      sort: displayedPosition ? displayedPosition.sort : tableSort.value,
+      filtersExpanded: filtersExpanded.value
+    };
+    window.history.replaceState({ ...window.history.state, expenseLedgerPosition }, "");
+  }
+  void router.push(`/费用与报销/${encodeURIComponent(claimId)}`);
+}
 
 function created(claim: { id: string }) {
-  void loadWorkbench();
-  void router.push(`/费用与报销/${encodeURIComponent(claim.id)}`);
+  openDetail(claim.id);
 }
 
 function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
@@ -208,21 +246,40 @@ function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
 
 async function loadWorkbench(page = 1) {
   const request = ++latestRequest;
+  const query = queryParams(page);
+  const sort = tableSort.value;
   loading.value = true;
   loadError.value = "";
   try {
-    const result = await fetchExpenseClaimLedger(queryParams(page));
+    const result = await fetchExpenseClaimLedger(query);
     if (request !== latestRequest) return;
+    const lastPage = Math.max(1, result.pagination.totalPages);
+    if (page > lastPage) {
+      await loadWorkbench(lastPage);
+      return;
+    }
     rows.value = result.rows;
     total.value = result.pagination.total;
     currentPage.value = result.pagination.page;
     summary.value = result.summary;
+    displayedPosition = { query: { ...query, page: result.pagination.page }, sort };
   } catch (error) {
     if (request !== latestRequest) return;
     loadError.value = formatUnknownApiError(error, "费用与报销台账读取失败");
   } finally {
     if (request === latestRequest) loading.value = false;
   }
+  if (request !== latestRequest || !pendingReturnFocus || loadError.value) return;
+  // The router focuses main content first after navigation.
+  await new Promise<void>((ready) => window.setTimeout(ready, 0));
+  if (request !== latestRequest) return;
+  const rowLink = Array.from(results.value?.querySelectorAll<HTMLElement>("[data-expense-claim-id]") ?? [])
+    .find(link => link.dataset.expenseClaimId === pendingReturnFocus && link.getClientRects().length);
+  const rowIndex = rows.value.findIndex(row => row.id === pendingReturnFocus);
+  const mobileAction = rowIndex === -1 ? undefined : mobileResults.value?.querySelectorAll("article button")[rowIndex];
+  pendingReturnFocus = undefined;
+  (rowLink ?? (mobileAction instanceof HTMLElement && mobileAction.getClientRects().length ? mobileAction : undefined)
+    ?? searchField.value?.querySelector("input"))?.focus();
 }
 
 function resetFilters() {
@@ -277,8 +334,10 @@ function loadPreferences() {
     columnOrder: normalizeColumnOrder(saved.columnOrder, allColumnKeys),
     columnWidths: normalizeColumnWidths(saved.columnWidths, allColumnKeys)
   };
-  tableSort.value = saved.sort;
-  if (saved.query && !keyword.value) keyword.value = saved.query;
+  if (!returnPosition) {
+    tableSort.value = saved.sort;
+    if (saved.query && !keyword.value) keyword.value = saved.query;
+  }
 }
 
 function getStorage(): Storage | null {
@@ -308,7 +367,7 @@ async function confirmExport() {
 watch(view, () => void loadWorkbench(1));
 watch(preferenceKey, loadPreferences, { immediate: true });
 onMounted(async () => {
-  void loadWorkbench();
+  void loadWorkbench(currentPage.value);
   try {
     projects.value = await fetchProjects();
   } catch {
@@ -320,190 +379,260 @@ onMounted(async () => {
 <template>
   <JgWorkbenchShell
     class="jg-responsive-ledger expense-claim-workbench"
-    title="费用与报销台账"
-    description="财务、综合、公司领导与项目经理可按项目查询费用报销；普通员工仍只见本人申请、经办及参与审批的记录。列表与导出同一可见范围。"
+    title="费用与报销工作台"
   >
     <template #actions>
       <t-button
-        theme="primary"
-        @click="createVisible = true"
-      >
-        新建费用申请
-      </t-button>
-      <t-button
         variant="outline"
-        :loading="loading"
-        @click="loadWorkbench()"
-      >
-        刷新数据
-      </t-button>
-      <t-button
-        variant="outline"
+        size="small"
         @click="showExport = true"
       >
         导出当前筛选
       </t-button>
+      <t-button
+        theme="primary"
+        size="small"
+        @click="createVisible = true"
+      >
+        新建费用申请
+      </t-button>
     </template>
 
-    <template #filters>
-      <JgFilterBar
-        title="台账筛选"
-        description="项目、日期、状态和关键字由服务端按当前账号可见范围筛选。"
-      >
-        <label class="expense-claim-workbench__filter-field">
-          <span>办理视图</span>
-          <t-select
-            v-model="view"
-            :options="viewOptions"
+    <section class="jg-ledger-card expense-ledger-card">
+      <div class="jg-ledger-card__tabs expense-ledger-card__head">
+        <div
+          class="expense-claim-workbench__views"
+          role="group"
+          aria-label="办理视图"
+        >
+          <t-button
+            v-for="option in viewOptions"
+            :key="option.value"
+            variant="text"
+            size="small"
+            :class="['expense-view-tab', { 'expense-view-tab--active': view === option.value }]"
+            :aria-pressed="view === option.value"
             :disabled="loading"
-          />
-        </label>
-        <label class="expense-claim-workbench__filter-field">
-          <span>项目或使用单位</span>
-          <t-select
-            v-model="projectId"
-            :options="[{ label: '全部', value: '' }, ...projects.map((project) => ({ label: project.name, value: project.id }))]"
-          />
-        </label>
-        <label class="expense-claim-workbench__filter-field">
-          <span>开始日期</span>
-          <t-date-picker
-            v-model="dateFrom"
-            value-type="YYYY-MM-DD"
-            clearable
-          />
-        </label>
-        <label class="expense-claim-workbench__filter-field">
-          <span>结束日期</span>
-          <t-date-picker
-            v-model="dateTo"
-            value-type="YYYY-MM-DD"
-            clearable
-          />
-        </label>
-        <label class="expense-claim-workbench__filter-field">
-          <span>状态</span>
-          <t-select
-            v-model="status"
-            :options="statusOptions"
-          />
-        </label>
-        <label class="expense-claim-workbench__filter-field">
-          <span>关键词</span>
-          <t-input
-            v-model="keyword"
-            clearable
-            placeholder="编号、事由、报销人、收款对象"
-            @enter="loadWorkbench(1)"
-          />
-        </label>
-        <t-button
-          :loading="loading"
-          @click="loadWorkbench(1)"
+            @click="view = option.value"
+          >
+            {{ option.label }}
+          </t-button>
+        </div>
+        <div
+          class="expense-metrics-inline"
+          aria-label="费用申请概览"
         >
-          查询
-        </t-button>
-        <t-button
-          variant="text"
-          @click="resetFilters"
-        >
-          重置筛选
-        </t-button>
-        <t-button
-          variant="text"
-          @click="showColumnSettings = !showColumnSettings"
-        >
-          {{ showColumnSettings ? "收起列设置" : "列设置" }}
-        </t-button>
-      </JgFilterBar>
-      <LedgerColumnSettings
-        v-if="showColumnSettings"
-        :columns="visibleColumnOptions"
-        :visible-column-keys="preferences.visibleColumnKeys"
-        :column-order="preferences.columnOrder"
-        :column-widths="preferences.columnWidths"
-        @update:visible-column-keys="onColumnsChange"
-        @update:column-order="onColumnOrderChange"
-        @update:column-widths="onColumnWidthsChange"
-      />
-    </template>
-
-    <template #summary>
-      <t-card
-        class="expense-claim-workbench__summary"
-        :bordered="true"
-      >
-        <span>当前 {{ summary.total }} 条</span>
-        <span>草稿 {{ summary.drafts }} 条</span>
-        <span>审批中 {{ summary.inProgress }} 条</span>
-        <strong>待付款 / 待冲销 {{ summary.pendingFunds }} 条</strong>
-      </t-card>
-    </template>
-
-    <JgResultState
-      :loading="loading"
-      :has-results="rows.length > 0"
-      :error="loadError"
-      empty-title="当前条件下暂无费用申请"
-      empty-description="可以调整筛选条件；新建费用报销和借款进入本台账。"
-      @retry="loadWorkbench()"
-    >
-      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="visibleTableColumns"
-          :data="rows"
-          :loading="loading"
-          :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
-          horizontal-scroll-affixed-bottom
-          @sort-change="onSortChange"
-        >
-          <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="openDetail(row.id)"
-            >
-              {{ row.code }}
-            </t-link>
-          </template>
-          <template #claimTypeLabel="{ row }">
-            {{ claimTypeLabel(row.claimType) }}
-          </template>
-          <template #requestedAmount="{ row }">
-            {{ displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents) }}
-          </template>
-          <template #settledAmount="{ row }">
-            {{ settledAmount(row) }}
-          </template>
-          <template #outstandingAmount="{ row }">
-            {{ outstandingAmount(row) }}
-          </template>
-          <template #statusLabel="{ row }">
-            <JgStatusTag
-              :label="row.statusLabel"
-              :tone="statusTone(row.status)"
-            />
-          </template>
-          <template #updatedAt="{ row }">
-            {{ dateTime(row.updatedAt) }}
-          </template>
-        </t-table>
+          <span
+            v-for="item in summaryItems"
+            :key="item.label"
+            class="expense-metric-chip"
+          >
+            <span>{{ item.label }}</span>
+            <strong :class="item.tone ? `tone-${item.tone}` : ''">{{ item.value }}</strong>
+          </span>
+        </div>
       </div>
-      <BusinessMobileCards
-        :items="mobileRows"
+
+      <div class="jg-ledger-card__toolbar expense-ledger-toolbar">
+        <div class="expense-claim-workbench__toolbar-row">
+          <div class="expense-claim-workbench__quick-filters">
+            <label class="expense-claim-workbench__filter-field expense-claim-workbench__filter-field--project">
+              <span class="sr-only">项目或使用单位</span>
+              <t-select
+                v-model="projectId"
+                :options="[{ label: '全部项目或使用单位', value: '' }, ...projects.map((project) => ({ label: project.name, value: project.id }))]"
+              />
+            </label>
+            <label
+              ref="searchField"
+              class="expense-claim-workbench__filter-field expense-claim-workbench__filter-field--keyword"
+            >
+              <span class="sr-only">关键词</span>
+              <t-input
+                v-model="keyword"
+                aria-label="关键词"
+                clearable
+                placeholder="编号、事由、报销人、收款对象"
+                @enter="loadWorkbench(1)"
+              />
+            </label>
+          </div>
+          <div class="expense-claim-workbench__filter-actions">
+            <t-button
+              variant="outline"
+              size="small"
+              :loading="loading"
+              @click="loadWorkbench(1)"
+            >
+              查询
+            </t-button>
+            <t-button
+              variant="outline"
+              size="small"
+              :aria-expanded="filtersExpanded"
+              aria-controls="expense-ledger-advanced-filters"
+              @click="filtersExpanded = !filtersExpanded"
+            >
+              {{ filtersExpanded ? "收起筛选" : "更多筛选" }}
+            </t-button>
+            <t-button
+              variant="text"
+              size="small"
+              :aria-expanded="showColumnSettings"
+              @click="showColumnSettings = !showColumnSettings"
+            >
+              {{ showColumnSettings ? "收起列设置" : "列设置" }}
+            </t-button>
+            <t-button
+              v-if="filtersExpanded || keyword || projectId || status || dateFrom || dateTo"
+              variant="text"
+              size="small"
+              @click="resetFilters"
+            >
+              重置筛选
+            </t-button>
+          </div>
+        </div>
+        <div
+          v-show="filtersExpanded"
+          id="expense-ledger-advanced-filters"
+          class="expense-claim-workbench__advanced-filters"
+        >
+          <label class="expense-claim-workbench__filter-field">
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="dateFrom"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+          <label class="expense-claim-workbench__filter-field">
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="dateTo"
+              value-type="YYYY-MM-DD"
+              clearable
+            />
+          </label>
+          <label class="expense-claim-workbench__filter-field">
+            <span>状态</span>
+            <t-select
+              v-model="status"
+              aria-label="状态"
+              :options="statusOptions"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div
+        v-if="showColumnSettings"
+        class="expense-column-panel"
+      >
+        <LedgerColumnSettings
+          :columns="visibleColumnOptions"
+          :visible-column-keys="preferences.visibleColumnKeys"
+          :column-order="preferences.columnOrder"
+          :column-widths="preferences.columnWidths"
+          @update:visible-column-keys="onColumnsChange"
+          @update:column-order="onColumnOrderChange"
+          @update:column-widths="onColumnWidthsChange"
+        />
+      </div>
+
+      <JgResultState
         :loading="loading"
-        @open="openDetail"
-      />
-      <t-pagination
-        v-if="total > pageSize"
-        :current="currentPage"
-        :page-size="pageSize"
-        :total="total"
-        @current-change="loadWorkbench"
-      />
-    </JgResultState>
+        :has-results="rows.length > 0"
+        :error="loadError"
+        empty-title="当前条件下暂无费用申请"
+        empty-description="可调整筛选条件；新建费用报销和借款进入本台账。"
+        @retry="loadWorkbench(currentPage)"
+      >
+        <div
+          ref="results"
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        >
+          <t-table
+            row-key="id"
+            size="small"
+            table-layout="fixed"
+            :columns="visibleTableColumns"
+            :data="rows"
+            :loading="loading"
+            :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
+            horizontal-scroll-affixed-bottom
+            @sort-change="onSortChange"
+          >
+            <template #code="{ row }">
+              <t-link
+                class="jg-mono-code"
+                :data-expense-claim-id="row.id"
+                tabindex="0"
+                :href="router.resolve(`/费用与报销/${encodeURIComponent(row.id)}`).href"
+                theme="primary"
+                @click.exact.prevent="openDetail(row.id)"
+              >
+                {{ row.code }}
+              </t-link>
+            </template>
+            <template #claimTypeLabel="{ row }">
+              {{ claimTypeLabel(row.claimType) }}
+            </template>
+            <template #requestedAmount="{ row }">
+              <span class="expense-amount expense-amount--strong">{{ displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents) }}</span>
+            </template>
+            <template #settledAmount="{ row }">
+              <span class="expense-amount">{{ settledAmount(row) }}</span>
+            </template>
+            <template #outstandingAmount="{ row }">
+              <span class="expense-amount">{{ outstandingAmount(row) }}</span>
+            </template>
+            <template #statusLabel="{ row }">
+              <JgStatusTag
+                :label="row.statusLabel"
+                :tone="statusTone(row.status)"
+              />
+            </template>
+            <template #updatedAt="{ row }">
+              <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
+            </template>
+            <template #operation="{ row }">
+              <t-space size="small">
+                <t-link
+                  theme="primary"
+                  hover="color"
+                  @click="openDetail(row.id)"
+                >
+                  查看详情
+                </t-link>
+              </t-space>
+            </template>
+          </t-table>
+        </div>
+        <div
+          ref="mobileResults"
+          class="jg-mobile-record-list expense-mobile-wrap"
+        >
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openDetail"
+          />
+        </div>
+      </JgResultState>
+
+      <footer class="jg-ledger-card__footer expense-ledger-footer">
+        <span>共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
+        <t-pagination
+          v-if="total > pageSize"
+          size="small"
+          :current="currentPage"
+          :page-size="pageSize"
+          :total="total"
+          @current-change="loadWorkbench"
+        />
+      </footer>
+    </section>
 
     <p
       v-if="exportError"
@@ -532,36 +661,188 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.expense-ledger-card__head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.expense-claim-workbench__views {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+.expense-view-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.expense-view-tab--active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.expense-view-tab--active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+
+.expense-metrics-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+
+.expense-metric-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  white-space: nowrap;
+}
+
+.expense-metric-chip strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-metric-chip strong.tone-primary {
+  color: var(--jg-color-brand);
+}
+
+.expense-ledger-toolbar {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.expense-claim-workbench__toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  width: 100%;
+}
+
+.expense-claim-workbench__quick-filters {
+  display: flex;
+  flex: 1 1 480px;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.expense-claim-workbench__filter-field--project {
+  flex: 0 1 220px;
+}
+
+.expense-claim-workbench__filter-field--keyword {
+  flex: 1 1 260px;
+}
+
+.expense-claim-workbench__advanced-filters {
+  display: grid;
+  align-items: end;
+  min-width: 0;
+  width: 100%;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  padding-top: var(--jg-space-xs);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
 .expense-claim-workbench__filter-field {
   display: grid;
+  min-width: 0;
   gap: var(--jg-space-xs);
-  min-width: min(100%, 200px);
-  color: var(--jg-color-text-secondary);
+  color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
 
-.expense-claim-workbench__columns {
+.expense-claim-workbench__filter-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: var(--jg-space-sm) var(--jg-space-lg);
-  padding: var(--jg-space-sm) 0;
-  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  gap: var(--jg-space-xs);
 }
 
-.expense-claim-workbench__summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-lg);
-  align-items: center;
+.expense-column-panel {
+  padding: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.expense-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.expense-ledger-card :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.expense-amount {
+  font-variant-numeric: tabular-nums;
   color: var(--jg-color-text-secondary);
 }
 
-.expense-claim-workbench__summary strong {
+.expense-amount--strong {
+  font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
+}
+
+.expense-mobile-wrap {
+  padding: var(--jg-space-sm);
+}
+
+.expense-ledger-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
 }
 
 .expense-claim-workbench__error {
   color: var(--jg-color-danger);
   font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 720px) {
+  .expense-metrics-inline {
+    display: none;
+  }
+  .expense-claim-workbench__filter-field--project,
+  .expense-claim-workbench__filter-field--keyword {
+    flex-basis: 100%;
+  }
 }
 </style>

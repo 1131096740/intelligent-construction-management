@@ -196,6 +196,7 @@ const responsiveRootClassByType = {
   ledger: "jg-responsive-ledger",
   workspace: "jg-responsive-workspace",
   flow: "jg-responsive-flow",
+  review: "jg-responsive-review",
   detail: "jg-responsive-detail"
 };
 

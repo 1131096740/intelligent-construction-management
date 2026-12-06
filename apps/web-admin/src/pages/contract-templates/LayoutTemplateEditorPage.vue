@@ -1,54 +1,63 @@
 <template>
-  <section class="page jg-responsive-workspace">
-    <header class="page-head">
-      <div>
-        <h1>版式模板治理</h1>
-        <p>多人编辑时，系统会阻止覆盖他人保存的内容；更换源文件后，旧检查和旧预览自动失效。</p>
-      </div>
-      <t-space
-        v-if="currentVersion"
-        class="jg-responsive-actions"
-      >
+  <section class="layout-editor jg-responsive-workspace">
+    <BusinessPageHeader
+      :title="isCreateMode ? '上传 Word 模板' : '版式模板治理'"
+      :description="isCreateMode ? undefined : form.name"
+    >
+      <template #actions>
         <t-button
-          v-if="governance.canSubmit"
-          :disabled="!inspectionCurrent || !mappingConfirmed"
-          @click="submitCurrent"
-        >
-          提交审核
-        </t-button>
-        <t-button
-          v-if="governance.canPublish"
-          theme="primary"
-          :disabled="!canPublish"
-          @click="publishCurrent"
-        >
-          发布版式
-        </t-button>
-        <t-button
-          v-if="governance.canClone"
-          theme="primary"
-          @click="cloneCurrent"
-        >
-          复制为新草稿
-        </t-button>
-        <t-button
-          v-if="riskStopCandidateAction"
-          theme="danger"
           variant="outline"
-          :disabled="!riskStopCandidateAction.enabled || riskStopLoading"
-          :title="riskStopCandidateAction.disabledReason ?? undefined"
-          @click="openRiskStopDialog"
+          size="small"
+          @click="router.push('/合同模板库/主管维护')"
         >
-          {{ riskStopCandidateAction.label }}
+          返回维护列表
         </t-button>
-      </t-space>
-    </header>
+        <template v-if="currentVersion">
+          <t-button
+            v-if="governance.canSubmit"
+            variant="outline"
+            size="small"
+            :disabled="!inspectionCurrent || !mappingConfirmed"
+            @click="submitCurrent"
+          >
+            提交审核
+          </t-button>
+          <t-button
+            v-if="governance.canPublish"
+            theme="primary"
+            size="small"
+            :disabled="!canPublish"
+            @click="publishCurrent"
+          >
+            发布版式
+          </t-button>
+          <t-button
+            v-if="governance.canClone"
+            theme="primary"
+            size="small"
+            @click="cloneCurrent"
+          >
+            复制为新草稿
+          </t-button>
+          <t-button
+            v-if="riskStopCandidateAction"
+            theme="danger"
+            variant="outline"
+            size="small"
+            :disabled="!riskStopCandidateAction.enabled || riskStopLoading"
+            :title="riskStopCandidateAction.disabledReason ?? undefined"
+            @click="openRiskStopDialog"
+          >
+            {{ riskStopCandidateAction.label }}
+          </t-button>
+        </template>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="message"
       :theme="tone === 'success' ? 'success' : 'error'"
       :message="message"
-      class="panel"
       close
       @close="message = ''"
     />
@@ -56,7 +65,6 @@
     <t-card
       title="版式与版本"
       :bordered="true"
-      class="panel"
     >
       <div class="form-grid">
         <t-form-item label="版式名称">
@@ -144,7 +152,7 @@
         </t-button>
       </div>
       <p class="warning">
-        已发布版本不可覆盖。固定公司名称、联系人、账号等跨公司内容应改用占位符。
+        已发布版本不可覆盖。更换源文件后，旧检查和旧预览自动失效。固定公司名称、联系人、账号等跨公司内容应改用占位符。
       </p>
     </t-card>
 
@@ -165,7 +173,6 @@
     <t-card
       title="占位符参考"
       :bordered="true"
-      class="panel"
     >
       <div class="reference-list">
         <code
@@ -179,7 +186,6 @@
       v-if="currentVersion"
       title="检查与预览"
       :bordered="true"
-      class="panel"
     >
       <t-alert
         v-if="!inspectionCurrent || previewStale"
@@ -190,7 +196,7 @@
       <div class="inspection-workspace jg-workspace-scroll">
         <div class="split jg-workspace-scroll__content--compact">
           <div>
-            <t-space>
+            <t-space break-line>
               <t-button
                 :disabled="!governance.canSave"
                 @click="inspect"
@@ -207,18 +213,15 @@
             <p class="hint">
               样张使用主管输入的样例值，并绑定当前原文件、映射和修订。
             </p>
-            <t-space class="actions">
+            <t-space
+              class="actions"
+              break-line
+            >
               <t-button
                 :disabled="!governance.canSave"
                 @click="queuePreview"
               >
                 生成当前修订样张
-              </t-button>
-              <t-button
-                variant="outline"
-                @click="loadPreview"
-              >
-                刷新预览状态
               </t-button>
             </t-space>
             <PrivatePdfActions
@@ -259,6 +262,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import LayoutSourceMappingPanel from "./LayoutSourceMappingPanel.vue";
 import PrivatePdfActions from "../../components/files/PrivatePdfActions.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -870,33 +874,17 @@ function translateInspectionList(value: string) {
 </script>
 
 <style scoped>
-.page {
+.layout-editor {
+  display: grid;
+  gap: var(--jg-space-lg);
   color: var(--jg-text-strong);
 }
 
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--jg-space-lg);
-  margin-bottom: var(--jg-space-lg);
-}
-
-.page-head h1 {
-  margin: 0;
-  font-size: var(--jg-font-page-title);
-}
-
-.page-head p,
 .hint,
 .warning {
   margin: var(--jg-space-xs) 0 0;
   color: var(--jg-text-subtle);
   font-size: var(--jg-font-meta);
-}
-
-.panel {
-  margin-bottom: var(--jg-space-lg);
-  border-radius: var(--jg-radius-sm);
 }
 
 .form-grid {
@@ -925,18 +913,16 @@ function translateInspectionList(value: string) {
 
 .source-row {
   margin-top: var(--jg-space-md);
+  flex-wrap: wrap;
 }
 
 .source-row :deep(.t-upload) {
   flex: 1;
+  min-width: 0;
 }
 
 .warning {
   color: var(--jg-warning);
-}
-
-.version-lifecycle-action {
-  margin-top: var(--jg-space-md);
 }
 
 .reference-list {
@@ -957,7 +943,7 @@ code {
 
 .split {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--jg-space-lg);
 }
 
@@ -968,6 +954,7 @@ code {
   border-radius: var(--jg-radius-sm);
   background: var(--jg-bg-muted);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .actions {
@@ -983,10 +970,24 @@ code {
 }
 
 @container jg-page (max-width: 840px) {
-  .page-head,
   .form-grid {
-    display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container jg-page (max-width: 620px) {
+  .form-grid,
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split.jg-workspace-scroll__content--compact {
+    min-width: 0;
+  }
+
+  .source-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 </style>

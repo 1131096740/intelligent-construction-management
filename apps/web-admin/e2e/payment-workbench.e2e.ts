@@ -101,7 +101,7 @@ function paymentApprovalDetail(
     ],
     executionBlockMessage:
       "本次浏览器验证不登记实际付款。",
-    chainLinks: []
+    chainLinks: [{ label: "关联结算", to: "/settlements/JS-445" }]
   };
 }
 
@@ -112,19 +112,19 @@ async function mockPaymentDetailReaders(page: Page) {
     route.fulfill({ json: { available: false } }));
 }
 
-async function mockPaymentApprovalShell(page: Page) {
+async function mockPaymentApprovalShell(page: Page, role = "general_manager") {
   await mockPaymentDetailReaders(page);
   await page.route("**/api/auth/login", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
         user: {
-          id: "payment-approval-e2e-user",
+          id: `payment-${role}-e2e-user`,
           name: "付款审批验收用户",
           phone: "13900000000",
           mustChangePassword: false,
-          roleKeys: ["general_manager"],
-          globalRoleKeys: ["general_manager"]
+          roleKeys: [role],
+          globalRoleKeys: [role]
         },
         tokens: {
           accessToken: "payment-approval-e2e-access-token",
@@ -364,11 +364,13 @@ async function mockPaymentExecutionRequests(
 
 async function mockPaymentApprovalRequests(
   page: Page,
-  requests: PaymentReviewRequest[]
+  requests: PaymentReviewRequest[],
+  linkedDocuments: Parameters<typeof mockApprovalProgress>[1] = []
 ) {
   await mockApprovalProgress(page, [
     { businessType: "payment_request", businessId: "payment-review-approve", pending: true },
-    { businessType: "payment_request", businessId: "payment-review-reject", pending: true }
+    { businessType: "payment_request", businessId: "payment-review-reject", pending: true },
+    ...linkedDocuments
   ]);
   await page.route("**/api/payments/payment-review-**", async (route) => {
     const request = route.request();
@@ -633,7 +635,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
     route.fulfill({ json: {
       asOf: { businessDate: "2026-11-25", readAt: "2026-11-25T01:00:00.000Z" },
       integrity: { statusLabel: "金额完整", moneyComplete: true, notices: [] },
-      operating: { receivableCents: "0", payableCents: "0" }
+      operating: { receivableCents: "0", payableCents: "0" },
+      actualFunds: { companyProjectFundsCents: "0", companyAdvanceForProjectCents: "0" }
     } }));
 
   await page.route("**/api/auth/login", (route) =>
@@ -762,7 +765,10 @@ test("separates the payment ledger from the contract-linked creation workbench",
       contentType: "application/json",
       body: JSON.stringify({
         rows: [],
-        summary: { total: 0, pendingApproval: 0, orSign: 0, pendingPayment: 0, paid: 0 }
+        pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+        viewCounts: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        statistics: { formalRequestedAmountCents: "0", formalPaidAmountCents: "0",
+          pendingApproval: 0, pendingPayment: 0, paid: 0 }
       })
     });
   });
@@ -781,8 +787,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 
   await page.goto("/付款管理");
-  await expect(page.getByRole("heading", { name: "付款管理" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "付款台账", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "付款记录", exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("payment-ledger-1440.png"),
     fullPage: true
@@ -811,10 +817,17 @@ test("separates the payment ledger from the contract-linked creation workbench",
 
   await page.getByPlaceholder("FK-2026-007").fill("FK-E2E-001");
   await page.getByPlaceholder("请输入申请金额").fill("50000.00");
-  await page.screenshot({
-    path: testInfo.outputPath("payment-workbench-1440.png"),
-    fullPage: true
-  });
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 1024 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByPlaceholder("请输入申请金额")).toBeVisible();
+    await expect.poll(() => page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )).toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: testInfo.outputPath(`payment-workbench-${viewport.width}.png`),
+      fullPage: true
+    });
+  }
   await page.getByRole("button", { name: "创建付款申请" }).click();
 
   await expect
@@ -827,6 +840,312 @@ test("separates the payment ledger from the contract-linked creation workbench",
     requestedAmountCents: "5000000",
     settlementId: "settlement-1"
   });
+});
+
+test("财务从付款原单返回已筛选和排序的台账，并在原行移出后回到筛选", async ({ page }, testInfo) => {
+  await mockPaymentApprovalShell(page, "finance_staff");
+  await mockPaymentApprovalRequests(page, []);
+  await page.route("**/api/payment-executions/work-items", (route) => route.fulfill({
+    json: { items: [], total: 0 }
+  }));
+  await page.route("**/api/operating-projections/as-of?*", (route) => route.fulfill({
+    json: {
+      asOf: { businessDate: "2026-11-25", readAt: "2026-11-25T01:00:00.000Z" },
+      integrity: { statusLabel: "金额完整", moneyComplete: true, notices: [] },
+      operating: { receivableCents: "0", payableCents: "0" },
+      actualFunds: { companyProjectFundsCents: "0", companyAdvanceForProjectCents: "0" }
+    }
+  }));
+  await page.route("**/api/payment-executions/recorded-items", (route) => route.fulfill({
+    json: { items: [], total: 0 }
+  }));
+  await page.route("**/api/contract-relationship-ledger?*", (route) => route.fulfill({
+    json: { readAt: "2026-11-25T01:00:00.000Z", rows: [], totals: [], notice: "" }
+  }));
+
+  const firstRow = {
+    id: "finance-payment-first",
+    paymentNo: "FK-445-001",
+    project: "科技园项目",
+    projectId: "project-1",
+    contractNo: "HT-445",
+    settlementNo: "JS-445",
+    counterparty: "海川材料",
+    approvalStatus: "审批中",
+    approvalTone: "warning",
+    paymentStatus: "未付款",
+    paymentTone: "default",
+    requestedAmount: "¥500.00",
+    requestedAmountCents: "50000",
+    paidAmountCents: "0",
+    updatedAt: "2026-11-25 09:00"
+  };
+  const lastRow = { ...firstRow, id: "payment-review-approve", paymentNo: "FK-P0-APPROVE" };
+  const queries: URLSearchParams[] = [];
+  const exportQueries: URLSearchParams[] = [];
+  await page.route((url) => url.pathname === "/api/payments/ledger-export", (route) => {
+    exportQueries.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      body: "fixture workbook"
+    });
+  });
+  let visibleLastRow = true;
+  await page.route((url) => url.pathname === "/api/payments", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const number = Number(query.get("page"));
+    const filtered = query.get("keyword") === "海川材料";
+    const total = visibleLastRow ? 21 : 20;
+    return route.fulfill({
+      json: {
+        rows: number === 1 ? [firstRow] : filtered && visibleLastRow && query.get("sort") ? [lastRow] : [],
+        pagination: { page: number, pageSize: 20, total, totalPages: Math.ceil(total / 20) },
+        viewCounts: { formal_ledger: total, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        columns: [
+          { key: "paymentNo", header: "付款编号", required: true },
+          { key: "requestedAmountYuan", header: "申请金额（元）", required: true },
+          { key: "paidAmountYuan", header: "已付金额（元）", required: false }
+        ],
+        statistics: {
+          formalRequestedAmountCents: "100000", formalPaidAmountCents: "0",
+          pendingApproval: total, pendingPayment: 0, paid: 0
+        }
+      }
+    });
+  });
+
+  await loginForPaymentApproval(page);
+  await page.goto("/付款管理");
+  await expect(page.getByRole("cell", { name: firstRow.paymentNo, exact: true })).toBeVisible();
+  const keyword = page.getByPlaceholder("编号/合同/相对方");
+  await keyword.fill("海川材料");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get("keyword")).toBe("海川材料");
+  await page.getByRole("columnheader", { name: "申请金额" }).locator(".t-table__sort-icon").first().click();
+  await expect.poll(() => queries.at(-1)?.get("sort")).toMatch(/^requestedAmountCents:(asc|desc)$/);
+  const sort = queries.at(-1)?.get("sort");
+  await page.locator(".t-pagination").getByText("2", { exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: lastRow.paymentNo });
+  const detail = row.getByRole("button", { name: "查看详情" });
+  await detail.click();
+  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
+
+  await page.goBack();
+  await expect(keyword).toHaveValue("海川材料");
+  await expect(detail).toBeFocused();
+  expect(queries.at(-1)?.get("page")).toBe("2");
+  expect(queries.at(-1)?.get("sort")).toBe(sort);
+  await page.getByRole("button", { name: "导出当前筛选", exact: true }).click();
+  await expect(page.getByRole("region", { name: "导出预览" })).toContainText("已付金额（元）");
+  const downloadedExport = page.waitForEvent("download");
+  await page.getByRole("button", { name: "按当前筛选与显示列导出", exact: true }).click();
+  expect((await downloadedExport).suggestedFilename()).toBe("付款台账.xlsx");
+  expect(exportQueries.at(-1)?.get("keyword")).toBe("海川材料");
+  expect(exportQueries.at(-1)?.get("sort")).toBe(sort);
+  expect(exportQueries.at(-1)?.get("page")).toBeNull();
+  expect(exportQueries.at(-1)?.get("columns")).toContain("paidAmountYuan");
+
+  await detail.press("Enter");
+  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
+  visibleLastRow = false;
+  await page.getByRole("button", { name: "返回付款台账", exact: true }).click();
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveValue("海川材料");
+  await expect(page.getByRole("cell", { name: firstRow.paymentNo, exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(queries.at(-1)?.get("page")).toBe("1");
+  expect(queries.at(-1)?.get("sort")).toBe(sort);
+
+  for (const width of [1280, 820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoDocumentHorizontalOverflow(page);
+    const record = width === 390
+      ? page.getByRole("article", { name: firstRow.paymentNo })
+      : page.getByRole("row").filter({ hasText: firstRow.paymentNo });
+    await expect(record).toContainText("海川材料");
+    await expect(record).toContainText("¥500.00");
+    await expect(record).toContainText("¥0.00");
+    await expect(record).toContainText("未付款");
+    await expect(record.getByRole("button", { name: "查看详情" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`payment-ledger-${width}.png`) });
+  }
+});
+
+test("手机待办核对两份来源文件后批准同一付款单，财务台账读回已批待付", async ({ page, browser }, testInfo) => {
+  const approvalRequests: PaymentReviewRequest[] = [];
+  const executionWrites: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === "POST" &&
+      (pathname.startsWith("/api/payment-executions/") || pathname.endsWith("/executions"))) {
+      executionWrites.push(pathname);
+    }
+  });
+  await mockPaymentApprovalShell(page);
+  await mockPaymentApprovalRequests(page, approvalRequests, [
+    { businessType: "settlement", businessId: "JS-445" },
+    { businessType: "contract_version", businessId: "contract-version-445" }
+  ]);
+  await page.route("**/api/me/work-items", (route) => route.fulfill({
+    json: {
+      generatedAt: "2026-11-25T01:00:00.000Z",
+      visibleProjectCount: 1,
+      queues: { pending: [], blocked: [], started: [] },
+      approvalCenter: {
+        pendingApproval: [{
+          id: "pending-445", type: "approval", title: "科技园项目付款审批",
+          projectName: "科技园项目", businessCode: "FK-P0-APPROVE",
+          amountText: "¥12,345.67", currentNode: "董事长/总经理或签",
+          stayedText: "今天", canHandle: true, targetPath: "/付款管理/payment-review-approve"
+        }],
+        startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: []
+      }
+    }
+  }));
+
+  const settlementDocument = {
+    recordId: "settlement-file-record", fileId: "settlement-file",
+    fileName: "结算核对单.pdf", purpose: "结算归档件", mimeType: "application/pdf",
+    sizeBytes: 1024, statusLabel: "已归档", uploadedByName: "合同员",
+    uploadedAt: "2026-11-25T01:00:00.000Z", canDownload: true
+  };
+  await page.route("**/api/settlements/JS-445", (route) => route.fulfill({
+    json: {
+      id: "JS-445", settlementId: "settlement-445", title: "JS-445 · 关联结算",
+      meta: [{ label: "当前状态", value: "已生效", tone: "success" }],
+      baseInfo: [{ label: "结算编号", value: "JS-445" }],
+      settlementLines: [], disabledReasons: [],
+      availableActions: [{ key: "download_archive", label: "下载文件", enabled: true }],
+      archiveFiles: [settlementDocument],
+      chainLinks: [{ label: "关联合同", to: "/contracts/HT-445?versionId=contract-version-445&sourceDocument=1" }]
+    }
+  }));
+  let returnedContractVersion = "contract-version-445";
+  await page.route((url) => url.pathname === "/api/contracts/HT-445", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("versionId")).toBe("contract-version-445");
+    return route.fulfill({
+      json: {
+        id: "HT-445", contractVersionId: returnedContractVersion, title: "HT-445 · 材料采购合同",
+        meta: [{ label: "当前状态", value: "已生效", tone: "success" }],
+        baseInfo: [{ label: "合同金额", value: "¥50,000.00" }],
+        effectivenessSteps: [], paymentTermStages: [], settlementBlockMessage: "",
+        settlementPayment: { summary: [], settlementRows: [], paymentRows: [], calculationNote: "" },
+        archiveFiles: [],
+        formalFiles: [{
+          formalFileId: "formal-file-445", purpose: "mutually_signed_final",
+          fileId: "contract-file", fileName: "双方签署合同.pdf", pageCount: 2,
+          status: "active", uploadedByUserId: "contract-staff"
+        }],
+        approvalTimeline: [], availableActions: [], disabledReasons: [], chainLinks: [], changeVersions: []
+      }
+    });
+  });
+  const readRequests: string[] = [];
+  const ticketRequests: string[] = [];
+  for (const file of [settlementDocument, { fileId: "contract-file", fileName: "双方签署合同.pdf" }]) {
+    const path = `/files/${file.fileId}`;
+    const action = "create_private_file_download_ticket";
+    await page.route(`**/api${path}/download-ticket-capability`, (route) => route.fulfill({
+      json: { availableActions: [action], action: { key: action, enabled: true } }
+    }));
+    await page.route(`**/api${path}/download-ticket`, (route) => {
+      expect(route.request().method()).toBe("POST");
+      ticketRequests.push(file.fileId);
+      return route.fulfill({
+        json: { downloadUrl: `${path}/download?ticket=fixture-${file.fileId}`, fileName: file.fileName }
+      });
+    });
+    await page.context().route(`**/api${path}/download?ticket=fixture-${file.fileId}`, (route) => {
+      readRequests.push(file.fileId);
+      return route.fulfill({
+        contentType: "application/pdf",
+        headers: { "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}` },
+        body: `%PDF-1.7 fixture-${file.fileId}`
+      });
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginForPaymentApproval(page);
+  await page.goto("/审批中心");
+  await page.getByRole("button", { name: "打开原单及附件" }).click();
+  await expect(page.getByRole("heading", { name: "桌面付款审批验收", exact: true })).toBeVisible();
+  const original = page.getByRole("region", { name: "付款原单与附件" });
+  await expect(original.getByRole("button", { name: "查看关联结算文件" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("payment-original-mobile.png") });
+  await original.getByRole("button", { name: "查看关联结算文件" }).click();
+  await expect(page.getByRole("heading", { name: "关联结算", exact: true })).toBeVisible();
+  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
+  await expect(page.getByText("结算核对单.pdf", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "下载文件", exact: true }).click();
+  await page.getByRole("button", { name: "确认下载", exact: true }).click();
+  await expect.poll(() => readRequests).toEqual(["settlement-file"]);
+  await page.locator(".detail-navigation").getByText("关联与审计", { exact: true }).click();
+  await page.getByRole("region", { name: "结算关联与审计" }).getByText("关联合同", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "材料采购合同", exact: true })).toBeVisible();
+  await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
+  const contractFile = page.locator(".formal-evidence-item").filter({ hasText: "双方签署合同.pdf" });
+  await expect(contractFile).toBeVisible();
+  await contractFile.getByRole("button", { name: "下载文件", exact: true }).click();
+  const downloadedContract = page.waitForEvent("download");
+  await page.getByRole("button", { name: "确认下载", exact: true }).click();
+  expect((await downloadedContract).suggestedFilename()).toBe("双方签署合同.pdf");
+  expect(readRequests).toEqual(["settlement-file", "contract-file"]);
+
+  // Some retained legacy contracts can answer an exact lookup with the current version.
+  returnedContractVersion = "newer-contract-version-445";
+  await page.reload();
+  await expect(page.getByText(/无法读取该业务单据绑定的合同版本/u)).toBeVisible();
+  await expect(page.getByText("双方签署合同.pdf", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "下载文件", exact: true })).toHaveCount(0);
+  expect(ticketRequests).toEqual(["settlement-file", "contract-file"]);
+  await page.goBack();
+  await page.goBack();
+  await expect(original.getByRole("button", { name: "查看关联结算文件" })).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
+  await page.getByRole("button", { name: "办理付款审批", exact: true }).click();
+  await page.locator(".action-grid").getByRole("button", { name: "通过", exact: true }).click();
+  const confirmation = page.locator(".t-dialog").filter({ hasText: "确认通过付款审批？" });
+  await expect(confirmation).toBeVisible();
+  const approve = confirmation.getByRole("button", { name: "确认通过", exact: true });
+  await expectControlNotObscured(approve);
+  await page.screenshot({ path: testInfo.outputPath("payment-confirm-mobile.png") });
+  await doubleActivate(approve);
+  await expect(page.getByText("付款审批已通过，当前仅进入已批待付。", { exact: true })).toBeVisible();
+  const approvalPosts = approvalRequests.filter((request) => request.method === "POST");
+  expect(approvalPosts).toHaveLength(1);
+  expect(approvalPosts[0]).toMatchObject({ paymentId: "payment-review-approve", body: { decision: "approve" } });
+
+  const financeSession = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const financePage = await financeSession.newPage();
+    await mockPaymentApprovalShell(financePage, "finance_staff");
+    await financePage.route((url) => url.pathname === "/api/payments", (route) => {
+      const approved = approvalRequests.some((request) =>
+        request.method === "POST" && request.paymentId === "payment-review-approve" && request.body?.decision === "approve"
+      );
+      return route.fulfill({ json: {
+        rows: [{
+          id: "payment-review-approve", paymentNo: "FK-P0-APPROVE", counterparty: "海川材料",
+          project: "科技园项目", requestedAmount: "¥12,345.67", paidAmountCents: "0",
+          approvalStatus: approved ? "已通过" : "审批中", approvalTone: approved ? "success" : "primary",
+          paymentStatus: approved ? "已批待付" : "未付款", paymentTone: approved ? "warning" : "default"
+        }],
+        pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+        viewCounts: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        statistics: { formalRequestedAmountCents: "1234567", formalPaidAmountCents: "0",
+          pendingApproval: approved ? 0 : 1, pendingPayment: approved ? 1 : 0, paid: 0 }
+      } });
+    });
+    await loginForPaymentApproval(financePage);
+    await financePage.goto("/付款管理");
+    const payment = financePage.getByRole("row").filter({ hasText: "FK-P0-APPROVE" });
+    await expect(payment.getByRole("cell", { name: "已批待付", exact: true })).toBeVisible();
+    await expect(payment.getByRole("cell", { name: "¥0.00", exact: true })).toBeVisible();
+  } finally {
+    await financeSession.close();
+  }
+  expect(executionWrites).toEqual([]);
 });
 
 test("P0 desktop Chromium approves payment with a fresh four-coordinate preflight and one POST", async ({
@@ -988,14 +1307,18 @@ test("P0 mobile WebKit rejects payment without approved amount and one POST", as
     await page
       .getByPlaceholder("驳回时必须填写原因")
       .fill("  付款依据不足  ");
-    await page
-      .locator(".action-grid")
-      .getByRole("button", { name: "驳回", exact: true })
-      .click();
+    const reject = page.locator(".action-grid").getByRole("button", { name: "驳回", exact: true });
+    await reject.click();
 
     const rejectDialog = page
       .locator(".t-dialog")
       .filter({ hasText: "确认驳回付款审批？" });
+    await expect(rejectDialog).toBeVisible();
+    await rejectDialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(rejectDialog).toBeHidden();
+    await expect(reject).toBeFocused();
+    expect(requests.filter((request) => request.method === "POST")).toHaveLength(0);
+    await reject.press("Enter");
     await expect(rejectDialog).toBeVisible();
     const confirmReject = rejectDialog.getByRole("button", {
       name: "确认驳回",

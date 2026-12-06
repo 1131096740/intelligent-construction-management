@@ -52,7 +52,7 @@
     <!-- Draft-creation flow for /contracts/new ------------------------------->
     <div
       v-if="isNewDraft"
-      class="create-panel"
+      class="create-panel create-panel--new"
     >
       <h1>新建合同</h1>
       <p class="create-hint">
@@ -160,6 +160,7 @@
     <div
       v-else
       class="workbench-shell"
+      :class="{ 'draft-workbench-layout': draftWorkbenchLayout }"
     >
       <t-alert
         v-if="exactVersionError"
@@ -190,6 +191,12 @@
             {{ workbench?.contract.name || "合同工作台" }}
           </h1>
           <span class="contract-code">{{ workbench?.contract.temporaryCode ?? "" }}</span>
+          <small
+            v-if="draftWorkbenchLayout && mobileWorkbenchPane !== 'progress' && workbench?.version.signingSubjectType === 'draft_unconfirmed'"
+            class="contract-code"
+          >
+            待补充（未提交草稿）
+          </small>
         </div>
         <div class="status-right">
           <div
@@ -216,7 +223,7 @@
             >
               {{ manualSaveMessage }}
             </small>
-            <small v-if="saveError" class="manual-save-message" data-testid="contract-draft-save-error">{{ saveError }}</small>
+            <small v-if="saveError" class="save-error" data-testid="contract-draft-save-error">{{ saveError }}</small>
           </div>
           <t-button
             v-if="canTransfer"
@@ -239,6 +246,14 @@
           </t-button>
           <t-button v-if="pendingSaveResult" :loading="checkingSaveResult" :disabled="!online" @click="checkSaveResult">
             核对保存结果
+          </t-button>
+          <t-button
+            v-if="draftWorkbenchLayout && !focusedBillKey && mobileWorkbenchPane !== 'document'"
+            size="small"
+            variant="outline"
+            @click="selectWorkbenchSection('negotiation_documents')"
+          >
+            {{ workbench?.version.layoutTemplateVersionId ? "查看正文" : "选择正文模板" }}
           </t-button>
           <t-button
             v-if="contractDraftOperationAvailableActions.includes('submit_contract_draft')"
@@ -337,7 +352,7 @@
       </t-alert>
 
       <div
-        v-if="workbench"
+        v-if="workbench && (!draftWorkbenchLayout || mobileWorkbenchPane === 'progress')"
         class="workbench-summary"
       >
         <div class="summary-item">
@@ -425,40 +440,32 @@
         </template>
       </t-alert>
 
-      <ContractBillFocusEditor
-        v-if="!exactVersionError && focusedBill"
-        :key="focusedBill.id"
-        ref="billFocusEditorRef"
-        class="bill-focus-slot"
-        :bill="focusedBill"
-        :contract-version-id="workbench?.version.id ?? ''"
-        :disabled="editorDisabled"
-        :remote-disabled="writeLocked"
-        :action-disabled="!contractDraftActionEnabled('contract-bill.remainder-cancellation')"
-        :action-handler="executeFocusedBillRemainderCancellation"
-        @close="requestBillFocusClose"
-        @update:rows="updateFocusedBillRows"
-        @edited="markDirty('bills')"
-        @editor-input="setEditorInput"
-      />
-
       <div
-        v-else-if="!exactVersionError"
+        v-if="!exactVersionError && (draftWorkbenchLayout || !focusedBill)"
+        v-show="draftWorkbenchLayout || !focusedBillKey"
         class="shell-body"
+        :class="{
+          'progress-pane': draftWorkbenchLayout && mobileWorkbenchPane === 'progress',
+          'bill-focus-pane': draftWorkbenchLayout && focusedBillKey
+        }"
       >
         <div
           class="mobile-pane-switch"
-          aria-label="合同工作台标签"
+          role="group"
+          aria-label="合同工作台视图"
         >
           <t-radio-group
             v-model="mobileWorkbenchPane"
             variant="default-filled"
           >
+            <t-radio-button value="data">
+              填写信息
+            </t-radio-button>
             <t-radio-button value="document">
               合同正文
             </t-radio-button>
-            <t-radio-button value="data">
-              填写信息
+            <t-radio-button v-if="draftWorkbenchLayout" value="progress">
+              办理进度
             </t-radio-button>
           </t-radio-group>
         </div>
@@ -474,6 +481,7 @@
             当前状态（{{ contractVersionStatusLabel(workbench.version.status) }}）不可编辑，仅供查看。
           </p>
 
+          <div v-if="draftWorkbenchLayout" id="draft-workbench-files" />
           <ContractBodyEditor
             v-if="workbench?.version.status === 'draft' && workbench.version.numericProtocolVersion === 2"
             :contract-version-id="workbench.version.id"
@@ -501,9 +509,10 @@
 
         <aside
           class="business-sidebar"
-          :class="{ 'mobile-pane-hidden': mobileWorkbenchPane !== 'data' }"
+          :class="{ 'mobile-pane-hidden': mobileWorkbenchPane === 'document' }"
         >
           <ContractWorkbenchSectionNav
+            :class="{ 'jg-workspace-scroll': draftWorkbenchLayout }"
             :active-id="activeSection"
             @select="selectWorkbenchSection"
           />
@@ -520,40 +529,47 @@
               id="contract-workbench-sections"
               class="workbench-sections"
             >
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('inspection')"
-                class="workbench-section-card"
+                class="workbench-section-card inspection-section"
                 data-section-id="inspection"
+                :open="draftWorkbenchLayout ? mobileWorkbenchPane === 'progress' : undefined"
               >
+                <summary v-if="draftWorkbenchLayout">资料检查</summary>
                 <ContractWorkbenchIssueList
                   :readiness="workbench?.readiness ?? emptyReadiness"
                   :location-message="issueLocationMessage"
                   @locate="locateReadinessIssue"
                 />
-              </section>
+              </component>
 
               <section
                 :id="contractWorkbenchSectionAnchorId('basic')"
-                class="workbench-section-card"
+                class="workbench-section-card basic-section"
                 data-section-id="basic"
               >
-                <div
-                  v-if="workbench && !isChangeVersion"
-                  class="migration-control"
-                >
-                  <span class="migration-label">变更合同类型</span>
-                  <t-select
-                    :value="workbench.contract.contractTypeKey"
-                    :options="contractTypeOptions"
-                    :disabled="editorDisabled || migrationBusy || !contractDraftOperationAvailableActions.includes('preview_contract_type_change')"
-                    placeholder="切换合同类型"
-                    @change="onExistingTypeChange"
-                  />
-                  <span class="migration-hint">切换前先预览数据迁移，确认后才会应用。</span>
-                </div>
-                <ContractOverviewSection :workbench="workbench" />
+                <Teleport defer to="#draft-workbench-basic-details" :disabled="!draftWorkbenchLayout">
+                  <div
+                    v-if="workbench && !isChangeVersion"
+                    class="migration-control"
+                  >
+                    <span class="migration-label">变更合同类型</span>
+                    <t-select
+                      :value="workbench.contract.contractTypeKey"
+                      :options="contractTypeOptions"
+                      :disabled="editorDisabled || migrationBusy || !contractDraftOperationAvailableActions.includes('preview_contract_type_change')"
+                      placeholder="切换合同类型"
+                      @change="onExistingTypeChange"
+                    />
+                    <span class="migration-hint">切换前先预览数据迁移，确认后才会应用。</span>
+                  </div>
+                </Teleport>
+                <ContractOverviewSection v-if="!draftWorkbenchLayout" :workbench="workbench" />
                 <ContractBasicSection
                   mode="basic"
+                  :compact="compactDraftHeader"
+                  :project-label="draftProjectLabel"
                   :parties="aggregateModel.parties"
                   :definition="workbench?.businessEntry?.definition"
                   :model="model"
@@ -567,25 +583,37 @@
                 />
               </section>
 
-              <section
+              <div v-if="draftWorkbenchLayout" id="draft-workbench-bill">
+                <template v-if="!focusedBill">
+                  <h2 class="empty-bill-title">合同清单</h2>
+                  <p class="section-empty">当前合同模板未定义清单。</p>
+                </template>
+              </div>
+
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('parties')"
                 class="workbench-section-card"
                 data-section-id="parties"
               >
+                <summary v-if="draftWorkbenchLayout">签约主体</summary>
                 <ContractPartySection
                   :parties="aggregateModel.parties"
+                  :quick-fields="compactDraftHeader"
                   :contract-version-id="workbench?.version.id ?? ''"
                   :disabled="editorDisabled || isChangeVersion"
                   @update:parties="updateParties"
                   @edited="markDirty('parties')"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('professional')"
                 class="workbench-section-card"
                 data-section-id="professional"
               >
+                <summary v-if="draftWorkbenchLayout">专业资料</summary>
                 <ContractProfessionalFieldsSection
                   :model="model"
                   :workbench="workbench"
@@ -593,13 +621,16 @@
                   :editable-keys="isChangeVersion ? changePolicy.editableFieldKeys : undefined"
                   @update="applyPatch"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('bill_tax')"
                 class="workbench-section-card pricing-sections"
                 data-section-id="bill_tax"
               >
+                <summary v-if="draftWorkbenchLayout">计价与税务</summary>
+                <div v-if="draftWorkbenchLayout" id="draft-workbench-basic-details" />
                 <ContractTaxFactsSection
                   :model="model"
                   :workbench="workbench"
@@ -614,6 +645,7 @@
                 />
                 <ContractBillsSection
                   :workbench="billWorkbench"
+                  :show-heading="!draftWorkbenchLayout"
                   :disabled="editorDisabled"
                   @edit="openBillFocus($event)"
                   @import="openBillFocus($event, true)"
@@ -627,13 +659,15 @@
                   :can-confirm="contractDraftOperationAvailableActions.includes('confirm_contract_bill_transitions')"
                   @changed="reloadCurrent"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('settlement_payment')"
                 class="workbench-section-card"
                 data-section-id="settlement_payment"
               >
+                <summary v-if="draftWorkbenchLayout">结算与付款约定</summary>
                 <ContractBasicSection
                   mode="settlement"
                   :settlement-definition="workbench?.settlementModeEntry?.definition"
@@ -651,13 +685,15 @@
                   :disabled="editorDisabled || isChangeVersion"
                   @update="applyPatch($event, 'payment_terms')"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('clauses')"
                 class="workbench-section-card"
                 data-section-id="clauses"
               >
+                <summary v-if="draftWorkbenchLayout">原草稿条款</summary>
                 <ContractClausesSection
                   :model="model"
                   :readiness="workbench?.readiness"
@@ -665,13 +701,15 @@
                   :editable-keys="isChangeVersion ? changePolicy.editableClauseKeys : undefined"
                   @update="applyPatch"
                 />
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('attachments')"
                 class="workbench-section-card document-governance-flow"
                 data-section-id="attachments"
               >
+                <summary v-if="draftWorkbenchLayout">附件资料</summary>
                 <ContractAuthorizationSection
                   v-if="governedWorkbench"
                   :workbench="governedWorkbench"
@@ -712,23 +750,27 @@
                     </t-tag>
                   </div>
                 </div>
-              </section>
+              </component>
 
-              <section
+              <component
+                :is="draftWorkbenchLayout ? 'details' : 'section'"
                 :id="contractWorkbenchSectionAnchorId('negotiation_documents')"
                 class="workbench-section-card document-governance-flow"
                 data-section-id="negotiation_documents"
               >
-                <ContractDocumentsSection
-                  :workbench="workbench"
-                  :layout-template-version-id="model.layoutTemplateVersionId"
-                  :draft-business-type="currentDraftBusinessType"
-                  @update:layout-template-version-id="updateLayoutTemplateVersion"
-                  :disabled="editorDisabled"
-                  :prepare-mutation="prepareGovernanceMutation"
-                  :complete-mutation="completeGovernanceMutation"
-                  @reload="reloadCurrent"
-                />
+                <summary v-if="draftWorkbenchLayout">文档与办理要求</summary>
+                <Teleport defer to="#draft-workbench-files" :disabled="!draftWorkbenchLayout">
+                  <ContractDocumentsSection
+                    :workbench="workbench"
+                    :layout-template-version-id="model.layoutTemplateVersionId"
+                    :draft-business-type="currentDraftBusinessType"
+                    @update:layout-template-version-id="updateLayoutTemplateVersion"
+                    :disabled="editorDisabled"
+                    :prepare-mutation="prepareGovernanceMutation"
+                    :complete-mutation="completeGovernanceMutation"
+                    @reload="reloadCurrent"
+                  />
+                </Teleport>
                 <section
                   class="submission-section"
                   aria-label="合同提交就绪"
@@ -739,7 +781,7 @@
                   </div>
                   <span>保存仅保留草稿，不发起审批或形成正式业务；正式编号在首次提交审批时生成。</span>
                 </section>
-              </section>
+              </component>
 
               <section
                 :id="contractWorkbenchSectionAnchorId('flow_history')"
@@ -747,6 +789,7 @@
                 data-section-id="flow_history"
               >
                 <h2>流程记录</h2>
+                <ContractOverviewSection v-if="draftWorkbenchLayout && mobileWorkbenchPane === 'progress'" :workbench="workbench" />
                 <dl class="flow-history-facts">
                   <div>
                     <dt>当前状态</dt>
@@ -776,6 +819,27 @@
           </section>
         </aside>
       </div>
+      <Teleport defer to="#draft-workbench-bill" :disabled="!draftWorkbenchLayout">
+        <ContractBillFocusEditor
+          v-if="!exactVersionError && focusedBill"
+          :inline="inlineBill"
+          :key="focusedBill.id"
+          ref="billFocusEditorRef"
+          :class="{ 'bill-focus-slot': !inlineBill }"
+          :bill="focusedBill"
+          :contract-version-id="workbench?.version.id ?? ''"
+          :disabled="editorDisabled"
+          :remote-disabled="writeLocked"
+          :action-disabled="!contractDraftActionEnabled('contract-bill.remainder-cancellation')"
+          :action-handler="executeFocusedBillRemainderCancellation"
+          @close="requestBillFocusClose"
+          @expand="openBillFocus(focusedBill.billKey)"
+          @update:rows="updateFocusedBillRows"
+          @edited="markDirty('bills')"
+          @editor-input="setEditorInput"
+          @temporary-values="temporaryBillValueCount = $event"
+        />
+      </Teleport>
     </div>
 
     <!-- Revision conflict resolution ---------------------------------------->
@@ -1020,6 +1084,9 @@
 
     <t-dialog
       v-model:visible="navigationConfirmVisible"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="navigationPrompt?.title"
       :header="navigationPrompt?.title ?? ''"
       :close-on-overlay-click="false"
       :close-on-esc-keydown="false"
@@ -1033,6 +1100,9 @@
           :title="navigationPrompt?.title ?? ''"
           :message="navigationPrompt?.message ?? ''"
         />
+        <p v-if="temporaryBillValueCount" class="temporary-values-note">
+          还有 {{ temporaryBillValueCount }} 项临时粘贴值，仅供本次核对，离开时会清除。
+        </p>
         <div class="leave-confirm-actions">
           <t-button
             variant="outline"
@@ -1042,12 +1112,26 @@
             继续编辑
           </t-button>
           <t-button
-            v-if="canLeaveDirectPending"
+            v-if="!billFocusClosePending && canLeaveDirectPending"
             variant="outline"
             :disabled="navigationFlushBusy"
             @click="leaveWithDirectPending"
           >
             保留本机输入并离开
+          </t-button>
+          <t-button
+            v-if="billFocusClosePending"
+            theme="primary"
+            @click="confirmBillFocusClose"
+          >
+            清除临时值并返回合同
+          </t-button>
+          <t-button
+            v-else-if="temporaryBillValueCount && !contractWorkbenchShouldBlockUnload(navigationState)"
+            theme="primary"
+            @click="confirmPendingNavigation"
+          >
+            清除临时值并离开
           </t-button>
           <t-button
             v-if="navigationPrompt?.canFlush"
@@ -1343,7 +1427,8 @@ const templateSwitchRequest = ref<{
   requestedLayoutTemplateVersionId: string;
 } | null>(null);
 const focusedBillKey = ref("");
-const mobileWorkbenchPane = ref<"document" | "data">("data");
+const temporaryBillValueCount = ref(0);
+const mobileWorkbenchPane = ref<"document" | "data" | "progress">("data");
 const billFocusEditorRef = ref<InstanceType<typeof ContractBillFocusEditor> | null>(null);
 
 const draft = useContractDraft({
@@ -1423,6 +1508,7 @@ const leaseTakeoverBusy = ref(false);
 const leaseTakeoverError = ref("");
 
 const navigationConfirmVisible = ref(false);
+const billFocusClosePending = ref(false);
 const navigationFlushBusy = ref(false);
 const navigationBypass = ref(false);
 let resolvePendingNavigation: ((decision: boolean) => void) | null = null;
@@ -1432,7 +1518,15 @@ const navigationState = computed(() => ({
   saveState: saveState.value,
   error: saveError.value
 }));
-const navigationPrompt = computed(() => directPending.value && pendingSaveResult.value
+const navigationPrompt = computed(() => billFocusClosePending.value
+  ? {
+      title: "返回合同",
+      message: "请确认是否结束此次清单编辑。",
+      actionLabel: "",
+      canFlush: false,
+      tone: "warning" as const
+    }
+  : directPending.value && pendingSaveResult.value
   ? {
       title: "已签合同保存结果待核对",
       message: saveError.value || "可保留本机输入，返回这份草稿后核对原请求。",
@@ -1440,7 +1534,13 @@ const navigationPrompt = computed(() => directPending.value && pendingSaveResult
       canFlush: false,
       tone: "warning" as const
     }
-  : contractWorkbenchNavigationPrompt(navigationState.value));
+  : contractWorkbenchNavigationPrompt(navigationState.value) ?? (temporaryBillValueCount.value ? {
+      title: "离开合同工作台",
+      message: "请确认是否结束此次清单编辑。",
+      actionLabel: "",
+      canFlush: false,
+      tone: "warning" as const
+    } : null));
 const leaveSave = createContractWorkbenchLeaveSave({
   state: () => navigationState.value,
   flushBeforeLeave: saveNow
@@ -1473,15 +1573,17 @@ let activeContractBillRemainderOperationId = 0;
 useUnsavedChangesGuard({
   isDirty: () =>
     !navigationBypass.value &&
-    contractWorkbenchShouldBlockUnload(navigationState.value),
+    (contractWorkbenchShouldBlockUnload(navigationState.value) || temporaryBillValueCount.value > 0),
   confirmLeave: () => new Promise<boolean>((resolve) => {
     resolvePendingNavigation?.(false);
     resolvePendingNavigation = resolve;
+    billFocusClosePending.value = false;
     navigationConfirmVisible.value = true;
   })
 });
 
 function cancelPendingNavigation() {
+  billFocusClosePending.value = false;
   navigationConfirmVisible.value = false;
   navigationFlushBusy.value = false;
   const resolve = resolvePendingNavigation;
@@ -1489,12 +1591,16 @@ function cancelPendingNavigation() {
   resolve?.(false);
 }
 
-function leaveWithDirectPending() {
-  if (!persistDirectPendingBeforeLeave()) return;
+function confirmPendingNavigation() {
   navigationConfirmVisible.value = false;
   const resolve = resolvePendingNavigation;
   resolvePendingNavigation = null;
   resolve?.(true);
+}
+
+function leaveWithDirectPending() {
+  if (!persistDirectPendingBeforeLeave()) return;
+  confirmPendingNavigation();
 }
 
 async function flushNavigationAndLeave() {
@@ -1877,6 +1983,13 @@ const governedWorkbench = computed(() =>
 );
 const changePolicy = computed(() => contractChangePolicyView(workbench.value));
 const isChangeVersion = computed(() => changePolicy.value.isChange);
+const draftWorkbenchLayout = computed(() =>
+  workbench.value?.version.status === "draft" &&
+  workbench.value.version.numericProtocolVersion === 2 &&
+  !isChangeVersion.value
+);
+const compactDraftHeader = computed(() => draftWorkbenchLayout.value && Boolean(workbench.value?.businessEntry?.definition));
+const draftProjectLabel = computed(() => projectOptions.value.find(option => option.value === workbench.value?.contract.projectId)?.label);
 const changeMeta = computed(() => normalizeWorkbenchChange(workbench.value));
 const approvalRouteText = computed(() => {
   const change = changeMeta.value;
@@ -1920,10 +2033,20 @@ function selectWorkbenchSection(id: ContractWorkbenchSectionId) {
 async function scrollWorkbenchSection(
   id: ContractWorkbenchSectionId
 ): Promise<boolean> {
+  if (draftWorkbenchLayout.value) {
+    mobileWorkbenchPane.value = id === "negotiation_documents" ? "document" : id === "flow_history" ? "progress" : "data";
+  }
   await nextTick();
-  const section = document.getElementById(contractWorkbenchSectionAnchorId(id));
+  const section = workbenchSectionElement(id);
+  if (section instanceof HTMLDetailsElement) section.open = true;
   section?.scrollIntoView({ behavior: "smooth", block: "start" });
   return Boolean(section);
+}
+
+function workbenchSectionElement(id: ContractWorkbenchSectionId) {
+  return document.getElementById(
+    draftWorkbenchLayout.value && id === "negotiation_documents" ? "draft-workbench-files" : contractWorkbenchSectionAnchorId(id)
+  );
 }
 
 async function focusWorkbenchField(
@@ -1931,11 +2054,12 @@ async function focusWorkbenchField(
 ): Promise<boolean> {
   if (!location.fieldKey) return false;
   await nextTick();
-  const section = document.getElementById(
-    contractWorkbenchSectionAnchorId(location.sectionId)
-  );
-  const hosts = [...(section?.querySelectorAll<HTMLElement>("[data-field-key]") ?? [])]
-    .filter((candidate) => candidate.dataset["fieldKey"] === location.fieldKey);
+  const sections = [workbenchSectionElement(location.sectionId)];
+  if (compactDraftHeader.value && location.sectionId === "basic") {
+    sections.push(document.getElementById("draft-workbench-basic-details"));
+  }
+  const hosts = sections.flatMap(section => [...(section?.querySelectorAll<HTMLElement>("[data-field-key], [data-field]") ?? [])])
+    .filter(candidate => (candidate.dataset["fieldKey"] ?? candidate.dataset["field"]) === location.fieldKey);
   const focusTarget = hosts
     .flatMap((host) => host.matches("input, textarea, button, [tabindex]")
       ? [host]
@@ -1945,6 +2069,7 @@ async function focusWorkbenchField(
       candidate.getAttribute("aria-disabled") !== "true"
     );
   if (!focusTarget) return false;
+  focusTarget.closest("details")?.setAttribute("open", "");
   focusTarget.focus();
   focusTarget.scrollIntoView({ block: "center" });
   return document.activeElement === focusTarget ||
@@ -2058,10 +2183,13 @@ const billWorkbench = computed(() => {
     }))
   } as ContractWorkbenchReadModel;
 });
+const activeBillKey = computed(() => focusedBillKey.value ||
+  (draftWorkbenchLayout.value ? billWorkbench.value?.bills[0]?.billKey : undefined));
+const inlineBill = computed(() => draftWorkbenchLayout.value && !focusedBillKey.value && Boolean(activeBillKey.value));
 const focusedBill = computed<WorkbenchBill | null>(() => {
   const base = (
     (billWorkbench.value?.bills ?? []) as unknown as WorkbenchBill[]
-  ).find((bill) => bill.billKey === focusedBillKey.value);
+  ).find((bill) => bill.billKey === activeBillKey.value);
   if (!base) return null;
   const draftBill = aggregateModel.bills.find(
     (bill) => bill.billKey === base.billKey
@@ -2075,6 +2203,7 @@ function openBillFocus(billKey: string, openImport = false) {
     (bill) => bill.billKey === billKey
   );
   if (!exists) return;
+  if (draftWorkbenchLayout.value) mobileWorkbenchPane.value = "data";
   focusedBillKey.value = billKey;
   if (openImport) {
     void nextTick(() => billFocusEditorRef.value?.openImportPicker());
@@ -2082,7 +2211,20 @@ function openBillFocus(billKey: string, openImport = false) {
 }
 
 function requestBillFocusClose() {
-  if (focusedBill.value) closeBillFocus();
+  if (!focusedBill.value) return;
+  const inlineBillKey = draftWorkbenchLayout.value ? billWorkbench.value?.bills[0]?.billKey : undefined;
+  if (temporaryBillValueCount.value && focusedBillKey.value !== inlineBillKey) {
+    billFocusClosePending.value = true;
+    navigationConfirmVisible.value = true;
+    return;
+  }
+  closeBillFocus();
+}
+
+function confirmBillFocusClose() {
+  billFocusClosePending.value = false;
+  navigationConfirmVisible.value = false;
+  closeBillFocus();
 }
 
 function closeBillFocus() {
@@ -2090,9 +2232,9 @@ function closeBillFocus() {
 }
 
 function updateFocusedBillRows(rows: ContractBillCandidateRow[]) {
-  if (editorDisabled.value || !focusedBillKey.value) return;
+  if (editorDisabled.value || !activeBillKey.value) return;
   const bill = aggregateModel.bills.find(
-    (candidate) => candidate.billKey === focusedBillKey.value
+    (candidate) => candidate.billKey === activeBillKey.value
   );
   if (!bill) return;
   bill.rows = rows.map((row, sortOrder) => ({
@@ -3069,7 +3211,10 @@ watch([contractId, () => route.query.versionId, () => authStore.user?.id], ([id,
   clearManualSaveMessage();
   clearSessionSaveReceipt();
   transferUsers.value = [];
-  if (id !== previousId) focusedBillKey.value = "";
+  if (id !== previousId) {
+    focusedBillKey.value = "";
+    mobileWorkbenchPane.value = "data";
+  }
   workbenchLoadRequestId += 1;
   clearAuthoritySnapshot();
   exactVersionError.value = "";
@@ -3158,8 +3303,15 @@ function stringMessages(value: unknown) {
 
 .create-panel h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: var(--jg-font-size-page-title);
+  font-weight: var(--jg-font-weight-bold);
+}
+
+.create-panel--new {
+  margin-inline: auto;
+  padding: var(--jg-space-lg) 0;
+  background: transparent;
+  border: 0;
 }
 
 .create-hint {
@@ -3322,7 +3474,8 @@ function stringMessages(value: unknown) {
 }
 
 .save-receipt,
-.manual-save-message {
+.manual-save-message,
+.save-error {
   color: var(--jg-text-muted);
   font-size: var(--jg-font-meta);
   line-height: 1.3;
@@ -3331,6 +3484,10 @@ function stringMessages(value: unknown) {
 .manual-save-message {
   color: var(--jg-success);
   font-weight: 600;
+}
+
+.save-error {
+  color: var(--jg-color-danger);
 }
 
 .tone-success {
@@ -3472,6 +3629,11 @@ function stringMessages(value: unknown) {
 .leave-confirm {
   display: grid;
   gap: var(--jg-space-lg);
+}
+
+.temporary-values-note {
+  margin: 0;
+  color: var(--jg-text-muted);
 }
 
 .leave-confirm-actions {
@@ -3753,6 +3915,193 @@ function stringMessages(value: unknown) {
 
   .workbench-summary {
     grid-template-columns: 1fr;
+  }
+}
+
+.draft-workbench-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+  max-width: var(--jg-layout-workbench-create-max-width);
+  margin-inline: auto;
+}
+
+.draft-workbench-layout .status-bar {
+  display: contents;
+}
+
+.draft-workbench-layout .status-left {
+  flex: none;
+  margin-block-start: var(--jg-space-sm);
+}
+
+.draft-workbench-layout .contract-title {
+  font-size: var(--jg-font-size-page-title);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.draft-workbench-layout .status-right {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 5;
+  order: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-bg-panel);
+  border-block-start: var(--jg-border-width-base) solid var(--jg-border);
+  padding-block-end: max(var(--jg-space-sm), env(safe-area-inset-bottom));
+}
+
+.draft-workbench-layout .save-feedback {
+  flex: 1 1 150px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+
+.draft-workbench-layout .shell-body {
+  margin-top: 0;
+}
+
+.draft-workbench-layout .mobile-pane-switch {
+  position: static;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  border-block-end: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: 0;
+}
+
+.draft-workbench-layout .mobile-pane-switch :deep(.t-radio-button) {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--jg-text-muted);
+}
+
+.draft-workbench-layout .mobile-pane-switch :deep(.t-radio-button::after) {
+  display: none;
+}
+
+.draft-workbench-layout .mobile-pane-switch :deep(.t-radio-button.t-is-checked) {
+  border-block-end: 2px solid currentColor;
+  color: var(--jg-text-strong);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.draft-workbench-layout .document-canvas-slot,
+.draft-workbench-layout .business-sidebar {
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+
+.draft-workbench-layout .business-editor {
+  border: 0;
+  overflow: visible;
+}
+
+.draft-workbench-layout .business-editor-head {
+  display: none;
+}
+
+.draft-workbench-layout .workbench-sections {
+  padding: 0;
+}
+
+.draft-workbench-layout .workbench-sections > .flow-history,
+.draft-workbench-layout .progress-pane .workbench-sections > :not(.flow-history, .inspection-section),
+.draft-workbench-layout .progress-pane .business-sidebar > nav {
+  display: none;
+}
+
+.draft-workbench-layout .progress-pane .workbench-sections > .flow-history {
+  display: grid;
+}
+
+.draft-workbench-layout :deep(.bill-focus-editor > .focus-summary) {
+  position: static;
+}
+
+.draft-workbench-layout .workbench-section-card,
+#draft-workbench-files {
+  scroll-margin-block-end: 110px;
+}
+
+
+.draft-workbench-layout .business-sidebar > :deep(.section-navigation) {
+  order: 1;
+  position: static;
+  display: flex;
+  border: 0;
+  padding-inline: 0;
+}
+
+.draft-workbench-layout .business-sidebar > :deep(.section-navigation .section-link) {
+  flex: 0 0 auto;
+}
+
+.draft-workbench-layout .workbench-sections {
+  gap: 0;
+}
+
+.draft-workbench-layout .basic-section {
+  order: -3;
+  border: 0;
+  padding-block: 0 var(--jg-space-xl);
+}
+
+#draft-workbench-bill {
+  order: -2;
+  margin-block-end: var(--jg-space-lg);
+}
+
+.progress-pane #draft-workbench-bill,
+.bill-focus-pane .mobile-pane-switch,
+.bill-focus-pane .workbench-section-card,
+.bill-focus-pane .business-sidebar > :deep(.section-navigation) {
+  display: none;
+}
+
+.empty-bill-title {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: var(--jg-font-size-section-title);
+}
+
+.draft-workbench-layout details.workbench-section-card {
+  display: block;
+  padding: 0;
+  border-block-start: var(--jg-border-width-base) solid var(--jg-border);
+}
+
+.draft-workbench-layout details.workbench-section-card > summary {
+  padding-block: var(--jg-space-md);
+  cursor: pointer;
+  color: var(--jg-text-strong);
+  font-size: var(--jg-font-size-body);
+}
+
+.draft-workbench-layout details[open].workbench-section-card > :not(summary) {
+  margin-block-end: var(--jg-space-md);
+}
+
+#draft-workbench-basic-details {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+@container jg-page (max-width: 620px) {
+  .draft-workbench-layout .status-right {
+    box-sizing: border-box;
+    justify-content: flex-start;
+    gap: var(--jg-space-xs);
+  }
+
+  .draft-workbench-layout .save-feedback {
+    flex-basis: 100%;
   }
 }
 </style>

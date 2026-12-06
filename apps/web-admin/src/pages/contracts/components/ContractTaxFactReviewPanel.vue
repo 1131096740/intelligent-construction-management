@@ -534,14 +534,6 @@ function currentStatusLabel(value: string) {
       </div>
       <t-space>
         <t-button
-          v-if="state.canRead"
-          variant="outline"
-          :loading="loading"
-          @click="load"
-        >
-          刷新修订记录
-        </t-button>
-        <t-button
           v-if="state.canGoContractChange"
           variant="outline"
           :disabled="!effectiveData.contractId"

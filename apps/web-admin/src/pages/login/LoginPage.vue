@@ -1,33 +1,30 @@
 <template>
-  <main class="login-page">
-    <section class="login-panel">
-      <div class="brand-block">
-        <h1>建工智管</h1>
-        <p>审批、合同、结算、付款闭环管理后台</p>
-      </div>
-
-      <form
-        class="login-form"
-        @submit.prevent="submitLogin"
-      >
+  <AuthPageShell area="账号登录" title="建工智管" :show-back="false">
+    <form class="account-form" @submit.prevent="submitLogin">
+      <label class="account-field">
+        <span>手机号</span>
         <t-input
           v-model="form.phone"
-          label="手机号"
+          type="tel"
           placeholder="请输入手机号"
           autocomplete="username"
         />
+      </label>
+      <label class="account-field">
+        <span>密码</span>
         <t-input
           v-model="form.password"
-          label="密码"
           type="password"
           placeholder="请输入密码"
           autocomplete="current-password"
         />
-        <t-alert
-          v-if="errorMessage"
-          theme="error"
-          :message="errorMessage"
-        />
+      </label>
+      <t-alert
+        v-if="errorMessage"
+        theme="error"
+        :message="errorMessage"
+      />
+      <div class="account-actions">
         <t-button
           theme="primary"
           type="submit"
@@ -36,14 +33,13 @@
         >
           登录
         </t-button>
-      </form>
-      <nav class="account-links" aria-label="账号帮助">
-        <router-link to="/register">新员工注册</router-link>
-        <router-link to="/forgot-password">忘记密码</router-link>
-      </nav>
-    </section>
-    <SiteFilingFooter />
-  </main>
+      </div>
+    </form>
+    <nav class="account-actions account-back" aria-label="账号帮助">
+      <router-link class="account-link" to="/register">新员工注册</router-link>
+      <router-link class="account-link" to="/forgot-password">找回密码</router-link>
+    </nav>
+  </AuthPageShell>
 </template>
 
 <script setup lang="ts">
@@ -52,7 +48,7 @@ import { useRoute, useRouter } from "vue-router";
 import { AuthRequestError, useAuthStore } from "../../auth/auth.store";
 import { clearApplicationSession, fetchAccountOptions, loginApplication, saveApplicationSession } from "../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import SiteFilingFooter from "../../components/SiteFilingFooter.vue";
+import AuthPageShell from "./AuthPageShell.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -101,78 +97,3 @@ async function loginApplicationWithCapability() {
   return loginApplication(form.phone.trim(), form.password);
 }
 </script>
-
-<style scoped>
-:global(body) {
-  margin: 0;
-}
-
-.login-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  position: relative;
-  display: grid;
-  box-sizing: border-box;
-  place-items: center;
-  padding: var(--jg-space-xxl);
-  overflow-x: hidden;
-  background: url("/images/auth-background.png") center / cover no-repeat;
-  color: var(--jg-text-strong);
-}
-
-.login-panel {
-  box-sizing: border-box;
-  width: min(420px, calc(100% - var(--jg-space-xxl)));
-  z-index: 1;
-  padding: 32px;
-  background: rgb(255 255 255 / 92%);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-lg);
-  box-shadow: var(--jg-shadow-overlay);
-  backdrop-filter: blur(8px);
-}
-
-.brand-block {
-  margin-bottom: 28px;
-}
-
-.brand-block h1 {
-  margin: 0 0 8px;
-  font-size: 26px;
-  line-height: 34px;
-}
-
-.brand-block p {
-  margin: 0;
-  color: #626b7a;
-  font-size: 14px;
-}
-
-.login-form {
-  display: grid;
-  gap: 16px;
-}
-.account-links { display: flex; justify-content: space-between; gap: var(--jg-space-md); margin-top: var(--jg-space-lg); }
-.account-links a { color: var(--jg-brand); }
-
-.login-page :deep(.site-filing-footer) {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1;
-  background: rgb(255 255 255 / 80%);
-  backdrop-filter: blur(8px);
-}
-
-@media (max-width: 480px) {
-  .login-page {
-    padding: var(--jg-space-xl);
-  }
-
-  .login-panel {
-    width: 100%;
-    padding: var(--jg-space-xl);
-  }
-}
-</style>

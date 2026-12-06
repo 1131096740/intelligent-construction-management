@@ -17,7 +17,6 @@ describe("payment detail page configuration", () => {
     expect(paymentDetailMeta.map((item) => item.label)).toEqual([
       "审批状态",
       "实付状态",
-      "付款条款版本",
       "关联合同版本",
       "责任部门",
       "下一步动作"
@@ -132,7 +131,7 @@ describe("payment detail page configuration", () => {
 
   it("organizes the long detail into the six requested business sections", () => {
     expect(paymentDetailTabs.map((tab) => tab.label)).toEqual([
-      "概览",
+      "原单与附件",
       "流程",
       "凭证资料",
       "实付与入账",

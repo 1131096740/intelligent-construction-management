@@ -10,32 +10,51 @@ const { EXPENSE_CLAIM_ENTRY_DEFINITION, REIMBURSEMENT_ENTRY_DEFINITION } = creat
   "../../../services/api/src/expense-claim/expense-claim-entry.definition.ts"
 ) as typeof import("../../../services/api/src/expense-claim/expense-claim-entry.definition");
 
-test("费用与报销台账在桌面和手机尺寸读取新域个人事实并切换服务端视图", async ({ page }) => {
+test("费用与报销台账在桌面和手机尺寸读取新域个人事实并切换服务端视图", async ({ page }, testInfo) => {
   const requestedViews: string[] = [];
   await mockExpenseClaimSession(page, requestedViews);
   await login(page);
 
   await page.goto("/费用与报销工作台");
-  await expect(page.getByRole("heading", { name: "费用与报销台账" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "费用与报销工作台" })).toBeVisible();
   const initialRow = page.getByRole("cell", { name: "BX-20260723-001", exact: true });
   await expect(initialRow).toBeVisible();
   await expect(page.getByText("由综合部某某代办", { exact: true })).toHaveCount(0);
-  await initialRow.locator("a").click();
+  await page.getByRole("textbox", { name: "关键词" }).fill("项目现场交通费");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(initialRow).toBeVisible();
+  for (const width of [1366, 834, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    const record = width === 390 ? page.locator("article").getByText("BX-20260723-001", { exact: true }) : initialRow;
+    await expect(record).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`expense-claim-workbench-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+  const rowLink = initialRow.getByRole("link");
+  await rowLink.click();
   await expect(page.getByRole("heading", { name: "费用报销" })).toBeVisible();
   await expect(page.getByText("项目现场交通费", { exact: true })).toBeVisible();
-  await page.goto("/费用与报销工作台");
-  await expect(initialRow).toBeVisible();
-  await expectNoDocumentHorizontalOverflow(page);
-  await expectNoNestedHorizontalScrollers(page);
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator("article").getByText("BX-20260723-001", { exact: true })).toBeVisible();
-  await expectNoDocumentHorizontalOverflow(page);
-  await expectNoNestedHorizontalScrollers(page);
+  for (const width of [1366, 834, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    await expect(page.getByRole("term").filter({ hasText: "成本承担公司" })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "使用单位" })).toBeVisible();
+    await expect(page.getByRole("term").filter({ hasText: "实际付款主体" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`expense-claim-detail-${width}.png`) });
+  }
+  await page.getByText("费用明细", { exact: true }).click();
+  const mobileLines = page.getByLabel("费用明细", { exact: true });
+  await expect(mobileLines.getByText("项目现场交通费", { exact: true })).toBeVisible();
+  await expect(mobileLines.getByText("¥1,234.56", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "返回费用与报销工作台" }).click();
+  await expect(page.getByRole("textbox", { name: "关键词" })).toHaveValue("项目现场交通费");
+  await expect(rowLink).toBeFocused();
 
-  await page.getByRole("textbox", { name: "办理视图", exact: true }).click();
-  await page.getByRole("listitem", { name: "审批中", exact: true }).click();
+  await page.getByRole("button", { name: "审批中", exact: true }).press("Enter");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByRole("cell", { name: "BX-20260723-002", exact: true })).toBeVisible();
   await expect(initialRow).toHaveCount(0);
@@ -622,6 +641,73 @@ test("历史借款保留余额与资金记录，旧客户端权限也不再显�
   await page.getByText("附件与证据", { exact: true }).click();
   await expect(page.getByRole("button", { name: "追加并绑定资料", exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("其他项目付款在三端读回计费结果并回链原费用单", async ({ page }, testInfo) => {
+  await mockExpenseClaimSession(page, [], [], [], [], [], [], false, [], [], true);
+  const requestMethods: string[] = [];
+  const row = expenseClaim({
+    code: "QF-20260723-018",
+    reason: "项目临时检测服务",
+    claimType: "incidental_expense",
+    incidentalExpenseCategory: "temporary_service",
+    payeeNameSnapshot: "项目检测供应商",
+    companyPayableAmountCents: "100000",
+    fundedAmountCents: "80000"
+  });
+  await page.route("**/api/other-project-payments/entry", route => route.fulfill({ json: {
+    description: "为真实无合同项目支出登记费用。",
+    approvalDutyLabels: ["综合部主管", "项目经理", "财务主管", "董事长/总经理"],
+    costCountingRule: "费用确认后计成本一次；分次实付不重复计成本。",
+    categories: [{ key: "temporary_service", label: "非材料临时服务" }]
+  } }));
+  await page.route("**/api/other-project-payments", route => route.fulfill({ json: [row] }));
+  await page.route(`**/api/other-project-payments/${row.id}`, route => {
+    requestMethods.push(route.request().method());
+    return route.fulfill({ json: {
+      ...row,
+      paymentCapacity: {
+        payableCents: "100000",
+        fundedAmountCents: "80000",
+        refundedCents: "10000",
+        netPaidCents: "70000",
+        remainingPayableCents: "30000",
+        overpaidCents: "0"
+      },
+      paymentExecutions: [{ id: "exec-1", paidAt: "2026-07-24", amountCents: "80000", paymentMethod: "银行转账", note: "首笔付款" }]
+    } });
+  });
+  await login(page);
+  await page.goto("/其他项目付款");
+  await expect(page.getByRole("heading", { name: "其他项目付款", exact: true })).toBeVisible();
+  for (const width of [1366, 834, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const open = page.getByRole("button", { name: "查看详情", exact: true });
+    await expect(open).toBeVisible();
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    await page.screenshot({ path: testInfo.outputPath(`other-project-payment-${width}.png`) });
+    await open.focus();
+    await open.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("¥700.00", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("¥300.00", { exact: true })).toBeVisible();
+    const paymentNote = width === 390
+      ? dialog.getByLabel("分次实付记录").getByText("首笔付款", { exact: true })
+      : dialog.getByRole("cell", { name: "首笔付款", exact: true });
+    await expect(paymentNote).toBeVisible();
+    await expectNoDocumentHorizontalOverflow(page);
+    await expectNoNestedHorizontalScrollers(page);
+    await page.screenshot({ path: testInfo.outputPath(`other-project-payment-detail-${width}.png`) });
+    if (width === 390) {
+      await dialog.getByRole("button", { name: "打开原费用单办理" }).click();
+      await expect(page.getByRole("heading", { name: "费用报销", exact: true })).toBeVisible();
+    } else {
+      await dialog.getByRole("button", { name: "返回其他项目付款台账" }).click();
+      await expect(open).toBeFocused();
+    }
+  }
+  expect(requestMethods).toEqual(["GET", "GET", "GET"]);
 });
 
 async function mockExpenseClaimSession(page: Page, requestedViews: string[], posted: unknown[] = [], submitted: string[] = [], reviewed: string[] = [], attached: string[] = [], appended: string[] = [], canAdjustPaymentSubject = false, payerAdjustments: unknown[] = [], companyPayments: unknown[] = [], registeredFunding = false) {

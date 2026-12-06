@@ -29,6 +29,10 @@ test("runs final receipt, watermark preview, review and read-only closure UI", a
   await page.goto("/零星采购收货/procurement-1");
   await expect(page.getByText("物资员甲", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("受托人乙", { exact: true }).first()).toBeVisible();
+  const receiptLine = page.getByRole("article").filter({ hasText: "采购申请数量 1000 块" });
+  await expect(receiptLine.getByText("实际到货数量", { exact: true })).toBeVisible();
+  await expect(receiptLine.getByText("1000", { exact: true })).toBeVisible();
+  await expect(receiptLine.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByText("水印证据文件：watermark-1")).toBeVisible();
   await expect(page.getByText("已提交照片不可删除或替换")).toBeVisible();
   await expect(page.getByText("发票覆盖", { exact: true })).toHaveCount(0);

@@ -1,5 +1,5 @@
 <template>
-  <section class="contract-detail-page">
+  <section class="contract-detail-page jg-responsive-detail">
     <JgPageHeader
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
@@ -15,7 +15,12 @@
       @primary-action="openPrimaryAction"
     >
       <template #actions>
-<ApprovalDocumentDownload v-if="contractDetail?.sealTask && !contractDetail.v2Lifecycle" business-type="contract_seal" :business-id="contractDetail.sealTask.id" :refresh-key="contractDetail.sealTask" />
+        <ApprovalDocumentDownload
+          v-if="contractDetail?.sealTask && !contractDetail.v2Lifecycle"
+          business-type="contract_seal"
+          :business-id="contractDetail.sealTask.id"
+          :refresh-key="contractDetail.sealTask"
+        />
         <EffectiveContractTaxFacts
           v-if="contractDetail && !contractDetail.historyReadOnly && normalizedChangeVersions.some(row => row.status === 'effective')
             && canRequestContractChangeEligibility(auth.user?.roleKeys ?? [])"
@@ -29,14 +34,8 @@
           :open-requested="route.query.signedChange === '1'"
         />
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadContractDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
           variant="text"
+          size="small"
           :disabled="detailLoading || !contractDetail"
           @click="openAuditTab"
         >
@@ -126,6 +125,90 @@
         class="tab-content"
         aria-label="合同概览"
       >
+        <div class="contract-overview-split">
+          <div class="contract-overview-main">
+            <section class="content-panel overview-section">
+              <header class="section-heading">
+                <h2>基础信息</h2>
+                <t-button
+                  v-if="!contractDetail.v2Lifecycle && contractFormalPreviewDocuments.some(document => document.available)"
+                  size="small"
+                  theme="primary"
+                  variant="text"
+                  @click="openEvidenceTab"
+                >
+                  查看原件与凭证
+                </t-button>
+              </header>
+              <dl class="meta-grid">
+                <div v-for="item in contractOverviewBaseInfoView" :key="item.label">
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.value }}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section v-if="contractOverviewMetaView.length" class="content-panel">
+              <header class="section-heading">
+                <h2>合同补充与变更</h2>
+                <t-button
+                  size="small"
+                  theme="primary"
+                  variant="text"
+                  @click="openVersionsTab"
+                >
+                  查看变更记录
+                </t-button>
+              </header>
+              <dl class="meta-grid">
+                <div
+                  v-for="item in contractOverviewMetaView"
+                  :key="item.label"
+                >
+                  <dt>{{ item.label }}</dt>
+                  <dd>
+                    <t-tag
+                      v-if="item.tone"
+                      size="small"
+                      :theme="tagTheme(item.tone)"
+                      variant="light"
+                    >
+                      {{ item.value }}
+                    </t-tag>
+                    <span v-else>{{ item.value }}</span>
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+
+          <section class="content-panel contract-overview-aside">
+            <header class="section-heading">
+              <h2>生效进度</h2>
+            </header>
+            <div class="flow-list">
+              <div
+                v-for="step in contractEffectivenessStepsView"
+                :key="step.label"
+                class="flow-row"
+              >
+                <span
+                  :class="['flow-dot', `flow-dot--${step.tone}`]"
+                  aria-hidden="true"
+                />
+                <span>{{ step.label }}</span>
+                <t-tag
+                  size="small"
+                  :theme="tagTheme(step.tone)"
+                  variant="light"
+                >
+                  {{ step.status }}
+                </t-tag>
+              </div>
+            </div>
+          </section>
+        </div>
+
         <ContractWorkCompletionSection
           v-if="!contractDetail.historyReadOnly"
           :key="contractDetail.contractVersionId"
@@ -151,86 +234,9 @@
           />
         </section>
 
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <div>
-              <h2>版本与责任</h2>
-              <p>合同状态、金额和下一步已在页头展示，此处只保留版本与业务责任事实。</p>
-            </div>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in contractOverviewMetaView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="item.tone"
-                  size="small"
-                  :theme="tagTheme(item.tone)"
-                  variant="light"
-                >
-                  {{ item.value }}
-                </t-tag>
-                <span v-else>{{ item.value }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="content-panel overview-grid">
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>基础信息</h2>
-                <p>展示项目、相对方、合同类型、签订日期和创建信息。</p>
-              </div>
-            </header>
-            <dl class="info-list">
-              <template
-                v-for="item in contractOverviewBaseInfoView"
-                :key="item.label"
-              >
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </template>
-            </dl>
-          </div>
-
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>生效进度</h2>
-                <p>{{ contractDetail?.v2Lifecycle ? "审批、确认我方盖章、双方签章原件归档和版本生效分开记录。" : "审批、用章、归档上传、主管确认和版本生效分开记录。" }}</p>
-              </div>
-            </header>
-            <div class="flow-list">
-              <div
-                v-for="step in contractEffectivenessStepsView"
-                :key="step.label"
-                class="flow-row"
-              >
-                <span
-                  :class="['flow-dot', `flow-dot--${step.tone}`]"
-                  aria-hidden="true"
-                />
-                <span>{{ step.label }}</span>
-                <t-tag
-                  size="small"
-                  :theme="tagTheme(step.tone)"
-                  variant="light"
-                >
-                  {{ step.status }}
-                </t-tag>
-              </div>
-            </div>
-          </div>
-        </section>
-
         <div class="business-boundary">
           <span aria-hidden="true" />
-          <strong>生效与结算边界</strong>
+          <strong>结算前置说明</strong>
           <p>{{ contractSettlementBlockMessageView }}</p>
         </div>
       </section>
@@ -441,8 +447,8 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>合同版本历史</h2>
-              <p>新版本归档生效后替代旧版本，历史结算和付款仍引用原版本。</p>
+              <h2>合同补充与变更记录</h2>
+              <p>补充协议归档生效后替代旧协议，历史结算和付款仍保留当时的合同依据。</p>
             </div>
           </header>
           <div
@@ -455,7 +461,7 @@
               class="version-history-row"
             >
               <div>
-                <strong>合同 v{{ version.versionNo }}</strong>
+                <strong>{{ formatContractVersionLabel(version.versionNo) }}</strong>
                 <span>{{ version.changeReason || changeTypeLabel(version.changeType) }}</span>
               </div>
               <t-tag
@@ -477,8 +483,8 @@
         <section class="content-panel table-panel">
           <header class="section-heading">
             <div>
-              <h2>付款条款版本记录</h2>
-              <p>付款阶段、比例、账期和触发事件来自对应合同版本，不在本页重算。</p>
+              <h2>合同付款约定</h2>
+              <p>付款阶段、比例、账期和触发事件随对应合同版本确定，不在本页重算。</p>
             </div>
           </header>
           <t-table
@@ -492,7 +498,7 @@
             <template #operation="{ row }">
               <t-link
                 theme="primary"
-                @click="showContractNotice(`付款条款 ${row.version} 已在当前表格展示。`)"
+                @click="showContractNotice(`对应付款约定（${row.contractVersion || row.version}）已在当前表格展示。`)"
               >
                 查看
               </t-link>
@@ -500,8 +506,8 @@
           </t-table>
           <EmptyBusinessState
             v-else
-            title="暂无付款条款"
-            description="合同录入并保存付款阶段后，将在此显示版本化条款。"
+            title="暂无付款约定"
+            description="合同录入并保存付款阶段后，将在此展示对应的付款约定。"
           />
         </section>
 
@@ -764,7 +770,7 @@
             >
               <div class="action-title">
                 <strong>敏感文件下载</strong>
-                <span>校验身份并记录下载原因</span>
+                <span>校验文件访问权限并记录审计</span>
               </div>
               <label class="action-field action-field--wide">
                 <span>合同归档文件</span>
@@ -791,7 +797,7 @@
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
-              <p>文件下载继续经过权限校验、当前密码、短时效链接和审计记录。</p>
+              <p>下载前校验文件访问权限，签发短时效链接并记录审计。</p>
             </div>
           </header>
           <JgAttachmentPanel :files="contractEvidenceFilesView" />
@@ -1227,7 +1233,7 @@ import {
   normalizeContractChangeVersions,
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
-import { contractVersionStatusLabel } from "./contract-labels";
+import { contractVersionStatusLabel, formatContractVersionLabel, isOriginalContractVersion } from "./contract-labels";
 
 function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
   return {
@@ -1702,9 +1708,16 @@ const contractArchiveForm = reactive({
 
 const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
 const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
-const contractOverviewMetaView = computed(() => contractDetailMetaView.value.filter((item) =>
-  !["当前状态", "当前处理人", "责任部门", "下一步动作"].includes(item.label)
-));
+const contractOverviewMetaView = computed(() => contractDetailMetaView.value
+  .filter((item) =>
+    !["当前状态", "当前处理人", "责任部门", "下一步动作", "付款条款", "付款条款版本"].includes(item.label) &&
+    !(item.label === "当前版本" && isOriginalContractVersion(item.value))
+  )
+  .map((item) => item.label === "当前版本"
+    ? { ...item, label: "当前生效", value: formatContractVersionLabel(item.value) }
+    : item
+  )
+);
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
 const contractDetailHeaderView = computed(() => {
   const routeCode = routeContractId() || "-";
@@ -1788,7 +1801,7 @@ const contractEvidenceFilesView = computed(() =>
     confirmedAt: file.confirmedAt,
     canDownload: file.canDownload,
     disabledReason: file.disabledReason,
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    auditHint: "下载前校验访问权限，并记录审计"
   }))
 );
 const contractApprovalTimelineView = computed(() => contractDetail.value?.approvalTimeline ?? []);
@@ -2043,6 +2056,16 @@ function openAuditTab() {
   scrollToTabContent();
 }
 
+function openEvidenceTab() {
+  activeTab.value = "evidence";
+  scrollToTabContent();
+}
+
+function openVersionsTab() {
+  activeTab.value = "versions";
+  scrollToTabContent();
+}
+
 function openPrimaryAction() {
   const action = contractHeaderPrimaryAction.value;
   if (!action) return;
@@ -2065,7 +2088,10 @@ function openPrimaryAction() {
 
 function scrollToTabContent() {
   requestAnimationFrame(() => {
-    document.querySelector(".tab-content")?.scrollIntoView({ block: "start" });
+    const content = document.querySelector<HTMLElement>(".contract-detail-page .tab-content");
+    content?.setAttribute("tabindex", "-1");
+    content?.focus({ preventScroll: true });
+    content?.scrollIntoView({ block: "start" });
   });
 }
 
@@ -2097,11 +2123,16 @@ async function reloadContractDetail() {
   contractReviewResultUnknown = false;
   contractWithdrawalResultUnknown = false;
   detailLoading.value = true;
+  const requestedVersionId = routeVersionId();
+  const requiresSourceVersion = route.query.sourceDocument === "1";
   try {
     const serverDetail = await fetchContractDetail(contractId, {
-      versionId: routeVersionId() || undefined
+      versionId: requestedVersionId || undefined
     });
     if (requestId !== detailRequestId || contractId !== routeContractId()) return false;
+    if (requiresSourceVersion && (!requestedVersionId || serverDetail.contractVersionId !== requestedVersionId)) {
+      throw new Error("当前账号无法读取该业务单据绑定的合同版本");
+    }
     const detail = structuredClone(serverDetail);
     const versions = normalizeContractChangeVersions(
       (detail as unknown as { changeVersions?: unknown }).changeVersions
@@ -2139,9 +2170,9 @@ async function reloadContractDetail() {
 }
 
 watch(
-  () => [route.params.contractId, route.query?.versionId],
+  () => [route.params.contractId, route.query.versionId, route.query.sourceDocument] as const,
   (next, previous) => {
-    if (next[0] === previous[0] && next[1] === previous[1]) return;
+    if (next.every((value, index) => value === previous[index])) return;
     clearContractActionTransientState();
     activeTab.value = "overview";
     contractDetail.value = null;
@@ -3579,13 +3610,14 @@ onBeforeUnmount(() => {
 <style scoped>
 .contract-detail-page {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
   min-width: 0;
-  color: var(--jg-color-text-primary);
+  max-width: 1320px;
+  color: var(--jg-text-strong);
 }
 
 .detail-navigation {
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .detail-navigation :deep(.t-tabs__nav-wrap) {
@@ -3594,31 +3626,51 @@ onBeforeUnmount(() => {
 
 .tab-content {
   display: grid;
-  gap: var(--jg-space-lg);
+  gap: 16px;
+  min-width: 0;
+}
+
+.contract-overview-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.contract-overview-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.contract-overview-aside {
   min-width: 0;
 }
 
 .content-panel {
   min-width: 0;
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  padding: 20px 24px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
+  background: var(--jg-bg-panel);
 }
 
 .content-panel--plain {
-  padding: var(--jg-space-sm) 0 var(--jg-space-lg);
-  border: 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0;
+  padding: 20px 24px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-bg-panel);
 }
 
 .section-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-lg);
-  margin-bottom: var(--jg-space-lg);
+  gap: var(--jg-space-md);
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
 }
 
 .section-heading h2,
@@ -3630,72 +3682,67 @@ onBeforeUnmount(() => {
 }
 
 .section-heading h2 {
-  font-size: var(--jg-font-size-section-title);
-  line-height: var(--jg-line-height-title);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--jg-text-strong);
 }
 
 .section-heading p {
-  margin-top: var(--jg-space-xs);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
+  margin-top: 4px;
+  color: var(--jg-text-secondary);
+  font-size: 12px;
 }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-lg) var(--jg-space-xl);
+  gap: 16px 24px;
   margin: 0;
 }
 
 .meta-grid > div {
   display: grid;
-  gap: var(--jg-space-xs);
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 4px;
 }
 
 .meta-grid dt,
-.info-list dt,
 .money-summary-item span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
-.meta-grid dd,
-.info-list dd {
+.meta-grid dd {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: var(--jg-space-xl);
-}
-
-.overview-section {
-  min-width: 0;
-}
-
-.info-list {
-  display: grid;
-  grid-template-columns: var(--jg-layout-detail-info-label-width) 1fr;
-  gap: var(--jg-space-md) var(--jg-space-lg);
-  margin: 0;
+  color: var(--jg-text-strong);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
 }
 
 .flow-list {
   display: grid;
-  gap: var(--jg-space-md);
+  gap: 0;
 }
 
 .flow-row {
   display: grid;
-  grid-template-columns: var(--jg-layout-detail-flow-marker-width) 1fr auto;
+  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--jg-space-sm);
-  min-height: var(--jg-layout-detail-flow-row-min-height);
-  font-size: var(--jg-font-size-body);
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+  font-size: 13px;
+  color: var(--jg-text-strong);
+}
+
+.flow-row:last-child {
+  border-bottom: 0;
 }
 
 .flow-dot,
@@ -3724,11 +3771,13 @@ onBeforeUnmount(() => {
 
 .business-boundary {
   display: grid;
-  grid-template-columns: var(--jg-border-width-accent) auto 1fr;
+  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  background: var(--jg-color-bg-muted);
+  gap: 12px;
+  padding: 12px 16px;
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-brand-soft);
 }
 
 .business-boundary > span {
@@ -3945,14 +3994,17 @@ onBeforeUnmount(() => {
 }
 
 .table-panel :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
+  height: 40px;
   background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .table-panel :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
+  height: 50px;
+  font-size: var(--jg-font-size-body);
+  font-variant-numeric: tabular-nums;
 }
 
 .detail-loading-skeleton {
@@ -4025,9 +4077,15 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 980px) {
-  .meta-grid,
-  .overview-grid,
+@container jg-page (max-width: 960px) {
+  .contract-overview-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .money-summary,
   .detail-loading-skeleton__grid,
   .version-history-row {
@@ -4052,10 +4110,15 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 720px) {
+@container jg-page (max-width: 640px) {
+  .meta-grid {
+    grid-template-columns: 1fr;
+  }
+
   .content-panel,
+  .content-panel--plain,
   .action-group {
-    padding: var(--jg-space-md);
+    padding: 16px;
   }
 
   .action-title {

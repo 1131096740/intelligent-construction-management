@@ -1,20 +1,18 @@
 <template>
   <section
     class="takeover-page jg-responsive-workspace"
+    :class="{ 'takeover-page--editing': showCreateForm }"
     data-jg-scroll-owner="child"
   >
     <div class="page-head">
       <div>
         <h1>历史合同接管</h1>
-        <p>已签在执行历史合同的基础信息、历史余额快照和接管确认台账</p>
       </div>
-      <t-space>
-        <t-button @click="loadTakeovers">
-          刷新
-        </t-button>
+      <t-space v-if="!showCreateForm" break-line>
         <t-button
           v-if="canExportTakeovers"
           variant="outline"
+          size="small"
           :loading="ledgerExporting"
           :disabled="!selectedProjectId"
           @click="exportTakeoverLedger"
@@ -23,6 +21,8 @@
         </t-button>
         <t-button
           v-if="canManageTakeovers && entryRelationship === 'inside'"
+          variant="outline"
+          size="small"
           @click="showPrecheckPanel = !showPrecheckPanel"
         >
           导入预检
@@ -30,6 +30,7 @@
         <t-button
           v-if="canManageTakeovers"
           theme="primary"
+          size="small"
           @click="startCreate"
         >
           新增接管合同
@@ -37,87 +38,117 @@
       </t-space>
     </div>
 
-    <div class="toolbar">
-      <label class="project-picker">
-        <span>项目</span>
-        <select
-          v-model="selectedProjectId"
-          :disabled="loadingProjects || projects.length === 0"
-          @change="changeProject"
-        >
-          <option
-            v-for="project in projects"
-            :key="project.id"
-            :value="project.id"
-          >
-            {{ project.code }} · {{ project.name }}
-          </option>
-        </select>
-      </label>
-      <div
-        v-for="item in summaryValues"
-        :key="item.label"
-        class="summary-item"
+    <nav
+      v-if="showCreateForm"
+      class="takeover-view-nav"
+      aria-label="历史合同接管工作区"
+    >
+      <t-button
+        variant="text"
+        :aria-pressed="takeoverView === 'form'"
+        @click="takeoverView = 'form'"
       >
-        <span>{{ item.label }}</span>
-        <strong :class="`tone-${item.tone}`">{{ item.value }}</strong>
-      </div>
-    </div>
-
-    <ContractEntryChoice
-      v-if="canManageTakeovers && !editingTakeoverId"
-      v-model="entryRelationship"
-      :project-id="selectedProjectId"
-      mode="takeover"
-    />
+        填写信息
+      </t-button>
+      <t-button
+        variant="text"
+        :aria-pressed="takeoverView === 'progress'"
+        :disabled="creating"
+        @click="takeoverView = 'progress'"
+      >
+        办理进度
+      </t-button>
+    </nav>
     <div
       v-if="message"
       :class="['list-message', messageTone]"
+      :role="messageTone === 'danger' ? 'alert' : 'status'"
     >
       {{ message }}
     </div>
 
-    <div class="workflow-panel panel">
-      <div class="workflow-title">
-        <strong>接管进度概览（只读）</strong>
-        <span>{{ selectedRow ? `${selectedRow.contractNo} · ${selectedRow.takeoverStatusLabel}` : "选择合同后查看当前进度" }}</span>
-      </div>
-      <div class="flow-list takeover-flow">
+    <template v-if="!showCreateForm || takeoverView === 'progress'">
+    <section class="jg-ledger-card takeover-control-card">
+      <div class="jg-ledger-card__tabs takeover-control-card__head">
         <div
-          v-for="step in takeoverWorkbenchStepsView"
-          :key="step.label"
-          class="flow-row"
+          class="jg-ledger-card__tab-list"
+          role="group"
+          aria-label="接管视图"
         >
-          <span :class="['flow-dot', `dot-${step.tone}`]" />
-          <span class="flow-main">
-            <strong>{{ step.label }}</strong>
-            <small>{{ step.description }}</small>
-          </span>
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(step.tone)"
-            variant="light"
+          <t-button
+            variant="text"
+            :aria-pressed="takeoverMainTab === 'ledger'"
+            @click="takeoverMainTab = 'ledger'"
           >
-            {{ step.status }}
-          </t-tag>
+            接管台账 {{ takeovers.length }}
+          </t-button>
+          <t-button
+            v-if="canManageTakeovers"
+            variant="text"
+            :aria-pressed="takeoverMainTab === 'batches'"
+            @click="takeoverMainTab = 'batches'"
+          >
+            导入批次 {{ importBatches.length }}
+          </t-button>
+        </div>
+        <div class="takeover-metrics-inline">
+          <span
+            v-for="item in summaryValues"
+            :key="item.label"
+            class="takeover-metric-chip"
+          >
+            <span>{{ item.label }}</span>
+            <strong :class="`tone-${item.tone}`">{{ item.value }}</strong>
+          </span>
         </div>
       </div>
-      <div
-        v-if="canManageTakeovers && entryRelationship === 'inside'"
-        class="operation-section-nav"
-      >
-        <a
-          v-for="section in takeoverOperationSections"
-          :key="section.id"
-          class="operation-section-link"
-          :href="`#${section.id}`"
-          @click.prevent="focusTakeoverSection(section.id)"
-        >
-          <strong>{{ section.label }}</strong>
-          <span>{{ section.description }}</span>
-        </a>
+
+      <div class="jg-ledger-card__toolbar takeover-control-card__toolbar">
+        <label class="project-picker">
+          <span class="sr-only">项目</span>
+          <select
+            v-model="selectedProjectId"
+            aria-label="项目"
+            :disabled="loadingProjects || projects.length === 0"
+            @change="changeProject"
+          >
+            <option
+              v-for="project in projects"
+              :key="project.id"
+              :value="project.id"
+            >
+              {{ project.code }} · {{ project.name }}
+            </option>
+          </select>
+        </label>
+        <ContractEntryChoice
+          v-if="canManageTakeovers && !editingTakeoverId"
+          v-model="entryRelationship"
+          class="takeover-entry-inline"
+          :project-id="selectedProjectId"
+          mode="takeover"
+        />
       </div>
-    </div>
+
+      <div class="takeover-stepper">
+        <strong class="takeover-stepper__label">接管进度概览（只读）</strong>
+        <ol class="takeover-stepper__list">
+          <li
+            v-for="(step, idx) in takeoverWorkbenchStepsView"
+            :key="step.label"
+            class="takeover-stepper__item"
+            @click="onClickTakeoverStep(idx)"
+          >
+            <span :class="['flow-dot', `dot-${step.tone}`]" />
+            <span class="takeover-stepper__name">{{ idx + 1 }}. {{ step.label }}</span>
+            <span class="takeover-stepper__status">{{ step.status }}</span>
+          </li>
+        </ol>
+        <span class="takeover-stepper__current">
+          {{ selectedRow ? `${selectedRow.contractNo} · ${selectedRow.takeoverStatusLabel}` : "选择合同后查看进度" }}
+        </span>
+      </div>
+    </section>
 
     <t-card
       v-if="canManageTakeovers && showPrecheckPanel && entryRelationship === 'inside'"
@@ -300,7 +331,7 @@
     </t-card>
 
     <t-card
-      v-if="canManageTakeovers"
+      v-if="canManageTakeovers && (takeoverMainTab === 'batches' || importBatches.length > 0)"
       id="takeover-step-ready"
       class="panel batch-panel jg-table-region jg-table-region--wide"
       :bordered="true"
@@ -385,255 +416,68 @@
       </t-table>
     </t-card>
 
-    <t-card
+    </template>
+
+    <section
       v-if="canManageTakeovers && showCreateForm && entryRelationship === 'inside'"
+      v-show="takeoverView === 'form'"
       id="takeover-step-evidence-draft"
-      class="panel"
-      :bordered="true"
+      class="takeover-entry"
+      aria-label="填写历史合同接管"
     >
-      <div class="operation-section-title">
-        <span>{{ editingTakeoverId ? "单合同补录" : "新增接管草稿" }}</span>
-        <small>维护合同事实、历史余额、系统建议等级和等级调整说明。</small>
-      </div>
-      <div class="form-section">
-        <h2>合同基础信息</h2>
-        <div class="form-grid">
-          <label>
-            <span>合同编号</span>
-            <t-input
-              v-model="createForm.code"
-              placeholder="HT-LS-2026-001"
-            />
-          </label>
-          <label>
-            <span>合同名称</span>
-            <t-input
-              v-model="createForm.name"
-              placeholder="材料采购历史合同"
-            />
-          </label>
-          <label>
-            <span>合同类型</span>
-            <t-select
-              v-model="createForm.contractTypeKey"
-              :options="takeoverContractTypeOptions"
-              placeholder="请选择原合同类型"
-            />
-          </label>
-          <label>
-            <span>相对方</span>
-            <t-input
-              v-model="createForm.counterparty"
-              placeholder="供应商/分包单位"
-            />
-          </label>
-          <HistoricalCompanyEntityMatchPanel
-            v-model:company-entity-id="createForm.companyEntityId"
-            v-model:original-name="createForm.companyEntityName"
-            :candidates="companyEntityCandidates"
-            :loading="loadingCompanyEntityCandidates"
-          />
-          <label>
-            <span>合同金额（元）</span>
-            <t-input
-              v-model="createForm.amountYuan"
-              placeholder="1000000.00"
-            />
-          </label>
-          <label>
-            <span>签订日期</span>
-            <input
-              v-model="createForm.signedAt"
-              type="date"
-            >
-          </label>
-          <label>
-            <span>接管截止日</span>
-            <input
-              v-model="createForm.takeoverCutoffDate"
-              type="date"
-            >
-          </label>
-          <label>
-            <span>合同关系</span>
-            <select v-model="createForm.relationship">
-              <option value="outside">表外：与外部相对方签订</option>
-              <option value="inside">表内：内部单位之间</option>
-              <option value="upward">对上：施工企业付我方</option>
-            </select>
-          </label>
-          <label class="checkbox-line">
-            <input
-              v-model="createForm.frameworkNoTotal"
-              type="checkbox"
-            >
-            <span>框架合同暂无总价（金额可留空）</span>
-          </label>
-          <label>
-            <span>履约状态</span>
-            <select v-model="createForm.lifecycleStatus">
-              <option
-                v-for="option in lifecycleStatusOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </option>
-            </select>
-          </label>
-        </div>
-        <label class="wide-field">
-          <span>付款条款原文摘要</span>
-          <t-textarea
-            v-model="createForm.paymentTermsOriginalText"
-            placeholder="可粘贴原合同付款条款摘要"
-            :autosize="{ minRows: 2, maxRows: 4 }"
+      <div class="form-grid takeover-entry-fields">
+        <label>
+          <span>所属项目</span>
+          <t-select
+            v-model="selectedProjectId"
+            :options="projects.map(({ id, name }) => ({ value: id, label: name }))"
+            :disabled="loadingProjects || projects.length === 0 || Boolean(editingTakeoverId)"
+            @change="changeEntryProject"
           />
         </label>
-        <div
-          v-if="createForm.contractTypeKey === 'generic_contract'"
-          class="direct-payment-stages"
-        >
-          <div class="section-title-with-action">
-            <div>
-              <h2>直接付款阶段</h2>
-              <p>仅按原合同条款如实录入；系统不会从摘要推测比例或金额。</p>
-            </div>
-            <t-button
-              variant="outline"
-              @click="addPaymentStage"
-            >
-              新增付款阶段
-            </t-button>
-          </div>
-          <div
-            v-for="(stage, index) in createForm.paymentStages"
-            :key="stage.rowKey"
-            class="direct-payment-stage-row"
-          >
-            <div class="direct-payment-stage-head">
-              <strong>付款阶段 {{ index + 1 }}</strong>
-              <t-button
-                theme="danger"
-                variant="text"
-                @click="removePaymentStage(index)"
-              >
-                删除
-              </t-button>
-            </div>
-            <div class="form-grid">
-              <label>
-                <span>阶段名称</span>
-                <t-input
-                  v-model="stage.name"
-                  placeholder="例如：验收合格合同款"
-                />
-              </label>
-              <label>
-                <span>金额方式</span>
-                <t-radio-group v-model="stage.amountMode">
-                  <t-radio value="ratio">合同金额比例</t-radio>
-                  <t-radio value="fixed">固定金额</t-radio>
-                </t-radio-group>
-              </label>
-              <label v-if="stage.amountMode === 'ratio'">
-                <span>付款比例（%）</span>
-                <t-input
-                  v-model="stage.ratioPercent"
-                  placeholder="例如：30"
-                />
-              </label>
-              <label v-else>
-                <span>固定金额（元）</span>
-                <t-input
-                  v-model="stage.fixedAmountYuan"
-                  placeholder="例如：100000.00"
-                />
-              </label>
-              <label>
-                <span>付款期限（天）</span>
-                <t-input
-                  v-model="stage.dueDays"
-                  placeholder="0"
-                />
-              </label>
-            </div>
-            <t-space break-line>
-              <t-checkbox v-model="stage.requiresInvoice">
-                要求发票
-              </t-checkbox>
-              <t-checkbox v-model="stage.allowsEarlyPayment">
-                允许提前付款
-              </t-checkbox>
-              <t-checkbox v-model="stage.allowsInstallments">
-                允许分次付款
-              </t-checkbox>
-            </t-space>
-          </div>
-          <t-alert
-            v-if="createForm.paymentStages.length === 0"
-            theme="warning"
-            message="通用合同必须按原合同条款录入至少一个直接付款阶段，否则不能保存或确认接管。"
+        <label>
+          <span>合同名称</span>
+          <t-input
+            v-model="createForm.name"
+            placeholder="填写合同名称"
           />
-        </div>
+        </label>
+        <label>
+          <span>业务类型</span>
+          <t-select
+            v-model="createForm.contractTypeKey"
+            :options="takeoverContractTypeOptions"
+            placeholder="请选择原合同类型"
+          />
+        </label>
+        <label>
+          <span>合同关系</span>
+          <t-select
+            v-model="createForm.relationship"
+            :options="takeoverRelationshipOptions"
+            @change="changeEntryRelationship"
+          />
+        </label>
+        <label>
+          <span>{{ createForm.relationship === "upward" ? "乙方" : "甲方" }}</span>
+          <t-input v-model="createForm.companyEntityName" placeholder="填写原合同单位名称" />
+        </label>
+        <label>
+          <span>{{ createForm.relationship === "upward" ? "甲方" : "乙方" }}</span>
+          <t-input
+            v-model="createForm.counterparty"
+            placeholder="填写原合同单位名称"
+          />
+        </label>
+
       </div>
 
-      <div class="form-section">
-        <div class="section-title-with-action">
-          <div>
-            <h2>发票与历史计价</h2>
-            <p>原合同未明确的税务事实可以留空，系统会中性标记并在确认前说明对后续结算的影响。</p>
-          </div>
-          <t-button
-            variant="outline"
-            @click="addPricingItem"
-          >
+      <details class="takeover-entry-section takeover-pricing">
+        <summary><strong>合同清单</strong> <small>选填</small></summary>
+        <div class="takeover-entry-section-content">
+          <t-button variant="outline" @click="addPricingItem">
             新增计价项目
           </t-button>
-        </div>
-        <div class="form-grid">
-          <label>
-            <span>发票类型（可选）</span>
-            <t-select
-              v-model="createForm.invoiceType"
-              :options="invoiceTypeOptions"
-              clearable
-              placeholder="原合同未明确"
-            />
-          </label>
-          <label>
-            <span>计税模式</span>
-            <t-select
-              v-model="createForm.taxMode"
-              :options="taxModeOptions"
-            />
-          </label>
-          <label>
-            <span>默认税率（%）（可选）</span>
-            <t-input
-              v-model="createForm.defaultTaxRatePercent"
-              placeholder="如 13.00；原合同未明确可留空"
-            />
-          </label>
-          <label>
-            <span>税务事实来源（可选）</span>
-            <t-select
-              v-model="createForm.taxFactSource"
-              :options="taxFactSourceOptions"
-              clearable
-              placeholder="—"
-            />
-          </label>
-        </div>
-        <label class="wide-field">
-          <span>税务事实确认说明（可选）</span>
-          <t-textarea
-            v-model="createForm.taxFactExplanation"
-            placeholder="说明税率、发票类型或历史清单的核对情况"
-            :autosize="{ minRows: 2, maxRows: 4 }"
-          />
-        </label>
-
         <div
           v-if="createForm.pricingItems.length"
           class="pricing-editor"
@@ -733,22 +577,240 @@
         >
           原合同没有清单或当前尚未整理时可暂不新增；后续结算前需补齐影响计价的事实。
         </div>
-      </div>
 
-      <div class="form-section">
-        <h2>历史余额快照</h2>
-        <div class="form-grid">
-          <label
-            v-for="field in moneyFields"
-            :key="field.key"
+        </div>
+      </details>
+
+      <section class="takeover-entry-section takeover-original">
+        <h2>已签合同原件</h2>
+        <div class="takeover-original-entry">
+          <span>签署版 PDF 或照片</span>
+          <t-button variant="outline" size="small" :disabled="creating" @click="originalInputRef?.click()">
+            添加原件
+          </t-button>
+          <!-- ui-rules-ignore: native-file-input; OS file picker for signed PDF and photos. -->
+          <input
+            ref="originalInputRef"
+            type="file"
+            accept="application/pdf,image/jpeg,image/png,image/webp"
+            aria-label="添加已签合同原件"
+            hidden
+            @change="selectOriginalForDraft"
           >
-            <span>{{ field.label }}（元）</span>
+        </div>
+        <div v-if="draftOriginal.file.value" class="takeover-original-entry">
+          <span>{{ draftOriginal.file.value.name }}</span>
+          <t-button variant="text" size="small" :disabled="creating" @click="removeDraftOriginal">移除</t-button>
+        </div>
+        <div class="form-grid takeover-original-fields">
+          <label>
+            <span>原合同编号</span>
             <t-input
-              v-model="createForm[field.key]"
-              placeholder="0.00"
+              v-model="createForm.code"
+              placeholder="填写原合同编号"
+            />
+          </label>
+          <label>
+            <span>原约定金额（元）</span>
+            <t-input
+              v-model="createForm.amountYuan"
+              placeholder="填写原约定金额"
+            />
+          </label>
+          <label>
+            <span>历史累计结算（元）</span>
+            <t-input v-model="createForm.historicalSettledYuan" placeholder="填写历史累计结算" />
+          </label>
+          <label>
+            <span>历史结算截止日</span>
+            <t-input v-model="createForm.takeoverCutoffDate" type="date" />
+          </label>
+          <label>
+            <span>签订日期</span>
+            <t-input v-model="createForm.signedAt" type="date" />
+          </label>
+          <t-checkbox v-model="createForm.frameworkNoTotal">
+            框架合同暂无总价（金额可留空）
+          </t-checkbox>
+
+        </div>
+      </section>
+
+      <details class="takeover-entry-section">
+        <summary>计价与税务</summary>
+        <div class="takeover-entry-section-content">
+        <div class="form-grid">
+          <label>
+            <span>发票类型（可选）</span>
+            <t-select
+              v-model="createForm.invoiceType"
+              :options="invoiceTypeOptions"
+              clearable
+              placeholder="原合同未明确"
+            />
+          </label>
+          <label>
+            <span>计税模式</span>
+            <t-select
+              v-model="createForm.taxMode"
+              :options="taxModeOptions"
+            />
+          </label>
+          <label>
+            <span>默认税率（%）（可选）</span>
+            <t-input
+              v-model="createForm.defaultTaxRatePercent"
+              placeholder="如 13.00；原合同未明确可留空"
+            />
+          </label>
+          <label>
+            <span>税务事实来源（可选）</span>
+            <t-select
+              v-model="createForm.taxFactSource"
+              :options="taxFactSourceOptions"
+              clearable
+              placeholder="—"
             />
           </label>
         </div>
+        <label class="wide-field">
+          <span>税务事实确认说明（可选）</span>
+          <t-textarea
+            v-model="createForm.taxFactExplanation"
+            placeholder="说明税率、发票类型或历史清单的核对情况"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+          />
+        </label>
+
+
+        </div>
+      </details>
+
+      <details class="takeover-entry-section">
+        <summary>结算与付款约定</summary>
+        <div class="takeover-entry-section-content">
+        <div class="form-grid">
+          <label>
+            <span>履约状态</span>
+            <t-select v-model="createForm.lifecycleStatus" :options="lifecycleStatusOptions" />
+          </label>
+
+          <label
+            v-for="field in additionalTakeoverMoneyFields"
+            :key="field.key"
+          >
+            <span>{{ field.label }}（元）</span>
+            <t-input v-model="createForm[field.key]" placeholder="0.00" />
+          </label>
+        </div>
+        <label class="wide-field">
+          <span>付款条款原文摘要</span>
+          <t-textarea
+            v-model="createForm.paymentTermsOriginalText"
+            placeholder="可粘贴原合同付款条款摘要"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+          />
+        </label>
+        <div
+          v-if="createForm.contractTypeKey === 'generic_contract'"
+          class="direct-payment-stages"
+        >
+          <div class="section-title-with-action">
+            <div>
+              <h2>直接付款阶段</h2>
+              <p>仅按原合同条款如实录入；系统不会从摘要推测比例或金额。</p>
+            </div>
+            <t-button
+              variant="outline"
+              @click="addPaymentStage"
+            >
+              新增付款阶段
+            </t-button>
+          </div>
+          <div
+            v-for="(stage, index) in createForm.paymentStages"
+            :key="stage.rowKey"
+            class="direct-payment-stage-row"
+          >
+            <div class="direct-payment-stage-head">
+              <strong>付款阶段 {{ index + 1 }}</strong>
+              <t-button
+                theme="danger"
+                variant="text"
+                @click="removePaymentStage(index)"
+              >
+                删除
+              </t-button>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>阶段名称</span>
+                <t-input
+                  v-model="stage.name"
+                  placeholder="例如：验收合格合同款"
+                />
+              </label>
+              <label>
+                <span>金额方式</span>
+                <t-radio-group v-model="stage.amountMode">
+                  <t-radio value="ratio">合同金额比例</t-radio>
+                  <t-radio value="fixed">固定金额</t-radio>
+                </t-radio-group>
+              </label>
+              <label v-if="stage.amountMode === 'ratio'">
+                <span>付款比例（%）</span>
+                <t-input
+                  v-model="stage.ratioPercent"
+                  placeholder="例如：30"
+                />
+              </label>
+              <label v-else>
+                <span>固定金额（元）</span>
+                <t-input
+                  v-model="stage.fixedAmountYuan"
+                  placeholder="例如：100000.00"
+                />
+              </label>
+              <label>
+                <span>付款期限（天）</span>
+                <t-input
+                  v-model="stage.dueDays"
+                  placeholder="0"
+                />
+              </label>
+            </div>
+            <t-space break-line>
+              <t-checkbox v-model="stage.requiresInvoice">
+                要求发票
+              </t-checkbox>
+              <t-checkbox v-model="stage.allowsEarlyPayment">
+                允许提前付款
+              </t-checkbox>
+              <t-checkbox v-model="stage.allowsInstallments">
+                允许分次付款
+              </t-checkbox>
+            </t-space>
+          </div>
+          <t-alert
+            v-if="createForm.paymentStages.length === 0"
+            theme="warning"
+            message="通用合同必须按原合同条款录入至少一个直接付款阶段，否则不能保存或确认接管。"
+          />
+        </div>
+
+        </div>
+      </details>
+
+      <details class="takeover-entry-section">
+        <summary>接管依据与附件</summary>
+        <div class="takeover-entry-section-content">
+          <HistoricalCompanyEntityMatchPanel
+            v-model:company-entity-id="createForm.companyEntityId"
+            v-model:original-name="createForm.companyEntityName"
+            :candidates="companyEntityCandidates"
+            :loading="loadingCompanyEntityCandidates"
+            :show-original-name="false"
+          />
         <div class="form-grid two">
           <label>
             <span>接管责任人</span>
@@ -775,6 +837,15 @@
               :autosize="{ minRows: 2, maxRows: 4 }"
             />
           </label>
+        </div>
+
+        </div>
+      </details>
+
+      <details class="takeover-entry-section">
+        <summary>文档、版本与办理记录</summary>
+        <div class="takeover-entry-section-content">
+        <div class="form-grid two">
           <label>
             <span>复核意见</span>
             <t-textarea
@@ -792,23 +863,37 @@
             />
           </label>
         </div>
-      </div>
 
-      <div class="form-actions">
-        <t-button
-          theme="primary"
-          :loading="creating"
-          @click="submitCreate"
-        >
-          {{ editingTakeoverId ? "保存修改" : "保存接管草稿" }}
-        </t-button>
-        <t-button @click="cancelEdit">
+        </div>
+      </details>
+
+      <div class="takeover-entry-actions">
+        <span>{{ editingTakeoverId ? '编辑接管草稿' : '草稿' }}</span>
+        <t-button variant="text" :disabled="creating" @click="cancelEdit">
           取消
         </t-button>
+        <t-button
+          variant="outline"
+          :loading="creating"
+          @click="submitCreate()"
+        >
+          {{ draftOriginal.error.value ? "重试上传" : editingTakeoverId ? "保存修改" : "保存接管草稿" }}
+        </t-button>
+        <t-button
+          v-if="canSubmitTakeovers"
+          theme="primary"
+          :disabled="creating"
+          @click="submitCreate(true)"
+        >
+          提交财务填写
+        </t-button>
       </div>
-    </t-card>
+    </section>
 
-    <div class="content-grid">
+    <div
+      v-show="!showCreateForm || takeoverView === 'progress'"
+      :class="['content-grid', { 'content-grid--with-detail': Boolean(selectedRow) }]"
+    >
       <t-card
         class="panel ledger-panel jg-table-region jg-table-region--wide"
         :bordered="true"
@@ -894,6 +979,7 @@
       </t-card>
 
       <t-card
+        v-if="selectedRow"
         class="panel detail-panel"
         :bordered="true"
       >
@@ -902,15 +988,24 @@
             <span>资料核验 · 复核确认 · 接管后核验</span>
             <small>在同一详情页核对资料、确认前摘要、更正记录和接管后的账本闭环。</small>
           </div>
-          <t-button
-            v-if="canExportTakeovers && selectedRow"
-            size="small"
-            variant="outline"
-            :loading="detailExporting"
-            @click="exportSelectedTakeover"
-          >
-            导出详情（含税务修订）
-          </t-button>
+          <t-space size="small">
+            <t-button
+              v-if="canExportTakeovers && selectedRow"
+              size="small"
+              variant="outline"
+              :loading="detailExporting"
+              @click="exportSelectedTakeover"
+            >
+              导出详情（含税务修订）
+            </t-button>
+            <t-button
+              size="small"
+              variant="text"
+              @click="selectedTakeoverId = ''"
+            >
+              收起详情
+            </t-button>
+          </t-space>
         </div>
         <div
           v-if="selectedRow"
@@ -920,6 +1015,61 @@
             <strong>{{ selectedRow.contractNo }}</strong>
             <span>{{ selectedRow.contractName }}</span>
           </div>
+
+          <section class="takeover-task-card" aria-label="当前办理">
+            <header>
+              <h3>{{ selectedTaskTitle }}</h3>
+              <t-tag size="small" variant="light" :theme="statusTagTheme(selectedRow.takeoverStatusTone)">
+                {{ selectedRow.takeoverStatusLabel }}
+              </t-tag>
+            </header>
+            <p v-if="selectedRow.takeover.takeoverStatus === 'needs_supplement'">
+              接管责任人 {{ takeoverResponsibleUserText(selectedRow.takeover) }}。原制单人补齐资料后重新提交，财务及合同主管需重新核对。
+            </p>
+            <div class="takeover-task-actions">
+              <t-button
+                v-if="canSubmitTakeovers && canSubmitTakeoverReview(selectedRow.takeover)"
+                theme="primary"
+                :loading="submittingReview"
+                @click="submitReview(selectedRow.takeover)"
+              >
+                {{ selectedRow.takeover.takeoverStatus === 'needs_supplement' ? '重新提交财务填写' : '提交财务填写' }}
+              </t-button>
+              <t-button
+                v-if="isCurrentFlow && selectedRow.takeover.takeoverStatus === 'pending_finance' && departmentAccess.canEditFinance"
+                variant="outline"
+                @click="focusTakeoverSection('takeover-finance-side')"
+              >
+                {{ selectedRow.takeover.relationship === 'upward' ? '核对历史实收' : '核对历史实付' }}
+              </t-button>
+              <t-button
+                v-if="canConfirmTakeovers && canReturnTakeoverForSupplement(selectedRow.takeover)"
+                variant="outline"
+                theme="danger"
+                @click="openSupplementReturn(selectedRow.takeover)"
+              >
+                退回补充
+              </t-button>
+            </div>
+          </section>
+
+          <section v-if="selectedOpening.length" class="takeover-task-card" aria-label="接管期初">
+            <header>
+              <h3>接管期初</h3>
+              <RouterLink
+                v-if="selectedRow.takeover.takeoverStatus === 'confirmed' && canManageTakeovers && selectedContractId"
+                :to="{ path: '/结算工作台/已签登记', query: { projectId: selectedProjectId, contractId: selectedContractId } }"
+              >
+                前往已签结算登记
+              </RouterLink>
+            </header>
+            <dl class="detail-list compact">
+              <div v-for="item in selectedOpening" :key="item.label">
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </section>
 
           <BusinessDraftAction
             :actions="selectedRow.takeover.availableActions ?? []"
@@ -932,6 +1082,28 @@
             }"
             :execute="abandonSelectedTakeover"
           />
+
+          <section class="takeover-signed-originals" aria-label="已签合同原件">
+            <h3>已签合同原件</h3>
+            <div
+              v-for="file in selectedOriginals"
+              :key="file.recordId"
+              class="takeover-original-entry"
+            >
+              <span>{{ file.fileName }}</span>
+              <ContractTakeoverOriginalReader
+                v-if="file.canDownload && file.mimeType === 'application/pdf'"
+                :file-id="file.fileId"
+                :file-name="file.fileName"
+                :load-pdf="readOriginalPdf"
+              />
+              <span v-else-if="!file.canDownload">{{ file.disabledReason || "当前岗位无权查看" }}</span>
+              <t-button v-else variant="outline" size="small" @click="openEvidenceDownloadConfirmation(file.fileId)">
+                下载原件
+              </t-button>
+            </div>
+            <p v-if="selectedOriginals.length === 0" class="empty-hint">尚未上传已签合同原件</p>
+          </section>
 
           <dl class="detail-list">
             <div
@@ -983,7 +1155,7 @@
             @go-contract-change="goToContractChange"
           />
 
-          <div class="department-workspace">
+          <div id="takeover-contract-side" class="department-workspace">
             <ContractTakeoverContractSidePanel
               :key="`contract-${selectedTakeoverId}`"
               :model-value="contractSideState?.model ?? null"
@@ -999,6 +1171,7 @@
               @upload-evidence="uploadContractSideEvidence"
             />
             <ContractTakeoverFinanceSidePanel
+              id="takeover-finance-side"
               :key="`finance-${selectedTakeoverId}`"
               :money-summary="selectedTakeoverMoneySummary"
               :model-value="financeSideState?.model ?? null"
@@ -1052,6 +1225,7 @@
             :takeover="selectedRow.takeover"
             :user-options="responsibleUsers"
             :can-manage="canConfirmHistoricalContractTakeovers(roleKeys)"
+            @contract-read="takeoverHandover = $event"
           />
 
           <h3 id="takeover-step-review">
@@ -1302,7 +1476,7 @@
               v-else
               variant="outline"
               :loading="evidenceDownloading"
-              @click="openEvidenceDownloadConfirmation"
+              @click="openEvidenceDownloadConfirmation()"
             >
               安全下载资料
             </t-button>
@@ -1538,7 +1712,6 @@
     </div>
 
     <SensitiveActionDialog
-      v-if="canConfirmTakeovers"
       v-model="supplementReturnVisible"
       :title="supplementReturnSide === 'finance' ? '财务驳回制单人' : '退回补充接管资料'"
       :description="supplementReturnSide === 'finance' ? '驳回后，合同制单人补充资料并重新提交，财务需重新核对、合同主管再复核；当前接管事实不会生效。' : '退回后，合同员可补充资料并重新提交复核；当前接管事实不会生效。'"
@@ -1749,6 +1922,7 @@ import {
   confirmContractTakeoverFinanceSide,
   confirmContractTakeoverChangeBaseline,
   createPrivateFileDownloadTicket,
+  downloadPrivateFileByTicket,
   createContractTakeover,
   createContractTakeoverDraftsFromImport,
   downloadContractTakeoverDetailExport,
@@ -1790,6 +1964,7 @@ import {
   type ContractTakeoverImportBatchReviewStatus,
   type ContractTakeoverImportPrecheckReadModel,
   type ContractTakeoverEvidencePurpose,
+  type ContractTakeoverHandoverReadModel,
   type ContractLifecycleStatus,
   type ContractTakeoverLevel,
   type ContractTakeoverReadModel,
@@ -1822,6 +1997,7 @@ import ContractTakeoverCorrectionPanel from "./components/ContractTakeoverCorrec
 import ContractTakeoverDualConfirmationCard from "./components/ContractTakeoverDualConfirmationCard.vue";
 import ContractTakeoverFinanceSidePanel from "./components/ContractTakeoverFinanceSidePanel.vue";
 import ContractTakeoverHandoverPanel from "./components/ContractTakeoverHandoverPanel.vue";
+import ContractTakeoverOriginalReader from "./components/ContractTakeoverOriginalReader.vue";
 import HistoricalCompanyEntityMatchPanel from "./components/HistoricalCompanyEntityMatchPanel.vue";
 import {
   buildImportDraftsMessage,
@@ -2353,6 +2529,13 @@ const moneyFields: Array<{ key: MoneyFieldKey; label: string }> = [
   { key: "otherConfirmedOccupancyYuan", label: "其他确认占用" }
 ];
 
+const takeoverRelationshipOptions = [
+  { value: "inside", label: "表内" },
+  { value: "outside", label: "表外" },
+  { value: "upward", label: "对上" }
+];
+const additionalTakeoverMoneyFields = moneyFields.filter((field) => field.key !== "historicalSettledYuan");
+
 const router = useRouter();
 const route = useRoute();
 const takeoverSelectionRequestOwner = createContractTakeoverSelectionRequestOwner();
@@ -2384,10 +2567,17 @@ const importBatches = ref<ContractTakeoverImportBatchReadModel[]>([]);
 const selectedProjectId = ref("");
 const lastValidProjectId = ref("");
 const selectedTakeoverId = ref("");
+const takeoverHandover = ref<ContractTakeoverHandoverReadModel | null>(null);
+const selectedContractId = computed(() => {
+  const handover = takeoverHandover.value;
+  return handover?.takeoverId === selectedTakeoverId.value && handover.projectId === selectedProjectId.value
+    ? handover.contractId : "";
+});
 const loadingProjects = ref(false);
 const loadingTakeovers = ref(false);
 const loadingCompanyEntityCandidates = ref(false);
 const creating = ref(false);
+const submittingReview = ref(false);
 const prechecking = ref(false);
 const generatingImportDrafts = ref(false);
 const templateDownloading = ref(false);
@@ -2420,6 +2610,21 @@ const companyEntityCorrectionReviewTargetId = ref("");
 const companyEntityCorrectionReviewError = ref("");
 const entryRelationship = ref<"inside" | "outside" | "upward">("inside");
 const showCreateForm = ref(false);
+const takeoverView = ref<"form" | "progress">("form");
+const takeoverMainTab = ref<"ledger" | "batches">("ledger");
+
+function onClickTakeoverStep(index: number) {
+  const section = takeoverOperationSections[index];
+  if (!section) return;
+  if (section.id === "takeover-step-ready") {
+    takeoverMainTab.value = "batches";
+  } else {
+    takeoverMainTab.value = "ledger";
+  }
+  void focusTakeoverSection(section.id);
+}
+const originalInputRef = ref<HTMLInputElement | null>(null);
+const draftOriginal = useTakeoverEvidenceUpload();
 const createFormBaseline = ref("");
 const taxFactDirty = ref(false);
 const leaveDialogVisible = ref(false);
@@ -2487,7 +2692,7 @@ let contractSideSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let financeSideSaveTimer: ReturnType<typeof setTimeout> | null = null;
 const hasUnsavedTakeoverChanges = computed(() =>
   (showCreateForm.value && Boolean(createFormBaseline.value) &&
-    JSON.stringify(createForm) !== createFormBaseline.value) ||
+    (Boolean(draftOriginal.file.value) || JSON.stringify(createForm) !== createFormBaseline.value)) ||
   taxFactDirty.value ||
   Boolean(contractSideState.value?.dirty) ||
   Boolean(financeSideState.value?.dirty)
@@ -2517,6 +2722,7 @@ function resolveLeaveDecision(decision: boolean) {
 }
 
 function closeCreateForm() {
+  removeDraftOriginal();
   editingTakeoverId.value = "";
   resetCreateForm();
   syncCreateFormBaseline();
@@ -2963,8 +3169,8 @@ const pendingImportBatchReviewDescription = computed(() => {
 });
 
 const importPrecheckPlaceholder = [
-  "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t申报接管等级\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
-  "HT-LS-2026-001\t材料采购历史合同\t历史供应商\t建工集团\t1000000.00\t2026-01-01\tB级\t履约中\t按月结算付款\t600000.00\t0\t20000.00\t300000.00\t0\t0\t0\t0\t0\t0\t财务台账核对\t合同扫描件已归档\t合同扫描件、历史结算台账、付款凭证\t发票待补，财务负责"
+  "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t接管方式\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
+  "HT-LS-2026-001\t材料采购历史合同\t历史供应商\t建工集团\t1000000.00\t2026-01-01\t无等级\t履约中\t按月结算付款\t600000.00\t0\t20000.00\t300000.00\t0\t0\t0\t0\t0\t0\t财务台账核对\t合同扫描件已归档\t合同扫描件、历史结算台账、付款凭证\t发票待补，财务负责"
 ].join("\n");
 
 const importPrecheckColumns = [
@@ -3045,15 +3251,54 @@ const selectedTakeoverMoneySummary = computed(() => {
 const selectedRow = computed<ContractTakeoverTableRow | null>(
   () => tableRows.value.find((row) => row.id === selectedTakeoverId.value) ?? null
 );
-const departmentAccess = computed(() =>
-  takeoverDepartmentAccess(
-    roleKeys.value,
-    Boolean(selectedRow.value?.takeover.confirmedAt),
-    selectedRow.value?.takeover.takeoverLevel === "NONE"
-  )
-);
+const isCurrentFlow = computed(() => selectedRow.value?.takeover.takeoverLevel === "NONE");
+const departmentAccess = computed(() => {
+  const takeover = selectedRow.value?.takeover;
+  const access = takeoverDepartmentAccess(roleKeys.value, Boolean(takeover?.confirmedAt), isCurrentFlow.value);
+  if (!isCurrentFlow.value || !takeover) return access;
+  const status = takeover.takeoverStatus;
+  return {
+    canEditContract: access.canEditContract && canEditTakeover(takeover),
+    canConfirmContract: access.canConfirmContract && status === "pending_review",
+    canEditFinance: access.canEditFinance && status === "pending_finance",
+    canConfirmFinance: access.canConfirmFinance && status === "pending_finance"
+  };
+});
+const selectedTaskTitle = computed(() => {
+  const takeover = selectedRow.value?.takeover;
+  if (!takeover) return "";
+  if (takeover.takeoverStatus === "pending_finance") {
+    return takeover.relationship === "upward" ? "财务核对历史实收" : "财务核对历史实付";
+  }
+  if (takeover.takeoverStatus === "pending_review") return "合同部主管复核";
+  if (takeover.takeoverStatus === "needs_supplement") return "退回补充";
+  if (takeover.takeoverStatus === "confirmed") return "已完成接管";
+  return "核对历史合同资料";
+});
+
+const selectedOpening = computed(() => {
+  const takeover = selectedRow.value?.takeover;
+  if (!takeover) return [];
+  const confirmed = takeover.historicalFactStatus === "confirmed";
+  const upward = takeover.relationship === "upward";
+  const amount = upward ? takeover.historicalReceiptsCents : takeover.historicalPaidTotalCents;
+  return [
+    {
+      label: "历史累计结算",
+      value: confirmed || takeover.contractSide?.zeroSettlementDeclared || takeover.historicalSettledCents !== "0"
+        ? `${centsTextToYuanText(takeover.historicalSettledCents)} 元` : "金额待核对"
+    },
+    {
+      label: upward ? "历史实收" : "历史实付",
+      value: confirmed || takeover.financeSide?.zeroPaymentDeclared || amount !== "0"
+        ? `${centsTextToYuanText(amount)} 元` : "金额待核对"
+    }
+  ];
+});
 const canWithdrawFinanceConfirmation = computed(() =>
-  departmentAccess.value.canConfirmFinance && roleKeys.value.includes("finance_director")
+  roleKeys.value.includes("finance_director") &&
+  !selectedRow.value?.takeover.confirmedAt &&
+  (!isCurrentFlow.value || selectedRow.value?.takeover.takeoverStatus === "pending_review")
 );
 const financeBasisStatus = computed(() => {
   const contractSide = selectedRow.value?.takeover.contractSide;
@@ -3166,7 +3411,6 @@ const takeoverEmptyText = computed(() =>
 );
 
 async function focusTakeoverSection(sectionId: string) {
-  if (entryRelationship.value !== "inside") return;
   if (sectionId === "takeover-step-precheck") {
     showPrecheckPanel.value = true;
   }
@@ -3299,6 +3543,9 @@ const evidencePurposeOptions: Array<{ value: ContractTakeoverEvidencePurpose; la
   { value: "historical_settlement_ledger", label: "历史结算台账" },
   { value: "other", label: "其他接管资料" }
 ];
+const selectedOriginals = computed(() =>
+  (selectedRow.value?.takeover.evidenceFiles ?? []).filter((file) => file.purpose === "historical_contract_scan")
+);
 const selectedEvidenceFiles = computed(() =>
   (selectedRow.value?.takeover.evidenceFiles ?? []).map((file) => ({
     recordId: file.recordId,
@@ -3367,7 +3614,8 @@ const selectedBaseInfo = computed(() => {
     { label: "合同名称", value: row.contractName },
     { label: "接管批次", value: row.batchNo },
     { label: "导入行号", value: row.importRowNo },
-    { label: "相对方", value: row.counterparty },
+    { label: row.takeover.relationship === "upward" ? "甲方（施工企业）" : "乙方（原签相对方）", value: row.counterparty },
+    { label: row.takeover.relationship === "upward" ? "乙方（原签我方）" : "原签主体", value: row.takeover.companyEntityName || "未填写" },
     { label: "合同金额", value: row.amount },
     { label: "签订日期", value: row.signedAt },
     { label: "发票类型", value: invoiceTypeLabel(row.takeover.invoiceType) },
@@ -3388,12 +3636,6 @@ const selectedBaseInfo = computed(() => {
     },
     { label: "合同关系", value: row.relationshipLabel },
     { label: "历史事实状态", value: row.historicalFactStatusLabel },
-    {
-      label: "历史已付/结算/超付",
-      value: `${centsTextToYuanText(row.takeover.historicalPaidTotalCents)} / ${centsTextToYuanText(
-        row.takeover.historicalSettledCents
-      )} / ${centsTextToYuanText(row.takeover.historicalOverpaidCents)}（${row.historicalOverpaymentLabel}）`
-    },
     ...(row.takeover.relationship === "upward"
       ? [{
           label: "对上历史实收/超收",
@@ -3527,6 +3769,11 @@ async function loadProjects() {
   } finally {
     loadingProjects.value = false;
   }
+}
+
+async function changeEntryProject() {
+  await changeProject();
+  if (!showCreateForm.value && selectedProjectId.value) startCreate();
 }
 
 async function changeProject() {
@@ -4119,7 +4366,29 @@ async function goToContractChange(contractId: string) {
   await router.push(`/contracts/${encodeURIComponent(contractId)}`);
 }
 
-async function submitCreate() {
+function isTakeoverPhoto(mimeType: string) {
+  return /^image\/(?:jpeg|png|webp)$/iu.test(mimeType);
+}
+
+function selectOriginalForDraft(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  if (file.type !== "application/pdf" && !isTakeoverPhoto(file.type)) {
+    setMessage("请选择签署版 PDF、JPEG、PNG 或 WebP 照片", "danger");
+    if (originalInputRef.value) originalInputRef.value.value = "";
+    return;
+  }
+  draftOriginal.choose(file);
+  message.value = "";
+}
+
+function removeDraftOriginal() {
+  draftOriginal.reset();
+  if (originalInputRef.value) originalInputRef.value.value = "";
+}
+
+async function submitCreate(submitForReview = false) {
+  if (creating.value) return;
   if (!canManageTakeovers.value) {
     setMessage("当前岗位不能新增或修改历史合同接管记录", "danger");
     return;
@@ -4191,19 +4460,51 @@ async function submitCreate() {
     const saved = editingId
       ? await updateContractTakeoverWithCapability(projectId, editingId, payload)
       : await createContractTakeoverWithCapability(projectId, payload);
-    resetCreateForm();
-    syncCreateFormBaseline();
-    showCreateForm.value = false;
-    editingTakeoverId.value = "";
+    if (draftOriginal.file.value) {
+      const updated = await draftOriginal.run(
+        (file, key) => uploadContractTakeoverPrivateFileWithCapability(projectId, file, file.name, key),
+        (fileId) => attachContractTakeoverEvidenceFileWithCapability(projectId, saved.id, {
+          fileId,
+          purpose: "historical_contract_scan"
+        }),
+        (fileId) => readAttachedEvidence(projectId, saved.id, fileId, "historical_contract_scan")
+      );
+      if (!updated) {
+        editingTakeoverId.value = saved.id;
+        syncCreateFormBaseline();
+        setMessage(`接管草稿已保存。原件未绑定，已保留所选文件。${draftOriginal.error.value}`, "danger");
+        return;
+      }
+    }
+    closeCreateForm();
     selectedTakeoverId.value = saved.id;
     setMessage(editingId ? "历史合同接管草稿已更新" : "历史合同接管草稿已保存", "success");
     await loadTakeovers();
     await selectTakeover(saved);
+    const current = selectedRow.value?.takeover;
+    if (submitForReview && selectedProjectId.value === projectId && current?.id === saved.id) {
+      if (canSubmitTakeoverReview(current)) {
+        await submitReview(current);
+      } else {
+        setMessage("已保存接管草稿。请核对合同侧资料并补齐结算依据，再提交财务填写。", "success");
+        await nextTick();
+        document.getElementById("takeover-contract-side")?.scrollIntoView({ block: "start" });
+      }
+    }
   } catch (error) {
     setMessage(formatUnknownApiError(error, "保存历史合同接管失败"), "danger");
   } finally {
     creating.value = false;
   }
+}
+
+async function changeEntryRelationship(value: unknown) {
+  if (editingTakeoverId.value || (value !== "outside" && value !== "upward")) return;
+  createForm.relationship = "inside";
+  if (!selectedProjectId.value) return;
+  await router.push({ path: "/合同工作台", query: {
+    projectId: selectedProjectId.value, ledgerSection: "contracts", contractHandling: value, entryMode: "takeover"
+  } });
 }
 
 function startCreate() {
@@ -4212,9 +4513,12 @@ function startCreate() {
     if (selectedProjectId.value) void router.push({ path: "/合同工作台", query: { projectId: selectedProjectId.value, ledgerSection: "contracts", contractHandling: entryRelationship.value, entryMode: "takeover" } });
     return;
   }
+  removeDraftOriginal();
   editingTakeoverId.value = "";
   resetCreateForm();
+  createForm.relationship = "inside";
   syncCreateFormBaseline();
+  takeoverView.value = "form";
   showCreateForm.value = true;
 }
 
@@ -4236,7 +4540,9 @@ function startEdit(takeover: ContractTakeoverReadModel) {
     return;
   }
 
+  removeDraftOriginal();
   entryRelationship.value = "inside";
+  takeoverView.value = "form";
   editingTakeoverId.value = takeover.id;
   Object.assign(createForm, formFromTakeover(takeover));
   syncCreateFormBaseline();
@@ -4251,6 +4557,7 @@ async function cancelEdit() {
 }
 
 async function submitReview(takeover: ContractTakeoverReadModel) {
+  if (submittingReview.value) return;
   if (!canSubmitTakeovers.value) {
     setMessage("当前岗位不能提交历史合同接管复核", "danger");
     return;
@@ -4261,13 +4568,22 @@ async function submitReview(takeover: ContractTakeoverReadModel) {
     return;
   }
 
+  submittingReview.value = true;
   try {
+    if (selectedTakeoverId.value === takeover.id && !(await flushEditableDepartmentSides(projectId, takeover.id))) {
+      setMessage("合同侧资料尚未保存，请核对保存结果后再提交。", "danger");
+      return;
+    }
+    if (selectedProjectId.value !== projectId) return;
     const updated = await submitContractTakeoverReviewWithCapability(projectId, takeover.id);
+    if (selectedProjectId.value !== projectId) return;
     takeovers.value = takeovers.value.map((item) => (item.id === updated.id ? updated : item));
     selectedTakeoverId.value = updated.id;
-    setMessage("已提交业务复核", "success");
+    setMessage("已提交财务核对", "success");
   } catch (error) {
     setMessage(formatUnknownApiError(error, "提交复核失败"), "danger");
+  } finally {
+    submittingReview.value = false;
   }
 }
 
@@ -4357,7 +4673,8 @@ async function submitHistoricalPaymentVoucher() {
   historicalPaymentVoucherUploadSuccess.value = "历史付款凭证已上传并绑定，请由接管责任人核对后重新提交复核";
 }
 
-function openEvidenceDownloadConfirmation() {
+function openEvidenceDownloadConfirmation(fileId = evidenceDownloadFileId.value) {
+  evidenceDownloadFileId.value = fileId;
   const disabledReason = selectedEvidenceDownloadDisabledReason.value;
   if (disabledReason) {
     setMessage(disabledReason, "danger");
@@ -4365,6 +4682,15 @@ function openEvidenceDownloadConfirmation() {
   }
   evidenceDownloadConfirmError.value = "";
   evidenceDownloadConfirmVisible.value = true;
+}
+
+async function readOriginalPdf(fileId: string): Promise<Blob> {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前用户不能访问该文件");
+  const result = await downloadPrivateFileByTicket(fileId, { accessMode: "preview" }, "pdf-blob");
+  if (!result) throw new Error("原件读取失败，请关闭后重试。");
+  return result.blob;
 }
 
 async function submitEvidenceFileDownload() {
@@ -5224,45 +5550,189 @@ function todayText(): string {
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  color: #151922;
+  color: var(--jg-color-text-primary);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.takeover-control-card {
+  margin-bottom: var(--jg-space-md);
+}
+
+.takeover-control-card__head {
+  min-height: 44px;
+}
+
+.takeover-metrics-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.takeover-metric-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.takeover-metric-chip strong {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.takeover-control-card__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+}
+
+.takeover-control-card__toolbar .project-picker {
+  flex: 0 0 260px;
+  max-width: 100%;
+}
+
+.takeover-entry-inline {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.takeover-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: 10px var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-size: var(--jg-font-size-meta);
+}
+
+.takeover-stepper__label {
+  color: var(--jg-color-text-secondary);
+  font-weight: var(--jg-font-weight-semibold);
+  flex-shrink: 0;
+}
+
+.takeover-stepper__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-width: 0;
+}
+
+.takeover-stepper__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--jg-color-text-primary);
+  white-space: nowrap;
+}
+
+.takeover-stepper__name {
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.takeover-stepper__status {
+  color: var(--jg-color-text-tertiary);
+}
+
+.takeover-stepper__current {
+  color: var(--jg-color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.ledger-panel :deep(.t-card__body) {
+  padding: 0;
+}
+
+@container jg-page (max-width: 760px) {
+  .takeover-control-card__toolbar .project-picker {
+    flex: 1 1 100%;
+  }
+
+  .takeover-metrics-inline {
+    width: 100%;
+    padding-bottom: var(--jg-space-xs);
+  }
+
+  .takeover-stepper {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .takeover-stepper__list {
+    width: 100%;
+    gap: 6px 12px;
+  }
 }
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
 }
 
 .page-head h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.2;
-  font-weight: 700;
+  margin: 0;
+  font-size: var(--jg-font-size-page-title);
+  line-height: var(--jg-line-height-title);
+  font-weight: var(--jg-font-weight-bold);
+  color: var(--jg-color-text-primary);
 }
 
 .page-head p {
   margin: 0;
-  color: #767f8d;
-  font-size: 12px;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .toolbar,
 .list-message,
 .panel {
-  background: #fff;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
 }
 
 .toolbar {
   display: grid;
   grid-template-columns: minmax(260px, 1.4fr) repeat(5, minmax(86px, 1fr));
-  gap: 12px;
+  gap: var(--jg-space-md);
   align-items: end;
-  padding: 12px;
-  margin-bottom: 16px;
+  padding: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+@container jg-page (max-width: 760px) {
+  .toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .toolbar .project-picker {
+    grid-column: 1 / -1;
+  }
 }
 
 .project-picker,
@@ -5274,9 +5744,9 @@ function todayText(): string {
 
 .project-picker span,
 .form-section label span {
-  color: #565f6d;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 select,
@@ -5286,10 +5756,10 @@ input[type="date"] {
   height: 32px;
   box-sizing: border-box;
   padding: 0 10px;
-  border: 1px solid #d2d8e1;
-  border-radius: 3px;
-  background: #fff;
-  color: #151922;
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-text-primary);
 }
 
 .summary-item {
@@ -5299,33 +5769,34 @@ input[type="date"] {
 }
 
 .summary-item span {
-  color: #767f8d;
-  font-size: 12px;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .summary-item strong {
   font-size: 18px;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .tone-default {
-  color: #151922;
+  color: var(--jg-color-text-primary);
 }
 
 .tone-primary {
-  color: #0052cc;
+  color: var(--jg-color-brand);
 }
 
 .tone-warning {
-  color: #9f4f06;
+  color: var(--jg-color-warning);
 }
 
 .tone-success {
-  color: #1b6b3a;
+  color: var(--jg-color-success);
 }
 
 .tone-danger {
-  color: #b51d2a;
+  color: var(--jg-color-danger);
 }
 
 .list-message {
@@ -5596,9 +6067,13 @@ input[type="date"] {
 
 .content-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(460px, 0.72fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
   align-items: start;
+}
+
+.content-grid--with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(460px, 0.72fr);
 }
 
 .content-grid > * {
@@ -5610,8 +6085,10 @@ input[type="date"] {
 }
 
 :deep(.t-table th) {
-  background: #f6f8fb;
-  font-size: 12px;
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 .detail-panel {
@@ -6052,7 +6529,6 @@ input[type="date"] {
 
 @container jg-page (max-width: 620px) {
   .page-head,
-  .toolbar,
   .form-grid,
   .form-grid.two,
   .detail-list div,
@@ -6061,6 +6537,14 @@ input[type="date"] {
   .evidence-uploader,
   .evidence-download-panel {
     grid-template-columns: 1fr;
+  }
+
+  .toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .toolbar .project-picker {
+    grid-column: 1 / -1;
   }
 
   .takeover-flow,
@@ -6093,6 +6577,204 @@ input[type="date"] {
 
   .pricing-readonly-row small {
     grid-column: auto;
+  }
+}
+
+.takeover-page--editing {
+  overflow: clip;
+}
+
+.takeover-page--editing .page-head {
+  margin-block-end: var(--jg-space-sm);
+}
+
+.takeover-view-nav {
+  display: flex;
+  gap: var(--jg-space-md);
+  border-block-end: var(--jg-border-width-base) solid var(--jg-border);
+  margin-block-end: var(--jg-space-md);
+}
+
+.takeover-view-nav .t-button {
+  color: var(--jg-text-main);
+  padding-inline: 0;
+  border-radius: 0;
+}
+
+.takeover-view-nav .t-button[aria-pressed="true"] {
+  color: var(--jg-text-strong);
+  border-block-end: var(--jg-border-width-accent) solid currentColor;
+  font-weight: 600;
+}
+
+.takeover-entry {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.takeover-entry .form-grid {
+  gap: var(--jg-space-md) var(--jg-space-lg);
+}
+
+.takeover-entry .form-grid label:not(.t-checkbox),
+.takeover-entry .wide-field {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--jg-space-xs);
+  color: var(--jg-text-main);
+  font-size: var(--jg-font-size-meta);
+}
+
+.takeover-entry-fields,
+.takeover-original-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.takeover-entry-fields {
+  margin-block-end: var(--jg-space-md);
+}
+
+.takeover-entry-section {
+  border-block-start: var(--jg-border-width-base) solid var(--jg-border);
+}
+
+.takeover-entry-section > summary {
+  padding-block: var(--jg-space-md);
+  cursor: pointer;
+  color: var(--jg-text-strong);
+  font-size: var(--jg-font-body);
+}
+
+.takeover-entry-section > summary small {
+  margin-inline-start: var(--jg-space-xs);
+  color: var(--jg-text-subtle);
+  font-size: var(--jg-font-size-mini);
+}
+
+.takeover-pricing {
+  border-block-start: 0;
+}
+
+.takeover-pricing > summary,
+.takeover-original h2 {
+  font-size: var(--jg-font-size-section-title);
+  font-weight: 700;
+}
+
+.takeover-entry-section-content {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding-block-end: var(--jg-space-md);
+}
+
+.takeover-entry-section-content > .t-button {
+  justify-self: start;
+}
+
+.takeover-original {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding-block: var(--jg-space-md) var(--jg-space-xl);
+}
+
+.takeover-original h2 {
+  margin: 0;
+}
+
+.takeover-original-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-subtle);
+  border-block-end: var(--jg-border-width-base) solid var(--jg-border);
+}
+
+.takeover-original-entry span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.takeover-entry-actions {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) 0;
+  border-block-start: var(--jg-border-width-base) solid var(--jg-border);
+  background: var(--jg-color-bg-panel);
+}
+
+@media (min-width: 721px) {
+  .takeover-entry-actions {
+    padding-inline-end: min(9rem, 20%);
+  }
+}
+
+.takeover-entry-actions > span {
+  margin-inline-end: auto;
+  color: var(--jg-text-subtle);
+  font-size: var(--jg-font-meta);
+}
+
+.takeover-task-card,
+.takeover-signed-originals {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.takeover-task-card {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  background: var(--jg-color-bg-panel);
+}
+
+.takeover-task-card header,
+.takeover-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.takeover-task-card header {
+  justify-content: space-between;
+}
+
+.takeover-task-card p {
+  margin: 0;
+  color: var(--jg-text-main);
+}
+
+@container jg-page (max-width: 1080px) {
+  .takeover-entry .takeover-entry-fields,
+  .takeover-entry .takeover-original-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container jg-page (max-width: 620px) {
+  .takeover-entry .takeover-entry-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .takeover-entry .takeover-entry-fields label {
+    grid-template-columns: minmax(100px, 0.6fr) minmax(0, 1.1fr);
+    align-items: center;
+    border-block-end: var(--jg-border-width-base) solid var(--jg-border);
+  }
+
+  .takeover-entry .takeover-original-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--jg-space-sm);
   }
 }
 </style>

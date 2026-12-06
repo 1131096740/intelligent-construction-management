@@ -142,7 +142,6 @@ export const settlementDetailTitle = "JS-2026-018 · 5月材料结算单";
 export const settlementDetailMeta: SettlementDetailMetaItem[] = [
   { label: "当前状态", value: "待归档确认", tone: "primary" },
   { label: "关联合同版本", value: "合同 v1" },
-  { label: "付款条款版本", value: "v1 随合同生效" },
   { label: "结算期间", value: "2026-05" },
   { label: "责任部门", value: "合同部" },
   { label: "下一步动作", value: "主管确认归档", tone: "primary" }
@@ -225,7 +224,7 @@ export const settlementPaymentRules: SettlementPaymentRule[] = [
 ];
 
 export const settlementPaymentBlockMessage =
-  "结算尚未生效，暂不可创建付款申请；付款比例和账期按绑定的付款条款版本执行。";
+  "结算尚未生效，暂不可创建付款申请；付款比例和账期按关联合同的付款约定执行。";
 
 export function buildSettlementFlowSummary(
   meta: readonly SettlementDetailMetaItem[],

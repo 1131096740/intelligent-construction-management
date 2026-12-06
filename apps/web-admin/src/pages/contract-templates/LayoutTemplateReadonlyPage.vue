@@ -1,81 +1,125 @@
 <template>
-  <section class="page jg-responsive-ledger">
-    <header class="page-head">
-      <div>
-        <h1>{{ detail?.template.name ?? "合同版式模板" }}</h1>
-        <p>{{ detail ? contractTypeLabel(detail.template.contractTypeKey) : "查看已发布版式版本" }}</p>
-      </div>
-      <t-button @click="loadDetail">
-        刷新
-      </t-button>
-    </header>
+  <section class="template-reading-page jg-responsive-ledger">
+    <BusinessPageHeader
+      :title="detail?.template.name ?? '合同版式模板'"
+      :description="detail ? contractTypeLabel(detail.template.contractTypeKey) : '查看已发布版式版本。'"
+    >
+      <template #actions>
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push('/合同模板库')"
+        >
+          返回模板库
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       theme="info"
       title="上线准备期间暂为只读"
       message="仅展示已发布版式及其历史样张；源文件上传、编辑、检查、样张生成、提交、发布、克隆和停用入口暂不开放。"
-      class="panel"
     />
     <t-alert
       v-if="message"
       theme="error"
       :message="message"
-      class="panel"
     />
 
     <t-checkbox v-model="showHistory">
       显示历史已发布版本
     </t-checkbox>
 
-    <div class="jg-table-region jg-table-region--standard">
-      <t-table
-        row-key="id"
-        :columns="columns"
-        :data="visibleVersions"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="暂无已发布版式"
-      >
-        <template #versionNo="{ row }">
-          V{{ row.versionNo }}
-        </template>
-        <template #status="{ row }">
-          <t-tag
-            theme="success"
-            variant="light"
+    <TemplateReadingResults
+      :loading="loading"
+      :has-results="visibleVersions.length > 0"
+      :empty-text="message ? '' : '暂无已发布版式'"
+    >
+      <template #table>
+        <div class="jg-table-region jg-table-region--standard">
+          <t-table
+            row-key="id"
+            :columns="columns"
+            :data="visibleVersions"
+            :loading="loading"
+            :horizontal-scroll-affixed-bottom="true"
+            empty="暂无已发布版式"
           >
-            {{ ({ published: "已发布", stopped: "已停用", revoked: "已撤销" } as Record<string, string>)[row.status] }}
-          </t-tag>
-        </template>
-        <template #inspection="{ row }">
-          {{ row.inspectionReport ? "已留存检查结果" : "未留存检查结果" }}
-        </template>
-        <template #preview="{ row }">
-          <PrivatePdfActions
-            v-if="row.previewPdfFileId"
-            :file-id="row.previewPdfFileId"
-          />
-          <span v-else>无样张</span>
-        </template>
-        <template #updatedAt="{ row }">
-          {{ formatDateTime(row.updatedAt) }}
-        </template>
-      </t-table>
-    </div>
+            <template #versionNo="{ row }">
+              V{{ row.versionNo }}
+            </template>
+            <template #status="{ row }">
+              <t-tag
+                :theme="row.status === 'published' ? 'success' : 'default'"
+                variant="light"
+              >
+                {{ templateStatusLabel(row.status) }}
+              </t-tag>
+            </template>
+            <template #inspection="{ row }">
+              {{ row.inspectionReport ? "已留存检查结果" : "未留存检查结果" }}
+            </template>
+            <template #preview="{ row }">
+              <PrivatePdfActions
+                v-if="row.previewPdfFileId"
+                :file-id="row.previewPdfFileId"
+              />
+              <span v-else>无样张</span>
+            </template>
+            <template #updatedAt="{ row }">
+              {{ formatDateTime(row.updatedAt) }}
+            </template>
+          </t-table>
+        </div>
+      </template>
+      <template #cards>
+        <t-card
+          v-for="version in visibleVersions"
+          :key="version.id"
+          :title="`V${version.versionNo}`"
+          bordered
+        >
+          <template #actions>
+            <t-tag
+              :theme="version.status === 'published' ? 'success' : 'default'"
+              variant="light"
+            >
+              {{ templateStatusLabel(version.status) }}
+            </t-tag>
+          </template>
+          <dl>
+            <dt>文档检查</dt>
+            <dd>{{ version.inspectionReport ? "已留存检查结果" : "未留存检查结果" }}</dd>
+            <dt>更新时间</dt>
+            <dd>{{ formatDateTime(version.updatedAt) }}</dd>
+          </dl>
+          <div class="sample-actions">
+            <PrivatePdfActions
+              v-if="version.previewPdfFileId"
+              :file-id="version.previewPdfFileId"
+            />
+            <span v-else>无样张</span>
+          </div>
+        </t-card>
+      </template>
+    </TemplateReadingResults>
   </section>
 </template>
 
 <script setup lang="ts">
+import TemplateReadingResults from "./TemplateReadingResults.vue";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   getLayoutTemplate,
   type LayoutTemplateDetailReadModel
 } from "../../api/contract-workbench.api";
 import PrivatePdfActions from "../../components/files/PrivatePdfActions.vue";
-import { contractTypeLabel } from "../contracts/contract-labels";
+import { contractTypeLabel, templateStatusLabel } from "../contracts/contract-labels";
 
+const router = useRouter();
 const route = useRoute();
 const detail = ref<LayoutTemplateDetailReadModel | null>(null);
 const loading = ref(false);
@@ -120,10 +164,12 @@ onMounted(() => void loadDetail());
 </script>
 
 <style scoped>
-.page { min-width: 0; }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-md); margin-bottom: var(--jg-space-lg); }
-.page-head h1 { margin: 0 0 var(--jg-space-xs); color: var(--jg-text-strong); font-size: var(--jg-font-page-title); }
-.page-head p { margin: 0; color: var(--jg-text-muted); font-size: var(--jg-font-meta); }
-.panel { margin-bottom: var(--jg-space-lg); }
-@container jg-page (max-width: 620px) { .page-head { align-items: flex-start; flex-direction: column; } }
+.template-reading-page {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+.sample-actions {
+  margin-top: var(--jg-space-md);
+}
 </style>

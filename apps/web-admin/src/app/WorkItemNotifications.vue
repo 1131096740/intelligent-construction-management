@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { WorkItemReadModel } from "../api/core-flow-read.api";
+import JgNavIcon from "../components/JgNavIcon.vue";
 
-defineProps<{ pending: WorkItemReadModel[]; count: number; newest: WorkItemReadModel[]; newestCount: number; offset: number; pageSize: number }>();
+const props = defineProps<{ header?: boolean; pending: WorkItemReadModel[]; count: number; newest: WorkItemReadModel[]; newestCount: number; offset: number; pageSize: number }>();
 const emit = defineEmits<{ dismiss: []; page: [offset: number] }>();
 const open = ref(false);
+const latestOutsidePage = computed(() => {
+  const [latest] = props.newest;
+  return props.newest.length === 1 && !props.pending.some(item => item.id === latest.id) ? latest : undefined;
+});
 const toggle = ref<{ $el: HTMLElement }>();
 function close() {
   open.value = false;
@@ -15,10 +20,12 @@ function close() {
 <template>
   <section
     class="work-notices"
+    :class="{ 'work-notices--header': header }"
     aria-label="待办通知"
     @keydown.esc="close"
   >
     <div
+      v-if="!header"
       aria-live="polite"
       aria-atomic="true"
     >
@@ -48,13 +55,35 @@ function close() {
     </div>
     <t-button
       ref="toggle"
-      variant="outline"
+      :variant="header ? 'text' : 'outline'"
       :aria-expanded="open"
-      :aria-label="`待办通知，共 ${count} 项`"
+      :aria-label="header ? `消息，共 ${count} 项待办${newestCount ? `，${newestCount} 项新待办` : ''}` : `待办通知，共 ${count} 项`"
       aria-controls="work-notices-list"
       @click="open = !open"
     >
-      <span aria-hidden="true">🔔</span> 待办 {{ count }}
+      <template v-if="header">
+        <span class="work-notices__trigger">
+          <JgNavIcon
+            name="notification"
+            :size="15"
+          />
+          <span>消息</span>
+          <span
+            v-if="newestCount"
+            class="work-notices__dot"
+            aria-hidden="true"
+          />
+        </span>
+      </template>
+      <template v-else>
+        <span class="work-notices__trigger">
+          <JgNavIcon
+            name="notification"
+            :size="15"
+          />
+          <span>待办 {{ count }}</span>
+        </span>
+      </template>
     </t-button>
     <div
       v-if="open"
@@ -62,6 +91,29 @@ function close() {
       class="work-notices__list"
     >
       <h2>待我处理</h2>
+      <div
+        v-if="header && newestCount"
+        class="work-notices__alert work-notices__alert--header"
+        aria-live="polite"
+      >
+        <div>
+          <strong>有 {{ newestCount }} 项新待办</strong>
+          <router-link
+            v-if="latestOutsidePage"
+            :to="latestOutsidePage.targetPath"
+            @click="open = false; emit('dismiss')"
+          >
+            {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
+          </router-link>
+        </div>
+        <t-button
+          size="small"
+          variant="text"
+          @click="emit('dismiss')"
+        >
+          关闭提示
+        </t-button>
+      </div>
       <p v-if="!count">
         当前没有待办。
       </p>
@@ -121,5 +173,38 @@ function close() {
   .work-notices__alert { max-width: none; justify-content: space-between; }
   .work-notices > .t-button { justify-self: end; }
   .work-notices__list { inset-inline: var(--jg-space-md); top: 100%; bottom: auto; width: auto; }
+}
+.work-notices--header { position: relative; inset: auto; padding: 0; }
+.work-notices--header > .t-button { min-height: 40px; padding-inline: var(--jg-space-xs); }
+.work-notices--header .work-notices__list {
+  inset: calc(100% + var(--jg-space-xs)) 0 auto auto;
+  width: min(22rem, calc(100vw - 2rem));
+}
+@media (max-width: 480px) {
+  .work-notices--header .work-notices__list {
+    position: fixed;
+    inset: var(--jg-layout-header-height) var(--jg-layout-content-padding-compact) auto;
+    width: auto;
+  }
+}
+.work-notices__alert--header { justify-content: space-between; padding-inline: 0; border: 0; }
+.work-notices__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1;
+}
+.work-notices__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jg-color-danger);
+}
+@media (max-width: 620px) {
+  .work-notices--header .work-notices__list {
+    position: fixed;
+    inset: 60px var(--jg-space-md) auto;
+    width: auto;
+  }
 }
 </style>

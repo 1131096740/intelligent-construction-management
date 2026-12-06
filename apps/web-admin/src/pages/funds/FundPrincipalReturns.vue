@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import {
@@ -67,6 +68,9 @@ watch(() => form.scopeKey, () => {
   payerRegistrationId.value = payer.value?.currentRegistrationId ?? null;
   allocations.value = {};
 });
+function principalAmount(value: string | null) {
+  return value === null ? "待核对" : `¥${value}`;
+}
 function remainingPrincipal(source: PrincipalReturnSource) {
   const paid = source.paidYuan === null ? null : `-${source.paidYuan}`;
   const remaining = sumBusinessAmounts([source.principalYuan, paid]);
@@ -270,13 +274,6 @@ function dutyName(keys: string[]) {
         </t-button>
       </div>
     </t-card>
-    <t-button
-      variant="outline"
-      :loading="loading"
-      @click="load"
-    >
-      刷新待归还账
-    </t-button>
     <p v-if="model && !visibleSources.length">
       {{ applicationId ? '当前没有可查看的归还申请。' : '当前没有可查看的垫资本金。' }}
     </p>
@@ -286,16 +283,17 @@ function dutyName(keys: string[]) {
       :title="source.contributorName"
     >
       <p>{{ source.projectName || (source.projectId ? '原登记项目' : '公司日常（不属于项目）') }}</p>
-      <div
+      <BusinessStatusSummary
         v-if="!source.delegatedOnly"
-        class="principal-returns__amounts"
-      >
-        <span>原本金 ¥{{ source.principalYuan }}</span>
-        <span>已还 ¥{{ source.paidYuan }}</span>
-        <span>剩余本金 {{ remainingPrincipal(source) }}</span>
-        <span>在途 ¥{{ source.reservedYuan }}</span>
-        <span>可申请 ¥{{ source.availableYuan }}</span>
-      </div>
+        :items="[
+          { label: '原本金', value: principalAmount(source.principalYuan) },
+          { label: '已归还', value: principalAmount(source.paidYuan) },
+          { label: '剩余本金', value: remainingPrincipal(source) },
+          { label: '在途', value: principalAmount(source.reservedYuan) },
+          { label: '可申请', value: principalAmount(source.availableYuan) }
+        ]"
+        appearance="metrics"
+      />
       <router-link
         v-if="source.sourceKind === 'proxy_payment' && !source.delegatedOnly"
         :to="{ path: '/公司互转台账', query: { projectId: source.projectId ?? undefined, originalInterEntityRelationshipId: source.sourceId, view: 'history' } }"
@@ -309,6 +307,12 @@ function dutyName(keys: string[]) {
       >
         发起归还申请
       </t-button>
+      <h2
+        v-if="source.applications.length"
+        class="principal-returns__heading"
+      >
+        {{ applicationId ? '本次归还申请' : '归还申请与执行' }}
+      </h2>
       <div
         v-for="application in source.applications"
         :key="application.id"
@@ -473,6 +477,7 @@ function dutyName(keys: string[]) {
 <style scoped>
 .principal-returns { display: grid; gap: var(--jg-space-lg); justify-items: start; }
 .principal-returns :deep(.t-card) { width: 100%; }
-.principal-returns__amounts, .principal-returns__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
-.principal-returns__application { padding-block: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-border); }
+.principal-returns__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
+.principal-returns__heading { font-size: var(--jg-font-size-section-title); }
+.principal-returns__application { overflow-wrap: anywhere; padding-block: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-border); }
 </style>

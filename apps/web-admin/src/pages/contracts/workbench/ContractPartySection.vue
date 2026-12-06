@@ -1,5 +1,28 @@
 <template>
   <div class="workbench-section">
+    <Teleport v-if="quickFields" defer to="#draft-workbench-party-fields">
+      <div v-for="role in primaryPartyRoles" :key="role" class="quick-party-field">
+        <label>
+          <span>{{ roleLabel(role) }}</span>
+          <t-input
+            :value="quickPartyNames[role]"
+            :disabled="disabled || busy"
+            :readonly="establishedPartyRoles.has(role)"
+            placeholder="填写单位名称"
+            @change="(name: string) => setQuickPartyName(role, name)"
+            @blur="commitQuickPartyName(role)"
+            @enter="commitQuickPartyName(role)"
+          />
+        </label>
+        <t-button
+          variant="text"
+          size="small"
+          :disabled="disabled || busy"
+          :aria-label="establishedPartyRoles.has(role) ? `查看${roleLabel(role)}主体资料` : `搜索${roleLabel(role)}单位`"
+          @click="openPrimaryPartyDetails(role)"
+        >{{ establishedPartyRoles.has(role) ? "资料" : "搜索" }}</t-button>
+      </div>
+    </Teleport>
     <h2 class="section-title">
       合作单位与角色
     </h2>
@@ -84,11 +107,11 @@
         <span>{{ message }}</span>
       </div>
       <p class="section-hint">
-        加入后只进入本合同聚合草稿，随右上角统一保存；不会自动进入合作单位档案。
+        加入后只进入本合同聚合草稿，随合同草稿统一保存；不会自动进入合作单位档案。
       </p>
 
       <div class="party-fields">
-        <label class="field">
+        <label ref="partySearchField" class="field">
           <span class="field-label">搜索已有单位</span>
           <t-input v-model="partySearch" :disabled="disabled || busy" placeholder="输入单位名称或信用代码" />
           <t-button variant="outline" :disabled="disabled || searching" :loading="searching" @click="searchParties">搜索已有单位</t-button>
@@ -100,6 +123,7 @@
           <t-select
             v-model="form.roleKey"
             :options="roleOptions"
+            @change="primarySearchRole = ''"
             :disabled="disabled || busy"
           />
         </label>
@@ -231,6 +255,7 @@ const props = defineProps<{
   parties: ContractDraftPartyModel[];
   contractVersionId: string;
   disabled: boolean;
+  quickFields?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -247,6 +272,15 @@ const ROLE_LABELS: Record<string, string> = {
   other: "其他"
 };
 
+const primaryPartyRoles = ["party_a", "party_b"] as const;
+type PrimaryPartyRole = typeof primaryPartyRoles[number];
+const quickPartyNameInputs = reactive({ party_a: "", party_b: "" });
+const quickPartyNames = computed(() => Object.fromEntries(primaryPartyRoles.map(role => {
+  const party = props.parties.find(candidate => candidate.roleKey === role);
+  return [role, party ? partyValue(party, "name") : quickPartyNameInputs[role]];
+})));
+const establishedPartyRoles = computed(() => new Set(props.parties.map(party => party.roleKey)));
+const partySearchField = ref<HTMLElement | null>(null);
 const roleOptions = Object.entries(ROLE_LABELS)
   .map(([value, label]) => ({ label, value }));
 const ATTACHMENT_LABELS: Record<string, string> = {
@@ -368,6 +402,7 @@ const attachmentCards = reactive<AttachmentCard[]>([
   }
 ]);
 const partySearch = ref("");
+const primarySearchRole = ref("");
 const searching = ref(false);
 const searchMessage = ref("");
 const partyCandidates = ref<Array<{ id: string; name: string; unifiedSocialCreditCode?: string }>>([]);
@@ -375,6 +410,7 @@ const partyOptions = computed(() => partyCandidates.value.map(party => ({ value:
 async function searchParties() {
   searching.value = true;
   searchMessage.value = "";
+  partyCandidates.value = [];
   try {
     const result = await listBusinessParties(partySearch.value);
     partyCandidates.value = result.flatMap(value => {
@@ -389,9 +425,20 @@ async function searchParties() {
 }
 function useSearchedParty(value: string) {
   const party = partyCandidates.value.find(party => party.id === value);
-  if (!party || props.disabled) return;
-  form.name = party.name;
-  form.unifiedSocialCreditCode = party.unifiedSocialCreditCode ?? "";
+  if (!party || props.disabled || busy.value) return;
+  if (primarySearchRole.value && primarySearchRole.value === form.roleKey) {
+    const role = primarySearchRole.value;
+    primarySearchRole.value = "";
+    const snapshot = { name: party.name, unifiedSocialCreditCode: party.unifiedSocialCreditCode ?? "" };
+    if (establishedPartyRoles.value.has(role)) {
+      searchMessage.value = "合同主体已有资料，请在主体明细中核对和修改。";
+      return;
+    }
+    addPartySnapshot(role, snapshot);
+  } else {
+    form.name = party.name;
+    form.unifiedSocialCreditCode = party.unifiedSocialCreditCode ?? "";
+  }
   searchMessage.value = "已带入当前合同，其他资料请按实际约定核对。";
 }
 const busy = ref(false);
@@ -495,9 +542,7 @@ function resetForm() {
   }
 }
 
-function submitInlineParty() {
-  if (props.disabled || busy.value || !form.name.trim()) return;
-  message.value = "";
+function addPartySnapshot(roleKey: string, snapshot: Record<string, unknown>) {
   const displayOrder =
     props.parties.reduce(
       (highest, party) => Math.max(highest, party.displayOrder),
@@ -508,15 +553,51 @@ function submitInlineParty() {
     [
       ...props.parties.map(cloneContractDraftParty),
       {
-        roleKey: form.roleKey,
+        roleKey,
         displayOrder,
-        snapshot: buildSnapshot()
+        snapshot
       }
     ]
   );
   emit("edited");
+}
+
+function setQuickPartyName(role: PrimaryPartyRole, name: string) {
+  if (props.disabled || busy.value || establishedPartyRoles.value.has(role)) return;
+  quickPartyNameInputs[role] = name;
+}
+
+function commitQuickPartyName(role: PrimaryPartyRole) {
+  if (props.disabled || busy.value || establishedPartyRoles.value.has(role)) return;
+  const name = quickPartyNameInputs[role];
+  if (!name.trim()) return;
+  quickPartyNameInputs[role] = "";
+  addPartySnapshot(role, { name });
+}
+
+function openPrimaryPartyDetails(role: string) {
+  const field = partySearchField.value;
+  const section = field?.closest("details");
+  if (section) section.open = true;
+  const index = props.parties.findIndex(party => party.roleKey === role);
+  if (index >= 0) {
+    primarySearchRole.value = "";
+    const nameField = section?.querySelector(`[data-party-field="name"][data-party-index="${index}"]`);
+    const input = nameField instanceof HTMLInputElement ? nameField : nameField?.querySelector("input");
+    input?.focus();
+    return;
+  }
+  primarySearchRole.value = role;
+  form.roleKey = role;
+  partySearch.value = quickPartyNames.value[role] ?? "";
+  field?.querySelector("input")?.focus();
+}
+
+function submitInlineParty() {
+  if (props.disabled || busy.value || !form.name.trim()) return;
+  addPartySnapshot(form.roleKey, buildSnapshot());
   resetForm();
-  message.value = "已加入合同草稿，等待右上角统一保存";
+  message.value = "已加入合同草稿，等待统一保存";
 }
 
 function updateExistingParty(
@@ -524,15 +605,14 @@ function updateExistingParty(
   fieldKey: SnapshotFieldKey,
   value: string
 ) {
+  updatePartySnapshot(index, { [fieldKey]: value });
+}
+
+function updatePartySnapshot(index: number, patch: Record<string, unknown>) {
   if (props.disabled || busy.value) return;
-  emit(
-    "update:parties",
-    updateContractDraftParty(props.parties, index, {
-      [fieldKey]: value
-    })
-  );
+  emit("update:parties", updateContractDraftParty(props.parties, index, patch));
   emit("edited");
-  message.value = "主体资料已修改，等待右上角统一保存";
+  message.value = "主体资料已修改，等待统一保存";
 }
 
 function requestDelete(index: number) {
@@ -556,7 +636,7 @@ function confirmDelete() {
     removeContractDraftParty(props.parties, pendingDeleteIndex.value)
   );
   emit("edited");
-  message.value = "主体已从本地草稿移除，等待右上角统一保存";
+  message.value = "主体已从本地草稿移除，等待统一保存";
   cancelDelete();
 }
 
@@ -729,5 +809,24 @@ function cancelDelete() {
     align-items: flex-start;
     flex-wrap: wrap;
   }
+}
+
+.quick-party-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.quick-party-field > label {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.quick-party-field > label > span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 </style>

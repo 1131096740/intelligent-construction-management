@@ -1,32 +1,25 @@
 <script setup lang="ts">
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.api";
+import JgNavIcon from "../../components/JgNavIcon.vue";
 
 defineProps<{
   projects: readonly ProjectOptionReadModel[];
   loading: boolean;
   errorMessage: string;
 }>();
-const emit = defineEmits<{ open: [projectId: string]; openWorkbench: [] }>();
+const emit = defineEmits<{ open: [projectId: string] }>();
 </script>
 
 <template>
   <section
-    class="home-projects"
+    class="home-projects jg-surface-panel"
     aria-labelledby="home-projects-title"
   >
-    <header class="home-projects__head">
-      <div>
-        <h2 id="home-projects-title">
-          我的项目
-        </h2>
-        <p>只列出当前账号有权查看的项目；进入项目经营查看合同、资金与经营账。</p>
-      </div>
-      <t-button
-        variant="outline"
-        @click="emit('openWorkbench')"
-      >
-        项目经营
-      </t-button>
+    <header class="jg-panel-header">
+      <h2 id="home-projects-title">
+        我的项目
+      </h2>
+      <span v-if="!loading && !errorMessage" class="home-projects__count">{{ projects.length }} 个项目</span>
     </header>
 
     <p
@@ -47,7 +40,7 @@ const emit = defineEmits<{ open: [projectId: string]; openWorkbench: [] }>();
       v-else-if="!projects.length"
       class="home-projects__hint"
     >
-      当前账号暂无可查看项目；如有疑问请联系综合部核对项目任职。
+      暂无项目
     </p>
 
     <ul
@@ -59,12 +52,16 @@ const emit = defineEmits<{ open: [projectId: string]; openWorkbench: [] }>();
         :key="project.id"
       >
         <t-button
-          variant="outline"
+          variant="text"
           class="home-projects__card"
           @click="emit('open', project.id)"
         >
-          <strong>{{ project.name }}</strong>
-          <small>{{ project.code }}</small>
+          <span class="home-projects__row">
+            <JgNavIcon class="home-projects__icon" name="project" :size="15" />
+            <strong>{{ project.name }}</strong>
+            <small class="jg-mono-code">{{ project.code }}</small>
+            <JgNavIcon class="home-projects__arrow" name="chevron-right" :size="14" />
+          </span>
         </t-button>
       </li>
     </ul>
@@ -72,19 +69,73 @@ const emit = defineEmits<{ open: [projectId: string]; openWorkbench: [] }>();
 </template>
 
 <style scoped>
-.home-projects { display: grid; gap: var(--jg-space-md); }
-.home-projects__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-md); }
-.home-projects__head h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
-.home-projects__head p { margin: var(--jg-space-xs) 0 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.home-projects__hint { margin: 0; padding: var(--jg-space-lg); color: var(--jg-color-text-secondary); background: var(--jg-color-bg-surface); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.home-projects {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+}
+.home-projects__count {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+.home-projects__hint {
+  margin: 0;
+  padding: var(--jg-space-lg);
+  color: var(--jg-color-text-secondary);
+}
 .home-projects__hint--muted { color: var(--jg-color-text-tertiary); }
-.home-projects__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--jg-space-md); margin: 0; padding: 0; list-style: none; }
-.home-projects__card { width: 100%; height: 100%; padding: var(--jg-space-lg); text-align: left; white-space: normal; background: var(--jg-color-bg-surface); border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-.home-projects__card :deep(.t-button__text) { display: grid; gap: var(--jg-space-xs); width: 100%; }
-.home-projects__card strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); }
-.home-projects__card small { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
-.home-projects__card:hover { border-color: var(--jg-color-brand); }
-@media (max-width: 720px) {
-  .home-projects__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-projects__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--jg-color-border-subtle);
+}
+.home-projects__grid li {
+  background: var(--jg-color-bg-surface);
+  min-width: 0;
+}
+.home-projects__card {
+  width: 100%;
+  min-height: 46px;
+  height: auto;
+  padding: var(--jg-space-sm-plus) var(--jg-space-lg);
+  text-align: left;
+  white-space: normal;
+  border-radius: 0;
+}
+.home-projects__card:hover {
+  background: var(--jg-color-bg-muted);
+}
+.home-projects__card :deep(.t-button__text) { width: 100%; }
+.home-projects__row {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  width: 100%;
+  min-width: 0;
+}
+.home-projects__icon { color: var(--jg-color-text-tertiary); }
+.home-projects__card strong {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+.home-projects__card small {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
+}
+.home-projects__arrow {
+  margin-inline-start: auto;
+  color: var(--jg-color-text-tertiary);
+}
+.home-projects__card:hover strong,
+.home-projects__card:hover .home-projects__icon,
+.home-projects__card:hover .home-projects__arrow {
+  color: var(--jg-color-brand);
 }
 </style>

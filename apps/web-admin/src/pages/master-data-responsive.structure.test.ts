@@ -35,7 +35,9 @@ describe("responsive master data and organization workspace", () => {
     expect(organization).toContain("jg-responsive-workspace");
     expect(organization).toContain('data-jg-scroll-owner="child"');
     expect(organization.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(organization).toContain("@container jg-page (max-width: 1100px)");
+    expect(organization).toMatch(
+      /@container jg-page \(max-width: 840px\)\s*\{\s*\.organization-grid\s*\{\s*grid-template-columns: 1fr;/u
+    );
   });
 
   it("keeps drawer tables local and lets drawer controls reflow", () => {

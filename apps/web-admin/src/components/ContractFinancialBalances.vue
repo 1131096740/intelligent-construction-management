@@ -29,13 +29,34 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
 }
 </script>
 <template>
-  <router-link :to="{path:'/公司互转台账',query:{projectId,companyId:companyEntityId,asOf}}">查看公司互转、在途及往来台账</router-link>
   <section
     aria-label="分类财务余额"
     class="financial-balances"
   >
-    <h3>{{ companyEntityId ? (projectId ? '所选公司在本项目的余额' : '所选公司在授权项目的余额') : (projectId ? '项目应收应付与内部往来' : '授权项目应收应付与内部往来') }}</h3>
-    <p>已确认债务减有效核销形成余额；付款申请、批准额度和合同承诺不作为已付款。对上往来不重复计入项目收入或成本。</p>
+    <div class="financial-balances__head">
+      <div class="financial-balances__title-group">
+        <h3>{{ companyEntityId ? (projectId ? '所选公司在本项目的余额' : '所选公司在授权项目的余额') : (projectId ? '项目应收应付与内部往来' : '授权项目应收应付与内部往来') }}</h3>
+        <p class="financial-balances__desc">
+          已确认债务减有效核销形成余额；付款申请、批准额度和合同承诺不作为已付款。对上往来不重复计入项目收入或成本。
+        </p>
+      </div>
+      <div class="financial-balances__links">
+        <router-link
+          class="financial-balances__link"
+          :to="{ path: '/公司互转台账', query: { projectId, companyId: companyEntityId, asOf } }"
+        >
+          查看公司互转、在途及往来台账
+        </router-link>
+        <t-link
+          theme="primary"
+          size="small"
+          @click="router.push({ path: '/资金执行案件', query: { projectId } })"
+        >
+          收付款匹配与核销
+        </t-link>
+      </div>
+    </div>
+
     <t-loading :loading="busy">
       <t-alert
         v-if="error"
@@ -43,11 +64,11 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         :message="error"
       />
       <template v-if="data">
-        <section v-if="data.companyTransferBalances?.length" aria-label="公司借款往来分项">
-          <h4>公司借款往来与在途（元）</h4><t-button variant="text" @click="exportTransfers">导出互转和余额分项</t-button><p>按当前项目、公司和基准日列示；借款应收与应还分别核对，资金转存不计入合同收入或成本。公司自有资金另见互转台账。</p>
-          <p v-for="b in data.companyTransferBalances" :key="`${b.companyId}:${b.projectId}`">{{ b.companyName }} · {{ b.projectName ?? "项目资金" }} · 借款应收 {{ amount(b.receivableCents) }} · 借款应还 {{ amount(b.payableCents) }} · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} · 在途 {{ amount(b.inTransitCents) }}</p>
-        </section>
-        <p>业务基准日：{{ data.asOf.businessDate }} · {{ data.integrity.statusLabel }} · 金额单位：元</p>
+        <div class="financial-balances__meta-bar">
+          <span>业务基准日：{{ data.asOf.businessDate }} · {{ data.integrity.statusLabel }} · 金额单位：元</span>
+          <span v-if="companyEntityId">此处为公司主体余额；项目整体利润不重复归属于各参与公司。</span>
+        </div>
+
         <t-alert
           v-if="!data.integrity.moneyComplete"
           theme="warning"
@@ -56,48 +77,273 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         <p
           v-for="notice in data.integrity.notices"
           :key="notice"
+          class="financial-balances__notice"
         >
           {{ notice }}
         </p>
-        <div class="financial-balances__rows">
+
+        <div class="financial-balances__summary-strip">
+          <p class="financial-balances__kpi">
+            <span>{{ companyEntityId ? "应收余额：" : "对外应收：" }}</span><strong>{{ checkedAmount(data.operating.receivableCents, data.operating.receivableYuan) }}</strong>
+          </p>
+          <p class="financial-balances__kpi">
+            <span>应付余额：</span><strong>{{ checkedAmount(data.operating.payableCents) }}</strong>
+          </p>
+          <p
+            v-if="!companyEntityId"
+            class="financial-balances__kpi"
+          >
+            <span>对上内部应收：</span><strong>{{ checkedAmount(data.operating.internalReceivableCents === undefined ? '0' : data.operating.internalReceivableCents, data.operating.internalReceivableYuan) }}</strong><small>（项目合并单列）</small>
+          </p>
+          <p class="financial-balances__kpi">
+            <span>{{ companyEntityId ? '该公司项目资金：' : '我方公司项目资金合计：' }}</span><strong>{{ amount(data.actualFunds.companyProjectFundsCents) }} 元</strong><small>；代垫：{{ amount(data.actualFunds.companyAdvanceForProjectCents) }} 元</small>
+          </p>
+        </div>
+
+        <div
+          v-if="(data.relationshipTotals ?? []).length"
+          class="financial-balances__rows"
+        >
           <article
             v-for="row in data.relationshipTotals ?? []"
             :key="row.relationship"
+            class="financial-balances__card"
           >
-            <strong>{{ row.label }}</strong>
-            <p>确认成本：{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${row.confirmedCostYuan} 元` }}</p>
-            <p>应收余额：{{ checkedAmount(row.receivableCents, row.receivableYuan) }}</p>
-            <p>应付余额：{{ checkedAmount(row.payableCents) }}</p>
-            <p>代付往来应收：{{ amount(row.interSubjectReceivableCents) }} 元；应还代付款：{{ amount(row.interSubjectPayableCents) }} 元</p>
+            <strong class="financial-balances__card-title">{{ row.label }}</strong>
+            <div class="financial-balances__kv">
+              <p class="financial-balances__kv-line">
+                <span>确认成本：</span><strong>{{ row.confirmedCostYuan == null ? checkedAmount(row.confirmedCostCents) : `${row.confirmedCostYuan} 元` }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>应收余额：</span><strong>{{ checkedAmount(row.receivableCents, row.receivableYuan) }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>应付余额：</span><strong>{{ checkedAmount(row.payableCents) }}</strong>
+              </p>
+              <p class="financial-balances__kv-line">
+                <span>代付往来应收：</span><strong>{{ amount(row.interSubjectReceivableCents) }} 元</strong><span>；应还代付款：</span><strong>{{ amount(row.interSubjectPayableCents) }} 元</strong>
+              </p>
+            </div>
           </article>
         </div>
-        <p>{{ companyEntityId ? "应收余额" : "对外应收" }}：{{ checkedAmount(data.operating.receivableCents, data.operating.receivableYuan) }}；应付余额：{{ checkedAmount(data.operating.payableCents) }}。</p>
-        <p v-if="!companyEntityId">
-          对上内部应收：{{ checkedAmount(data.operating.internalReceivableCents === undefined ? '0' : data.operating.internalReceivableCents, data.operating.internalReceivableYuan) }}（项目合并单列）。
-        </p>
-        <p>{{ companyEntityId ? '该公司项目资金' : '我方公司项目资金合计' }}：{{ amount(data.actualFunds.companyProjectFundsCents) }} 元；代垫：{{ amount(data.actualFunds.companyAdvanceForProjectCents) }} 元。</p>
-        <p v-if="companyEntityId">
-          此处为公司主体余额；项目整体利润不重复归属于各参与公司。
-        </p>
+
+        <section
+          v-if="data.companyTransferBalances?.length"
+          aria-label="公司借款往来分项"
+          class="financial-balances__transfers"
+        >
+          <div class="financial-balances__transfers-head">
+            <h4>公司借款往来与在途（元）</h4>
+            <t-button
+              variant="outline"
+              size="small"
+              @click="exportTransfers"
+            >
+              导出互转和余额分项
+            </t-button>
+          </div>
+          <p class="financial-balances__desc">
+            按当前项目、公司和基准日列示；借款应收与应还分别核对，资金转存不计入合同收入或成本。公司自有资金另见互转台账。
+          </p>
+          <div class="financial-balances__transfer-list">
+            <div
+              v-for="b in data.companyTransferBalances"
+              :key="`${b.companyId}:${b.projectId}`"
+              class="financial-balances__transfer-item"
+            >
+              <strong>{{ b.companyName }} · {{ b.projectName ?? "项目资金" }}</strong>
+              <span>借款应收 {{ amount(b.receivableCents) }} · 借款应还 {{ amount(b.payableCents) }} · 旧代付应收 {{ amount(b.legacyReceivableCents ?? "0") }} · 旧代付应还 {{ amount(b.legacyPayableCents ?? "0") }} · 在途 {{ amount(b.inTransitCents) }}</span>
+            </div>
+          </div>
+        </section>
       </template>
     </t-loading>
-    <t-button
-      variant="outline"
-      :loading="busy"
-      @click="load"
-    >
-      刷新余额
-    </t-button>
-    <t-button
-      variant="text"
-      @click="router.push({ path: '/资金执行案件', query: { projectId } })"
-    >
-      收付款匹配与核销
-    </t-button>
   </section>
 </template>
 <style scoped>
-.financial-balances { padding-block: var(--jg-space-3,12px); }
-.financial-balances__rows { display: flex; flex-wrap: wrap; gap: var(--jg-space-3,12px); }
-.financial-balances__rows article { padding: var(--jg-space-3,12px); background: var(--jg-surface-secondary); flex: 1 1 210px; overflow-wrap: anywhere; }
+.financial-balances {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  min-width: 0;
+}
+.financial-balances__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  padding-bottom: var(--jg-space-sm);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.financial-balances__title-group {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.financial-balances__title-group h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.financial-balances__desc {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+.financial-balances__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+.financial-balances__link {
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  text-decoration: none;
+}
+.financial-balances__link:hover {
+  text-decoration: underline;
+}
+.financial-balances__meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.financial-balances__notice {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-warning);
+}
+.financial-balances__summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  overflow: hidden;
+  margin-top: var(--jg-space-xs);
+}
+.financial-balances__kpi {
+  margin: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  min-width: 0;
+}
+.financial-balances__kpi:last-child {
+  border-right: 0;
+}
+.financial-balances__kpi span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.financial-balances__kpi strong {
+  font-size: 15px;
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.financial-balances__kpi small {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+.financial-balances__rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-sm);
+}
+.financial-balances__card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.financial-balances__card-title {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+  padding-bottom: 6px;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.financial-balances__kv {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.financial-balances__kv-line {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.5;
+}
+.financial-balances__kv-line span {
+  color: var(--jg-color-text-secondary);
+}
+.financial-balances__kv-line strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
+}
+.financial-balances__transfers {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding-top: var(--jg-space-sm);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  margin-top: var(--jg-space-sm);
+}
+.financial-balances__transfers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+.financial-balances__transfers-head h4 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.financial-balances__transfer-list {
+  display: grid;
+  gap: 6px;
+}
+.financial-balances__transfer-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  padding: 6px var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 720px) {
+  .financial-balances__summary-strip {
+    grid-template-columns: 1fr;
+  }
+  .financial-balances__kpi {
+    border-right: 0;
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  }
+  .financial-balances__kpi:last-child {
+    border-bottom: 0;
+  }
+}
 </style>

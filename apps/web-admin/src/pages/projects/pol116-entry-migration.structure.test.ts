@@ -37,7 +37,7 @@ describe("POL-19D unified user entry migration", () => {
     expect(clearing).not.toContain("authority case");
     expect(clearing).not.toContain("客户端 JSON");
     expect(clearing).toContain("已按系统权威资料冻结");
-    expect(clearing).toContain("这里只选择当前有效的业务选项");
+    expect(clearing).toContain("协议、返还条件和金额上限由系统确认");
   });
 
   it("migrates stage basis and distribution rows while retaining server actions", () => {

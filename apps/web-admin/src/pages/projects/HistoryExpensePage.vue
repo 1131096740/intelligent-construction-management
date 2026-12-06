@@ -29,6 +29,9 @@ import {
   type HistoryExpenseRowReadModel
 } from "../../api/history-expense.api";
 import { centsTextToYuanText } from "../../lib/money";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
 const auth = useAuthStore();
 const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role =>
@@ -36,6 +39,8 @@ const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role 
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<CompanyEntityModel[]>([]);
 const scopeKind = ref<"project" | "company">("project");
+type HistoryTab = "batches" | "import" | "detail";
+const historyTab = ref<HistoryTab>("batches");
 const selectedCompanyId = ref("");
 const companyLedger = ref<CompanyHistoryExpenseLedger | null>(null);
 const selectedProjectId = ref("");
@@ -47,6 +52,20 @@ const companyOptions = computed(() => companies.value.map(company => ({
 })));
 const capability = ref<HistoryExpenseCapability | null>(null);
 const batches = ref<HistoryExpenseBatchListItem[]>([]);
+const mobile = usePersonnelMobile();
+const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row => ({
+  id: row.id,
+  title: row.batchNo,
+  status: row.statusLabel,
+  tone: statusTone(row.status),
+  facts: [
+    { label: "总行数", value: String(row.totalRows) },
+    { label: "已入账", value: String(row.activatedRows) },
+    { label: "待核对", value: String(row.pendingRows) },
+    { label: "创建时间", value: formatCreatedAt(row.createdAt) }
+  ],
+  nextAction: "查看批次"
+})));
 const detail = ref<HistoryExpenseBatchReadModel | null>(null);
 const precheck = ref<HistoryExpensePrecheckResult | null>(null);
 const pasteText = ref("");
@@ -148,7 +167,8 @@ const batchColumns = [
   { colKey: "totalRows", title: "总行数", width: 90, align: "right" as const },
   { colKey: "activatedRows", title: "已入账", width: 90, align: "right" as const },
   { colKey: "pendingRows", title: "待核对", width: 90, align: "right" as const },
-  { colKey: "createdAt", title: "创建时间", width: 170 }
+  { colKey: "createdAt", title: "创建时间", width: 170 },
+  { colKey: "actions", title: "操作", width: 110 }
 ];
 
 function amount(cents: string | null | undefined) {
@@ -401,6 +421,7 @@ async function openBatch(batchId: string) {
   loading.value = true;
   try {
     detail.value = await fetchHistoryExpenseBatch(selectedScope.value, batchId);
+    historyTab.value = "detail";
   } catch (error) {
     message.value = formatUnknownApiError(error, "读取历史费用批次详情失败");
   } finally {
@@ -555,6 +576,14 @@ async function submitActivate() {
   }
 }
 
+function formatCreatedAt(value: string | null | undefined) {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+}
+
 function MessageRenderer(text: string) {
   MessagePlugin.warning(text);
 }
@@ -564,217 +593,311 @@ onMounted(loadProjects);
 
 <template>
   <section class="jg-responsive-detail history-expense">
-    <div class="page-head">
-      <div>
-        <span class="page-eyebrow">项目经营</span>
-        <h1>历史费用核实入账</h1>
-        <p>按项目或实际承担公司登记历史无合同费用，财务逐行核实后由主管复核入账。</p>
-      </div>
-      <t-button :loading="loading" :disabled="actionLoading" @click="loadProject">刷新</t-button>
-    </div>
+    <BusinessPageHeader title="历史无合同费用补录">
+      <template #actions>
+        <details class="history-rules-toggle">
+          <summary>补录与入账说明</summary>
+          <div class="history-rules-body">
+            <p>按项目或实际承担公司登记历史无合同费用，财务逐行核实后由主管复核入账。</p>
+            <p>历史费用不补造合同、不要求结算；付款状态不清楚时选择「付款状态待核对」，系统不会当作已付或未付。</p>
+          </div>
+        </details>
+        <t-button
+          v-if="selectedScope && capability?.actions.manage"
+          theme="primary"
+          @click="historyTab = 'import'"
+        >
+          批量登记费用
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert v-if="message" theme="error" :close="false">{{ message }}</t-alert>
 
-    <t-card class="panel" title="归属">
-      <t-radio-group v-if="canSeeCompanyHistory" v-model="scopeKind" :disabled="loading || actionLoading" @change="changeScope">
-        <t-radio value="project">项目费用</t-radio>
-        <t-radio value="company">公司日常费用</t-radio>
-      </t-radio-group>
-      <label v-if="scopeKind === 'project'" class="field">
-        <span>项目</span>
-        <t-select
-          v-model="selectedProjectId"
-          :options="projectOptions"
-          :loading="loading"
-          filterable
-          :disabled="loading || actionLoading"
-          @change="onProjectChange"
-        />
-      </label>
-      <label v-else class="field">
-        <span>实际承担公司</span>
-        <t-select
-          v-model="selectedCompanyId"
-          :options="companyOptions"
-          :loading="loading"
-          filterable
-          :disabled="loading || actionLoading"
-          @change="onProjectChange"
-        />
-      </label>
-      <p v-if="scopeKind === 'company'" class="helper-text">
-        公司日常费用不关联项目。同一批次只选一个实际承担公司，付款公司可另填。
-      </p>
-      <p class="helper-text">
-        历史费用不补造合同、不要求结算；付款状态不清楚时选择「付款状态待核对」，系统不会当作已付或未付。
-      </p>
-    </t-card>
-
-    <t-card v-if="selectedScope && capability?.actions.manage" class="panel" title="批量登记历史费用">
-      <p class="helper-text">
-        每行一条，列顺序：业务编号 / 发生日期 / 用途 / 类别 / 金额 / 付款情况 / 已付金额 / 付款公司 / 收款方 / 承担公司 / 已有依据。
-        可使用 Excel 模板或直接粘贴（Tab 分隔）。付款公司可留空，待核对不影响费用与实付确认。
-      </p>
-      <div class="form-actions">
-        <t-button variant="outline" :loading="downloadingTemplate" @click="downloadTemplate">下载 Excel 模板</t-button>
-        <t-upload
-          :model-value="excelFiles"
-          theme="file"
-          :multiple="false"
-          :auto-upload="false"
-          accept=".xlsx"
-          :disabled="actionLoading"
-          :size-limit="{ size: 10, unit: 'MB' }"
-          @update:model-value="setExcelFiles"
-        />
-      </div>
-      <t-alert v-if="excelError" theme="error" :close="false">{{ excelError }}</t-alert>
-      <t-textarea
-        v-if="!excelFiles.length"
-        v-model="pasteText"
-        :autosize="{ minRows: 6, maxRows: 18 }"
-        placeholder="历史费用-001	2026-08-01	临时用工	班组及人工成本	1000.00	已付款	1000.00	甲方公司	劳务队	甲方公司	原始签收单"
-      />
-      <div class="form-actions">
-        <t-button v-if="excelFiles.length" variant="outline" :loading="actionLoading" @click="runExcelPrecheck">
-          预检所选 Excel
-        </t-button>
-        <t-button v-else variant="outline" :loading="actionLoading" @click="runPrecheck">预检</t-button>
-        <t-button
-          theme="primary"
-          :loading="actionLoading"
-          :disabled="excelFiles.length > 0 && !excelPreview"
-          @click="createBatch"
-        >创建批次</t-button>
+    <section class="jg-ledger-card history-ledger-card">
+      <div class="jg-ledger-card__tabs">
+        <div class="history-tabs-bar" role="tablist" aria-label="历史无合同费用补录视图">
+          <t-button
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['history-tab', { 'is-active': historyTab === 'batches' }]"
+            :aria-selected="historyTab === 'batches'"
+            @click="historyTab = 'batches'"
+          >
+            <span>补录批次</span>
+            <span class="history-tab__count">{{ batches.length }}</span>
+          </t-button>
+          <t-button
+            v-if="selectedScope && capability?.actions.manage"
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['history-tab', { 'is-active': historyTab === 'import' }]"
+            :aria-selected="historyTab === 'import'"
+            @click="historyTab = 'import'"
+          >
+            <span>批量导入 / 粘贴预检</span>
+          </t-button>
+          <t-button
+            v-if="detail"
+            variant="text"
+            size="small"
+            role="tab"
+            :class="['history-tab', { 'is-active': historyTab === 'detail' }]"
+            :aria-selected="historyTab === 'detail'"
+            @click="historyTab = 'detail'"
+          >
+            <span>批次明细 · {{ detail.batchNo }}</span>
+          </t-button>
+        </div>
       </div>
 
-      <div v-if="precheck" class="precheck">
-        <p>
-          预检 {{ precheck.summary.totalRows }} 行，阻断 {{ precheck.blockingRows }} 行，提醒
-          {{ precheck.warningRows }} 行；起草前不写任何正式事实。
-        </p>
+      <div class="jg-ledger-card__toolbar history-toolbar">
+        <div class="scope-row">
+          <t-radio-group
+            v-if="canSeeCompanyHistory"
+            v-model="scopeKind"
+            variant="default-filled"
+            size="small"
+            :disabled="loading || actionLoading"
+            @change="changeScope"
+          >
+            <t-radio-button value="project">项目费用</t-radio-button>
+            <t-radio-button value="company">公司日常费用</t-radio-button>
+          </t-radio-group>
+          <label v-if="scopeKind === 'project'" class="scope-select">
+            <span class="sr-only">项目</span>
+            <t-select
+              v-model="selectedProjectId"
+              :options="projectOptions"
+              :loading="loading"
+              filterable
+              placeholder="选择项目"
+              :disabled="loading || actionLoading"
+              @change="onProjectChange"
+            />
+          </label>
+          <label v-else class="scope-select">
+            <span class="sr-only">实际承担公司</span>
+            <t-select
+              v-model="selectedCompanyId"
+              :options="companyOptions"
+              :loading="loading"
+              filterable
+              placeholder="选择实际承担公司"
+              :disabled="loading || actionLoading"
+              @change="onProjectChange"
+            />
+          </label>
+          <span class="history-summary-hint">
+            共 {{ batches.length }} 个补录批次
+            <template v-if="scopeKind === 'company'"> · 公司日常费用不关联项目</template>
+          </span>
+        </div>
+      </div>
+
+      <div v-if="companyLedger && historyTab === 'batches'" class="history-company-strip">
+        <span>历史费用净成本 <strong class="jg-amount">{{ amount(companyLedger.costCents) }}</strong></span>
+        <span class="history-sep">·</span>
+        <span>历史已付 <strong class="jg-amount">{{ amount(companyLedger.paidCents) }}</strong></span>
+        <span class="history-sep">·</span>
+        <span>历史未付余额 <strong class="jg-amount">{{ amount(companyLedger.outstandingCents) }}</strong></span>
+        <span class="history-sep">·</span>
+        <span>付款状态待核对 <strong class="jg-amount">{{ amount(companyLedger.unknownPaymentCostCents) }}</strong></span>
+      </div>
+
+      <div v-show="historyTab === 'batches'" class="history-pane jg-table-region">
+        <div v-if="mobile" class="batch-mobile-list">
+          <BusinessMobileCards
+            :items="mobileBatches"
+            :loading="loading"
+            empty-text="暂无历史费用批次"
+            @open="openBatch"
+          />
+        </div>
         <t-table
-          row-key="rowNo"
+          v-else
+          row-key="id"
           size="small"
-          :columns="columns"
-          :data="precheck.rows"
-          :loading="actionLoading"
+          hover
+          :columns="batchColumns"
+          :data="batches"
+          :loading="loading"
+          empty="暂无历史费用批次"
+          @row-click="onBatchRowClick"
         >
-          <template #rowNo="{ row }">{{ excelPreview?.worksheetRows[row.rowNo - 1] ?? row.rowNo }}</template>
+          <template #statusLabel="{ row }">
+            <t-tag size="small" :theme="statusTone(row.status)" variant="light">{{ row.statusLabel }}</t-tag>
+          </template>
+          <template #createdAt="{ row }">
+            <span class="jg-mono-code">{{ formatCreatedAt(row.createdAt) }}</span>
+          </template>
+          <template #actions="{ row }">
+            <t-space size="small">
+              <t-button size="small" variant="text" theme="primary" @click.stop="openBatch(row.id)">查看批次</t-button>
+            </t-space>
+          </template>
+        </t-table>
+      </div>
+
+      <div
+        v-show="historyTab === 'import'"
+        v-if="selectedScope && capability?.actions.manage"
+        class="history-pane history-form-pane jg-table-region"
+      >
+        <div class="history-import-inner">
+          <p class="helper-text">
+            每行一条，列顺序：业务编号 / 发生日期 / 用途 / 类别 / 金额 / 付款情况 / 已付金额 / 付款公司 / 收款方 / 承担公司 / 已有依据。
+            可使用 Excel 模板或直接粘贴（Tab 分隔）。付款公司可留空，待核对不影响费用与实付确认。
+          </p>
+          <div class="form-actions">
+            <t-button variant="outline" :loading="downloadingTemplate" @click="downloadTemplate">下载 Excel 模板</t-button>
+            <t-upload
+              :model-value="excelFiles"
+              theme="file"
+              :multiple="false"
+              :auto-upload="false"
+              accept=".xlsx"
+              :disabled="actionLoading"
+              :size-limit="{ size: 10, unit: 'MB' }"
+              @update:model-value="setExcelFiles"
+            />
+          </div>
+          <t-alert v-if="excelError" theme="error" :close="false">{{ excelError }}</t-alert>
+          <t-textarea
+            v-if="!excelFiles.length"
+            v-model="pasteText"
+            :autosize="{ minRows: 6, maxRows: 18 }"
+            placeholder="历史费用-001	2026-08-01	临时用工	班组及人工成本	1000.00	已付款	1000.00	甲方公司	劳务队	甲方公司	原始签收单"
+          />
+          <div class="form-actions">
+            <t-button v-if="excelFiles.length" variant="outline" :loading="actionLoading" @click="runExcelPrecheck">
+              预检所选 Excel
+            </t-button>
+            <t-button v-else variant="outline" :loading="actionLoading" @click="runPrecheck">预检</t-button>
+            <t-button
+              theme="primary"
+              :loading="actionLoading"
+              :disabled="excelFiles.length > 0 && !excelPreview"
+              @click="createBatch"
+            >创建批次</t-button>
+          </div>
+        </div>
+
+        <div v-if="precheck" class="precheck">
+          <p class="helper-text">
+            预检 {{ precheck.summary.totalRows }} 行，阻断 {{ precheck.blockingRows }} 行，提醒
+            {{ precheck.warningRows }} 行；起草前不写任何正式事实。
+          </p>
+          <t-table
+            row-key="rowNo"
+            size="small"
+            hover
+            :columns="columns"
+            :data="precheck.rows"
+            :loading="actionLoading"
+            :scroll="{ x: 1680 }"
+            :horizontal-scroll-affixed-bottom="true"
+          >
+            <template #rowNo="{ row }">{{ excelPreview?.worksheetRows[row.rowNo - 1] ?? row.rowNo }}</template>
+            <template #purpose="{ row }">{{ row.values.purpose }}</template>
+            <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
+            <template #amount="{ row }"><span class="jg-amount">{{ amount(row.amountCents) }}</span></template>
+            <template #payment="{ row }">{{ paymentLabels[row.paymentStatus] }}</template>
+            <template #paid="{ row }"><span class="jg-amount">{{ amount(row.paidCents) }}</span></template>
+            <template #company="{ row }">
+              {{ row.values.costBearingCompanyName || "待核对" }} / {{ row.values.payerCompanyName || "来源待核对" }}
+            </template>
+            <template #review>待核实</template>
+            <template #issues="{ row }">
+              <span v-if="!row.issues.length">—</span>
+              <t-tag v-for="issue in row.issues" :key="issue.code" size="small" :theme="issue.severity === 'error' ? 'danger' : 'warning'" variant="light">
+                {{ issue.message }}
+              </t-tag>
+            </template>
+            <template #actions>—</template>
+          </t-table>
+        </div>
+      </div>
+
+      <div v-if="detail && historyTab === 'detail'" class="history-pane history-detail-pane jg-table-region">
+        <div class="history-detail-head">
+          <div class="summary">
+            <div><span>总行数</span><strong>{{ detail.totalRows }}</strong></div>
+            <div><span>已入账</span><strong>{{ detail.activatedRows }}</strong></div>
+            <div><span>已核实待入账</span><strong>{{ detail.verifiedRows }}</strong></div>
+            <div><span>待核对</span><strong>{{ detail.pendingRows }}</strong></div>
+            <div><span>已确认成本</span><strong>{{ amount(detail.summary.postedAmountCents) }}</strong></div>
+            <div><span>待核对金额</span><strong>{{ amount(detail.summary.pendingAmountCents) }}</strong></div>
+          </div>
+          <div class="history-detail-bar">
+            <span class="helper-text">
+              状态：{{ detail.statusLabel }}；付款状态待核对 {{ detail.summary.unknownPaymentRows }} 行；
+              显式 0 未发生 {{ detail.summary.notOccurredRows }} 行；来源待核对 {{ detail.summary.pendingSourceRows }} 行。
+            </span>
+            <div class="form-actions">
+              <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="submitConfirm">
+                主管复核
+              </t-button>
+              <t-button v-if="detail.canActivate" theme="success" :loading="actionLoading" @click="submitActivate">
+                入账已核实行
+              </t-button>
+            </div>
+          </div>
+        </div>
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="columns"
+          :data="detail.rows"
+          :loading="loading"
+          :scroll="{ x: 1680 }"
+          :horizontal-scroll-affixed-bottom="true"
+        >
           <template #purpose="{ row }">{{ row.values.purpose }}</template>
           <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
-          <template #amount="{ row }">{{ amount(row.amountCents) }}</template>
-          <template #payment="{ row }">{{ paymentLabels[row.paymentStatus] }}</template>
-          <template #paid="{ row }">{{ amount(row.paidCents) }}</template>
+          <template #amount="{ row }"><span class="jg-amount">{{ amount(row.amountCents) }}</span></template>
+          <template #payment="{ row }">{{ row.paymentStatusLabel }}</template>
+          <template #paid="{ row }"><span class="jg-amount">{{ amount(row.paidAmountCents) }}</span></template>
           <template #company="{ row }">
-            {{ row.values.costBearingCompanyName || "待核对" }} / {{ row.values.payerCompanyName || "来源待核对" }}
+            {{ row.values.costBearingCompanyName || "承担公司待核对" }} / {{ row.values.payerCompanyName || "付款来源待核对" }}
           </template>
-          <template #review>待核实</template>
+          <template #review="{ row }">
+            <t-tag size="small" :theme="row.reviewStatus === 'activated' ? 'success' : row.reviewStatus === 'verified' ? 'primary' : row.reviewStatus === 'not_occurred' ? 'default' : 'warning'" variant="light">
+              {{ row.reviewStatusLabel }}
+            </t-tag>
+            <div v-if="row.reviewConclusion" class="note">{{ row.reviewConclusion }}</div>
+          </template>
           <template #issues="{ row }">
             <span v-if="!row.issues.length">—</span>
-            <t-tag v-for="issue in row.issues" :key="issue.code" :theme="issue.severity === 'error' ? 'danger' : 'warning'" variant="light">
+            <t-tag v-for="issue in row.issues" :key="issue.code" size="small" :theme="issue.severity === 'error' ? 'danger' : 'warning'" variant="light">
               {{ issue.message }}
             </t-tag>
           </template>
-          <template #actions>—</template>
+          <template #actions="{ row }">
+            <t-button
+              v-if="detail.canVerify && !row.generatedFactId"
+              size="small"
+              variant="outline"
+              @click="openVerify(row)"
+            >
+              核实
+            </t-button>
+            <t-button
+              v-if="detail.canCorrect && row.generatedFactId && row.reviewStatus !== 'corrected'"
+              size="small"
+              variant="outline"
+              @click="openCorrection(row)"
+            >
+              更正
+            </t-button>
+            <span v-else-if="row.generatedFactId && row.reviewStatus !== 'corrected'" class="note">已入账</span>
+          </template>
         </t-table>
       </div>
-    </t-card>
-
-    <t-card v-if="companyLedger" class="panel" title="公司日常历史费用台账">
-      <div class="summary">
-        <div><span>历史费用净成本</span><strong>{{ amount(companyLedger.costCents) }}</strong></div>
-        <div><span>历史已付</span><strong>{{ amount(companyLedger.paidCents) }}</strong></div>
-        <div><span>历史未付余额</span><strong>{{ amount(companyLedger.outstandingCents) }}</strong></div>
-        <div><span>付款状态待核对金额</span><strong>{{ amount(companyLedger.unknownPaymentCostCents) }}</strong></div>
-      </div>
-    </t-card>
-
-    <t-card class="panel" title="历史费用批次">
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="batchColumns"
-        :data="batches"
-        :loading="loading"
-        empty="暂无历史费用批次"
-        @row-click="onBatchRowClick"
-      >
-        <template #statusLabel="{ row }">
-          <t-tag :theme="statusTone(row.status)" variant="light">{{ row.statusLabel }}</t-tag>
-        </template>
-      </t-table>
-    </t-card>
-
-    <t-card v-if="detail" class="panel" :title="`批次 ${detail.batchNo}`">
-      <div class="summary">
-        <div><span>总行数</span><strong>{{ detail.totalRows }}</strong></div>
-        <div><span>已入账</span><strong>{{ detail.activatedRows }}</strong></div>
-        <div><span>已核实待入账</span><strong>{{ detail.verifiedRows }}</strong></div>
-        <div><span>待核对</span><strong>{{ detail.pendingRows }}</strong></div>
-        <div><span>已确认成本</span><strong>{{ amount(detail.summary.postedAmountCents) }}</strong></div>
-        <div><span>待核对金额</span><strong>{{ amount(detail.summary.pendingAmountCents) }}</strong></div>
-      </div>
-      <p class="helper-text">
-        状态：{{ detail.statusLabel }}；付款状态待核对 {{ detail.summary.unknownPaymentRows }} 行；
-        显式 0 未发生 {{ detail.summary.notOccurredRows }} 行；来源待核对 {{ detail.summary.pendingSourceRows }} 行。
-      </p>
-      <div class="form-actions">
-        <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="submitConfirm">
-          主管复核
-        </t-button>
-        <t-button v-if="detail.canActivate" theme="success" :loading="actionLoading" @click="submitActivate">
-          入账已核实行
-        </t-button>
-      </div>
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="columns"
-        :data="detail.rows"
-        :loading="loading"
-      >
-        <template #purpose="{ row }">{{ row.values.purpose }}</template>
-        <template #category="{ row }">{{ categoryLabel(row.costCategoryCode) }}</template>
-        <template #amount="{ row }">{{ amount(row.amountCents) }}</template>
-        <template #payment="{ row }">{{ row.paymentStatusLabel }}</template>
-        <template #paid="{ row }">{{ amount(row.paidAmountCents) }}</template>
-        <template #company="{ row }">
-          {{ row.values.costBearingCompanyName || "承担公司待核对" }} / {{ row.values.payerCompanyName || "付款来源待核对" }}
-        </template>
-        <template #review="{ row }">
-          <t-tag :theme="row.reviewStatus === 'activated' ? 'success' : row.reviewStatus === 'verified' ? 'primary' : row.reviewStatus === 'not_occurred' ? 'default' : 'warning'" variant="light">
-            {{ row.reviewStatusLabel }}
-          </t-tag>
-          <div v-if="row.reviewConclusion" class="note">{{ row.reviewConclusion }}</div>
-        </template>
-        <template #issues="{ row }">
-          <span v-if="!row.issues.length">—</span>
-          <t-tag v-for="issue in row.issues" :key="issue.code" :theme="issue.severity === 'error' ? 'danger' : 'warning'" variant="light">
-            {{ issue.message }}
-          </t-tag>
-        </template>
-        <template #actions="{ row }">
-          <t-button
-            v-if="detail.canVerify && !row.generatedFactId"
-            size="small"
-            variant="outline"
-            @click="openVerify(row)"
-          >
-            核实
-          </t-button>
-          <t-button
-            v-if="detail.canCorrect && row.generatedFactId && row.reviewStatus !== 'corrected'"
-            size="small"
-            variant="outline"
-            @click="openCorrection(row)"
-          >
-            更正
-          </t-button>
-          <span v-else-if="row.generatedFactId && row.reviewStatus !== 'corrected'" class="note">已入账</span>
-        </template>
-      </t-table>
-    </t-card>
+    </section>
 
     <t-dialog v-model:visible="correctionDialog" header="更正已入账历史费用" :confirm-btn="{ loading: actionLoading }" @confirm="submitCorrection">
       <p v-if="correctionTarget" class="helper-text">
@@ -844,55 +967,204 @@ onMounted(loadProjects);
 </template>
 
 <style scoped>
-.history-expense {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
-.panel {
-  width: 100%;
+.history-expense {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+}
+.history-ledger-card :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.history-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--jg-space-xs);
+}
+.history-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+.history-tab.is-active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.history-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+.history-tab__count {
+  margin-left: 4px;
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.history-rules-toggle {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.history-rules-toggle summary {
+  cursor: pointer;
+  user-select: none;
+}
+.history-rules-body {
+  margin-top: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+.history-rules-body p {
+  margin: 0;
+}
+.history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-md);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.scope-select {
+  width: min(300px, 100%);
+}
+.history-summary-hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+.history-company-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-subtle);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.history-company-strip strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.history-sep {
+  color: var(--jg-color-border-strong);
+}
+.history-pane { min-width: 0; }
+.history-form-pane { padding: var(--jg-space-lg); display: grid; gap: var(--jg-space-md); }
+.history-import-inner {
+  display: grid;
+  gap: var(--jg-space-md);
+  max-inline-size: var(--jg-layout-form-max-width);
+}
+.history-detail-head {
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+.history-detail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+.batch-mobile-list {
+  padding: var(--jg-space-sm);
+}
+.batch-mobile-list :deep(.business-mobile-cards) {
+  display: grid;
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-md);
 }
 .form-actions {
   display: flex;
-  gap: 10px;
-  margin: 12px 0;
+  gap: var(--jg-space-sm);
   flex-wrap: wrap;
+  align-items: center;
 }
 .helper-text {
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
-  margin: 6px 0;
+  font-size: var(--jg-font-size-meta);
+  margin: 0;
 }
 .summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--jg-space-xs);
 }
 .summary div {
-  background: var(--jg-color-surface-muted);
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: var(--jg-color-bg-subtle);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.summary strong {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--jg-font-size-body);
 }
 .summary span {
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
 }
 .note {
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
-  margin-top: 4px;
+  margin-top: var(--jg-space-xs);
 }
 .precheck {
-  margin-top: 12px;
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+@container jg-page (max-width: 960px) {
+  .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container jg-page (max-width: 620px) {
+  .scope-select { width: 100%; }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .history-form-pane,
+  .history-detail-head { padding: var(--jg-space-md); }
 }
 </style>

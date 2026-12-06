@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -9,7 +10,6 @@ import {
   type FundsWorkbenchView
 } from "../../api/funds-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import JgFilterBar from "../../components/JgFilterBar.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -29,7 +29,7 @@ const source = ref<FundsWorkbenchSource>("all");
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<FundsWorkbenchItem[]>([]);
-const counts = ref<Record<FundsWorkbenchView, number>>({ all: 0, pending_action: 0, in_progress: 0, pending_funds: 0, partial_payment: 0, pending_refund: 0, pending_evidence: 0, completed: 0 });
+const counts = ref<Record<FundsWorkbenchView, number> | null>(null);
 
 const viewOptions = [
   { label: "全部", value: "all" },
@@ -57,10 +57,14 @@ const columns = [
   { colKey: "payeeName", title: "收款对象", width: 160 },
   { colKey: "payerName", title: "我方付款主体", width: 160 },
   { colKey: "progress", title: "金额进度", width: 190, align: "right" as const },
-  { colKey: "status", title: "状态", width: 130 },
-  { colKey: "updatedAt", title: "更新时间", width: 165 }
+  { colKey: "status", title: "状态", width: 120 },
+  { colKey: "updatedAt", title: "更新时间", width: 165 },
+  { colKey: "actions", title: "操作", width: 100, fixed: "right" as const }
 ];
-const summary = computed(() => `待我办理 ${counts.value.pending_action} 条 · 审批中 ${counts.value.in_progress} 条 · 已批待付 ${counts.value.pending_funds} 条 · 部分支付 ${counts.value.partial_payment} 条 · 待退款 ${counts.value.pending_refund} 条 · 待补票据 ${counts.value.pending_evidence} 条 · 已完成 ${counts.value.completed} 条`);
+const summary = computed(() => {
+  const value = counts.value;
+  return value ? `当前 ${value.all} 条 · 待我办理 ${value.pending_action} 条 · 审批中 ${value.in_progress} 条 · 已批待付 ${value.pending_funds} 条 · 部分支付 ${value.partial_payment} 条 · 待退款 ${value.pending_refund} 条 · 待补票据 ${value.pending_evidence} 条 · 已完成 ${value.completed} 条` : "";
+});
 
 function sourceLabel(value: FundsWorkbenchItem["source"]) {
   return ({ contract_payment: "合同付款", spot_procurement_payment: "零星材料付款", expense_reimbursement: "费用报销补付", incidental_expense: "零星费用实际付款", loan_disbursement: "借款放款" } as Record<string, string>)[value];
@@ -71,9 +75,29 @@ function statusTone(row: FundsWorkbenchItem) {
   return "default" as const;
 }
 function amount(value: string | null) {
-  return value === null ? "—" : `¥${centsTextToYuanText(value)}`;
+  return value === null ? "待核对" : `¥${centsTextToYuanText(value)}`;
 }
 function projectText(row: FundsWorkbenchItem) { return row.project ? `${row.project.code} · ${row.project.name} · ${row.sourceDocument}` : row.sourceDocument; }
+const mobileRows = computed(() => rows.value.map((row) => ({
+  id: row.id,
+  title: `${row.code} · ${sourceLabel(row.source)}`,
+  meta: projectText(row),
+  status: row.statusLabel,
+  tone: statusTone(row),
+  facts: [
+    { label: "付款事由", value: row.reason },
+    { label: "付款主体", value: row.payerName ?? "来源单据补全" },
+    { label: "收款对象", value: row.payeeName ?? "未登记" },
+    { label: "应付", value: amount(row.requestedAmountCents) },
+    { label: "已付", value: amount(row.paidAmountCents) },
+    { label: "待办金额", value: amount(row.remainingAmountCents) }
+  ],
+  nextAction: "查看原单"
+})));
+function openMobileSource(id: string) {
+  const row = rows.value.find((item) => item.id === id);
+  if (row) openSource(row);
+}
 function dateTime(value: string) { return value.replace("T", " ").slice(0, 16); }
 function openSource(row: FundsWorkbenchItem) {
   const path = row.source === "contract_payment"
@@ -104,15 +128,13 @@ onMounted(() => void loadWorkbench());
 <template>
   <JgWorkbenchShell
     class="funds-workbench"
-    title="统一资金办理工作台"
-    description="汇集合同付款、零星材料付款、费用报销补付、零星费用实际付款和借款放款；本页只读投影，实际付款仍在各来源的受控流程中办理。"
+    title="全部付款总览"
   >
-    <ContractRelationshipLedger initial-section="payments" />
-
     <template #actions>
       <t-button
         v-if="canRegisterConstructionPayment"
         variant="outline"
+        size="small"
         @click="router.push({ path: '/项目经营', query: { registerConstructionPayment: '1' } })"
       >
         登记施工企业付款
@@ -120,108 +142,255 @@ onMounted(() => void loadWorkbench());
       <t-button
         v-if="canRegisterConstructionPayment"
         variant="outline"
+        size="small"
         @click="router.push({ path: '/项目经营', query: { registerConstructionDeduction: '1' } })"
       >
         登记施工企业扣费
       </t-button>
-      <t-button
-        variant="outline"
-        @click="router.push('/资金账户')"
-      >
-        资金账户
-      </t-button>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        @click="loadWorkbench"
-      >
-        刷新数据
-      </t-button>
     </template>
-    <template #filters>
-      <JgFilterBar
-        title="资金办理筛选"
-        description="项目范围由服务端按当前账号可见范围裁剪，非项目费用补付独立保留。"
-      >
-        <label class="funds-workbench__filter-field">
-          <span>视图</span>
-          <t-select
-            v-model="view"
-            :options="viewOptions"
-            :disabled="loading"
-          />
-        </label>
-        <label class="funds-workbench__filter-field">
-          <span>来源</span>
-          <t-select
-            v-model="source"
-            :options="sourceOptions"
-            :disabled="loading"
-          />
-        </label>
-      </JgFilterBar>
-    </template>
-    <template #summary>
-      <t-card :bordered="true">
-        当前 {{ counts.all }} 条 · {{ summary }}
-      </t-card>
-    </template>
-    <JgResultState
-      :loading="loading"
-      :has-results="rows.length > 0"
-      :error="loadError"
-      empty-title="当前筛选下暂无资金事项"
-      empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
-      @retry="loadWorkbench"
-    >
-      <t-card
-        class="jg-table-region jg-table-region--wide"
-        :bordered="true"
-      >
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="columns"
-          :data="rows"
-          :loading="loading"
-          :scroll="{ x: 1540 }"
-          horizontal-scroll-affixed-bottom
+
+    <section class="jg-ledger-card funds-ledger">
+      <div class="jg-ledger-card__tabs funds-ledger__head">
+        <div
+          class="funds-ledger__tabs"
+          role="group"
+          aria-label="资金办理视图"
         >
-          <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="openSource(row)"
-            >
-              {{ row.code }}
-            </t-link>
-          </template>
-          <template #source="{ row }">
-            {{ sourceLabel(row.source) }}
-          </template>
-          <template #project="{ row }">
-            {{ projectText(row) }}
-          </template>
-          <template #payeeName="{ row }">
-            {{ row.payeeName ?? "未登记" }}
-          </template>
-          <template #payerName="{ row }">
-            {{ row.payerName ?? "来源单据补全" }}
-          </template>
-          <template #progress="{ row }">
-            已付 {{ amount(row.paidAmountCents) }} / 应付 {{ amount(row.requestedAmountCents) }} / 待办 {{ amount(row.remainingAmountCents) }}
-          </template>
-          <template #status="{ row }">
-            <JgStatusTag
-              :label="row.statusLabel"
-              :tone="statusTone(row)"
+          <t-button
+            v-for="option in viewOptions"
+            :key="option.value"
+            variant="text"
+            size="small"
+            :class="['funds-tab', { 'funds-tab--active': view === option.value }]"
+            :aria-pressed="view === option.value"
+            @click="view = option.value as FundsWorkbenchView"
+          >
+            {{ option.label }}
+            <span
+              v-if="counts"
+              class="funds-tab__count"
+            >{{ counts[option.value as FundsWorkbenchView] }}</span>
+          </t-button>
+        </div>
+      </div>
+
+      <div class="jg-ledger-card__toolbar funds-ledger__toolbar">
+          <label class="funds-workbench__filter-field">
+            <span class="sr-only">来源</span>
+            <t-select
+              v-model="source"
+              :options="sourceOptions"
+              :disabled="loading"
             />
-          </template>
-          <template #updatedAt="{ row }">
-            {{ dateTime(row.updatedAt) }}
-          </template>
-        </t-table>
-      </t-card>
-    </JgResultState>
+          </label>
+          <span
+            v-if="summary && !loading && !loadError"
+            class="funds-ledger__summary-text"
+          >
+            共 {{ rows.length }} 条资金事项
+          </span>
+        </div>
+
+        <JgResultState
+          :loading="loading"
+          :has-results="rows.length > 0"
+          :error="loadError"
+          empty-title="当前筛选下暂无资金事项"
+          empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
+          @retry="loadWorkbench"
+        >
+          <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+            <t-table
+              row-key="id"
+              size="small"
+              table-layout="fixed"
+              :columns="columns"
+              :data="rows"
+              :loading="loading"
+              :scroll="{ x: 1540 }"
+              horizontal-scroll-affixed-bottom
+            >
+              <template #code="{ row }">
+                <t-link
+                  class="jg-mono-code"
+                  theme="primary"
+                  @click="openSource(row)"
+                >
+                  {{ row.code }}
+                </t-link>
+              </template>
+              <template #source="{ row }">
+                {{ sourceLabel(row.source) }}
+              </template>
+              <template #project="{ row }">
+                {{ projectText(row) }}
+              </template>
+              <template #payeeName="{ row }">
+                {{ row.payeeName ?? "未登记" }}
+              </template>
+              <template #payerName="{ row }">
+                {{ row.payerName ?? "来源单据补全" }}
+              </template>
+              <template #progress="{ row }">
+                <div class="funds-progress-cell">
+                  <strong>{{ amount(row.requestedAmountCents) }}</strong>
+                  <span>已付 {{ amount(row.paidAmountCents) }} · 待办 {{ amount(row.remainingAmountCents) }}</span>
+                </div>
+              </template>
+              <template #status="{ row }">
+                <JgStatusTag
+                  :label="row.statusLabel"
+                  :tone="statusTone(row)"
+                />
+              </template>
+              <template #updatedAt="{ row }">
+                <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
+              </template>
+              <template #actions="{ row }">
+                <t-link
+                  theme="primary"
+                  @click="openSource(row)"
+                >
+                  查看办理
+                </t-link>
+              </template>
+            </t-table>
+          </div>
+          <div class="funds-mobile-wrap">
+            <BusinessMobileCards
+              :items="mobileRows"
+              :loading="loading"
+              @open="openMobileSource"
+            />
+          </div>
+        </JgResultState>
+
+        <footer
+          v-if="rows.length"
+          class="jg-ledger-card__footer"
+        >
+          <span>共 {{ rows.length }} 条资金办理事项</span>
+        </footer>
+    </section>
+
+    <ContractRelationshipLedger initial-section="payments" />
   </JgWorkbenchShell>
 </template>
+
+<style scoped>
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.funds-ledger__tabs {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+.funds-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.funds-tab--active {
+  color: var(--jg-color-brand);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.funds-tab--active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
+}
+
+.funds-tab__count {
+  margin-left: 4px;
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.funds-ledger__relationship {
+  padding: var(--jg-space-md);
+}
+
+.funds-ledger__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.funds-workbench__filter-field {
+  flex: 0 0 220px;
+  width: 220px;
+  max-width: 100%;
+}
+
+.funds-ledger__summary-text {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.funds-ledger :deep(.t-table th) {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.funds-ledger :deep(.t-table td) {
+  font-size: var(--jg-font-size-body);
+}
+
+.funds-progress-cell {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.funds-progress-cell strong {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.funds-progress-cell span {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.funds-mobile-wrap {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .funds-workbench__filter-field {
+    width: 100%;
+  }
+  .funds-mobile-wrap {
+    display: block;
+    padding: var(--jg-space-sm);
+  }
+}
+</style>

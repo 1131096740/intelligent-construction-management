@@ -1,61 +1,56 @@
 <template>
-  <AuthPageShell title="我的入职申请">
-    <div class="account-form">
+  <AuthPageShell area="员工入职" title="我的入职申请">
+    <form class="account-form" @submit.prevent="application?.mustChangePassword ? savePassword() : resubmit()">
       <template v-if="application">
-        <p>{{ application.name }} · {{ application.phone }}</p>
-        <t-alert
-          :theme="application.status === 'approved' ? 'success' : 'info'"
-          :message="statusText[application.status]"
-        />
+        <dl class="application-facts">
+          <div>
+            <dt>申请人</dt>
+            <dd>
+              {{ application.name }}
+              <span>{{ application.phone }}</span>
+            </dd>
+          </div>
+          <div role="status">
+            <dt>审核结果</dt>
+            <dd>{{ statusText[application.status] }}</dd>
+          </div>
+        </dl>
         <t-alert
           v-if="application.reason"
           theme="warning"
           :message="application.reason"
         />
-        <form
-          v-if="application.mustChangePassword"
-          class="account-form"
-          @submit.prevent="savePassword"
-        >
+        <template v-if="application.mustChangePassword">
           <p>请先把临时密码改为本人保管的密码。</p>
-          <t-input
-            v-model="newPassword"
-            type="password"
-            placeholder="请设置至少8位密码"
-            autocomplete="new-password"
-          />
-          <t-input
-            v-model="confirmation"
-            type="password"
-            placeholder="请再输入一次密码"
-            autocomplete="new-password"
-          />
-          <t-button
-            type="submit"
-            :loading="busy"
-          >
-            保存本人密码
-          </t-button>
-        </form>
-        <form
-          v-else-if="application.status === 'returned'"
-          class="account-form"
-          @submit.prevent="resubmit"
-        >
+          <label class="account-field">
+            <span>新密码</span>
+            <t-input
+              v-model="newPassword"
+              type="password"
+              placeholder="请设置至少8位密码"
+              autocomplete="new-password"
+            />
+          </label>
+          <label class="account-field">
+            <span>确认密码</span>
+            <t-input
+              v-model="confirmation"
+              type="password"
+              placeholder="请再输入一次密码"
+              autocomplete="new-password"
+            />
+          </label>
+        </template>
+        <label v-else-if="application.status === 'returned'" class="account-field">
+          <span>真实姓名</span>
           <t-input
             v-model="name"
-            label="真实姓名"
             placeholder="请输入本人真实姓名"
+            autocomplete="name"
             :maxlength="100"
             :disabled="busy"
           />
-          <t-button
-            type="submit"
-            :loading="busy"
-          >
-            修改后重新提交
-          </t-button>
-        </form>
+        </label>
         <p v-if="application.status === 'approved'">
           请返回登录，使用你注册时设置的手机号和密码进入系统。
         </p>
@@ -65,14 +60,27 @@
         theme="error"
         :message="message"
       />
-      <t-button
-        variant="outline"
-        :loading="busy"
-        @click="load"
-      >
-        刷新审核结果
-      </t-button>
-    </div>
+      <div class="account-actions">
+        <t-button
+          v-if="application && (application.mustChangePassword || application.status === 'returned')"
+          theme="primary"
+          type="submit"
+          block
+          :loading="busy"
+        >
+          {{ application.mustChangePassword ? '保存本人密码' : '修改后重新提交' }}
+        </t-button>
+        <t-button
+          variant="outline"
+          type="button"
+          block
+          :loading="busy"
+          @click="load"
+        >
+          刷新审核结果
+        </t-button>
+      </div>
+    </form>
   </AuthPageShell>
 </template>
 <script setup lang="ts">
@@ -110,3 +118,36 @@ async function changePasswordWithCapability() {
   return changeApplicationPassword(newPassword.value);
 }
 </script>
+
+<style scoped>
+.application-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+  margin: 0;
+}
+
+.application-facts > div {
+  min-width: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  overflow-wrap: anywhere;
+}
+
+.application-facts dt,
+.application-facts dd span {
+  color: var(--jg-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.application-facts dd {
+  margin: var(--jg-space-xs) 0 0;
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.application-facts dd span {
+  display: block;
+  font-weight: var(--jg-font-weight-regular);
+}
+</style>

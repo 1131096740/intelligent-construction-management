@@ -1,35 +1,44 @@
 <template>
   <section class="template-list-page jg-responsive-ledger">
-    <header class="page-head">
-      <div>
-        <h1>{{ isWorkbench ? "结算模板工作台" : "结算模板库" }}</h1>
-        <p>统一治理结算 XLSX 模板的兼容范围、检查、脱敏预览和发布版本。</p>
-      </div>
-      <t-button
-        theme="primary"
-        @click="router.push(isWorkbench ? '/结算模板工作台/新建' : '/结算模板工作台')"
-      >
-        {{ isWorkbench ? "新建结算模板" : "进入模板工作台" }}
-      </t-button>
-    </header>
+    <BusinessPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
+      <template #actions>
+        <t-button
+          size="small"
+          :theme="isWorkbench ? 'primary' : 'default'"
+          :variant="isWorkbench ? 'base' : 'outline'"
+          @click="router.push(isWorkbench ? '/结算模板工作台/新建' : '/结算模板工作台')"
+        >
+          {{ isWorkbench ? "新建结算模板" : "进入模板工作台" }}
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
     <t-alert
       v-if="message"
       theme="error"
       :message="message"
-      class="message"
     />
 
-    <div class="jg-table-region jg-table-region--standard">
-      <t-table
-        row-key="id"
-        :columns="columns"
-        :data="rows"
-        :loading="loading"
-        table-layout="fixed"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="尚未创建结算模板"
+    <section class="jg-ledger-card template-ledger-card">
+      <div class="jg-ledger-card__tabs template-ledger-head">
+        <span class="template-ledger-head__title">模板与版本</span>
+        <span class="template-ledger-head__count">共 {{ rows.length }} 份</span>
+      </div>
+      <div
+        v-if="!isMobile"
+        class="templates-table jg-table-region jg-table-region--standard"
       >
+        <t-table
+          row-key="id"
+          size="small"
+          hover
+          :columns="columns"
+          :data="rows"
+          :loading="loading"
+          table-layout="fixed"
+          :horizontal-scroll-affixed-bottom="true"
+          empty="尚未创建结算模板"
+        >
         <template #templateName="{ row }">
           <div class="name-cell">
             <strong>{{ row.name }}</strong>
@@ -57,22 +66,58 @@
           {{ formatDateTime(row.updatedAt) }}
         </template>
         <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="openTemplate(row)"
+          <RouterLink
+            class="template-link"
+            :to="templatePath(row)"
           >
-            治理版本
-          </t-link>
+            {{ isWorkbench ? "治理版本" : "查看版本" }}
+          </RouterLink>
         </template>
       </t-table>
     </div>
+    <div
+      v-else
+      class="templates-cards"
+      :aria-busy="loading"
+    >
+      <h2>模板与版本</h2>
+      <t-loading
+        v-if="loading"
+        text="正在读取模板…"
+      />
+      <t-empty
+        v-else-if="!rows.length && !message"
+        description="尚未创建结算模板"
+      />
+      <t-card
+        v-for="row in rows"
+        :key="row.id"
+        :title="row.name"
+        bordered
+      >
+        <div class="name-cell">
+          <span>
+            {{ row.code }} · {{ latestVersion(row) ? `V${latestVersion(row)?.versionNo} · ${settlementTemplateStatusLabel(latestVersion(row)!.status)}` : "尚无版本" }}
+          </span>
+          <span>{{ compatibilitySummary(row) }}</span>
+          <span>更新时间 {{ formatDateTime(row.updatedAt) }}</span>
+          <RouterLink
+            class="template-link"
+            :to="templatePath(row)"
+          >
+            {{ isWorkbench ? "治理版本" : "查看版本" }}
+          </RouterLink>
+        </div>
+      </t-card>
+    </div>
+    </section>
   </section>
 </template>
 
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { computed, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { listSettlementTemplates as listWorkbenchTemplates } from "../../api/settlement-template-workbench.api";
 import {
   listSettlementTemplates,
@@ -81,6 +126,7 @@ import {
 } from "../../api/settlement-template.api";
 import { settlementTemplateStatusLabel } from "./settlement-template.state";
 import { formatUnknownApiError } from "../../api/error-message";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 
 const router = useRouter();
 const route = useRoute();
@@ -88,6 +134,24 @@ const isWorkbench = computed(() => route.path.startsWith("/结算模板工作台
 const rows = ref<SettlementTemplateReadModel[]>([]);
 const loading = ref(false);
 const message = ref("");
+const isMobile = ref(
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(max-width: 640px)").matches
+    : false
+);
+let mobileMediaQuery: MediaQueryList | null = null;
+function handleMobileMediaChange(event: MediaQueryListEvent) {
+  isMobile.value = event.matches;
+}
+onMounted(() => {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+  mobileMediaQuery = window.matchMedia("(max-width: 640px)");
+  isMobile.value = mobileMediaQuery.matches;
+  mobileMediaQuery.addEventListener("change", handleMobileMediaChange);
+});
+onBeforeUnmount(() => {
+  mobileMediaQuery?.removeEventListener("change", handleMobileMediaChange);
+});
 const columns: PrimaryTableCol<SettlementTemplateReadModel>[] = [
   { colKey: "templateName", title: "模板", minWidth: 220 },
   { colKey: "latestVersion", title: "最新版本", width: 110 },
@@ -121,54 +185,47 @@ function formatDateTime(value: string) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-function openTemplate(template: SettlementTemplateReadModel) {
-  void router.push(`${isWorkbench.value ? "/结算模板工作台" : "/结算模板库"}/${encodeURIComponent(template.id)}`);
+function templatePath(template: SettlementTemplateReadModel) {
+  return `${isWorkbench.value ? "/结算模板工作台" : "/结算模板库"}/${encodeURIComponent(template.id)}`;
 }
 
-async function loadTemplates() {
+watch(isWorkbench, async (workbench, _previous, onCleanup) => {
+  let active = true;
+  onCleanup(() => { active = false; });
   loading.value = true;
   message.value = "";
+  rows.value = [];
   try {
-    rows.value = await (isWorkbench.value ? listWorkbenchTemplates(true) : listSettlementTemplates());
+    const templates = await (workbench ? listWorkbenchTemplates(true) : listSettlementTemplates());
+    if (active) rows.value = templates;
   } catch (error) {
-    message.value = formatUnknownApiError(error, "加载结算模板失败，请刷新后重试。");
+    if (active) message.value = formatUnknownApiError(error, "加载结算模板失败，请刷新后重试。");
   } finally {
-    loading.value = false;
+    if (active) loading.value = false;
   }
-}
-
-onMounted(() => void loadTemplates());
+}, { immediate: true });
 </script>
 
 <style scoped>
 .template-list-page {
-  width: 100%;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
 }
 
-.page-head {
+.template-ledger-card { overflow: hidden; }
+.template-ledger-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-lg);
+  padding: 12px 16px;
 }
+.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
+.template-ledger-head__count { font-size: 12px; color: var(--jg-text-secondary); font-variant-numeric: tabular-nums; }
 
-.page-head h1 {
-  margin: 0 0 var(--jg-space-xs);
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-page-title);
-}
-
-.page-head p,
 .name-cell span {
-  margin: 0;
-  color: var(--jg-text-muted);
-  font-size: var(--jg-font-meta);
-}
-
-.message {
-  margin-bottom: var(--jg-space-md);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .name-cell {
@@ -176,10 +233,29 @@ onMounted(() => void loadTemplates());
   gap: var(--jg-space-xs);
 }
 
-@container jg-page (max-width: 620px) {
-  .page-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+.name-cell strong {
+  overflow-wrap: anywhere;
+}
+
+.template-link {
+  color: var(--jg-color-brand);
+}
+
+.templates-cards {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+
+.templates-cards h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+}
+
+.templates-cards .template-link {
+  justify-self: start;
+  padding-block: var(--jg-space-xs);
 }
 </style>

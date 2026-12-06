@@ -144,21 +144,23 @@ export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
 ];
 
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 180 },
+  { colKey: "counterparty", title: "相对方（乙方）", width: 108 },
   { colKey: "paymentNo", title: "付款编号", width: 104 },
+  { colKey: "project", title: "项目", width: 88 },
+  { colKey: "requestedAmount", title: "申请金额", width: 96, align: "right" },
+  { colKey: "paidAmountCents", title: "已实付金额", width: 96, align: "right" },
+  { colKey: "approvalStatus", title: "审批状态", width: 84 },
+  { colKey: "paymentStatus", title: "实付状态", width: 84 },
+  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 144 },
   { colKey: "contractNo", title: "关联合同", minWidth: 168 },
   { colKey: "settlementNo", title: "付款来源", width: 104 },
-  { colKey: "project", title: "项目", minWidth: 120 },
-  { colKey: "requestedAmount", title: "申请金额", width: 96, align: "right" },
-  { colKey: "approvalStatus", title: "审批状态", width: 96 },
-  { colKey: "paymentStatus", title: "实付状态", width: 96 },
   { colKey: "currentNode", title: "当前节点", width: 112 },
   { colKey: "pendingOwner", title: "当前处理人", width: 104 },
   { colKey: "stalledFor", title: "停留时长", width: 88 },
   { colKey: "returnReason", title: "退回原因", minWidth: 136 },
   { colKey: "nextAction", title: "下一步动作", width: 112 },
   { colKey: "updatedAt", title: "更新时间", width: 96 },
-  { colKey: "operation", title: "操作", width: 128, fixed: "right" }
+  { colKey: "operation", title: "操作", width: 92, fixed: "right" }
 ];
 
 export const paymentApplicationPreviewColumns: PrimaryTableCol<PaymentApplicationPreviewRow>[] = [
@@ -184,7 +186,7 @@ export const paymentRules = [
 ];
 
 export const paymentPaginationBlockReason =
-  "当前页由服务端按权限范围分页返回；上方视图数量与统计覆盖当前账号可见的全部记录。";
+  "服务端按当前筛选和权限分页；统计覆盖符合条件的全部记录。";
 
 /** 服务端筛选的项目选项来自台账返回行；状态合并审批与实付标签。 */
 export function paymentLedgerFilterOptions(rows: readonly PaymentLedgerRow[]) {

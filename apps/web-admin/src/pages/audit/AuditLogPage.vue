@@ -1,203 +1,261 @@
 <template>
   <section class="audit-page jg-responsive-ledger">
-    <div class="page-head">
-      <div>
-        <h1>审计日志</h1>
-        <p>统一追踪登录、审批、归档、付款、凭证、权限和敏感文件下载</p>
-      </div>
-      <div class="actions">
-        <t-button
-          theme="primary"
-          @click="showNotice('导出审计暂未接入；当前先支持最近审计记录在线查询。')"
-        >
-          导出审计
-        </t-button>
-        <t-button @click="showNotice(auditRequiredActions.join('；'))">
-          查看规则
-        </t-button>
-      </div>
-    </div>
-
-    <div class="summary-strip">
-      <div
-        v-for="item in summaryValues"
-        :key="item.label"
-        class="summary-item"
-      >
-        <span class="summary-label">{{ item.label }}</span>
-        <strong :class="['summary-value', `tone-${item.tone}`]">
-          {{ item.value }}
-        </strong>
-      </div>
-    </div>
-
-    <div class="rule-strip">
-      <span
-        v-for="rule in auditRequiredActions"
-        :key="rule"
-      >
-        {{ rule }}
-      </span>
-    </div>
-
-    <div class="filter-bar">
-      <label
-        v-for="field in auditFilterFields"
-        :key="field.key"
-        :class="['filter-field', { keyword: field.type === 'keyword' }]"
-      >
-        <span>{{ field.label }}</span>
-        <t-input
-          :placeholder="field.placeholder"
-          size="small"
-          readonly
-        />
-      </label>
-
-      <t-button
-        class="filter-action"
-        theme="primary"
-        @click="loadAuditLogs"
-      >
-        查询
-      </t-button>
-      <t-button
-        class="filter-action"
-        @click="loadAuditLogs"
-      >
-        重置
-      </t-button>
-    </div>
+    <BusinessPageHeader title="审计日志">
+      <template #actions>
+        <details class="audit-rules-toggle">
+          <summary>记录范围说明</summary>
+          <ul class="rule-list">
+            <li
+              v-for="rule in auditRequiredActions"
+              :key="rule"
+            >
+              {{ rule }}
+            </li>
+          </ul>
+        </details>
+      </template>
+    </BusinessPageHeader>
 
     <div
       v-if="message"
       class="list-message"
+      role="status"
     >
       {{ message }}
     </div>
 
-    <t-card
-      title="文件下载审计"
-      class="download-panel"
-      :bordered="true"
-    >
-      <div class="download-stat-strip">
-        <span>下载相关 {{ fileDownloadSummary.total }} 条</span>
-        <span>生成票据 {{ fileDownloadSummary.ticket }} 条</span>
-        <span>实际下载 {{ fileDownloadSummary.downloaded }} 条</span>
-        <span>缺少原因 {{ fileDownloadSummary.missingReason }} 条</span>
+    <section class="jg-ledger-card audit-ledger-card">
+      <div class="jg-ledger-card__tabs audit-tabs-bar">
+        <t-tabs v-model="activeTab">
+          <t-tab-panel
+            value="recent"
+            :label="`近期审计日志 ${summary.total}`"
+          />
+          <t-tab-panel
+            value="download"
+            :label="`文件下载审计 ${fileDownloadSummary.total}`"
+          />
+        </t-tabs>
       </div>
-      <div class="download-filter-bar">
-        <label class="filter-field">
-          <span>操作人</span>
+
+      <section
+        v-show="activeTab === 'recent'"
+        class="audit-tab-pane"
+        aria-labelledby="recent-audit-title"
+        :aria-busy="loading"
+      >
+        <h2 id="recent-audit-title" class="sr-only">
+          近期审计日志
+        </h2>
+        <dl class="audit-kpi-strip">
+          <div
+            v-for="item in summaryValues"
+            :key="item.label"
+            class="audit-kpi-item"
+          >
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </div>
+        </dl>
+        <div class="audit-cards">
+          <p
+            v-if="loading"
+            role="status"
+          >
+            正在读取审计日志…
+          </p>
+          <t-empty
+            v-else-if="!auditRows.length"
+            title="暂无审计日志"
+          />
+          <BusinessRecordCard
+            v-for="row in auditRows"
+            :key="row.id"
+            :title="row.action"
+            :context="[row.actor, row.businessType, row.businessTarget, row.occurredAt].filter(Boolean).join(' · ')"
+          >
+            <template #status>
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.riskTone)"
+                variant="light"
+              >
+                {{ row.resultRisk }}
+              </t-tag>
+            </template>
+            <template #details>
+              <dl>
+                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
+                <dt>追溯信息</dt><dd>{{ row.trace }}</dd>
+              </dl>
+            </template>
+          </BusinessRecordCard>
+        </div>
+        <div class="audit-table jg-table-region jg-table-region--wide">
+          <t-table
+            row-key="id"
+            size="small"
+            hover
+            :columns="auditLedgerColumns"
+            :data="auditRows"
+            empty="暂无审计日志"
+            :loading="loading"
+            :horizontal-scroll-affixed-bottom="true"
+          >
+            <template #action="{ row }">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.actionTone)"
+                variant="light"
+              >
+                {{ row.action }}
+              </t-tag>
+            </template>
+            <template #resultRisk="{ row }">
+              <t-tag
+                size="small"
+                :theme="statusTagTheme(row.riskTone)"
+                variant="light"
+              >
+                {{ row.resultRisk }}
+              </t-tag>
+            </template>
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                @click="showNotice(row.trace)"
+              >
+                追溯详情
+              </t-link>
+            </template>
+          </t-table>
+        </div>
+      </section>
+
+      <section
+        v-show="activeTab === 'download'"
+        class="audit-tab-pane"
+        aria-labelledby="file-audit-title"
+        :aria-busy="fileDownloadLoading"
+      >
+        <h2 id="file-audit-title" class="sr-only">
+          文件下载审计
+        </h2>
+        <dl class="audit-kpi-strip">
+          <div
+            v-for="item in fileDownloadMetrics"
+            :key="item.label"
+            class="audit-kpi-item"
+          >
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </div>
+        </dl>
+        <div class="jg-ledger-card__toolbar download-filter-bar">
           <t-input
             v-model="fileDownloadFilters.actor"
             size="small"
-            placeholder="输入姓名"
+            clearable
+            aria-label="操作人"
+            placeholder="操作人姓名"
           />
-        </label>
-        <label class="filter-field">
-          <span>文件名</span>
           <t-input
             v-model="fileDownloadFilters.fileName"
             size="small"
-            placeholder="输入文件名"
+            clearable
+            aria-label="文件名"
+            placeholder="文件名"
           />
-        </label>
-        <label class="filter-field">
-          <span>下载原因</span>
           <t-input
             v-model="fileDownloadFilters.downloadReason"
             size="small"
-            placeholder="输入原因"
+            clearable
+            aria-label="下载原因"
+            placeholder="下载原因"
           />
-        </label>
-        <label class="filter-field keyword">
-          <span>关键词</span>
           <t-input
             v-model="fileDownloadFilters.keyword"
             size="small"
-            placeholder="业务对象/IP/审计说明"
+            clearable
+            aria-label="关键词"
+            placeholder="业务对象 / IP / 审计说明"
           />
-        </label>
-        <t-button
-          class="filter-action"
-          theme="primary"
-          @click="applyFileDownloadFilters"
-        >
-          查询
-        </t-button>
-        <t-button
-          class="filter-action"
-          @click="resetFileDownloadFilters"
-        >
-          重置
-        </t-button>
-      </div>
-      <div class="jg-table-region jg-table-region--wide">
-        <t-table
-          row-key="id"
-          size="small"
-          :columns="fileDownloadAuditColumns"
-          :data="filteredFileDownloadRows"
-          empty="暂无文件下载审计"
-          :loading="fileDownloadLoading"
-          :horizontal-scroll-affixed-bottom="true"
-        >
-          <template #action="{ row }">
-            <t-tag
+          <div class="filter-actions">
+            <t-button
+              theme="primary"
               size="small"
-              :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
-              variant="light"
+              @click="applyFileDownloadFilters"
             >
-              {{ row.action }}
-            </t-tag>
-          </template>
-        </t-table>
-      </div>
-    </t-card>
-
-    <t-card
-      class="ledger-panel jg-table-region jg-table-region--wide"
-      :bordered="true"
-    >
-      <t-table
-        row-key="id"
-        size="small"
-        :columns="auditLedgerColumns"
-        :data="auditRows"
-        empty="暂无审计日志"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-      >
-        <template #action="{ row }">
-          <t-tag
+              查询
+            </t-button>
+            <t-button
+              variant="outline"
+              size="small"
+              @click="resetFileDownloadFilters"
+            >
+              重置
+            </t-button>
+          </div>
+        </div>
+        <div class="audit-cards">
+          <p
+            v-if="fileDownloadLoading"
+            role="status"
+          >
+            正在读取文件下载审计…
+          </p>
+          <t-empty
+            v-else-if="!filteredFileDownloadRows.length"
+            title="暂无文件下载审计"
+          />
+          <BusinessRecordCard
+            v-for="row in filteredFileDownloadRows"
+            :key="row.id"
+            :title="row.fileName"
+            :context="[row.actor, row.downloadReason, row.occurredAt].filter(Boolean).join(' · ')"
+          >
+            <template #status>
+              <t-tag
+                size="small"
+                :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
+                variant="light"
+              >
+                {{ row.action }}
+              </t-tag>
+            </template>
+            <template #details>
+              <dl>
+                <dt>业务对象</dt><dd>{{ row.businessTarget }}</dd>
+                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
+                <dt>审计说明</dt><dd>{{ row.auditNote }}</dd>
+              </dl>
+            </template>
+          </BusinessRecordCard>
+        </div>
+        <div class="audit-table jg-table-region jg-table-region--wide">
+          <t-table
+            row-key="id"
             size="small"
-            :theme="statusTagTheme(row.actionTone)"
-            variant="light"
+            hover
+            :columns="fileDownloadAuditColumns"
+            :data="filteredFileDownloadRows"
+            empty="暂无文件下载审计"
+            :loading="fileDownloadLoading"
+            :horizontal-scroll-affixed-bottom="true"
           >
-            {{ row.action }}
-          </t-tag>
-        </template>
-        <template #resultRisk="{ row }">
-          <t-tag
-            size="small"
-            :theme="statusTagTheme(row.riskTone)"
-            variant="light"
-          >
-            {{ row.resultRisk }}
-          </t-tag>
-        </template>
-        <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="showNotice(row.trace)"
-          >
-            详情
-          </t-link>
-        </template>
-      </t-table>
-    </t-card>
+            <template #action="{ row }">
+              <t-tag
+                size="small"
+                :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
+                variant="light"
+              >
+                {{ row.action }}
+              </t-tag>
+            </template>
+          </t-table>
+        </div>
+      </section>
+    </section>
   </section>
 </template>
 
@@ -205,6 +263,8 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import type {
   AuditLogRow,
   AuditTone,
@@ -212,7 +272,6 @@ import type {
   FileDownloadAuditRow
 } from "./audit-log.config";
 import {
-  auditFilterFields,
   auditLedgerColumns,
   auditRequiredActions,
   auditSummaryItems,
@@ -222,6 +281,7 @@ import {
 } from "./audit-log.config";
 
 const message = ref("");
+const activeTab = ref<"recent" | "download">("recent");
 const loading = ref(false);
 const fileDownloadLoading = ref(false);
 const auditRows = ref<AuditLogRow[]>([]);
@@ -240,6 +300,13 @@ const fileDownloadSummary = ref({
   downloaded: 0,
   missingReason: 0
 });
+
+const fileDownloadMetrics = computed(() => [
+  { label: "下载相关", value: fileDownloadSummary.value.total },
+  { label: "生成票据", value: fileDownloadSummary.value.ticket },
+  { label: "实际下载", value: fileDownloadSummary.value.downloaded },
+  { label: "缺少原因", value: fileDownloadSummary.value.missingReason }
+]);
 
 const summaryValues = computed(() => {
   const values = [
@@ -316,224 +383,125 @@ function statusTagTheme(tone: AuditTone) {
 
 <style scoped>
 .audit-page {
-  width: 100%;
+  display: grid;
+  gap: var(--jg-space-md);
   min-width: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  color: #151922;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-bottom: 16px;
+.audit-rules-toggle {
+  position: relative;
+  font-size: 13px;
 }
 
-.page-head h1 {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.2;
-  font-weight: 700;
+.audit-rules-toggle summary {
+  cursor: pointer;
+  color: var(--jg-brand);
+  list-style: none;
+  padding: 4px 10px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
 }
 
-.page-head p {
+.rule-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: min(380px, 88vw);
   margin: 0;
-  color: #767f8d;
+  padding: 12px 16px 12px 28px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+  color: var(--jg-text-secondary);
   font-size: 12px;
+  display: grid;
+  gap: 6px;
 }
 
-.actions {
+.list-message {
+  padding: 10px 14px;
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+  background: var(--jg-bg-panel);
+  color: var(--jg-text-secondary);
+  font-size: 13px;
+}
+
+.audit-ledger-card { overflow: hidden; }
+.audit-tab-pane { display: grid; min-width: 0; }
+
+.audit-kpi-strip {
   display: flex;
   flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--jg-border);
+  background: var(--jg-bg-panel);
+}
+
+.audit-kpi-item {
+  display: inline-flex;
+  align-items: baseline;
   gap: 8px;
 }
 
-.summary-strip,
-.rule-strip,
-.filter-bar,
-.download-filter-bar,
-.download-stat-strip {
-  background: #fff;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
-}
-
-.summary-strip {
-  min-height: 42px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 0 16px;
-  margin-bottom: 12px;
-}
-
-.summary-item {
-  display: flex;
-  gap: 10px;
-  padding-right: 24px;
-  margin-right: 22px;
-  border-right: 1px solid #dce1e8;
-}
-
-.summary-item:last-child {
-  border-right: 0;
-}
-
-.summary-label {
-  color: #767f8d;
-}
-
-.summary-value {
-  color: #151922;
-}
-
-.tone-primary {
-  color: #0052cc;
-}
-
-.tone-warning {
-  color: #9f4f06;
-}
-
-.tone-danger {
-  color: #b51d2a;
-}
-
-.tone-success {
-  color: #1b6b3a;
-}
-
-.rule-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
-  margin-bottom: 16px;
-}
-
-.rule-strip span {
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  padding: 0 14px;
-  border-right: 1px solid #dce1e8;
-  color: #424955;
+.audit-kpi-item dt {
+  color: var(--jg-text-secondary);
   font-size: 12px;
 }
 
-.rule-strip span:last-child {
-  border-right: 0;
-}
-
-.filter-bar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(96px, 120px)) minmax(150px, 1fr) 76px 76px;
-  gap: 8px 10px;
-  align-items: end;
-  padding: 10px 12px;
-  margin-bottom: 16px;
-}
-
-.download-panel {
-  margin-bottom: 16px;
-  border-radius: 3px;
-}
-
-.download-stat-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  min-height: 38px;
-  padding: 0 12px;
-  margin-bottom: 12px;
-  color: #424955;
-  font-size: 12px;
+.audit-kpi-item dd {
+  margin: 0;
+  font-size: 16px;
   font-weight: 600;
+  color: var(--jg-text-strong);
+  font-variant-numeric: tabular-nums;
 }
 
 .download-filter-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(120px, 150px)) minmax(180px, 1fr) 76px 76px;
-  gap: 8px 10px;
-  align-items: end;
-  padding: 10px 12px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: center;
 }
 
-.filter-field {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
+.filter-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
-.filter-field span {
-  color: #767f8d;
-  font-size: 12px;
-  font-weight: 600;
-}
+.audit-cards { display: none; padding: 12px; }
 
-.filter-action {
-  width: 76px;
-  min-width: 76px;
-}
-
-.ledger-panel {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 3px;
-}
-
-.list-message {
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  border: 1px solid #dce1e8;
-  border-radius: 3px;
-  background: #fff;
-  color: #424955;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-:deep(.t-card__body) {
-  padding: 12px;
-}
-
-.ledger-panel :deep(.t-card__body) {
-  padding: 0;
-}
-
-:deep(.t-table th) {
-  background: #f6f8fb;
-  font-size: 12px;
-}
-
-@container jg-page (max-width: 840px) {
-  .rule-strip,
-  .filter-bar,
+@container jg-page (max-width: 960px) {
   .download-filter-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .filter-actions { grid-column: 1 / -1; }
+}
 
-  .filter-field.keyword {
-    grid-column: span 2;
-  }
+@container jg-page (max-width: 840px) {
+  .audit-table { display: none; }
+  .audit-cards { display: grid; gap: 10px; min-width: 0; }
 }
 
 @container jg-page (max-width: 620px) {
-  .page-head {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--jg-space-md);
-  }
-
-  .rule-strip,
-  .filter-bar,
-  .download-filter-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-field.keyword {
-    grid-column: auto;
-  }
+  .download-filter-bar { grid-template-columns: minmax(0, 1fr); }
+  .rule-list { left: 0; right: auto; }
 }
 </style>

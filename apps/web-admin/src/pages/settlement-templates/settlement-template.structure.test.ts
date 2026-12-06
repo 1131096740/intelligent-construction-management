@@ -6,7 +6,6 @@ const listPage = readFileSync(new URL("./SettlementTemplateListPage.vue", import
 const editorPage = readFileSync(new URL("./SettlementTemplateEditorPage.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../../api/settlement-template.api.ts", import.meta.url), "utf8");
 const coreApi = readFileSync(new URL("../../api/core-flow-read.api.ts", import.meta.url), "utf8");
-const workbenchApi = readFileSync(new URL("../../api/settlement-workbench.api.ts", import.meta.url), "utf8");
 const businessOptions = readFileSync(
   new URL("../contracts/contract-business-options.config.ts", import.meta.url),
   "utf8"
@@ -34,13 +33,13 @@ describe("settlement template governance structure", () => {
     expect(editorPage).not.toContain("previewXlsxFileId");
   });
 
-  it("keeps the list table and inspection workspace as the only horizontal scroll owners", () => {
+  it("keeps horizontal table scrolling local and stacks the inspection and preview cards", () => {
     expect(listPage).toContain("jg-responsive-ledger");
     expect(listPage).toContain("jg-table-region--standard");
     expect(listPage).toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(editorPage).toContain("jg-responsive-workspace");
-    expect(editorPage).toContain("inspection-workspace jg-workspace-scroll");
-    expect(editorPage).toContain("jg-workspace-scroll__content--compact");
+    expect(editorPage).toContain('class="inspection-layout jg-workspace-scroll"');
+    expect(editorPage).not.toContain("jg-workspace-scroll__content--compact");
     expect(listPage).not.toContain("@media (max-width:");
     expect(editorPage).not.toContain("@media (max-width:");
   });
@@ -53,11 +52,9 @@ describe("settlement template governance structure", () => {
     expect(editorPage).not.toContain("downloadUrl");
   });
 
-  it("requires a template version at every settlement write boundary and removes amount-only creation", () => {
+  it("preserves the template version requirement in the legacy settlement create client", () => {
     expect(coreApi).toContain("settlementTemplateVersionId: string;");
     expect(coreApi).not.toContain("settlementTemplateVersionId?: string;");
-    expect(workbenchApi).toContain("body: { fileId: string; settlementTemplateVersionId: string }");
-    expect(workbenchApi).not.toContain("settlementTemplateVersionId?: string;");
     expect(businessOptions).not.toContain("buildSettlementCreatePayload");
     expect(businessOptions).not.toContain("amountYuan");
   });

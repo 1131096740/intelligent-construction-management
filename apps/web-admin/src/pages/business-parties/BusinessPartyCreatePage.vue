@@ -1,24 +1,18 @@
 <template>
   <section class="page jg-responsive-flow">
-    <div class="page-head">
-      <div>
-        <h1>新建合作单位</h1>
-        <p>填写合作单位主数据；正式提交只使用当前账号新鲜签发的提交授权。</p>
-      </div>
-      <t-button
-        variant="outline"
-        :disabled="submitting"
-        @click="requestClose"
-      >
-        返回档案
-      </t-button>
-    </div>
+    <BusinessPageHeader title="新建合作单位">
+      <template #actions>
+        <t-button variant="outline" :disabled="submitting" @click="requestClose">
+          返回档案
+        </t-button>
+      </template>
+    </BusinessPageHeader>
 
-    <t-card
-      title="合作单位资料"
-      :bordered="true"
-      class="panel"
-    >
+    <section class="jg-ledger-card party-form" aria-labelledby="party-form-title">
+      <div class="jg-ledger-card__tabs party-form__head">
+        <h2 id="party-form-title">单位资料</h2>
+      </div>
+      <div class="party-form__body">
       <t-alert
         v-if="recoveryVisible"
         theme="warning"
@@ -58,6 +52,7 @@
         <t-form
           v-if="createActions !== null && createActions.includes('business_party.create')"
           layout="vertical"
+          label-align="top"
           @submit="prepareCreate"
         >
           <t-form-item
@@ -85,7 +80,7 @@
               :disabled="submitting || recoveryVisible"
             />
           </t-form-item>
-          <t-space>
+          <div class="party-form__actions">
             <t-button
               theme="primary"
               type="submit"
@@ -101,7 +96,7 @@
             >
               取消
             </t-button>
-          </t-space>
+          </div>
         </t-form>
         <t-alert
           v-else
@@ -109,7 +104,8 @@
           message="当前账号没有创建合作单位的服务端授权。"
         />
       </template>
-    </t-card>
+      </div>
+    </section>
 
     <t-dialog
       v-model:visible="confirmVisible"
@@ -137,6 +133,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import {
   fetchBusinessEntryDefinition,
@@ -965,36 +962,57 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .page {
-  min-width: 0;
-  color: var(--jg-color-text-primary);
-}
-
-.page-head {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
   gap: var(--jg-space-md);
-  margin-bottom: var(--jg-space-lg);
+  min-width: 0;
 }
 
-.page-head h1 {
-  margin: 0 0 var(--jg-space-xs);
-  font-size: var(--jg-font-size-page-title);
-  line-height: 1.2;
+.party-form {
+  min-width: 0;
+  overflow: hidden;
 }
 
-.page-head p {
+.party-form__head {
+  padding: 12px 16px;
+}
+
+.party-form__head h2 {
   margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jg-text-strong);
+}
+
+.party-form__body {
+  padding: 20px 24px 24px;
+}
+
+.party-form :deep(.t-form) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+  max-width: 760px;
+}
+
+.party-form :deep(.t-form__item) {
+  min-width: 0;
+  margin: 0;
+}
+
+.party-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  grid-column: 1 / -1;
+  margin-top: var(--jg-space-sm);
 }
 
 .panel {
   margin-bottom: var(--jg-space-lg);
 }
 
-@container jg-page (max-width: 620px) {
-  .page-head {
-    display: grid;
+@media (max-width: 720px) {
+  .party-form :deep(.t-form) {
     grid-template-columns: 1fr;
   }
 }

@@ -52,6 +52,18 @@ if voucher_sha:
       'services/api/src/contract/contract-upward-direct-archive-native.ts',
       'services/api/src/contract/contract-upward-direct-source-pins.ts','services/api/src/file/file-business-binding.ts'))
 if voucher_bank:
+    history_expense_page='apps/web-admin/src/pages/projects/HistoryExpensePage.vue'
+    onboarding_pins=json.loads((plan/'onboarding'/'onboarding-354-source-drift.json').read_bytes())
+    approved_candidate_digests={history_expense_page:onboarding_pins.get(history_expense_page)}
+    linked_document_sources={
+        'services/api/src/payment/payment-read.service.ts',
+        'services/api/src/settlement/settlement-read.service.ts',
+    }
+    approved_candidate_digests.update({
+        row['path']:row['candidate']
+        for row in json.loads((plan/'procurement'/'candidate-delta354.json').read_bytes())
+        if row['path'] in linked_document_sources
+    })
     verify_jxc_inputs = runpy.run_path(str(plan / 'jxc_sso_354_inputs.py'))['jxc_sso_inputs']
     jxc_inputs = verify_jxc_inputs(repo, workspace, voucher_sha, scope='bank')
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
@@ -110,7 +122,7 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
                                   jxc_inputs[relative]['historicalSha256'] == sha256(old).hexdigest() and
                                   jxc_inputs[relative]['candidateSha256'] == sha256(actual).hexdigest()):
                                 changed_jxc.add(relative)
-                            else:
+                            elif sha256(actual).hexdigest()!=approved_candidate_digests.get(relative):
                                 raise RuntimeError('BANK354_UNEXPECTED_INPUT '+relative)
                     historical.append([relative,sha256(old).hexdigest()]);candidate.append([relative,sha256(actual).hexdigest()])
                 if changed_runtime!=fixed_runtime: raise RuntimeError('BANK354_INPUT_CLOSURE')

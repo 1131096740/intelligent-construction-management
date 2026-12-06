@@ -43,7 +43,15 @@ const selected = computed({
   top: 0;
   z-index: 1;
   min-width: 0;
-  background: var(--jg-color-bg-page);
+  padding: 0 var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.jg-detail-tabs :deep(.t-tabs__nav-container::after),
+.jg-detail-tabs :deep(.t-tabs__content) {
+  display: none;
 }
 
 .jg-detail-tabs :deep(.t-tabs__nav-scroll) {

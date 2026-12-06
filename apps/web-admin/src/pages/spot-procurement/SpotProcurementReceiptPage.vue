@@ -58,6 +58,10 @@ const refundForm = reactive({
 });
 
 const procurementId = computed(() => String(route.params.procurementId || ""));
+const receiptLedgerLocation = computed(() => ({
+  path: "/零星采购工作台/历史收货",
+  query: { status: route.query.status, page: route.query.page }
+}));
 const latestApprovedReview = computed(() => [...(receipt.value?.reviews ?? [])].reverse().find((item) => item.decision === "approved"));
 const hasActualPayment = computed(() => Boolean(paymentDetail.value?.executions.some((execution) => execution.active)));
 const invoices = computed(() => paymentDetail.value?.invoice?.invoices ?? []);
@@ -835,7 +839,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="page">
+  <section class="receipt-detail">
+    <router-link
+      class="receipt-detail__back"
+      :to="receiptLedgerLocation"
+    >
+      返回历史收货记录
+    </router-link>
     <BusinessFeedback
       v-if="error && !receipt"
       state="permission"
@@ -845,17 +855,25 @@ onBeforeUnmount(() => {
       @action="load"
     />
     <template v-else-if="receipt && detail">
-<ApprovalDocumentDownload v-if="latestApprovedReview" business-type="spot_procurement_receipt" :business-id="latestApprovedReview.id" :refresh-key="receipt" />
       <BusinessDetailHeader
         :business-code="receipt.receipt.procurementCode"
         :title="`${detail.procurement.project.name} · 历史收货`"
-        :status="receipt.receipt.status"
+        :status="'statusLabel' in detail.receipt ? detail.receipt.statusLabel : detail.receipt.label"
         :owner="receipt.receipt.handler.name"
-        current-node="历史收货记录"
-        next-step="新采购可直接登记实际采购批次。历史收货记录仍可查询。"
+        current-node=""
+        next-step=""
         :requested-amount="money(receipt.receipt.actualCostCents)"
         amount-label="收货实际成本"
-      />
+      >
+        <template #actions>
+          <ApprovalDocumentDownload
+            v-if="latestApprovedReview"
+            business-type="spot_procurement_receipt"
+            :business-id="latestApprovedReview.id"
+            :refresh-key="receipt"
+          />
+        </template>
+      </BusinessDetailHeader>
       <BusinessFeedback
         v-if="message || error"
         :state="error ? 'error' : 'success'"
@@ -888,6 +906,12 @@ onBeforeUnmount(() => {
       </t-card>
 
       <t-card title="物资主管复核">
+        <p
+          v-if="!receipt.reviews.length"
+          class="receipt-detail__empty"
+        >
+          暂无复核记录。
+        </p>
         <div class="reviews">
           <p
             v-for="review in receipt.reviews"
@@ -1039,11 +1063,11 @@ onBeforeUnmount(() => {
           </div>
           <t-alert
             theme="info"
-            title="付款归档版本"
+            title="付款归档文件"
             :message="paymentDetail.archiveStatus?.label ?? '付款审批完成后生成归档包；后续付款、退款和发票均以新版本追加。'"
           />
           <p v-if="paymentDetail.approvalOriginal">
-            A5 付款审批原件已冻结：{{ paymentDetail.approvalOriginal.fileId }}
+            付款审批原件已留档：{{ paymentDetail.approvalOriginal.fileId }}
           </p>
           <p v-if="receipt.latestPdf">
             收货确认原件：{{ receipt.latestPdf.fileId }}
@@ -1073,14 +1097,23 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.page { display: grid; gap: var(--jg-space-lg); }
+.receipt-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1320px; }
+.receipt-detail > * { min-width: 0; }
+.receipt-detail__back {
+  justify-self: start;
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.receipt-detail__empty { margin: 0; color: var(--jg-color-text-tertiary); }
 .people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--jg-space-md); margin: 0; }
-.people dd { margin: var(--jg-space-xs) 0 0; }
+.people dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.people dd { margin: var(--jg-space-xs) 0 0; overflow-wrap: anywhere; }
 .delegate, .actions, .invoice-upload, .invoice-item { display: flex; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); align-items: center; flex-wrap: wrap; }
 .reviews, .discrepancy-form, .refund-form, .invoice-list { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .discrepancy-form label, .refund-form label { display: grid; gap: var(--jg-space-xs); }
 .discrepancy-note, .payment-notice { margin-top: var(--jg-space-md); padding: var(--jg-space-md); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-secondary); color: var(--jg-color-text-secondary); }
-.invoice-list { grid-template-columns: repeat(auto-fit, minmax(240px, max-content)); align-items: center; }
+.invoice-list { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: center; }
 .invoice-item { margin-top: 0; }
 @media (max-width: 720px) { .people { grid-template-columns: 1fr; } }
 </style>

@@ -102,7 +102,6 @@ describe("contract detail page configuration", () => {
     expect(contractDetailMeta.map((item) => item.label)).toEqual([
       "当前状态",
       "当前版本",
-      "付款条款",
       "责任部门",
       "当前处理人",
       "下一步动作"
