@@ -506,13 +506,15 @@ if forward:
         spec = out / 'workspace/services/api/src/database/project-business-scope-http-postgres.spec.ts'
         fixture = spec.read_text()
         reviewers = {
-            '  let financeDirector: Actor;': '  let financeDirector: Actor;\n  let contractDirector: Actor;',
+            '  let financeDirector: Actor;': '  let financeDirector: Actor;\n  let contractDirector: Actor;\n  let deputyGm: Actor;',
             '    await person("contract_director", [null]);':
-                '    contractDirector = await person("contract_director", [null]);',
+                '    contractDirector = await person("contract_director", [null]);\n    deputyGm = await person("deputy_general_manager", [null]);',
             'materialDirector, financeDirector, employee]) {':
-                'materialDirector, financeDirector, contractDirector, employee]) {',
+                'materialDirector, financeDirector, contractDirector, deputyGm, employee]) {',
             'for (const actor of [financeDirector, chairman]) {':
-                'for (const actor of [financeDirector, contractDirector, chairman]) {',
+                'for (const actor of [financeDirector, contractDirector, deputyGm, chairman]) {',
+            'for (const reviewer of [secondManager, financeDirector, chairman]) {':
+                'for (const reviewer of [secondManager, financeDirector, deputyGm, chairman]) {',
         }
         for old, new in reviewers.items():
             if fixture.count(old) != 1:

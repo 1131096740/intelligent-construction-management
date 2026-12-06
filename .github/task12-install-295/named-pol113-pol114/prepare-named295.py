@@ -422,6 +422,12 @@ if voucher:
     signed_change = workspace/'services/api/prisma/signed-change-qualification.cjs'
     staged = patch(signed_change.read_bytes(), (plan/'voucher354-signed-change.patch').read_bytes())
     write(signed_change, staged)
+    profile_e2e = workspace/'apps/web-admin/e2e/pol113-project-profile-real.e2e.ts'
+    e2e_bytes = profile_e2e.read_bytes()
+    before = b'  expect(stoppedResponse.ok()).toBe(true);\n  await page.reload();'
+    after = b'  expect(stoppedResponse.ok()).toBe(true);\n  await expect(page.getByText("\xe5\xb7\xb2\xe5\x81\x9c\xe6\xad\xa2\xe8\xaf\xa5\xe5\x85\xac\xe5\x8f\xb8\xe6\x96\xb0\xe5\xa2\x9e\xe4\xb8\x9a\xe5\x8a\xa1", { exact: true })).toBeVisible();\n  await page.reload();'
+    assert e2e_bytes.count(before) == 1
+    write(profile_e2e, e2e_bytes.replace(before, after, 1))
 
 files=sorted(p for p in workspace.rglob('*') if p.is_file())
 assert not any(p.is_symlink() for p in workspace.rglob('*'))

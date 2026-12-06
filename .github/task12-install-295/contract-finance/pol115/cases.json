@@ -19,10 +19,10 @@
     {
       "file": "src/expense-claim/expense-claim-entry.http.pg.spec.ts",
       "declared": 61,
-      "reported": 63,
+      "reported": 64,
       "skipped": [],
       "candidateSha256": "d7536cec529e428dd88fac75b90d4a76e61bd93a5f956cf1f2f4e8386c69fa10",
-      "namesSha256": "cc7765488bc5249555c907ac306de05f1cefc71122b9316d734c274ca9b5e7fd"
+      "namesSha256": "e55a3497570d372b103bc1cbac29341e247bc12c44e1307125f05cfb0ca9f198"
     },
     {
       "file": "src/fund-execution/fund-execution-entry.http.pg.spec.ts",

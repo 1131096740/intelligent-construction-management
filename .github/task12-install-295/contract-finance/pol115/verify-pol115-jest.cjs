@@ -9,7 +9,7 @@ const notificationFile = 'src/approval/issue430-notification.pg.spec.ts';
 const pol115Shards = ['notification', 'pol115-main'];
 const scopeCounts = {
   notification: [4, 4],
-  'pol115-main': [134, 136],
+  'pol115-main': [134, 137],
   spot: [13, 13]
 };
 
@@ -58,7 +58,7 @@ function aggregatePol115Shards({ cases, source, receipts }) {
     coverage.declared += receipt.coverage.declared;
     coverage.currentPassed += receipt.coverage.currentPassed;
   }
-  assert.deepEqual(coverage, { declared: 138, currentPassed: 140, independentSmsCounted: 0 });
+  assert.deepEqual(coverage, { declared: 138, currentPassed: 141, independentSmsCounted: 0 });
   return { sourceSha: source.sourceSha, scope: 'pol115', status: 'POL115_' + source.migrationCount + '_ORIGINAL_POL115_PASSED',
     ledgerSha256: source.ledgerSha256, coverage, shards: Object.fromEntries(receipts.map(receipt =>
       [receipt.scope, receipt.coverage.currentPassed])) };

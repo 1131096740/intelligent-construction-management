@@ -36,7 +36,7 @@ test('assigns each original POL115 file to one fresh database and leaves Spot se
   const main = pol115Scope(cases, 'pol115-main');
   assert.deepEqual(notification.map(({ file, reported }) => [file, reported]),
     [['src/approval/issue430-notification.pg.spec.ts', 4]]);
-  assert.equal(main.reduce((total, row) => total + row.reported, 0), 136);
+  assert.equal(main.reduce((total, row) => total + row.reported, 0), 137);
   assert.deepEqual([...notification, ...main].map(row => row.file).sort(),
     cases.pol115.map(row => row.file).sort());
   assert.deepEqual(pol115Scope(cases, 'spot'), cases.spot);
@@ -66,7 +66,7 @@ for (const migrationCount of [334, 346, 349, 352, 353]) {
     const main = child('pol115-main', second);
     const combine = (...receipts) => aggregatePol115Shards({ cases, source, receipts });
     assert.deepEqual(combine(notification, main).coverage,
-      { declared: 138, currentPassed: 140, independentSmsCounted: 0 });
+      { declared: 138, currentPassed: 141, independentSmsCounted: 0 });
     assert.throws(() => combine(notification, child('pol115-main', first)), /SEPARATE_DATABASES/u);
     assert.throws(() => combine({ ...notification, sourceSha: 'c'.repeat(40) }, main));
     assert.throws(() => combine({ ...notification, combinedAfterBusiness: {
