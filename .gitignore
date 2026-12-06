@@ -12,6 +12,7 @@ dist/
 coverage/
 apps/web-admin/test-results/
 *.log
+*.tsbuildinfo
 apps/miniprogram/miniprogram_npm/
 .pnpm-store/
 services/api/storage/

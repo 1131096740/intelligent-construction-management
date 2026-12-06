@@ -24,8 +24,117 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.detect.outputs.web }}
+      api: ${{ steps.detect.outputs.api }}
+      shared: ${{ steps.detect.outputs.shared }}
+      prisma: ${{ steps.detect.outputs.prisma }}
+      ci: ${{ steps.detect.outputs.ci }}
+      unit_targets: ${{ steps.detect.outputs.unit_targets }}
+      has_unit_targets: ${{ steps.detect.outputs.has_unit_targets }}
+      api_needs_browser: ${{ steps.detect.outputs.api_needs_browser }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CI_SOURCE_SHA }}
+          fetch-depth: 0
+
+      - name: Verify checked-out CI source SHA
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CI_SOURCE_SHA"
+          if [ "$CI_REQUIRE_MAIN_ANCESTOR" = true ]; then
+            git merge-base --is-ancestor "$CI_SOURCE_SHA" origin/main
+          fi
+
+      - name: Detect changed domains
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            {
+              echo "web=true"
+              echo "api=true"
+              echo "shared=true"
+              echo "prisma=true"
+              echo "ci=true"
+              echo 'unit_targets=["api-1","api-2","api-3","api-4","web","shared-domain"]'
+              echo "has_unit_targets=true"
+              echo "api_needs_browser=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base_branch="${GITHUB_BASE_REF:-main}"
+          if ! git rev-parse --verify "origin/${base_branch}" >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin "${base_branch}:refs/remotes/origin/${base_branch}"
+          fi
+          changed_files="$(git diff --name-only "origin/${base_branch}...HEAD")"
+          echo "Changed files against origin/${base_branch}:"
+          printf '%s\n' "$changed_files"
+
+          has_match() {
+            printf '%s\n' "$changed_files" | grep -Eq "$1"
+          }
+
+          web=false
+          api=false
+          shared=false
+          prisma=false
+          ci=false
+          api_needs_browser=false
+
+          if has_match '^apps/web-admin/'; then web=true; fi
+          if has_match '^services/api/'; then api=true; fi
+          if has_match '^packages/shared-domain/'; then shared=true; fi
+          if has_match '^services/api/prisma/'; then prisma=true; fi
+          if has_match '^(\.github/|scripts/|docs/product/manifests/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then ci=true; fi
+          if [ "$ci" = true ] || has_match '^services/api/src/(contract-html-document|contract-template|database|approval-form)/'; then
+            api_needs_browser=true
+          fi
+
+          targets=()
+          if [ "$api" = true ] || [ "$shared" = true ] || [ "$prisma" = true ] || [ "$ci" = true ]; then
+            targets+=('"api-changed"')
+          fi
+          if [ "$web" = true ] || [ "$shared" = true ] || [ "$ci" = true ]; then
+            targets+=('"web"')
+          fi
+          if [ "$shared" = true ] || [ "$ci" = true ]; then
+            targets+=('"shared-domain"')
+          fi
+
+          if [ "${#targets[@]}" -gt 0 ]; then
+            IFS=,
+            unit_targets="[${targets[*]}]"
+            unset IFS
+            has_unit_targets=true
+          else
+            unit_targets="[]"
+            has_unit_targets=false
+          fi
+
+          {
+            echo "web=$web"
+            echo "api=$api"
+            echo "shared=$shared"
+            echo "prisma=$prisma"
+            echo "ci=$ci"
+            echo "unit_targets=$unit_targets"
+            echo "has_unit_targets=$has_unit_targets"
+            echo "api_needs_browser=$api_needs_browser"
+          } >> "$GITHUB_OUTPUT"
+
   quality-gates:
     name: Quality gates
+    needs: [changes]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -54,11 +163,20 @@ jobs:
           node-version: 20
           cache: pnpm
 
+      - name: Cache TypeScript incremental build info
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            services/api/.tsbuildinfo
+            apps/web-admin/.tsbuildinfo
+            apps/web-admin/.e2e.tsbuildinfo
+            packages/shared-domain/.tsbuildinfo
+          key: tsbuildinfo-quality-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            tsbuildinfo-quality-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-
+
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
-
-      - name: Generate Prisma client
-        run: pnpm --filter @jiangkong/api exec prisma generate
 
       - name: Verify migration baseline
         run: pnpm check:migration-baseline
@@ -69,16 +187,6 @@ jobs:
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
 
-      - name: Typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: |
-          pnpm typecheck
-          pnpm --filter @jiangkong/web-admin typecheck:e2e
-
-      - name: Lint
-        run: pnpm lint
-
       - name: Verify business error and operations safety gates
         run: |
           node scripts/check-business-language.mjs
@@ -86,14 +194,66 @@ jobs:
           pnpm --filter @jiangkong/api check:business-errors
           bash scripts/ops/go-live-safety-self-test.sh
 
+      - name: Generate Prisma client
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
+        run: pnpm --filter @jiangkong/api exec prisma generate
+
+      - name: Build shared domain for typecheck and lint
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
+        run: pnpm --filter @jiangkong/shared-domain build
+
+      - name: Typecheck affected packages
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          CHANGED_WEB: ${{ needs.changes.outputs.web }}
+          CHANGED_API: ${{ needs.changes.outputs.api }}
+          CHANGED_SHARED: ${{ needs.changes.outputs.shared }}
+          CHANGED_PRISMA: ${{ needs.changes.outputs.prisma }}
+          CHANGED_CI: ${{ needs.changes.outputs.ci }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/shared-domain exec tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo
+          fi
+          if [ "$CHANGED_API" = true ] || [ "$CHANGED_PRISMA" = true ] || [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/api exec tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo
+          fi
+          if [ "$CHANGED_WEB" = true ] || [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/web-admin exec vue-tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo
+            pnpm --filter @jiangkong/web-admin exec tsc --project tsconfig.e2e.json --incremental --tsBuildInfoFile .e2e.tsbuildinfo
+          fi
+
+      - name: Lint affected packages
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
+        env:
+          CHANGED_WEB: ${{ needs.changes.outputs.web }}
+          CHANGED_API: ${{ needs.changes.outputs.api }}
+          CHANGED_SHARED: ${{ needs.changes.outputs.shared }}
+          CHANGED_PRISMA: ${{ needs.changes.outputs.prisma }}
+          CHANGED_CI: ${{ needs.changes.outputs.ci }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/shared-domain lint
+          fi
+          if [ "$CHANGED_API" = true ] || [ "$CHANGED_PRISMA" = true ] || [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/api lint
+          fi
+          if [ "$CHANGED_WEB" = true ] || [ "$CHANGED_SHARED" = true ] || [ "$CHANGED_CI" = true ]; then
+            pnpm --filter @jiangkong/web-admin lint
+          fi
+
   unit-test-gates:
     name: Unit test gates (${{ matrix.target }})
+    needs: [changes]
+    if: needs.changes.outputs.has_unit_targets == 'true'
     runs-on: ${{ startsWith(matrix.target, 'api-') && 'ubuntu-24.04' || 'ubuntu-latest' }}
-    timeout-minutes: ${{ startsWith(matrix.target, 'api-') && 45 || 20 }}
+    timeout-minutes: ${{ startsWith(matrix.target, 'api-') && 25 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        target: [api-1, api-2, api-3, api-4, web, shared-domain]
+        target: ${{ fromJson(needs.changes.outputs.unit_targets) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,25 +284,48 @@ jobs:
         run: CI=true pnpm install --frozen-lockfile
 
       - name: Prepare API browser test runtime
-        if: startsWith(matrix.target, 'api-')
+        if: startsWith(matrix.target, 'api-') && (github.event_name != 'pull_request' || needs.changes.outputs.api_needs_browser == 'true')
         run: |
           sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /private/tmp
           pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium
 
-      - name: Test API shard
+      - name: Test API (changed on PR / 4-way full shards on main)
         if: startsWith(matrix.target, 'api-')
-        timeout-minutes: 35
+        timeout-minutes: 20
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           API_TEST_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          shard="${API_TEST_TARGET#api-}"
-          pnpm --filter @jiangkong/api run test --runInBand --config jest.runtime.config.cjs --shard="$shard/4"
+          if [ "$API_TEST_TARGET" = "api-changed" ]; then
+            base_branch="${GITHUB_BASE_REF:-main}"
+            if ! git rev-parse --verify "origin/${base_branch}" >/dev/null 2>&1; then
+              git fetch --no-tags --depth=1 origin "${base_branch}:refs/remotes/origin/${base_branch}"
+            fi
+            pnpm --filter @jiangkong/api run test --config jest.runtime.config.cjs --maxWorkers=100% --changedSince="origin/${base_branch}" --passWithNoTests
+          else
+            shard="${API_TEST_TARGET#api-}"
+            pnpm --filter @jiangkong/api run test --config jest.runtime.config.cjs --maxWorkers=100% --shard="$shard/4"
+          fi
 
       - name: Test Web
         if: matrix.target == 'web'
-        run: pnpm --filter @jiangkong/web-admin test
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGED_SHARED: ${{ needs.changes.outputs.shared }}
+          CHANGED_CI: ${{ needs.changes.outputs.ci }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$CHANGED_SHARED" != "true" ] && [ "$CHANGED_CI" != "true" ]; then
+            base_branch="${GITHUB_BASE_REF:-main}"
+            if ! git rev-parse --verify "origin/${base_branch}" >/dev/null 2>&1; then
+              git fetch --no-tags --depth=1 origin "${base_branch}:refs/remotes/origin/${base_branch}"
+            fi
+            pnpm --filter @jiangkong/shared-domain build
+            pnpm --filter @jiangkong/web-admin exec vitest run --changed="origin/${base_branch}" --passWithNoTests
+          else
+            pnpm --filter @jiangkong/web-admin test
+          fi
 
       - name: Test shared domain
         if: matrix.target == 'shared-domain'
@@ -150,6 +333,8 @@ jobs:
 
   build-and-smoke:
     name: Build and smoke gates
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -178,37 +363,62 @@ jobs:
           node-version: 20
           cache: pnpm
 
+      - name: Cache TypeScript incremental build info
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            services/api/tsconfig.tsbuildinfo
+            packages/shared-domain/tsconfig.tsbuildinfo
+          key: tsbuildinfo-build-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            tsbuildinfo-build-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-
+
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
 
       - name: Generate Prisma client
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
         run: pnpm --filter @jiangkong/api exec prisma generate
 
-      - name: Build shared domain, API, and Web
-        run: |
-          pnpm --filter @jiangkong/shared-domain build
-          NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @jiangkong/api build
-          pnpm --filter @jiangkong/web-admin build
+      - name: Build shared domain
+        run: pnpm --filter @jiangkong/shared-domain build
+
+      - name: Build API
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm --filter @jiangkong/api build
+
+      - name: Build Web
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
+        run: pnpm --filter @jiangkong/web-admin build
 
       - name: Verify business cleanup preservation and safety
+        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
         run: pnpm test:business-zeroing-tools
 
       - name: Verify Web UI governance
+        if: needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
         run: pnpm --filter @jiangkong/web-admin check:ui
 
       - name: Verify capability and usage manifests
+        if: github.event_name != 'pull_request' || needs.changes.outputs.prisma == 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm inspect:release-manifests
 
       - name: Install browser runtime
+        if: github.event_name != 'pull_request'
         run: pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium
 
       - name: Verify P0 browser smoke
+        if: github.event_name != 'pull_request'
         run: pnpm --filter @jiangkong/web-admin test:e2e:p0
 
   postgresql16-core-gate:
     name: PostgreSQL 16 core gate (${{ matrix.group }})
+    needs: [changes]
+    if: github.event_name != 'pull_request' || needs.changes.outputs.prisma == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -268,18 +478,21 @@ jobs:
   release-gates:
     name: Release gates
     if: ${{ always() }}
-    needs: [quality-gates, unit-test-gates, build-and-smoke, postgresql16-core-gate]
+    needs: [changes, quality-gates, unit-test-gates, build-and-smoke, postgresql16-core-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Assert all release gates passed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
           QUALITY_RESULT: ${{ needs['quality-gates'].result }}
           TEST_RESULT: ${{ needs['unit-test-gates'].result }}
           BUILD_RESULT: ${{ needs['build-and-smoke'].result }}
           DYNAMIC_RESULT: ${{ needs['postgresql16-core-gate'].result }}
         run: |
+          set -euo pipefail
+          test "$CHANGES_RESULT" = success
           test "$QUALITY_RESULT" = success
-          test "$TEST_RESULT" = success
-          test "$BUILD_RESULT" = success
-          test "$DYNAMIC_RESULT" = success
+          test "$TEST_RESULT" = success -o "$TEST_RESULT" = skipped
+          test "$BUILD_RESULT" = success -o "$BUILD_RESULT" = skipped
+          test "$DYNAMIC_RESULT" = success -o "$DYNAMIC_RESULT" = skipped

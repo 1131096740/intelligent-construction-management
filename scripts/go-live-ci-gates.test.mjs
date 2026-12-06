@@ -33,32 +33,55 @@ test("local release gate publishes the exact-SHA database and browser checks", (
   assert.match(result.stdout, /playwright-rc06-mock/u);
 });
 
-test("main CI workflow defines 5 streamlined jobs and preserves all core safety gates", async () => {
+test("main CI workflow defines change-aware fast gates and preserves all core safety gates", async () => {
   const workflow = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
   assert.match(workflow, /permissions:\n  contents: read/u);
   assert.match(workflow, /cancel-in-progress: true/u);
   assert.doesNotMatch(workflow, /task12-install-/u);
 
+  const changes = jobBlock(workflow, "changes");
+  for (const flag of ["web", "api", "shared", "prisma", "ci", "unit_targets", "has_unit_targets"]) {
+    assert.match(changes, new RegExp(`${flag}: \\$\\{\\{ steps\\.detect\\.outputs\\.${flag} \\}\\}`, "u"));
+  }
+  assert.match(changes, /git diff --name-only "origin\/\$\{base_branch\}\.\.\.HEAD"/u);
+  assert.match(changes, /unit_targets=\["api-1","api-2","api-3","api-4","web","shared-domain"\]/u);
+
   const quality = jobBlock(workflow, "quality-gates");
+  assert.match(quality, /needs: \[changes\]/u);
+  assert.match(quality, /actions\/cache@/u);
+  assert.match(quality, /\.tsbuildinfo/u);
   assert.match(quality, /pnpm check:migration-baseline/u);
   assert.match(quality, /pnpm test:ci-orchestration/u);
   assert.match(quality, /pnpm audit --prod --audit-level high/u);
-  assert.match(quality, /pnpm typecheck/u);
-  assert.match(quality, /pnpm lint/u);
+  assert.match(quality, /check-business-errors/u);
   assert.match(quality, /go-live-safety-self-test\.sh/u);
+  assert.match(quality, /vue-tsc --noEmit --incremental/u);
+  assert.match(quality, /tsc --noEmit --incremental/u);
+  assert.match(quality, /pnpm --filter @jiangkong\/web-admin lint/u);
+  assert.match(quality, /pnpm --filter @jiangkong\/api lint/u);
 
   const unit = jobBlock(workflow, "unit-test-gates");
-  assert.match(unit, /target: \[api-1, api-2, api-3, api-4, web, shared-domain\]/u);
-  assert.match(unit, /--shard="\$shard\/4"/u);
+  assert.match(unit, /needs: \[changes\]/u);
+  assert.match(unit, /if: needs\.changes\.outputs\.has_unit_targets == 'true'/u);
+  assert.match(unit, /target: \$\{\{ fromJson\(needs\.changes\.outputs\.unit_targets\) \}\}/u);
+  assert.match(unit, /--config jest\.runtime\.config\.cjs --maxWorkers=100% --changedSince="origin\/\$\{base_branch\}" --passWithNoTests/u);
+  assert.match(unit, /--config jest\.runtime\.config\.cjs --maxWorkers=100% --shard="\$shard\/4"/u);
+  assert.doesNotMatch(unit, /--runInBand/u);
+  assert.match(unit, /vitest run --changed="origin\/\$\{base_branch\}" --passWithNoTests/u);
 
   const build = jobBlock(workflow, "build-and-smoke");
+  assert.match(build, /needs: \[changes\]/u);
+  assert.match(build, /actions\/cache@/u);
   assert.match(build, /pnpm --filter @jiangkong\/api build/u);
   assert.match(build, /pnpm --filter @jiangkong\/web-admin build/u);
   assert.match(build, /pnpm --filter @jiangkong\/web-admin check:ui/u);
+  assert.match(build, /if: github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.prisma == 'true'/u);
   assert.match(build, /pnpm inspect:release-manifests/u);
   assert.match(build, /test:e2e:p0/u);
 
   const pgCore = jobBlock(workflow, "postgresql16-core-gate");
+  assert.match(pgCore, /needs: \[changes\]/u);
+  assert.match(pgCore, /if: github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.prisma == 'true'/u);
   assert.match(pgCore, /fail-fast: false/u);
   assert.match(
     pgCore,
@@ -69,11 +92,20 @@ test("main CI workflow defines 5 streamlined jobs and preserves all core safety 
   assert.doesNotMatch(pgCore, /for group in/u);
 
   const release = jobBlock(workflow, "release-gates");
-  assert.match(release, /needs: \[quality-gates, unit-test-gates, build-and-smoke, postgresql16-core-gate\]/u);
+  assert.match(
+    release,
+    /needs: \[changes, quality-gates, unit-test-gates, build-and-smoke, postgresql16-core-gate\]/u
+  );
+  assert.match(release, /test "\$CHANGES_RESULT" = success/u);
   assert.match(release, /test "\$QUALITY_RESULT" = success/u);
-  assert.match(release, /test "\$TEST_RESULT" = success/u);
-  assert.match(release, /test "\$BUILD_RESULT" = success/u);
-  assert.match(release, /test "\$DYNAMIC_RESULT" = success/u);
+  assert.match(release, /test "\$TEST_RESULT" = success -o "\$TEST_RESULT" = skipped/u);
+  assert.match(release, /test "\$BUILD_RESULT" = success -o "\$BUILD_RESULT" = skipped/u);
+  assert.match(release, /test "\$DYNAMIC_RESULT" = success -o "\$DYNAMIC_RESULT" = skipped/u);
+
+  const runtimeJest = await readFile(join(root, "services/api/jest.runtime.config.cjs"), "utf8");
+  const swcTransformer = await readFile(join(root, "services/api/jest.swc-transformer.cjs"), "utf8");
+  assert.match(runtimeJest, /jest\.swc-transformer\.cjs/u);
+  assert.match(swcTransformer, /@swc\/jest/u);
 });
 
 test("manual full-matrix CI workflow is workflow_dispatch-only", async () => {
