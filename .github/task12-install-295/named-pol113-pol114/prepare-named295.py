@@ -408,6 +408,15 @@ for name,pin in pins['workspace'].items():
             staged = staged.replace(old, b'''(!/^jg_task01_[a-f0-9]{32}$/u.test(process.env.JG_NAMED_DATABASE ?? "") ||
         url.pathname !== "/" + process.env.JG_NAMED_DATABASE || url.username !== "jg_task01_owner" ||
         url.searchParams.get("sslmode") !== "require" || url.searchParams.get("sslaccept") !== "strict")''')
+        if voucher and name == 'services/api/src/database/contract-business-entry-http.spec.ts':
+            for before, after in (
+                (b'"contract_director", "chairman", "comprehensive_director"',
+                 b'"contract_director", "deputy_general_manager", "chairman", "comprehensive_director"'),
+                (b'roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "chairman"]',
+                 b'roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "deputy_general_manager", "chairman"]'),
+            ):
+                assert staged.count(before) == 1
+                staged = staged.replace(before, after, 1)
         write(path,staged)
 if voucher:
     signed_change = workspace/'services/api/prisma/signed-change-qualification.cjs'

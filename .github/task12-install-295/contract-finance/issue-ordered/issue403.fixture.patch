@@ -84,7 +84,8 @@
 @@ -738 +749 @@
 -      effectiveFrom: new Date("2020-01-01"),
 +      effectiveFrom,
-@@ -741,0 +753,19 @@
+@@ -740,0 +752,15 @@
++    }
 +  });
 +  const companyVersion = await prisma.companyEntityVersion.create({
 +    data: { companyEntityId: companyId, versionNo: 1, name: companyName, isActive: true,
@@ -99,11 +100,11 @@
 +      projectId, companyEntityId: companyId, companyEntityVersionId: companyVersion.id,
 +      companyNameSnapshot: companyName, effectiveFrom, changeReason: "#403 合成参与公司",
 +      addedByUserId: handlerUserId
-+    }
-+  });
+@@ -742,0 +769,4 @@
 +  await prisma.project.update({
 +    where: { id: projectId },
 +    data: { operatingLedgerEffectiveDate: new Date("2026-11-01") }
++  });
 @@ -755 +785 @@
 -      category: "procurement_office_supplies",
 +      category: "office_supplies",

@@ -21,7 +21,7 @@
       "declared": 61,
       "reported": 63,
       "skipped": [],
-      "candidateSha256": "ae645f7bbc66e486b22fc1e01023f6590b9245c0017cda5f0d4ece62ef3933e2",
+      "candidateSha256": "d7536cec529e428dd88fac75b90d4a76e61bd93a5f956cf1f2f4e8386c69fa10",
       "namesSha256": "cc7765488bc5249555c907ac306de05f1cefc71122b9316d734c274ca9b5e7fd"
     },
     {
@@ -67,7 +67,7 @@
       "skipped": [
         "#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16 登记账户零采异公司实付并按原键只扣一次"
       ],
-      "candidateSha256": "643acf7185e0c1d3e3c6fea5b8f4ee1cbd211a6db02de0bc30792f2a06e60aca",
+      "candidateSha256": "590c6e626b4ce8ae5acec683ed286d113fee70118ae5244ad4e21777d785c9fc",
       "namesSha256": "d173d5c2e6784ecf46c6741998db82eb7f075a407952e602ff5778f4985fa014"
     }
   ]

@@ -33,7 +33,7 @@
 +      `;
 +      assert.equal(createdSecret, 1, "ISSUE405_ISOLATED_LEDGER_SECRET");
 +      ownsSecret = true;
-@@ -120,30 +134,3 @@
+@@ -121,30 +135,3 @@
 -      const originalFact = await prisma.operatingFact.create({
 -        data: {
 -          projectId: approvalFact.input.projectId,
@@ -67,17 +67,17 @@
 +      const originalFact = await prisma.$transaction(tx => operatingLedger.appendConfirmedSourceInTransaction(
 +        tx, approvalFact.input, approvalFact.input.confirmedByUserId
 +      ));
-@@ -186,0 +174,6 @@
+@@ -187,0 +175,6 @@
 +      assert.ok(refundRow.fundRegistrationId);
 +      const refundFunding = await prisma.fundAccountBalanceRegistration.findUniqueOrThrow({
 +        where: { id: refundRow.fundRegistrationId }
 +      });
 +      expect(refundFunding.kind).toBe("payment_refund");
 +      expect(refundFunding.balanceYuan?.toFixed(4)).toBe("7000.0000");
-@@ -235 +228 @@
+@@ -236 +229 @@
 -      // 真实经营账会把更正事实落库；本用例用受控端口收集后按同一输入补写，验证同键回放。
 +      // 更正和费用状态在同一事务写入，按实际经营账的幂等键读回。
-@@ -237,30 +230,2 @@
+@@ -238,30 +231,2 @@
 -      const correctionFact = await prisma.operatingFact.create({
 -        data: {
 -          projectId: correctionInput.projectId,
@@ -110,7 +110,7 @@
 -        }
 +      const correctionFact = await prisma.operatingFact.findUniqueOrThrow({
 +        where: { idempotencyKey: correctionInput.idempotencyKey }
-@@ -282 +247,10 @@
+@@ -283 +248,10 @@
 -      await prisma.$disconnect();
 +      try {
 +        if (ownsSecret) {
@@ -122,7 +122,7 @@
 +      } finally {
 +        await prisma.$disconnect();
 +      }
-@@ -290 +264,16 @@
+@@ -291 +265,16 @@
 -  assert.match(url, /^postgresql:\/\/[^/]+\/jiangkong_issue405(\?.*)?$/u);
 +  const target = new URL(url);
 +  const database = process.env.JG_ISSUE405_ORDERED_DATABASE ?? "";
@@ -140,74 +140,69 @@
 +  ) {
 +    throw new Error("ISSUE405_ORDERED_DATABASE_REQUIRED");
 +  }
-@@ -310 +299 @@
+@@ -311 +300 @@
 -async function seedFixture(prisma: PrismaClient) {
 +async function seedFixture(prisma: PrismaClient, fundAccounts: FundAccountService) {
-@@ -319,3 +308 @@
+@@ -320,3 +309 @@
 -  const accountId = randomUUID();
 -  const openingId = randomUUID();
 -  const sourceBatchId = randomUUID();
 +  const effectiveFrom = new Date("2026-01-01T00:00:00.000Z");
-@@ -323,3 +310,8 @@
+@@ -324 +311 @@
 -    data: { id: projectId, code: `P405-${prefix}`, name: `#405 无合同特殊项目 ${prefix}`, operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z") }
--  });
--  await prisma.companyEntity.create({ data: { id: companyEntityId, name: `我方公司 ${prefix}`, dataStatus: "complete" } });
 +    data: { id: projectId, code: `P405-${prefix}`, name: `#405 无合同特殊项目 ${prefix}` }
-+  });
+@@ -326 +313,6 @@
+-  await prisma.companyEntity.create({ data: { id: companyEntityId, name: `我方公司 ${prefix}`, dataStatus: "complete" } });
 +  const company = await prisma.companyEntity.create({
 +    data: {
 +      id: companyEntityId, name: `我方公司 ${prefix}`, dataStatus: "complete",
 +      currentVersionNo: 1, unifiedSocialCreditCode: "913100000000000018"
 +    }
 +  });
-@@ -338,3 +330,2 @@
+@@ -339,3 +331,2 @@
 -    const id = randomUUID();
 -    positionIds.set(key, id);
 -    await prisma.position.create({ data: { id, key, name: key } });
 +    const position = await prisma.position.upsert({ where: { key }, create: { key, name: key }, update: {} });
 +    positionIds.set(key, position.id);
-@@ -351,12 +342,5 @@
+@@ -352,2 +343,7 @@
 -  await prisma.registeredFundAccount.create({ data: { id: accountId, scopeKey: "public_cash", kind: "public_cash" } });
 -  await prisma.fundAccountBalanceRegistration.create({
--    data: {
--      id: openingId, accountId, version: 1, kind: "opening", status: "confirmed",
--      balanceYuan: 5000, asOfDate: "2026-01-01", evidenceReference: `OPEN-${prefix}`,
--      reconciliationNote: "真库期初", reason: "真库期初", idempotencyKey: `opening-${prefix}`,
--      payloadFingerprint: "a".repeat(64), createdByUserId: financeStaffUserId,
--      confirmedByUserId: financeStaffUserId, confirmedAt: new Date("2026-01-01T00:00:00.000Z")
--    }
--  });
--  await prisma.fundAccountSourceBatch.create({
--    data: { id: sourceBatchId, registrationId: openingId, lineNo: 1, amountYuan: 5000, sourceStatus: "known", sourceName: "期初", projectStatus: "project", projectId }
 +  const affiliate = await prisma.businessParty.create({
 +    data: { name: "合成施工企业", normalizedName: `issue405-affiliate-${prefix}`, createdByUserId: handlerUserId }
 +  });
 +  const affiliateVersion = await prisma.businessPartyVersion.create({
 +    data: { businessPartyId: affiliate.id, versionNo: 1, snapshot: { name: affiliate.name }, createdByUserId: handlerUserId }
-@@ -366,5 +350,27 @@
--      id: randomUUID(), projectId, businessPartyId: randomUUID(), businessPartyVersionId: randomUUID(),
--      affiliateNameSnapshot: "合成施工企业", affiliateCreditCodeSnapshot: "91350000TEST405",
--      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"), changeReason: "真库接管", assignedByUserId: handlerUserId
--    }
--  });
++  });
++  await prisma.projectAffiliateAssignment.create({
+@@ -355,5 +351,2 @@
+-      id: openingId, accountId, version: 1, kind: "opening", status: "confirmed",
+-      balanceYuan: 5000, asOfDate: "2026-01-01", evidenceReference: `OPEN-${prefix}`,
+-      reconciliationNote: "真库期初", reason: "真库期初", idempotencyKey: `opening-${prefix}`,
+-      payloadFingerprint: "a".repeat(64), createdByUserId: financeStaffUserId,
+-      confirmedByUserId: financeStaffUserId, confirmedAt: new Date("2026-01-01T00:00:00.000Z")
 +      projectId, businessPartyId: affiliate.id, businessPartyVersionId: affiliateVersion.id,
 +      affiliateNameSnapshot: affiliate.name, effectiveFrom, changeReason: "真库接管", assignedByUserId: handlerUserId
-+    }
-+  });
+@@ -362,2 +355,6 @@
+-  await prisma.fundAccountSourceBatch.create({
+-    data: { id: sourceBatchId, registrationId: openingId, lineNo: 1, amountYuan: 5000, sourceStatus: "known", sourceName: "期初", projectStatus: "project", projectId }
 +  const version = await prisma.companyEntityVersion.create({
 +    data: {
 +      companyEntityId: company.id, versionNo: 1, name: company.name,
 +      unifiedSocialCreditCode: company.unifiedSocialCreditCode, isActive: true,
 +      action: "create", actorUserId: handlerUserId
 +    }
-+  });
+@@ -365 +362 @@
+-  await prisma.projectAffiliateAssignment.create({
 +  await prisma.projectParticipatingCompany.create({
-+    data: {
+@@ -367,3 +364,3 @@
+-      id: randomUUID(), projectId, businessPartyId: randomUUID(), businessPartyVersionId: randomUUID(),
+-      affiliateNameSnapshot: "合成施工企业", affiliateCreditCodeSnapshot: "91350000TEST405",
+-      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"), changeReason: "真库接管", assignedByUserId: handlerUserId
 +      projectId, companyEntityId: company.id, companyEntityVersionId: version.id,
 +      companyNameSnapshot: company.name, companyCreditCodeSnapshot: company.unifiedSocialCreditCode,
 +      effectiveFrom, changeReason: "合成项目参与公司", addedByUserId: handlerUserId
-+    }
-+  });
+@@ -371,0 +369,9 @@
 +  await prisma.project.update({ where: { id: projectId }, data: { operatingLedgerEffectiveDate: effectiveFrom } });
 +  const opening = await fundAccounts.registerOpening(financeDirectorUserId, {
 +    scopeKey: "public_cash", balanceYuan: "5000", asOfDate: "2026-01-01",
