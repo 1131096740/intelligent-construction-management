@@ -1,146 +1,285 @@
 <template>
   <section class="approval-documents jg-responsive-ledger">
-    <BusinessPageHeader title="审批单留存">
-      <template #actions>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="load(false)"
-        >
-          刷新
-        </t-button>
-      </template>
-    </BusinessPageHeader>
-    <t-alert
+    <BusinessPageHeader title="审批单留存" />
+    <div
       v-if="error"
-      theme="error"
-      :message="error"
-    />
-    <label class="document-filter">
-      <span>筛选审批单</span>
-      <t-input
-        v-model="search"
-        clearable
-        placeholder="单据类型或单号"
+      class="document-error"
+    >
+      <t-alert
+        theme="error"
+        :message="error"
       />
-    </label>
+      <t-button
+        variant="outline"
+        @click="load(nextCursor !== null)"
+      >
+        重试
+      </t-button>
+    </div>
+    <t-alert
+      v-if="downloadError"
+      theme="error"
+      :message="downloadError"
+    />
     <section
-      class="document-records"
+      class="document-records jg-ledger-card"
       aria-labelledby="retained-documents-title"
       :aria-busy="loading"
     >
-      <h2 id="retained-documents-title">
-        已审批单据
-      </h2>
+      <div class="jg-ledger-card__tabs document-records__head">
+        <h2 id="retained-documents-title">
+          已审批单据
+        </h2>
+        <span class="document-meta">共 {{ visibleItems.length }} 份</span>
+      </div>
+      <div class="jg-ledger-card__toolbar document-records__toolbar">
+        <label class="document-filter">
+          <span class="filter-label">搜索审批单</span>
+          <t-input
+            v-model="search"
+            clearable
+            placeholder="搜索业务、项目、单号或往来单位"
+          />
+        </label>
+        <t-button
+          v-if="search.trim()"
+          variant="text"
+          size="small"
+          @click="search = ''"
+        >
+          重置
+        </t-button>
+      </div>
       <p
         v-if="loading && !visibleItems.length"
+        class="document-status"
         role="status"
       >
         正在读取审批单…
       </p>
-      <t-empty
+      <div
         v-else-if="!visibleItems.length && !error"
-        title="暂无可留存的审批单"
-      />
-      <BusinessRecordCard
-        v-for="item in visibleItems"
-        :key="item.id"
-        :title="item.title"
-        :context="`${item.code} · ${new Date(item.approvedAt).toLocaleString('zh-CN', { hour12: false })}`"
+        class="document-empty"
       >
-        <template #status>
-          <t-tag
-            size="small"
-            theme="success"
-            variant="light"
-          >
-            审批完成
-          </t-tag>
-        </template>
-        <template #actions>
+        <t-empty
+          :title="search.trim() ? '没有匹配的审批单' : '暂无可留存的审批单'"
+        />
+      </div>
+      <t-table
+        v-if="visibleItems.length"
+        class="document-table jg-table-region jg-ledger-card__table"
+        row-key="id"
+        size="small"
+        :columns="columns"
+        :data="visibleItems"
+        table-layout="fixed"
+      >
+        <template #subject="{ row }">
           <t-button
-            v-if="item.available"
+            v-if="row.available"
+            class="preview-link"
             theme="primary"
             variant="text"
-            @click="select(item)"
+            aria-haspopup="dialog"
+            @click="openPreview(row, $event)"
+          >
+            {{ row.summary?.subject || row.title }}
+          </t-button>
+          <span v-else>{{ row.summary?.subject || row.title }}</span>
+        </template>
+        <template #project="{ row }">
+          {{ row.summary?.projectName || "—" }}
+        </template>
+        <template #document="{ row }">
+          <div class="document-identity">
+            <span>{{ row.title }}</span>
+            <span class="document-meta jg-mono-code">{{ row.code }}</span>
+          </div>
+        </template>
+        <template #amount="{ row }">
+          <div v-if="row.summary?.amount" class="document-amount">
+            <strong>{{ row.summary.amount.value }}</strong>
+            <span class="document-meta">{{ row.summary.amount.label }}</span>
+          </div>
+          <span v-else>—</span>
+        </template>
+        <template #details="{ row }">
+          <dl v-if="row.summary?.contractTypeKey || row.summary?.details?.length" class="document-facts">
+            <div v-if="row.summary.contractTypeKey">
+              <dt>合同类型</dt><dd>{{ contractTypeLabel(row.summary.contractTypeKey) }}</dd>
+            </div>
+            <div v-for="field in row.summary.details" :key="field.label">
+              <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+            </div>
+          </dl>
+          <span v-else>—</span>
+        </template>
+        <template #approvedAt="{ row }">
+          <div class="document-completion">
+            <time :datetime="row.approvedAt">{{ displayDate(row.approvedAt) }}</time>
+            <t-tag
+              size="small"
+              theme="success"
+              variant="light"
+            >
+              审批完成
+            </t-tag>
+          </div>
+        </template>
+        <template #operation="{ row }">
+          <t-button
+            v-if="row.available"
+            theme="primary"
+            variant="text"
+            :loading="downloadingId === row.id"
+            @click="download(row)"
           >
             下载 PDF
           </t-button>
-          <span v-else>{{ item.unavailableReason }}</span>
+          <span
+            v-else
+            class="unavailable-reason"
+          >{{ row.unavailableReason }}</span>
         </template>
-      </BusinessRecordCard>
-      <t-button
-        v-if="nextCursor"
-        class="load-more"
-        :loading="loading"
-        variant="outline"
-        @click="load(true)"
+      </t-table>
+      <ul
+        v-if="visibleItems.length"
+        class="document-cards"
       >
-        继续加载
-      </t-button>
-    </section>
-    <t-dialog
-      v-model:visible="dialogVisible"
-      role="dialog"
-      aria-modal="true"
-      aria-label="下载审批单"
-      header="下载审批单"
-      :confirm-btn="{ content: '下载 PDF', loading: downloading, disabled: !password || !reason.trim() }"
-      cancel-btn="取消"
-      :close-on-overlay-click="false"
-      width="520px"
-      @confirm="download"
-      @close="clearPassword"
-    >
-      <p class="document-context">
-        {{ selected?.title }} · {{ selected?.code }}
-      </p>
-      <div class="download-fields">
-        <label>
-          <span>留存用途</span>
-          <t-input
-            v-model="reason"
-            placeholder="例如：公司财务纸质归档"
-          />
-        </label>
-        <label>
-          <span>当前登录密码</span>
-          <t-input
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入登录密码"
-          />
-        </label>
+        <li
+          v-for="item in visibleItems"
+          :key="item.id"
+          class="document-card"
+        >
+          <div class="card-heading">
+            <h3>
+              <t-button
+                v-if="item.available"
+                class="preview-link"
+                theme="primary"
+                variant="text"
+                aria-haspopup="dialog"
+                @click="openPreview(item, $event)"
+              >
+                {{ item.summary?.subject || item.title }}
+              </t-button>
+              <span v-else>{{ item.summary?.subject || item.title }}</span>
+            </h3>
+            <t-tag
+              size="small"
+              theme="success"
+              variant="light"
+            >
+              审批完成
+            </t-tag>
+          </div>
+          <div class="card-identity document-meta">
+            <span v-if="item.summary?.subject">{{ item.title }}</span>
+            <span class="jg-mono-code">{{ item.code }}</span>
+          </div>
+          <dl class="document-facts">
+            <div v-if="item.summary?.projectName"><dt>项目</dt><dd>{{ item.summary.projectName }}</dd></div>
+            <div v-if="item.summary?.amount">
+              <dt>{{ item.summary.amount.label }}</dt><dd><strong>{{ item.summary.amount.value }}</strong></dd>
+            </div>
+            <div v-if="item.summary?.contractTypeKey">
+              <dt>合同类型</dt><dd>{{ contractTypeLabel(item.summary.contractTypeKey) }}</dd>
+            </div>
+            <div v-for="field in item.summary?.details" :key="field.label">
+              <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+            </div>
+          </dl>
+          <div class="card-operation">
+            <time class="document-meta" :datetime="item.approvedAt">完成于 {{ displayDate(item.approvedAt) }}</time>
+            <t-button
+              v-if="item.available"
+              theme="primary"
+              variant="text"
+              :loading="downloadingId === item.id"
+              @click="download(item)"
+            >
+              下载 PDF
+            </t-button>
+            <span
+              v-else
+              class="unavailable-reason"
+            >{{ item.unavailableReason }}</span>
+          </div>
+        </li>
+      </ul>
+      <div
+        v-if="visibleItems.length || nextCursor"
+        class="jg-ledger-card__footer"
+      >
+        <span>共 {{ visibleItems.length }} 份留存审批单</span>
+        <t-button
+          v-if="nextCursor"
+          class="load-more"
+          size="small"
+          :loading="loading"
+          variant="outline"
+          @click="load(true)"
+        >
+          继续加载
+        </t-button>
       </div>
-      <t-alert
-        v-if="downloadError"
-        theme="error"
-        :message="downloadError"
-      />
-    </t-dialog>
+    </section>
+    <ApprovalDocumentPreview
+      v-if="previewItem"
+      :item="previewItem"
+      @close="closePreview"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { approvalDocumentCapability, listApprovalDocuments, type ApprovalDocumentItem } from "../../api/approval-forms.api";
-import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import { computed, nextTick, onMounted, ref } from "vue";
+import type { PrimaryTableCol } from "tdesign-vue-next";
+import { approvalDocumentCapability, downloadRetainedApprovalDocument, listApprovalDocuments, type ApprovalDocumentItem } from "../../api/approval-forms.api";
+import { saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import { contractTypeLabel } from "../contracts/contract-labels";
+import ApprovalDocumentPreview from "./ApprovalDocumentPreview.vue";
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
 const loading = ref(false);
 const error = ref("");
 const search = ref("");
-const visibleItems = computed(() => items.value.filter(row => `${row.title} ${row.code}`.includes(search.value.trim())));
-const selected = ref<ApprovalDocumentItem | null>(null);
-const dialogVisible = ref(false);
-const downloading = ref(false);
-const password = ref("");
-const reason = ref("公司纸质归档");
+const visibleItems = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase();
+  return items.value.filter(({ title, code, summary }) => [title, code, summary?.subject, summary?.projectName,
+    summary?.contractTypeKey ? contractTypeLabel(summary.contractTypeKey) : undefined,
+    ...(summary?.details?.map(field => field.value) ?? [])]
+    .some(value => value?.toLocaleLowerCase().includes(query)));
+});
+const previewItem = ref<ApprovalDocumentItem | null>(null);
+const columns: PrimaryTableCol<ApprovalDocumentItem>[] = [
+  { colKey: "subject", title: "审批事项", width: "21%" },
+  { colKey: "project", title: "项目", width: "11%" },
+  { colKey: "document", title: "单据类型与单号", width: "14%" },
+  { colKey: "amount", title: "金额", width: "11%", align: "right" },
+  { colKey: "details", title: "业务明细", width: "24%" },
+  { colKey: "approvedAt", title: "完成时间与状态", width: "12%" },
+  { colKey: "operation", title: "操作", width: "7%", align: "right" }
+];
+let previewTrigger: HTMLElement | null = null;
+function openPreview(item: ApprovalDocumentItem, event: MouseEvent) {
+  previewTrigger = event.currentTarget as HTMLElement;
+  previewItem.value = item;
+}
+async function closePreview() {
+  previewItem.value = null;
+  await nextTick();
+  previewTrigger?.focus();
+  previewTrigger = null;
+}
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+function displayDate(value: string) { return dateFormat.format(new Date(value)); }
+const downloadingId = ref<string | null>(null);
 const downloadError = ref("");
 async function load(more: boolean) {
   if (loading.value) return;
@@ -154,48 +293,114 @@ async function load(more: boolean) {
   } catch (cause) { error.value = formatUnknownApiError(cause, "审批单读取失败，请重试"); }
   finally { loading.value = false; }
 }
-function select(row: ApprovalDocumentItem) { selected.value = row; password.value = ""; downloadError.value = ""; dialogVisible.value = true; }
-function clearPassword() { password.value = ""; }
-async function downloadRetainedApprovalFormWithCapability(
-  businessType: string,
-  businessId: string,
-  body: Parameters<typeof downloadApprovalForm>[2]
-) {
-  const capability = await approvalDocumentCapability(businessType, businessId);
+async function downloadRetainedApprovalFormWithCapability(item: ApprovalDocumentItem) {
+  const capability = await approvalDocumentCapability(item.businessType, item.businessId, item.id);
   const operationAllowed = capability.available;
-  if (!operationAllowed) throw new Error("当前审批单不可下载，请刷新后重试");
-  return downloadApprovalForm(businessType, businessId, body);
+  if (!operationAllowed) throw new Error("当前审批单不可下载，请重新进入审批单留存");
+  return downloadRetainedApprovalDocument(item);
 }
-async function download() {
-  if (!selected.value || downloading.value || !password.value || !reason.value.trim()) return;
-  downloading.value = true;
+async function download(item: ApprovalDocumentItem) {
+  if (downloadingId.value || !item.available) return;
+  downloadingId.value = item.id;
   downloadError.value = "";
   try {
-    await downloadRetainedApprovalFormWithCapability(selected.value.businessType, selected.value.businessId, { confirmationPassword: password.value, downloadReason: reason.value.trim() });
-    dialogVisible.value = false;
-  } catch (cause) { downloadError.value = formatUnknownApiError(cause, "下载失败，请重试"); }
-  finally { downloading.value = false; clearPassword(); }
+    const { blob, fileName } = await downloadRetainedApprovalFormWithCapability(item);
+    saveBlob(blob, fileName);
+  } catch (cause) {
+    downloadError.value = formatUnknownApiError(cause, "下载失败，请重试");
+  } finally {
+    downloadingId.value = null;
+  }
 }
 onMounted(() => load(false));
 </script>
 
 <style scoped>
-.approval-documents,
-.document-records,
-.download-fields {
+.approval-documents {
   display: grid;
   gap: var(--jg-space-md);
   min-width: 0;
 }
 
-.document-records { gap: var(--jg-space-sm); }
-.document-records h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
-.document-filter,
-.download-fields label { display: grid; min-width: 0; gap: var(--jg-space-xs); }
-.document-filter span,
-.download-fields span,
-.document-context { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
-.document-context { margin: 0 0 var(--jg-space-md); }
-.download-fields + .t-alert { margin-top: var(--jg-space-md); }
+.document-records { min-width: 0; }
+.document-records__head { min-height: 44px; }
+.document-records h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.document-records__toolbar { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
+.document-filter { flex: 1; min-width: 240px; max-inline-size: 26rem; }
+.filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.document-filter :deep(.t-input--default) { border-color: var(--jg-color-border); }
+.document-error { display: flex; align-items: start; gap: var(--jg-space-sm); }
+.document-error > :first-child { flex: 1; min-width: 0; }
+.document-status { margin: 0; padding: var(--jg-space-lg); text-align: center; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.document-empty { padding: var(--jg-space-xl) var(--jg-space-md); }
+.document-table { display: none; }
+.document-table :deep(th), .document-table :deep(td) {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  vertical-align: middle;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-regular);
+  overflow-wrap: anywhere;
+}
+.document-table :deep(th) { background: var(--jg-color-bg-muted); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-secondary); }
+.document-table :deep(td) { height: 56px; }
+.document-table :deep(td:last-child .t-button) { padding-inline: 0; }
+.document-identity, .document-amount, .document-completion { display: grid; gap: 3px; }
+.document-completion { justify-items: start; }
+.document-meta { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.document-amount, .document-completion, .document-facts { font-variant-numeric: tabular-nums; }
+.document-amount strong { color: var(--jg-color-text-primary); }
+.document-facts { display: grid; gap: 3px; margin: 0; font-size: var(--jg-font-size-meta); }
+.document-facts > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: var(--jg-space-xs); }
+.document-facts dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.document-facts dd { margin: 0; color: var(--jg-color-text-secondary); }
+.preview-link.t-button {
+  justify-content: flex-start;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+  max-width: 100%;
+  font: inherit;
+  font-weight: var(--jg-font-weight-medium);
+}
+.preview-link.t-button:hover { background: transparent; text-decoration: underline; }
+.preview-link:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: var(--jg-space-xs);
+}
+.document-cards { display: grid; gap: var(--jg-space-sm); list-style: none; margin: 0; padding: var(--jg-space-md); }
+.document-card {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  overflow-wrap: anywhere;
+}
+.card-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+.card-heading h3 { min-width: 0; margin: 0; font-size: inherit; font-weight: var(--jg-font-weight-semibold); }
+.card-heading > :last-child { flex-shrink: 0; }
+.card-identity { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-sm); }
+.document-card .document-facts { align-content: start; }
+.unavailable-reason { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.card-operation { display: flex; justify-content: space-between; align-items: center; gap: var(--jg-space-xs); padding-top: var(--jg-space-xs); border-top: var(--jg-border-width-base) solid var(--jg-color-border); }
+.card-operation .t-button { flex-shrink: 0; }
 .load-more { justify-self: start; }
+
+@container jg-page (width >= 680px) {
+  .document-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container jg-page (width >= 1080px) {
+  .document-table { display: block; }
+  .document-cards { display: none; }
+}
+@container jg-page (width < 620px) {
+  .document-filter { max-inline-size: none; min-width: 0; }
+  .document-cards { padding: var(--jg-space-sm); }
+  .card-heading .preview-link, .card-operation .t-button, .document-filter :deep(.t-input) {
+    min-height: 44px;
+  }
+}
 </style>

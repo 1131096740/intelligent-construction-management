@@ -9,7 +9,9 @@ import { hasVersionedApprovalNodes, isParallelApprovalRound } from "./parallel-a
 import { ApprovalProgressService } from "./approval-progress.service";
 import { approvalDate as formatDate, approvalDateTime as formatDateTime } from "./approval-date";
 import { drawApprovalTable as drawTable } from "./approval-pdf-table";
-import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES } from "./approval-business-facts";
+import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
+import { retainedApprovalSummary, type RetainedApprovalSummary } from "./retained-approval-summary";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf } from "./approval-pdf-watermark";
 import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
 import {
@@ -624,7 +626,9 @@ export class ApprovalFormService {
     @Optional()
     private readonly spotAccess?: SpotProcurementAccessService,
     @Optional()
-    private readonly approvalProgress?: ApprovalProgressService
+    private readonly approvalProgress?: ApprovalProgressService,
+    @Optional()
+    private readonly projectVisibility?: ProjectVisibilityService
   ) {}
 
   async downloadAvailability(businessType: string, businessId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
@@ -674,7 +678,7 @@ export class ApprovalFormService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
     });
-    const items: Array<{ id: string; businessType: string; businessId: string; title: string; code: string; approvedAt: Date; available: boolean; unavailableReason: string | null }> = [];
+    const items: Array<{ id: string; businessType: string; businessId: string; title: string; code: string; approvedAt: Date; available: boolean; unavailableReason: string | null; summary?: RetainedApprovalSummary }> = [];
     for (const instance of candidates) {
       const latest = await this.prisma.approvalInstance.findFirst({
         where: { businessType: instance.businessType, businessId: instance.businessId },
@@ -692,20 +696,128 @@ export class ApprovalFormService {
       const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
       let available = true;
       let code = BUSINESS_TYPE_LABELS[instance.businessType];
+      let facts: ApprovalBusinessFacts | null = null;
       try {
         approvalFormEvidence(instance, instance.status, logs);
-        const facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id);
+        facts = await additionalApprovalFacts(this.prisma, instance.businessType, instance.businessId, logs, instance.id);
         code = facts?.code ?? await this.resolveBusinessCode(this.prisma, instance.businessType, instance.businessId);
       } catch (error) {
         if (!(error instanceof BadRequestException)) throw error;
         available = false;
       }
       const missingRetiredArchive = available && await this.missingRetiredArchiveReason(this.prisma, instance);
+      const summary = available && !missingRetiredArchive
+        ? await retainedApprovalSummary(this.prisma, instance, facts, actorUserId, this.projectVisibility)
+        : undefined;
       items.push({ id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
-        title: BUSINESS_TYPE_LABELS[instance.businessType], code, approvedAt: logs.at(-1)?.createdAt ?? instance.updatedAt,
+        title: instance.businessType === "settlement" ? "历史结算单" : BUSINESS_TYPE_LABELS[instance.businessType],
+        code, summary, approvedAt: logs.at(-1)?.createdAt ?? instance.updatedAt,
         available: available && !missingRetiredArchive, unavailableReason: missingRetiredArchive || (available ? null : "历史审批或签名证据不完整，请核查原审批记录") });
     }
     return { items, nextCursor: candidates.length === 50 ? candidates.at(-1)!.id : null };
+  }
+
+  async readRetainedForm(
+    businessType: string,
+    businessId: string,
+    actorUserId: string,
+    disposition: "inline" | "attachment",
+    expectedApprovalInstanceId?: string
+  ) {
+    const prisma = this.prisma;
+    if (!prisma || !this.files || !Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
+        typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
+      throw new BadRequestException("请选择审批单");
+    }
+    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
+    if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
+    const findLatest = () => prisma.approvalInstance.findFirst({
+      where: { businessType, businessId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+    });
+    const instance = await findLatest();
+    if (instance?.id !== expectedApprovalInstanceId || instance.status !== "approved") {
+      throw new NotFoundException("当前审批单不可查看");
+    }
+    const token = await this.loadApprovalFormFreezeToken(prisma, instance);
+    const availability = await this.downloadAvailability(businessType, businessId, actorUserId, expectedApprovalInstanceId);
+    if (!availability.available || availability.incomplete) throw new ForbiddenException("当前审批单不可查看");
+    const contractToken = businessType === "contract_version"
+      ? await this.loadContractApprovalFormRenderToken(prisma, businessId)
+      : null;
+    if (businessType === "contract_version" && contractToken?.approvalInstanceId !== instance.id) {
+      throw new ConflictException("合同审批单已更新，请重新进入审批单留存");
+    }
+    const result = await this.readRetainedOriginal(prisma, this.files, instance);
+    const buffer = disposition === "attachment"
+      ? await watermarkApprovalPdf(result.buffer, ["建工智管", `下载人：${actor.name}`, formatDateTime(new Date())])
+      : result.buffer;
+
+    const latest = await findLatest();
+    if (latest?.id !== instance.id || latest.status !== "approved" ||
+        !this.sameApprovalFormFreezeToken(token, await this.loadApprovalFormFreezeToken(prisma, latest))) {
+      throw new ConflictException("审批单已更新，请重新进入审批单留存");
+    }
+    if (contractToken && !this.sameContractApprovalFormRenderToken(
+      contractToken, await this.loadContractApprovalFormRenderToken(prisma, businessId)
+    )) {
+      throw new ConflictException("合同审批单已更新，请重新进入审批单留存");
+    }
+    await this.audit.record(prisma, {
+      actorUserId,
+      action: disposition === "attachment" ? "approval.form.download" : "approval.form.preview",
+      businessType,
+      businessId,
+      metadata: { approvalInstanceId: instance.id, originalName: result.fileName, deliveryMode: "retained_form" }
+    });
+    return { buffer, fileName: result.fileName };
+  }
+
+  private async readRetainedOriginal(prisma: PrismaService, files: FileService, instance: ApprovalInstance) {
+    const { id, businessType, businessId } = instance;
+    // 结算单取最终签章文件并核对签批证据及内容摘要。
+    if (businessType === "settlement") {
+      const input = await this.buildRenderInput(instance);
+      return { buffer: await this.renderPdf(input, "未找到已留存的签章结算单"), fileName: approvalFileName(input) };
+    }
+
+    const spot = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType);
+    const archived = await prisma.pdfDocument.findFirst({
+      where: spot
+        ? { businessType, businessId, templateKey: SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY }
+        : { businessType, businessId, approvalInstanceId: id, templateKey: APPROVAL_FORM_TEMPLATE_KEY },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+    });
+    // 零采原始件以冻结审计关联审批轮，归档表本身没有写入审批轮号。
+    const spotFreeze = archived && spot ? await prisma.auditLog.findFirst({
+      where: {
+        action: "approval.form.freeze",
+        businessType,
+        businessId,
+        AND: [
+          { metadata: { path: ["pdfDocumentId"], equals: archived.id } },
+          { metadata: { path: ["fileId"], equals: archived.fileId } },
+          { metadata: { path: ["sourceFreezeToken", "approvalInstanceId"], equals: id } }
+        ]
+      },
+      select: { id: true }
+    }) : null;
+    if (archived && (!spot || spotFreeze)) {
+      await files.assertApprovalFormArchiveAnchor({
+        pdfDocumentId: archived.id, fileId: archived.fileId, businessType, businessId,
+        approvalInstanceId: archived.approvalInstanceId
+      });
+      const { file, buffer } = await files.getFileBuffer(archived.fileId);
+      return { buffer, fileName: file.originalName };
+    }
+
+    // 后台归档尚未完成时，使用原审批单渲染器生成供本次读取的正式版。
+    if (spot) {
+      const input = await this.buildSpotProcurementApprovalFormInput(instance);
+      return { buffer: await renderSpotProcurementApprovalForm(input), fileName: spotProcurementApprovalFileName(input) };
+    }
+    const input = await this.buildRenderInput(instance);
+    return { buffer: await this.renderPdf(input), fileName: approvalFileName(input) };
   }
 
   private async isEmployeeLoanApproval(
@@ -2072,14 +2184,16 @@ export class ApprovalFormService {
     );
   }
 
-  private async renderPdf(input: RenderInput): Promise<Buffer> {
+  private async renderPdf(input: RenderInput, missingSignedSettlementMessage?: string): Promise<Buffer> {
     if (input.businessType === "settlement") {
       if (!input.businessId || !this.prisma || !this.files) throw new BadRequestException("结算单生成依赖不完整");
       const document = await this.prisma.settlementSignedDocument.findFirst({
         where: { settlementId: input.businessId, purpose: "final_internal_signed_copy", status: "active", generationStatus: "completed" },
         orderBy: { createdAt: "desc" }
       });
-      if (!document) throw new BadRequestException("最终签章结算单尚未生成，请在结算工作台完成签章合成后下载");
+      if (!document) throw new BadRequestException(
+        missingSignedSettlementMessage ?? "最终签章结算单尚未生成，请在结算工作台完成签章合成后下载"
+      );
       if (!input.approvalActionSetHash || document.approvalActionSetHash !== input.approvalActionSetHash) {
         throw new BadRequestException("结算单与当前审批签名证据不一致，请重新核验签章合成件");
       }

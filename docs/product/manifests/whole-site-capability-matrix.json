@@ -14,25 +14,25 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "4f0aa95c4ef53c2f49bb4740fb0efeba3208242e656a8858269cfceee424735a",
+      "sha256": "290c48df05ce4a436f5a4f2925df1a60fa3db37eeb4d87d9b02d20cfcdc2a459",
       "status": "ready",
       "summary": {
-        "routeCount": 937
+        "routeCount": 939
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "664b37fcae2c0fa8d102b93fdd2d062bba4911a8605a49cf670a16a46908df0d",
+      "sha256": "7b28ba2568d06ea4ff329cf9c4711ddc4d53953197db57268773bcdb719724e6",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 785,
-        "transportWrapperCount": 766,
+        "exportedFunctionCount": 787,
+        "transportWrapperCount": 768,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 850,
+        "mainRequestBindingCount": 852,
         "ticketFollowupCount": 6,
-        "requestEdgeCount": 793,
-        "productionConsumerCount": 586,
+        "requestEdgeCount": 795,
+        "productionConsumerCount": 588,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,18 +42,18 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "d4e9bee09c5a7916c9e3e99fb612122add23e16fe74db142420602e04ce9f66d",
+      "sha256": "018d7e2642914e65e8361a78deae72ad87e46cf5adbdc138ee9d86cd4f236947",
       "status": "ready",
       "summary": {
         "registeredActionCount": 389,
         "pageActionCount": 100,
         "backgroundActionCount": 289,
-        "reachableVueFileCount": 217,
+        "reachableVueFileCount": 218,
         "routeRootCount": 82,
-        "totalVueFileCount": 245,
-        "parsedVueFileCount": 245,
-        "reachableProductionModuleCount": 374,
-        "templateEventDirectiveCount": 1282,
+        "totalVueFileCount": 246,
+        "parsedVueFileCount": 246,
+        "reachableProductionModuleCount": 375,
+        "templateEventDirectiveCount": 1289,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 382,
         "candidateProductionMutationConsumerCount": 382,
@@ -64,24 +64,24 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "f439c2de46f08baced0e810c277fc4f1d527b3617bf9001f610e454bf4cde24c",
+      "sha256": "6801943acb80e249bb2071120745fab8241694c44ae1abf695c66be142bfc319",
       "status": "ready",
       "summary": {
-        "routeCount": 937,
-        "exactRouteCount": 937,
-        "normalizedRouteCount": 937,
+        "routeCount": 939,
+        "exactRouteCount": 939,
+        "normalizedRouteCount": 939,
         "classificationOverrideCount": 346,
         "consumerSurfaceOverrideCount": 108,
         "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
         "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
-        "derivedProductionPageCount": 591,
-        "pageRouteCount": 610,
+        "derivedProductionPageCount": 593,
+        "pageRouteCount": 612,
         "externalTakeoverCount": 73,
         "exitCandidateCount": 148,
         "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 621,
+          "web_api_wrapper": 623,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
@@ -93,13 +93,13 @@
     }
   },
   "summary": {
-    "routeCount": 937,
-    "pageRouteCount": 610,
+    "routeCount": 939,
+    "pageRouteCount": 612,
     "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 148,
     "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 850,
+    "mainRequestBindingCount": 852,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
@@ -1087,6 +1087,48 @@
             "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
           ],
           "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/approval-forms/:businessType/:businessId/preview",
+        "normalizedKey": "GET /approval-forms/:param/:param/preview",
+        "controller": "ApprovalFormController",
+        "handler": "retainedPreview",
+        "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "wrapper": "previewApprovalDocument",
+          "method": "GET",
+          "path": "/approval-forms/:param/:param/preview?:param",
+          "normalizedKey": "GET /approval-forms/:param/:param/preview",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalDocumentPreview.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+          ]
         }
       ],
       "authTransports": [],
@@ -19338,7 +19380,6 @@
           "bodyKind": "json",
           "productionConsumers": [
             "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
-            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
@@ -19349,31 +19390,6 @@
       ],
       "authTransports": [],
       "actions": [
-        {
-          "actionId": "approval-documents.download-form",
-          "bindingIndex": 0,
-          "identity": "approval-documents.download-form\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadApprovalForm\u0000POST\u0000POST /approval-forms/:param/:param/download\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.available",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "downloadApprovalForm",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        },
         {
           "actionId": "contract-approval.download-form",
           "bindingIndex": 0,
@@ -19481,6 +19497,74 @@
           "acceptedProductionConsumers": [
             "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/approval-forms/:businessType/:businessId/retained-download",
+        "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+        "controller": "ApprovalFormController",
+        "handler": "retainedDownload",
+        "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "wrapper": "downloadRetainedApprovalDocument",
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/retained-download?:param",
+          "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "approval-documents.download-form",
+          "bindingIndex": 0,
+          "identity": "approval-documents.download-form\u0000apps/web-admin/src/api/approval-forms.api.ts\u0000downloadRetainedApprovalDocument\u0000POST\u0000POST /approval-forms/:param/:param/retained-download\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capability.available",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "wrapper": "downloadRetainedApprovalDocument",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
