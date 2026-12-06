@@ -291,98 +291,118 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
 }
 
 test("opens the workbench shell and historical takeover entry", async ({ page }) => {
-  const takeover = {
-    id: "takeover-1",
+  const takeoverListItem = {
+    takeoverId: "takeover-1",
+    contractId: "contract-takeover-1",
+    contractVersionId: "contract-version-takeover-1",
+    projectId: "project-1",
+    projectName: "E2E 项目",
     contractNo: "HT-TAKEOVER-001",
     contractName: "E2E 历史材料合同",
+    contractTypeKey: "material",
     counterparty: "历史供应商",
-    companyEntityName: "建工智管公司",
-    amountCents: "100000000",
-    paymentTermsOriginalText: "按月结算付款",
-    invoiceType: null,
-    taxMode: "single_rate",
-    defaultTaxRatePercent: null,
-    taxFactStatus: "unconfirmed",
-    taxFactSource: null,
-    taxFactExplanation: null,
-    taxFactMissingFields: ["发票类型", "默认税率"],
-    pricingItems: [],
-    relationship: "outside",
-    relationshipLabel: "表外（外部相对方）",
-    historicalFactStatus: "pending_verification",
-    historicalFactStatusLabel: "待核对",
-    historicalPaidTotalCents: "30000000",
-    historicalOverpaidCents: "0",
-    historicalOverpaymentLabel: "未超付",
-    historicalReceiptsCents: "0",
-    historicalOverReceivedCents: "0",
-    takeoverLevel: "B",
-    suggestedTakeoverLevel: "B",
-    takeoverLevelAdjustmentReason: null,
-    levelRiskText: "B级资料仍需跟踪，付款前需确认影响金额的缺口已补齐。",
-    paymentBlockingHint: "尚未完成主管确认，后续付款申请会被系统阻断。",
-    evidenceGapSummary: "历史资料已完成本轮复核。",
+    amountYuan: 1000000,
+    historicalSettledYuan: 600000,
+    historicalPaidYuan: 300000,
+    signedScanCount: 1,
     takeoverStatus: "pending_review",
-    lifecycleStatus: "in_progress",
-    signedAt: "2026-01-01T00:00:00.000Z",
-    historicalSettledCents: "60000000",
-    historicalApprovalPendingPaymentCents: "1000000",
-    historicalApprovedPendingPaymentCents: "2000000",
-    historicalPaidCents: "30000000",
-    historicalProxyPaidCents: "0",
-    historicalAdvancePaidCents: "5000000",
-    historicalAdvanceDeductedCents: "1000000",
-    historicalRetentionWithheldCents: "3000000",
-    historicalRetentionReleasedCents: "1000000",
-    otherConfirmedOccupancyCents: "0",
-    balanceSourceSummary: "财务台账",
-    evidenceSummary: "合同扫描件、历史结算台账、付款凭证",
-    takeoverCutoffDate: "2026-06-30T00:00:00.000Z",
-    responsibleUserId: "合同部张工",
-    responsibleUserName: "合同部张工",
     reviewComment: "预算和财务已复核历史余额",
-    acceptanceConclusion: "可作为 B 级合同接管依据",
-    submittedAt: "2026-07-03T10:00:00.000Z",
-    confirmedAt: null,
-    historicalBalanceConfirmedAt: null,
-    evidenceChecklist: [],
-    evidenceFiles: [],
-    corrections: [],
-    contractSide: {
-      revision: 1,
-      financeBasisRevision: 1,
-      signedAt: "2026-01-01T00:00:00.000Z",
-      historicalSettledCents: "60000000",
-      zeroSettlementDeclared: false,
-      performanceStatus: "performing",
-      settlementEvidenceSummary: "历史结算台账",
-      settlementEvidenceFileIds: [],
-      paymentTerms: { originalText: "按月结算付款", stages: [] },
-      contractFacts: {
-        contractNo: "HT-TAKEOVER-001",
-        contractName: "E2E 历史材料合同",
-        contractTypeKey: "generic_contract",
-        counterparty: "历史供应商",
-        originalAmountCents: "100000000",
-        settlementCutoffDate: "2026-06-30"
-      },
-      confirmedRevision: null,
-      confirmedByUserName: null,
-      confirmedAt: null,
-      updatedAt: "2026-07-03T10:00:00.000Z"
-    },
-    financeSide: null,
-    appliedCorrections: [],
-    postConfirmationVerification: {
-      statusLabel: "未到核验",
-      summaryText: "主管确认后再核验接管后的业务闭环。",
-      newSettlementCount: 0,
-      paymentRequestCount: 0,
-      paymentExecutionCount: 0,
-      financeRecordCount: 0
-    },
+    createdByName: "合同部张工",
+    canEdit: false,
+    canFinanceReview: false,
+    canReview: true,
     createdAt: "2026-07-03T09:00:00.000Z",
     updatedAt: "2026-07-03T10:00:00.000Z"
+  };
+  const takeoverSnapshot = {
+    takeover: {
+      id: "takeover-1",
+      projectId: "project-1",
+      projectName: "E2E 项目",
+      contractId: "contract-takeover-1",
+      contractVersionId: "contract-version-takeover-1",
+      takeoverStatus: "pending_review",
+      reviewComment: null,
+      historicalSettledYuan: 600000,
+      historicalPaidYuan: 300000,
+      financeConfirmedByName: "财务复核员",
+      financeConfirmedAt: "2026-07-03T09:30:00.000Z",
+      historicalInitialSettlementId: null,
+      submittedAt: "2026-07-03T09:15:00.000Z",
+      confirmedAt: null,
+      createdAt: "2026-07-03T09:00:00.000Z",
+      updatedAt: "2026-07-03T10:00:00.000Z"
+    },
+    contract: {
+      id: "contract-takeover-1",
+      code: "HT-TAKEOVER-001",
+      temporaryCode: null,
+      name: "E2E 历史材料合同",
+      contractTypeKey: "material",
+      counterparty: "历史供应商",
+      companyEntityName: "建工智管公司",
+      source: "historical_takeover"
+    },
+    version: {
+      id: "contract-version-takeover-1",
+      versionNo: 1,
+      status: "draft",
+      draftRevision: 1,
+      amountCents: "100000000",
+      amountYuan: "1000000.00",
+      effectiveAt: null,
+      taxFactsFrozenAt: null
+    },
+    form: {
+      contractName: "E2E 历史材料合同",
+      contractTypeKey: "material",
+      contractRelationship: "outside",
+      contractNo: "HT-TAKEOVER-001",
+      signedAt: "2026-01-01",
+      amountYuan: 1000000,
+      invoiceType: "vat_special",
+      taxRatePercent: 13,
+      partyA: { name: "建工智管公司" },
+      partyB: { name: "历史供应商" },
+      paymentTermsText: "按月结算付款",
+      extraClausesText: ""
+    },
+    notionBill: {
+      numericProtocolVersion: 2,
+      columns: [],
+      rows: [
+        {
+          id: "row-1",
+          itemName: "钢筋",
+          specification: "HRB400E",
+          unit: "吨",
+          quantity: 250,
+          unitPriceYuan: 4000,
+          amountYuan: 1000000,
+          taxRatePercent: 13
+        }
+      ]
+    },
+    signedScans: [
+      {
+        id: "scan-1",
+        fileName: "E2E-历史合同扫描件.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 102400,
+        createdAt: "2026-07-03T09:05:00.000Z"
+      }
+    ],
+    canEdit: false,
+    canFinanceReview: false,
+    canReview: true,
+    readiness: {
+      canSaveDraft: false,
+      canExportBill: true,
+      hasCoreFields: true,
+      hasSignedScans: true,
+      canSubmitReview: false,
+      missingForReview: []
+    }
   };
 
   await page.route("**/api/me/work-items", (route) =>
@@ -426,59 +446,30 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
       body: JSON.stringify([{ id: "project-1", code: "P-001", name: "E2E 项目" }])
     })
   );
-  await page.route("**/api/projects/project-1/contract-takeovers/takeover-1", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify(takeover) })
+  await page.route("**/api/projects/contract-create-options", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([{ id: "project-1", code: "P-001", name: "E2E 项目" }])
+    })
   );
-  await mockRead(page, "/api/projects/project-1/contract-takeovers/takeover-1/handover", {
-    projectId: "project-1",
-    takeoverId: takeover.id,
-    contractId: "contract-takeover-1",
-    takeoverStatus: takeover.takeoverStatus,
-    takeoverLevel: takeover.takeoverLevel,
-    takeoverLevelLabel: "B级",
-    requiresHandover: false,
-    registered: false,
-    revision: null,
-    assignments: [],
-    history: [],
-    actorDuty: null
-  });
+  await page.route("**/api/projects/project-1/operating-profile", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ participatingCompanies: [], constructionEnterprise: null })
+    })
+  );
+  await page.route("**/api/contract-takeovers/simple/takeover-1", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(takeoverSnapshot) })
+  );
   await page.route(
-    "**/api/projects/project-1/contract-takeovers/takeover-1/tax-fact-revisions",
-    (route) =>
-      route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          contractId: "contract-takeover-1",
-          current: {
-            invoiceType: null,
-            taxMode: "single_rate",
-            defaultTaxRatePercent: null,
-            status: "unconfirmed",
-            source: null,
-            confirmationExplanation: null,
-            evidenceFileId: null,
-            revision: 0
-          },
-          rows: [],
-          revisions: []
-        })
-      })
-  );
-  await page.route("**/api/projects/project-1/contract-takeovers", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify([takeover]) })
-  );
-  await page.route("**/api/projects/project-1/contract-takeovers/import-batches", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify([]) })
-  );
-  await page.route("**/api/projects/project-1/contract-takeovers/company-entity-candidates", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify([]) })
+    (url) => url.pathname === "/api/contract-takeovers/simple",
+    (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify([takeoverListItem]) })
   );
   await loginWithMockedAuth(page, ["contract_staff", "contract_director"]);
 
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   const desktopItems = page.locator(".jg-desktop-record-list");
-  const mobileItems = page.locator(".business-mobile-cards");
+  const mobileItems = page.locator(".home-item-cards");
   await expect(mobileItems).toHaveCount(1);
   await expect(mobileItems).toBeHidden();
   await expect(desktopItems.getByText("待复核历史合同")).toBeVisible();
@@ -500,22 +491,19 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await page.getByRole("navigation", { name: "业务导航", exact: true })
     .getByRole("link", { name: "历史合同接管", exact: true }).click();
   await expect(page.getByRole("heading", { name: "历史合同接管" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "新增接管合同" })).toBeVisible();
-  await expect(page.getByText("接管进度概览（只读）")).toBeVisible();
-  await expect(page.getByText("复核确认", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("主管先核对必需资料；缺资料点“退回补充”，齐全后输入当前密码确认")).toBeVisible();
+  await expect(page.getByRole("button", { name: "新建历史合同接管" })).toBeVisible();
+  await expect(page.getByText("极简两步录入 · 财务核对期初 · 主管复核归档")).toBeVisible();
+  await expect(page.getByText("E2E 历史材料合同")).toBeVisible();
 
-  await page.locator(".ledger-panel").getByText("详情", { exact: true }).click();
-  await expect(page.locator(".detail-panel").getByRole("heading", { name: "复核确认" })).toBeVisible();
-  const confirmationSummary = page.locator(".detail-panel .confirmation-summary");
-  await expect(confirmationSummary.getByText("历史累计结算")).toBeVisible();
-  await expect(confirmationSummary.getByText("¥600,000.00", { exact: true })).toBeVisible();
-  await expect(confirmationSummary.getByText("确认后会形成系统期初事实")).toBeVisible();
+  await page.getByRole("button", { name: "去复核", exact: true }).click();
+  await expect(page.getByText("复核归档前核对")).toBeVisible();
+  await expect(page.getByText("财务（财务复核员）已于")).toBeVisible();
+  await expect(page.getByText("¥ 600,000.00 / ¥ 300,000.00")).toBeVisible();
 
-  await page.locator(".detail-panel").getByText("确认合同侧", { exact: true }).click();
-  const confirmDialog = page.locator(".t-dialog").filter({ hasText: "确认合同侧当前修订" });
+  await page.getByRole("button", { name: "复核通过并归档", exact: true }).click();
+  const confirmDialog = page.locator(".t-dialog").filter({ hasText: "复核通过并归档入账" });
   await expect(confirmDialog).toBeVisible();
-  await expect(confirmDialog.getByText("合同主管将确认当前合同事实、历史结算、履约状态、付款条款和结算依据")).toBeVisible();
+  await expect(confirmDialog.getByText("复核通过后将立即分配/确认合同编号、生效合同版本与清单")).toBeVisible();
 });
 
 test("core detail pages expose flow summaries, actions, files, and timelines", async ({ page }) => {
@@ -670,29 +658,30 @@ test("current work notifications stay unread-independent and open the authorized
   })));
   await page.goto("/首页");
   const area = page.getByRole("region", { name: "待办通知" });
-  const toggle = area.getByRole("button", { name: "待办通知，共 1 项" });
+  const initialToggle = area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" });
+  await expect(initialToggle).toBeVisible();
+  await expect(area).toHaveCSS("position", "relative");
+  await initialToggle.click();
   await expect(area.getByText("有 1 项新待办")).toBeVisible();
-  await expect(area).toHaveCSS("position", startsNarrow ? "relative" : "fixed");
-  await toggle.click();
-  await expect(toggle).toBeVisible();
   await expect(area.getByRole("heading", { name: "待我处理" })).toBeVisible();
   if (!startsNarrow) await page.setViewportSize({ width: 390, height: 844 });
   await expect(area).toHaveCSS("position", "relative");
   await area.locator("#work-notices-list").getByRole("link", { name: /CG-E2E-001/ }).click();
   await expect(page).toHaveURL(/%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83/u);
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
-  await expect(toggle).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
   pending = [];
   recentNotices = [];
   await page.reload();
-  await expect(area.getByRole("button", { name: "待办通知，共 0 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 0 项待办" })).toBeVisible();
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
 
   pending = Array.from({ length: 102 }, (_, index) => ({ ...item, id: `approval:queued-${index}`, businessCode: `CG-QUEUE-${index}` }));
   recentNotices = pending.slice(0, 10);
   await page.clock.fastForward(31_000);
+  await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
   await area.getByRole("button", { name: "关闭提示" }).click();
-  await area.getByRole("button", { name: "待办通知，共 102 项" }).click();
+  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
   await area.getByRole("button", { name: "下一页" }).click();
   await expect(area.getByText("第 2 页")).toBeVisible();
   await expect(area.getByRole("link", { name: /CG-QUEUE-30$/ })).toBeVisible();
@@ -704,14 +693,14 @@ test("current work notifications stay unread-independent and open the authorized
   await expect(area.getByText("有 1 项新待办")).toBeVisible();
   await expect(area.getByRole("link", { name: /CG-NEW-PAGE$/ })).toBeVisible();
   await expect(area.getByText("第 2 页")).toBeVisible();
-  await expect(area.getByRole("button", { name: "待办通知，共 103 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 103 项待办，1 项新待办" })).toBeVisible();
   await area.getByRole("button", { name: "关闭提示" }).click();
   await page.clock.fastForward(31_000);
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
   pending = pending.filter(row => row.id !== latest.id);
   recentNotices = pending.slice(0, 10);
   await page.clock.fastForward(31_000);
-  await expect(area.getByRole("button", { name: "待办通知，共 102 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
   await expect(area.getByRole("link", { name: /CG-NEW-PAGE$/ })).toHaveCount(0);
 
   const reviewId = "independent:no_invoice:receipt-1";
@@ -726,7 +715,7 @@ test("current work notifications stay unread-independent and open the authorized
   await page.clock.fastForward(31_000);
   await area.getByRole("link", { name: /RC-1$/ }).click();
   await expect(page.getByRole("region", { name: "完整审批进度" }).getByText("无票据确认", { exact: false })).toBeVisible();
-  await expect(area.getByRole("button", { name: "待办通知，共 102 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
 });
 
 test("settlement duty SMS shows manual retry only after an explicit failure", async ({ page }) => {
@@ -803,9 +792,10 @@ test("versioned work notices report bursts and old assignments across pages", as
   });
   await page.goto("/首页");
   const area = page.getByRole("region", { name: "待办通知" });
+  await area.getByRole("button", { name: "消息，共 102 项待办，10 项新待办" }).click();
   await area.getByRole("button", { name: "关闭提示" }).click();
   expect(keyRequests).toBe(2);
-  await area.getByRole("button", { name: "待办通知，共 102 项" }).click();
+  await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
   await area.getByRole("button", { name: "下一页" }).click();
   await expect(area.getByText("第 2 页")).toBeVisible();
   expect(keyRequests).toBe(2);
@@ -815,7 +805,7 @@ test("versioned work notices report bursts and old assignments across pages", as
   await page.clock.fastForward(31_000);
   await expect(area.getByText("有 14 项新待办")).toBeVisible();
   await expect(area.getByText("第 2 页")).toBeVisible();
-  await expect(area.getByRole("button", { name: "待办通知，共 116 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 116 项待办，14 项新待办" })).toBeVisible();
   expect(detailRequests).toBe(0);
   await area.getByRole("button", { name: "关闭提示" }).click();
   await page.clock.fastForward(31_000);
@@ -832,7 +822,7 @@ test("versioned work notices report bursts and old assignments across pages", as
   pending = pending.filter(item => item !== oldAssigned);
   version = "d".repeat(64);
   await page.clock.fastForward(31_000);
-  await expect(area.getByRole("button", { name: "待办通知，共 116 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 116 项待办" })).toBeVisible();
   await expect(area.getByRole("link", { name: /CG-INDEX-117$/u })).toHaveCount(0);
 
   // A different account on the same browser must see an event it has not seen.
@@ -852,18 +842,21 @@ test("versioned work notices report bursts and old assignments across pages", as
   await page.reload();
   await expect(area).toHaveCSS("position", "relative");
   await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-second-access");
+  await area.getByRole("button", { name: "消息，共 1 项待办，1 项新待办" }).click();
   await expect(area.getByText("有 1 项新待办")).toBeVisible();
   await expect(area.getByRole("link", { name: /CG-INDEX-1$/u })).toBeVisible();
   await area.getByRole("button", { name: "关闭提示" }).click();
   await page.reload();
-  await expect(area.getByRole("button", { name: "待办通知，共 1 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
+  await area.getByRole("button", { name: "消息，共 1 项待办" }).click();
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
 
   pending = [makeItem(1), makeItem(2)];
   await page.evaluate(session => localStorage.setItem("jiangkong-web-admin-auth", session), firstAccount);
   await page.reload();
-  await expect(area.getByRole("button", { name: "待办通知，共 2 项" })).toBeVisible();
+  await expect(area.getByRole("button", { name: "消息，共 2 项待办" })).toBeVisible();
   await expect.poll(() => workItemsAuthorization).toBe("Bearer mock-notice-index-access");
+  await area.getByRole("button", { name: "消息，共 2 项待办" }).click();
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
 });
 
@@ -968,6 +961,7 @@ test("contract detail retries one current duty while preserving the other notice
   await loginWithMockedAuth(page, ["contract_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/合同管理/HT-E2E-001");
+  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
   const panel = page.getByRole("region", { name: "合同待办短信" });
   await expect(panel.getByRole("listitem")).toHaveCount(4);
   await expect(panel.getByRole("button", { name: "重新发送" })).toHaveCount(1);

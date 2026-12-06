@@ -410,7 +410,7 @@ jobs:
 
       - name: Install browser runtime
         if: github.event_name != 'pull_request'
-        run: pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium
+        run: pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium webkit
 
       - name: Verify P0 browser smoke
         if: github.event_name != 'pull_request'
