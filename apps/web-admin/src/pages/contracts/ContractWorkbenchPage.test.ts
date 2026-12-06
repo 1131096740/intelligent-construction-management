@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContractRichBodyDocument } from "../../api/contract-workbench.api";
 import type { SimpleContractFile, SimpleContractForm, SimpleContractWorkbench } from "../../api/simple-contract-workbench.api";
 import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
-import { emptyNotionBill } from "./workbench/notion-bill.utils";
+import { emptyNotionBill, priceBill } from "./workbench/notion-bill.utils";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(), fetch: vi.fn(), save: vi.fn(), generate: vi.fn(), submit: vi.fn(), upload: vi.fn(),
@@ -169,8 +169,10 @@ describe("ContractWorkbenchPage state", () => {
     route.params = { contractId: "c1" };
     route.query = { versionId: "v1" };
     const original = workbench({ counterpartyScans: [scan], qualificationFiles: [qualification] });
-    original.notionBill.rows.push({ id: "row", cells: { name: "钢材", quantity: 2, unitPrice: 2, amount: 4 } });
-    original.notionBill.totalAmountYuan = 4;
+    original.notionBill = priceBill({ ...emptyNotionBill(), rows: [
+      { id: "row", cells: { name: "钢材", quantity: 2, unitPriceInclTax: 2, taxRate: 13 } }
+    ] });
+    original.form.amountYuan = 4;
     original.version.status = status;
     const saved = { ...original, version: { ...original.version, status: "draft", draftRevision: 3 },
       readiness: { ...original.readiness, hasCounterpartyScan: true, canSubmitApproval: true, missingForApproval: [] } };
@@ -190,14 +192,30 @@ describe("ContractWorkbenchPage state", () => {
     expect(mocks.push).toHaveBeenCalledWith({ path: "/合同管理/c1", query: { versionId: "v1" } });
   });
 
+  it("syncs bill totals and a single tax rate, and preserves the selectable default with mixed rates", async () => {
+    const page = await mount();
+    page.form.value.amountYuan = 42;
+    page.form.value.taxRatePercent = "6";
+    const row = { id: "steel", cells: { quantity: 100, taxRate: 13, unitPriceInclTax: 113 } };
+    page.notionBill.value = priceBill({ ...emptyNotionBill(), rows: [row] });
+    expect(page.form.value).toMatchObject({ amountYuan: 11300, taxRatePercent: "13" });
+    expect(page.notionBill.value).toMatchObject({ totalAmountExclTaxYuan: 10000, totalTaxAmountYuan: 1300 });
+    page.notionBill.value = priceBill({ ...emptyNotionBill(), rows: [row, {
+      id: "cement", priceInputMode: "excl", cells: { quantity: 1, taxRate: 9, unitPriceExclTax: 100 }
+    }] });
+    expect(page.form.value).toMatchObject({ amountYuan: 11409, taxRatePercent: "13" });
+    expect(page.notionBill.value).toMatchObject({ totalAmountExclTaxYuan: 10100, totalTaxAmountYuan: 1309 });
+    page.form.value.taxRatePercent = "9";
+    page.notionBill.value = emptyNotionBill();
+    page.form.value.amountYuan = 25;
+    expect(page.form.value).toMatchObject({ amountYuan: 25, taxRatePercent: "9" });
+  });
+
   it("requires a saved body and persisted scans while qualifications are optional", async () => {
     route.params = { contractId: "v1" };
     const saved = workbench();
     mocks.fetch.mockResolvedValue(saved);
     const page = await mount();
-    page.syncAmount(200);
-    expect(page.form.value.amountYuan).toBe(200);
-    page.form.value.amountYuan = saved.form.amountYuan;
     await page.submit();
     expect(mocks.submit).not.toHaveBeenCalled();
     page.counterpartyScans.value = [scan];

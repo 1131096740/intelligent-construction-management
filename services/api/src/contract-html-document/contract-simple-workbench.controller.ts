@@ -77,7 +77,7 @@ export class ContractSimpleWorkbenchController {
   async exportBill(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser, @Body() raw: unknown) {
     const snapshot = await this.workbench.get(id, user.id);
     const body = recordValue(raw);
-    const bill = body.notionBill === undefined ? snapshot.notionBill : normalizeNotionBill(body.notionBill);
+    const bill = body.notionBill === undefined ? snapshot.notionBill : normalizeNotionBill(body.notionBill, snapshot.form.taxRatePercent);
     const name = Array.from((simpleText(body.contractName) || snapshot.form.contractName)
       .replace(/[<>:"/\\|?*\p{Control}\p{Format}\p{Surrogate}]/gu, " ")).slice(0, 100).join("");
     return new StreamableFile(await exportSimpleBill(bill), {

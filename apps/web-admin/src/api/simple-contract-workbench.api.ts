@@ -5,25 +5,9 @@ import type {
 } from "./contract-workbench.api";
 import { formatApiErrorMessage } from "./error-message";
 
-export interface NotionBillColumn {
-  id: string;
-  name: string;
-  type: "text" | "number" | "select" | "multi_select";
-  options?: string[];
-  width?: number;
-  locked?: boolean;
-  systemKey?: "name" | "spec" | "unit" | "quantity" | "unitPrice" | "amount" | "remark";
-}
-export interface NotionBillRow {
-  id: string;
-  cells: Record<string, string | number | string[]>;
-  amountManual?: boolean;
-}
-export interface NotionBillDocument {
-  columns: NotionBillColumn[];
-  rows: NotionBillRow[];
-  totalAmountYuan: number;
-}
+import type { NotionBillDocument } from "@jiangkong/shared-domain";
+export type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "@jiangkong/shared-domain";
+
 export interface SimpleContractParty {
   companyId?: string | null;
   name: string;

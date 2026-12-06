@@ -272,6 +272,9 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(th) { background: var(--jg-contract-desk); text-align: left; }
 .word-paper :deep(td p),
 .word-paper :deep(th p) { margin: 0; }
+.word-paper :deep(.notion-bill-table) { font-size: 9pt; line-height: 1.35; }
+.word-paper :deep(.notion-bill-table th),
+.word-paper :deep(.notion-bill-table td) { padding: var(--jg-space-xs); }
 .word-paper :deep(.signature-table td) { height: 32mm; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-border); margin: var(--jg-space-md) 0; }

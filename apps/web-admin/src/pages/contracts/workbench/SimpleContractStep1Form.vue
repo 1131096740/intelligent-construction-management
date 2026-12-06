@@ -125,27 +125,53 @@
       :bordered="true"
     >
       <div class="fields">
-        <label class="full">合同总金额（元）
-          <t-input-number
-            :model-value="form.amountYuan ?? undefined"
-            :disabled="disabled"
-            :min="0"
-            :decimal-places="2"
-            theme="normal"
-            placeholder="填写合同总金额"
-            @change="(value: unknown) => form.amountYuan = typeof value === 'number' && Number.isFinite(value) ? value : null"
-          />
+        <div class="full amount-field">
+          <label>合同总金额（含税）
+            <t-input-number
+              :model-value="form.amountYuan ?? undefined"
+              :disabled="disabled"
+              :readonly="billPriced"
+              :min="0"
+              :decimal-places="2"
+              theme="normal"
+              placeholder="填写合同总金额"
+              @change="(value: unknown) => !billPriced && (form.amountYuan = typeof value === 'number' && Number.isFinite(value) ? value : null)"
+            />
+          </label>
           <span
             v-if="form.amountYuan !== null"
             class="supporting"
-          >{{ capitalAmount }} </span>
-        </label>
+          >人民币大写 {{ capitalAmount }}</span>
+          <t-tag
+            v-if="billPriced"
+            size="small"
+            theme="primary"
+            variant="light"
+          >已随清单自动汇总</t-tag>
+        </div>
+        <dl
+          v-if="billPriced"
+          class="bill-tax-totals full"
+        >
+          <div>
+            <dt>不含税总金额</dt>
+            <dd>¥ {{ formatNotionBillMoney(bill.totalAmountExclTaxYuan) }}</dd>
+          </div>
+          <div>
+            <dt>税金合计</dt>
+            <dd>¥ {{ formatNotionBillMoney(bill.totalTaxAmountYuan) }}</dd>
+          </div>
+        </dl>
         <label>税率 <t-select
           v-model="form.taxRatePercent"
           :options="taxRates"
-          :disabled="disabled"
+          :disabled="disabled || billRates.length === 1"
           clearable
         /></label>
+        <p
+          v-if="billRates.length > 1"
+          class="supporting full"
+        >清单包含多档税率：{{ billRates.map(rate => `${rate}%`).join('、') }}</p>
         <label>发票类型
           <t-select
             v-model="form.invoiceType"
@@ -221,7 +247,7 @@
       <NotionBillTable
         v-model="bill"
         :disabled="disabled"
-        @sync-total="$emit('sync-total', $event)"
+        :default-tax-rate="form.taxRatePercent"
         @import="$emit('import-bill', $event)"
         @export="$emit('export-bill')"
       />
@@ -261,6 +287,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
 import { MessagePlugin } from "tdesign-vue-next";
 import { searchSimpleContractCompanies, type NotionBillDocument, type SimpleContractFile, type SimpleContractForm } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
@@ -279,7 +306,6 @@ const props = defineProps<{
 }>();
 defineEmits<{
   "scope-change": [project: string, relationship: SimpleContractForm["contractRelationship"]];
-  "sync-total": [total: number];
   "import-bill": [file: File];
   "export-bill": [];
   upload: [files: File[]];
@@ -290,7 +316,14 @@ const bill = defineModel<NotionBillDocument>("bill", { required: true });
 const relationships = [
   { label: "表内我方签约", value: "in_ledger" }, { label: "向上签约", value: "upward" }, { label: "关联挂靠", value: "affiliate" }
 ];
-const taxRates = [1, 3, 6, 9, 13, 0].map(rate => ({ label: rate ? `${rate}%` : "0% 免税", value: String(rate) }));
+const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
+const billRates = computed(() => notionBillTaxRates(bill.value));
+const taxRates = computed(() => {
+  const current = readBillTaxRate(form.value.taxRatePercent);
+  const rates = new Set<number>(notionBillTaxPresets);
+  if (current !== undefined) rates.add(current);
+  return [...rates].map(rate => ({ label: rate ? `${rate}%` : "0% 免税", value: String(rate) }));
+});
 const invoiceTypes = ["增值税专用发票", "增值税普通发票", "无票"].map(value => ({ value, label: value }));
 const pricingModes = ["固定单价", "固定总价", "暂定总价"].map(value => ({ value, label: value }));
 const dates = [
@@ -332,11 +365,15 @@ onBeforeUnmount(() => { searchSequence++; clearTimeout(searchTimer); });
 
 function chooseCompany(value: unknown) {
   const company = companies.value.find(item => item.value === value);
-  if (company) form.value.partyB = { ...form.value.partyB, name: company.label, companyId: company.value };
+  if (!company || props.disabled) return;
+  editParty("partyB", company.label);
+  form.value.partyB.companyId = company.value;
 }
 
 function editParty(key: "partyA" | "partyB", name: string) {
-  if (!props.disabled && name !== form.value[key].name) form.value[key] = { ...form.value[key], name, companyId: null };
+  if (props.disabled || name === form.value[key].name) return;
+  const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value[key];
+  form.value[key] = { name, companyId: null, contactName, contactPhone, bankName, bankAccountName, bankAccountNo };
 }
 
 const digits = "零壹贰叁肆伍陆柒捌玖";
@@ -376,6 +413,10 @@ const capitalAmount = computed(() => {
 label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); }
 label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
 .supporting { color: var(--jg-color-brand); }
+.amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
+.amount-field label { width: 100%; }
+.bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-md); margin: 0; }
+.bill-tax-totals dd { margin: 0; font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
 @media (max-width: 960px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
 </style>

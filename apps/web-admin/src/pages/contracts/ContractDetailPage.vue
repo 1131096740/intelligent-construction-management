@@ -258,10 +258,18 @@
                     {{ option }}
                   </t-tag>
                 </t-space>
-                <span v-else>{{ row.cells[column.source.id] ?? '—' }}</span>
+                <span v-else>{{ formatNotionBillCell(column.source, row.cells[column.source.id]) || '—' }}</span>
               </template>
               <template #footerSummary>
-                <strong>清单合计 {{ formatContractDetailYuan(contractDetail.notionBill.totalAmountYuan) }}</strong>
+                <t-space
+                  size="small"
+                  break-line
+                >
+                  <strong
+                    v-for="total in billTotals"
+                    :key="total.label"
+                  >{{ total.label }} {{ total.value }}</strong>
+                </t-space>
               </template>
             </t-table>
           </div>
@@ -1261,6 +1269,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import type { ContractSigningCompletion } from "./use-contract-signed-archive";
 import EffectiveContractTaxFacts from "./EffectiveContractTaxFacts.vue";
 import SignedContractChanges from "./SignedContractChanges.vue";
@@ -1942,9 +1951,20 @@ const contractRelationship = computed(() =>
   simpleContractRelationshipLabel(contractDetail.value?.simpleForm?.contractRelationship) ||
   contractDetailMetaView.value.find(item => item.label === "合同分类")?.value
 );
-const contractSummary = computed(() => contractDetail.value?.simpleForm
-  ? simpleContractSummary(contractDetail.value.simpleForm)
-  : null);
+const billTotals = computed(() => {
+  const bill = contractDetail.value?.notionBill;
+  if (!bill?.rows.length) return [];
+  return [
+    ["不含税合价合计", bill.totalAmountExclTaxYuan],
+    ["税金合计", bill.totalTaxAmountYuan],
+    ["含税合价合计", bill.totalAmountInclTaxYuan ?? bill.totalAmountYuan]
+  ].flatMap(([label, amount]) => typeof amount === "number" ? [{ label: String(label), value: formatContractDetailYuan(amount) }] : []);
+});
+const contractSummary = computed(() => {
+  if (!contractDetail.value?.simpleForm) return null;
+  const summary = simpleContractSummary(contractDetail.value.simpleForm);
+  return { ...summary, terms: [...summary.terms, ...billTotals.value] };
+});
 const contractDetailVersionStatus = computed(() => {
   const versionLabel = contractDetailMetaView.value.find(item => item.label === "当前版本")?.value;
   return contractDetail.value?.richBodyLifecycle?.status ??

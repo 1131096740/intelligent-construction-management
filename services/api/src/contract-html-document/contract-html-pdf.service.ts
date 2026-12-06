@@ -60,6 +60,16 @@ function printDocument(html: string, fontFace: string) {
     .bill-table { font-size: 9.5pt; }
     .info-table tr > :first-child { width: 28%; }
     .bill-table tr > :first-child { width: 9%; }
+    .notion-bill-table { font-size: 9pt; line-height: 1.35; }
+    .notion-bill-table th, .notion-bill-table td { padding: 1mm; overflow-wrap: anywhere; }
+    .notion-bill-table tr > :first-child { width: auto; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :first-child { width: 12%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(2),
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(11) { width: 9%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(3) { width: 4%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(4), :nth-child(5)) { width: 6%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(6), :nth-child(7)) { width: 10.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(8), :nth-child(9), :nth-child(10)) { width: 11%; }
     .signature-table { break-inside: avoid; }
     .signature-table td { width: 50%; height: 32mm; padding: 3mm; }
     .signature-table p { margin-bottom: 4mm; }

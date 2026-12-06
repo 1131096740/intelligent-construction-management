@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type Contract, type ContractVersion } from "@prisma/client";
-import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { chinaDateOnly, hasBillPrice, notionBillTaxRates } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractReadService } from "../contract/contract-read.service";
@@ -43,9 +43,17 @@ function parseFormInput(input: unknown) {
     throw new BadRequestException("合同表单格式不正确");
   }
   return {
-    body, rawForm: { ...body, ...recordValue(body.form) },
-    notionBill: body.notionBill === undefined ? undefined : normalizeNotionBill(body.notionBill)
+    body, rawForm: { ...body, ...recordValue(body.form) }
   };
+}
+
+function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
+  if (bill.rows.some(hasBillPrice)) {
+    const amount = bill.totalAmountInclTaxYuan;
+    form.amountYuan = amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
+  }
+  const rates = notionBillTaxRates(bill);
+  if (rates.length === 1) form.taxRatePercent = String(rates[0]);
 }
 
 function workbenchReadiness(projectId: string, editable: boolean, data: Awaited<ReturnType<typeof readSimpleWorkbenchData>>) {
@@ -78,7 +86,7 @@ export class ContractSimpleWorkbenchService {
   ) {}
 
   async create(actor: string, input: unknown) {
-    const { body, rawForm, notionBill } = parseFormInput(input);
+    const { body, rawForm } = parseFormInput(input);
     const projectId = simpleText(body.projectId);
     const originalContractId = simpleText(body.originalContractId);
     if (!projectId || !simpleText(rawForm.contractName)) throw new BadRequestException("请选择项目并填写合同名称");
@@ -98,6 +106,8 @@ export class ContractSimpleWorkbenchService {
           }, original?.form);
           if (!original && rawForm.partyA === undefined) form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
           form.contractRelationship ??= "in_ledger";
+          const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
+          syncBillTerms(form, notionBill);
           await this.assertAvailableCode(tx, form.contractNo);
           const { contractValues, versionValues, companySelection } = await this.draftValues(tx, projectId, form);
           const contract = await tx.contract.create({ data: { ...contractValues, projectId, ownerUserId: actor } });
@@ -105,7 +115,7 @@ export class ContractSimpleWorkbenchService {
             data: {
               ...versionValues, contractId: contract.id, versionNo: 1, changeType: "original", status: "draft",
               draftRevision: 1, templateSnapshot: {}, clauseSnapshot: [],
-              draftData: this.mergeDraft({}, form, notionBill ?? normalizeNotionBill(null), {
+              draftData: this.mergeDraft({}, form, notionBill, {
                 [QUALIFICATION_FILES_KEY]: [], [SIMPLE_SCAN_FILES_KEY]: [],
                 ...(original ? { simpleOriginalContract: { id: originalContractId, versionId: original.versionId,
                   name: original.form.contractName, code: original.form.contractNo } } : {})
@@ -136,7 +146,7 @@ export class ContractSimpleWorkbenchService {
   }
 
   async save(id: string, actor: string, input: unknown) {
-    const { rawForm, notionBill } = parseFormInput(input);
+    const { body, rawForm } = parseFormInput(input);
     try {
       return await this.prisma.$transaction(async tx => {
         const { contract, version } = await this.lockEditable(tx, id, actor);
@@ -147,13 +157,17 @@ export class ContractSimpleWorkbenchService {
         form.contractRelationship ??= "in_ledger";
         const derived = version.changeType !== "original";
         if (!derived && form.contractNo !== contract.code) await this.assertAvailableCode(tx, form.contractNo, contract.id);
-        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, contract.projectId, form);
         const draft = recordValue(version.draftData);
+        const notionBill = body.notionBill === undefined
+          ? normalizeNotionBill(draft[NOTION_BILL_KEY], current.taxRatePercent)
+          : normalizeNotionBill(body.notionBill, form.taxRatePercent);
+        if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
+        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, contract.projectId, form);
         const updatedContract = derived ? contract : await tx.contract.update({ where: { id: contract.id }, data: contractValues });
         const updatedVersion = await tx.contractVersion.update({
           where: { id }, data: {
             ...versionValues, status: "draft", draftRevision: { increment: 1 },
-            draftData: this.mergeDraft(draft, form, notionBill ?? normalizeNotionBill(draft[NOTION_BILL_KEY]), {}, companySelection)
+            draftData: this.mergeDraft(draft, form, notionBill, {}, companySelection)
           }
         });
         await this.syncParties(tx, id, form);

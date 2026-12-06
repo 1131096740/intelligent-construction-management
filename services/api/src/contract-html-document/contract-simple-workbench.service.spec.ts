@@ -1,4 +1,6 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
+import * as ExcelJS from "exceljs";
+import { Readable } from "node:stream";
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { ContractV2SubmissionService } from "../contract/contract-v2-submission.service";
@@ -184,20 +186,72 @@ it("锁定系统列、规范自定义列和手工金额，重新计算总计", (
     rows: [...tagBill.rows, { id: "row", cells: { name: "运费", quantity: 9, unitPrice: 9, amount: "7.235" }, amountManual: true }],
     totalAmountYuan: 999
   });
-  expect(value.columns).toHaveLength(8);
-  expect(value.columns.slice(0, 7).every(column => column.locked)).toBe(true);
-  expect(value.rows.map(row => row.cells.amount)).toEqual([12.25, 7.24]);
+  expect(value.columns).toHaveLength(12);
+  expect(value.columns.slice(0, 11).every(column => column.locked)).toBe(true);
+  expect(value.rows.map(row => row.cells.amountInclTax)).toEqual([12.25, 7.24]);
   expect(value.rows.map(row => row.id)).toEqual(["row", "row-2"]);
   expect(value.totalAmountYuan).toBe(19.49);
   expect(normalizeNotionBill(value)).toEqual(value);
 });
 
-it("导入带 BOM 和引号的 CSV，导出 XLSX 再读回清单、自定义文本及手工金额", async () => {
-  const csv = Buffer.from('\uFEFF品名,规格,单位,数量,单价,合价,备注,自定义\r\n"钢材,普通",规格一,套,2,5,9.25,,"两项"\r\n');
+it.each([
+  ["incl", "unitPriceInclTax", 113, 10366.97, 933.03, 11300],
+  ["excl", "unitPriceExclTax", 100, 10000, 900, 10900]
+] as const)("保存及重算 %s 输入模式、三项小计和合同价税", async (priceInputMode, priceKey, price, net, tax, gross) => {
+  const { workbench, version } = fixture();
+  const cells = { quantity: 100, taxRate: 13, [priceKey]: price };
+  const draft = await workbench.create(actor, { ...minimal, notionBill: { rows: [{ id: "row", cells, priceInputMode }] } });
+  expect(draft.form).toMatchObject({ amountYuan: 11300, taxRatePercent: "13" });
+  expect(draft.notionBill.rows[0].cells).toMatchObject({
+    unitPriceExclTax: 100, unitPriceInclTax: 113, amountExclTax: 10000, taxAmount: 1300, amountInclTax: 11300
+  });
+  const edited = await workbench.save(versionId, actor, { notionBill: {
+    ...draft.notionBill, rows: [{ ...draft.notionBill.rows[0], cells: { ...draft.notionBill.rows[0].cells, taxRate: 9 } }]
+  } });
+  expect(edited.form).toMatchObject({ amountYuan: gross, taxRatePercent: "9" });
+  expect(version.amountCents).toBe(BigInt(gross * 100));
+  expect(edited.notionBill.rows[0]).toMatchObject({ priceInputMode, cells: {
+    [priceKey]: price, amountExclTax: net, taxAmount: tax, amountInclTax: gross
+  } });
+  expect(edited.notionBill).toMatchObject({
+    totalAmountExclTaxYuan: net, totalTaxAmountYuan: tax, totalAmountInclTaxYuan: gross, totalAmountYuan: gross
+  });
+  expect(net + tax).toBe(gross);
+});
+
+it("读取旧草稿时保留含税金额、手工金额和自定义列，并使用合同税率", () => {
+  const value = normalizeNotionBill({
+    columns: [{ id: "u", systemKey: "unitPrice" }, { id: "a", systemKey: "amount" },
+      { id: "taxRate", name: "旧自定义列", type: "text" }],
+    rows: [{ id: "auto", cells: { quantity: 100, u: 113, a: 11300, taxRate: "保留" } },
+      { id: "manual", amountManual: true, cells: { a: 113 } }]
+  }, "13");
+  expect(value.rows[0]).toMatchObject({ priceInputMode: "incl", cells: {
+    unitPriceInclTax: 113, unitPriceExclTax: 100, amountInclTax: 11300, amountExclTax: 10000, taxAmount: 1300, taxRate: 13
+  } });
+  const custom = value.columns.find(column => column.name === "旧自定义列")!;
+  expect(value.rows[0].cells[custom.id]).toBe("保留");
+  expect(value.rows[1]).toMatchObject({ amountManual: true, cells: { amountInclTax: 113, amountExclTax: 100, taxAmount: 13 } });
+  expect(normalizeNotionBill(value)).toEqual(value);
+});
+
+it("导入正式与旧版 CSV，导出 XLSX 的十一列及对齐的三项合计可以回读", async () => {
+  const csv = Buffer.from('﻿品名,规格,单位,数量,税率,不含税单价,含税单价,不含税金额,税金,含税金额,备注,自定义\r\n"钢材,普通",规格一,套,100,13%,100,113,10000,1300,11300,验收,"两项"\r\n');
   const imported = await importSimpleBill(upload(csv, "合同清单.csv", "text/csv"));
-  expect(imported.rows[0]).toMatchObject({ amountManual: true, cells: { name: "钢材,普通", amount: 9.25, "import-8": "两项" } });
-  const result = await importSimpleBill(upload(await exportSimpleBill(imported), "合同清单.xlsx"));
-  expect(result).toEqual(imported);
+  expect(imported.columns.slice(0, 11).map(column => column.name)).toEqual([
+    "名称", "规格型号", "单位", "数量", "税率(%)", "不含税单价(元)", "含税单价(元)",
+    "不含税合价(元)", "税金(元)", "含税合价(元)", "备注"
+  ]);
+  expect(imported.rows[0].cells).toMatchObject({ name: "钢材,普通", taxRate: 13, "import-12": "两项" });
+  const xlsx = await exportSimpleBill(imported);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.read(Readable.from([xlsx]));
+  const totals = workbook.worksheets[0].getRow(3);
+  expect([1, 8, 9, 10].map(column => totals.getCell(column).value)).toEqual(["合计", 10000, 1300, 11300]);
+  expect(totals.font?.bold).toBe(true);
+  expect(await importSimpleBill(upload(xlsx, "合同清单.xlsx"))).toEqual(imported);
+  const legacy = await importSimpleBill(upload(Buffer.from("品名,数量,单价,金额\n钢材,2,5,9.25"), "旧清单.csv"));
+  expect(legacy.rows[0]).toMatchObject({ amountManual: true, cells: { unitPriceInclTax: 5, amountInclTax: 9.25 } });
   await expect(importSimpleBill(upload(Buffer.from("not excel"), "bad.xlsx"))).rejects.toThrow("无法读取合同清单");
 });
 

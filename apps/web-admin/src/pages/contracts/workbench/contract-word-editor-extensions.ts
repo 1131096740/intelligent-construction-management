@@ -7,7 +7,7 @@ import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { TableRow } from "@tiptap/extension-table-row";
 
-const layoutClasses = ["signature-table", "info-table", "bill-table", "contract-title", "contract-meta"];
+const layoutClasses = ["signature-table", "info-table", "bill-table", "notion-bill-table", "contract-title", "contract-meta"];
 const layoutStyles = {
   "text-indent": /^(?:0|\d{1,2}(?:\.\d{1,2})?(?:em|px|pt|mm))$/u,
   width: /^(?:0|\d{1,4}(?:\.\d{1,2})?(?:px|pt|mm|%))$/u,

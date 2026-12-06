@@ -1,33 +1,22 @@
 import { createHash } from "node:crypto";
-import { Prisma, type Contract, type ContractPartySnapshot, type ContractVersion } from "@prisma/client";
+import type { Contract, ContractPartySnapshot, ContractVersion } from "@prisma/client";
 import {
   isContractHtmlTemplateKey, recordValue, type ContractHtmlTemplateKey
 } from "./contract-html-document.types";
 
-export type NotionBillColumnType = "text" | "number" | "select" | "multi_select";
-export type NotionBillSystemKey = "name" | "spec" | "unit" | "quantity" | "unitPrice" | "amount" | "remark";
-export interface NotionBillColumn {
-  id: string;
-  name: string;
-  type: NotionBillColumnType;
-  options?: string[];
-  width?: number;
-  locked?: boolean;
-  systemKey?: NotionBillSystemKey;
-}
-export interface NotionBillRow {
-  id: string;
-  cells: Record<string, string | number | string[]>;
-  amountManual?: boolean;
-}
-export interface NotionBillDocument {
-  columns: NotionBillColumn[];
-  rows: NotionBillRow[];
-  totalAmountYuan: number;
-}
+import type { NotionBillDocument } from "@jiangkong/shared-domain";
+export { defaultNotionBillDocument, normalizeNotionBill } from "@jiangkong/shared-domain";
+export type { NotionBillDocument, NotionBillSystemKey } from "@jiangkong/shared-domain";
+
 export interface SimpleContractPartyInput {
   companyId?: string | null;
   name: string;
+  unifiedSocialCreditCode?: string;
+  legalRepresentative?: string;
+  authorizedAgentName?: string;
+  address?: string;
+  paymentBank?: string;
+  paymentAccount?: string;
   contactName?: string;
   contactPhone?: string;
   bankName?: string;
@@ -61,14 +50,10 @@ export const QUALIFICATION_FILES_KEY = "simpleQualificationFileIds";
 export const SIMPLE_SCAN_FILES_KEY = "richCounterpartySignedFileIds";
 export const SIMPLE_EDITABLE_STATUSES = ["draft", "rejected", "withdrawn"];
 
-const systemColumns: readonly [NotionBillSystemKey, string, NotionBillColumnType][] = [
-  ["name", "名称", "text"], ["spec", "规格型号", "text"], ["unit", "单位", "text"],
-  ["quantity", "数量", "number"], ["unitPrice", "单价(元)", "number"],
-  ["amount", "金额(元)", "number"], ["remark", "备注", "text"]
-];
-const columnTypes = new Set(["text", "number", "select", "multi_select"]);
-const invalidIds = new Set(["__proto__", "prototype", "constructor"]);
-const partyFields = ["contactName", "contactPhone", "bankName", "bankAccountName", "bankAccountNo"] as const;
+const partyFields = [
+  "unifiedSocialCreditCode", "legalRepresentative", "authorizedAgentName", "address", "paymentBank", "paymentAccount",
+  "contactName", "contactPhone", "bankName", "bankAccountName", "bankAccountNo"
+] as const;
 const formFields = [
   "taxRatePercent", "invoiceType", "pricingMode", "signDate", "startDate", "endDate",
   "deliveryLocation", "qualityRequirement", "settlementMethod", "paymentTermsText", "extraClausesText"
@@ -78,88 +63,10 @@ export function simpleText(value: unknown) {
   return typeof value === "string" ? value.trim().replace(/\r\n?/gu, "\n") : "";
 }
 
-export function defaultNotionBillDocument(): NotionBillDocument {
-  return {
-    columns: systemColumns.map(([id, name, type]) => ({ id, name, type, systemKey: id, locked: true })),
-    rows: [], totalAmountYuan: 0
-  };
-}
-
 function finiteNumber(value: unknown): number | undefined {
   if (typeof value !== "number" && !(typeof value === "string" && /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(value.trim()))) return;
   const number = Number(value);
   return Number.isFinite(number) ? number : undefined;
-}
-
-export function notionBillAmountCents(value: number, unitPrice = 1) {
-  const cents = new Prisma.Decimal(value).times(unitPrice).times(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber();
-  return Number.isSafeInteger(cents) ? cents : 0;
-}
-
-function normalizeCell(value: unknown, type: NotionBillColumnType) {
-  if (type === "number") return finiteNumber(value);
-  if (type === "multi_select") return Array.isArray(value) ? [...new Set(value.map(simpleText).filter(Boolean))] : undefined;
-  if (typeof value === "string" || typeof value === "number" && Number.isFinite(value)) return String(value).trim();
-}
-
-function uniqueId(preferred: string, base: string, used: Set<string>) {
-  let id = preferred && !invalidIds.has(preferred) && !used.has(preferred) ? preferred : base;
-  for (let suffix = 2; used.has(id); suffix++) id = `${base}-${suffix}`;
-  used.add(id);
-  return id;
-}
-
-export function normalizeNotionBill(input: unknown): NotionBillDocument {
-  const raw = recordValue(input);
-  const rawColumns = Array.isArray(raw.columns) ? raw.columns.map(recordValue) : [];
-  const claimed = new Set<string>();
-  const used = new Set(systemColumns.map(([id]) => String(id)));
-  const bindings = defaultNotionBillDocument().columns.map(column => {
-    const incoming = rawColumns.find(item => !claimed.has(simpleText(item.id)) &&
-      (item.systemKey === column.systemKey || !item.systemKey && item.id === column.id));
-    const sourceId = simpleText(incoming?.id) || column.id;
-    claimed.add(sourceId);
-    return { column, sourceId };
-  });
-  rawColumns.forEach((item, index) => {
-    const sourceId = simpleText(item.id);
-    const name = simpleText(item.name);
-    if (!sourceId || invalidIds.has(sourceId) || claimed.has(sourceId) || !name || item.systemKey) return;
-    claimed.add(sourceId);
-    const type = columnTypes.has(String(item.type)) ? item.type as NotionBillColumnType : "text";
-    const options = Array.isArray(item.options) ? [...new Set(item.options.map(simpleText).filter(Boolean))] : [];
-    const width = finiteNumber(item.width);
-    const column: NotionBillColumn = {
-      id: uniqueId(sourceId, `column-${index + 1}`, used), name, type,
-      ...(options.length && (type === "select" || type === "multi_select") ? { options } : {}),
-      ...(width !== undefined && width > 0 ? { width } : {})
-    };
-    bindings.push({ column, sourceId });
-  });
-
-  const rowIds = new Set<string>();
-  let totalCents = 0n;
-  const rows = (Array.isArray(raw.rows) ? raw.rows : []).flatMap((value, index): NotionBillRow[] => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-    const row = recordValue(value);
-    const values = recordValue(row.cells);
-    const cells: NotionBillRow["cells"] = {};
-    for (const { column, sourceId } of bindings) {
-      if (!Object.hasOwn(values, sourceId)) continue;
-      const cell = normalizeCell(values[sourceId], column.type);
-      if (cell !== undefined) cells[column.id] = cell;
-    }
-    const amountManual = row.amountManual === true;
-    const cents = amountManual ? notionBillAmountCents(Number(cells.amount ?? 0)) :
-      notionBillAmountCents(Number(cells.quantity ?? 0), Number(cells.unitPrice ?? 0));
-    cells.amount = cents / 100;
-    totalCents += BigInt(cents);
-    return [{
-      id: uniqueId(simpleText(row.id), `row-${index + 1}`, rowIds), cells,
-      ...(amountManual ? { amountManual } : {})
-    }];
-  });
-  return { columns: bindings.map(({ column }) => column), rows, totalAmountYuan: Number(totalCents) / 100 };
 }
 
 export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractForm): SimpleContractForm {
@@ -167,7 +74,7 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
   const text = (key: keyof SimpleContractForm) => Object.hasOwn(source, key) ? simpleText(source[key]) : simpleText(fallback?.[key]);
   const party = (key: "partyA" | "partyB"): SimpleContractPartyInput => {
     const item = recordValue(source[key]);
-    const base = fallback?.[key];
+    const base = !Object.hasOwn(item, "name") || simpleText(item.name) === fallback?.[key].name ? fallback?.[key] : undefined;
     const read = (field: keyof SimpleContractPartyInput) => Object.hasOwn(item, field) ? simpleText(item[field]) : simpleText(base?.[field]);
     const companyId = Object.hasOwn(item, "companyId") ? simpleText(item.companyId) || null : base?.companyId;
     const normalized: SimpleContractPartyInput = { name: read("name") };
@@ -211,6 +118,8 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
     const snapshot = { ...defaultParty, ...recordValue(parties.find(party => party.roleKey === role)?.snapshot) };
     return {
       ...snapshot, contactName: snapshot.contactName ?? snapshot.contactPerson,
+      unifiedSocialCreditCode: snapshot.unifiedSocialCreditCode ?? snapshot.creditCode,
+      address: snapshot.address ?? snapshot.registeredAddress,
       bankName: snapshot.bankName ?? snapshot.openingBank, bankAccountNo: snapshot.bankAccountNo ?? snapshot.bankAccount
     };
   };

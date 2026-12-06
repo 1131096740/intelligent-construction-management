@@ -93,7 +93,7 @@ export async function readSimpleWorkbenchData(tx: Tx, contract: Contract, versio
     readSimpleWorkbenchFiles(tx, version.id, version.draftData)
   ]);
   return {
-    form, notionBill: normalizeNotionBill(recordValue(version.draftData)[NOTION_BILL_KEY]), ...files,
+    form, notionBill: normalizeNotionBill(recordValue(version.draftData)[NOTION_BILL_KEY], form.taxRatePercent), ...files,
     richBody: readRichBodyDocument(version.draftData)
   };
 }

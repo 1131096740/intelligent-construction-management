@@ -231,13 +231,27 @@
                 </div>
               </template>
             </t-popup>
+            <span
+              v-else-if="isCalculatedColumn(column)"
+              class="calculated-cell"
+            >{{ formatNotionBillCell(column, row.cells[column.id]) }}</span>
             <label
               v-else-if="editing?.row === rowIndex && editing?.column === columnIndex"
               class="cell-edit"
               @keydown="navigate($event, rowIndex, columnIndex)"
             >
               <span class="cell-label">{{ cellLabel(rowIndex, column) }}</span>
+              <TAutoComplete
+                v-if="column.systemKey === 'taxRate'"
+                v-model="entry"
+                :options="taxPresetOptions"
+                :filterable="false"
+                size="small"
+                @select="(value: string) => selectTaxPreset(value, rowIndex, columnIndex)"
+                @blur="commitEdit(rowIndex, columnIndex)"
+              />
               <t-input
+                v-else
                 v-model="entry"
                 size="small"
                 placeholder=""
@@ -258,10 +272,10 @@
                 @click="editCell(rowIndex, columnIndex)"
                 @keydown="navigate($event, rowIndex, columnIndex)"
               >
-                {{ column.systemKey === "amount" ? Number(row.cells.amount ?? 0).toFixed(2) : row.cells[column.id] ?? "" }}
+                {{ formatNotionBillCell(column, row.cells[column.id]) }}
               </t-button>
               <t-button
-                v-if="column.systemKey === 'amount' && row.amountManual"
+                v-if="column.systemKey === 'amountInclTax' && row.amountManual"
                 size="small"
                 variant="text"
                 theme="primary"
@@ -292,30 +306,28 @@
       </t-table>
     </div>
 
-    <div class="bill-summary">
-      <span>共 {{ modelValue.rows.length }} 项 · 清单合计：<strong>¥ {{ formattedTotal }}</strong></span>
-      <t-button
-        size="small"
-        theme="primary"
-        variant="outline"
-        :disabled="disabled || !modelValue.rows.length"
-        @click="$emit('sync-total', modelValue.totalAmountYuan)"
-      >
-        同步为合同总金额
-      </t-button>
+    <div
+      class="bill-summary"
+      aria-live="polite"
+    >
+      <span>共 {{ modelValue.rows.length }} 项</span>
+      <span>不含税合价合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalAmountExclTaxYuan) }}</strong></span>
+      <span>税金合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalTaxAmountYuan) }}</strong></span>
+      <span>含税合价合计：<strong>¥ {{ formatNotionBillMoney(modelValue.totalAmountInclTaxYuan) }}</strong></span>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { AutoComplete as TAutoComplete } from "tdesign-vue-next";
 import { computed, defineComponent, h, nextTick, reactive, ref, resolveComponent, watch } from "vue";
 import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../../api/simple-contract-workbench.api";
-import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, tagNames } from "./notion-bill.utils";
+import { formatNotionBillCell, formatNotionBillMoney, notionBillTaxPresets } from "@jiangkong/shared-domain";
+import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, setBillCell, tagNames } from "./notion-bill.utils";
 
-const props = defineProps<{ modelValue: NotionBillDocument; disabled?: boolean }>();
+const props = defineProps<{ modelValue: NotionBillDocument; disabled?: boolean; defaultTaxRate?: string }>();
 const emit = defineEmits<{
   "update:modelValue": [bill: NotionBillDocument];
-  "sync-total": [total: number];
   import: [file: File];
   export: [];
 }>();
@@ -323,7 +335,7 @@ const fileInput = ref<HTMLInputElement>();
 const grid = ref<HTMLElement>();
 const selection = reactive(new Set<string>());
 const allSelected = computed(() => props.modelValue.rows.length > 0 && selection.size === props.modelValue.rows.length);
-const formattedTotal = computed(() => props.modelValue.totalAmountYuan.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const taxPresetOptions = notionBillTaxPresets.map(rate => `${rate}%`);
 const editing = ref<{ row: number; column: number }>();
 const entry = ref("");
 const newTag = ref("");
@@ -339,9 +351,10 @@ const tagThemes = ["primary", "success", "warning", "danger", "default"] as cons
 const headerSlot = (id: string) => `header-${id}`;
 const cellSlot = (id: string) => `cell-${id}`;
 const tableColumns = computed(() => [
-  { colKey: "select", title: "select-all", cell: "select-row", width: 72 },
+  { colKey: "select", title: "select-all", cell: "select-row", width: 72, fixed: "left" as const },
   ...props.modelValue.columns.map(column => ({
-    colKey: column.id, title: headerSlot(column.id), cell: cellSlot(column.id), width: column.width ?? (column.type === "number" ? 128 : 144),
+    colKey: column.id, title: headerSlot(column.id), cell: cellSlot(column.id), width: column.width ?? (column.type === "number" ? 144 : 152),
+    fixed: column.systemKey === "name" ? "left" as const : undefined,
     align: column.type === "number" ? "right" as const : "left" as const
   })),
   { colKey: "column-controls", title: "new-column", width: 104 }
@@ -397,7 +410,7 @@ function deleteRows() {
 
 async function addRow(focus = false) {
   const index = props.modelValue.rows.length;
-  update([...props.modelValue.rows, newBillRow()]);
+  update([...props.modelValue.rows, newBillRow(props.defaultTaxRate)]);
   await nextTick();
   if (focus) editCell(index, 0);
 }
@@ -420,7 +433,7 @@ function focusCell(row: number, column: number, selector: string) {
 
 function editCell(row: number, column: number) {
   const field = props.modelValue.columns[column];
-  if (props.disabled || !field || !props.modelValue.rows[row]) return;
+  if (props.disabled || !field || isCalculatedColumn(field) || !props.modelValue.rows[row]) return;
   editing.value = { row, column };
   if (isTagColumn(field)) {
     newTag.value = "";
@@ -437,14 +450,21 @@ function commitEdit(rowIndex: number, columnIndex: number) {
   const row = props.modelValue.rows[rowIndex];
   const column = props.modelValue.columns[columnIndex];
   const current = row.cells[column.id];
-  const value = billCellValue(column.type, entry.value);
+  const value = billCellValue(column, entry.value);
   if (current === value || (current === undefined && value === "")) return;
-  const cells = { ...row.cells };
-  if (value === undefined) delete cells[column.id];
-  else cells[column.id] = value;
-  changeRow(row, {
-    ...row, cells, ...(column.systemKey === "amount" ? { amountManual: value !== undefined } : {})
-  });
+  const replacement = { ...row, cells: { ...row.cells } };
+  setBillCell(replacement, column, value);
+  changeRow(row, replacement);
+}
+
+function selectTaxPreset(value: string, row: number, column: number) {
+  entry.value = value;
+  commitEdit(row, column);
+  focusCell(row, column, "button");
+}
+
+function isCalculatedColumn(column: NotionBillColumn) {
+  return column.systemKey === "amountExclTax" || column.systemKey === "taxAmount";
 }
 
 async function navigate(event: KeyboardEvent, row: number, column: number) {
@@ -457,8 +477,12 @@ async function navigate(event: KeyboardEvent, row: number, column: number) {
     return;
   }
   if (event.key === "Tab") {
-    const next = row * props.modelValue.columns.length + column + (event.shiftKey ? -1 : 1);
-    if (next < 0 || next >= props.modelValue.rows.length * props.modelValue.columns.length) return;
+    const columns = props.modelValue.columns;
+    const direction = event.shiftKey ? -1 : 1;
+    const end = props.modelValue.rows.length * columns.length;
+    let next = row * columns.length + column + direction;
+    while (next >= 0 && next < end && isCalculatedColumn(columns[next % columns.length])) next += direction;
+    if (next < 0 || next >= end) return;
     event.preventDefault();
     if (!tag) commitEdit(row, column);
     await nextTick();
@@ -581,7 +605,7 @@ function paste(event: ClipboardEvent) {
   const cell = (event.target as HTMLElement)?.closest<HTMLElement>("[data-cell]");
   const [row, column] = cell?.dataset.cell?.split("-").map(Number) ?? [props.modelValue.rows.length, 0];
   editing.value = undefined;
-  emit("update:modelValue", pasteBillCells(props.modelValue, parseSpreadsheet(text, "\t"), row, column));
+  emit("update:modelValue", pasteBillCells(props.modelValue, parseSpreadsheet(text, "\t"), row, column, props.defaultTaxRate));
 }
 
 function importFile(event: Event) {
@@ -637,6 +661,7 @@ function finishDrag() {
 .drag-handle { margin-inline-end: var(--jg-space-xs); color: var(--jg-color-text-muted); cursor: grab; }
 .numeric { text-align: end; font-variant-numeric: tabular-nums; }
 .numeric :deep(input) { text-align: end; }
+.calculated-cell { padding-inline: var(--jg-space-xs); }
 .cell-display { display: flex; align-items: center; }
 .cell-button { flex: 1; padding-inline: var(--jg-space-xs); justify-content: flex-start; min-height: var(--jg-layout-control-min-height); min-width: 0; white-space: normal; text-align: start; }
 .cell-button :deep(.t-button__text) { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); overflow-wrap: anywhere; }

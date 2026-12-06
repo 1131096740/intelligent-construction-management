@@ -1,7 +1,7 @@
 const TAGS = new Set("h1 h2 h3 h4 p br strong b em i u s blockquote ul ol li table thead tbody tfoot tr th td colgroup col hr div span".split(" "));
 const VOID_TAGS = new Set(["br", "col", "hr"]);
 const BREAK_TAGS = new Set("h1 h2 h3 h4 p br blockquote ul ol li table tr th td hr div".split(" "));
-const CLASSES = new Set("contract-page-break signature-table info-table bill-table contract-title contract-meta".split(" "));
+const CLASSES = new Set("contract-page-break signature-table info-table bill-table notion-bill-table contract-title contract-meta".split(" "));
 const DROP_TAGS = new Set(["script", "style", "iframe", "object", "svg", "math", "template", "noscript", "textarea", "title", "xmp"]);
 const RAW_TAGS = new Set(["script", "style", "iframe", "textarea", "title", "xmp"]);
 const NAMED_ENTITIES: Record<string, string> = {

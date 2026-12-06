@@ -343,7 +343,7 @@ export class ContractHtmlDocumentService {
       const original = simpleText(link.id) ? { name: simpleText(link.name), code: simpleText(link.code) } : undefined;
       return {
         ...scope, projectName: project?.name ?? "", parties: [], bills: [], paymentText: "", paymentStages: [],
-        simple: { form, notionBill: normalizeNotionBill(draft[NOTION_BILL_KEY]), ...(original ? { original } : {}) }
+        simple: { form, notionBill: normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent), ...(original ? { original } : {}) }
       };
     }
     const [project, parties, bills, terms, baseVersion] = await Promise.all([

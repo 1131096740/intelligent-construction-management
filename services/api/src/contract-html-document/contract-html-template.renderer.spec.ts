@@ -1,3 +1,4 @@
+import { defaultNotionBillDocument, normalizeNotionBill, normalizeSimpleForm } from "./contract-simple-workbench.types";
 import { Prisma } from "@prisma/client";
 import {
   contractHtmlSourceFormSha256, renderContractHtmlTemplate, type ContractHtmlForm
@@ -68,6 +69,44 @@ describe("合同正文模板", () => {
     expect(uncapped.sourceFormSha256).not.toBe(original.sourceFormSha256);
     expect(uncapped.html).toContain("金额待确定（开口合同）");
     expect(uncapped.html).not.toContain("小写");
+  });
+
+  it("仅保留有值的甲乙方资料，并在价款内一次展示税务信息", () => {
+    const form = formFixture();
+    const bill = normalizeNotionBill({ rows: [
+      { id: "steel", cells: { name: "钢筋", quantity: 100, taxRate: 13, unitPriceInclTax: 113 } }
+    ] });
+    form.simple = {
+      form: normalizeSimpleForm({
+        contractName: "材料合同", partyA: { name: " 甲建设公司 ", contactName: "王工", bankName: "待填写" },
+        partyB: { name: "乙供应公司", contactName: "  " }, amountYuan: 11300, taxRatePercent: "13", invoiceType: "增值税专用发票"
+      }),
+      notionBill: bill
+    };
+    const { html } = renderContractHtmlTemplate(form);
+    const parties = html.split('class="info-table"')[1].split("</table>")[0];
+    expect(parties).toContain("<td><p>联系人</p></td><td><p>王工</p></td><td><p>—</p></td>");
+    expect(parties).not.toMatch(/待填写|开户行|联系电话|发票类型|适用税率/);
+    expect(html.match(/发票类型/gu)).toHaveLength(1);
+    expect(html.match(/适用税率/gu)).toHaveLength(1);
+    expect(html).toContain("合同总金额（含税）：人民币（小写）¥11,300.00元，（大写）人民币壹万壹仟叁佰元整");
+    expect(html).toContain("不含税金额：¥10,000.00元");
+    expect(html).toContain("税金：¥1,300.00元");
+    expect(html).toContain("<td><p>13%</p></td>");
+    expect(html).toContain("<strong>10,000.00</strong></td><td><strong>1,300.00</strong></td><td><strong>11,300.00</strong>");
+    expect(html).toContain("<strong>甲方盖章</strong></p><p>甲建设公司</p>");
+  });
+
+  it("双方都无资料时省略整节，在签字区留出空白", () => {
+    const form = formFixture();
+    form.simple = {
+      form: normalizeSimpleForm({ partyA: { name: "待填写" }, partyB: { name: "  " } }),
+      notionBill: defaultNotionBillDocument()
+    };
+    const { html } = renderContractHtmlTemplate(form);
+    expect(html).not.toMatch(/一、合同双方|info-table/);
+    expect(html).toContain("<strong>甲方盖章</strong></p><p>_______________</p>");
+    expect(html).toContain("<strong>乙方盖章</strong></p><p>_______________</p>");
   });
 
   it("保留四位小数的合同价款，与金额大写一致", () => {

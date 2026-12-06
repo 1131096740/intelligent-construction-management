@@ -330,7 +330,7 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
   await page.getByLabel("合同名称", { exact: true }).fill(title);
   await expect(page.getByLabel("甲方单位")).toHaveValue("滨河建设公司");
   await page.getByLabel("乙方单位").fill("滨河钢材公司");
-  await page.getByLabel("合同总金额（元）").fill("240000");
+  await page.getByLabel("合同总金额（含税）").fill("240000");
   await page.getByRole("button", { name: "保存并前往第 2 步：生成正文 →", exact: true }).click();
   await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(`/合同工作台/${versionId}`);
   const editor = page.getByRole("region", { name: "合同正文", exact: true });
@@ -430,7 +430,7 @@ for (const variant of ["outside", "upward"] as const) {
   });
 }
 
-test("合同清单可键盘编辑、套用金额、管理多选标签和批量复制", async ({ page }) => {
+test("合同清单可键盘编辑、同步价税、管理多选标签和批量复制", async ({ page }) => {
   await mountLifecycleApi(page);
   await page.goto("/login");
   await login(page, `/合同工作台/${contractId}?versionId=${versionId}`);
@@ -449,19 +449,31 @@ test("合同清单可键盘编辑、套用金额、管理多选标签和批量�
   const quantity = bill.getByRole("textbox", { name: "第 1 行 数量", exact: true });
   await quantity.fill("3");
   await quantity.press("Tab");
-  const price = bill.getByRole("textbox", { name: "第 1 行 单价(元)", exact: true });
-  await price.fill("3.335");
+  const tax = bill.getByRole("textbox", { name: "第 1 行 税率(%)", exact: true });
+  await expect(tax).toBeFocused();
+  await page.getByText("13%", { exact: true }).last().click();
+  await bill.getByRole("button", { name: "第 1 行 含税单价(元)", exact: true }).click();
+  const price = bill.getByRole("textbox", { name: "第 1 行 含税单价(元)", exact: true });
+  await price.fill("113");
   await price.press("Enter");
-  await expect(bill.getByRole("textbox", { name: "第 2 行 单价(元)", exact: true })).toBeFocused();
-  await expect(bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true })).toHaveText("10.01");
-  await bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true }).click();
-  const amount = bill.getByRole("textbox", { name: "第 1 行 金额(元)", exact: true });
+  await expect(bill.getByRole("textbox", { name: "第 2 行 含税单价(元)", exact: true })).toBeFocused();
+  await expect(bill.getByRole("button", { name: "第 1 行 含税合价(元)", exact: true })).toHaveText("339.00");
+  await bill.getByRole("button", { name: "第 1 行 含税合价(元)", exact: true }).click();
+  const amount = bill.getByRole("textbox", { name: "第 1 行 含税合价(元)", exact: true });
   await amount.fill("9");
   await amount.press("Tab");
   await bill.getByRole("button", { name: "手动金额，恢复自动计算", exact: true }).click();
-  await expect(bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true })).toHaveText("10.01");
-  await bill.getByRole("button", { name: "同步为合同总金额", exact: true }).click();
-  await expect(page.getByLabel(/合同总金额（元）/u)).toHaveValue("10.01");
+  await expect(bill.getByRole("button", { name: "第 1 行 含税合价(元)", exact: true })).toHaveText("339.00");
+  await expect(page.getByLabel(/合同总金额（含税）/u)).toHaveValue("339.00");
+  await expect(page.getByText("已随清单自动汇总", { exact: true })).toBeVisible();
+  await expect(page.getByText("不含税总金额", { exact: true }).locator("..")).toContainText("300.00");
+  await expect(page.getByText("税金合计", { exact: true }).locator("..")).toContainText("39.00");
+  await bill.getByRole("button", { name: "第 2 行 税率(%)", exact: true }).click();
+  const secondTax = bill.getByRole("textbox", { name: "第 2 行 税率(%)", exact: true });
+  await secondTax.fill("9");
+  await secondTax.press("Tab");
+  await expect(page.getByText("清单包含多档税率：9%、13%", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "税率", exact: true })).toBeEnabled();
 
   await bill.getByRole("button", { name: "+ 新增列", exact: true }).click();
   await page.getByPlaceholder("列名", { exact: true }).fill("材料分类");

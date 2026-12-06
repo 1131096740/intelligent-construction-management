@@ -1,3 +1,4 @@
+import { hasBillPrice, normalizeNotionBill, notionBillTaxRates } from "@jiangkong/shared-domain";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
@@ -168,6 +169,13 @@ export function useSimpleContractWorkbench() {
   let loadSequence = 0;
   let submission: { coordinates: string; key: string } | undefined;
 
+  watch(notionBill, bill => {
+    if (!editable.value) return;
+    if (bill.rows.some(hasBillPrice)) form.value.amountYuan = bill.totalAmountInclTaxYuan;
+    const rates = notionBillTaxRates(bill);
+    if (rates.length === 1) form.value.taxRatePercent = String(rates[0]);
+  }, { flush: "sync" });
+
   function applyFiles(value: Pick<SimpleContractWorkbench, "qualificationFiles" | "counterpartyScans">) {
     qualificationFiles.value = value.qualificationFiles;
     counterpartyScans.value = value.counterpartyScans;
@@ -177,10 +185,11 @@ export function useSimpleContractWorkbench() {
     snapshot.value = value;
     projectId.value = value.contract.projectId;
     form.value = { ...value.form, partyA: { ...value.form.partyA }, partyB: { ...value.form.partyB } };
-    notionBill.value = value.notionBill;
+    const bill = normalizeNotionBill(value.notionBill, value.form.taxRatePercent);
+    savedSignature.value = JSON.stringify([projectId.value, form.value, bill]);
+    notionBill.value = bill;
     richBody.value = value.richBody;
     serverStale.value = value.richBodyStale;
-    savedSignature.value = signature.value;
     savedAt.value = value.version.updatedAt;
     applyFiles(value);
   }
@@ -368,11 +377,6 @@ export function useSimpleContractWorkbench() {
     staleDismissed.value = signature.value;
   }
 
-  function syncAmount(total: number) {
-    form.value.amountYuan = total;
-    MessagePlugin.success("已将清单合计同步为合同总金额");
-  }
-
   function queueFiles(purpose: SimpleContractFilePurpose, files: File[]) {
     if (!editable.value || operation.value) return;
     const allowed = files.filter(file => /\.(pdf|jpe?g|png|webp)$/iu.test(file.name));
@@ -432,6 +436,6 @@ export function useSimpleContractWorkbench() {
     step, id, projectId, form, notionBill, projects, snapshot, richBody, wordDirty, savedAt, previousStatus, loading,
     error, projectError, operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
     status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
-    syncAmount, queueFiles, removeFile, importBill, exportBill, submit
+    queueFiles, removeFile, importBill, exportBill, submit
   };
 }

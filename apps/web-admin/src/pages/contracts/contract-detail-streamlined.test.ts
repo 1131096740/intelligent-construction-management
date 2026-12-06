@@ -89,10 +89,12 @@ function detail(status = "rejected"): ContractDetailResponse {
         { id: "name", name: "名称", type: "text" },
         { id: "site.phase", name: "适用区域", type: "multi_select", options: ["北区", "南区"] },
         { id: "stage", name: "阶段", type: "select" },
-        { id: "amount", name: "金额", type: "number", systemKey: "amount" }
+        { id: "amountInclTax", name: "含税合价(元)", type: "number", systemKey: "amountInclTax" }
       ],
-      rows: [{ id: "item-1", cells: { name: "螺纹钢", "site.phase": ["北区", "南区"], stage: "主体", amount: 10050.06 } }],
-      totalAmountYuan: 10050.06
+      rows: [{ id: "item-1", cells: {
+        name: "螺纹钢", "site.phase": ["北区", "南区"], stage: "主体", amountInclTax: 10050.06
+      } }],
+      totalAmountYuan: 10050.06, totalAmountInclTaxYuan: 10050.06, totalAmountExclTaxYuan: 8893.86, totalTaxAmountYuan: 1156.20
     },
     richBody: { pdfFileName: "《钢材采购》-合同正文.pdf", pdfDownloadUrl: `/contract-drafts/${versionId}/rich-body/pdf` },
     richBodyLifecycle: { status, counterpartySignedFiles: [] },
@@ -180,8 +182,11 @@ describe("streamlined contract detail", () => {
       "02300001234", "供应银行", "789123", "10,050.06", "人民币壹万零伍拾元零陆分",
       "13%", "增值税专用发票", "含税", "2026-12-01", "2026-12-30", "项目北门",
       "按封样验收", "按月结算", "验收后 30 日付款", "第一段\n\n第二段",
-      "适用区域", "螺纹钢", "主体", "清单合计", "乙方签章.pdf", "供应商资质.png"
+      "适用区域", "螺纹钢", "主体", "不含税合价合计", "税金合计", "含税合价合计", "8,893.86", "1,156.20", "乙方签章.pdf", "供应商资质.png"
     ]) expect(html).toContain(value);
+    for (const label of ["不含税合价合计", "税金合计", "含税合价合计"]) {
+      expect(html.match(new RegExp(`>${label}(?=[<\\s])`, "gu"))).toHaveLength(2);
+    }
     expect(html).toMatch(/data-tone="primary"[^>]*>\s*北区/);
     expect(html).toMatch(/data-tone="success"[^>]*>\s*南区/);
     expect(html).not.toMatch(/<input|营业执照|开户许可证|法人身份证/);
@@ -269,7 +274,7 @@ describe("streamlined contract detail", () => {
     const { html, buttons, bindings } = await renderDetail(data);
     expect(html).toContain("滨江工程");
     expect(html).toContain("双方盖章最终归档件");
-    expect(html).not.toContain("清单合计");
+    expect(html).not.toContain("含税合价合计");
     expect(buttons.has("下载 旧合同归档.pdf")).toBe(true);
     buttons.get("预览 旧合同归档.pdf")!();
     await vi.waitFor(() => expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "formalFilePreview" }));

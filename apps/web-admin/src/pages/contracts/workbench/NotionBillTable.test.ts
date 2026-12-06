@@ -37,8 +37,8 @@ const renderer = createRenderer({
   parentNode: () => null, nextSibling: () => null, patchProp: () => {}
 });
 
-async function mount() {
-  const props = reactive({ modelValue: emptyNotionBill() });
+async function mount(defaultTaxRate?: string) {
+  const props = reactive({ modelValue: emptyNotionBill(), defaultTaxRate });
   const emit = vi.fn((event: string, bill: NotionBillDocument) => {
     if (event === "update:modelValue") props.modelValue = bill;
   });
@@ -76,21 +76,41 @@ describe("NotionBillTable", () => {
     expect(state.entry.value).toBe("钢材");
     state.commitEdit(0, 0);
     grid.cell(0, 3, "3");
-    state.editCell(0, 4);
-    state.entry.value = "3.335";
-    await state.navigate(key("Enter"), 0, 4);
-    expect(grid.props.modelValue.rows[0].cells).toMatchObject({ name: "钢材", spec: "A12", quantity: 3, unitPrice: 3.335, amount: 10.01 });
-    expect(state.editing.value).toEqual({ row: 1, column: 4 });
+    state.editCell(0, 6);
+    state.entry.value = "3.336";
+    await state.navigate(key("Enter"), 0, 6);
+    expect(grid.props.modelValue.rows[0].cells).toMatchObject({ name: "钢材", spec: "A12", quantity: 3, unitPriceInclTax: 3.336, amountInclTax: 10.01 });
+    expect(state.editing.value).toEqual({ row: 1, column: 6 });
+  });
+
+  it.each([
+    [6, "incl", "113", "unitPriceInclTax", 10366.97, 933.03, 11300],
+    [5, "excl", "100", "unitPriceExclTax", 10000, 900, 10900]
+  ] as const)("prefills tax and preserves the edited unit price mode (%s)", async (column, priceInputMode, price, priceKey, net, tax, gross) => {
+    const { state, props, cell } = await mount("13");
+    await state.addRow();
+    expect(props.modelValue.rows[0].cells.taxRate).toBe(13);
+    cell(0, 3, "100");
+    cell(0, column, price);
+    expect(props.modelValue.rows[0].cells).toMatchObject({
+      unitPriceExclTax: 100, unitPriceInclTax: 113, amountExclTax: 10000, taxAmount: 1300, amountInclTax: 11300
+    });
+    cell(0, 4, "9%");
+    expect(props.modelValue.rows[0]).toMatchObject({ priceInputMode, cells: {
+      taxRate: 9, [priceKey]: Number(price), amountExclTax: net, taxAmount: tax, amountInclTax: gross
+    } });
+    expect(props.modelValue).toMatchObject({ totalAmountExclTaxYuan: net, totalTaxAmountYuan: tax, totalAmountInclTaxYuan: gross, totalAmountYuan: gross });
+    expect(net + tax).toBe(gross);
   });
 
   it("keeps a manual amount across quantity edits and restores exact automatic pricing", async () => {
     const { state, props, cell } = await mount();
     await state.addRow();
     cell(0, 3, "2");
-    cell(0, 4, "3");
-    cell(0, 5, "5");
+    cell(0, 6, "3");
+    cell(0, 9, "5");
     cell(0, 3, "4");
-    expect(props.modelValue.rows[0]).toMatchObject({ amountManual: true, cells: { amount: 5 } });
+    expect(props.modelValue.rows[0]).toMatchObject({ amountManual: true, cells: { amountInclTax: 5 } });
     state.resetAmount(props.modelValue.rows[0]);
     expect(props.modelValue.totalAmountYuan).toBe(12);
   });
@@ -98,7 +118,7 @@ describe("NotionBillTable", () => {
   it("pastes a multi-row Excel range and batches only selected rows", async () => {
     const { state, props } = await mount();
     state.paste({
-      target: { closest: () => null }, clipboardData: { getData: () => "水泥\tP42\t袋\t2\t3\r\n钢材\tA12\t吨\t3\t4\r\n" },
+      target: { closest: () => null }, clipboardData: { getData: () => "水泥\tP42\t袋\t2\t0\t\t3\r\n钢材\tA12\t吨\t3\t0\t\t4\r\n" },
       preventDefault: vi.fn()
     } as unknown as ClipboardEvent);
     expect(props.modelValue.totalAmountYuan).toBe(18);
@@ -135,14 +155,14 @@ describe("NotionBillTable", () => {
     expect(props.modelValue.columns.at(-1)?.name).toBe("材料分类");
     expect(props.modelValue.rows[0].cells[column.id]).toEqual(["紧急"]);
     state.deleteColumn(column.id);
-    expect(props.modelValue.columns).toHaveLength(7);
+    expect(props.modelValue.columns).toHaveLength(11);
     expect(props.modelValue.rows[0].cells[column.id]).toBeUndefined();
     await nextTick();
   });
 
   it("round-trips quoted XLSX fallback CSV data and retains manual amounts", async () => {
     const imported = importBillCsv('\uFEFF项目名称,数量,单价,金额,自定义\r\n"钢材,\n辅材",2,0.105,0.20,"备注 ""原件"""');
-    expect(imported.rows[0]).toMatchObject({ amountManual: true, cells: { name: "钢材,\n辅材", amount: 0.2 } });
+    expect(imported.rows[0]).toMatchObject({ amountManual: true, cells: { name: "钢材,\n辅材", amountInclTax: 0.2 } });
     expect(priceBill(imported).totalAmountYuan).toBe(0.2);
     const exported = await exportBillCsv(imported).text();
     expect(exported).toContain('"钢材,\n辅材"');

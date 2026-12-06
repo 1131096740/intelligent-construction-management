@@ -4,24 +4,18 @@ import { extname } from "node:path";
 import { Readable } from "node:stream";
 import type { MemoryUploadedFile } from "../file/uploaded-file";
 import {
-  defaultNotionBillDocument, normalizeNotionBill, notionBillAmountCents, type NotionBillDocument, type NotionBillSystemKey
-} from "./contract-simple-workbench.types";
+  defaultNotionBillDocument, importedNotionBillRow, isNotionBillTotalRow, normalizeNotionBill,
+  notionBillHeaderKey, notionBillTotalFields, type NotionBillDocument
+} from "@jiangkong/shared-domain";
 
 export const SIMPLE_BILL_UPLOAD_LIMIT = 10 * 1024 * 1024;
 export const SIMPLE_BILL_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-const headerAliases: Record<NotionBillSystemKey, readonly string[]> = {
-  name: ["名称", "项目名称", "品名"], spec: ["规格", "规格型号"], unit: ["单位"], quantity: ["数量"],
-  unitPrice: ["单价", "单价(元)"], amount: ["金额", "金额(元)", "合价", "合价(元)"], remark: ["备注"]
-};
-
-function headerKey(value: string) {
-  return value.normalize("NFKC").replace(/\s/gu, "");
-}
-
-function cellValue(cell: ExcelJS.Cell): string | number {
+function cellValue(cell: ExcelJS.Cell, key: string): string | number {
   const value = cell.value;
-  if (typeof value === "number") return value;
+  if (typeof value === "number") {
+    return key === "taxRate" && cell.numFmt?.replace(/"[^"]*"/gu, "").includes("%") ? Number((value * 100).toPrecision(15)) : value;
+  }
   if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
     const result = value.result;
     return typeof result === "number" || typeof result === "string" ? result : "";
@@ -56,8 +50,8 @@ export async function importSimpleBill(file: MemoryUploadedFile | undefined): Pr
   sheet.getRow(1).eachCell((cell, index) => {
     const name = cell.text.trim();
     if (!name) return;
-    const system = columns.find(column => column.systemKey && !used.has(column.id) &&
-      headerAliases[column.systemKey].includes(headerKey(name)));
+    const key = notionBillHeaderKey(name);
+    const system = columns.find(column => column.systemKey === key && key && !used.has(column.id));
     const id = system?.id ?? `import-${index}`;
     if (!system) columns.push({ id, name, type: "text" });
     mapped.set(index, id);
@@ -67,16 +61,9 @@ export async function importSimpleBill(file: MemoryUploadedFile | undefined): Pr
   const rows: NotionBillDocument["rows"] = [];
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
-    const cells = Object.fromEntries([...mapped].map(([index, id]) => [id, cellValue(row.getCell(index))]));
-    const firstValue = Object.values(cells).find(value => value !== "");
-    if (firstValue === undefined) return;
-    if (firstValue === "合计" && Object.entries(cells).every(([key, value]) =>
-      key === "name" || key === "amount" || value === "")) return;
-    const calculated = notionBillAmountCents(Number(cells.quantity || 0), Number(cells.unitPrice || 0));
-    const enteredAmount = cells.amount;
-    const amountManual = enteredAmount !== undefined && enteredAmount !== "" && Number.isFinite(Number(enteredAmount)) &&
-      notionBillAmountCents(Number(enteredAmount)) !== calculated;
-    rows.push({ id: `row-${rowNumber - 1}`, cells, ...(amountManual ? { amountManual } : {}) });
+    const cells = Object.fromEntries([...mapped].map(([index, id]) => [id, cellValue(row.getCell(index), id)]));
+    if (!Object.values(cells).some(value => value !== "") || isNotionBillTotalRow(cells)) return;
+    rows.push(importedNotionBillRow({ id: `row-${rowNumber - 1}`, cells }));
   });
   return normalizeNotionBill({ columns, rows });
 }
@@ -91,8 +78,11 @@ export async function exportSimpleBill(bill: NotionBillDocument) {
     const value = row.cells[column.id];
     return Array.isArray(value) ? value.join("、") : value ?? "";
   })));
-  const total = sheet.addRow(bill.columns.map(column =>
-    column.systemKey === "name" ? "合计" : column.systemKey === "amount" ? bill.totalAmountYuan : ""));
+  const total = sheet.addRow(bill.columns.map(({ systemKey }) => {
+    if (systemKey === "name") return "合计";
+    const key = systemKey && notionBillTotalFields[systemKey];
+    return key ? bill[key] : "";
+  }));
   total.font = { bold: true };
   bill.columns.forEach((column, index) => {
     const excelColumn = sheet.getColumn(index + 1);
@@ -101,7 +91,9 @@ export async function exportSimpleBill(bill: NotionBillDocument) {
       width = Math.max(width, Array.from(cell.text).reduce((size, char) => size + (char.codePointAt(0)! > 255 ? 2 : 1), 2));
     });
     excelColumn.width = Math.min(width, 60);
-    if (column.systemKey === "amount") excelColumn.numFmt = "0.00";
+    if (column.systemKey && notionBillTotalFields[column.systemKey]) excelColumn.numFmt = "#,##0.00";
+    if (column.systemKey === "unitPriceInclTax" || column.systemKey === "unitPriceExclTax") excelColumn.numFmt = "#,##0.00##";
+    if (column.systemKey === "taxRate") excelColumn.numFmt = '0.####"%"';
   });
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }

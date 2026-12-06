@@ -1,4 +1,4 @@
-import type { ContractDetailReadModel } from "@jiangkong/shared-domain";
+import type { ContractDetailReadModel, NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { ContractHtmlTemplateKey } from "./contract-workbench.api";
 import { formatApiErrorMessage } from "./error-message";
@@ -33,19 +33,6 @@ export interface SimpleContractForm {
   extraClausesText: string;
 }
 
-export interface ContractDetailBill {
-  columns: Array<{
-    id: string;
-    name: string;
-    type: "text" | "number" | "select" | "multi_select";
-    options?: string[];
-    width?: number;
-    systemKey?: string;
-  }>;
-  rows: Array<{ id: string; cells: Record<string, string | number | string[]> }>;
-  totalAmountYuan: number;
-}
-
 interface SimpleContractFile {
   id: string;
   originalName: string;
@@ -54,7 +41,7 @@ interface SimpleContractFile {
 
 export interface ContractDetailResponse extends ContractDetailReadModel {
   simpleForm?: SimpleContractForm;
-  notionBill?: ContractDetailBill;
+  notionBill?: NotionBillDocument;
   qualificationFiles?: SimpleContractFile[];
   counterpartyScans?: SimpleContractFile[];
   richBody?: { pdfFileName: string | null; pdfDownloadUrl: string | null };

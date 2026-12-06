@@ -66,3 +66,4 @@ export * from "./contract-relationship";
 export * from "./contract-relationship-ledger";
 
 export * from "./business-date";
+export * from "./notion-bill";

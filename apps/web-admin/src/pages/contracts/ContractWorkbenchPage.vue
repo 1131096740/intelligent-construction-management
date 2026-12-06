@@ -150,7 +150,6 @@
           :pending="pendingQualifications"
           :disabled="writeBusy"
           @scope-change="changeCreationScope"
-          @sync-total="syncAmount"
           @import-bill="requestImport"
           @export-bill="exportBill"
           @upload="queueFiles('qualification', $event)"
@@ -252,7 +251,7 @@ const {
   step, id, projectId, form, notionBill, projects, snapshot, wordDirty, savedAt, previousStatus, loading, error, projectError,
   operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
   status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
-  syncAmount, queueFiles, removeFile, importBill, exportBill, submit
+  queueFiles, removeFile, importBill, exportBill, submit
 } = useSimpleContractWorkbench();
 
 const steps = [
