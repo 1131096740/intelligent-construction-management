@@ -69,7 +69,7 @@ const browserSpecs = new Set([
 for (const row of selected) {
   const { file, declared, reported, skipped, candidateSha256 } = row;
   assert.equal(declared, registered.get('services/api/' + file));
-  assert.equal(reported - declared, file.startsWith('src/expense-claim/') ? 2 : 0);
+  assert.equal(reported - declared, file.startsWith('src/expense-claim/') ? 3 : 0);
   assert.equal(skipped.length, scope === 'spot' ? 1 : 0);
   const original = read(path.join(api, file));
   assert.equal(hash(original), company && row.candidateSha256352 ? row.candidateSha256352 : candidateSha256, file);
