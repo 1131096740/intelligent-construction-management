@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { ContractDetailReadModel, ContractV2LifecycleReadModel } from "@jiangkong/shared-domain";
 import type { ContractSignedArchiveV2Payload } from "../src/api/core-flow-read.api";
-import type { ContractDraftAttachmentModel, ContractRichBodyDocument, ContractRichTemplateContent } from "../src/api/contract-workbench.api";
+import type { ContractRichBodyDocument, ContractRichTemplateContent } from "../src/api/contract-workbench.api";
+
+import type { SimpleContractFile, SimpleContractForm } from "../src/api/simple-contract-workbench.api";
+import { emptyNotionBill } from "../src/pages/contracts/workbench/notion-bill.utils";
 
 const contractId = "11111111-1111-4111-8111-111111111111";
 const versionId = "22222222-2222-4222-8222-222222222222";
@@ -49,28 +52,22 @@ const signed = { name: "双方盖章最终合同.pdf", mimeType: "application/pd
 async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "upward" | "change" = "inside") {
   const relationship = variant === "change" ? "inside" : variant;
   const templateKey = variant === "change" ? "change_supplement" : "material_purchase";
-  const actions = ["acquire_contract_draft_edit_lease", "heartbeat_contract_draft_edit_lease",
-    "release_contract_draft_edit_lease", "save_contract_draft", "submit_contract_draft", "upload_contract_workbench_private_file"];
-  const readiness = { ready: true, blockingMessages: [], warningMessages: [], blocking: [], warnings: [] };
+  const projectId = "riverside-project";
+  let form: SimpleContractForm = {
+    contractName: title, contractNo: code, contractTypeKey: templateKey,
+    contractRelationship: relationship === "outside" ? "affiliate" : relationship === "upward" ? "upward" : "in_ledger",
+    partyA: { name: "滨河建设公司" }, partyB: { name: "滨河钢材公司" }, amountYuan: 240000, taxRatePercent: "13",
+    invoiceType: "增值税专用发票", pricingMode: "固定总价", signDate: "2026-12-06", startDate: "", endDate: "",
+    deliveryLocation: "滨河产业园二期东门", qualityRequirement: "", settlementMethod: "按验收数量结算",
+    paymentTermsText: "验收并收到发票后 30 日内支付。", extraClausesText: ""
+  };
   const workbench = {
-    contract: { id: contractId, name: title, code: null, temporaryCode: "草稿-20261206-001", projectId: "riverside-project",
-      contractTypeKey: "material_purchase", ownerUserId: userId },
-    version: { id: versionId, versionNo: variant === "change" ? 2 : 1, status: "draft", numericProtocolVersion: variant === "change" ? 1 : 2,
-      changeType: variant === "change" ? "change" : "original",
-      signingSubjectType: variant === "outside" ? "affiliate" : variant === "upward" ? "upward" : "our_company",
-      draftRevision: 3, documentContentRevision: 7, documentContentFingerprint: null as string | null,
-      layoutTemplateVersionId: null, businessTemplateVersionId: null, amountCents: "24000000", amountYuan: "240000.0000",
-      amountLimitType: "capped", pricingNature: "fixed_total", amountSource: "manual",
-      taxFacts: { invoiceType: "vat_special", taxMode: "single_rate", defaultTaxRatePercent: "13", status: "draft", source: "contract_document", revision: 0, frozenAt: null },
-      draftData: { contractName: title, contractBasics: { relationship, businessType: "material_purchase" } },
-      clauseSnapshot: [], templateSnapshot: { fieldSchema: [], billSchema: [], clauseSchema: [], attachmentSchema: [], validationSchema: [] } },
-    parties: [], bills: [], documents: [], draft: {},
-    attachments: [] as ContractDraftAttachmentModel[],
-    paymentTerms: { originalText: "验收并收到发票后 30 日内支付。", stages: [] },
-    lease: { state: "available", holderDisplayName: null, expiresAt: null, canTakeOver: false },
-    draftOperationAvailableActions: actions, readiness,
-    settlementMode: { value: "settlement_required", source: "contract_director", confirmedAt: signDate,
-      confirmedByUserId: "contract-director", confirmationRequired: false, canConfirm: false }
+    contract: { id: contractId, name: title, projectId },
+    version: { id: versionId, changeType: "original", draftRevision: 1, documentContentRevision: 0,
+      documentContentFingerprint: null as string | null, updatedAt: signDate },
+    notionBill: emptyNotionBill(),
+    qualificationFiles: [] as SimpleContractFile[],
+    counterpartyScans: [] as SimpleContractFile[]
   };
   type Stage = "draft" | "in_approval" | "approved_pending_seal" | "seal_approved_pending_archive" | "effective";
   let stage: Stage = "draft";
@@ -81,7 +78,16 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
   let actor = { id: userId, name: "合同经办人陈工", role: "contract_staff" };
   const calls = { submitted: 0, sealed: 0, archived: 0, saved: 0, pdf: 0, sms: 0, approvalPdf: 0 };
   const unexpectedWrites: string[] = [];
-  const docTitle = `${title}.pdf`;
+  const docTitle = `《${title}》-合同正文.pdf`;
+  const files = () => {
+    const hasCoreFields = Boolean(form.partyA.name && form.partyB.name && form.amountYuan && form.amountYuan > 0);
+    const hasCounterpartyScan = workbench.counterpartyScans.length > 0;
+    return { qualificationFiles: workbench.qualificationFiles, counterpartyScans: workbench.counterpartyScans, readiness: {
+      canSaveDraft: stage === "draft", hasCoreFields, hasRichBody: Boolean(document), hasCounterpartyScan,
+      canSubmitApproval: stage === "draft" && hasCoreFields && Boolean(document) && hasCounterpartyScan, missingForApproval: []
+    } };
+  };
+  const snapshot = () => ({ ...workbench, ...files(), version: { ...workbench.version, status: stage }, form, richBody: document, richBodyStale: false });
 
   function updatedBody(html: string) {
     const revision = workbench.version.documentContentRevision + 1;
@@ -152,8 +158,15 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
       if (typeof uploaded === "string" || !uploaded) throw new Error("缺少上传文件");
       expect(uploaded.name).toBe(file.name);
       expect(Buffer.from(await uploaded.arrayBuffer())).toEqual(file.buffer);
-      expect(draftPath + "/files" === path ? form.get("slotKey") : Boolean(form.get("idempotencyKey")))
-        .toBe(draftPath + "/files" === path ? "counterparty_signed" : true);
+      if (path === draftPath + "/simple/files") {
+        expect(new URL(request.url()).searchParams.get("purpose")).toBe("counterparty_scan");
+        const file = { id, originalName: scan.name, sizeBytes: scan.buffer.length, mimeType: scan.mimeType,
+          contentSha256: sha(scan.buffer), downloadUrl: `${draftPath}/simple/files/${id}` };
+        workbench.counterpartyScans.push(file);
+        workbench.version.draftRevision++;
+        return json({ ...files(), file }, 201);
+      }
+      expect(Boolean(form.get("idempotencyKey"))).toBe(true);
       return json({ id, originalName: file.name, mimeType: file.mimeType, sizeBytes: file.buffer.length }, 201);
     }
 
@@ -163,21 +176,27 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
     });
     if (path === "/me/work-items") return json({ visibleProjectCount: 1, queues: { pending: [], blocked: [], started: [] },
       approvalCenter: { pendingApproval: [], startedByMe: [], handledByMe: [], delegatedToMe: [], overdueReminder: [] } });
-    if (path === draftPath + "/workbench") return json(workbench);
-    if (path === draftPath + "/edit-lease" || path === draftPath + "/edit-lease/heartbeat") {
-      return json(method === "DELETE" ? { released: true } : {
-        token: "synthetic-lease", leaseRevision: 1, expiresAt: new Date(Date.now() + 600_000).toISOString(), heartbeatIntervalMs: 60_000
-      });
-    }
-    if (path === draftPath && method === "PUT") {
+    if (path === "/projects/contract-create-options") return json([{ id: projectId, code: "BH", name: "滨河产业园二期" }]);
+    if (path === `/projects/${projectId}/operating-profile`) return json({
+      participatingCompanies: [{ companyEntityId: "company-a", companyName: "滨河建设公司", status: "active", effectiveFrom: signDate }],
+      constructionEnterprise: null
+    });
+    if (path === "/contract-drafts/simple" && method === "POST") {
       const payload = request.postDataJSON();
-      expect(payload.expectedRevision).toBe(workbench.version.draftRevision);
-      if (payload.attachments) workbench.attachments = payload.attachments;
-      const revision = ++workbench.version.draftRevision;
-      return json({ contractVersionId: versionId, serverRevision: revision, draftRevision: revision,
-        invalidation: { status: "unchanged" }, documentsOutdated: false, billRevisions: {},
-        amounts: { taxInclusiveAmountCents: "24000000" }, issueCounts: {}, readiness,
-        capability: { refreshRequired: false, draftOperationAvailableActions: actions } });
+      expect(payload.projectId).toBe(projectId);
+      expect(payload.form.contractName).toBe(title);
+      expect(payload.form.contractNo).toBe("");
+      form = { ...payload.form, contractNo: code };
+      workbench.notionBill = payload.notionBill;
+      return json(snapshot(), 201);
+    }
+    if (path === draftPath + "/simple" && method === "GET") return json(snapshot());
+    if (path === draftPath + "/simple" && method === "PUT") {
+      const payload = request.postDataJSON();
+      form = payload.form;
+      workbench.notionBill = payload.notionBill;
+      workbench.version.draftRevision++;
+      return json(snapshot());
     }
     if (path === draftPath + "/rich-body" && method === "GET") return json({
       document, canEdit: stage === "draft", contractStatus: stage, formChangedSinceGenerate: false, recommendedTemplateKey: templateKey
@@ -200,11 +219,15 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
         revision: document.revision, contentSha256: document.contentSha256 }, 201);
     }
     if (path === draftPath + "/rich-body/pdf" && method === "GET" && document?.pdfFileId) return pdf(bodyPdf, docTitle);
-    if (path === draftPath + "/files" && method === "POST") return upload(scan, scanFileId);
+    if (path === draftPath + "/simple/files" && method === "POST") return upload(scan, scanFileId);
+    if (path === draftPath + "/simple/files/" + scanFileId && method === "DELETE") {
+      workbench.counterpartyScans = [];
+      workbench.version.draftRevision++;
+      return json(files());
+    }
     if (path === draftPath + "/submission" && method === "POST") {
       expect(stage).toBe("draft");
-      expect(request.headers()["x-contract-draft-lease"]).toBe("synthetic-lease");
-      expect(workbench.attachments.map(file => file.fileId)).toEqual([scanFileId]);
+      expect(workbench.counterpartyScans.map(file => file.id)).toEqual([scanFileId]);
       expect(request.postDataJSON()).toEqual({
         bodySource: "rich_html_pdf", counterpartySignedFileIds: [scanFileId], submissionProtocolVersion: 2,
         expectedRevision: workbench.version.draftRevision, documentContentRevision: document?.revision,
@@ -274,7 +297,7 @@ async function mountLifecycleApi(page: Page, variant: "inside" | "outside" | "up
   });
 
   return {
-    calls, unexpectedWrites, savedScans: () => workbench.attachments,
+    calls, unexpectedWrites, savedScans: () => workbench.counterpartyScans,
     completeApprovals() {
       expect(stage).toBe("in_approval");
       stage = "approved_pending_seal";
@@ -299,11 +322,15 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
   const fixture = await mountLifecycleApi(page);
   await page.goto("/login");
   const detailPath = `/合同管理/${contractId}`;
-  await login(page, `/合同工作台/${contractId}?versionId=${versionId}`);
-  await page.getByText("合同正文", { exact: true }).click();
+  await login(page, "/合同工作台/新建?projectId=riverside-project&contractTypeKey=material_purchase");
+  await page.getByLabel("合同名称", { exact: true }).fill(title);
+  await expect(page.getByLabel("甲方单位")).toHaveValue("滨河建设公司");
+  await page.getByLabel("乙方单位").fill("滨河钢材公司");
+  await page.getByLabel("合同总金额（元）").fill("240000");
+  await page.getByRole("button", { name: "保存并前往第 2 步：生成正文 →", exact: true }).click();
+  await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(`/合同工作台/${versionId}`);
   const editor = page.getByRole("region", { name: "合同正文", exact: true });
   await test.step("生成、编辑、保存正文，预览并下载 A4 PDF", async () => {
-    await editor.getByRole("button", { name: "生成合同正文", exact: true }).click();
     const paragraph = editor.locator(".tiptap p").filter({ hasText: "钢材送至滨河产业园二期东门。" });
     await paragraph.click();
     await page.keyboard.press("End");
@@ -316,18 +343,19 @@ test("合同员从在线起草办理到双方签章归档入台账", async ({ pa
     await page.locator(".t-dialog").filter({ has: preview }).locator(".t-dialog__close").click();
     await expect(preview).toBeHidden();
     const downloading = page.waitForEvent("download");
-    await editor.getByRole("button", { name: "下载正文 PDF", exact: true }).click();
+    await editor.getByRole("button", { name: "生成并下载合同正文 PDF", exact: true }).click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toBe(`${title}.pdf`);
+    expect(download.suggestedFilename()).toBe(`《${title}》-合同正文.pdf`);
     expect(await readFile((await download.path())!)).toEqual(bodyPdf);
   });
 
   await test.step("乙方盖章文件保存后确认提交审批", async () => {
-    const scans = page.locator(".t-card").filter({ has: page.getByText("乙方盖章回传", { exact: true }) });
+    await page.getByRole("button", { name: /回传盖章件并审批/u }).click();
+    const scans = page.getByRole("region", { name: "上传乙方盖章扫描件" });
     await scans.locator('input[type="file"]').setInputFiles(scan);
-    await expect(scans.getByRole("button", { name: `移除 ${scan.name}`, exact: true })).toBeVisible();
-    await scans.getByRole("button", { name: "发起合同审批", exact: true }).click();
-    await page.getByRole("button", { name: "确认提交审批", exact: true }).click();
+    await expect(scans.getByRole("button", { name: `删除 ${scan.name}`, exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "发起合同审批", exact: true }).last().click();
+    await page.getByRole("button", { name: "确认发起审批", exact: true }).click();
     await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(detailPath);
   });
 
@@ -381,25 +409,86 @@ for (const variant of ["outside", "upward"] as const) {
     const fixture = await mountLifecycleApi(page, variant);
     await page.goto("/login");
     await login(page, `/合同工作台/${contractId}?versionId=${versionId}`);
-    await page.getByText("合同正文", { exact: true }).click();
+    await page.getByRole("button", { name: /生成和编辑正文/u }).click();
     const editor = page.getByRole("region", { name: "合同正文", exact: true });
-    await editor.getByRole("button", { name: "生成合同正文", exact: true }).click();
+    await editor.getByRole("button", { name: "一键生成正文", exact: true }).click();
     await expect(editor.getByText("正文已保存", { exact: true })).toBeVisible();
     const downloading = page.waitForEvent("download");
-    await editor.getByRole("button", { name: "下载正文 PDF", exact: true }).click();
+    await editor.getByRole("button", { name: "生成并下载合同正文 PDF", exact: true }).click();
     expect(await readFile((await (await downloading).path())!)).toEqual(bodyPdf);
-    const scans = page.locator(".t-card").filter({ has: page.getByText("乙方盖章回传", { exact: true }) });
+    await page.getByRole("button", { name: /回传盖章件并审批/u }).click();
+    const scans = page.getByRole("region", { name: "上传乙方盖章扫描件" });
     await scans.locator('input[type="file"]').setInputFiles(scan);
-    const remove = scans.getByRole("button", { name: `移除 ${scan.name}`, exact: true });
+    const remove = scans.getByRole("button", { name: `删除 ${scan.name}`, exact: true });
     await expect(remove).toBeEnabled();
-    await expect.poll(() => fixture.savedScans().map(file => file.fileId)).toEqual([scanFileId]);
+    await expect.poll(() => fixture.savedScans().map(file => file.id)).toEqual([scanFileId]);
     await remove.click();
     await expect.poll(() => fixture.savedScans()).toEqual([]);
-    await expect(scans).toContainText(variant === "upward" ? "核对我方公司甲方和施工企业乙方" : "核对施工企业和签约对方");
-    await expect(scans.getByRole("button", { name: "发起合同审批", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "发起合同审批", exact: true }).last()).toBeDisabled();
     expect(fixture.unexpectedWrites).toEqual([]);
   });
 }
+
+test("合同清单可键盘编辑、套用金额、管理多选标签和批量复制", async ({ page }) => {
+  await mountLifecycleApi(page);
+  await page.goto("/login");
+  await login(page, `/合同工作台/${contractId}?versionId=${versionId}`);
+  const bill = page.getByRole("region", { name: "合同清单", exact: true });
+  await bill.getByRole("button", { name: "+ 添加一行", exact: true }).click();
+  const name = bill.getByRole("textbox", { name: "第 1 行 名称", exact: true });
+  await expect(name).toBeFocused();
+  await name.fill("钢材");
+  await name.press("Tab");
+  const specification = bill.getByRole("textbox", { name: "第 1 行 规格型号", exact: true });
+  await expect(specification).toBeFocused();
+  await specification.fill("A12");
+  await specification.press("Shift+Tab");
+  await expect(name).toHaveValue("钢材");
+  await bill.getByRole("button", { name: "第 1 行 数量", exact: true }).click();
+  const quantity = bill.getByRole("textbox", { name: "第 1 行 数量", exact: true });
+  await quantity.fill("3");
+  await quantity.press("Tab");
+  const price = bill.getByRole("textbox", { name: "第 1 行 单价(元)", exact: true });
+  await price.fill("3.335");
+  await price.press("Enter");
+  await expect(bill.getByRole("textbox", { name: "第 2 行 单价(元)", exact: true })).toBeFocused();
+  await expect(bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true })).toHaveText("10.01");
+  await bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true }).click();
+  const amount = bill.getByRole("textbox", { name: "第 1 行 金额(元)", exact: true });
+  await amount.fill("9");
+  await amount.press("Tab");
+  await bill.getByRole("button", { name: "手动金额，恢复自动计算", exact: true }).click();
+  await expect(bill.getByRole("button", { name: "第 1 行 金额(元)", exact: true })).toHaveText("10.01");
+  await bill.getByRole("button", { name: "同步为合同总金额", exact: true }).click();
+  await expect(page.getByLabel(/合同总金额（元）/u)).toHaveValue("10.01");
+
+  await bill.getByRole("button", { name: "+ 新增列", exact: true }).click();
+  await page.getByPlaceholder("列名", { exact: true }).fill("材料分类");
+  await page.getByLabel("列类型").click();
+  await page.getByText("多选标签", { exact: true }).click();
+  await page.getByRole("textbox", { name: "标签选项" }).fill("钢材，辅材");
+  await page.getByRole("button", { name: "添加列", exact: true }).click();
+  const tagCell = bill.getByRole("button", { name: "第 1 行 材料分类", exact: true });
+  await tagCell.click();
+  const newTag = page.getByRole("textbox", { name: "新标签", exact: true });
+  await newTag.fill("要货急");
+  await newTag.press("Enter");
+  await expect(tagCell).toContainText("要货急");
+  const firstCheckbox = bill.getByRole("checkbox", { name: "选择第 1 行", exact: true });
+  await bill.locator("label.t-checkbox").filter({ has: page.getByRole("checkbox", { name: "选择第 1 行", exact: true }) }).click();
+  await expect(firstCheckbox).toBeChecked();
+  await bill.getByRole("button", { name: "批量复制" }).click();
+  await expect(bill.getByText(/共 3 项/u)).toBeVisible();
+
+  await bill.getByRole("button", { name: "第 3 行 名称", exact: true }).click();
+  const thirdName = bill.getByRole("textbox", { name: "第 3 行 名称", exact: true });
+  await thirdName.fill("水泥");
+  await thirdName.press("Tab");
+  await bill.getByRole("textbox", { name: "第 3 行 规格型号", exact: true }).press("Escape");
+  const handles = bill.getByTitle("拖动调整顺序");
+  await handles.nth(2).dragTo(handles.first(), { targetPosition: { x: 4, y: 1 } });
+  await expect(bill.getByRole("button", { name: "第 1 行 名称", exact: true })).toHaveText("水泥");
+});
 
 test("合同主管编辑条款、预览未发布样张、发布并恢复内置模板", async ({ page }) => {
   const defaultContent: ContractRichTemplateContent = {
@@ -470,12 +559,12 @@ test("合同变更草稿在工作台自动推荐补充协议并导出 PDF", asyn
   await mountLifecycleApi(page, "change");
   await page.goto("/login");
   await login(page, `/合同工作台/${contractId}?versionId=${versionId}`);
-  await page.getByText("合同正文", { exact: true }).click();
+  await page.getByRole("button", { name: /生成和编辑正文/u }).click();
   const editor = page.getByRole("region", { name: "合同正文", exact: true });
   await expect(editor.getByRole("textbox", { name: "请选择" })).toHaveValue("合同补充协议");
-  await editor.getByRole("button", { name: "生成合同正文", exact: true }).click();
+  await editor.getByRole("button", { name: "一键生成正文", exact: true }).click();
   await expect(editor.getByText("正文已保存", { exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");
-  await editor.getByRole("button", { name: "下载正文 PDF", exact: true }).click();
+  await editor.getByRole("button", { name: "生成并下载合同正文 PDF", exact: true }).click();
   expect(await readFile((await (await downloading).path())!)).toEqual(bodyPdf);
 });

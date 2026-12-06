@@ -74,7 +74,6 @@ import {
   stopLayoutTemplateVersion,
   submitStandardClauseVersion,
   submitContractTemplateVersion,
-  submitContractDraft,
   submitLayoutTemplateVersion,
   updateLayoutTemplateVersion,
   transferContractDraft,
@@ -417,10 +416,6 @@ describe("contract workbench API client", () => {
     };
     await saveContractDraftAggregate("version/1", "lease-secret", draftPayload);
     await queueContractDraftPreview("version/1", 4);
-    await submitContractDraft("version/1", "lease-secret", {
-      expectedRevision: 4,
-      idempotencyKey: "be5d8108-cc55-45f8-8883-0ca9165b10dd"
-    });
     await deletePristineContractDraft("version/1", 4, {
       currentPassword: "current-password"
     });
@@ -486,17 +481,6 @@ describe("contract workbench API client", () => {
     );
     expect(mockApiFetch).toHaveBeenNthCalledWith(
       8,
-      "/contract-drafts/version%2F1/submission",
-      expect.objectContaining({
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Contract-Draft-Lease": "lease-secret"
-        }
-      })
-    );
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      9,
       "/contract-drafts/version%2F1",
       expect.objectContaining({
         method: "DELETE",

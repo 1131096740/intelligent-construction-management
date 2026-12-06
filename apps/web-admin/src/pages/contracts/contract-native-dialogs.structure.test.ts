@@ -7,7 +7,7 @@ function source(fileName: string) {
 }
 
 describe("contract pages sensitive confirmations", () => {
-  it.each(["ContractWorkbenchPage.vue", "ContractTakeoverPage.vue"])(
+  it.each(["workbench/SimpleContractDraftActions.vue", "ContractTakeoverPage.vue"])(
     "does not use browser-native confirm or prompt in %s",
     (fileName) => {
       const page = source(fileName);

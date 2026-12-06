@@ -1,0 +1,151 @@
+import { createRenderer, defineComponent, h, nextTick, reactive, ssrContextKey, type Ref } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../../api/simple-contract-workbench.api";
+import NotionBillTable from "./NotionBillTable.vue";
+import { emptyNotionBill, exportBillCsv, importBillCsv, newBillRow, priceBill } from "./notion-bill.utils";
+
+interface BillEditor {
+  grid: Ref<HTMLElement | undefined>;
+  editing: Ref<{ row: number; column: number } | undefined>;
+  entry: Ref<string>;
+  newTag: Ref<string>;
+  selection: Set<string>;
+  allSelected: Ref<boolean>;
+  columnEditor: Ref<{ name: string; type: NotionBillColumn["type"]; options: string }>;
+  addRow: (focus?: boolean) => Promise<void>;
+  editCell: (row: number, column: number) => void;
+  commitEdit: (row: number, column: number) => void;
+  navigate: (event: KeyboardEvent, row: number, column: number) => Promise<void>;
+  resetAmount: (row: NotionBillRow) => void;
+  duplicateRows: () => void;
+  deleteRows: () => void;
+  selectAll: (checked: boolean) => void;
+  selectRow: (id: string, checked: boolean) => void;
+  editColumn: (visible: boolean, column?: NotionBillColumn) => void;
+  saveColumn: () => void;
+  deleteColumn: (id: string) => void;
+  toggleTag: (row: NotionBillRow, column: NotionBillColumn, tag: string) => void;
+  createTag: (row: NotionBillRow, column: NotionBillColumn) => void;
+  paste: (event: ClipboardEvent) => void;
+}
+let stop: (() => void) | undefined;
+afterEach(() => stop?.());
+
+const renderer = createRenderer({
+  createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
+  insert: () => {}, remove: () => {}, setText: () => {}, setElementText: () => {},
+  parentNode: () => null, nextSibling: () => null, patchProp: () => {}
+});
+
+async function mount() {
+  const props = reactive({ modelValue: emptyNotionBill() });
+  const emit = vi.fn((event: string, bill: NotionBillDocument) => {
+    if (event === "update:modelValue") props.modelValue = bill;
+  });
+  let state!: BillEditor;
+  const app = renderer.createApp(defineComponent({
+    setup() {
+      const setup = NotionBillTable.setup as unknown as (props: object, context: { emit: typeof emit; expose: () => void }) => BillEditor;
+      state = setup(props, { emit, expose: () => {} });
+      return () => h("div");
+    }
+  }));
+  app.provide(ssrContextKey, { modules: new Set<string>() });
+  app.mount({});
+  stop = () => app.unmount();
+  const cell = (row: number, column: number, value: string) => {
+    state.editCell(row, column);
+    state.entry.value = value;
+    state.commitEdit(row, column);
+  };
+  return { state, props, emit, cell };
+}
+
+const key = (value: string, shiftKey = false) => ({ key: value, shiftKey, preventDefault: vi.fn() }) as unknown as KeyboardEvent;
+
+describe("NotionBillTable", () => {
+  it("edits inline, moves using Tab and Shift+Tab, and adds a row when Enter reaches the last row", async () => {
+    const grid = await mount();
+    const { state } = grid;
+    await state.addRow(true);
+    expect(state.editing.value).toEqual({ row: 0, column: 0 });
+    state.entry.value = "钢材";
+    await state.navigate(key("Tab"), 0, 0);
+    state.entry.value = "A12";
+    await state.navigate(key("Tab", true), 0, 1);
+    expect(state.entry.value).toBe("钢材");
+    state.commitEdit(0, 0);
+    grid.cell(0, 3, "3");
+    state.editCell(0, 4);
+    state.entry.value = "3.335";
+    await state.navigate(key("Enter"), 0, 4);
+    expect(grid.props.modelValue.rows[0].cells).toMatchObject({ name: "钢材", spec: "A12", quantity: 3, unitPrice: 3.335, amount: 10.01 });
+    expect(state.editing.value).toEqual({ row: 1, column: 4 });
+  });
+
+  it("keeps a manual amount across quantity edits and restores exact automatic pricing", async () => {
+    const { state, props, cell } = await mount();
+    await state.addRow();
+    cell(0, 3, "2");
+    cell(0, 4, "3");
+    cell(0, 5, "5");
+    cell(0, 3, "4");
+    expect(props.modelValue.rows[0]).toMatchObject({ amountManual: true, cells: { amount: 5 } });
+    state.resetAmount(props.modelValue.rows[0]);
+    expect(props.modelValue.totalAmountYuan).toBe(12);
+  });
+
+  it("pastes a multi-row Excel range and batches only selected rows", async () => {
+    const { state, props } = await mount();
+    state.paste({
+      target: { closest: () => null }, clipboardData: { getData: () => "水泥\tP42\t袋\t2\t3\r\n钢材\tA12\t吨\t3\t4\r\n" },
+      preventDefault: vi.fn()
+    } as unknown as ClipboardEvent);
+    expect(props.modelValue.totalAmountYuan).toBe(18);
+    state.selectRow(props.modelValue.rows[1].id, true);
+    expect(state.allSelected.value).toBe(false);
+    state.duplicateRows();
+    expect(props.modelValue.rows.map(row => row.cells.name)).toEqual(["水泥", "钢材", "钢材"]);
+    expect(new Set(props.modelValue.rows.map(row => row.id)).size).toBe(3);
+    state.selectRow(props.modelValue.rows[0].id, true);
+    state.deleteRows();
+    expect(props.modelValue.rows.map(row => row.cells.name)).toEqual(["钢材", "钢材"]);
+    state.selectAll(true);
+    expect(state.allSelected.value).toBe(true);
+    state.selectAll(false);
+    expect(state.selection.size).toBe(0);
+  });
+
+  it("adds, renames and deletes multi-select columns and keeps user-created tags", async () => {
+    const { state, props } = await mount();
+    props.modelValue.rows.push(newBillRow());
+    state.editColumn(true);
+    Object.assign(state.columnEditor.value, { name: "类别", type: "multi_select", options: "钢材，辅材\n钢材" });
+    state.saveColumn();
+    const column = props.modelValue.columns.at(-1)!;
+    expect(column).toMatchObject({ name: "类别", type: "multi_select", options: ["钢材", "辅材"] });
+    state.toggleTag(props.modelValue.rows[0], column, "辅材");
+    state.newTag.value = "紧急";
+    state.createTag(props.modelValue.rows[0], column);
+    expect(props.modelValue.rows[0].cells[column.id]).toEqual(["辅材", "紧急"]);
+    state.toggleTag(props.modelValue.rows[0], column, "辅材");
+    state.editColumn(true, props.modelValue.columns.at(-1));
+    state.columnEditor.value.name = "材料分类";
+    state.saveColumn();
+    expect(props.modelValue.columns.at(-1)?.name).toBe("材料分类");
+    expect(props.modelValue.rows[0].cells[column.id]).toEqual(["紧急"]);
+    state.deleteColumn(column.id);
+    expect(props.modelValue.columns).toHaveLength(7);
+    expect(props.modelValue.rows[0].cells[column.id]).toBeUndefined();
+    await nextTick();
+  });
+
+  it("round-trips quoted XLSX fallback CSV data and retains manual amounts", async () => {
+    const imported = importBillCsv('\uFEFF项目名称,数量,单价,金额,自定义\r\n"钢材,\n辅材",2,0.105,0.20,"备注 ""原件"""');
+    expect(imported.rows[0]).toMatchObject({ amountManual: true, cells: { name: "钢材,\n辅材", amount: 0.2 } });
+    expect(priceBill(imported).totalAmountYuan).toBe(0.2);
+    const exported = await exportBillCsv(imported).text();
+    expect(exported).toContain('"钢材,\n辅材"');
+    expect(importBillCsv(exported).rows[0].cells.name).toBe("钢材,\n辅材");
+  });
+});

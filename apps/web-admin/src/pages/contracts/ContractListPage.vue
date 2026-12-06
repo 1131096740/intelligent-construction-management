@@ -635,7 +635,7 @@ function openDetail(contractId: string, versionId?: string, signedChange = false
 
 function openLifecycleRow(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
   void router.push({
-    path: `/contracts/${contractWorkbenchRouteContractId(row)}/workbench`,
+    path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`,
     query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined
   });
 }
