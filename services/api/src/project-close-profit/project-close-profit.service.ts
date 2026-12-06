@@ -117,8 +117,8 @@ const STAGE_CONFIRMATION_ROLES: Readonly<Record<ProjectStage, readonly RoleKey[]
   owner_settlement_completed: ["contract_director"],
   downstream_cost_confirmed: ["contract_director", "finance_director"],
   tax_and_enterprise_clearing_completed: ["finance_director"],
-  final_profit_confirmed: ["chairman", "general_manager"],
-  profit_distribution_completed: ["chairman", "general_manager"],
+  final_profit_confirmed: ["chairman", "general_manager", "deputy_general_manager"],
+  profit_distribution_completed: ["chairman", "general_manager", "deputy_general_manager"],
   project_funds_cleared: ["finance_director"]
 };
 
@@ -871,7 +871,7 @@ export class ProjectCloseProfitService {
       assertStageReady(versions, "final_profit_confirmed");
       assertExactRole(
         roleKeysByProject.get(projectId) ?? [],
-        ["chairman", "general_manager"],
+        ["chairman", "general_manager", "deputy_general_manager"],
         "仅董事长或总经理可以最终确认项目盈亏"
       );
       const decision = assertDecisionSubmission(
@@ -1561,7 +1561,7 @@ export class ProjectCloseProfitService {
       assertStageReady(versions, "profit_distribution_completed");
       assertExactRole(
         roleKeysByProject.get(projectId) ?? [],
-        ["chairman", "general_manager"],
+        ["chairman", "general_manager", "deputy_general_manager"],
         "仅董事长或总经理可以最终确认盈亏分配"
       );
       if (!profitConfirmation) {
@@ -2467,7 +2467,7 @@ function availableStageActions(
         ? ["create_temporary_distribution" as const, "submit_final_profit" as const]
         : []),
       ...(context.hasFinalProfitSubmission &&
-      roleKeys.some((role) => role === "chairman" || role === "general_manager")
+      roleKeys.some((role) => role === "chairman" || role === "general_manager" || role === "deputy_general_manager")
         ? ["confirm_final_profit" as const]
         : [])
     ];
@@ -2478,7 +2478,7 @@ function availableStageActions(
         ? ["submit_distribution" as const]
         : []),
       ...(context.hasDistributionSubmission &&
-      roleKeys.some((role) => role === "chairman" || role === "general_manager")
+      roleKeys.some((role) => role === "chairman" || role === "general_manager" || role === "deputy_general_manager")
         ? ["confirm_distribution" as const]
         : [])
     ];

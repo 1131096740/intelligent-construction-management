@@ -16,10 +16,10 @@
 +        where: { id: projectId },
 +        data: { operatingLedgerEffectiveDate: new Date("2026-01-01") }
 +      });
-@@ -147 +162 @@
+@@ -149 +164 @@
 -        expect(await request(`${batchClaimPath}/approval`, "POST", {
 +        const approved = await request(`${batchClaimPath}/approval`, "POST", {
-@@ -150 +165,10 @@
+@@ -152 +167,10 @@
 -        }, reviewer.token)).toMatchObject({
 +        }, reviewer.token);
 +        if (approved.status !== 201) {

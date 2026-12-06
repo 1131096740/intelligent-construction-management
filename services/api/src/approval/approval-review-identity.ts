@@ -247,6 +247,7 @@ const LEGACY_CONTRACT_FROZEN_NODE_SCOPES: ReadonlyArray<{
   { name: "项目经理", roleScopes: { project_manager: "project" } },
   { name: "综合部主管", roleScopes: { comprehensive_director: "global" } },
   { name: "财务主管", roleScopes: { finance_director: "global" } },
+  { name: "副总经理", roleScopes: { deputy_general_manager: "global" } },
   { name: "董事长/总经理", roleScopes: { chairman: "global", general_manager: "global" } }
 ];
 

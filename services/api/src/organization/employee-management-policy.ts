@@ -3,7 +3,7 @@ import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 
 export const IMPORTANT_EMPLOYEE_ROLES: readonly RoleKey[] = [
-  "chairman", "general_manager", "project_manager", "contract_director", "budget_director",
+  "chairman", "general_manager", "deputy_general_manager", "project_manager", "contract_director", "budget_director",
   "finance_director", "finance_staff", "material_director", "engineering_department_director",
   "engineering_director", "comprehensive_director"
 ];

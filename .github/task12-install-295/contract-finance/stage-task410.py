@@ -50,8 +50,8 @@ lane_pins = json.loads((lane_plan / 'assembly-pins.json').read_text())
 if options:
     # The 329 expense fixture sends the required parallel duty coordinates.
     lane_pins['expense.spec.ts'].update(
-        base='c66c7725bc05c63a01d0ccf1e1a21f44bab0068f5dd9d9d68698e7f8f18fa53d',
-        result='60226141cad6ab8404ba012f62da7aa65d0a096668a8252e6373ce46caf15464',
+        base='18d44136bf56a7a4d546226ca0ce31d59788767308613335b87ecd7adffea5d9',
+        result='9ea4c8b13ad0afeff30001ae045dee8a44e8aefdc0e2d9e2e2d2b28b5727755c',
     )
 for name in ('runner.cjs','handover.spec.ts','company.spec.ts','expense.spec.ts','task410-owned-test-database.ts'):
     pin = lane_pins[name]

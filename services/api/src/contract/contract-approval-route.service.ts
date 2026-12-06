@@ -72,6 +72,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
     GLOBAL("合同部主管", "contract_director"),
     PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
+    GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   equipment_rental: [
@@ -79,6 +80,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
     GLOBAL("合同部主管", "contract_director"),
     PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
+    GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   labor_subcontract: [
@@ -86,6 +88,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
     GLOBAL("合同部主管", "contract_director"),
     PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
+    GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   professional_subcontract: [
@@ -93,6 +96,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
     GLOBAL("合同部主管", "contract_director"),
     PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
+    GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ],
   generic_contract: [
@@ -100,6 +104,7 @@ const NEW_CONTRACT_ROUTE: Record<NewContractTypeKey, RouteNodeDefinition[]> = {
     GLOBAL("合同部主管", "contract_director"),
     PROJECT("项目经理", "project_manager"),
     GLOBAL("财务主管", "finance_director"),
+    GLOBAL("副总经理", "deputy_general_manager"),
     OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
   ]
 };
@@ -109,6 +114,7 @@ const CONTRACT_CHANGE_ROUTE: RouteNodeDefinition[] = [
   GLOBAL("合同部主管", "contract_director"),
   PROJECT("项目经理", "project_manager"),
   GLOBAL("财务主管", "finance_director"),
+  GLOBAL("副总经理", "deputy_general_manager"),
   OR_GLOBAL("董事长/总经理", "chairman", "general_manager")
 ];
 
@@ -175,7 +181,7 @@ export class ContractApprovalRouteService {
       INNER JOIN "Position" p ON p."id" = up."positionId"
       INNER JOIN "User" u ON u."id" = up."userId"
       WHERE up."projectId" IS NULL AND u."isActive" = TRUE
-        AND p."key" IN ('contract_director','finance_director','chairman','general_manager')
+        AND p."key" IN ('contract_director','finance_director','deputy_general_manager','chairman','general_manager')
       FOR SHARE OF up, p, u
     `);
     return CONTRACT_CHANGE_ROUTE.map((definition) => {
@@ -270,6 +276,7 @@ export class ContractApprovalRouteService {
           'material_director',
           'comprehensive_director',
           'finance_director',
+          'deputy_general_manager',
           'chairman',
           'general_manager'
         )

@@ -1356,7 +1356,7 @@ name: "签批人甲",
         remainingWithdrawnCents: null, updatedAt: new Date("2026-11-20T00:00:00.000Z")
       };
       const released = { ...origin, remainingWithdrawnCents: 6_000n };
-      const duties = ["comprehensive_director", "project_manager", "contract_director", "finance_director", "general_manager"]
+      const duties = ["comprehensive_director", "project_manager", "contract_director", "finance_director", "deputy_general_manager", "general_manager"]
         .map(roleKey => ({ userId: roleKey, roleKey }));
       tx.$queryRaw.mockImplementation(query => Promise.resolve(
         (query.sql ?? "").includes('FOR UPDATE OF payment, version') ? [origin] : duties
@@ -4082,7 +4082,11 @@ name: "签批人甲",
         businessId: "payment-1",
         status: "in_progress",
         currentNodeIndex: 0,
-        frozenNodes: paymentApprovalNodes,
+        frozenNodes: [
+          ...paymentApprovalNodes.slice(0, 4),
+          { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+          paymentApprovalNodes[4]
+        ],
         applicantUserId: "contract-staff-1"
       })
     });
@@ -4771,7 +4775,11 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         findFirst: jest.fn().mockResolvedValue({
           id: "approval-instance-1",
           currentNodeIndex: 0,
-          frozenNodes: paymentApprovalNodes,
+          frozenNodes: [
+          ...paymentApprovalNodes.slice(0, 4),
+          { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+          paymentApprovalNodes[4]
+        ],
           applicantUserId: "comprehensive-director-1"
         }),
         update: jest.fn()

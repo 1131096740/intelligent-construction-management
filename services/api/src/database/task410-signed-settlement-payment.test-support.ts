@@ -158,6 +158,7 @@ export async function verifySignedSettlementPaymentCompetition(
     { projectId: ids.project, userId: keeper, positionKey: "comprehensive_director" },
     { projectId: ids.project, userId: director, positionKey: "project_manager" },
     { projectId: ids.project, userId: director, positionKey: "contract_director" },
+    { projectId: ids.project, userId: director, positionKey: "deputy_general_manager" },
     { projectId: ids.project, userId: director, positionKey: "chairman" },
   ] });
   for (const [userId, userPhone] of [[ids.actor, phone], [keeper, keeperPhone]]) {

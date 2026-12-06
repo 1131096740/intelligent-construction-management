@@ -170,6 +170,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       ["零采项目经理", "project_manager"],
       ["零采综合主管", "comprehensive_director"],
       ["零采财务主管", "finance_director"],
+      ["零采副总经理", "deputy_general_manager"],
       ["零采董事长", "chairman"],
       ["零采财务员", "finance_staff"]
     ].map(async ([name, role]) => ({
@@ -186,7 +187,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       const position = await prisma.position.upsert({ where: { key: role }, create: { key: role, name: role }, update: {} });
       const assignmentProjects = role === "material_director" ? [null] : Object.values(projectIds);
       await prisma.userPosition.createMany({ data: assignmentProjects.map((projectId) => ({ userId: user.id, positionId: position.id, projectId })) });
-      if (role === "comprehensive_director") await prisma.userPosition.create({ data: { userId: user.id, positionId: position.id, projectId: null } });
+      if (role === "comprehensive_director" || role === "deputy_general_manager") await prisma.userPosition.create({ data: { userId: user.id, positionId: position.id, projectId: null } });
       const response = await fetch(`${baseUrl}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: user.phone, password }) });
       expect(response.status).toBe(201);
       const session = await response.json() as Session;
@@ -221,7 +222,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const profileAfter = await json(`/projects/${projectIds.api}/operating-profile`, sessions.get("comprehensive_director")!);
     expect(profileAfter.status).toBe(200);
     expect(profileAfter.body).toMatchObject({ constructionEnterprise: { businessPartyVersionId: constructionEnterpriseVersion.id, name: constructionEnterprise.name } });
-    for (const session of [director, secondDirector, manager, sessions.get("comprehensive_director")!, sessions.get("finance_director")!, sessions.get("chairman")!]) {
+    for (const session of [director, secondDirector, manager, sessions.get("comprehensive_director")!, sessions.get("finance_director")!, sessions.get("deputy_general_manager")!, sessions.get("chairman")!]) {
       const body = new FormData();
       body.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "合成签名.png");
       expect((await fetch(`${baseUrl}/me/signature/canvas`, { method: "POST", headers: { authorization: `Bearer ${session.tokens.accessToken}` }, body })).status).toBe(201);
@@ -375,7 +376,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expectHttpStatus(`${label}付款提交`, await json(`/spot-procurement-payments/${paymentId}/submission`, applicant, "POST", {}), 201);
     const executor = sessions.get("finance_staff")!;
     expectHttpStatus(`${label}付款主体`, await json(`/spot-procurement-payments/${paymentId}/payer`, executor, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
+    for (const role of ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"]) {
       expectHttpStatus(`${label}付款审批${role}`, await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${label}${role}通过` }), 201);
     }
     const paymentView = expectHttpStatus(`${label}付款读取`, await json(`/spot-procurement-payments/${paymentId}`, executor), 200).body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> };
@@ -790,13 +791,13 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(payerCandidates.status).toBe(200);
     expect((payerCandidates.body as unknown as Array<{ id: string }>).map((candidate) => candidate.id)).toContain(payerCompanyEntityId);
     expectHttpStatus("付款主体补全", await json(`/spot-procurement-payments/${paymentId}/payer`, finance, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
+    for (const role of ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"]) {
       const approvalResult = await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${role}合成通过` });
       if (approvalResult.status !== 201) throw new Error(`付款审批 ${role} 失败: ${approvalResult.status} ${safeResponseBody(approvalResult.body)}`);
     }
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_payment", businessId: paymentId,
-      roles: ["material_director", "project_manager", "finance_director", "chairman"], label: "零星材料付款" });
+      roles: ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"], label: "零星材料付款" });
     const approvedPayment = expectHttpStatus("付款审批结果读取", await json(`/spot-procurement-payments/${paymentId}`, finance), 200);
     const paymentChannels = (approvedPayment.body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> }).paymentChannels;
     expect(paymentChannels).toEqual(expect.arrayContaining([expect.objectContaining({ id: expect.any(String), channelType: "bank_transfer" })]));

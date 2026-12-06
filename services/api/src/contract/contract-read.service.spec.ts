@@ -3578,7 +3578,7 @@ describe("ContractReadService", () => {
     };
 
     it.each([
-      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, ["chairman","general_manager","contract_director","contract_staff","finance_director","finance_staff","comprehensive_director","super_admin"].includes(role) ? "full" : "summary"] as const),
+      ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS.map((role) => [role, ["chairman","general_manager","deputy_general_manager","contract_director","contract_staff","finance_director","finance_staff","comprehensive_director","super_admin"].includes(role) ? "full" : "summary"] as const),
       ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS.map((role) => [role, ["contract_staff","project_manager"].includes(role) ? "full" : "summary"] as const),
       ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS.map((role) => [role, "summary"] as const)
     ])("resolves %s to %s visibility", (role, expected) => {

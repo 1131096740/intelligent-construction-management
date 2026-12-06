@@ -40,7 +40,7 @@ const showHandling = ref(false);
 const handling = ref<"outside" | "upward" | "upward_settlement">("outside");
 let generation = 0;
 let alive = true;
-const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_director", "chairman", "general_manager", "project_manager", "super_admin"].includes(role)));
+const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)));
 const sections = computed(() => [
   { label: "合同承诺", value: "contracts" }, { label: "确认结算", value: "settlements" },
   { label: "实际付款", value: "payments" }, ...(canReadReceipts.value ? [{ label: "收款与拨款", value: "receipts" }] : [])
@@ -177,7 +177,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       :as-of="asOf"
     />
     <section
-      v-if="selectedProject && (auth.user?.roleKeys??[]).some(role=>['contract_director','budget_director','finance_director','project_manager','chairman','general_manager'].includes(role))"
+      v-if="selectedProject && (auth.user?.roleKeys??[]).some(role=>['contract_director','budget_director','finance_director','project_manager','chairman','general_manager','deputy_general_manager'].includes(role))"
       aria-label="历史口径只读预检"
     >
       <t-button

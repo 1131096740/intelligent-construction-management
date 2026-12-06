@@ -80,7 +80,7 @@ if (lane === '--a28-continuation' || lane === '--a29-opening') {
 const spec = 'services/api/src/database/line-a-real-db.http.pg.spec.ts';
 const original = fs.readFileSync(path.join(workspace, spec), 'utf8');
 const sha256 = value => createHash('sha256').update(value).digest('hex');
-assert.equal(sha256(original), '2b6ce431862fe986dce8aee61f68b8509510977e117faafe3e8be73e193f5e1f', 'LINE_A_334_ORIGINAL_FIXTURE');
+assert.equal(sha256(original), 'e291ce9d879ec70d7c530d4094c9e3fc610eec357beb26c7be365cbc4b4fb85a', 'LINE_A_334_ORIGINAL_FIXTURE');
 const before = '{ count: 334n, terminal: "' + historical.terminal.name + '" }';
 const after = '{ count: ' + profile.count + 'n, terminal: "' + profile.terminal.name + '" }';
 assert.equal(original.split(before).length, 2, 'LINE_A_334_LEDGER_ANCHOR');
@@ -92,7 +92,7 @@ if (signedSubcent) {
   assert.equal(sha256(fragment), 'c05defe651512e2d98aaed8cf3d13ba20d5a657e54f0eb811b2cade7165398bf');
   fixture = fixture.replace(anchor, fragment + '\n' + anchor);
   const fixtureSha256 = sha256(fixture);
-  assert.equal(fixtureSha256, source.mode === 'voucher-354' ? 'd9d5b84a7ac9f341cf855185faee77df1ed6eef4cb5f917f91a4feaa9ec55ae8' : source.mode === 'payment-refund-353' ? '0f3a2d35b5ade335c252e4478e3266f236a8d6eb288791acae9ace0fa692a8ab' : source.mode === 'company-history-352' ? 'c2e5ab20b4853386a050db4c619bbf654103926ef21b363d511902de176197b5' : '71d0f8004a04acdf5947ce196c39695983caab36a83afd25aad36ba4670909ea');
+  assert.equal(fixtureSha256, source.mode === 'voucher-354' ? 'ed758dd7392072162990801f298dc3909a6a465ef506f936cd62fbfe2092ae18' : source.mode === 'payment-refund-353' ? '0f3a2d35b5ade335c252e4478e3266f236a8d6eb288791acae9ace0fa692a8ab' : source.mode === 'company-history-352' ? 'c2e5ab20b4853386a050db4c619bbf654103926ef21b363d511902de176197b5' : '71d0f8004a04acdf5947ce196c39695983caab36a83afd25aad36ba4670909ea');
   fs.writeFileSync(path.join(work, 'a01-admission.json'), JSON.stringify({
     status: 'HOST_MATERIAL_ONLY', sourceSha: source.sourceSha, sourceTree: source.sourceTree,
     predecessor349: source.predecessor349, migrationCount: profile.count, ledgerSha256: source.ledgerSha256,

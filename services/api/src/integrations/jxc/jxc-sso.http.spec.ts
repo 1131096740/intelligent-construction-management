@@ -165,6 +165,7 @@ describe("POST /integrations/jxc/sso-ticket (HTTP)", () => {
         { id: "u-sa", name: "超管", isActive: true, globalRoles: ["super_admin"] },
         { id: "u-ch", name: "董事长", isActive: true, globalRoles: ["chairman"] },
         { id: "u-gm", name: "总经理", isActive: true, globalRoles: ["general_manager"] },
+        { id: "u-dgm", name: "副总经理", isActive: true, globalRoles: ["deputy_general_manager"] },
         { id: "u-fd", name: "财务主管", isActive: true, globalRoles: ["finance_director"] },
         { id: "u-fs", name: "财务员", isActive: true, globalRoles: ["finance_staff"] },
         { id: "u-md", name: "物资主管", isActive: true, globalRoles: ["material_director"] },

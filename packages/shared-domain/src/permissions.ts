@@ -179,7 +179,7 @@ export const FINAL_APPROVAL_ROLES: readonly RoleKey[] = [
  */
 export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> = {
   "fund_account.balance.review": ["finance_director"],
-  "fund_account.principal_return.review": ["comprehensive_director", "project_manager", "finance_director", "general_manager", "chairman"],
+  "fund_account.principal_return.review": ["comprehensive_director", "project_manager", "finance_director", "deputy_general_manager", "general_manager", "chairman"],
   "business_party.create": ["comprehensive_director", "chairman"],
   "contract.create": ["contract_staff", "contract_director"],
   "contract.draft.delete": ["contract_staff", "contract_director"],
@@ -192,6 +192,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "project_manager",
     "finance_director",
     "contract_director",
+    "deputy_general_manager",
     ...FINAL_APPROVAL_ROLES
   ],
   "contract.seal": ["comprehensive_director"],
@@ -227,7 +228,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "contract.tax_fact.finance_review": ["finance_director"],
   "contract.tax_fact.confirm": ["contract_director"],
   "settlement.create": ["contract_staff", "engineering_tech", "engineering_foreman", "engineering_director"],
-  // 评审级；具体按合同类型的路由留待审批引擎，明确不含 chairman / general_manager
+  // 评审级；具体按合同类型的路由留待审批引擎，明确不含 chairman / general_manager / deputy_general_manager
   "settlement.approve": [
     "project_manager",
     "contract_director",
@@ -285,17 +286,19 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "contract_director",
     "budget_director",
     "chairman",
-    "general_manager"
+    "general_manager",
+    "deputy_general_manager"
   ],
   "project.financing_quota.request": ["finance_staff", "finance_director"],
   "project.financing_quota.approve": [
     "finance_director",
     "chairman",
-    "general_manager"
+    "general_manager",
+    "deputy_general_manager"
   ],
   "project.financing_quota.terminate": ["finance_director"],
   "project.operating_profile.manage": ["finance_staff", "finance_director"],
-  "project.basics.manage": ["comprehensive_director", "chairman", "general_manager"],
+  "project.basics.manage": ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"],
   "project.master_data.manage": ["comprehensive_director", "chairman"],
   "operating_projection.detail.read": ["finance_staff", "finance_director"],
   "necessary_expense_reserve.read": [
@@ -380,6 +383,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "project_manager",
     "contract_director",
     "finance_director",
+    "deputy_general_manager",
     "chairman",
     "general_manager"
   ],
@@ -395,6 +399,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "engineering_director",
     "comprehensive_director",
     "finance_director",
+    "deputy_general_manager",
     "chairman",
     "general_manager"
   ],
@@ -406,6 +411,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "expense_claim.create": [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "project_manager",
   "contract_director",
   "contract_staff",
@@ -427,6 +433,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   "expense_claim.submit": [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "project_manager",
   "contract_director",
   "contract_staff",
@@ -450,6 +457,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "comprehensive_director",
     "project_manager",
     "finance_director",
+    "deputy_general_manager",
     "chairman",
     "general_manager"
   ],
@@ -474,6 +482,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "comprehensive_director",
     "project_manager",
     "finance_director",
+    "deputy_general_manager",
     "chairman",
     "general_manager"
   ],
@@ -512,6 +521,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "project_manager",
     "finance_staff",
     "finance_director",
+    "deputy_general_manager",
     "chairman",
     "general_manager"
   ],
@@ -531,6 +541,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "finance_staff",
     "finance_director",
     "comprehensive_director",
+    "deputy_general_manager",
     "general_manager",
     "chairman",
     "project_manager"

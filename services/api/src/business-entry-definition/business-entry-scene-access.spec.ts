@@ -68,7 +68,7 @@ describe("BusinessEntrySceneAccessRegistry", () => {
           )
           ? { kind: "business_action", action: "spot_procurement.create", roleScope: "effective" }
           : ["project_rename", "project_create"].includes(definition.key)
-          ? { kind: "role_keys", roleKeys: ["comprehensive_director", "chairman", "general_manager"], roleScope: "effective" }
+          ? { kind: "role_keys", roleKeys: ["comprehensive_director", "chairman", "general_manager", "deputy_general_manager"], roleScope: "effective" }
           : ["project_construction_enterprise", "project_participating_company_add", "project_participating_company_deactivate"].includes(definition.key)
           ? { kind: "business_action", action: "project.master_data.manage", roleScope: "effective" }
           : definition.key === "project_operating_profile"

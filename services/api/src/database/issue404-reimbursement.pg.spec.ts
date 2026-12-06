@@ -188,7 +188,8 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
       const { approvalInstanceId } = await claims.submit(direct.id, fixture.employeeUserId);
       const reviewers = [
         { userId: fixture.financeDirectorUserId, index: 2 },
-        { userId: fixture.chairmanUserId, index: 3 },
+        { userId: fixture.deputyGeneralManagerUserId, index: 3 },
+        { userId: fixture.chairmanUserId, index: 4 },
         { userId: fixture.managerUserId, index: 1 },
         { userId: fixture.comprehensiveDirectorUserId, index: 0 }
       ];
@@ -383,6 +384,7 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
       await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve" });
       await claims.review(advance.id, fixture.managerUserId, { decision: "approve" });
       await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve" });
+      await claims.review(advance.id, fixture.deputyGeneralManagerUserId, { decision: "approve" });
       const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve" });
       expect(completed.completed).toBe(true);
       // 成本仍只由批次确认一次：垫付报销审批不写第二笔 confirmed_cost。
@@ -652,6 +654,7 @@ async function seedFixture(prisma: PrismaClient) {
   const comprehensiveDirectorUserId = randomUUID();
   const financeDirectorUserId = randomUUID();
   const financeStaffUserId = randomUUID();
+  const deputyGeneralManagerUserId = randomUUID();
   const chairmanUserId = randomUUID();
   const procurementId = randomUUID();
   const versionId = randomUUID();
@@ -678,6 +681,7 @@ async function seedFixture(prisma: PrismaClient) {
       { id: comprehensiveDirectorUserId, name: "综合部主管" },
       { id: financeDirectorUserId, name: "财务主管" },
       { id: financeStaffUserId, name: "财务经办" },
+      { id: deputyGeneralManagerUserId, name: "副总经理" },
       { id: chairmanUserId, name: "董事长" }
     ]
   });
@@ -689,6 +693,7 @@ async function seedFixture(prisma: PrismaClient) {
     ["comprehensive_director", "综合部主管"],
     ["finance_director", "财务主管"],
     ["finance_staff", "财务人员"],
+    ["deputy_general_manager", "副总经理"],
     ["chairman", "董事长"]
   ] as const) {
     const existing = await prisma.position.findUnique({ where: { key } });
@@ -699,6 +704,7 @@ async function seedFixture(prisma: PrismaClient) {
       { userId: comprehensiveDirectorUserId, positionId: positionIds.comprehensive_director! },
       { userId: financeDirectorUserId, positionId: positionIds.finance_director! },
       { userId: financeStaffUserId, positionId: positionIds.finance_staff! },
+      { userId: deputyGeneralManagerUserId, positionId: positionIds.deputy_general_manager! },
       { userId: chairmanUserId, positionId: positionIds.chairman! }
     ]
   });
@@ -845,6 +851,7 @@ async function seedFixture(prisma: PrismaClient) {
     [comprehensiveDirectorUserId],
     [managerUserId],
     [financeDirectorUserId],
+    [deputyGeneralManagerUserId],
     [chairmanUserId]
   ] as const) {
     const fileId = randomUUID();
@@ -876,6 +883,7 @@ async function seedFixture(prisma: PrismaClient) {
     comprehensiveDirectorUserId,
     financeDirectorUserId,
     financeStaffUserId,
+    deputyGeneralManagerUserId,
     chairmanUserId,
     procurementId,
     versionId,

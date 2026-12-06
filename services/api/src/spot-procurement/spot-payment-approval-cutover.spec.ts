@@ -34,7 +34,7 @@ describe("legacy spot payment approval cutover mapping", () => {
       status: "mapped",
       frozenNodes: frozenNodes.map(node => ({ ...node, protocolVersion: 1, executionMode: "parallel", legacySerialCutover: true })),
       completedActionIds: ["signed-action"],
-      pendingNodeIndexes: [1, 2, 3]
+      pendingNodeIndexes: [1, 2, 3, 4]
     });
     expect(JSON.stringify({ frozenNodes, actionLogs })).toBe(before);
     if (plan.status !== "mapped") throw new Error("expected a valid frozen duty mapping");
@@ -42,6 +42,7 @@ describe("legacy spot payment approval cutover mapping", () => {
     expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["material_director"], "operator")).toBe(false);
     expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["project_manager"], "project-reviewer")).toBe(true);
     expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["finance_director"], "finance-reviewer")).toBe(true);
+    expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["deputy_general_manager"], "deputy-reviewer")).toBe(true);
     expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["chairman"], "chair-reviewer")).toBe(true);
     expect(canActOnFrozenApprovalNode(plan.frozenNodes, 1, ["general_manager"], "manager-reviewer")).toBe(true);
   });
@@ -51,7 +52,7 @@ describe("legacy spot payment approval cutover mapping", () => {
       frozenNodes: paymentApprovalNodes(),
       currentNodeIndex: 0,
       actionLogs: []
-    })).toMatchObject({ status: "mapped", completedActionIds: [], pendingNodeIndexes: [0, 1, 2, 3] });
+    })).toMatchObject({ status: "mapped", completedActionIds: [], pendingNodeIndexes: [0, 1, 2, 3, 4] });
   });
 
   it("rejects cursor drift and conflicting signed roles", () => {

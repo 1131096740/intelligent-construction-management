@@ -193,6 +193,7 @@ const PROJECT_EXPENSE_APPROVAL_NODES = [
   },
   { name: "综合部", mode: "any", roleKeys: ["comprehensive_director"] },
   { name: "财务部", mode: "any", roleKeys: ["finance_director"] },
+  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -200,6 +201,7 @@ const REIMBURSEMENT_APPROVAL_NODES = [
   { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
   { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
+  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -214,6 +216,7 @@ const SPOT_PURCHASE_APPROVAL_NODES = [
   { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
   { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
+  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -226,6 +229,7 @@ const PROJECT_EXPENSE_READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "finance_director",
   "finance_staff",
+  "deputy_general_manager",
   "chairman",
   "general_manager"
 ];
@@ -585,7 +589,7 @@ export class ProjectExpenseService {
       isApprovalApplicant &&
       reviewIdentity?.representedUserId === actorUserId &&
       reviewIdentity.viaAssignment !== true &&
-      (approvedRoleKey === "chairman" || approvedRoleKey === "general_manager");
+      (approvedRoleKey === "chairman" || approvedRoleKey === "general_manager" || approvedRoleKey === "deputy_general_manager");
     const retired = isRetiredProjectEmployeeLoan(expense);
     const canReview = !retired && expense.status === "approval_pending" && Boolean(currentNode && approvedRoleKey);
     const disabledReason = retired
@@ -2694,7 +2698,7 @@ export class ProjectExpenseService {
 
     return definitions.map((definition) => {
       const permitsApplicantSelfReview = definition.roleKeys.every(
-        (role) => role === "chairman" || role === "general_manager"
+        (role) => role === "chairman" || role === "general_manager" || role === "deputy_general_manager"
       );
       const rawCandidatesByRole = Object.fromEntries(
         definition.roleKeys.map((role) => [

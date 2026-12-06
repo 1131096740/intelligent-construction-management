@@ -130,4 +130,10 @@ describe("navigation entry access matrix", () => {
     expect(anonymous.has("contract_workbench")).toBe(false);
     expect(anonymous.has("audit_logs")).toBe(false);
   });
+
+  it("副总经理与总经理拥有相同的全局入口可见性", () => {
+    expect(visibleNavigationEntryKeys(["deputy_general_manager"])).toEqual(
+      visibleNavigationEntryKeys(["general_manager"])
+    );
+  });
 });

@@ -22,6 +22,7 @@ export interface ApprovalFlowRule {
 export const roleLabels: Record<RoleKey, string> = {
   chairman: "董事长",
   general_manager: "总经理",
+  deputy_general_manager: "副总经理",
   project_manager: "项目经理",
   contract_director: "合同部主管",
   contract_staff: "合同员",
@@ -52,6 +53,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -71,6 +73,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -89,6 +92,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -107,6 +111,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -125,6 +130,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -142,6 +148,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -201,6 +208,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -249,6 +257,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -265,6 +274,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
@@ -282,6 +292,7 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "事实证明人", mode: "any", roleKeys: ["employee"], participantLabel: "申请时选定的有效用户" },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [

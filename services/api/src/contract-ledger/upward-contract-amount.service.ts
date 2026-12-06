@@ -22,7 +22,7 @@ export class UpwardContractAmountService {
   @Optional() private readonly notifications?:UpwardAmountNotificationService){}
  private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,action:"read"|"prepare"|"confirm"){
   const roles=await upwardAmountRoles(tx,this.visibility,actor,projectId);
-  const allowed=action==="confirm"?["contract_director"]:action==="prepare"?["contract_staff","contract_director"]:["contract_staff","contract_director","budget_staff","budget_director","finance_staff","finance_director","project_manager","chairman","general_manager"];
+  const allowed=action==="confirm"?["contract_director"]:action==="prepare"?["contract_staff","contract_director"]:["contract_staff","contract_director","budget_staff","budget_director","finance_staff","finance_director","project_manager","chairman","general_manager","deputy_general_manager"];
   if(!roles.some(r=>allowed.includes(r)))throw new ForbiddenException("当前岗位无权办理该动作");
   return roles;
  }

@@ -11,7 +11,7 @@ import { companyRepaymentApprovals } from "./company-transfer-repayment-approval
 export async function companyTransferWorkItems(tx: Prisma.TransactionClient, actor: string, visibility: ProjectVisibilityService): Promise<WorkItem[]> {
   const roles = await companyTransferRoles(tx, actor);
   const projectRoles = await tx.$queryRaw<Array<{ projectId: string; roleKey: string }>>`SELECT DISTINCT up."projectId", p.key AS "roleKey" FROM "UserPosition" up JOIN "Position" p ON p.id=up."positionId" JOIN "User" u ON u.id=up."userId" WHERE u."isActive"=TRUE AND up."userId"=${actor} AND up."projectId" IS NOT NULL AND p.key IN ('finance_staff','finance_director','project_manager') UNION SELECT pm."projectId", pm."positionKey" AS "roleKey" FROM "ProjectMember" pm JOIN "User" u ON u.id=pm."userId" WHERE u."isActive"=TRUE AND pm."userId"=${actor} AND pm."positionKey" IN ('finance_staff','finance_director','project_manager')`;
-  if (!projectRoles.length && !roles.some(r => ["comprehensive_director", "finance_staff", "finance_director", "chairman", "general_manager"].includes(r))) return [];
+  if (!projectRoles.length && !roles.some(r => ["comprehensive_director", "finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(r))) return [];
   const rows = await tx.companyTransfer.findMany({ where: { status: { in: ["submitted", "approved"] } } }), items: WorkItem[] = [];
   for (const r of rows) {
     const parallel = r.requiresParallelRepaymentApproval;

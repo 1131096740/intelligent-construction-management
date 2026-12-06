@@ -178,7 +178,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
       expect(await loadAuditRows()).toEqual([]);
 
       await expect(service.migrateLegacyApprovalRound(payment.id, actorId)).resolves.toEqual({
-        status: "mapped", pendingNodeIndexes: [1, 2, 3]
+        status: "mapped", pendingNodeIndexes: [1, 2, 3, 4]
       });
       const converted = await reload();
       expect(converted).toMatchObject({ currentNodeIndex: 1, status: "approval_pending" });
@@ -186,7 +186,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
         ...node, protocolVersion: 1, executionMode: "parallel", legacySerialCutover: true
       }));
       expect(converted.frozenNodes).toEqual(convertedNodes);
-      expect(activeApprovalNodeIndexes(converted.frozenNodes, converted.currentNodeIndex)).toEqual([1, 2, 3]);
+      expect(activeApprovalNodeIndexes(converted.frozenNodes, converted.currentNodeIndex)).toEqual([1, 2, 3, 4]);
       await expect(service.migrateLegacyApprovalRound(payment.id, actorId)).resolves.toEqual({ status: "already_mapped" });
       expect(await prisma.approvalActionLog.findMany({ where: { approvalInstanceId: round.id } })).toEqual([originalAction]);
       expect(await prisma.spotProcurementPayment.findUnique({ where: { id: payment.id } })).toEqual(payment);
@@ -257,7 +257,7 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
       expect(afterReview.frozenNodes).toEqual(convertedNodes.map((node, index) =>
         index === 2 ? { ...node, approvedRoleKeys: ["finance_director"] } : node
       ));
-      expect(activeApprovalNodeIndexes(afterReview.frozenNodes, afterReview.currentNodeIndex)).toEqual([1, 3]);
+      expect(activeApprovalNodeIndexes(afterReview.frozenNodes, afterReview.currentNodeIndex)).toEqual([1, 3, 4]);
 
       await expect(post(approvalPath, { decision: "approve" }, token)).resolves.toMatchObject({
         status: 403

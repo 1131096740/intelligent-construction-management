@@ -1,0 +1,568 @@
+{
+  "issue": 452,
+  "historicalCommit": "37da07d23d38f55ab7395d0ca7667cba4fa7524d",
+  "reviewedCommit": "3cd1b41c778677b5adbac88b0aabd476e0febc70",
+  "files": {
+    "apps/web-admin/src/api/organization.api.ts": {
+      "historicalSha256": "9a58775832c3b50e248d57eb40dd0755d18b4d0ee6cdfa81649514e826085cf5",
+      "candidateSha256": "2316662920d66f399ff6d51dd7ff7b20a6efa587fc2e09c0943ce767c194b09a",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/components/ContractRelationshipLedger.vue": {
+      "historicalSha256": "d8c8c24ad0e4549463883e483db5d910d231db45999efb61aac1bb07f5133089",
+      "candidateSha256": "397af0a21bc7927a06d188501cc5c2a57a22c71f8f0b905a49682c20cf232027",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/pages/company-entities/company-entity.config.ts": {
+      "historicalSha256": "f91a9d2fbea9b5ed5cc1d4e5aa8fd85acb14078f4b33eded1dd5924a5f52d886",
+      "candidateSha256": "0fbee98980312420722155c5de5ff1bef10d2007aefdf4953c48324765a86994",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue": {
+      "historicalSha256": "887a4a731e5900a61a18848fb0928be22041d1b126c0f8f6e7ddbfa6ff59c5ba",
+      "candidateSha256": "de73a1a8c736a07ab0aaa36c58b7e16d6b020bb6d9859a45362f35691c763294",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/pages/settings/approval-flow-readonly.config.ts": {
+      "historicalSha256": "1381dcac6d33334a3fad9f0f374e5a5161a9d75a7e00b2ccccf7b2dd7ed1340f",
+      "candidateSha256": "bce46d1a70dae6e7668625d881f6c5aae289d1d0ef6bbf06ec7ed50348589fab",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/routes/route-records.ts": {
+      "historicalSha256": "7f0017db976e6c7e1ff0d9e206f4a8f9bb37d5e0189208533f2f212b27433b33",
+      "candidateSha256": "029a6d50d98145034967e895f968d130fb7d9c852f39be40ecc258c975a1627e",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ],
+      "predecessorSha256": "d3fac7f3910457974b10cf21c66e6c499ff3465aacb508c29bf128f82defb660"
+    },
+    "packages/shared-domain/src/company-entity.ts": {
+      "historicalSha256": "98174e59b695cc4137bf17bae0c832a084808d7f84f1b4e88f85ff034cc017bc",
+      "candidateSha256": "0982c55a0e26dbe76e8fa729f880ccc18bafadc9a2af0b202e0f511f1127db74",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/jxc-integration.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "13ca29a1052538161ab8cfb4fa11509ee69218f0f1271b8d0d77e1476caf97b5",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ],
+      "predecessorSha256": "47e830ba276b0fe0fe90884511aaedb13a06e120ad2a9a7a4da6c1bf4f78464c"
+    },
+    "packages/shared-domain/src/master-data.ts": {
+      "historicalSha256": "39c16662c0363adfcb3340c0275cb7d8edcffd2606acf5e84e795d2c4a6178c6",
+      "candidateSha256": "7f7a9f9882e05916e533c28c728d7a733067880ef80ffb3ea259d51335e05ef2",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/navigation-access.ts": {
+      "historicalSha256": "0e3da21e15d81fe94e8a147bdd7977b2c2402cbc91fdc4b5eec4a388d4dd83a0",
+      "candidateSha256": "1b682775cb0637ab6da5fb934128cfda55c21be195e43f9e43d632426434f8b1",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ],
+      "predecessorSha256": "d842e6c80b406ad38edaa3f5009000f4e062b0c2535c9f79f4e90bff832e0dc7"
+    },
+    "packages/shared-domain/src/organization-entry.ts": {
+      "historicalSha256": "33e984f529226029d2a3623850764c9b8f9e77b04677bada05044b6e123db988",
+      "candidateSha256": "c7e5ff5a0cef55f3532a623c0bb1158479af19db3aad93a89285a2e3bc397032",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/permissions.ts": {
+      "historicalSha256": "1f9e241ce216d55fb481d8816f3f01cd10164f4b7803ac108146977acadccfe7",
+      "candidateSha256": "2eaa81751466824912e0f4b5292a0f4bd021d44983b87c70c5f089bd55db920f",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/roles.ts": {
+      "historicalSha256": "6c4e46e9d96250eb483243b4e46561bf9fc3afdaba2b12bca8ca90492a6807f4",
+      "candidateSha256": "855c373444e254805c56d2c8b57fba20d7b7d40e6ef5847e703438a6ad4af2a1",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/prisma/fixtures/project-approval-configuration.ts": {
+      "historicalSha256": "83d0aaf8a19ad281982cfa87f0a906d050554c1e48f6a66edc89677e1dfe88d3",
+      "candidateSha256": "4dbad670c567d396dfede68eb52db3210bb973915810c9d0030b240777f249a4",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/prisma/seed.cjs": {
+      "historicalSha256": "bdbf7e06425942aed2584e18a388b4fcbd32930234cd43a7fff6ee1510fbb592",
+      "candidateSha256": "b634b0717f4cb933d9b033673b2b553a4513a64a60a24025cb4e14dd27cf2049",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/actual-purchase/actual-purchase-batch.service.ts": {
+      "historicalSha256": "708e8f1072631fddd118c346aec360bb80767df5c5594f12c29277dc47a71893",
+      "candidateSha256": "7947988c62aef51175ecdb786ff7fbfe76c4ab5025395f5c950ebe1b50df5439",
+      "scopes": [
+        "bank"
+      ]
+    },
+    "services/api/src/approval/approval-form.service.ts": {
+      "historicalSha256": "200488fc0e0f13c144852a481478bc961abfcc6824959305c10ac593e8deb2fd",
+      "candidateSha256": "72254531dd8645c7cbf14c3fc2b5bc3942c5c96bf28430d8302c04ec15b2969c",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/approval/approval-review-identity.ts": {
+      "historicalSha256": "46e633a068a297ae00f9d449a203b95ef71f5aaf9aabaee8cb5cb225f8f1d3a5",
+      "candidateSha256": "d0bd39f2cd1e223853a2a71c10febbcf357b1bbec6ec24e26224d24946f1ba69",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/approval/approval-self-review.ts": {
+      "historicalSha256": "da3f62482bff27bb035dc278dae93446ee1f65f0e8a5021effaf0cb5ff10db56",
+      "candidateSha256": "f6adce451229b5228d9364a235c11820a2d3632843f46aabdb7c73f10e0e63ab",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/auth/sensitive-business-read.ts": {
+      "historicalSha256": "cbf11d169e0c18833bb28e81e26d532f8bb174da428cd96d1091e2a9dd7ed662",
+      "candidateSha256": "b1c029d28ea30e17413b0afe339daa2c658c998adc027168a3d5326b79818920",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/clearing/affiliate-clearing-authority.service.ts": {
+      "historicalSha256": "7d88fe62b93437700524338e35a2e5d31bce6900e570e53828e1df73027410c9",
+      "candidateSha256": "1653e467b62951bb460c79e0825ee214487f54e7ecad3cfd2531735805ed3d26",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/company-transfer/company-transfer-read.service.ts": {
+      "historicalSha256": "bc11a6ecfbb02c99a96f8c2d648056fd639237d6daca79906f54456938afeb5d",
+      "candidateSha256": "7734969216b51515c2087f245c63ae545490be1847bc795c0bd64fcc6c6058bc",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/company-transfer/company-transfer-workitems.ts": {
+      "historicalSha256": "30a3f8a246b68a6de0b88709038bcee549e36c6c92633bec4737a732468f1297",
+      "candidateSha256": "1768ff558b12518163de98597649c74dc75541f5eb212185435e071668c60615",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/company-transfer/company-transfer.service.ts": {
+      "historicalSha256": "ed3943d51bf8f792cacdff2d87ab4279b3d3d769e4edc547dbe6403e0dc6d3dc",
+      "candidateSha256": "955b62427e5af0ddaedf3c2a77848492f7dc7283f933d8875f63310fbb602971",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-ledger/contract-classification-preflight.service.ts": {
+      "historicalSha256": "210dd218bcbe5f668cc8248a531961ebccf71be6476f1f9062748d1af488555d",
+      "candidateSha256": "af4289e99e74a52934853af2d2ed8238c63e3e5d20c36beb6bf78200af3ffd16",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-ledger/contract-economic-review-access.ts": {
+      "historicalSha256": "d8ab3d6d93dbd53c48e6f4e7fac1828a3d7467e9503ba7e5e6d7047b9d8469a6",
+      "candidateSha256": "6c7d33e85c6e91425913b324e29502f160e2612651ef989cec7d87dcb55c6c0d",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-ledger/contract-relationship-ledger.service.ts": {
+      "historicalSha256": "3509e15cfbaaab70ee290a5ded9c517ee58161f0eaa77eba6dafe656528d1bf7",
+      "candidateSha256": "133babcd562af4c0fcba0569a607f5b1c87857207ba91b1b43364ae78fa8cf1d",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-ledger/upward-contract-amount.service.ts": {
+      "historicalSha256": "c15cf3467cca4bc1787e65eb1543fa52d2b87c83e8b988e3a22bdf2cf9804630",
+      "candidateSha256": "983b2d65b927de0143f665b4c1152da064363258880a9a7356304dc300f9bb1d",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-template/template-management.test-support.ts": {
+      "historicalSha256": "0e435c00bc10e0ad7b17598983db4fe8b2184146f8c815c42355e396a87f6b7f",
+      "candidateSha256": "bf5889c5a54ca781e53ba1cd298d40c3aa597d21a5dd18ab03991f0d3009cb18",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract-workbench/contract-workbench.service.ts": {
+      "historicalSha256": "a4100247a424bdf57e4f4e8ac10d0749c434b459f5261ec776894738cb916177",
+      "candidateSha256": "33247f22bd637aa8af545eb8fb1c21e82cc6b15245045a2cd57b0f4f8344ea39",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract/contract-approval-route.service.ts": {
+      "historicalSha256": "297e5285ce360515e6695c64859426fef4bf63f26ed88eea021fe76de67a247d",
+      "candidateSha256": "83181b79d8738ddef0c5ff961ed7d0d5a7c93ad19f5e7acd029858947723d4ba",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract/contract-change-read-model.ts": {
+      "historicalSha256": "39d7674eb7b87b131182a3c3e4b8f7ea2fcb6bd34dff7469a4e6947f8bce5863",
+      "candidateSha256": "73d4c235fc0f764555981c85cf98813d5e65c9d53f2588a7f3d51a49c144b538",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract/contract-parallel-duty-access.ts": {
+      "historicalSha256": "01d9d4731088509d3287aed1e74af99f483a6e17b7d9314684a2afd03f640633",
+      "candidateSha256": "eadb4d546b079bea27d196e9c9a0f05d6e38b31d1905424ba7ca04e7932da33e",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract/contract-read.service.ts": {
+      "historicalSha256": "196054b0d777d2ff9e06c5f15fb305647a9758130fa2895f0b42ff0b8d1c5239",
+      "candidateSha256": "cf93b79c2c2fbdd094d132984beeb9c009ce5b2c5c1eda29fecc4120d089f33e",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/contract/contract.service.ts": {
+      "historicalSha256": "d7fbbea0358d6304e60136bc8f966507c31781b350fd48c2fe3a3718987e7b1e",
+      "candidateSha256": "eba5fdc826efbfaa4d186bb7f91dd438ac0e69e2079ce7521dd109946b25cb7e",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/core-flow/approval-timeline-read.ts": {
+      "historicalSha256": "cdecdecccde316b012d244b122cde474d6049cdc73c24ad75593ee03cfe664e5",
+      "candidateSha256": "a830ebeb0f6397c052b3e290c34649b2015f7f32051d922700bc815f26c59fe7",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/database/task07-formal-payment.test-support.ts": {
+      "historicalSha256": "e2de6a2f71ce4503fea0f3763af77078d80f0a106532e41ca70d25a40e95abbd",
+      "candidateSha256": "ef86ae14cb2cc311dd85d8a87ae914800853e8a1b9b90e4fbaac24398ebdf5a2",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/expense-claim/expense-claim.service.ts": {
+      "historicalSha256": "d33f445bb17eba24eb98dae3c740469b6117c021641472a72a865f01d6e13b77",
+      "candidateSha256": "8c18cfecf8e70ce9d99dbe2c3381d512908b0dd5284885d78454c282b308bf67",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/expense-claim/other-project-payment.ts": {
+      "historicalSha256": "c0b9a65348fb2b49aec876326812937153ca2c0e3a7831c16aaf5b17db4170c5",
+      "candidateSha256": "781d3cc19beeab714b7161443f5c91619e7431c2f0fcfb12f4b32b22567b5a96",
+      "scopes": [
+        "bank"
+      ]
+    },
+    "services/api/src/file/file.service.ts": {
+      "historicalSha256": "0b10452f51643beeb91905a3ec93ff6f13f51d96d7c5c051d6572bb32e8ef9f2",
+      "candidateSha256": "c5c25bdbecc669a9f124845819914b870c900ed67e26bf6c165a92933f94d2d9",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/fund-account/fund-principal-return.service.ts": {
+      "historicalSha256": "9b9c92ad5086288bf292070a493452e12cad21b54df6d949ff2b9be766a31018",
+      "candidateSha256": "8edda367fc46d70b4ae23aef662698fe7bf9855ae8f21db1a45599ae0ce351d3",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/fund-execution/fund-execution.service.ts": {
+      "historicalSha256": "cc999279ae442a1d82b66da2ba847315d3a93cc2446fd136c2fe76195060c781",
+      "candidateSha256": "025ecfc61d2cdbfd77e21a95c107a83f94ba3ab3d9abae9829ef5ff6723fb93a",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/fund-flow/fund-flow.controller.ts": {
+      "historicalSha256": "e82e1a00419277260b914edf9223456e84dafcd95cee967774d1dca484847e7d",
+      "candidateSha256": "acebaf12d6da64b87c6b86dade154dc4dc512ed1bca4c92ebc9130330ffaff91",
+      "scopes": [
+        "bank"
+      ]
+    },
+    "services/api/src/general-procurement/general-procurement-access.ts": {
+      "historicalSha256": "d2fff72bc54a9413635d7264306e67837295d4c7df21c58bd7092eee02037fc9",
+      "candidateSha256": "258b100f8b99ecf4ff5eb57893109bf60901aa8e272306a6ace860be88b7d2de",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/general-procurement/general-procurement-request-access.ts": {
+      "historicalSha256": "dbc611ed6488fa32c8794a0244a087e5239b2fd22117704ba38fbd2c0bbeb456",
+      "candidateSha256": "9b057c9cf6f9cfd62d34448894d8a86153ac2cdb745f4ce516afe053a969b60f",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/general-procurement/general-procurement.service.ts": {
+      "historicalSha256": "c0e524c9fb94be51627e85ddd0063d94bcd97d7cf0823538425ae1b7709c9775",
+      "candidateSha256": "6515467306e2a73bfdcb4373635079cacc5f2fbc9b130f5139dccf7fae4b71d5",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/organization/employee-management-policy.ts": {
+      "historicalSha256": "0692912b6fb2f4eb0b12a195d3e7abb5c779dcfe94d9b68652aa82d97357fe8d",
+      "candidateSha256": "58b57ee8b5033fabeb0eaf4940bfe47453daf465b8612150ed60c0de5be67ffa",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/organization/organization-management-policy.ts": {
+      "historicalSha256": "5af7622faaa3e42580b7b5f5aad18a5a11c12be69666097b7fc7499da2dfcb99",
+      "candidateSha256": "d81f843f053a894cf81b78e65529641cf521f00dfe7ca1ed356f4294642631b6",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/organization/permission-impact.service.ts": {
+      "historicalSha256": "2fd9fdc649f5933db12858710a66e64c684a42b0d013fefeaf21c749ce434467",
+      "candidateSha256": "603d6b9eee37b3cc88773f0f3223c4c2200c375bad3ddcec5b8b9087026c34f2",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/payment/payment-approval-amount-business-entry-definition.ts": {
+      "historicalSha256": "23c4b072c2bcdd050efe7d9a37618435f451d84cfd49706bdceea96f8fcd3f07",
+      "candidateSha256": "ef613585345a9ba9be72979e0cfb65458a93c7db1a11afbb90dcf51cea13c74c",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/payment/payment-request.service.ts": {
+      "historicalSha256": "7007e2ace154032a1bb5e1d9e96b05cd3266afdce5e65192df1464d5178496b5",
+      "candidateSha256": "d54d8847153dffbd3ea36cc254ab20d4b3163b44eb5b3739056bd4e7bfca235c",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/project-close-profit/project-close-profit.service.ts": {
+      "historicalSha256": "f145f8f8cfc5f2a70d8ab8a7349c66df8b24631fe5b380e23d0543425b57e3ee",
+      "candidateSha256": "f308d9b4c35e9d72049de6eae38d883802875843d6166800e238e85e3957f0d9",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/project-expense/project-expense.controller.ts": {
+      "historicalSha256": "e6a3a9b850fdbfba651ae60ce951eb58f09c30a6fcf6ef65029fda8a317ac0c2",
+      "candidateSha256": "2a6a5ff3f4cb28bc2368876ed77a5ee9853212479425c995bd8654f27824a112",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/project-expense/project-expense.service.ts": {
+      "historicalSha256": "4d5cbf77bb6745fc3cf627841176a644fcac4454e732f0f9824e911b71aafc25",
+      "candidateSha256": "aeaedb572517a91ee4a4cb4d54983b097e0698972907a27ef2a19f5f03cc8385",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/project/project.controller.ts": {
+      "historicalSha256": "035504072334e230e57d3adbc32b03faa47e814538046f47f1026dd6f067551b",
+      "candidateSha256": "33cb0881269ecb6ed9dff527a32ae35b23bfc936d01bebc63cc51174af175c2a",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/project/project.service.ts": {
+      "historicalSha256": "ee30e34e946a37c591653f8297ca673a75157b7604c4fb01acce256171de240c",
+      "candidateSha256": "98d075cb81ef36683b83ce329babeecd3f996e45a438d3423fea2e0b2ba376cd",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/settlement/settlement.service.ts": {
+      "historicalSha256": "9bc59cdbe0d4ef66626f0737be21f85a51daef1e8dd5222d27e686bb0827d7f3",
+      "candidateSha256": "5f3f628db99453908a62255809286d283d4e3952f4dbb2403cd7065618c1b857",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/settlement/signed-settlement-ledger.service.ts": {
+      "historicalSha256": "ff4a28d81732a0e68b54dd734f31dec83067d11a4db8bdfec2174cfb75c59a7a",
+      "candidateSha256": "fcd4ef339b5bdbadd6a981d3706cda7181138dd8598722ea490d31099a16c97b",
+      "scopes": [
+        "bank"
+      ]
+    },
+    "services/api/src/spot-procurement/spot-procurement-access.service.ts": {
+      "historicalSha256": "7b04681b38f7e02c673164c66ee8e8d5454c678600fd4311d31a5676678a18f3",
+      "candidateSha256": "ba5a2f3f27fcd90f179769c49bee1fc5b7ecdf5db4d96d287d3dcaeb660697df",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/spot-procurement/spot-procurement-approval-nodes.ts": {
+      "historicalSha256": "441eaf4581bcaabdcb9ede511a7361226c62eb47556e8c0927776e5d7604c01b",
+      "candidateSha256": "1c7f0ececfbdb4b5a9c6a63e18381553e07adbd8dbd4ef46447574d54ac747c1",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/spot-procurement/spot-procurement-form-renderer.ts": {
+      "historicalSha256": "a0e57b8b637bcc1c464568ba6d668ed255edb79fd237c691d9c3705f2715619f",
+      "candidateSha256": "9e5306a603e0118063c881e5ee9f5bb8a031ee62376d0b11424d19a1ca893e4a",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/spot-procurement/spot-procurement-read.service.ts": {
+      "historicalSha256": "f61bd31deee988ddacaac1bfd94e4133eff6dca61588f27d48e39565016756e7",
+      "candidateSha256": "6f27358953ddef7b9afcaa2faa38282aeeb00c090fe4a55b43269a4b980239ef",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/wage-statement/wage-statement.controller.ts": {
+      "historicalSha256": "f881e2a31f282c05db74fde86db3f46380afe41b7d164f910c6f8412fd27e37e",
+      "candidateSha256": "a8a5ffc4ff9601e811561abdc6066802ab9e26fffe24b48c854e560e42c67f7b",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/wage-statement/wage-statement.service.ts": {
+      "historicalSha256": "9c31a591f720e0f273babf41c21f85513c167ad406930070cee833fc57a5c0ba",
+      "candidateSha256": "edb2f17361c72d361e43418a606ca3f0f9acfa59ff0c76c5909cf5c25d3482ce",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    }
+  }
+}
