@@ -24,7 +24,6 @@
   "apps/web-admin/src/components/BusinessDetailHeader.vue": "f30e2168850d9f8f2fb91178f615afbbc1aa9470f04d88b2549ac2dc45db766f",
   "apps/web-admin/src/components/BusinessEntryForm.vue": "69f797d945de3da5d6f3a3023bf64164411f2cd3532818858e85ec8cf5f7d7ad",
   "apps/web-admin/src/components/BusinessMobileCards.vue": "cf2accaab2b2e32ce988f610ffc2d9c280319a2ffccc084a39a0b1d62c04e8ac",
-  "apps/web-admin/src/components/BusinessNavigation.vue": "c10fa1839c9929c70125d29963b8798fd10acf7a5bfa2cd97aa494a57be7ae3b",
   "apps/web-admin/src/components/BusinessPageHeader.vue": "b43d318ba6a6f56873ea7a86ad959b3acfddcd7362253094673abe55f5312f7f",
   "apps/web-admin/src/components/BusinessTableToolbar.vue": "98ab88a666aa8f53116b4d7258798b59fb8702272aa3858bc92deb2dccb77baf",
   "apps/web-admin/src/components/ContractBankVerificationPanel.vue": "ac8ab0f32ab3718a00305601cb6c1347f7b2f2f343110a13bc2eb52fb8a412a0",

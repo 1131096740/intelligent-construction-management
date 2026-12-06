@@ -6,6 +6,7 @@ import {
 import {
   COMPANY_ENTITY_READER_ROLES
 } from "./company-entity";
+import { JXC_INTEGRATION_ALLOWED_ROLE_KEYS } from "./jxc-integration";
 import {
   GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
@@ -205,7 +206,8 @@ export const NAVIGATION_ENTRY_ACCESS = {
 
   company_entity: { kind: "positions", roles: COMPANY_ENTITY_READER_ROLES, globalOnly: true },
   business_parties: { kind: "authenticated" },
-  system_settings: { kind: "authenticated" }
+  system_settings: { kind: "authenticated" },
+  jxc_integration: { kind: "positions", roles: JXC_INTEGRATION_ALLOWED_ROLE_KEYS }
 } as const satisfies Record<string, NavigationAccessRule>;
 
 export type NavigationEntryKey = keyof typeof NAVIGATION_ENTRY_ACCESS;

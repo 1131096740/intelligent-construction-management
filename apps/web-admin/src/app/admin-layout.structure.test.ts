@@ -56,4 +56,14 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain('html[data-keyboard="open"]');
     expect(layout).not.toContain("min-width: var(--jg-layout-page-min-width-fallback)");
   });
+
+  it("mounts the style-decoupled external launch action for 建材进销存 without router navigation", () => {
+    expect(layout.match(/@external="handleExternalNavigation"/g)).toHaveLength(2);
+    expect(layout).toContain('from "../integrations/jxc-sso"');
+    expect(layout).toContain("canOpenJxcSystem(auth.user)");
+    expect(layout).toContain("openJxcSystem(");
+    expect(navigation).toContain('v-if="item.externalAction"');
+    expect(navigation).toContain("新窗口打开");
+    expect(navigation).toContain("↗");
+  });
 });

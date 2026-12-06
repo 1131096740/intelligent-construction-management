@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { AdminNavigationGroup } from "../routes/route-records";
+import type { AdminNavigationGroup, AdminNavigationItem } from "../routes/route-records";
 import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
 
 defineProps<{
@@ -9,7 +9,7 @@ defineProps<{
   counts: Record<string, number>;
   collapsed?: boolean;
 }>();
-const emit = defineEmits<{ navigate: [path: string] }>();
+const emit = defineEmits<{ navigate: [path: string]; external: [item: AdminNavigationItem] }>();
 
 const collapsedGroups = ref<Record<string, boolean>>({});
 function toggleGroup(label: string) {
@@ -70,25 +70,47 @@ function iconForPath(path: string): JgNavIconName {
         </t-button>
       </div>
       <div v-show="collapsed || !collapsedGroups[group.label]" class="business-navigation__list">
-        <router-link
+        <template
           v-for="item in group.items"
           :key="item.path"
-          :to="item.path"
-          :title="collapsed ? item.label : undefined"
-          :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
-          :aria-current="activePath === item.path ? 'page' : undefined"
-          @click="emit('navigate', item.path)"
         >
-          <span class="business-navigation__label">
-            <JgNavIcon :name="iconForPath(item.path)" :size="16" />
-            <span v-if="!collapsed">{{ item.label }}</span>
-          </span>
-          <t-badge
-            v-if="!collapsed && counts[item.path]"
-            :count="counts[item.path]"
-            :max-count="99"
-          />
-        </router-link>
+          <t-button
+            v-if="item.externalAction"
+            variant="text"
+            class="business-navigation__item business-navigation__external"
+            :title="collapsed ? item.label : undefined"
+            :aria-label="`${item.label}（新窗口打开）`"
+            @click="emit('external', item)"
+          >
+            <span class="business-navigation__label">
+              <JgNavIcon :name="iconForPath(item.path)" :size="16" />
+              <span v-if="!collapsed">{{ item.label }}</span>
+            </span>
+            <span
+              v-if="!collapsed"
+              class="business-navigation__external-icon"
+              aria-hidden="true"
+            >↗</span>
+          </t-button>
+          <router-link
+            v-else
+            :to="item.path"
+            :title="collapsed ? item.label : undefined"
+            :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
+            :aria-current="activePath === item.path ? 'page' : undefined"
+            @click="emit('navigate', item.path)"
+          >
+            <span class="business-navigation__label">
+              <JgNavIcon :name="iconForPath(item.path)" :size="16" />
+              <span v-if="!collapsed">{{ item.label }}</span>
+            </span>
+            <t-badge
+              v-if="!collapsed && counts[item.path]"
+              :count="counts[item.path]"
+              :max-count="99"
+            />
+          </router-link>
+        </template>
       </div>
     </section>
   </nav>
@@ -145,6 +167,17 @@ function iconForPath(path: string): JgNavIconName {
   overflow-wrap: anywhere;
   text-decoration: none;
   color: var(--jg-color-text-secondary);
+}
+.business-navigation__external {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.business-navigation__external-icon {
+  flex: 0 0 auto;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
 }
 .business-navigation__label {
   display: inline-flex;

@@ -6,20 +6,20 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `01060ccf0d9cafbc45ff8d2af696887f8ae5c61385a70df417136bd446ccc8f3` |
-| webApiWrappers | ready | `1c61b18ad91f18cd73c9a3ebcdfc53637d26d5b1002fa811273d51b7c82ca4ea` |
-| webPageActions | ready | `7b9e9a89bf9223fc9ef700cf3ae3beb896a0185aeb81cb2098161dfeef235850` |
-| routeUsage | ready | `3b872a4a9ce2f1ed99125d5ca24817ab65b7b665e49d87da1e22de47f00ea4cb` |
+| nestRoutes | ready | `1b940bdb6a362a6ba991378d5398586353c16ad329121aec7bf6cabfd27fc859` |
+| webApiWrappers | ready | `96fa3754233eaf8cf3d4f4acd38e4fad7540594cad7dc801bc95b80b33ec869c` |
+| webPageActions | ready | `494b64a3aad10db9c75d5ae8dd82e0ee0ed4503f1134d92736d6c172339cecc9` |
+| routeUsage | ready | `2691cc28541360d851acbf99db2ee9f44bdb66e6064ba065a5b6ea85e09b85ac` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 898 |
+| routeCount | 899 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 70 |
 | exitCandidateRouteCount | 138 |
-| internalTaskRouteCount | 74 |
+| internalTaskRouteCount | 75 |
 | unclassifiedRouteCount | 0 |
 | mainRequestBindingCount | 829 |
 | webRequestWithoutNestCount | 0 |
@@ -627,6 +627,7 @@
 | POST | /global-invoices | page | web_api_wrapper | apps/web-admin/src/api/global-invoice.api.ts#createGlobalInvoice | global-invoice.create | covered | — |
 | POST | /global-invoices/red | page | web_api_wrapper | apps/web-admin/src/api/global-invoice.api.ts#createRedGlobalInvoice | global-invoice.red | covered | — |
 | POST | /global-invoices/reissue | page | web_api_wrapper | apps/web-admin/src/api/global-invoice.api.ts#createReissueGlobalInvoice | global-invoice.reissue | covered | — |
+| POST | /integrations/jxc/sso-ticket | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /invoice-allocations/:allocationId/reversal | exit_candidate | none | — | — | not_applicable | — |
 | POST | /invoice-clearing-allocations/:clearingAllocationId/reversal | page | web_api_wrapper | apps/web-admin/src/api/global-invoice.api.ts#reverseGlobalInvoiceAllocation | global-invoice.reverse-clearing-allocation | covered | — |
 | POST | /invoice-clearing-allocations | page | web_api_wrapper | apps/web-admin/src/api/global-invoice.api.ts#allocateGlobalInvoice | global-invoice.allocate-clearing | covered | — |

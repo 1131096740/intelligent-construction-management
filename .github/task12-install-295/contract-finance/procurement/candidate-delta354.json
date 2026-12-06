@@ -175,11 +175,6 @@
     "candidate": "832a605889f937313dec55678c9fbdea027f735546fde1dffb86998745568505"
   },
   {
-    "path": "apps/web-admin/src/app/AdminLayout.vue",
-    "expected": "ac4a6d0b6705499167c0d67d388f5606aadcbe19322406c51273406c3a2ab9cd",
-    "candidate": "b4fafac9c9cfe8428bca2de68b7b99aa034ab9db939be2d01d9273aaed55451d"
-  },
-  {
     "path": "apps/web-admin/src/app/WorkItemNotifications.vue",
     "expected": "7d02a5c590d7c6d49f1e770edda5281af04c216c094516a57b28dbaefe63d5bd",
     "candidate": "5fe24de4e039ead896c9a810eb1c11d09a8ffe188180564c739669a0adb46a66"
@@ -223,11 +218,6 @@
     "path": "apps/web-admin/src/components/BusinessMobileCards.vue",
     "expected": "4dca6dc338e3ea13383489d0eb76c3248d2ebb116f48218d7d017fbfde153b7c",
     "candidate": "cf2accaab2b2e32ce988f610ffc2d9c280319a2ffccc084a39a0b1d62c04e8ac"
-  },
-  {
-    "path": "apps/web-admin/src/components/BusinessNavigation.vue",
-    "expected": "7f6c73cf17116a0f3772b40b4ead557160904829dc05a7826da51020996b84e1",
-    "candidate": "c10fa1839c9929c70125d29963b8798fd10acf7a5bfa2cd97aa494a57be7ae3b"
   },
   {
     "path": "apps/web-admin/src/components/BusinessPageHeader.vue",

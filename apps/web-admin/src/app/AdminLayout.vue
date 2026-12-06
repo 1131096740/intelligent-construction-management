@@ -28,6 +28,7 @@
         :counts="workbenchNavigationCounts"
         :collapsed="sidebarCollapsed"
         @navigate="closeNavigation"
+        @external="handleExternalNavigation"
       />
     </t-aside>
     <t-drawer
@@ -67,6 +68,7 @@
           :active-path="activePath"
           :counts="workbenchNavigationCounts"
           @navigate="closeNavigation"
+          @external="handleExternalNavigation"
         />
       </div>
     </t-drawer>
@@ -235,14 +237,16 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { MessagePlugin } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
+import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
-import { visibleAdminNavigationGroups } from "../routes/route-records";
+import { visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
 import { clearLegacyRecentBusinessRoutes } from "./legacy-layout-storage";
 import { navigationWorkItemBadgeCounts } from "./navigation-work-item-badges";
 import WorkItemNotifications from "./WorkItemNotifications.vue";
@@ -346,6 +350,19 @@ function openNavigation(event: MouseEvent) {
 }
 function closeNavigation() {
   navigationOpen.value = false;
+}
+async function handleExternalNavigation(item: AdminNavigationItem) {
+  closeNavigation();
+  if (item.externalAction !== "jxc_sso") return;
+  if (!canOpenJxcSystem(auth.user)) {
+    void MessagePlugin.error("当前账号岗位未获授权访问建材进销存");
+    return;
+  }
+  await openJxcSystem({
+    onError: (message) => {
+      void MessagePlugin.error(message);
+    }
+  });
 }
 function returnNavigationFocus() {
   const target = navigationReturnTarget?.isConnected ? navigationReturnTarget : navigationToggle.value?.$el;

@@ -64,6 +64,8 @@ if voucher_bank:
         for row in json.loads((plan/'procurement'/'candidate-delta354.json').read_bytes())
         if row['path'] in linked_document_sources
     })
+    verify_jxc_inputs = runpy.run_path(str(plan / 'jxc_sso_354_inputs.py'))['jxc_sso_inputs']
+    jxc_inputs = verify_jxc_inputs(repo, workspace, voucher_sha, scope='bank')
 for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith('-manifest')):
     if not name.startswith(lane + '/'):
         continue
@@ -96,7 +98,7 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
             overlay = destination / ('bank/overlay' if lane == 'bank' else 'restore/loan')
             if voucher_bank:
                 original_overlay=runpy.run_path(str(plan/'bank/stage-voucher.py'))['stage'](overlay)
-                historical=[]; candidate=[]; changed_runtime=set()
+                historical=[]; candidate=[]; changed_runtime=set(); changed_jxc=set()
                 for relative in result:
                     item=overlay/relative
                     if item.is_file():
@@ -116,12 +118,23 @@ for name, row in sorted(rows.items(), key=lambda item: item[1]['kind'].endswith(
                                 actual=old
                             elif relative in fixed_runtime:
                                 changed_runtime.add(relative)
+                            elif (relative in jxc_inputs and
+                                  jxc_inputs[relative]['historicalSha256'] == sha256(old).hexdigest() and
+                                  jxc_inputs[relative]['candidateSha256'] == sha256(actual).hexdigest()):
+                                changed_jxc.add(relative)
                             elif sha256(actual).hexdigest()!=approved_candidate_digests.get(relative):
                                 raise RuntimeError('BANK354_UNEXPECTED_INPUT '+relative)
                     historical.append([relative,sha256(old).hexdigest()]);candidate.append([relative,sha256(actual).hexdigest()])
                 if changed_runtime!=fixed_runtime: raise RuntimeError('BANK354_INPUT_CLOSURE')
+                if changed_jxc != {name for name, entry in jxc_inputs.items() if entry['historicalSha256'] is not None}:
+                    raise RuntimeError('BANK354_JXC_SSO_CLOSURE')
                 if sha256(json.dumps(historical,ensure_ascii=False,separators=(',', ':')).encode()).hexdigest()!=row['sha256']:
                     raise RuntimeError('BANK354_HISTORICAL_POSTIMAGE')
+                for relative, entry in jxc_inputs.items():
+                    if entry['historicalSha256'] is None:
+                        if relative in result or (overlay / relative).exists():
+                            raise RuntimeError('BANK354_JXC_SSO_CLOSURE')
+                        candidate.append([relative, entry['candidateSha256']])
                 result=candidate
             else:
                 result = [[relative, digest(relative, overlay)] for relative in result]
