@@ -1,163 +1,161 @@
 <template>
-  <t-drawer
-    :visible="visible"
-    header="合同正文模板"
-    size="min(44rem, 100vw)"
-    :footer="false"
-    :close-on-overlay-click="false"
-    @close="emit('close')"
+  <section
+    class="studio"
+    aria-label="合同正文模板工作室"
   >
-    <div class="studio">
-      <t-alert
-        theme="info"
-        message="发布后，重新生成合同正文时会使用新条款。已保存的正文和已归档文件保留原内容。"
-      />
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <t-button
-        v-if="!definitions.length"
-        :loading="loading"
-        @click="load"
+    <t-alert
+      theme="info"
+      message="工作台第 1 步的多维清单和补充条款会自动写入合同正文及 A4 PDF。已保存的正文和归档文件保留原内容。"
+    />
+    <t-alert
+      v-if="error"
+      theme="error"
+      :message="error"
+    />
+    <t-button
+      v-if="error && !definitions.length"
+      :loading="loading"
+      @click="load"
+    >
+      读取合同正文模板
+    </t-button>
+    <t-loading
+      v-if="loading && !definitions.length"
+      text="正在读取合同正文模板"
+    />
+    <template v-if="selected && form">
+      <label class="studio-field">
+        <span>模板</span>
+        <t-select
+          v-model="selectedKey"
+          :options="options"
+          :disabled="busy"
+        />
+      </label>
+      <t-space
+        size="small"
+        align="center"
       >
-        读取合同正文模板
-      </t-button>
-      <template v-if="selected && form">
-        <label class="studio-field">
-          <span>模板</span>
-          <t-select
-            v-model="selectedKey"
-            :options="options"
-            :disabled="busy"
-          />
-        </label>
-        <t-space
-          size="small"
-          align="center"
+        <t-tag
+          variant="light"
+          :theme="selected.customized ? 'success' : 'default'"
         >
-          <t-tag
-            variant="light"
-            :theme="selected.customized ? 'success' : 'default'"
-          >
-            {{ selected.customized ? "已发布自定义版本" : "使用内置模板" }}
-          </t-tag>
-          <t-tag
-            v-if="dirty"
-            variant="light"
-            theme="warning"
-          >
-            修改未发布
-          </t-tag>
-        </t-space>
-        <label class="studio-field">
-          <span>模板标题</span>
-          <t-input
-            v-model="form.title"
-            :maxlength="200"
-            :disabled="busy"
-          />
-        </label>
-        <label class="studio-field">
-          <span>合同开头</span>
-          <t-textarea
-            v-model="form.introduction"
-            :maxlength="3000"
-            :autosize="{ minRows: 2, maxRows: 6 }"
-            :disabled="busy"
-          />
-        </label>
-        <section class="studio">
-          <h3>标准条款</h3>
-          <t-card
-            v-for="(clause, index) in form.clauses"
-            :key="index"
-            size="small"
-          >
-            <div class="studio">
-              <label class="studio-field">
-                <span>条款标题</span>
-                <t-input
-                  v-model="clause[0]"
-                  :maxlength="120"
-                  :disabled="busy"
-                />
-              </label>
-              <label class="studio-field">
-                <span>条款内容</span>
-                <t-textarea
-                  v-model="clause[1]"
-                  :maxlength="5000"
-                  :autosize="{ minRows: 2, maxRows: 8 }"
-                  :disabled="busy"
-                />
-              </label>
-              <t-button
-                variant="text"
+          {{ selected.customized ? "已发布自定义版本" : "使用内置模板" }}
+        </t-tag>
+        <t-tag
+          v-if="dirty"
+          variant="light"
+          theme="warning"
+        >
+          修改未发布
+        </t-tag>
+      </t-space>
+      <label class="studio-field">
+        <span>模板标题</span>
+        <t-input
+          v-model="form.title"
+          :maxlength="200"
+          :disabled="busy"
+        />
+      </label>
+      <label class="studio-field">
+        <span>合同开头</span>
+        <t-textarea
+          v-model="form.introduction"
+          :maxlength="3000"
+          :autosize="{ minRows: 2, maxRows: 6 }"
+          :disabled="busy"
+        />
+      </label>
+      <section class="studio">
+        <h3>标准条款</h3>
+        <t-card
+          v-for="(clause, index) in form.clauses"
+          :key="index"
+          size="small"
+        >
+          <div class="studio">
+            <label class="studio-field">
+              <span>条款标题</span>
+              <t-input
+                v-model="clause[0]"
+                :maxlength="120"
                 :disabled="busy"
-                @click="form.clauses.splice(index, 1)"
-              >
-                移除条款
-              </t-button>
-            </div>
-          </t-card>
-          <t-button
-            variant="outline"
-            :disabled="busy || form.clauses.length >= 20"
-            @click="form.clauses.push(['', ''])"
-          >
-            添加条款
-          </t-button>
-        </section>
-        <label class="studio-field">
-          <span>签署说明</span>
-          <t-textarea
-            v-model="form.signatureNote"
-            :maxlength="1000"
-            :disabled="busy"
-          />
-        </label>
-        <t-space class="jg-responsive-actions">
-          <t-button
-            variant="outline"
-            :loading="operation === 'preview'"
-            :disabled="busy || !valid"
-            @click="preview"
-          >
-            预览样张 PDF
-          </t-button>
-          <t-button
-            theme="primary"
-            :disabled="busy || !dirty || !valid"
-            @click="confirmation = 'publish'"
-          >
-            发布模板
-          </t-button>
-          <t-button
-            variant="outline"
-            :disabled="busy || !selected.customized"
-            @click="confirmation = 'reset'"
-          >
-            恢复内置模板
-          </t-button>
-          <t-popconfirm
-            content="重新读取会放弃本页未发布的修改。"
-            confirm-btn="重新读取"
-            cancel-btn="保留修改"
-            @confirm="load"
-          >
+              />
+            </label>
+            <label class="studio-field">
+              <span>条款内容</span>
+              <t-textarea
+                v-model="clause[1]"
+                :maxlength="5000"
+                :autosize="{ minRows: 2, maxRows: 8 }"
+                :disabled="busy"
+              />
+            </label>
             <t-button
               variant="text"
               :disabled="busy"
+              @click="form.clauses.splice(index, 1)"
             >
-              重新读取已发布版本
+              移除条款
             </t-button>
-          </t-popconfirm>
-        </t-space>
-      </template>
-    </div>
-  </t-drawer>
+          </div>
+        </t-card>
+        <t-button
+          variant="outline"
+          :disabled="busy || form.clauses.length >= 20"
+          @click="form.clauses.push(['', ''])"
+        >
+          添加条款
+        </t-button>
+      </section>
+      <label class="studio-field">
+        <span>签署说明</span>
+        <t-textarea
+          v-model="form.signatureNote"
+          :maxlength="1000"
+          :disabled="busy"
+        />
+      </label>
+      <t-space class="jg-responsive-actions">
+        <t-button
+          variant="outline"
+          :loading="operation === 'preview'"
+          :disabled="busy || !valid"
+          @click="preview"
+        >
+          实时预览样稿 A4 PDF
+        </t-button>
+        <t-button
+          theme="primary"
+          :disabled="busy || !dirty || !valid"
+          @click="confirmation = 'publish'"
+        >
+          保存并发布
+        </t-button>
+        <t-button
+          variant="outline"
+          :disabled="busy || !selected.customized"
+          @click="confirmation = 'reset'"
+        >
+          重置为默认模板
+        </t-button>
+        <t-popconfirm
+          content="重新读取会放弃本页未发布的修改。"
+          confirm-btn="重新读取"
+          cancel-btn="保留修改"
+          @confirm="load"
+        >
+          <t-button
+            variant="text"
+            :disabled="busy"
+          >
+            重新读取已发布版本
+          </t-button>
+        </t-popconfirm>
+      </t-space>
+    </template>
+  </section>
   <SensitiveActionDialog
     :model-value="confirmation !== null"
     :title="confirmation === 'reset' ? '恢复内置模板？' : '发布合同正文模板？'"
@@ -185,7 +183,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
   getContractRichTemplateEditCapability, listContractRichTemplates, previewContractRichTemplate,
@@ -194,9 +192,8 @@ import {
 } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { richContractTypeLabels } from "../contracts/contract-detail.config";
 
-const props = defineProps<{ visible: boolean }>();
-const emit = defineEmits<{ close: [] }>();
 const definitions = ref<ContractRichTemplateDefinition[]>([]);
 const drafts = ref<Partial<Record<ContractHtmlTemplateKey, ContractRichTemplateContent>>>({});
 const selectedKey = ref<ContractHtmlTemplateKey>("material_purchase");
@@ -205,8 +202,9 @@ const error = ref("");
 const operation = ref<"preview" | "write" | null>(null);
 const confirmation = ref<"publish" | "reset" | null>(null);
 const previewUrl = ref("");
+let active = true;
 const selected = computed(() => definitions.value.find(item => item.key === selectedKey.value));
-const options = computed(() => definitions.value.map(item => ({ value: item.key, label: item.builtInTitle })));
+const options = computed(() => definitions.value.map(item => ({ value: item.key, label: richContractTypeLabels[item.key] })));
 const form = computed(() => drafts.value[selectedKey.value]);
 const busy = computed(() => loading.value || operation.value !== null);
 const valid = computed(() => Boolean(form.value?.title.trim() &&
@@ -282,7 +280,10 @@ async function preview() {
   error.value = "";
   try {
     const blob = await previewWithCapability(selectedKey.value, form.value);
-    if (props.visible) previewUrl.value = URL.createObjectURL(blob);
+    if (active) {
+      closePreview();
+      previewUrl.value = URL.createObjectURL(blob);
+    }
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "生成合同正文样张失败，请重试");
   } finally {
@@ -295,11 +296,11 @@ function closePreview() {
   previewUrl.value = "";
 }
 
-watch(() => props.visible, visible => {
-  if (visible && !definitions.value.length) void load();
-  if (!visible) closePreview();
+onMounted(load);
+onBeforeUnmount(() => {
+  active = false;
+  closePreview();
 });
-onBeforeUnmount(closePreview);
 </script>
 
 <style scoped>

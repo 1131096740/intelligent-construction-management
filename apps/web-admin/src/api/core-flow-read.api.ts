@@ -30,6 +30,7 @@ import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import { formatApiErrorMessage } from "./error-message";
+import type { ContractDetailResponse } from "./contract-detail.api";
 
 export class CoreFlowApiError extends Error {
   constructor(
@@ -127,7 +128,7 @@ export function fetchContractDetail(contractId: string, options?: { versionId?: 
   const query = options?.versionId
     ? `?versionId=${encodeURIComponent(options.versionId)}`
     : "";
-  return readJson<ContractDetailReadModel>(
+  return readJson<ContractDetailResponse>(
     `/contracts/${encodeURIComponent(contractId)}${query}`,
     { "x-contract-numeric-protocol": "2" }
   );

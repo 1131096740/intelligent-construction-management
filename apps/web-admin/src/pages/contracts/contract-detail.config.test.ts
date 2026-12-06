@@ -50,7 +50,7 @@ describe("contract detail page configuration", () => {
     expect(source).toContain("<JgDetailTabs");
     expect(source).toContain("<JgApprovalTimeline");
     expect(source).toContain("<JgAttachmentPanel");
-    expect(source).toContain("<JgDocumentPreview");
+    expect(source).toContain('aria-label="合同文件预览"');
     expect(source).toContain("<BusinessFeedback");
     expect(source).toContain("<SensitiveActionDialog");
     expect(source).toContain("<t-upload");

@@ -78,11 +78,10 @@ describe("template governance separates public reading and role-bound maintenanc
     );
   });
 
-  it("keeps mutations out of all seven reading pages and gates the maintenance link", () => {
+  it("keeps mutations out of all seven reading pages and gates the rich template studio", () => {
     const [templateList, ...otherPages] = readonlySources;
-    expect(templateList).toContain('v-if="canMaintainTemplates"');
-    expect(templateList).toContain("canMaintainContractTemplates(auth.user?.roleKeys)");
-    expect(templateList).toContain("'/合同模板库/主管维护'");
+    expect(templateList).toContain('<ContractRichTemplateStudioPanel v-if="canManageRichTemplates"');
+    expect(templateList).toContain('role === "contract_director" || role === "super_admin"');
     for (const source of otherPages) {
       expect(source).toContain("上线准备期间暂为只读");
     }
@@ -91,9 +90,8 @@ describe("template governance separates public reading and role-bound maintenanc
     }
   });
 
-  it("preserves published selection and the six governance read models", () => {
+  it("preserves the six standalone governance read models", () => {
     for (const wrapper of [
-      "listPublishedContractTemplates",
       "getContractTemplate",
       "getLayoutTemplate",
       "listPublishedStandardClauses",
@@ -103,7 +101,5 @@ describe("template governance separates public reading and role-bound maintenanc
     ]) {
       expect(combined).toContain(wrapper);
     }
-    expect(combined).toContain("ContractTemplateUsagePreviewDrawer");
-    expect(combined).toContain("templateVersionId");
   });
 });

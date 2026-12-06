@@ -93,7 +93,8 @@ type ExecuteInput = {
 };
 type ContractPageBindings = {
   archiveActionBusy: MutableValue<string>;
-  richLifecycleStep: MutableValue<number>;
+  contractDetailVersionStatus: MutableValue<string | undefined>;
+  isEffectiveContract: MutableValue<boolean>;
   requestContractApprovalFormDownload: () => void;
   archiveActionMessage: MutableValue<string>;
   clearContractActionTransientState: () => void;
@@ -305,14 +306,14 @@ describe("contract approval review page ownership", () => {
   });
 });
 
-it("在线正文合同从审批推进到盖章归档，并在审批中打开审批单下载确认", () => {
+it("审批及盖章阶段可读取当前状态，归档生效后开放电子归档入口", () => {
   const { bindings, scope } = setupReviewPage();
   try {
     const detail = contractDetail();
-    for (const [status, step] of [["in_approval", 2], ["approved_pending_seal", 3],
-      ["seal_approved_pending_archive", 4], ["effective", 5]] as const) {
+    for (const status of ["in_approval", "approved_pending_seal", "seal_approved_pending_archive", "effective"]) {
       bindings.contractDetail.value = { ...detail, richBodyLifecycle: { status, counterpartySignedFiles: [] } };
-      expect(bindings.richLifecycleStep.value).toBe(step);
+      expect(bindings.contractDetailVersionStatus.value).toBe(status);
+      expect(bindings.isEffectiveContract.value).toBe(status === "effective");
       if (status === "in_approval") {
         bindings.requestContractApprovalFormDownload();
         expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "approvalFormDownload" });

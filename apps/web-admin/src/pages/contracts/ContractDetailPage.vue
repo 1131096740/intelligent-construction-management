@@ -21,40 +21,22 @@
           :business-id="contractDetail.sealTask.id"
           :refresh-key="contractDetail.sealTask"
         />
-        <EffectiveContractTaxFacts
-          v-if="contractDetail && !contractDetail.historyReadOnly && normalizedChangeVersions.some(row => row.status === 'effective')
-            && canRequestContractChangeEligibility(auth.user?.roleKeys ?? [])"
-          :version-id="contractDetail.contractVersionId"
-        />
-        <SignedContractChanges
-          v-if="contractDetail && !contractDetail.historyReadOnly && normalizedChangeVersions.some(row => row.status === 'effective')
-            && canRequestContractChangeEligibility(auth.user?.roleKeys ?? [])"
-          :version-id="contractDetail.contractVersionId"
-          :disabled="detailLoading"
-          :open-requested="route.query.signedChange === '1'"
-        />
         <t-button
-          v-if="contractDetail?.richBodyDocument"
+          v-if="showApprovalPdf"
+          :theme="contractDetail?.canEditInSimpleWorkbench ? 'default' : 'primary'"
           variant="outline"
-          :loading="richBodyDownloadBusy"
-          @click="downloadRichBody(true)"
-        >
-          查看/下载合同正文 PDF
-        </t-button>
-        <t-button
-          v-if="contractDetail?.richBodyLifecycle && isContractActionEnabled('download_approval_form')"
-          theme="primary"
           :loading="archiveActionBusy === 'approvalForm'"
           @click="requestContractApprovalFormDownload"
         >
           下载合同审批单 PDF
         </t-button>
         <t-button
-          v-if="contractDetail?.richBodyLifecycle?.status === 'effective'"
-          variant="outline"
-          @click="router.push('/合同台账')"
+          v-if="isEffectiveContract"
+          theme="primary"
+          :loading="archiveBundleBusy"
+          @click="archiveBundleDialog = true"
         >
-          前往合同台账查看
+          一键打包电子归档 (ZIP)
         </t-button>
         <t-button
           variant="outline"
@@ -73,27 +55,42 @@
       </template>
     </JgPageHeader>
 
-    <t-dialog
-      :visible="Boolean(richBodyPreviewUrl)"
-      header="合同正文 PDF"
-      width="min(960px, 94vw)"
-      :footer="false"
-      @close="closeRichBodyPreview"
+    <div
+      v-if="contractDetail"
+      class="contract-heading-facts"
+      aria-label="项目与合同分类"
     >
-      <iframe
-        v-if="richBodyPreviewUrl"
-        :src="richBodyPreviewUrl"
-        title="合同正文 PDF 预览"
-        referrerpolicy="no-referrer"
-        class="contract-pdf-preview"
-      />
-      <t-button
-        variant="outline"
-        :loading="richBodyDownloadBusy"
-        @click="downloadRichBody(false)"
+      <span v-if="contractProject">{{ contractProject }}</span>
+      <t-tag
+        v-if="contractType"
+        variant="light"
       >
-        下载合同正文 PDF
-      </t-button>
+        {{ contractType }}
+      </t-tag>
+      <t-tag
+        v-if="contractRelationship"
+        theme="primary"
+        variant="light"
+      >
+        {{ contractRelationship }}
+      </t-tag>
+    </div>
+
+    <t-dialog
+      v-model:visible="archiveBundleDialog"
+      header="打包电子归档"
+      confirm-btn="确认打包下载"
+      cancel-btn="取消"
+      :confirm-loading="archiveBundleBusy"
+      :close-on-overlay-click="false"
+      @confirm="downloadArchiveBundle"
+    >
+      <p>确认打包下载「{{ contractDetailHeaderView.title }}」的合同档案？</p>
+      <t-alert
+        v-if="archiveBundleError"
+        theme="error"
+        :message="archiveBundleError"
+      />
     </t-dialog>
 
     <section
@@ -145,80 +142,6 @@
     />
 
     <template v-if="contractDetail">
-      <t-card
-        v-if="contractDetail.richBodyLifecycle"
-        title="合同办理进度"
-        size="small"
-      >
-        <t-steps
-          :current="richLifecycleStep"
-          layout="vertical"
-        >
-          <t-step-item title="起草与正文" />
-          <t-step-item title="乙方盖章回传" />
-          <t-step-item title="合同审批（可下审批单）" />
-          <t-step-item title="我方盖章" />
-          <t-step-item title="双方盖章件归档入台账" />
-        </t-steps>
-        <t-button
-          variant="outline"
-          @click="counterpartyScansVisible = true"
-        >
-          查看乙方盖章回传件
-        </t-button>
-      </t-card>
-      <t-dialog
-        v-if="contractDetail.richBodyLifecycle"
-        v-model:visible="counterpartyScansVisible"
-        header="乙方盖章回传件"
-        width="min(960px, 94vw)"
-        :footer="false"
-        @close="closeCounterpartyScans"
-      >
-        <ul>
-          <li
-            v-for="file in contractDetail.richBodyLifecycle.counterpartySignedFiles"
-            :key="file.fileId"
-          >
-            {{ file.originalName }}
-            <t-button
-              variant="text"
-              size="small"
-              :disabled="counterpartyScanBusy"
-              @click="readCounterpartyScan(file, false)"
-            >
-              预览
-            </t-button>
-            <t-button
-              variant="text"
-              size="small"
-              :disabled="counterpartyScanBusy"
-              @click="readCounterpartyScan(file, true)"
-            >
-              下载
-            </t-button>
-          </li>
-        </ul>
-        <t-alert
-          v-if="counterpartyScanError"
-          theme="error"
-          :message="counterpartyScanError"
-        />
-        <iframe
-          v-if="counterpartyScanUrl"
-          :src="counterpartyScanUrl"
-          title="乙方盖章回传件预览"
-          referrerpolicy="no-referrer"
-          class="contract-pdf-preview"
-        />
-      </t-dialog>
-      <MultiDutySmsStatusPanel
-        v-if="auth.user?.id && !contractDetail.historyReadOnly"
-        :key="`${auth.user.id}:${contractDetail.contractVersionId}:${contractDetail.richBodyLifecycle?.status ?? ''}`"
-        :show-empty="Boolean(contractDetail.richBodyLifecycle)"
-        domain="contracts"
-        :business-id="contractDetail.contractVersionId"
-      />
       <ContractSignedArchiveSection
         v-if="contractDetail.v2Lifecycle"
         :detail="contractDetail"
@@ -245,91 +168,223 @@
         class="tab-content"
         aria-label="合同概览"
       >
-        <section class="content-panel content-panel--plain overview-section">
+        <section class="content-panel content-panel--plain">
           <header class="section-heading">
-            <h2>基础信息</h2>
-            <t-button
-              v-if="!contractDetail.v2Lifecycle && contractFormalPreviewDocuments.some(document => document.available)"
-              size="small"
-              theme="primary"
-              variant="text"
-              @click="openEvidenceTab"
-            >
-              查看原件与凭证
-            </t-button>
+            <h2>合同基本信息</h2>
           </header>
-          <dl class="meta-grid">
-            <div v-for="item in contractOverviewBaseInfoView" :key="item.label">
+          <template v-if="contractSummary">
+            <div class="contract-parties">
+              <section
+                v-for="party in contractSummary.parties"
+                :key="party.label"
+              >
+                <h3>{{ party.label }}</h3>
+                <dl class="meta-grid">
+                  <div
+                    v-for="item in party.facts"
+                    :key="item.label"
+                  >
+                    <dt>{{ item.label }}</dt>
+                    <dd>{{ item.value }}</dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+            <dl class="meta-grid contract-terms">
+              <div
+                v-for="item in contractSummary.terms"
+                :key="item.label"
+                :class="{ 'contract-terms__long': ['质量要求', '结算方式', '付款条款'].includes(item.label) }"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </template>
+          <dl
+            v-else
+            class="meta-grid"
+          >
+            <div
+              v-for="item in contractOverviewBaseInfoView"
+              :key="item.label"
+            >
               <dt>{{ item.label }}</dt>
               <dd>{{ item.value }}</dd>
             </div>
           </dl>
         </section>
 
-        <section class="content-panel content-panel--plain">
+        <section
+          v-if="contractDetail.notionBill?.rows.length"
+          class="content-panel content-panel--plain"
+        >
           <header class="section-heading">
-            <h2>版本与责任</h2>
-            <t-button
+            <h2>合同清单</h2>
+          </header>
+          <div class="jg-table-region jg-table-region--wide">
+            <t-table
+              row-key="id"
               size="small"
-              theme="primary"
-              variant="text"
-              @click="openVersionsTab"
+              :columns="billColumns"
+              :data="contractDetail.notionBill.rows"
+              horizontal-scroll-affixed-bottom
             >
-              查看版本历史
-            </t-button>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in contractOverviewMetaView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="item.tone"
-                  size="small"
-                  :theme="tagTheme(item.tone)"
-                  variant="light"
-                >
-                  {{ item.value }}
-                </t-tag>
-                <span v-else>{{ item.value }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <h2>生效进度</h2>
-          </header>
-          <div class="flow-list">
-            <div
-              v-for="step in contractEffectivenessStepsView"
-              :key="step.label"
-              class="flow-row"
-            >
-              <span
-                :class="['flow-dot', `flow-dot--${step.tone}`]"
-                aria-hidden="true"
-              />
-              <span>{{ step.label }}</span>
-              <t-tag
-                size="small"
-                :theme="tagTheme(step.tone)"
-                variant="light"
+              <template
+                v-for="column in billColumns"
+                :key="column.colKey"
+                #[column.colKey]="{ row }"
               >
-                {{ step.status }}
-              </t-tag>
-            </div>
+                <t-space
+                  v-if="column.source.type === 'multi_select'"
+                  size="small"
+                  break-line
+                >
+                  <t-tag
+                    v-for="option in row.cells[column.source.id]"
+                    :key="option"
+                    size="small"
+                    shape="round"
+                    variant="light"
+                    :theme="billOptionTheme(column.source.options, option)"
+                  >
+                    {{ option }}
+                  </t-tag>
+                </t-space>
+                <span v-else>{{ row.cells[column.source.id] ?? '—' }}</span>
+              </template>
+              <template #footerSummary>
+                <strong>清单合计 {{ formatContractDetailYuan(contractDetail.notionBill.totalAmountYuan) }}</strong>
+              </template>
+            </t-table>
           </div>
         </section>
 
-        <ContractWorkCompletionSection
-          v-if="!contractDetail.historyReadOnly"
-          :key="contractDetail.contractVersionId"
-          :version-id="contractDetail.contractVersionId"
-        />
+        <section
+          v-if="contractDetail.simpleForm?.extraClausesText.trim()"
+          class="content-panel content-panel--plain"
+        >
+          <header class="section-heading">
+            <h2>补充条款</h2>
+          </header>
+          <p class="contract-clauses">
+            {{ contractDetail.simpleForm.extraClausesText }}
+          </p>
+        </section>
+
+        <section
+          class="content-panel content-panel--plain"
+          aria-label="合同文件与附件"
+        >
+          <header class="section-heading">
+            <h2>合同文件与附件</h2>
+          </header>
+          <section
+            v-for="group in documentGroups"
+            :key="group.label"
+            class="contract-document-group"
+          >
+            <h3>{{ group.label }}</h3>
+            <ul
+              v-if="group.files.length"
+              class="contract-document-list"
+            >
+              <li
+                v-for="file in group.files"
+                :key="file.id"
+              >
+                <span>{{ file.name }}</span>
+                <t-space size="small">
+                  <t-button
+                    v-if="file.previewType"
+                    size="small"
+                    variant="text"
+                    :aria-label="`预览 ${file.name}`"
+                    :disabled="Boolean(documentBusy || archiveActionBusy)"
+                    @click="openContractDocument(file, false)"
+                  >
+                    预览
+                  </t-button>
+                  <t-button
+                    v-if="file.canDownload"
+                    size="small"
+                    variant="text"
+                    :aria-label="`下载 ${file.name}`"
+                    :disabled="Boolean(documentBusy || archiveActionBusy)"
+                    @click="openContractDocument(file, true)"
+                  >
+                    下载
+                  </t-button>
+                </t-space>
+              </li>
+            </ul>
+            <p
+              v-else
+              class="contract-document-empty"
+            >
+              暂无文件
+            </p>
+          </section>
+          <section
+            v-if="documentPreview"
+            class="contract-document-preview"
+            aria-label="合同文件预览"
+          >
+            <header class="section-heading">
+              <h3>{{ documentPreview.name }}</h3>
+              <t-button
+                size="small"
+                variant="text"
+                @click="closeDocumentPreview"
+              >
+                关闭预览
+              </t-button>
+            </header>
+            <img
+              v-if="documentPreview.type === 'image'"
+              :src="documentPreview.url"
+              :alt="documentPreview.name"
+            >
+            <iframe
+              v-else
+              :src="documentPreview.url"
+              :title="documentPreview.name"
+              referrerpolicy="no-referrer"
+              class="contract-pdf-preview"
+            />
+          </section>
+        </section>
+
+        <section
+          v-if="isEffectiveContract && !contractDetail.historyReadOnly"
+          class="content-panel content-panel--plain"
+        >
+          <header class="section-heading">
+            <h2>合同变更与完工</h2>
+          </header>
+          <JgActionBar
+            v-if="canDraftSupplement"
+            label="合同变更与补充协议"
+          >
+            <t-button
+              variant="outline"
+              :loading="supplementBusy"
+              @click="openSupplementWorkbench"
+            >
+              起草变更或补充协议
+            </t-button>
+            <SignedContractChanges
+              :version-id="contractDetail.contractVersionId"
+              :disabled="detailLoading"
+              :open-requested="route.query.signedChange === '1'"
+            />
+            <EffectiveContractTaxFacts :version-id="contractDetail.contractVersionId" />
+          </JgActionBar>
+          <ContractWorkCompletionSection
+            :key="contractDetail.contractVersionId"
+            :version-id="contractDetail.contractVersionId"
+          />
+        </section>
         <section
           v-if="contractDetail.businessEntrySubmissions?.length"
           class="content-panel"
@@ -364,10 +419,7 @@
       >
         <section class="content-panel">
           <header class="section-heading">
-            <div>
-              <h2>当前办理动作</h2>
-              <p>审批、撤回、转审和委托等敏感动作会在提交前统一复核业务影响。</p>
-            </div>
+            <h2>当前办理动作</h2>
           </header>
 
           <JgTaskCard :actions="contractTaskCardActions" />
@@ -395,7 +447,7 @@
                 :message="ownerContractRisk.message"
               />
               <div
-                v-if="isContractActionEnabled('submit_approval') || contractReviewActionEnabled()"
+                v-if="contractReviewActionEnabled()"
                 class="action-fields"
               >
                 <label
@@ -431,7 +483,7 @@
               </div>
               <JgActionBar label="合同审批操作">
                 <t-button
-                  v-if="isContractActionEnabled('submit_approval')"
+                  v-if="isContractActionEnabled('submit_approval') && !contractDetail.canEditInSimpleWorkbench"
                   theme="primary"
                   @click="goToContractWorkbenchSubmission"
                 >
@@ -454,14 +506,6 @@
                   @click="requestContractReview('reject')"
                 >
                   驳回
-                </t-button>
-                <t-button
-                  v-if="isContractActionEnabled('download_approval_form')"
-                  variant="outline"
-                  :loading="archiveActionBusy === 'approvalForm'"
-                  @click="requestContractApprovalFormDownload"
-                >
-                  下载审批单
                 </t-button>
               </JgActionBar>
             </div>
@@ -553,6 +597,24 @@
             </div>
           </div>
         </section>
+        <section class="content-panel">
+          <header class="section-heading">
+            <h2>审批进度</h2>
+          </header>
+          <JgApprovalTimeline :items="contractApprovalTimelineView" />
+          <EmptyBusinessState
+            v-if="!contractApprovalTimelineView.length"
+            title="暂无审批记录"
+            description="审批流程开始后，将在此显示节点处理记录。"
+          />
+        </section>
+        <MultiDutySmsStatusPanel
+          v-if="auth.user?.id && !contractDetail.historyReadOnly"
+          :key="`${auth.user.id}:${contractDetail.contractVersionId}:${contractDetail.richBodyLifecycle?.status ?? ''}`"
+          :show-empty="Boolean(contractDetail.simpleForm || contractDetail.richBodyLifecycle)"
+          domain="contracts"
+          :business-id="contractDetail.contractVersionId"
+        />
       </section>
 
       <section
@@ -640,72 +702,6 @@
         class="tab-content"
         aria-label="合同凭证资料"
       >
-        <section v-if="!contractDetail.v2Lifecycle" class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <div>
-              <h2>签署与归档证据</h2>
-              <p>审批前乙方签章版、双方最终版和合同审批单分开记录，不相互覆盖。</p>
-            </div>
-          </header>
-          <div class="formal-evidence-grid">
-            <article
-              v-for="evidence in contractFormalEvidenceView"
-              :key="evidence.kind"
-              class="formal-evidence-item"
-            >
-              <div>
-                <strong>{{ evidence.label }}</strong>
-                <span>{{ evidence.description }}</span>
-              </div>
-              <t-tag
-                size="small"
-                :theme="evidence.available ? 'success' : 'default'"
-                variant="light"
-              >
-                {{ evidence.statusLabel }}
-              </t-tag>
-              <small v-if="evidence.fileName">{{ evidence.fileName }} · {{ evidence.meta }}</small>
-              <small v-else>{{ evidence.meta }}</small>
-              <t-button
-                v-if="evidence.kind === 'approval_form' && isContractActionEnabled('download_approval_form')"
-                size="small"
-                variant="outline"
-                :loading="archiveActionBusy === 'approvalForm'"
-                @click="requestContractApprovalFormDownload"
-              >
-                {{ displayContractActionLabel('download_approval_form') }}
-              </t-button>
-              <t-button
-                v-else-if="evidence.fileId"
-                size="small"
-                variant="outline"
-                :loading="archiveActionBusy === 'formalFileDownload'"
-                @click="requestFormalFileDownload(evidence.fileId)"
-              >
-                下载文件
-              </t-button>
-            </article>
-          </div>
-          <JgDocumentPreview
-            v-model="selectedFormalFileId"
-            :documents="contractFormalPreviewDocuments"
-            :preview-url="formalPreviewUrlForSelectedDocument"
-            :previewing="archiveActionBusy === 'formalFilePreview'"
-            @preview="requestFormalFilePreview"
-          >
-            <template #actions="{ document }">
-              <t-button
-                v-if="document?.available"
-                variant="outline"
-                :loading="archiveActionBusy === 'formalFileDownload'"
-                @click="requestFormalFileDownload(document.id)"
-              >
-                下载当前版本
-              </t-button>
-            </template>
-          </JgDocumentPreview>
-        </section>
-
         <section
           v-if="showContractEvidenceActions"
           class="content-panel"
@@ -1264,11 +1260,13 @@ import SignedContractChanges from "./SignedContractChanges.vue";
 import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
-import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, CoreFlowTone, ContractDetailReadModel } from "@jiangkong/shared-domain";
+import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
+import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
@@ -1283,6 +1281,7 @@ import {
   executeContractSigningMaterialChange,
   fetchApprovalDelegationUserOptions,
   fetchContractDetail,
+  fetchContractLifecycleLedger,
   generateContractPdfArchive,
   saveBlob,
   getPrivateFileDownloadTicketCapability,
@@ -1316,7 +1315,6 @@ import JgApprovalTimeline from "../../components/JgApprovalTimeline.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgActionBar from "../../components/JgActionBar.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
-import JgDocumentPreview from "../../components/JgDocumentPreview.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgTaskCard from "../../components/JgTaskCard.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -1328,7 +1326,6 @@ import {
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import { centsTextToYuanText } from "../../lib/money";
 import { contractDetailChainLinks } from "../business-chain-links.config";
-import type { DetailTone } from "./contract-detail.config";
 import {
   buildContractDetailHeader,
   buildContractFundTimeline,
@@ -1337,13 +1334,16 @@ import {
   contractBaseInfo,
   contractDetailMeta,
   contractDetailTabs,
-  contractEffectivenessSteps,
   contractOverviewBaseInfo,
   contractPaymentLedgerColumns,
   contractPaymentTermColumns,
   contractPaymentTermStages,
   contractSettlementBlockMessage,
-  contractSettlementLedgerColumns
+  contractSettlementLedgerColumns,
+  formatContractDetailYuan,
+  richContractTypeLabels,
+  simpleContractRelationshipLabel,
+  simpleContractSummary
 } from "./contract-detail.config";
 import {
   contractApprovalRouteText,
@@ -1651,15 +1651,12 @@ interface ContractWithdrawalDialogContext
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const contractDetail = ref<ContractDetailReadModel | null>(null);
+const contractDetail = ref<ContractDetailResponse | null>(null);
 const contractReviewCapability = ref<ContractDetailReadModel | null>(null);
 const contractLifecycleAvailableActions = shallowRef<
   ContractDetailReadModel["availableActions"] | null
 >(null);
 const contractLifecycleAvailableActionKeys = shallowRef<string[] | null>(null);
-const selectedFormalFileId = ref("");
-const formalPreviewFileId = ref("");
-const formalPreviewUrl = ref("");
 const detailLoading = ref(false);
 const contractDetailError = ref("");
 const activeTab = ref("overview");
@@ -1689,79 +1686,75 @@ const finalConfirmationOptions = [
 const finalConfirmationKeys = finalConfirmationOptions.map((item) => item.value);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
 const archiveActionBusy = ref("");
-const richLifecycleStep = computed(() => {
-  switch (contractDetail.value?.richBodyLifecycle?.status) {
-    case "in_approval": return 2;
-    case "approved_pending_seal": return 3;
-    case "seal_approved_pending_archive": return 4;
-    case "effective": return 5;
-    default: return 2;
-  }
-});
-const counterpartyScansVisible = ref(false);
-const counterpartyScanBusy = ref(false);
-const counterpartyScanError = ref("");
-const counterpartyScanUrl = ref("");
-function closeCounterpartyScans() {
-  counterpartyScansVisible.value = false;
-  if (counterpartyScanUrl.value) URL.revokeObjectURL(counterpartyScanUrl.value);
-  counterpartyScanUrl.value = "";
-  counterpartyScanError.value = "";
-}
-watch(() => [contractDetail.value?.contractVersionId, auth.user?.id], () => {
-  closeCounterpartyScans();
-  closeRichBodyPreview();
-});
+type ContractDocument = {
+  id: string;
+  name: string;
+  source: "body" | "simple" | "scan" | "formal";
+  canDownload: boolean;
+  previewType?: "pdf" | "image";
+};
 
-async function readCounterpartyScan(file: { fileId: string; originalName: string }, download: boolean) {
-  const id = contractDetail.value?.contractVersionId;
-  const actor = auth.user?.id;
-  if (!id || counterpartyScanBusy.value) return;
-  const current = () => counterpartyScansVisible.value && id === contractDetail.value?.contractVersionId && actor === auth.user?.id;
-  counterpartyScanBusy.value = true;
-  counterpartyScanError.value = "";
-  try {
-    const blob = await fetchContractCounterpartyScan(id, file.fileId);
-    if (!current()) return;
-    if (download) saveBlob(blob, file.originalName);
-    else {
-      if (counterpartyScanUrl.value) URL.revokeObjectURL(counterpartyScanUrl.value);
-      counterpartyScanUrl.value = URL.createObjectURL(blob);
-    }
-  } catch (error) {
-    if (current()) counterpartyScanError.value = formatUnknownApiError(error, "乙方盖章回传件读取失败");
-  } finally {
-    counterpartyScanBusy.value = false;
-  }
+const documentBusy = ref(false);
+const documentPreview = ref<{ name: string; url: string; type: "pdf" | "image"; objectUrl: boolean } | null>(null);
+const archiveBundleDialog = ref(false);
+const archiveBundleBusy = ref(false);
+const archiveBundleError = ref("");
+const supplementBusy = ref(false);
+
+function closeDocumentPreview() {
+  if (documentPreview.value?.objectUrl) URL.revokeObjectURL(documentPreview.value.url);
+  documentPreview.value = null;
 }
-const richBodyDownloadBusy = ref(false);
-const richBodyPreviewUrl = ref("");
-function closeRichBodyPreview() {
-  if (richBodyPreviewUrl.value) URL.revokeObjectURL(richBodyPreviewUrl.value);
-  richBodyPreviewUrl.value = "";
-}
-async function downloadRichBody(preview: boolean) {
+
+watch(() => [routeContractId(), routeVersionId(), contractDetail.value?.contractVersionId, auth.user?.id],
+  (next, previous) => {
+    if (next.every((value, index) => value === previous[index])) return;
+    closeDocumentPreview();
+    archiveBundleDialog.value = false;
+    archiveBundleError.value = "";
+  }, { flush: "sync" }
+);
+
+async function openContractDocument(file: ContractDocument, download: boolean) {
   const versionId = contractDetail.value?.contractVersionId;
   const actor = auth.user?.id;
-  if (!versionId || richBodyDownloadBusy.value) return;
-  richBodyDownloadBusy.value = true;
+  const routeId = routeContractId();
+  if (!versionId || documentBusy.value || archiveActionBusy.value) return;
+  if (file.source === "formal") {
+    if (download) await requestFormalFileDownload(file.id);
+    else await requestFormalFilePreview({ id: file.id, available: Boolean(file.previewType) });
+    return;
+  }
+  documentBusy.value = true;
+  const current = () => routeId === routeContractId() &&
+    versionId === contractDetail.value?.contractVersionId && actor === auth.user?.id;
   try {
-    const { blob, fileName } = await fetchContractRichBodyPdfBlob(versionId, !preview);
-    if (contractDetail.value?.contractVersionId !== versionId || auth.user?.id !== actor) return;
-    if (!preview) saveBlob(blob, fileName);
+    let blob: Blob;
+    let name = file.name;
+    if (file.source === "body") {
+      const result = await fetchContractRichBodyPdfBlob(versionId, download);
+      blob = result.blob;
+      name = result.fileName === "合同正文.pdf" ? `《${contractDetailHeaderView.value.title}》-合同正文.pdf` : result.fileName;
+    } else if (file.source === "scan") {
+      blob = await fetchContractCounterpartyScan(versionId, file.id);
+    } else {
+      blob = await fetchSimpleContractFile(versionId, file.id, download);
+    }
+    if (!current()) return;
+    if (download) saveBlob(blob, name);
     else {
-      closeRichBodyPreview();
-      richBodyPreviewUrl.value = URL.createObjectURL(blob);
+      closeDocumentPreview();
+      documentPreview.value = {
+        name, url: URL.createObjectURL(blob), type: blob.type.startsWith("image/") ? "image" : "pdf", objectUrl: true
+      };
     }
   } catch (error) {
-    if (contractDetail.value?.contractVersionId === versionId && auth.user?.id === actor) {
-      archiveActionMessageTone.value = "danger";
-      archiveActionMessage.value = formatUnknownApiError(error, "合同正文 PDF 下载失败，请重试");
-    }
+    if (current()) setActionError(error, "读取合同文件失败，请重试");
   } finally {
-    richBodyDownloadBusy.value = false;
+    documentBusy.value = false;
   }
 }
+
 const v2LifecycleLocked = ref(false);
 const v2ConfirmedReceipt = ref<(ContractSigningCompletion & { routeContractId: string }) | null>(null);
 const v2ConfirmedRefreshWarning = computed(() => {
@@ -1900,9 +1893,6 @@ const contractArchiveForm = reactive({
 
 const contractDetailMetaView = computed(() => contractDetail.value?.meta ?? contractDetailMeta);
 const contractBaseInfoView = computed(() => contractDetail.value?.baseInfo ?? contractBaseInfo);
-const contractOverviewMetaView = computed(() => contractDetailMetaView.value.filter((item) =>
-  !["当前状态", "当前处理人", "责任部门", "下一步动作"].includes(item.label)
-));
 const contractOverviewBaseInfoView = computed(() => contractOverviewBaseInfo(contractBaseInfoView.value));
 const contractDetailHeaderView = computed(() => {
   const routeCode = routeContractId() || "-";
@@ -1918,16 +1908,59 @@ const contractDetailHeaderView = computed(() => {
       amount: "-"
     };
   }
-  return buildContractDetailHeader(
+  const header = buildContractDetailHeader(
     routeCode,
     contractDetail.value.title,
     contractDetailMetaView.value,
     contractBaseInfoView.value
   );
+  const form = contractDetail.value.simpleForm;
+  const status = header.status === "合同状态未读取" && contractDetailVersionStatus.value
+    ? contractVersionStatusLabel(contractDetailVersionStatus.value)
+    : header.status;
+  return {
+    ...header,
+    businessCode: form?.contractNo || header.businessCode,
+    title: form?.contractName || header.title,
+    status,
+    amount: form ? "" : header.amount
+  };
 });
-const contractEffectivenessStepsView = computed(
-  () => contractDetail.value?.effectivenessSteps ?? contractEffectivenessSteps
+const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
+const contractType = computed(() => {
+  const form = contractDetail.value?.simpleForm;
+  return form ? richContractTypeLabels[form.contractTypeKey] : contractBaseInfoView.value.find(item => item.label === "合同类型")?.value;
+});
+const contractRelationship = computed(() =>
+  simpleContractRelationshipLabel(contractDetail.value?.simpleForm?.contractRelationship) ||
+  contractDetailMetaView.value.find(item => item.label === "合同分类")?.value
 );
+const contractSummary = computed(() => contractDetail.value?.simpleForm
+  ? simpleContractSummary(contractDetail.value.simpleForm)
+  : null);
+const contractDetailVersionStatus = computed(() => {
+  const versionLabel = contractDetailMetaView.value.find(item => item.label === "当前版本")?.value;
+  return contractDetail.value?.richBodyLifecycle?.status ??
+    normalizedChangeVersions.value.find(version => versionLabel === `合同 v${version.versionNo}`)?.status;
+});
+const isEffectiveContract = computed(() =>
+  contractDetailVersionStatus.value === "effective" ||
+  contractDetail.value?.v2Lifecycle?.state === "archived" ||
+  contractDetailMetaView.value.some(item => item.label === "当前状态" && item.value === "已生效")
+);
+const canDraftSupplement = computed(() => canRequestContractChangeEligibility(auth.user?.roleKeys ?? []));
+const showApprovalPdf = computed(() => isContractActionEnabled("download_approval_form"));
+const billColumns = computed(() => (contractDetail.value?.notionBill?.columns ?? []).map((source, index) => ({
+  colKey: `bill_${index}`, title: source.name, width: source.width || 140, source
+})));
+const billTagThemes = ["primary", "success", "warning", "danger"] as const;
+
+function billOptionTheme(options: string[] | undefined, option: string) {
+  const index = options?.indexOf(option) ?? -1;
+  return billTagThemes[index < 0
+    ? [...option].reduce((sum, character) => sum + (character.codePointAt(0) ?? 0), 0) % billTagThemes.length
+    : index % billTagThemes.length];
+}
 const contractPaymentTermStagesView = computed(
   () => contractDetail.value?.paymentTermStages ?? contractPaymentTermStages
 );
@@ -2011,9 +2044,11 @@ const contractHeaderPrimaryAction = computed(() => {
   return action?.enabled ? action : null;
 });
 const contractHeaderPrimaryActionLabel = computed(() =>
-  contractHeaderPrimaryAction.value?.key === "submit_approval"
-    ? "前往合同工作台提交"
-    : contractHeaderPrimaryAction.value?.label
+  contractDetail.value?.canEditInSimpleWorkbench && !contractDetail.value.historyReadOnly
+    ? "前往工作台修改并重提"
+    : contractHeaderPrimaryAction.value?.key === "submit_approval"
+      ? "前往合同工作台提交"
+      : contractHeaderPrimaryAction.value?.label
 );
 const requiresContractSelfReviewConfirmation = computed(
   () => {
@@ -2030,9 +2065,8 @@ const ownerContractRisk = computed(
   () => contractReviewCapability.value?.ownerContractRisk ?? contractDetail.value?.ownerContractRisk ?? null
 );
 const showContractApprovalActions = computed(
-  () => isContractActionEnabled("submit_approval") ||
-    contractReviewActionEnabled() ||
-    isContractActionEnabled("download_approval_form")
+  () => (isContractActionEnabled("submit_approval") && !contractDetail.value?.canEditInSimpleWorkbench) ||
+    contractReviewActionEnabled()
 );
 const showContractAssistanceActions = computed(
   () => contractWithdrawalActionEnabled() ||
@@ -2079,84 +2113,52 @@ const contractFinalFileSummary = computed(() => buildFileUploadSummary(
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.acceptText,
   FINAL_CONTRACT_ARCHIVE_UPLOAD_POLICY.limitText
 ));
-const contractFormalEvidenceView = computed(() => {
-  const approvalOriginal = activeApprovalOriginal.value;
-  const finalFile = activeMutuallySignedFinal.value;
-  const approvalFormAction = contractActionByKey.value.get("download_approval_form");
-  return [
-    {
-      kind: "counterparty_signed_approval",
-      label: "审批前乙方签章版",
-      description: "内部审批使用的完整合同 PDF 原件",
-      available: Boolean(approvalOriginal),
-      statusLabel: approvalOriginal ? "已留存" : "尚未留存",
-      fileName: approvalOriginal?.fileName ?? "",
-      fileId: approvalOriginal?.fileId ?? "",
-      meta: approvalOriginal
-        ? `${approvalOriginal.pageCount} 页 · 修订 R${approvalOriginal.sourceRevision}`
-        : "请在合同工作台完成签前资料"
-    },
-    {
-      kind: "mutually_signed_final",
-      label: "双方最终签署版",
-      description: "我方签署盖章完成后的最终合同 PDF",
-      available: Boolean(finalFile),
-      statusLabel: finalFile?.confirmedAt ? "已确认归档" : finalFile ? "待确认" : "尚未上传",
-      fileName: finalFile?.fileName ?? "",
-      fileId: finalFile?.fileId ?? "",
-      meta: finalFile
-        ? `${finalFile.pageCount} 页 · ${finalFile.confirmedAt ? "归档事实已冻结" : "等待合同部主管复核"}`
-        : "线下签署盖章完成后上传"
-    },
-    {
-      kind: "approval_form",
-      label: "合同审批单",
-      description: "内部审批人员、意见与冻结签名记录",
-      available: approvalFormAction?.enabled === true,
-      statusLabel: approvalFormAction?.enabled ? "可下载" : "暂不可用",
-      fileName: "",
-      fileId: "",
-      meta: approvalFormAction?.disabledReason ?? "下载时校验权限并记录审计"
+function documentPreviewType(mimeType: string): ContractDocument["previewType"] {
+  if (mimeType === "application/pdf") return "pdf";
+  if (/^image\/(jpeg|png|webp)$/u.test(mimeType)) return "image";
+}
+
+function formalDocument(id: string, name: string, canDownload: boolean, mimeType?: string): ContractDocument {
+  const inferredMimeType = /\.pdf$/iu.test(name) ? "application/pdf" : /\.(jpe?g|png|webp)$/iu.test(name) ? "image/jpeg" : "";
+  return { id, name, source: "formal", canDownload, previewType: canDownload ? documentPreviewType(mimeType || inferredMimeType) : undefined };
+}
+
+const documentGroups = computed(() => {
+  const detail = contractDetail.value;
+  if (!detail) return [];
+  const bodyName = detail.richBody?.pdfFileName ?? detail.richBodyDocument?.pdfFileName;
+  const body: ContractDocument[] = bodyName
+    ? [{ id: "contract-body", name: bodyName, source: "body", canDownload: true, previewType: "pdf" }]
+    : [];
+  const simpleDocument = (file: NonNullable<ContractDetailResponse["qualificationFiles"]>[number]): ContractDocument => ({
+    id: file.id, name: file.originalName, source: "simple", canDownload: true, previewType: documentPreviewType(file.mimeType)
+  });
+  const scans = (detail.counterpartyScans ?? []).map(simpleDocument);
+  for (const file of detail.richBodyLifecycle?.counterpartySignedFiles ?? []) {
+    if (!scans.some(scan => scan.id === file.fileId)) {
+      scans.push({
+        id: file.fileId, name: file.originalName, source: "scan", canDownload: true,
+        previewType: /\.(jpe?g|png|webp)$/iu.test(file.originalName) ? "image" : "pdf"
+      });
     }
-  ] as const;
-});
-const contractFormalPreviewDocuments = computed(() => {
-  const approvalOriginal = activeApprovalOriginal.value;
-  const finalFile = activeMutuallySignedFinal.value;
-  return [
-    {
-      id: approvalOriginal?.fileId ?? "approval-original",
-      label: "审批前乙方签章版",
-      description: "内部审批使用的完整合同 PDF 原件",
-      fileName: approvalOriginal?.fileName ?? "",
-      statusLabel: approvalOriginal ? "已留存" : "尚未留存",
-      pageCount: approvalOriginal?.pageCount ?? null,
-      available: Boolean(approvalOriginal)
-    },
-    {
-      id: finalFile?.fileId ?? "mutually-signed-final",
-      label: "双方最终签署版",
-      description: "我方签署盖章完成后的最终合同 PDF",
-      fileName: finalFile?.fileName ?? "",
-      statusLabel: finalFile?.confirmedAt ? "已确认归档" : finalFile ? "待确认" : "尚未上传",
-      pageCount: finalFile?.pageCount ?? null,
-      available: Boolean(finalFile)
-    }
-  ] as const;
-});
-const formalPreviewUrlForSelectedDocument = computed(() =>
-  formalPreviewFileId.value === selectedFormalFileId.value ? formalPreviewUrl.value : ""
-);
-watch(contractFormalPreviewDocuments, (documents) => {
-  const selected = documents.find((document) => document.id === selectedFormalFileId.value);
-  if (!selected?.available) {
-    selectedFormalFileId.value = documents.find((document) => document.available)?.id ?? "";
   }
-}, { immediate: true });
-watch(selectedFormalFileId, () => {
-  formalPreviewFileId.value = "";
-  formalPreviewUrl.value = "";
+  const original = activeApprovalOriginal.value;
+  if (original && !scans.some(scan => scan.id === original.fileId)) {
+    scans.push(formalDocument(original.fileId, original.fileName, true));
+  }
+  const archived = detail.archiveFiles.map(file => formalDocument(file.fileId, file.fileName, file.canDownload, file.mimeType));
+  const finalFile = activeMutuallySignedFinal.value;
+  if (finalFile && !archived.some(file => file.id === finalFile.fileId)) {
+    archived.push(formalDocument(finalFile.fileId, finalFile.fileName, true));
+  }
+  return [
+    { label: "合同正文 PDF", files: body },
+    { label: "乙方盖章扫描件", files: scans },
+    { label: "资质与参考附件", files: (detail.qualificationFiles ?? []).map(simpleDocument) },
+    ...(archived.length || isEffectiveContract.value ? [{ label: "双方盖章最终归档件", files: archived }] : [])
+  ];
 });
+
 const loadErrorState = computed<"error" | "permission">(() =>
   /无权|无权限|403|不可见/.test(contractDetailError.value) ? "permission" : "error"
 );
@@ -2241,17 +2243,11 @@ function openAuditTab() {
   scrollToTabContent();
 }
 
-function openEvidenceTab() {
-  activeTab.value = "evidence";
-  scrollToTabContent();
-}
-
-function openVersionsTab() {
-  activeTab.value = "versions";
-  scrollToTabContent();
-}
-
 function openPrimaryAction() {
+  if (contractDetail.value?.canEditInSimpleWorkbench && !contractDetail.value.historyReadOnly) {
+    void router.push(`/合同工作台/${encodeURIComponent(contractDetail.value.contractVersionId)}`);
+    return;
+  }
   const action = contractHeaderPrimaryAction.value;
   if (!action) return;
   if (action.key === "submit_approval") {
@@ -2375,6 +2371,57 @@ function routeContractId() {
 function routeVersionId() {
   const value = route.query?.versionId;
   return typeof value === "string" ? value : Array.isArray(value) ? String(value[0] ?? "") : "";
+}
+
+async function resolveContractRecordId(routeId: string) {
+  if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(routeId)) return routeId;
+  const ledger = await fetchContractLifecycleLedger("formal_ledger", 1, 20, { keyword: routeId });
+  const contractId = ledger.rows.find(row => row.id === routeId || row.contractNo === routeId)?.contractId;
+  if (!contractId) throw new Error("未找到当前合同的台账记录，请刷新后重试。");
+  return contractId;
+}
+
+async function downloadArchiveBundle() {
+  if (!isEffectiveContract.value || archiveBundleBusy.value) return;
+  const routeId = routeContractId();
+  const versionId = currentContractVersionId();
+  const actorId = auth.user?.id;
+  const current = () => archiveBundleDialog.value && auth.user?.id === actorId &&
+    isCurrentSensitiveContractTarget(versionId, routeId);
+  archiveBundleBusy.value = true;
+  archiveBundleError.value = "";
+  try {
+    const contractId = await resolveContractRecordId(routeId);
+    if (!current()) return;
+    const capability = await getArchiveBundleCapability("contract", contractId);
+    if (!current()) return;
+    if (!capability.canDownload) throw new Error("当前账号无权下载该合同的归档资料");
+    const { blob, fileName } = await downloadContractArchiveBundle(contractId);
+    if (!current()) return;
+    saveBlob(blob, fileName);
+    archiveBundleDialog.value = false;
+  } catch (error) {
+    if (current()) archiveBundleError.value = formatUnknownApiError(error, "打包下载档案失败，请重试");
+  } finally {
+    archiveBundleBusy.value = false;
+  }
+}
+
+async function openSupplementWorkbench() {
+  if (!isEffectiveContract.value || !canDraftSupplement.value || supplementBusy.value) return;
+  const routeId = routeContractId();
+  const versionId = currentContractVersionId();
+  const actorId = auth.user?.id;
+  const current = () => auth.user?.id === actorId && isCurrentSensitiveContractTarget(versionId, routeId);
+  supplementBusy.value = true;
+  try {
+    const originalContractId = await resolveContractRecordId(routeId);
+    if (current()) await router.push({ path: "/合同工作台/新建", query: { originalContractId } });
+  } catch (error) {
+    if (current()) setActionError(error, "无法打开变更与补充协议工作台");
+  } finally {
+    supplementBusy.value = false;
+  }
 }
 
 function clearContractActionTransientState() {
@@ -3188,6 +3235,7 @@ async function confirmContractDelegate() {
 
 async function confirmContractFileAccess(values: { reason: string; password: string }) {
   const actionKind = sensitiveAction.kind;
+  const actorId = auth.user?.id;
   const key = actionKind === "formalFilePreview"
     ? "formalFilePreview"
     : actionKind === "formalFileDownload"
@@ -3205,8 +3253,12 @@ async function confirmContractFileAccess(values: { reason: string; password: str
         downloadReason: values.reason,
         accessMode: "preview"
       });
-      formalPreviewFileId.value = fileId;
-      formalPreviewUrl.value = apiDownloadUrl(ticket.downloadUrl);
+      const file = documentGroups.value.flatMap(group => group.files).find(item => item.id === fileId);
+      if (file?.previewType && auth.user?.id === actorId &&
+        isCurrentSensitiveContractTarget(sensitiveAction.targetContractVersionId, sensitiveAction.targetRouteContractId)) {
+        closeDocumentPreview();
+        documentPreview.value = { name: file.name, url: apiDownloadUrl(ticket.downloadUrl), type: file.previewType, objectUrl: false };
+      }
     } else {
       await downloadContractPrivateFileByTicket(fileId, {
         confirmationPassword: values.password,
@@ -3775,10 +3827,6 @@ async function submitContractPdfGeneration() {
   }
 }
 
-function tagTheme(tone: DetailTone | CoreFlowTone) {
-  return tone;
-}
-
 onMounted(async () => {
   const [, users] = await Promise.all([
     reloadContractDetail(),
@@ -3788,14 +3836,87 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  closeCounterpartyScans();
-  closeRichBodyPreview();
+  closeDocumentPreview();
   detailRequestId += 1;
   clearContractActionTransientState();
 });
 </script>
 
 <style scoped>
+.contract-heading-facts,
+.contract-document-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.contract-parties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-card-min-width)), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.contract-parties > section {
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-secondary);
+  border-radius: var(--jg-radius-md);
+}
+
+.contract-parties h3,
+.contract-document-group h3,
+.contract-document-preview h3 {
+  margin: 0 0 var(--jg-space-xs);
+  font-size: var(--jg-font-size-body);
+}
+
+.meta-grid.contract-terms {
+  margin-top: var(--jg-space-md);
+}
+
+.contract-terms__long {
+  grid-column: 1 / -1;
+}
+
+.contract-terms__long dd,
+.contract-clauses {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.contract-clauses,
+.contract-document-empty {
+  margin: 0;
+}
+
+.contract-document-group + .contract-document-group,
+.contract-document-preview {
+  margin-top: var(--jg-space-md);
+  padding-top: var(--jg-space-md);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.contract-document-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.contract-document-list li {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.contract-document-empty {
+  color: var(--jg-color-text-secondary);
+}
+
+.contract-document-preview img {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+
 .contract-pdf-preview {
   width: 100%;
   min-height: 50vh;
@@ -3892,21 +4013,6 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-body);
 }
 
-.flow-list {
-  display: grid;
-  gap: var(--jg-space-md);
-}
-
-.flow-row {
-  display: grid;
-  grid-template-columns: var(--jg-layout-detail-flow-marker-width) 1fr auto;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  min-height: var(--jg-layout-detail-flow-row-min-height);
-  font-size: var(--jg-font-size-body);
-}
-
-.flow-dot,
 .fund-dot {
   width: var(--jg-layout-dot-sm);
   height: var(--jg-layout-dot-sm);

@@ -1,5 +1,9 @@
 <template>
-  <section class="contract-v2-signing" aria-label="盖章与签章归档">
+  <section
+    v-if="context?.state !== 'archived' || locked || message"
+    class="contract-v2-signing"
+    aria-label="盖章与签章归档"
+  >
     <h2>盖章与签章归档</h2>
     <p v-if="detail.v2Lifecycle?.status === 'unavailable'">{{ detail.v2Lifecycle.reason }}</p>
     <p v-else-if="context && context.state !== 'archived' && !context.webWriteReleased">新版合同办理入口尚未开放，当前资料仅供核对。</p>
