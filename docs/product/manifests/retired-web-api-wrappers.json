@@ -258,10 +258,8 @@
       "wrappers": [
         "acquireContractDraftEditLease",
         "applyContractTypeChange",
-        "confirmContractBillTransitions",
         "confirmContractSettlementMode",
         "createWorkbenchDraft",
-        "discardContractBillTransitions",
         "downloadBillExcelTemplate",
         "downloadContractDraftBillExcelTemplate",
         "executeAbandonContractDraftAction",
@@ -279,7 +277,6 @@
         "queueContractDraftPreview",
         "releaseContractDraftEditLease",
         "retryContractDocument",
-        "saveContractBillTransitions",
         "saveContractDraftAggregate",
         "setContractAuthorization",
         "takeOverContractDraftEditLease",

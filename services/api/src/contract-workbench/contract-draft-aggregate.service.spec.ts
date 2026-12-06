@@ -203,7 +203,7 @@ describe("ContractDraftAggregateService", () => {
     ]);
   });
 
-  it("publishes bill-transition actions only to the matching owner or contract director", async () => {
+  it("suppresses retired V1 bill-transition write actions for both owner and contract director", async () => {
     const owner = makeService({
       foundVersion: { ...version, changeType: "change", baseVersionId: "cv-base" }
     });
@@ -212,17 +212,11 @@ describe("ContractDraftAggregateService", () => {
       director: true
     });
 
-    await expect(owner.service.getWorkbench("cv-1", "actor-1")).resolves.toMatchObject({
-      draftOperationAvailableActions: expect.arrayContaining([
-        "save_contract_bill_transitions",
-        "discard_contract_bill_transitions"
-      ])
-    });
-    await expect(director.service.getWorkbench("cv-1", "director-1")).resolves.toMatchObject({
-      draftOperationAvailableActions: expect.arrayContaining([
-        "confirm_contract_bill_transitions"
-      ])
-    });
+    const ownerWorkbench = await owner.service.getWorkbench("cv-1", "actor-1");
+    expect(ownerWorkbench.draftOperationAvailableActions).not.toContain("save_contract_bill_transitions");
+    expect(ownerWorkbench.draftOperationAvailableActions).not.toContain("discard_contract_bill_transitions");
+    const directorWorkbench = await director.service.getWorkbench("cv-1", "director-1");
+    expect(directorWorkbench.draftOperationAvailableActions).not.toContain("confirm_contract_bill_transitions");
   });
 
   it("returns stable errors for a missing or non-editable version", async () => {

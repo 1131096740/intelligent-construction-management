@@ -1778,61 +1778,12 @@ export class ContractService {
         orderBy: { versionNo: "desc" }
       })
     ]);
-    let sourceBlocker: string | null = null;
-    if (currentEffective?.id === effectiveVersionId && !activeChange) {
-      const contract = await this.prisma.contract.findUnique({
-        where: { id: target.contractId }
-      });
-      if (!contract || contract.voidedAt) {
-        sourceBlocker = "合同不存在或已作废，不能发起变更";
-      } else {
-        const [parties, bills, sourceTerms] = await Promise.all([
-          this.prisma.contractPartySnapshot.findMany({
-            where: { contractVersionId: currentEffective.id },
-            orderBy: [{ roleKey: "asc" }, { displayOrder: "asc" }]
-          }),
-          this.prisma.contractBill.findMany({
-            where: { contractVersionId: currentEffective.id }
-          }),
-          this.prisma.paymentTermsVersion.findFirst({
-            where: { contractVersionId: currentEffective.id },
-            orderBy: { versionNo: "desc" }
-          })
-        ]);
-        const prepared = this.prepareChangeDraftSource({
-          contract,
-          latest: currentEffective,
-          parties,
-          bills,
-          sourceTerms
-        });
-        sourceBlocker = prepared.ok ? null : prepared.reason;
-        if (!sourceBlocker) {
-          const lineage = await this.prisma.contractVersion.findMany({
-            where: { contractId: target.contractId },
-            orderBy: { versionNo: "asc" }
-          });
-          const rootResolution = resolveContractVersionRoot(lineage);
-          if (!rootResolution.ok) {
-            sourceBlocker = rootResolution.reason;
-          } else if (rootResolution.root.changeType === "historical_takeover" && rootResolution.root.originalBaseAmountCents === null) {
-            sourceBlocker = "历史合同尚未确认历史变更基线，请先由合同部主管补录后再发起合同变更";
-          }
-        }
-      }
-    }
-    const eligible =
-      currentEffective?.id === effectiveVersionId && !activeChange && !sourceBlocker;
     return {
-      eligible,
-      availableActions: eligible ? ["create_contract_change_draft"] : [],
-      reason: eligible
-        ? null
-        : activeChange
-          ? "当前合同已有进行中的变更"
-          : currentEffective?.id !== effectiveVersionId
-            ? "所选版本不是当前最新生效版本"
-            : sourceBlocker,
+      eligible: false,
+      availableActions: [],
+      reason: activeChange
+        ? "旧版多版本合同变更入口已停用；当前合同存在历史在途变更记录，请在合同详情页查看并通过签后变更与补充协议办理"
+        : "旧版多版本合同变更入口已停用，请在合同详情页使用「签后变更与补充协议」办理",
       currentEffective: currentEffective ? this.changeVersionProjection(currentEffective) : null,
       activeChange: activeChange ? this.changeVersionProjection(activeChange) : null
     };

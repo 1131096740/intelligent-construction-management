@@ -4,24 +4,24 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 937,
-    "classificationOverrideCount": 339,
-    "derivedProductionPageCount": 598,
-    "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
-    "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
+    "classificationOverrideCount": 346,
+    "derivedProductionPageCount": 591,
+    "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
+    "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
     "usageCounts": {
-      "page": 617,
+      "page": 610,
       "external_takeover": 73,
-      "exit_candidate": 138,
-      "internal_task": 109,
+      "exit_candidate": 148,
+      "internal_task": 106,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 628,
+      "web_api_wrapper": 621,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 107,
-      "none": 193
+      "operator_endpoint": 104,
+      "none": 203
     }
   },
   "overrides": [
@@ -1840,8 +1840,8 @@
     {
       "method": "DELETE",
       "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "usage": "internal_task",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      "usage": "exit_candidate",
+      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
     },
     {
       "method": "GET",
@@ -1966,8 +1966,8 @@
     {
       "method": "POST",
       "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
-      "usage": "internal_task",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      "usage": "exit_candidate",
+      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
     },
     {
       "method": "POST",
@@ -2032,8 +2032,8 @@
     {
       "method": "PUT",
       "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "usage": "internal_task",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      "usage": "exit_candidate",
+      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
     },
     {
       "method": "POST",
@@ -2058,6 +2058,48 @@
       "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return",
       "usage": "external_takeover",
       "reason": "historical_contract_takeover_external_workbench"
+    },
+    {
+      "method": "POST",
+      "path": "/global-invoices",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/global-invoices/red",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/global-invoices/reissue",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/global-invoices/:invoiceRecordId/void",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/invoice-clearing-allocations",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/invoice-clearing-allocations/:clearingAllocationId/reversal",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
+    },
+    {
+      "method": "POST",
+      "path": "/invoice-evidence-repair-impacts/:impactId/resolution",
+      "usage": "exit_candidate",
+      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2540,12 +2582,6 @@
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },
     {
-      "method": "DELETE",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
-    },
-    {
       "method": "GET",
       "path": "/contract-bills/:billId/excel-template",
       "consumerSurface": "operator_endpoint",
@@ -2667,12 +2703,6 @@
     },
     {
       "method": "POST",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
-    },
-    {
-      "method": "POST",
       "path": "/contract-workbench/:contractId/transfer",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
@@ -2728,12 +2758,6 @@
     {
       "method": "PUT",
       "path": "/contract-drafts/:contractVersionId",
-      "consumerSurface": "operator_endpoint",
-      "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
     },

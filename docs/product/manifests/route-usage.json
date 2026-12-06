@@ -13,29 +13,29 @@
     "routeCount": 937,
     "exactRouteCount": 937,
     "normalizedRouteCount": 937,
-    "classificationOverrideCount": 339,
-    "consumerSurfaceOverrideCount": 111,
-    "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
-    "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
-    "derivedProductionPageCount": 598,
-    "pageRouteCount": 617,
+    "classificationOverrideCount": 346,
+    "consumerSurfaceOverrideCount": 108,
+    "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
+    "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
+    "derivedProductionPageCount": 591,
+    "pageRouteCount": 610,
     "externalTakeoverCount": 73,
-    "exitCandidateCount": 138,
-    "internalTaskCount": 109,
+    "exitCandidateCount": 148,
+    "internalTaskCount": 106,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 628,
+      "web_api_wrapper": 621,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 107,
-      "none": 193
+      "operator_endpoint": 104,
+      "none": 203
     },
     "blockerCount": 0
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 628,
+    "productionWrapperRouteCount": 621,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -281,18 +281,18 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "internal_task",
+      "usage": "exit_candidate",
       "classificationSource": "registry_override",
-      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
-      "consumerSurface": "operator_endpoint",
+      "classificationReason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
         "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+        "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "DELETE",
@@ -1521,8 +1521,7 @@
             "normalizedPath": "/clearing-cases",
             "normalizedKey": "GET /clearing-cases",
             "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+              "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
             ]
           }
         ],
@@ -1604,8 +1603,7 @@
             "normalizedPath": "/clearing-cases/capabilities",
             "normalizedKey": "GET /clearing-cases/capabilities",
             "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+              "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
             ]
           }
         ],
@@ -1676,7 +1674,6 @@
             "normalizedPath": "/company-entities",
             "normalizedKey": "GET /company-entities",
             "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
               "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
               "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -20661,18 +20658,18 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "internal_task",
+      "usage": "exit_candidate",
       "classificationSource": "registry_override",
-      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
-      "consumerSurface": "operator_endpoint",
+      "classificationReason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
         "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+        "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -23475,7 +23472,6 @@
               "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
               "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
               "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
               "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
               "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
@@ -25075,29 +25071,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "createGlobalInvoice",
-            "method": "POST",
-            "normalizedPath": "/global-invoices",
-            "normalizedKey": "POST /global-invoices",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25118,29 +25103,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "voidGlobalInvoice",
-            "method": "POST",
-            "normalizedPath": "/global-invoices/:param/void",
-            "normalizedKey": "POST /global-invoices/:param/void",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25161,29 +25135,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "createRedGlobalInvoice",
-            "method": "POST",
-            "normalizedPath": "/global-invoices/red",
-            "normalizedKey": "POST /global-invoices/red",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25204,29 +25167,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "createReissueGlobalInvoice",
-            "method": "POST",
-            "normalizedPath": "/global-invoices/reissue",
-            "normalizedKey": "POST /global-invoices/reissue",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25314,29 +25266,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "allocateGlobalInvoice",
-            "method": "POST",
-            "normalizedPath": "/invoice-clearing-allocations",
-            "normalizedKey": "POST /invoice-clearing-allocations",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25355,29 +25296,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "reverseGlobalInvoiceAllocation",
-            "method": "POST",
-            "normalizedPath": "/invoice-clearing-allocations/:param/reversal",
-            "normalizedKey": "POST /invoice-clearing-allocations/:param/reversal",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -25396,29 +25326,18 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "exit_candidate",
+      "classificationSource": "registry_override",
+      "classificationReason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-            "wrapper": "resolveGlobalInvoiceEvidenceRepairImpact",
-            "method": "POST",
-            "normalizedPath": "/invoice-evidence-repair-impacts/:param/resolution",
-            "normalizedKey": "POST /invoice-evidence-repair-impacts/:param/resolution",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -36985,18 +36904,18 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "internal_task",
+      "usage": "exit_candidate",
       "classificationSource": "registry_override",
-      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
-      "consumerSurface": "operator_endpoint",
+      "classificationReason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved",
+      "consumerSurface": "none",
       "consumerEvidence": {
         "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+        "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
-      "exitCandidateSemantics": null
+      "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
     },
     {
       "method": "PUT",

@@ -90,7 +90,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "清分工作台", path: "/清分工作台", access: "clearing_workbench" },
       { label: "必要费用准备", path: "/必要费用准备", access: "necessary_expense_reserve" },
       { label: "一般争议资金", path: "/一般争议资金", access: "project_fund_dispute" },
-      { label: "全局发票与清分分配", path: "/全局发票与清分分配", access: "global_invoice_allocation" }
+      { label: "历史全局发票记录", path: "/全局发票与清分分配", access: "global_invoice_allocation" }
     ]
   },
   {
@@ -395,7 +395,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/clearing/GlobalInvoiceWorkbenchPage.vue"),
         meta: {
           requiredGlobalRoleKeys: clearingRoleKeys,
-          title: "全局发票与清分分配"
+          title: "历史全局发票记录"
         }
       },
       {
