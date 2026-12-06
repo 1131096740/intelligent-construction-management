@@ -120,11 +120,11 @@ role_material = {
 # Only the linked-expense approval requests and assertions follow current 329.
 current_test_fixtures = {
     'services/api/src/database/general-procurement-http-postgres.spec.ts': (
-        '    expect((await request(`${claimPath}/submission`, "POST", {}, director.token)).status).toBe(201);\n',
+        '    const claimPath = `/expense-claims/${claim.body.id}`;\n',
         '    const uploadVoucher = async (token: string) => {',
     ),
     'services/api/src/database/project-business-scope-http-postgres.spec.ts': (
-        '    expect((await request(`${claimRoute}/submission`, director, {})).status).toBe(201);\n',
+        '    const claimRoute = `/expense-claims/${claim.body.id}`;\n',
         '    expect((await request(claimRoute, director)).body).toMatchObject({ projectId: second, status: "approved_pending_payment",',
     ),
 } if forward else {}
@@ -168,7 +168,11 @@ for row in json.loads(manifest)['files']:
             preserved=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
             if archived != expected or digest(preserved) != proof['candidate']:
                 raise ValueError(f'PROCUREMENT_354_ORIGINAL_TEST_PIN {relative}')
-            write(out / 'workspace' / relative,preserved);seen.add(relative)
+            if relative in current_test_fixtures:
+                stage_approval_fixture(relative, expected, current, current_test_fixtures[relative])
+            else:
+                write(out / 'workspace' / relative,preserved)
+            seen.add(relative)
             continue
         if archived != expected or (proof['candidate'] != tested and not (voucher and relative in voucher_changed_delta and current.is_file() and
                 subprocess.check_output(['git','-C',str(repo),'show',source['sourceSha']+':'+relative]) == read(current))):

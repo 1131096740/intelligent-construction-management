@@ -450,8 +450,8 @@ profiles.issue426_a01_349 = {
 
 profiles.issue434_349 = {
   file: 'src/database/general-procurement-http-postgres.spec.ts',
-  sourceDigest: 'daba2e00db63ead1f1dd01c6682c9a2d20c251715cd74077f401b17108746fd0',
-  fixtureDigest: '4ebf5e8d3a0cbb59b9f368483974b17c623b007aae638e1fd4e29e037c408dde',
+  sourceDigest: '2d01aca396bb070409580e1e1fd64e96c9437ef6dc9918a5ff7fae50e9f98fca',
+  fixtureDigest: '63c478a04d53d65298da42031ea7967150f405e84dbb4bfd3ac14b6ef8cc7012',
   orderedDatabaseKey: 'JG_ISSUE434_ORDERED_DATABASE',
   enableKey: 'RUN_GENERAL_PROCUREMENT_PG16',
   stage: 'ISSUE434_ACTUAL_PURCHASE_APPROVAL_HTTP',

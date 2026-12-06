@@ -73,6 +73,27 @@ bash "$plan/stage-core-payment.sh" "$workspace" "$work" "$(if [[ $mode == vouche
 if [[ $mode == voucher-354 ]]; then
   install -m 0644 "$candidate/contract-finance-owned.test-support.ts" \
     "$work/services/api/src/database/contract-finance-owned.test-support.ts"
+  node - "$work/services/api/src/database/contract-business-entry-http.spec.ts" <<'JS'
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const file = process.argv[2];
+let content = fs.readFileSync(file, "utf8");
+assert.equal(
+  createHash("sha256").update(content).digest("hex"),
+  "4661e269520c6c3eb72c16208434127f92102eb03d2a68a203c398c7e3ae0f8a",
+  "CORE_PAYMENT_354_CONTRACT_ENTRY_PREIMAGE"
+);
+for (const [before, after] of [
+  ['"contract_director", "chairman", "comprehensive_director"', '"contract_director", "deputy_general_manager", "chairman", "comprehensive_director"'],
+  ['roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "chairman"]', 'roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "deputy_general_manager", "chairman"]']
+]) {
+  assert.equal(content.split(before).length, 2, "CORE_PAYMENT_354_DEPUTY_GM_ANCHOR");
+  content = content.replace(before, after);
+}
+fs.writeFileSync(file, content);
+fs.chmodSync(file, 0o644);
+JS
 fi
 
 installer="$common/installer.cjs"

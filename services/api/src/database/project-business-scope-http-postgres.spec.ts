@@ -636,13 +636,13 @@ describePg("多项目业务范围公开 HTTP / PostgreSQL 16", () => {
     const claim = await request("/expense-claims", director, payment);
     expect(claim.status).toBe(201);
     const claimRoute = `/expense-claims/${claim.body.id}`;
-    expect((await request(`${claimRoute}/submission`, director, {})).status).toBe(201);
     const deputyGeneralManager = await person("deputy_general_manager", [null]);
     {
       const sigForm = new FormData();
       sigForm.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "合成签名.png");
       expect((await fetch(`${base}/me/signature/canvas`, { method: "POST", headers: { authorization: `Bearer ${deputyGeneralManager.token}` }, body: sigForm })).status).toBe(201);
     }
+    expect((await request(`${claimRoute}/submission`, director, {})).status).toBe(201);
     const managerView = await request(claimRoute, secondManager);
     expectStatus(managerView, 200);
     const approvalInstanceId = managerView.body.approval.approvalInstanceId;

@@ -511,11 +511,11 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     const claimPath = `/expense-claims/${claim.body.id}`;
     const generalManager = await actor("general_manager");
     await sign(generalManager.token);
+    const linkedDeputyGm = await actor("deputy_general_manager");
+    await sign(linkedDeputyGm.token);
     expect(await request(claimPath, "GET", undefined, generalManager.token)).toMatchObject({ status: 200, body: { status: "draft" } });
     expect((await request(claimPath, "GET", undefined, employee.token)).status).toBe(404);
     expect((await request(`${claimPath}/submission`, "POST", {}, director.token)).status).toBe(201);
-    const linkedDeputyGm = await actor("deputy_general_manager");
-    await sign(linkedDeputyGm.token);
     expect((await request(`${claimPath}/approval`, "POST", { decision: "approve" }, director.token)).status).toBe(409);
     const alternateLeader = await request(claimPath, "GET", undefined, generalManager.token);
     expect(alternateLeader.body.approval).toMatchObject({ canReview: true, actionableDuties: [{ index: 4 }] });
