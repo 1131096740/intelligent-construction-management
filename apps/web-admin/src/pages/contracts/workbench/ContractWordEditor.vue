@@ -268,7 +268,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", serif;
   font-size: 22pt;
   font-weight: 400;
-  line-height: 28pt;
+  line-height: 25pt;
   text-align: center;
   text-indent: 0;
   margin: 0 0 12pt;
@@ -293,6 +293,8 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   margin: 0;
   text-indent: 2em;
   text-align: justify;
+  text-justify: inter-ideograph;
+  line-break: strict;
   line-height: 25pt;
 }
 .word-paper :deep(.contract-meta) { text-indent: 0; text-align: left; }
@@ -314,12 +316,18 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-paper :deep(td p),
 .word-paper :deep(th p) { margin: 0; text-indent: 0; line-height: 1.4; text-align: left; }
 .word-paper :deep(th p) { text-align: center; }
-.word-paper :deep(.notion-bill-table) { font-size: 9pt; line-height: 1.35; }
+.word-paper :deep(.info-table tr > :first-child),
+.word-paper :deep(.info-table tr > :first-child p) { text-align: center; }
+.word-paper :deep(.notion-bill-table) { font-size: 8.5pt; line-height: 1.35; }
 .word-paper :deep(.notion-bill-table th),
-.word-paper :deep(.notion-bill-table td) { padding: var(--jg-space-xs); }
-.word-paper :deep(.signature-table) { font-size: 14pt; line-height: 25pt; }
-.word-paper :deep(.signature-table td) { height: 40mm; vertical-align: top; }
-.word-paper :deep(.signature-table p) { text-indent: 0; line-height: 25pt; text-align: left; }
+.word-paper :deep(.notion-bill-table td) { padding: 1.2mm 0.8mm; vertical-align: middle; }
+.word-paper :deep(.notion-bill-table td.num-col),
+.word-paper :deep(.notion-bill-table p.num-col) { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+.word-paper :deep(.notion-bill-table td.center-col),
+.word-paper :deep(.notion-bill-table p.center-col) { text-align: center; white-space: nowrap; overflow-wrap: normal; }
+.word-paper :deep(.signature-table) { font-size: 12pt; line-height: 24pt; }
+.word-paper :deep(.signature-table td) { height: 42mm; vertical-align: top; }
+.word-paper :deep(.signature-table p) { text-indent: 0; line-height: 24pt; text-align: left; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-border); margin: var(--jg-space-md) 0; }
 .word-preview { display: block; width: 100%; height: 72vh; border: 0; }

@@ -60,7 +60,7 @@ function printDocument(html: string, fontFace: string) {
     h1,h2,h3,h4 { margin: 0; line-height: 25pt; break-after: avoid; font-weight: 400; }
     h1 {
       font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", "Contract Chinese", serif;
-      font-size: 22pt; line-height: 28pt; text-align: center; text-indent: 0; margin: 0 0 12pt;
+      font-size: 22pt; line-height: 25pt; text-align: center; text-indent: 0; margin: 0 0 12pt;
     }
     h2 {
       font-family: "Times New Roman", "黑体", "SimHei", "Heiti SC", "STHeiti", "Contract Chinese", sans-serif;
@@ -73,7 +73,7 @@ function printDocument(html: string, fontFace: string) {
     h4 { font-size: 14pt; text-indent: 2em; }
     .contract-title { text-align: center; text-indent: 0; }
     .contract-meta { text-indent: 0; text-align: left; margin: 0; }
-    p { margin: 0; text-indent: 2em; text-align: justify; line-height: 25pt; }
+    p { margin: 0; text-indent: 2em; text-align: justify; text-justify: inter-ideograph; line-break: strict; line-height: 25pt; }
     ol,ul { padding-left: 2em; margin: 0; }
     li { line-height: 25pt; text-align: justify; }
     li > p { margin: 0; text-indent: 0; }
@@ -90,21 +90,26 @@ function printDocument(html: string, fontFace: string) {
     td p, th p { margin: 0; text-indent: 0; line-height: 1.4; }
     th p { text-align: center; }
     .bill-table { font-size: 9pt; }
-    .info-table tr > :first-child { width: 28%; }
+    .info-table tr > :first-child { width: 28%; text-align: center; }
+    .info-table tr > :first-child p { text-align: center; }
     .bill-table tr > :first-child { width: 9%; }
-    .notion-bill-table { font-size: 9pt; line-height: 1.35; }
-    .notion-bill-table th, .notion-bill-table td { padding: 1mm; overflow-wrap: anywhere; vertical-align: middle; }
+    .notion-bill-table { font-size: 8.5pt; line-height: 1.35; }
+    .notion-bill-table th, .notion-bill-table td { padding: 1.2mm 0.8mm; overflow-wrap: anywhere; vertical-align: middle; }
+    .notion-bill-table td.num-col, .notion-bill-table p.num-col { text-align: right; white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+    .notion-bill-table td.center-col, .notion-bill-table p.center-col { text-align: center; white-space: nowrap; overflow-wrap: normal; }
     .notion-bill-table tr > :first-child { width: auto; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :first-child { width: 12%; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(2),
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(11) { width: 9%; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(3) { width: 4%; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(4), :nth-child(5)) { width: 6%; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(6), :nth-child(7)) { width: 10.5%; }
-    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(8), :nth-child(9), :nth-child(10)) { width: 11%; }
-    .signature-table { break-inside: avoid; font-size: 14pt; line-height: 25pt; margin-top: 8pt; }
-    .signature-table td { width: 50%; height: 40mm; padding: 3mm 4mm; vertical-align: top; }
-    .signature-table p { margin: 0; text-indent: 0; line-height: 25pt; text-align: left; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :first-child { width: 11%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(2) { width: 7.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(3) { width: 5.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(4) { width: 6.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(5) { width: 5.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(6), :nth-child(7)) { width: 9.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :is(:nth-child(8), :nth-child(10)) { width: 13%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(9) { width: 10.5%; }
+    .notion-bill-table tr:has(> :nth-child(11):last-child) > :nth-child(11) { width: 8.5%; }
+    .signature-table { break-inside: avoid; font-size: 12pt; line-height: 24pt; margin-top: 8pt; }
+    .signature-table td { width: 50%; height: 42mm; padding: 3.5mm 4mm; vertical-align: top; }
+    .signature-table p { margin: 0; text-indent: 0; line-height: 24pt; text-align: left; white-space: nowrap; }
     .contract-page-break { break-before: page; }
   </style></head><body>${html}</body></html>`;
 }

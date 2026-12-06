@@ -92,8 +92,8 @@ describe("合同正文模板", () => {
     expect(html).toContain("合同总金额（含税）：人民币（小写）¥11,300.00元，（大写）人民币壹万壹仟叁佰元整");
     expect(html).toContain("不含税金额：¥10,000.00元");
     expect(html).toContain("税金：¥1,300.00元");
-    expect(html).toContain("<td><p>13%</p></td>");
-    expect(html).toContain("<strong>10,000.00</strong></td><td><strong>1,300.00</strong></td><td><strong>11,300.00</strong>");
+    expect(html).toContain('<td class="center-col"><p class="center-col">13%</p></td>');
+    expect(html).toContain('<td class="num-col"><p class="num-col"><strong>10,000.00</strong></p></td><td class="num-col"><p class="num-col"><strong>1,300.00</strong></p></td><td class="num-col"><p class="num-col"><strong>11,300.00</strong></p></td>');
     expect(html).toContain("<strong>甲方盖章</strong></p><p>甲建设公司</p>");
   });
 
