@@ -672,7 +672,7 @@
   {
     "path": "apps/web-admin/src/pages/organization/OrganizationManagementPage.vue",
     "expected": "cda17a6014d0e9c09856a41dafab30717fd82087a4d2b89eb305d57e8d49194d",
-    "candidate": "c27874b50d37d02f7ff0fe1d62e95d2c8a553c0a5817a9243874ccdcaf5ab332"
+    "candidate": "c829a9828e9be91362217b59f1259bee8823da512dc1b57bc4854f32c54b2a95"
   },
   {
     "path": "apps/web-admin/src/pages/organization/components/EmployeeApplicationsCard.vue",

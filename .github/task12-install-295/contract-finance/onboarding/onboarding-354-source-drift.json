@@ -85,7 +85,7 @@
   "apps/web-admin/src/pages/login/LoginPage.vue": "05de48c5679c495093d7dc8fc57cfd9eb0f4e87456ee476c752010ab4d04f8b2",
   "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": "05063d94184ffbec8efb5b7be6bcd97cfa6a620dd1b17042eb3912219a9dd652",
   "apps/web-admin/src/pages/organization/EmployeeManagementPage.vue": "189e52b3a0060442477953e62eb42f04d39b55a374907de4396e298d27ec3d7e",
-  "apps/web-admin/src/pages/organization/OrganizationManagementPage.vue": "c27874b50d37d02f7ff0fe1d62e95d2c8a553c0a5817a9243874ccdcaf5ab332",
+  "apps/web-admin/src/pages/organization/OrganizationManagementPage.vue": "c829a9828e9be91362217b59f1259bee8823da512dc1b57bc4854f32c54b2a95",
   "apps/web-admin/src/pages/organization/components/EmployeeApplicationsCard.vue": "04a398054c666a1dfbe1c9b5d29ab5fbef0df5c72bc0475e0af821e16fd3c019",
   "apps/web-admin/src/pages/organization/components/OrganizationPersonActions.vue": "b9b4e0f9b7110efea6841ce7b74b1d7172632ed000986f966ee4a0a61028c126",
   "apps/web-admin/src/pages/payments/payment-detail.config.ts": "05022a92b09f51c01ef07a7fda4490856db432d815b360d732d5c12fa0780f6e",
