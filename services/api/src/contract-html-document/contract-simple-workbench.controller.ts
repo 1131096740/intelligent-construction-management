@@ -2,6 +2,7 @@ import {
   Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Post, Put, Query,
   StreamableFile, UploadedFile, UseInterceptors
 } from "@nestjs/common";
+import { IsIn, IsOptional } from "class-validator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
@@ -12,6 +13,12 @@ import { recordValue } from "./contract-html-document.types";
 import { exportSimpleBill, importSimpleBill, SIMPLE_BILL_UPLOAD_LIMIT, SIMPLE_BILL_XLSX_MIME } from "./contract-simple-workbench-excel";
 import { ContractSimpleWorkbenchService } from "./contract-simple-workbench.service";
 import { normalizeNotionBill, simpleText } from "./contract-simple-workbench.types";
+
+class SimpleContractFileUploadBodyDto {
+  @IsOptional()
+  @IsIn(["qualification", "counterparty_scan"], { message: "请选择合同附件用途" })
+  purpose?: "qualification" | "counterparty_scan";
+}
 
 @ContractCutoverSurface()
 @Controller("contract-drafts")
@@ -40,8 +47,9 @@ export class ContractSimpleWorkbenchController {
   @RequireProjectRole("contract.create")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
   upload(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser,
-    @UploadedFile() file: MemoryUploadedFile | undefined, @Query("purpose") purpose: unknown, @Body("purpose") bodyPurpose: unknown) {
-    return this.workbench.upload(id, user.id, purpose ?? bodyPurpose, file);
+    @UploadedFile() file: MemoryUploadedFile | undefined, @Query("purpose") purpose?: string,
+    @Body() body: SimpleContractFileUploadBodyDto = new SimpleContractFileUploadBodyDto()) {
+    return this.workbench.upload(id, user.id, purpose ?? body?.purpose, file);
   }
 
   @Delete(":contractVersionId/simple/files/:fileId")

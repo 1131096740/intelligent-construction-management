@@ -313,7 +313,9 @@ export function useSimpleContractWorkbench() {
       await action();
       return true;
     } catch (failure) {
-      error.value = formatUnknownApiError(failure, "操作失败，请重试");
+      error.value = failure instanceof SimpleWorkbenchApiError && failure.message
+        ? failure.message
+        : formatUnknownApiError(failure, "操作失败，请重试");
       return false;
     } finally {
       operation.value = undefined;
@@ -343,7 +345,10 @@ export function useSimpleContractWorkbench() {
         applyFiles(await uploadFileWithCapability(id.value, entry.purpose, entry.file));
         pendingFiles.value = pendingFiles.value.filter(file => file.id !== entry.id);
       } catch (failure) {
-        throw new Error(`${entry.file.name}：${formatUnknownApiError(failure, "上传合同附件失败")}`);
+        const reason = failure instanceof SimpleWorkbenchApiError && failure.message
+          ? failure.message
+          : formatUnknownApiError(failure, "上传合同附件失败");
+        throw new SimpleWorkbenchApiError(`${entry.file.name}：${reason}`, failure instanceof SimpleWorkbenchApiError ? failure.status : 0);
       }
     }
   }
