@@ -702,10 +702,6 @@ export type ContractDraftV2SubmissionIntent = ContractDraftV2SubmissionContext &
   | { bodySource: "rich_html_pdf"; counterpartySignedFileIds: string[] }
 );
 
-export type ContractDraftSubmissionPayload =
-  | { expectedRevision: number; idempotencyKey: string }
-  | (ContractDraftV2SubmissionIntent & { idempotencyKey: string });
-
 export type ContractDraftSubmissionLookup = { status: "unknown" } | {
   status: "submitted";
   result: ContractDraftSubmissionResult;
@@ -716,18 +712,6 @@ export type ContractDraftSubmissionLookup = { status: "unknown" } | {
 export function fetchContractDraftSubmissionResult(contractVersionId: string, idempotencyKey: string) {
   return readJson<ContractDraftSubmissionLookup>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/submission-requests/${encodeURIComponent(idempotencyKey)}`
-  );
-}
-
-export function submitContractDraft(
-  contractVersionId: string,
-  leaseToken: string,
-  payload: ContractDraftSubmissionPayload
-) {
-  return postJsonWithHeaders<ContractDraftSubmissionResult>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/submission`,
-    payload,
-    { "X-Contract-Draft-Lease": leaseToken }
   );
 }
 
@@ -2614,11 +2598,6 @@ export interface ContractRichBodyRead {
   contractStatus: string;
 }
 
-interface SavedContractRichBody {
-  document: ContractRichBodyDocument;
-  formChangedSinceGenerate: boolean;
-}
-
 export interface ContractRichBodyPdf {
   pdfFileId: string;
   pdfSha256: string;
@@ -2628,37 +2607,7 @@ export interface ContractRichBodyPdf {
   contentSha256: string;
 }
 
-export function fetchContractRichBody(contractVersionId: string) {
-  return readJson<ContractRichBodyRead>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body`);
-}
-
-export function generateContractRichBody(contractVersionId: string, input?: { templateKey?: ContractHtmlTemplateKey; expectedRevision?: number }) {
-  return postJson<SavedContractRichBody>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/generate`, input);
-}
-
-export function saveContractRichBody(contractVersionId: string, input: { html: string; title?: string; expectedRevision?: number }) {
-  return putJson<SavedContractRichBody>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body`, input);
-}
-
-export function generateContractRichBodyPdf(contractVersionId: string) {
-  return postJson<ContractRichBodyPdf>(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf`);
-}
-
-export async function fetchContractRichBodyPdfBlob(contractVersionId: string, download = false) {
-  const response = download
-    ? await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf?download=1`)
-    : await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/pdf`);
-  await ensureOk(response, "读取合同正文 PDF 失败");
-  if (!/^application\/pdf(?:\s*;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
-    throw new Error("合同正文文件格式不正确，请重新生成后再试。");
-  }
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const match = /filename\*=UTF-8''([^;]+)/iu.exec(disposition);
-  return {
-    blob: await response.blob(),
-    fileName: match ? decodeURIComponent(match[1]) : "合同正文.pdf"
-  };
-}
+export { readRichBodyPdf as fetchContractRichBodyPdfBlob } from "./simple-contract-workbench.api";
 
 export async function fetchContractCounterpartyScan(contractVersionId: string, fileId: string) {
   const response = await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/counterparty-scans/${encodeURIComponent(fileId)}`);

@@ -18,12 +18,12 @@ const harness = vi.hoisted(() => ({
   editable: vi.fn()
 }));
 
-vi.mock("../../../api/contract-workbench.api", () => ({
-  fetchContractRichBody: harness.fetch,
-  generateContractRichBody: harness.generate,
-  saveContractRichBody: harness.save,
-  generateContractRichBodyPdf: harness.generatePdf,
-  fetchContractRichBodyPdfBlob: harness.pdf
+vi.mock("../../../api/simple-contract-workbench.api", () => ({
+  getRichBody: harness.fetch,
+  generateRichBody: harness.generate,
+  saveRichBody: harness.save,
+  generateRichBodyPdf: harness.generatePdf,
+  readRichBodyPdf: harness.pdf
 }));
 
 vi.mock("../../../api/core-flow-read.api", () => ({ saveBlob: harness.download }));

@@ -1,10 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useEditor } from "@tiptap/vue-3";
 import { history } from "@tiptap/pm/history";
-import {
-  fetchContractRichBody, fetchContractRichBodyPdfBlob, generateContractRichBody, generateContractRichBodyPdf, saveContractRichBody,
-  type ContractHtmlTemplateKey, type ContractRichBodyDocument
-} from "../../../api/contract-workbench.api";
+import type { ContractHtmlTemplateKey, ContractRichBodyDocument } from "../../../api/contract-workbench.api";
+import { getRichBody, readRichBodyPdf, generateRichBody, generateRichBodyPdf, saveRichBody } from "../../../api/simple-contract-workbench.api";
 import { saveBlob } from "../../../api/core-flow-read.api";
 import { contractWordExtensions, contractWordToolbar } from "./contract-word-editor-extensions";
 
@@ -16,7 +14,7 @@ type ContractWordEditorProps = {
 };
 type ContractWordEditorEmit = {
   (event: "dirty-change", dirty: boolean): void;
-  (event: "saved", document: ContractRichBodyDocument): void;
+  (event: "saved", document: ContractRichBodyDocument, formChanged: boolean): void;
 };
 
 async function generateRichBodyWithCapability(
@@ -24,23 +22,23 @@ async function generateRichBodyWithCapability(
   templateKey: ContractHtmlTemplateKey,
   previousContentSha256: string | undefined
 ) {
-  const capability = await fetchContractRichBody(contractVersionId);
+  const capability = await getRichBody(contractVersionId);
   const operationAllowed = capability.canEdit;
   if (!operationAllowed) throw new Error("当前合同正文不可编辑，请刷新后核对。");
   const document = capability.document;
   if (document === null && previousContentSha256 !== undefined) {
     throw new Error("合同正文已变化，请重新读取并核对后再生成。");
   }
-  if (document === null) return generateContractRichBody(contractVersionId, { templateKey, expectedRevision: 0 });
+  if (document === null) return generateRichBody(contractVersionId, { templateKey, expectedRevision: 0 });
   const contentSha256 = document.contentSha256;
   if (contentSha256 !== previousContentSha256) {
     throw new Error("合同正文已变化，请重新读取并核对后再生成。");
   }
-  return generateContractRichBody(contractVersionId, { templateKey, expectedRevision: document.revision });
+  return generateRichBody(contractVersionId, { templateKey, expectedRevision: document.revision });
 }
 
 async function saveRichBodyWithCapability(contractVersionId: string, html: string, previousContentSha256: string) {
-  const capability = await fetchContractRichBody(contractVersionId);
+  const capability = await getRichBody(contractVersionId);
   const operationAllowed = capability.canEdit;
   if (!operationAllowed) throw new Error("当前合同正文不可编辑，请刷新后核对。");
   const document = capability.document;
@@ -49,14 +47,14 @@ async function saveRichBodyWithCapability(contractVersionId: string, html: strin
   if (contentSha256 !== previousContentSha256) {
     throw new Error("合同正文已变化，当前修改已保留，请核对后再保存。");
   }
-  return saveContractRichBody(contractVersionId, { html, expectedRevision: document.revision });
+  return saveRichBody(contractVersionId, { html, expectedRevision: document.revision });
 }
 
 async function generateRichBodyPdfWithCapability(contractVersionId: string) {
-  const capability = await fetchContractRichBody(contractVersionId);
+  const capability = await getRichBody(contractVersionId);
   const operationAllowed = capability.canEdit;
   if (!operationAllowed) throw new Error("当前合同正文不可编辑，请刷新后查看 PDF。");
-  return generateContractRichBodyPdf(contractVersionId);
+  return generateRichBodyPdf(contractVersionId);
 }
 
 export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, emit: ContractWordEditorEmit) {
@@ -160,7 +158,7 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
     if (!background) loading.value = true;
     loadFailed.value = false;
     try {
-      const result = await fetchContractRichBody(props.contractVersionId);
+      const result = await getRichBody(props.contractVersionId);
       if (!alive || sequence !== readSequence) return;
       canEdit.value = result.canEdit;
       formChanged.value = result.formChangedSinceGenerate;
@@ -219,12 +217,12 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
     await run("generate", async () => {
       const template = templateKey.value;
       const oldBody = body.value;
-      if (props.prepareForm && !await props.prepareForm()) throw new Error("合同资料尚未保存，请先核对右侧填写信息。");
+      if (props.prepareForm && !await props.prepareForm()) throw new Error("合同资料尚未保存，请核对第 1 步的信息。");
       if (!alive) return false;
       const result = await generateRichBodyWithCapability(props.contractVersionId, template, oldBody?.contentSha256);
       if (!alive) return false;
       applyDocument(result.document, result.formChangedSinceGenerate);
-      emit("saved", result.document);
+      emit("saved", result.document, result.formChangedSinceGenerate);
       return true;
     });
   }
@@ -241,7 +239,7 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
     formChanged.value = result.formChangedSinceGenerate;
     baseline = editor.value.getHTML();
     dirty.value = false;
-    emit("saved", result.document);
+    emit("saved", result.document, result.formChangedSinceGenerate);
     return true;
   }
 
@@ -283,7 +281,7 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
         }
       }
       if (!alive) return false;
-      const file = await fetchContractRichBodyPdfBlob(props.contractVersionId, download);
+      const file = await readRichBodyPdf(props.contractVersionId, download);
       if (!alive) return false;
       if (download) {
         saveBlob(file.blob, file.fileName);

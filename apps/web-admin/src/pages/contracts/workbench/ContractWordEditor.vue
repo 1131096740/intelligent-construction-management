@@ -18,7 +18,7 @@
         :disabled="!editable || busy"
         @click="requestGenerate"
       >
-        {{ body ? "重新生成正文" : "生成合同正文" }}
+        {{ body ? "重新生成正文" : "一键生成正文" }}
       </t-button>
       <t-button
         theme="primary"
@@ -42,7 +42,7 @@
         :disabled="!body || busy || (dirty && !editable)"
         @click="requestPdf(true)"
       >
-        下载正文 PDF
+        生成并下载合同正文 PDF
       </t-button>
     </div>
 
@@ -61,7 +61,7 @@
     </p>
 
     <t-alert
-      v-if="formChanged"
+      v-if="formChanged && !hideSourceWarning"
       theme="warning"
       message="合同关键信息已更新，可点击「重新生成正文」同步最新信息，或直接在下方手动调整。"
     />
@@ -172,9 +172,10 @@ const props = defineProps<{
   contractVersionId: string;
   formRevision: number;
   disabled?: boolean;
+  hideSourceWarning?: boolean;
   prepareForm?: () => Promise<boolean>;
 }>();
-const emit = defineEmits<{ "dirty-change": [dirty: boolean]; saved: [document: ContractRichBodyDocument] }>();
+const emit = defineEmits<{ "dirty-change": [dirty: boolean]; saved: [document: ContractRichBodyDocument, formChanged: boolean] }>();
 
 const {
   body, templateKey, formChanged, loading, loadFailed, dirty, error, operation, confirmGenerate, previewUrl,
@@ -186,7 +187,7 @@ function retainToolbarSelection(event: MouseEvent) {
   event.preventDefault();
 }
 
-defineExpose({ saveBody, requestPdf, body, busy });
+defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 </script>
 
 <style scoped>

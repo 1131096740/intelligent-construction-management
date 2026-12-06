@@ -1,0 +1,212 @@
+import { effectScope, nextTick, reactive } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ContractRichBodyDocument } from "../../api/contract-workbench.api";
+import type { SimpleContractFile, SimpleContractForm, SimpleContractWorkbench } from "../../api/simple-contract-workbench.api";
+import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
+import { emptyNotionBill } from "./workbench/notion-bill.utils";
+
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), fetch: vi.fn(), save: vi.fn(), generate: vi.fn(), submit: vi.fn(), upload: vi.fn(),
+  replace: vi.fn(), push: vi.fn(), success: vi.fn(), regenerate: vi.fn(), delete: vi.fn(), detail: vi.fn()
+}));
+const route = reactive<{ params: Record<string, string>; query: Record<string, string> }>({ params: {}, query: {} });
+vi.mock("vue-router", () => ({
+  useRoute: () => route, useRouter: () => ({ replace: mocks.replace, push: mocks.push })
+}));
+vi.mock("tdesign-vue-next", () => ({ MessagePlugin: { success: mocks.success, error: vi.fn() } }));
+vi.mock("../../api/core-flow-read.api", () => ({ fetchContractDetail: mocks.detail, saveBlob: vi.fn() }));
+vi.mock("../../api/project-operating-profile.api", () => ({
+  fetchProjectOperatingProfile: async () => ({
+    participatingCompanies: [{ companyEntityId: "a", companyName: "我方公司", status: "active", effectiveFrom: "2026-12-01" }],
+    constructionEnterprise: null
+  })
+}));
+vi.mock("../../api/company-entity.api", () => ({ fetchActiveCompanyEntities: async () => [] }));
+vi.mock("../../api/simple-contract-workbench.api", () => ({
+  SimpleWorkbenchApiError: Error, createSimpleContractDraft: mocks.create, fetchSimpleContractWorkbench: mocks.fetch,
+  saveSimpleContractWorkbench: mocks.save, generateRichBody: mocks.generate, submitRichContractForApproval: mocks.submit,
+  uploadSimpleContractFile: mocks.upload, deleteSimpleContractFile: mocks.delete, fetchSimpleContractFileBlob: vi.fn(),
+  listSimpleContractProjects: async () => [{ id: "p1", name: "滨河项目" }]
+}));
+const form: SimpleContractForm = {
+  contractName: "项目供应合同", contractNo: "HT-2026-101", contractTypeKey: "material_purchase",
+  contractRelationship: "in_ledger", partyA: { name: "我方公司" }, partyB: { name: "乙方公司", bankAccountNo: "0001" },
+  amountYuan: 100, taxRatePercent: "13", invoiceType: "", pricingMode: "", signDate: "", startDate: "",
+  endDate: "", deliveryLocation: "", qualityRequirement: "", settlementMethod: "", paymentTermsText: "按月付款",
+  extraClausesText: "补充约定"
+};
+const body: ContractRichBodyDocument = {
+  html: "<p>手工约定仍在</p>", title: form.contractName, plainTextExcerpt: "手工约定仍在",
+  schemaVersion: 1, templateKey: "material_purchase", sourceFormSha256: "source", contentSha256: "fingerprint",
+  revision: 4, updatedAt: "2026-12-06T01:00:00Z", generatedAt: "2026-12-06T01:00:00Z", updatedByUserId: "u1",
+  pdfFileId: null, pdfSha256: null, pdfFileName: null, pdfSizeBytes: null
+};
+const scan: SimpleContractFile = { id: "scan", originalName: "盖章.pdf", mimeType: "application/pdf", sizeBytes: 1000, contentSha256: "scan", downloadUrl: "" };
+const qualification: SimpleContractFile = { ...scan, id: "qualification", originalName: "参考.pdf" };
+
+function workbench(overrides: Partial<SimpleContractWorkbench> = {}): SimpleContractWorkbench {
+  return {
+    contract: { id: "c1", projectId: "p1", name: form.contractName },
+    version: { id: "v1", status: "draft", draftRevision: 2, changeType: "original", documentContentRevision: 4,
+      documentContentFingerprint: body.contentSha256, updatedAt: "2026-12-06T01:00:00Z" },
+    form: structuredClone(form), notionBill: emptyNotionBill(), richBody: body, richBodyStale: false,
+    qualificationFiles: [], counterpartyScans: [],
+    readiness: { canSaveDraft: true, hasCoreFields: true, hasRichBody: true, hasCounterpartyScan: false,
+      canSubmitApproval: false, missingForApproval: ["请上传乙方盖章回传件"] }, ...overrides
+  };
+}
+
+let unmount: (() => void) | undefined;
+beforeEach(() => {
+  vi.resetAllMocks();
+  route.params = {};
+  route.query = { projectId: "p1", contractTypeKey: "material_purchase" };
+  mocks.replace.mockImplementation(async (path: string) => { route.params = { contractId: path.split("/").at(-1)! }; route.query = {}; });
+  mocks.generate.mockResolvedValue({ document: body, formChangedSinceGenerate: false });
+  mocks.fetch.mockResolvedValue(workbench());
+});
+afterEach(() => unmount?.());
+
+async function mount() {
+  const scope = effectScope();
+  unmount = () => scope.stop();
+  const state = scope.run(useSimpleContractWorkbench)!;
+  for (let index = 0; index < 12; index++) await Promise.resolve();
+  await nextTick();
+  return state;
+}
+
+describe("ContractWorkbenchPage state", () => {
+  it("saves with only project and name, updates the URL, and generates the first body on step 2", async () => {
+    mocks.create.mockResolvedValue(workbench({ richBody: null, form: { ...form, amountYuan: null, partyB: { name: "" } } }));
+    const page = await mount();
+    expect(page.canSave.value).toBe(false);
+    page.form.value.contractName = form.contractName;
+    expect(page.canSave.value).toBe(true);
+    await page.saveDraft();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: "p1", notionBill: expect.objectContaining({ rows: [] }),
+      form: expect.objectContaining({ contractName: form.contractName, partyA: expect.objectContaining({ name: "我方公司" }),
+        partyB: { name: "" }, amountYuan: null })
+    }));
+    expect(mocks.replace).toHaveBeenCalledWith("/合同工作台/v1");
+    expect(page.savedAt.value).toBe("2026-12-06T01:00:00Z");
+    await page.advanceToBody();
+    expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "material_purchase", expectedRevision: 0 });
+    expect(page.step.value).toBe(2);
+    expect(page.hasCore.value).toBe(false);
+    expect(page.hasSavedBody.value).toBe(true);
+    expect(page.counterpartyScans.value).toEqual([]);
+  });
+
+  it("uses the original contract's project and parties to create a supplement", async () => {
+    route.query = { originalContractId: "original" };
+    mocks.detail.mockResolvedValue({ contractVersionId: "parent-version" });
+    mocks.create.mockResolvedValue(workbench({ richBody: null }));
+    const page = await mount();
+    expect(mocks.fetch).toHaveBeenCalledWith("parent-version");
+    expect(page.projectId.value).toBe("p1");
+    expect(page.form.value.contractTypeKey).toBe("change_supplement");
+    expect(page.form.value.partyB).toEqual(form.partyB);
+    page.form.value.contractName = "材料采购补充协议";
+    await page.saveDraft();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      originalContractId: "original", projectId: "p1",
+      form: expect.objectContaining({ contractTypeKey: "change_supplement", partyB: form.partyB })
+    }));
+  });
+
+  it("does not open an explicit version belonging to another contract", async () => {
+    route.params = { contractId: "c2" };
+    route.query = { versionId: "v1" };
+    const page = await mount();
+    expect(page.error.value).toContain("读取的合同与当前链接不一致");
+    expect(page.editable.value).toBe(false);
+    expect(page.details.value).toBeUndefined();
+  });
+
+  it("reports real save errors and retries without losing entered fields", async () => {
+    mocks.create.mockRejectedValueOnce(new Error("该合同编号已被使用，请更换后重试")).mockResolvedValue(workbench());
+    const page = await mount();
+    page.form.value.contractName = form.contractName;
+    expect(await page.saveDraft()).toBe(false);
+    expect(page.error.value).toContain("该合同编号已被使用，请更换后重试");
+    expect(page.form.value.contractName).toBe(form.contractName);
+    expect(await page.saveDraft()).toBe(true);
+    await page.saveDraft();
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains a stale manual body and allows dismissing the warning until the form changes again", async () => {
+    route.params = { contractId: "v1" };
+    const page = await mount();
+    page.step.value = 1;
+    page.form.value.extraClausesText = "新增验收约定";
+    page.step.value = 2;
+    expect(page.bodyStale.value).toBe(true);
+    expect(page.richBody.value?.html).toBe(body.html);
+    page.keepBody();
+    expect(page.bodyStale.value).toBe(false);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    page.form.value.extraClausesText = "再次编辑的条款";
+    expect(page.bodyStale.value).toBe(true);
+  });
+
+  it.each(["rejected", "withdrawn"])("preserves form, bill, clauses, body and files when resubmitting a %s draft", async status => {
+    route.params = { contractId: "c1" };
+    route.query = { versionId: "v1" };
+    const original = workbench({ counterpartyScans: [scan], qualificationFiles: [qualification] });
+    original.notionBill.rows.push({ id: "row", cells: { name: "钢材", quantity: 2, unitPrice: 2, amount: 4 } });
+    original.notionBill.totalAmountYuan = 4;
+    original.version.status = status;
+    const saved = { ...original, version: { ...original.version, status: "draft", draftRevision: 3 },
+      readiness: { ...original.readiness, hasCounterpartyScan: true, canSubmitApproval: true, missingForApproval: [] } };
+    mocks.fetch.mockResolvedValueOnce(original).mockResolvedValue(saved);
+    mocks.save.mockResolvedValue(saved);
+    const page = await mount();
+    expect(page.previousStatus.value).toBe(status);
+    expect(page.counterpartyScans.value).toEqual([scan]);
+    expect(page.qualificationFiles.value).toEqual([qualification]);
+    await page.submit();
+    expect(mocks.save).toHaveBeenCalledWith("v1", expect.objectContaining({ notionBill: original.notionBill, form: original.form }));
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.submit).toHaveBeenCalledWith("v1", expect.objectContaining({
+      bodySource: "rich_html_pdf", expectedRevision: 3, documentContentRevision: 4,
+      documentContentFingerprint: body.contentSha256, counterpartySignedFileIds: ["scan"]
+    }));
+    expect(mocks.push).toHaveBeenCalledWith({ path: "/合同管理/c1", query: { versionId: "v1" } });
+  });
+
+  it("requires a saved body and persisted scans while qualifications are optional", async () => {
+    route.params = { contractId: "v1" };
+    const saved = workbench();
+    mocks.fetch.mockResolvedValue(saved);
+    const page = await mount();
+    page.syncAmount(200);
+    expect(page.form.value.amountYuan).toBe(200);
+    page.form.value.amountYuan = saved.form.amountYuan;
+    await page.submit();
+    expect(mocks.submit).not.toHaveBeenCalled();
+    page.counterpartyScans.value = [scan];
+    page.wordDirty.value = true;
+    await page.submit();
+    expect(mocks.submit).not.toHaveBeenCalled();
+    page.wordDirty.value = false;
+    mocks.fetch.mockResolvedValue({ ...saved, counterpartyScans: [scan],
+      readiness: { ...saved.readiness, canSubmitApproval: true, hasCounterpartyScan: true, missingForApproval: [] } });
+    expect(page.qualificationFiles.value).toEqual([]);
+    await page.submit();
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["in_approval", "approved", "effective"])("provides a read-only detail link for %s versions", async status => {
+    route.params = { contractId: "v1" };
+    const item = workbench();
+    item.version.status = status;
+    item.readiness.canSaveDraft = false;
+    mocks.fetch.mockResolvedValue(item);
+    const page = await mount();
+    expect(page.editable.value).toBe(false);
+    expect(page.details.value).toEqual({ path: "/合同管理/c1", query: { versionId: "v1" } });
+  });
+});
