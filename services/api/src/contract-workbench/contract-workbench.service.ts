@@ -469,7 +469,7 @@ export class ContractWorkbenchService {
           ? "历史路线未冻结"
           : "合同变更",
         approvalRoute: version.changeType === "change"
-          ? ["contract_director", "project_manager", "finance_director", "chairman_or_general_manager"]
+          ? ["contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman_or_general_manager"]
           : [],
         changePolicy
       },

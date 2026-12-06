@@ -58,6 +58,8 @@ export interface AdminNavigationItem {
   path: string;
   /** 入口能力 key；岗位可见性全部由 shared-domain 矩阵展开。 */
   access: NavigationEntryKey;
+  /** 外部独立系统免登动作（点击后在新窗口打开，不走站内路由）。 */
+  externalAction?: "jxc_sso";
 }
 
 export interface AdminNavigationGroup {
@@ -106,6 +108,17 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "零星采购工作台", path: "/零星采购工作台", access: "spot_procurement_workbench" },
       { label: "零星材料付款工作台", path: "/零星材料付款工作台", access: "spot_material_payment_workbench" },
       { label: "历史收货记录", path: "/收货确认工作台", access: "receipt_confirmation_workbench" }
+    ]
+  },
+  {
+    label: "物资与进销存",
+    items: [
+      {
+        label: "建材进销存",
+        path: "#external/jxc-sso",
+        access: "jxc_integration",
+        externalAction: "jxc_sso"
+      }
     ]
   },
   {
@@ -487,7 +500,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "公司互转台账",
         component: () => import("../pages/fund-movements/CompanyTransferPage.vue"),
-        meta: { requiredRoleKeys: ["finance_staff", "finance_director", "chairman", "general_manager", "project_manager", "contract_staff", "contract_director", "comprehensive_director"], title: "公司互转台账" }
+        meta: { requiredRoleKeys: ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "contract_staff", "contract_director", "comprehensive_director"], title: "公司互转台账" }
       },
       {
         path: "资金移动工作台",

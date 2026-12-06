@@ -643,6 +643,7 @@ describe("web admin routes", () => {
       { label: "零星采购工作台", path: "/零星采购工作台" },
       { label: "零星材料付款工作台", path: "/零星材料付款工作台" },
       { label: "历史收货记录", path: "/收货确认工作台" },
+      { label: "建材进销存", path: "#external/jxc-sso" },
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
       { label: "其他项目付款", path: "/其他项目付款" },
@@ -675,6 +676,11 @@ describe("web admin routes", () => {
     const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
 
     for (const item of adminNavigationItems) {
+      if (item.externalAction) {
+        const externalRoute = shellChildren.find((candidate) => candidate.path === item.path.slice(1));
+        expect(externalRoute, `${item.path} 是外部系统跳转入口，不应注册为站内路由`).toBeUndefined();
+        continue;
+      }
       const route = shellChildren.find((candidate) => candidate.path === item.path.slice(1));
 
       expect(route?.component, `${item.path} 缺少可渲染路由`).toBeDefined();
@@ -694,6 +700,7 @@ describe("web admin routes", () => {
       "项目",
       "合同岗",
       "物资岗",
+      "物资与进销存",
       "综合岗",
       "财务岗",
       "独立台账",
@@ -721,6 +728,7 @@ describe("web admin routes", () => {
       "项目",
       "合同岗",
       "物资岗",
+      "物资与进销存",
       "综合岗",
       "财务岗",
       "独立台账",
@@ -766,6 +774,30 @@ describe("web admin routes", () => {
     for (const role of ["employee", "contract_staff", "super_admin"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(false);
     }
+  });
+
+  it("shows 物资与进销存 -> 建材进销存 external entry only to authorized roles", () => {
+    const allowedRoles = [
+      "super_admin",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_staff",
+      "material_director",
+      "material_staff"
+    ] as const;
+    for (const role of allowedRoles) {
+      const group = visibleAdminNavigationGroups([role], [role]).find((g) => g.label === "物资与进销存");
+      expect(group?.items.map((item) => ({ label: item.label, externalAction: item.externalAction }))).toEqual([
+        { label: "建材进销存", externalAction: "jxc_sso" }
+      ]);
+    }
+    for (const role of ["employee", "contract_staff", "contract_director", "project_manager", "budget_director", "comprehensive_director"] as const) {
+      const group = visibleAdminNavigationGroups([role], [role]).find((g) => g.label === "物资与进销存");
+      expect(group).toBeUndefined();
+    }
+    expect(visibleAdminNavigationGroups(undefined).find((g) => g.label === "物资与进销存")).toBeUndefined();
   });
 
   it("keeps old create routes as redirects to the dedicated workbenches", () => {

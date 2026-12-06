@@ -163,6 +163,12 @@ const ENHANCED_CONTRACT_CHANGE_APPROVAL_NODES = [
     roleScopesByRole: { finance_director: "global" }
   },
   {
+    name: "副总经理",
+    mode: "any",
+    roleKeys: ["deputy_general_manager"],
+    roleScopesByRole: { deputy_general_manager: "global" }
+  },
+  {
     name: "董事长/总经理",
     mode: "any",
     roleKeys: ["chairman", "general_manager"],

@@ -129,6 +129,28 @@ JS
   profiles="$work/remaining-owner-modes.json"
   chmod 0644 "$fixture" "$profiles"
 fi
+if [[ $count == 354 && $lane == generic-batch ]]; then
+  route_spec=src/contract/contract-approval-route.service.spec.ts
+  route_fixture="$work/contract-approval-route.service.spec.ts"
+  route_expected=08843b825756b5894f6615cab1e1f565431acaeedd798f26efde1ae6c6b7f0b2
+  [[ "$(git -C "$root" show "$sha:services/api/$route_spec" | shasum -a 256 | cut -d' ' -f1)" == "$route_expected" ]] || exit 65
+  cp "$workspace/services/api/$route_spec" "$route_fixture"
+  node - "$profiles" "$work" "$route_spec" "$route_fixture" "$lane" "$route_expected" <<'JS'
+const fs=require('node:fs'),{createHash}=require('node:crypto'),assert=require('node:assert/strict');
+const [input,work,spec,fixture,lane,expected]=process.argv.slice(2);
+const profile=JSON.parse(fs.readFileSync(input,'utf8'));
+const sha=createHash('sha256').update(fs.readFileSync(fixture)).digest('hex');
+assert.equal(sha,expected);
+profile[lane].files[spec]={sha,count:25};
+fs.writeFileSync(work+'/remaining-owner-modes.json',JSON.stringify(profile));
+const mounts=work+'/fixture-mounts.tsv';
+const rows=fs.readFileSync(mounts,'utf8').split('\n').map(row=>row.endsWith('\t'+spec)?fixture+'\t'+spec:row);
+assert.equal(rows.filter(row=>row===fixture+'\t'+spec).length,1);
+fs.writeFileSync(mounts,rows.join('\n'));
+JS
+  profiles="$work/remaining-owner-modes.json"
+  chmod 0644 "$route_fixture" "$profiles"
+fi
 if [[ $count != 295 ]]; then
   cp "$owner" "$work/remaining-owner.cjs"
   owner="$work/remaining-owner.cjs"

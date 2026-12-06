@@ -2,6 +2,7 @@ from pathlib import Path, PurePosixPath
 import gzip
 import hashlib
 import json
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -67,6 +68,16 @@ if voucher:
     tree=subprocess.check_output(['git','-C',str(root),'rev-parse',source_record['sourceSha']+'^{tree}'],text=True).strip()
     if tree!=application_tree:
         raise SystemExit('ONBOARDING_SOURCE_LEDGER')
+    verify_jxc_inputs = runpy.run_path(str(plan.parent / 'jxc_sso_354_inputs.py'))['jxc_sso_inputs']
+    jxc_inputs = verify_jxc_inputs(root, workspace, source_record['sourceSha'], scope='onboarding')
+    for name, entry in jxc_inputs.items():
+        if name in old['files']:
+            expected_before = expected_drift.get(name, old['files'][name])
+            if expected_before != entry['historicalSha256']:
+                raise SystemExit('ONBOARDING_354_JXC_SSO_CLOSURE ' + name)
+        elif name in additional:
+            if additional[name] != entry['historicalSha256']:
+                raise SystemExit('ONBOARDING_354_JXC_SSO_CLOSURE ' + name)
     raw=subprocess.check_output(['git','-C',str(root),'ls-tree','-r','-z',source_record['sourceSha']])
     blobs={}
     for row in raw.split(b'\0'):
@@ -117,7 +128,7 @@ if voucher:
             candidate_values[name]=expected
             value=expected
         if (value!=old['files'][name] and name not in original_353_drift and name not in ui_drift and
-                name not in runtime_files and migrations.get(name)!=value):
+                name not in runtime_files and name not in jxc_inputs and migrations.get(name)!=value):
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
     expected_drift={name:value for name,previous in old['files'].items() if (value:=candidate_values[name])!=previous}
     for name,historical_digest in list(additional.items()):
@@ -129,9 +140,11 @@ if voucher:
                 raise SystemExit('ONBOARDING_354_ORIGINAL_TEST_UNCONFIRMED '+name)
             test_overrides[name]=preserved
             value=expected
-        elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and migrations.get(name)!=value:
+        elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and name not in jxc_inputs and migrations.get(name)!=value:
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
         additional[name]=value
+    additional.update({name: entry['candidateSha256'] for name, entry in jxc_inputs.items()
+                       if name not in old['files']})
 actual={}
 changes={}
 absent=[]

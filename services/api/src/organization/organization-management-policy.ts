@@ -46,6 +46,6 @@ export function canManageRole(actorRoles: readonly RoleKey[], roleKey: RoleKey) 
 
 export function requiresDepartmentBoundary(actorRoles: readonly RoleKey[]) {
   return !actorRoles.some((role) =>
-    role === "super_admin" || role === "chairman" || role === "general_manager" || role === "comprehensive_director"
+    role === "super_admin" || role === "chairman" || role === "general_manager" || role === "deputy_general_manager" || role === "comprehensive_director"
   );
 }

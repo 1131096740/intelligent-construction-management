@@ -176,7 +176,8 @@ const FUND_EXECUTION_READ_ROLES = new Set([
   "finance_staff",
   "finance_director",
   "chairman",
-  "general_manager"
+  "general_manager",
+  "deputy_general_manager"
 ]);
 const FUND_EXECUTION_APPROVAL_NODES = [
   {
@@ -2045,7 +2046,7 @@ export class FundExecutionService {
       const delegatorRoles = await this.globalRoleKeys(tx, delegation.fromUserId);
       if (
         delegatorRoles.some((role) =>
-          ["finance_director", "chairman", "general_manager"].includes(role)
+          ["finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role)
         )
       ) {
         return;

@@ -135,6 +135,7 @@ interface FrozenApprovalRelationship {
 const ROLE_LABELS: Record<string, string> = {
   chairman: "董事长",
   general_manager: "总经理",
+  deputy_general_manager: "副总经理",
   project_manager: "项目经理",
   contract_director: "合同部主管",
   contract_staff: "合同员",
@@ -1693,6 +1694,7 @@ export class ApprovalFormService {
         "comprehensive_director"
       ]),
       financeDirector: approvalSignatureForRoles(signatureLogs, ["finance_director"]),
+      deputyGeneralManager: approvalSignatureForRoles(signatureLogs, ["deputy_general_manager"]),
       finalApprover: approvalSignatureForRoles(signatureLogs, [
         "chairman",
         "general_manager"
@@ -1799,6 +1801,7 @@ export class ApprovalFormService {
           comprehensiveDirector: signatures.comprehensiveDirector,
           projectManager: signatures.projectManager,
           financeDirector: signatures.financeDirector,
+          deputyGeneralManager: signatures.deputyGeneralManager,
           finalApprover: signatures.finalApprover
         },
         watermark

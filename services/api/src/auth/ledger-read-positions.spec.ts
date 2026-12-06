@@ -8,6 +8,7 @@ describe("ledger read position policy", () => {
     expect(LEDGER_READ_POSITION_KEYS).toEqual([
       "chairman",
       "general_manager",
+      "deputy_general_manager",
       "engineering_department_director",
       "finance_staff",
       "finance_director",
@@ -37,6 +38,7 @@ describe("ledger read position policy", () => {
     expect(PROJECT_OVERVIEW_READ_POSITION_KEYS).toEqual([
       "chairman",
       "general_manager",
+      "deputy_general_manager",
       "engineering_department_director",
       "finance_staff",
       "finance_director",

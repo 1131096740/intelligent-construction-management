@@ -2781,7 +2781,7 @@ export class WageStatementService {
       // the visibility seam below, not by treating a missing global role as a
       // company-wide permission.
     }
-    if (globalRoles.some((role) => role === "chairman" || role === "general_manager")) {
+    if (globalRoles.some((role) => role === "chairman" || role === "general_manager" || role === "deputy_general_manager")) {
       return { kind: "company" };
     }
     if (!this.projectVisibility) {

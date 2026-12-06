@@ -80,7 +80,7 @@ describe("A01 报销四位金额真实 HTTP 与 PostgreSQL 16", () => {
     } });
     companyEntityId = (await prisma.companyEntity.create({ data: { name: "四位报销合成公司", dataStatus: "complete" } })).id;
 
-    for (const key of ["employee", "comprehensive_director", "project_manager", "finance_director", "chairman", "finance_staff"]) {
+    for (const key of ["employee", "comprehensive_director", "project_manager", "finance_director", "deputy_general_manager", "chairman", "finance_staff"]) {
       const position = await prisma.position.upsert({ where: { key }, create: { key, name: key }, update: {} });
       const person = key === "employee" ? actor : await prisma.user.create({ data: {
         name: `审批岗位${key}`, phone: `a01-expense-${key}-${suffix}`, passwordHash, mustChangePassword: false

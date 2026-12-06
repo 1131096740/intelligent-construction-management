@@ -148,7 +148,7 @@ if options == ['--voucher-354']:
             changes += [
               ('withCombinedCompanyHistory352, withCombinedPaymentRefund353\n', 'withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354\n'),
               ("require(paymentRefund ? './payment-refund-353-profile.cjs'", "require(voucher ? './voucher-354-profile.cjs' : paymentRefund ? './payment-refund-353-profile.cjs'"),
-              ("const signedSubcentFixture = paymentRefund ?", "const signedSubcentFixture = voucher ? 'd9d5b84a7ac9f341cf855185faee77df1ed6eef4cb5f917f91a4feaa9ec55ae8' : paymentRefund ?")]
+              ("const signedSubcentFixture = paymentRefund ?", "const signedSubcentFixture = voucher ? 'ed758dd7392072162990801f298dc3909a6a465ef506f936cd62fbfe2092ae18' : paymentRefund ?")]
         else:
             changes += [
               ("const profile = paymentRefund ? require('./payment-refund-353-profile.cjs')", "const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs')"),
@@ -701,6 +701,7 @@ module.exports.withCombinedVoucher354ForRestore = (receipt,prepare295,consume,ma
     for before,after in [
         ('withCombinedPaymentRefund353}=require', 'withCombinedPaymentRefund353,withCombinedVoucher354}=require'),
         ("const refund=args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;", "const voucher=args[0]==='--voucher-354';\nconst refund=voucher?require('./voucher-354-profile.cjs'):args[0]==='--payment-refund-353'?require('./payment-refund-353-profile.cjs'):undefined;"),
+        ('files.length,company?1952:', 'files.length,voucher?1957:company?1952:'),
         ("activeProfile.assertSource(source,require('./multi-witness.cjs').final);", "activeProfile.assertSource(source,voucher?source.sourceSha:require('./multi-witness.cjs').final);"),
         ('),activeProfile.installerSha256,', "),voucher?'a11d985cc87a3259fb693f58db8f83442bc6e7357cb6e5d60f2b2d67b014081d':activeProfile.installerSha256,"),
         ("const exact=require('./exact-353.cjs');", "const exact=voucher?require('./exact-353.cjs').candidate354(refund):require('./exact-353.cjs');"),

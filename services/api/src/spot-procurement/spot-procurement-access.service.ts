@@ -1,6 +1,6 @@
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
-import {isParallelApprovalRound} from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
@@ -48,7 +48,7 @@ const PAYMENT_EXECUTOR_VISIBLE_STATUSES = new Set([
   "approved_pending_payment",
   "partially_paid"
 ]);
-const FINAL_OR_ROLES = new Set<RoleKey>(["chairman", "general_manager"]);
+const FINAL_OR_ROLES = new Set<RoleKey>(["chairman", "general_manager", "deputy_general_manager"]);
 const REVIEW_ACTIONS = [
   "approve",
   "reject",
@@ -59,12 +59,17 @@ const RESOURCE_FORBIDDEN_MESSAGE = "零星采购资源不存在或当前账号�
 
 function currentNodeRoleKeys(frozenNodes: Prisma.JsonValue, currentNodeIndex: number) {
   if (!Array.isArray(frozenNodes)) return [];
-  const current = frozenNodes[currentNodeIndex];
-  if (!current || typeof current !== "object" || Array.isArray(current)) return [];
-  const roleKeys = (current as { roleKeys?: unknown }).roleKeys;
-  return Array.isArray(roleKeys)
-    ? roleKeys.filter((roleKey): roleKey is RoleKey => typeof roleKey === "string")
-    : [];
+  const indexes = isParallelApprovalRound(frozenNodes)
+    ? activeApprovalNodeIndexes(frozenNodes, currentNodeIndex)
+    : [currentNodeIndex];
+  return indexes.flatMap((index) => {
+    const current = frozenNodes[index];
+    if (!current || typeof current !== "object" || Array.isArray(current)) return [];
+    const roleKeys = (current as { roleKeys?: unknown }).roleKeys;
+    return Array.isArray(roleKeys)
+      ? roleKeys.filter((roleKey): roleKey is RoleKey => typeof roleKey === "string")
+      : [];
+  });
 }
 
 function frozenNodeRoleKeys(frozenNodes: Prisma.JsonValue) {

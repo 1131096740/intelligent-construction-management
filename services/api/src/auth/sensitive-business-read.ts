@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-const COMMON_READ_ROLES = ["chairman", "general_manager", "finance_staff", "finance_director", "comprehensive_director", "project_manager"];
+const COMMON_READ_ROLES = ["chairman", "general_manager", "deputy_general_manager", "finance_staff", "finance_director", "comprehensive_director", "project_manager"];
 const READ_ROLES = {
   settlement: new Set([...COMMON_READ_ROLES, "contract_director"]),
   payment_request: new Set(COMMON_READ_ROLES)

@@ -25,6 +25,7 @@ describe("company entity ledger configuration", () => {
     expect(companyEntityCapabilities(["finance_director"])).toEqual({ canRead: true, canMaintain: false });
     expect(companyEntityCapabilities(["chairman"])).toEqual({ canRead: true, canMaintain: true });
     expect(companyEntityCapabilities(["general_manager"])).toEqual({ canRead: true, canMaintain: false });
+    expect(companyEntityCapabilities(["deputy_general_manager"])).toEqual({ canRead: true, canMaintain: false });
     expect(companyEntityCapabilities(["super_admin"])).toEqual({ canRead: false, canMaintain: false });
     expect(companyEntityCapabilities([])).toEqual({ canRead: false, canMaintain: false });
   });
@@ -44,6 +45,7 @@ describe("company entity ledger configuration", () => {
     expect(companyEntityActionLabel("legacy_backfill")).toBe("历史资料建档");
     expect(companyEntityActionLabel("disable")).toBe("停用");
     expect(companyEntityRoleLabel("contract_director")).toBe("合同部主管");
+    expect(companyEntityRoleLabel("deputy_general_manager")).toBe("副总经理");
     expect(companyEntityDataStatusLabel("legacy_incomplete")).toBe("资料待补全");
     expect(companyEntityFieldChanges(
       { name: "新公司", unifiedSocialCreditCode: "91350211M000100Y46", registeredAddress: null, isActive: false },

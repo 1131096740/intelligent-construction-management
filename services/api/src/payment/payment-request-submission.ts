@@ -112,6 +112,11 @@ const PAYMENT_APPROVAL_NODES = [
     roleKeys: ["contract_director"]
   },
   {
+    name: "副总经理",
+    mode: "any",
+    roleKeys: ["deputy_general_manager"]
+  },
+  {
     name: "董事长/总经理",
     mode: "any",
     roleKeys: ["chairman", "general_manager"]

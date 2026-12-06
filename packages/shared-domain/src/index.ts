@@ -67,3 +67,7 @@ export * from "./contract-relationship-ledger";
 
 export * from "./business-date";
 export * from "./notion-bill";
+export {
+  JXC_INTEGRATION_ALLOWED_ROLE_KEYS,
+  canAccessJxcIntegration
+} from "./jxc-integration";

@@ -217,13 +217,15 @@ const SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_director",
   "budget_director",
   "chairman",
-  "general_manager"
+  "general_manager",
+  "deputy_general_manager"
 ];
 const PROJECT_FINANCING_QUOTA_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "project_manager",
   "finance_director",
   "chairman",
-  "general_manager"
+  "general_manager",
+  "deputy_general_manager"
 ];
 const PROJECT_EXPENSE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "project_manager",
@@ -234,7 +236,8 @@ const PROJECT_EXPENSE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "finance_director",
   "chairman",
-  "general_manager"
+  "general_manager",
+  "deputy_general_manager"
 ];
 const ALLOWED_EXTENSIONS = new Set([
   ".doc",
@@ -2312,7 +2315,7 @@ export class FileService {
       if (businessType === "company_transfer") {
         const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id: businessId } });
         if (requireApproved && row.status !== "approved") throw new BadRequestException("互转审批尚未通过");
-        if ((await companyTransferRoles(tx, actorUserId)).some(role => ["finance_staff", "finance_director", "chairman", "general_manager"].includes(role))) return;
+        if ((await companyTransferRoles(tx, actorUserId)).some(role => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
         const projects = [row.sourceProjectId, row.destinationProjectId];
         if (projects.every(Boolean) && (await Promise.all(projects.map(project => this.hasProjectRole(tx, actorUserId, project!, ["finance_staff", "finance_director"])))).every(Boolean)) return;
         throw new ForbiddenException("当前账号无权下载两侧完整互转审批单");
@@ -2323,7 +2326,7 @@ export class FileService {
         : businessType === "upward_contract_amount_revision" ? await tx.upwardContractAmountRevision.findUnique({ where: { id: businessId }, select: { projectId: true } })
         : businessType === "contract_economic_review" ? await tx.contractEconomicReview.findUnique({ where: { id: businessId }, select: { projectId: true } }) : undefined;
       if (ledgerProject !== undefined) {
-        const roles: RoleKey[] = ["finance_staff", "finance_director", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "chairman", "general_manager"] as RoleKey[] : [])];
+        const roles: RoleKey[] = ["finance_staff", "finance_director", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "chairman", "general_manager", "deputy_general_manager"] as RoleKey[] : [])];
         if (ledgerProject?.projectId ? await this.hasProjectRole(tx, actorUserId, ledgerProject.projectId, roles) : ledgerProject && await this.hasGlobalRole(tx, actorUserId, ["finance_staff", "finance_director"])) return;
         throw new ForbiddenException("当前账号无权下载该复核审批单");
       }
@@ -2346,7 +2349,7 @@ export class FileService {
         ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
       const facts = await additionalApprovalFacts(tx, businessType, businessId, evidence, instance.id);
       const projectId = facts?.projectId ?? await this.resolveApprovalProjectId(tx, businessType, businessId);
-      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "chairman", "general_manager"])) return;
+      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "chairman", "general_manager", "deputy_general_manager"])) return;
       if (
         projectId &&
         (await this.hasProjectRole(
@@ -2857,7 +2860,7 @@ export class FileService {
     } });
     if (transferEvidence) {
       const roles = await companyTransferRoles(tx, actorUserId);
-      if (roles.some(role => ["finance_staff", "finance_director", "chairman", "general_manager"].includes(role))) return;
+      if (roles.some(role => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
       const projects = [transferEvidence.sourceProjectId, transferEvidence.destinationProjectId];
       if (projects.every(Boolean) &&
           (await Promise.all(projects.map(p => this.hasProjectRole(tx, actorUserId, p!, ["finance_staff", "finance_director"])))).every(Boolean)) return;
@@ -3519,7 +3522,8 @@ export class FileService {
       "finance_staff",
       "finance_director",
       "chairman",
-      "general_manager"
+      "general_manager",
+      "deputy_general_manager"
     ];
     const roles = claim.projectId
       ? await this.loadActorRoleKeys(tx, actorUserId, claim.projectId)
@@ -3643,7 +3647,8 @@ export class FileService {
       "finance_director",
       "comprehensive_director",
       "chairman",
-      "general_manager"
+      "general_manager",
+      "deputy_general_manager"
     ]);
     return roles.some((role) => exactReaders.has(role));
   }

@@ -180,7 +180,7 @@ export class ProjectController {
   }
 
   @Get("affiliate-mapping-report")
-  @RequirePositions("chairman", "general_manager", "contract_director")
+  @RequirePositions("chairman", "general_manager", "deputy_general_manager", "contract_director")
   affiliateMappingReport() {
     return this.projects.getAffiliateMappingReport();
   }

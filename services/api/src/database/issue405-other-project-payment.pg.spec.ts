@@ -91,9 +91,10 @@ describe("issue 405 other project payment and expense PostgreSQL", () => {
         ["comprehensive_director"],
         ["project_manager"],
         ["finance_director"],
+        ["deputy_general_manager"],
         ["chairman", "general_manager"]
       ]);
-      expect(nodes.map((node) => node.name)).toEqual(["综合部主管", "项目经理", "财务主管", "董事长/总经理"]);
+      expect(nodes.map((node) => node.name)).toEqual(["综合部主管", "项目经理", "财务主管", "副总经理", "董事长/总经理"]);
 
       // 4) 模拟四职责全部同意（审批引擎本身由既有审批测试覆盖），费用确认一次。
       const approvedAt = new Date("2026-11-20T02:00:00.000Z");

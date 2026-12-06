@@ -24,7 +24,7 @@ type OriginKind = ApplyPrincipalReturnDto["sourceKind"];
 export const PRINCIPAL_RETURN_BUSINESS_TYPE = "registered_principal_return";
 export const PRINCIPAL_RETURN_REVIEW_ACTION = "fund_account.principal_return.review";
 const PAY_ROLES: RoleKey[] = ["finance_staff", "finance_director", "comprehensive_director"];
-const GLOBAL_READ_ROLES: RoleKey[] = [...PAY_ROLES, "general_manager", "chairman"];
+const GLOBAL_READ_ROLES: RoleKey[] = [...PAY_ROLES, "general_manager", "deputy_general_manager", "chairman"];
 const rejected = (message: string) => new ConflictException({ code:"REGISTERED_PRINCIPAL_RETURN_REJECTED", message });
 const normalize = (value: string, allowZero = false) => {
   try {

@@ -1,7 +1,7 @@
 import type { BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
-const approvalRoles = ["chairman", "general_manager", "finance_director"] as const;
+const approvalRoles = ["chairman", "general_manager", "deputy_general_manager", "finance_director"] as const;
 
 export const PAYMENT_APPROVAL_AMOUNT_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
   key: "payment_approval_amount",

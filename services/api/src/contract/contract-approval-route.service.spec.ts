@@ -29,6 +29,7 @@ function txFor(input?: {
       { userId: "material-director-2", roleKey: "material_director" },
       { userId: "comprehensive-director-2", roleKey: "comprehensive_director" },
       { userId: "finance-director-2", roleKey: "finance_director" },
+      { userId: "deputy-gm-2", roleKey: "deputy_general_manager" },
       { userId: "chairman-2", roleKey: "chairman" },
       { userId: "general-manager-2", roleKey: "general_manager" }
     ]
@@ -62,6 +63,7 @@ describe("ContractApprovalRouteService", () => {
         .mockResolvedValueOnce(input?.globalCandidates ?? [
           { userId: "director-1", roleKey: "contract_director" },
           { userId: "finance-1", roleKey: "finance_director" },
+          { userId: "deputy-gm-1", roleKey: "deputy_general_manager" },
           { userId: "chairman-1", roleKey: "chairman" },
           { userId: "gm-1", roleKey: "general_manager" }
         ])
@@ -81,14 +83,17 @@ describe("ContractApprovalRouteService", () => {
       "contract_director",
       "project_manager",
       "finance_director",
+      "deputy_general_manager",
       "chairman|general_manager"
     ]);
     expect(result.map((node) => node.roleScopesByRole)).toEqual([
       { contract_director: "global" },
       { project_manager: "project" },
       { finance_director: "global" },
+      { deputy_general_manager: "global" },
       { chairman: "global", general_manager: "global" }
     ]);
+    expect(result.at(-2)?.candidateUserIds).toEqual(["deputy-gm-1"]);
     expect(result.at(-1)?.candidateUserIds).toEqual(["chairman-1", "gm-1"]);
   });
 
@@ -99,6 +104,7 @@ describe("ContractApprovalRouteService", () => {
       globalCandidates: [
         { userId: "director-1", roleKey: "contract_director" },
         { userId: "finance-1", roleKey: "finance_director" },
+        { userId: "deputy-gm-1", roleKey: "deputy_general_manager" },
         { userId: "chairman-1", roleKey: "chairman" },
         { userId: "gm-1", roleKey: "general_manager" }
       ]
@@ -114,6 +120,7 @@ describe("ContractApprovalRouteService", () => {
       ["contract_director"],
       ["project_manager"],
       ["finance_director"],
+      ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
     expect(result[0]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
@@ -133,23 +140,23 @@ describe("ContractApprovalRouteService", () => {
   it.each([
     [
       "material_purchase",
-      ["material_director", "contract_director", "project_manager", "finance_director", "chairman|general_manager"]
+      ["material_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "equipment_rental",
-      ["material_director", "contract_director", "project_manager", "finance_director", "chairman|general_manager"]
+      ["material_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "labor_subcontract",
-      ["engineering_director", "contract_director", "project_manager", "finance_director", "chairman|general_manager"]
+      ["engineering_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "professional_subcontract",
-      ["engineering_director", "contract_director", "project_manager", "finance_director", "chairman|general_manager"]
+      ["engineering_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ],
     [
       "generic_contract",
-      ["comprehensive_director", "contract_director", "project_manager", "finance_director", "chairman|general_manager"]
+      ["comprehensive_director", "contract_director", "project_manager", "finance_director", "deputy_general_manager", "chairman|general_manager"]
     ]
   ])("freezes the complete %s route and concrete candidates", async (contractTypeKey, expected) => {
     const { tx } = txFor();
@@ -192,6 +199,7 @@ describe("ContractApprovalRouteService", () => {
         { userId: "material-director-2", roleKey: "material_director" },
         { userId: "comprehensive-director-2", roleKey: "comprehensive_director" },
         { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "deputy-gm-2", roleKey: "deputy_general_manager" },
         { userId: "chairman-2", roleKey: "chairman" },
         { userId: "general-manager-2", roleKey: "general_manager" }
       ]
@@ -208,6 +216,7 @@ describe("ContractApprovalRouteService", () => {
       ["contract_director"],
       ["project_manager"],
       ["finance_director"],
+      ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
     expect(frozen[1]?.candidateUserIdsByRole).toEqual({ contract_director: ["director-1"] });
@@ -300,6 +309,7 @@ describe("ContractApprovalRouteService", () => {
         { userId: "contract-director-2", roleKey: "contract_director" },
         { userId: "material-director-2", roleKey: "material_director" },
         { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "deputy-gm-2", roleKey: "deputy_general_manager" },
         { userId: "chairman-2", roleKey: "chairman" }
       ]
     });
@@ -322,13 +332,62 @@ describe("ContractApprovalRouteService", () => {
       globalCandidates: [
         { userId: "contract-director-2", roleKey: "contract_director" },
         { userId: "material-director-2", roleKey: "material_director" },
-        { userId: "finance-director-2", roleKey: "finance_director" }
+        { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "deputy-gm-2", roleKey: "deputy_general_manager" }
       ]
     });
 
     await expect(
       service.freezeNewContractRoute(tx as Prisma.TransactionClient, contract("equipment_rental"), "staff-1")
     ).rejects.toThrow("董事长或总经理没有可审批本合同的人员，请先完善岗位配置");
+  });
+
+  it("blocks serial freeze when no active deputy_general_manager is configured and retains pending duty in parallel mode", async () => {
+    const { tx: serialTx } = txFor({
+      globalCandidates: [
+        { userId: "contract-director-2", roleKey: "contract_director" },
+        { userId: "material-director-2", roleKey: "material_director" },
+        { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "chairman-2", roleKey: "chairman" }
+      ]
+    });
+
+    await expect(
+      service.freezeNewContractRoute(serialTx as Prisma.TransactionClient, contract("material_purchase"), "staff-1")
+    ).rejects.toThrow("副总经理没有可审批本合同的人员，请先完善岗位配置");
+
+    const { tx: parallelTx } = txFor({
+      globalCandidates: [
+        { userId: "contract-director-2", roleKey: "contract_director" },
+        { userId: "material-director-2", roleKey: "material_director" },
+        { userId: "finance-director-2", roleKey: "finance_director" },
+        { userId: "chairman-2", roleKey: "chairman" }
+      ]
+    });
+
+    const parallelNodes = await service.freezeNewContractRoute(
+      parallelTx as Prisma.TransactionClient,
+      contract("material_purchase"),
+      "staff-1",
+      true
+    );
+    expect(parallelNodes.at(-2)).toMatchObject({
+      name: "副总经理",
+      mode: "any",
+      roleKeys: ["deputy_general_manager"],
+      candidateUserIds: [],
+      protocolVersion: 1,
+      executionMode: "parallel",
+      approvedRoleKeys: []
+    });
+    expect(parallelNodes.at(-1)).toMatchObject({
+      name: "董事长/总经理",
+      mode: "any",
+      roleKeys: ["chairman", "general_manager"],
+      protocolVersion: 1,
+      executionMode: "parallel",
+      approvedRoleKeys: []
+    });
   });
 
   it("sorts and de-duplicates every frozen candidate list", async () => {
@@ -339,6 +398,7 @@ describe("ContractApprovalRouteService", () => {
         { userId: "contract-a", roleKey: "contract_director" },
         { userId: "material-1", roleKey: "material_director" },
         { userId: "finance-1", roleKey: "finance_director" },
+        { userId: "deputy-gm-1", roleKey: "deputy_general_manager" },
         { userId: "leader-z", roleKey: "chairman" },
         { userId: "leader-a", roleKey: "general_manager" }
       ]
@@ -379,13 +439,14 @@ describe("ContractApprovalRouteService", () => {
       await submitClient.$executeRawUnsafe(`
         INSERT INTO "User" VALUES
           ('staff-1', TRUE), ('manager-1', TRUE), ('contract-director-1', TRUE),
-          ('material-director-1', TRUE), ('finance-director-1', TRUE), ('chairman-1', TRUE)
+          ('material-director-1', TRUE), ('finance-director-1', TRUE), ('deputy-gm-1', TRUE), ('chairman-1', TRUE)
       `);
       await submitClient.$executeRawUnsafe(`
         INSERT INTO "Position" VALUES
           ('position-contract', 'contract_director'),
           ('position-material', 'material_director'),
           ('position-finance', 'finance_director'),
+          ('position-deputy-gm', 'deputy_general_manager'),
           ('position-chairman', 'chairman')
       `);
       await submitClient.$executeRawUnsafe(`
@@ -393,6 +454,7 @@ describe("ContractApprovalRouteService", () => {
           ('up-contract', 'contract-director-1', 'position-contract', NULL),
           ('up-material', 'material-director-1', 'position-material', NULL),
           ('up-finance', 'finance-director-1', 'position-finance', NULL),
+          ('up-deputy-gm', 'deputy-gm-1', 'position-deputy-gm', NULL),
           ('up-chairman', 'chairman-1', 'position-chairman', NULL)
       `);
       await submitClient.$executeRawUnsafe(`

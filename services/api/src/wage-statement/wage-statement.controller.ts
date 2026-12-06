@@ -27,7 +27,7 @@ export class WageStatementController {
   }
 
   @Get(":statementId/non-sensitive-summary")
-  @RequirePositions("chairman", "general_manager", "contract_director", "project_manager")
+  @RequirePositions("chairman", "general_manager", "deputy_general_manager", "contract_director", "project_manager")
   @UseAnyProjectPositionScope()
   nonSensitiveSummary(@CurrentUser() user: AuthenticatedUser, @Param("statementId") statementId: string) {
     return this.wages.readNonSensitiveSummary(user.id, statementId);

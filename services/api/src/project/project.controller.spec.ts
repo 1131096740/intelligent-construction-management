@@ -863,7 +863,7 @@ describe("ProjectController authorization wiring", () => {
     ).toBe("project.master_data.manage");
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, ProjectController.prototype.affiliateMappingReport)
-    ).toEqual(["chairman", "general_manager", "contract_director"]);
+    ).toEqual(["chairman", "general_manager", "deputy_general_manager", "contract_director"]);
   });
 
   it("guards project overview with the management read policy so global positions can see every project", () => {

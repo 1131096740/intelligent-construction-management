@@ -2034,6 +2034,12 @@
       "path": "/contract-versions/:toContractVersionId/bill-transitions",
       "usage": "internal_task",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/integrations/jxc/sso-ticket",
+      "usage": "internal_task",
+      "reason": "issue_453_jxc_signed_sso_ticket_handoff"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2712,6 +2718,12 @@
       "path": "/contract-versions/:toContractVersionId/bill-transitions",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/integrations/jxc/sso-ticket",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_453_jxc_signed_sso_ticket_handoff"
     }
   ]
 }
