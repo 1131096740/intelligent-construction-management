@@ -2807,7 +2807,7 @@ name: "签批人甲",
           create: jest.fn(({ data }) => ({ id: "pay-generic-1", ...data }))
         },
         projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
-        $queryRaw: jest.fn((query: TemplateStringsArray) => {
+        $queryRaw: jest.fn(async (query: TemplateStringsArray) => {
           if (
             Array.isArray(query) &&
             query.join("").includes("jg_read_effective_contract_change_amount_v1")
@@ -2878,6 +2878,48 @@ name: "签批人甲",
         amountCalculationExplanation: "按月度工单据实核算"
       })
     ).resolves.toMatchObject({ requestedAmountCents: "99999900" });
+
+    // 42883 (undefined_function in db-push schema) degrades cleanly to contractSignedChange.findMany
+    const missingFn = buildHarness({ effectiveAmountRow: null });
+    (missingFn.tx as Record<string, unknown>).contractSignedChange = {
+      findMany: jest.fn().mockResolvedValue([{ effectiveAmountYuan: new Prisma.Decimal("1250.0000") }])
+    };
+    missingFn.tx.$queryRaw.mockImplementation((query: TemplateStringsArray) => {
+      if (Array.isArray(query) && query.join("").includes("jg_read_effective_contract_change_amount_v1")) {
+        return Promise.reject(
+          new Prisma.PrismaClientKnownRequestError("function does not exist", {
+            code: "P2010",
+            clientVersion: "5.22.0",
+            meta: { code: "42883" }
+          })
+        );
+      }
+      return Promise.resolve([{ id: "c-generic-1" }]);
+    });
+    await expect(
+      missingFn.service.create({ ...baseInput, requestedAmountCents: "125000" })
+    ).resolves.toMatchObject({ requestedAmountCents: "125000" });
+    await expect(
+      missingFn.service.create({ ...baseInput, requestedAmountCents: "125001" })
+    ).rejects.toThrow("当前最多可申请 1,250.00 元");
+
+    // 42501 (permission denied) MUST fail closed and never swallow the error
+    const denied = buildHarness({ effectiveAmountRow: null });
+    denied.tx.$queryRaw.mockImplementation((query: TemplateStringsArray) => {
+      if (Array.isArray(query) && query.join("").includes("jg_read_effective_contract_change_amount_v1")) {
+        return Promise.reject(
+          new Prisma.PrismaClientKnownRequestError("permission denied", {
+            code: "P2010",
+            clientVersion: "5.22.0",
+            meta: { code: "42501" }
+          })
+        );
+      }
+      return Promise.resolve([{ id: "c-generic-1" }]);
+    });
+    await expect(
+      denied.service.create({ ...baseInput, requestedAmountCents: "50000" })
+    ).rejects.toThrow("permission denied");
   });
 
   it("requires payment matter and calculation explanation for an unlimited direct-payment contract", async () => {

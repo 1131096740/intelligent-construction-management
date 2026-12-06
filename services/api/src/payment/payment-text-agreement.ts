@@ -21,8 +21,69 @@ export function isConfirmedTextAgreementContract(
     Boolean(version.settlementModeConfirmedByUserId);
 }
 
+function isUndefinedFunctionError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2010" &&
+    String(error.meta?.code ?? "") === "42883"
+  );
+}
+
+async function readEffectiveSignedChangeRow(
+  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw" | "contractSignedChange">>,
+  version: { id: string; contractId: string },
+  projectId: string
+): Promise<{ effectiveAmountYuan?: Prisma.Decimal | string | number | null } | undefined> {
+  if (typeof tx.$queryRaw === "function") {
+    try {
+      const rows = await tx.$queryRaw<
+        Array<{ effectiveAmountYuan?: Prisma.Decimal | string | number | null }>
+      >`
+        SELECT "effectiveAmountYuan"
+        FROM public.jg_read_effective_contract_change_amount_v1(${version.id}::text, ${projectId}::text, ${version.contractId}::text)
+      `;
+      return Array.isArray(rows) ? rows[0] : undefined;
+    } catch (error) {
+      if (!isUndefinedFunctionError(error)) {
+        throw error;
+      }
+    }
+  }
+
+  const signedChangeClient = (
+    tx as unknown as {
+      contractSignedChange?: {
+        findMany?: (args: {
+          where: {
+            baseVersionId: string;
+            contractId: string;
+            status: "approved";
+          };
+          orderBy: { sequenceNo: "desc" };
+          take: number;
+          select: { effectiveAmountYuan: true };
+        }) => Promise<Array<{ effectiveAmountYuan: Prisma.Decimal | string | number | null }>>;
+      };
+    }
+  ).contractSignedChange;
+  if (typeof signedChangeClient?.findMany !== "function") {
+    return undefined;
+  }
+  const rows = await signedChangeClient.findMany({
+    where: {
+      baseVersionId: version.id,
+      contractId: version.contractId,
+      status: "approved"
+    },
+    orderBy: { sequenceNo: "desc" },
+    take: 1,
+    select: { effectiveAmountYuan: true }
+  });
+  return Array.isArray(rows) ? rows[0] : undefined;
+}
+
 export async function readDirectPaymentContractLimit(
-  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
+  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw" | "contractSignedChange">>,
   version: {
     id: string;
     contractId: string;
@@ -33,13 +94,7 @@ export async function readDirectPaymentContractLimit(
   projectId: string
 ): Promise<bigint | null> {
   if (version.amountLimitType === "unlimited") return null;
-  const rows = typeof tx.$queryRaw === "function"
-    ? await tx.$queryRaw<Array<{ effectiveAmountYuan?: Prisma.Decimal | string | number | null }>>`
-        SELECT "effectiveAmountYuan"
-        FROM public.jg_read_effective_contract_change_amount_v1(${version.id}::text, ${projectId}::text, ${version.contractId}::text)
-      `
-    : [];
-  const change = Array.isArray(rows) ? rows[0] : undefined;
+  const change = await readEffectiveSignedChangeRow(tx, version, projectId);
   const hasEffectiveChange =
     change !== null &&
     change !== undefined &&
@@ -57,7 +112,7 @@ export async function readDirectPaymentContractLimit(
 }
 
 export async function readTextAgreementContractLimit(
-  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw">>,
+  tx: Partial<Pick<Prisma.TransactionClient, "$queryRaw" | "contractSignedChange">>,
   version: {
     id: string;
     contractId: string;
