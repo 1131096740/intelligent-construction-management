@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 384,
+    "activeBusinessActionCount": 388,
     "technicalActionCount": 6,
-    "activeBindingCount": 481,
+    "activeBindingCount": 485,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -382,6 +382,22 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /clearing-cases/events/:param/confirm"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "clearing.event.delete-draft",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/清分工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /clearing-cases/events/:param/draft-deletion"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -2382,6 +2398,22 @@
       "causalVerified": true
     },
     {
+      "id": "fund-execution.case.delete-draft",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金执行案件"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /fund-executions/cases/:param/draft-deletion"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "fund-execution.case.return",
       "status": "unified_candidate",
       "usage": "background",
@@ -3260,6 +3292,22 @@
       "capabilityKind": "server_boolean",
       "bindingKeys": [
         "POST /necessary-expense-reserves/entries/:param/transition"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "necessary-expense-reserve.draft.delete",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /necessary-expense-reserves/entries/:param/draft-deletion"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -4326,6 +4374,22 @@
       "capabilityKind": "server_boolean",
       "bindingKeys": [
         "POST /project-fund-disputes/entries/:param/transition"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "project-fund-dispute.draft.delete",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-fund-disputes/entries/:param/draft-deletion"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

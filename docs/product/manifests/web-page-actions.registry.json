@@ -9939,6 +9939,103 @@
           "name": "rejectSimpleTakeoverFinance"
         }
       ]
+    },
+    {
+      "id": "clearing.event.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/清分工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteClearingEventDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "clearing.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
+          "name": "deleteClearingEventDraft"
+        }
+      ]
+    },
+    {
+      "id": "fund-execution.case.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/资金执行案件"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteFundExecutionDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.createCase"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-execution.api.ts",
+          "name": "deleteFundExecutionDraft"
+        }
+      ]
+    },
+    {
+      "id": "necessary-expense-reserve.draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteNecessaryExpenseReserveDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
+          "name": "deleteNecessaryExpenseReserveDraft"
+        }
+      ]
+    },
+    {
+      "id": "project-fund-dispute.draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteProjectFundDisputeDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
+          "name": "deleteProjectFundDisputeDraft"
+        }
+      ]
     }
   ]
 }

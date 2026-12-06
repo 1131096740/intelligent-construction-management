@@ -51,4 +51,13 @@ export class NecessaryExpenseReserveController {
       { userId: user.id }
     );
   }
+
+  @Post("entries/:entryId/draft-deletion")
+  deleteDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("entryId") entryId: string,
+    @Body() body: { expectedRevision: number }
+  ) {
+    return this.reserves.deleteDraft(entryId, body.expectedRevision, { userId: user.id });
+  }
 }

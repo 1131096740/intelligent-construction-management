@@ -32,6 +32,7 @@ export interface ProjectFundDisputeEntryReadModel {
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
+  canDeleteDraft?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -123,5 +124,19 @@ export function transitionProjectFundDispute(
   ).then((response) => readResponse<ProjectFundDisputeEntryReadModel>(
     response,
     "处理一般争议资金失败"
+  ));
+}
+
+export function deleteProjectFundDisputeDraft(entryId: string, expectedRevision: number) {
+  return apiFetch(
+    `/project-fund-disputes/entries/${encodeURIComponent(entryId)}/draft-deletion`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedRevision })
+    }
+  ).then((response) => readResponse<{ id: string; deleted: boolean }>(
+    response,
+    "删除争议冻结资金草稿失败"
   ));
 }

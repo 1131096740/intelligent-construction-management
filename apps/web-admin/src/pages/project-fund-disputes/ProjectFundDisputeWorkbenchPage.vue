@@ -8,6 +8,7 @@ import CashRestrictionEntryActions from "../necessary-expense-reserves/component
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  deleteProjectFundDisputeDraft,
   fetchProjectFundDisputeCapabilities,
   fetchProjectFundDisputeWorkbench,
   saveProjectFundDisputeDraft,
@@ -476,6 +477,29 @@ async function executeAction(values: { reason: string }) {
   }
 }
 
+async function deleteProjectFundDisputeDraftWithCapability(row: ProjectFundDisputeEntryReadModel) {
+  const capability = await fetchProjectFundDisputeCapabilities(selectedProjectId.value);
+  const operationAllowed = capability.prepare;
+  if (!operationAllowed) throw new Error("当前岗位没有争议冻结资金草稿删除权限");
+  return deleteProjectFundDisputeDraft(row.id, row.revision);
+}
+
+async function handleDeleteDraft(row: ProjectFundDisputeEntryReadModel) {
+  if (submitting.value) return;
+  submitting.value = true;
+  errorMessage.value = "";
+  try {
+    await deleteProjectFundDisputeDraftWithCapability(row);
+    if (selectedEntryId.value === row.id) selectedEntryId.value = "";
+    await loadWorkbench();
+    await MessagePlugin.success("未提交草稿已删除");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "删除争议冻结资金草稿失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
 async function sha256File(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest))
@@ -557,8 +581,10 @@ async function sha256File(file: File) {
             <CashRestrictionEntryActions
               :actions="row.actions"
               :can-append="row.status === 'confirmed' && capabilities.prepare"
+              :can-delete-draft="Boolean(row.canDeleteDraft)"
               witness-label="独立见证"
               @select="(action) => selectEntryAction(row, action)"
+              @delete="handleDeleteDraft(row)"
             />
           </template>
         </t-table>
@@ -592,8 +618,10 @@ async function sha256File(file: File) {
             :actions="selectedRow.actions"
             size="medium"
             :can-append="selectedRow.status === 'confirmed' && capabilities.prepare"
+            :can-delete-draft="Boolean(selectedRow.canDeleteDraft)"
             witness-label="独立见证"
             @select="(action) => selectedRow && selectEntryAction(selectedRow, action)"
+            @delete="selectedRow && handleDeleteDraft(selectedRow)"
           />
         </section>
       </div>

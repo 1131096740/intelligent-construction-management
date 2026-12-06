@@ -135,4 +135,14 @@ export class ClearingController {
   ) {
     return this.clearing.reopenEvent(user.id, eventId, input);
   }
+
+  @Post("events/:eventId/draft-deletion")
+  @RequireProjectRole("clearing.prepare")
+  deleteEventDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("eventId") eventId: string,
+    @Body() input: { expectedRevision: number }
+  ) {
+    return this.clearing.deleteEventDraft(user.id, eventId, input.expectedRevision);
+  }
 }

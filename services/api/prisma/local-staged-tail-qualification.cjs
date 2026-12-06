@@ -5,7 +5,7 @@ const {isDeepStrictEqual:equal,types}=require('node:util');
 const controls=require('./local-staged-migration-controls.cjs');
 const technicalProfiles=require('./local-staged-technical-profile-policy.cjs');
 const WINDOWS=[213,215,218,221],FULL='a7bfb8e31e3fecbee311c69c4d00225d749c3966e7d8878cf76348509d4b45b5';
-const CANDIDATE259='8a3de82b700e039c38accb9e56d015dde8f285fc63476f22ccf2a955b6faa8b1',CANDIDATE354='7f191c0f77efffbb3da84b0ecc8d9bc92a55141b17a7ff947ff590a9050354d0',CANDIDATE356='4d8932d7a51f2ef8d5b28e00b8a8cca8fc2716c1979522804bd0b5a044c92eab';
+const CANDIDATE259='8a3de82b700e039c38accb9e56d015dde8f285fc63476f22ccf2a955b6faa8b1',CANDIDATE354='7f191c0f77efffbb3da84b0ecc8d9bc92a55141b17a7ff947ff590a9050354d0',CANDIDATE356='4d8932d7a51f2ef8d5b28e00b8a8cca8fc2716c1979522804bd0b5a044c92eab',CANDIDATE358='8aca86639d93a2650f6e241212bfa7b0bcb6aafbd4dde102b324417bba25816d';
 const CANDIDATE262='deb0e2d8005baf35fbac8109f252c412a9594e3ab7764e67900cef83d6eac947';
 const hash=x=>createHash('sha256').update(x).digest('hex'),quote=x=>"'"+x.replaceAll("'","''")+"'";
 const validationReasons=new WeakMap();
@@ -55,7 +55,7 @@ function context(input){
   const fullHash=hash(JSON.stringify(fullLedger));
   const admitted=Object.hasOwn(v.plan,'technicalProfile')
    ? fullLedger.length===262&&fullHash===CANDIDATE262
-   : (fullLedger.length===354&&fullHash===CANDIDATE354)||(fullLedger.length===356&&fullHash===CANDIDATE356&&hash(JSON.stringify(fullLedger.slice(0,354)))===CANDIDATE354);
+   : (fullLedger.length===354&&fullHash===CANDIDATE354)||(fullLedger.length===356&&fullHash===CANDIDATE356&&hash(JSON.stringify(fullLedger.slice(0,354)))===CANDIDATE354)||(fullLedger.length===358&&fullHash===CANDIDATE358&&hash(JSON.stringify(fullLedger.slice(0,356)))===CANDIDATE356&&hash(JSON.stringify(fullLedger.slice(0,354)))===CANDIDATE354);
   need(sourceSha256===CANDIDATE259&&admitted);
  }
  need(equal(v.plan.migrations,v.migrations.slice(0,205)));

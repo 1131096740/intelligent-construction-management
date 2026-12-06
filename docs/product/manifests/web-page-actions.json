@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 393,
+    "registeredActionCount": 397,
     "pageActionCount": 100,
-    "backgroundActionCount": 293,
+    "backgroundActionCount": 297,
     "reachableVueFileCount": 217,
     "routeRootCount": 82,
     "totalVueFileCount": 245,
     "parsedVueFileCount": 245,
     "reachableProductionModuleCount": 374,
-    "templateEventDirectiveCount": 1284,
+    "templateEventDirectiveCount": 1290,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 386,
-    "candidateProductionMutationConsumerCount": 386,
-    "acceptedProductionMutationConsumerCount": 386,
-    "productionMutationConsumerPairCount": 386,
+    "coveredProductionMutationConsumerCount": 390,
+    "candidateProductionMutationConsumerCount": 390,
+    "acceptedProductionMutationConsumerCount": 390,
+    "productionMutationConsumerPairCount": 390,
     "blockerCount": 0
   },
   "evidence": {
@@ -1522,7 +1522,7 @@
         "event": "call",
         "handler": "createClearingCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 562,
+        "sourceLine": 563,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1587,7 +1587,7 @@
         "event": "call",
         "handler": "attestClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 609,
+        "sourceLine": 610,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1652,7 +1652,7 @@
         "event": "call",
         "handler": "confirmClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 599,
+        "sourceLine": 600,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1703,6 +1703,71 @@
       ]
     },
     {
+      "id": "clearing.event.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/清分工作台"
+      ],
+      "ownerRoutePaths": [
+        "/清分工作台"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteClearingEventDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 640,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "clearing.prepare",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/clearing.api.ts",
+          "wrapper": "deleteClearingEventDraft",
+          "method": "POST",
+          "path": "/clearing-cases/events/:param/draft-deletion",
+          "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/clearing-cases/events/:eventId/draft-deletion",
+            "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
+            "controller": "ClearingController",
+            "handler": "deleteEventDraft",
+            "sourceFile": "services/api/src/clearing/clearing.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "clearing.prepare"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteClearingEventDraftWithCapability",
+              "deleteClearingEventDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "clearing.event.prepare",
       "usage": "background",
       "routePaths": [
@@ -1717,7 +1782,7 @@
         "event": "call",
         "handler": "createClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 569,
+        "sourceLine": 570,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1782,7 +1847,7 @@
         "event": "call",
         "handler": "reopenClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 629,
+        "sourceLine": 630,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1847,7 +1912,7 @@
         "event": "call",
         "handler": "returnClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 619,
+        "sourceLine": 620,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1912,7 +1977,7 @@
         "event": "call",
         "handler": "reviseClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 579,
+        "sourceLine": 580,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1977,7 +2042,7 @@
         "event": "call",
         "handler": "submitClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 589,
+        "sourceLine": 590,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10988,7 +11053,7 @@
         "event": "call",
         "handler": "confirmFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 472,
+        "sourceLine": 498,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11055,7 +11120,7 @@
         "event": "call",
         "handler": "createFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 406,
+        "sourceLine": 432,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11108,6 +11173,73 @@
       ]
     },
     {
+      "id": "fund-execution.case.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/资金执行案件"
+      ],
+      "ownerRoutePaths": [
+        "/资金执行案件"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteFundExecutionDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 290,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.createCase",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-execution.api.ts",
+          "wrapper": "deleteFundExecutionDraft",
+          "method": "POST",
+          "path": "/fund-executions/cases/:param/draft-deletion",
+          "normalizedKey": "POST /fund-executions/cases/:param/draft-deletion",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-executions/cases/:caseId/draft-deletion",
+            "normalizedKey": "POST /fund-executions/cases/:param/draft-deletion",
+            "controller": "FundExecutionController",
+            "handler": "deleteDraft",
+            "sourceFile": "services/api/src/fund-execution/fund-execution.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteFundExecutionDraftWithCapability",
+              "deleteFundExecutionDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "fund-execution.case.return",
       "usage": "background",
       "routePaths": [
@@ -11122,7 +11254,7 @@
         "event": "call",
         "handler": "returnFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 460,
+        "sourceLine": 486,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11187,7 +11319,7 @@
         "event": "call",
         "handler": "approveFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 484,
+        "sourceLine": 510,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11253,7 +11385,7 @@
         "event": "call",
         "handler": "returnFundExecutionApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 497,
+        "sourceLine": 523,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11319,7 +11451,7 @@
         "event": "call",
         "handler": "submitFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 448,
+        "sourceLine": 474,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11387,7 +11519,7 @@
         "event": "call",
         "handler": "updateFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 424,
+        "sourceLine": 450,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11455,7 +11587,7 @@
         "event": "call",
         "handler": "createFundExecutionReversalWithCapability",
         "kind": "background_call",
-        "sourceLine": 415,
+        "sourceLine": 441,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11522,7 +11654,7 @@
         "event": "call",
         "handler": "updateFundExecutionReversalReasonWithCapability",
         "kind": "background_call",
-        "sourceLine": 436,
+        "sourceLine": 462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15673,7 +15805,7 @@
         "event": "call",
         "handler": "attestNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 387,
+        "sourceLine": 388,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15737,7 +15869,7 @@
         "event": "call",
         "handler": "confirmNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 401,
+        "sourceLine": 402,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15787,6 +15919,70 @@
       ]
     },
     {
+      "id": "necessary-expense-reserve.draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/必要费用准备"
+      ],
+      "ownerRoutePaths": [
+        "/必要费用准备"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteNecessaryExpenseReserveDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 464,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
+          "wrapper": "deleteNecessaryExpenseReserveDraft",
+          "method": "POST",
+          "path": "/necessary-expense-reserves/entries/:param/draft-deletion",
+          "normalizedKey": "POST /necessary-expense-reserves/entries/:param/draft-deletion",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/necessary-expense-reserves/entries/:entryId/draft-deletion",
+            "normalizedKey": "POST /necessary-expense-reserves/entries/:param/draft-deletion",
+            "controller": "NecessaryExpenseReserveController",
+            "handler": "deleteDraft",
+            "sourceFile": "services/api/src/necessary-expense-reserve/necessary-expense-reserve.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteNecessaryExpenseReserveDraftWithCapability",
+              "deleteNecessaryExpenseReserveDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "necessary-expense-reserve.draft.save",
       "usage": "background",
       "routePaths": [
@@ -15801,7 +15997,7 @@
         "event": "call",
         "handler": "persistNecessaryExpenseReserveDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 311,
+        "sourceLine": 312,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15865,7 +16061,7 @@
         "event": "call",
         "handler": "uploadNecessaryExpenseReserveEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 304,
+        "sourceLine": 305,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15934,7 +16130,7 @@
         "event": "call",
         "handler": "returnNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 415,
+        "sourceLine": 416,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15998,7 +16194,7 @@
         "event": "call",
         "handler": "submitNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 373,
+        "sourceLine": 374,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20818,7 +21014,7 @@
         "event": "call",
         "handler": "attestProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 403,
+        "sourceLine": 404,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20882,7 +21078,7 @@
         "event": "call",
         "handler": "confirmProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 417,
+        "sourceLine": 418,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20932,6 +21128,70 @@
       ]
     },
     {
+      "id": "project-fund-dispute.draft.delete",
+      "usage": "background",
+      "routePaths": [
+        "/一般争议资金"
+      ],
+      "ownerRoutePaths": [
+        "/一般争议资金"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteProjectFundDisputeDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 480,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.prepare",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
+          "wrapper": "deleteProjectFundDisputeDraft",
+          "method": "POST",
+          "path": "/project-fund-disputes/entries/:param/draft-deletion",
+          "normalizedKey": "POST /project-fund-disputes/entries/:param/draft-deletion",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-fund-disputes/entries/:entryId/draft-deletion",
+            "normalizedKey": "POST /project-fund-disputes/entries/:param/draft-deletion",
+            "controller": "ProjectFundDisputeController",
+            "handler": "deleteDraft",
+            "sourceFile": "services/api/src/project-fund-dispute/project-fund-dispute.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteProjectFundDisputeDraftWithCapability",
+              "deleteProjectFundDisputeDraft"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "project-fund-dispute.draft.save",
       "usage": "background",
       "routePaths": [
@@ -20946,7 +21206,7 @@
         "event": "call",
         "handler": "persistProjectFundDisputeDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 322,
+        "sourceLine": 323,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21010,7 +21270,7 @@
         "event": "call",
         "handler": "uploadProjectFundDisputeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 315,
+        "sourceLine": 316,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21079,7 +21339,7 @@
         "event": "call",
         "handler": "returnProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 431,
+        "sourceLine": 432,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21143,7 +21403,7 @@
         "event": "call",
         "handler": "submitProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 389,
+        "sourceLine": 390,
         "sourceColumn": 0
       },
       "semantic": "business_write",

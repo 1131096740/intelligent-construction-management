@@ -482,6 +482,12 @@ export class FundExecutionService {
                     : "草稿",
             approvalStatusLabel: approvalStatusLabel(row.approvalStatus),
             revision: row.revision,
+            canDeleteDraft:
+              row.status === "draft" &&
+              row.revision === 1 &&
+              !returnedDraft &&
+              row.createdByUserId === actorUserId &&
+              !row.approvalStatus,
             updatedAt: row.createdAt,
             actions: fundExecutionCaseActions({
               status: row.status,
@@ -617,6 +623,21 @@ export class FundExecutionService {
         }).map(action => (["approve", "return_approval"].includes(action.key) && [row.createdByUserId, row.submittedByUserId].includes(actorUserId)) ? {...action, requiresSelfReviewConfirmation: true} : action)
       };
     });
+  }
+
+  async deleteDraft(actorUserId: string, caseId: string, expectedRevision: number) {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new BadRequestException("草稿版本必须是正整数");
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+        SELECT public.jg_delete_unsubmitted_fund_execution_draft(${caseId}, ${actorUserId}, ${expectedRevision}::integer) AS deleted
+      `);
+      if (!result?.deleted) {
+        throw new ConflictException("只能删除本人尚未提交审批、无下游事实且版本未变化的草稿，请刷新后核对");
+      }
+      return { id: caseId, deleted: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async createReversalCase(

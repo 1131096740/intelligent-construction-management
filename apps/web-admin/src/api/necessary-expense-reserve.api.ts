@@ -31,6 +31,7 @@ export interface NecessaryExpenseReserveEntryReadModel {
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
+  canDeleteDraft?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -124,5 +125,19 @@ export function transitionNecessaryExpenseReserve(
   ).then((response) => readResponse<NecessaryExpenseReserveEntryReadModel>(
     response,
     "处理必要费用准备失败"
+  ));
+}
+
+export function deleteNecessaryExpenseReserveDraft(entryId: string, expectedRevision: number) {
+  return apiFetch(
+    `/necessary-expense-reserves/entries/${encodeURIComponent(entryId)}/draft-deletion`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedRevision })
+    }
+  ).then((response) => readResponse<{ id: string; deleted: boolean }>(
+    response,
+    "删除收尾与质保预留金草稿失败"
   ));
 }
