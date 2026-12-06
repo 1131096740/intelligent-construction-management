@@ -3,25 +3,25 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 919,
-    "classificationOverrideCount": 336,
-    "derivedProductionPageCount": 583,
-    "classificationOverrideSha256": "8170a9fe79a33cd1da81d8038c7a55e0392c7f831fabd1b85b2f7c4ad1ff47d7",
+    "routeCount": 931,
+    "classificationOverrideCount": 339,
+    "derivedProductionPageCount": 592,
+    "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
     "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
     "usageCounts": {
-      "page": 602,
-      "external_takeover": 70,
+      "page": 611,
+      "external_takeover": 73,
       "exit_candidate": 138,
       "internal_task": 109,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 654,
+      "web_api_wrapper": 622,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 107,
-      "none": 149
+      "none": 193
     }
   },
   "overrides": [
@@ -2040,6 +2040,24 @@
       "path": "/integrations/jxc/sso-ticket",
       "usage": "internal_task",
       "reason": "issue_453_jxc_signed_sso_ticket_handoff"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/:projectId/contract-takeovers/:takeoverId/handover",
+      "usage": "external_takeover",
+      "reason": "historical_contract_takeover_external_workbench"
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/:projectId/contract-takeovers/:takeoverId/handover",
+      "usage": "external_takeover",
+      "reason": "historical_contract_takeover_external_workbench"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return",
+      "usage": "external_takeover",
+      "reason": "historical_contract_takeover_external_workbench"
     }
   ],
   "consumerSurfaceOverrides": [

@@ -41,7 +41,7 @@
           <t-input
             v-model="form.contractNo"
             :disabled="disabled"
-            placeholder="保存后自动编号，可手动填写"
+            :placeholder="mode === 'takeover' ? '填写原纸面合同编号（留空则复核后自动编号）' : '保存后自动编号，可手动填写'"
           />
         </label>
       </div>
@@ -253,7 +253,13 @@
       />
     </t-card>
 
+    <slot
+      v-if="mode === 'takeover'"
+      name="takeover-sections"
+    />
+
     <t-card
+      v-if="mode !== 'takeover'"
       title="额外合同条款（可选）"
       :bordered="true"
       class="full"
@@ -268,6 +274,7 @@
     </t-card>
 
     <t-card
+      v-if="mode !== 'takeover'"
       title="资质与参考附件（可选）"
       :bordered="true"
       class="full"
@@ -303,6 +310,7 @@ const props = defineProps<{
   pending: Array<{ id: string; file: File }>;
   disabled?: boolean;
   projectLocked?: boolean;
+  mode?: "new_contract" | "takeover";
 }>();
 defineEmits<{
   "scope-change": [project: string, relationship: SimpleContractForm["contractRelationship"]];

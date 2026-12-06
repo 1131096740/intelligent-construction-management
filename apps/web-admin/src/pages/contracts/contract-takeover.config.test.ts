@@ -181,17 +181,17 @@ describe("contract takeover page configuration", () => {
     }, true)).toBe("历史付款凭证已补齐，请由合同岗核对并重新提交复核");
   });
 
-  it("requires a server preview before atomically cleaning an import batch", () => {
+  it("wires the streamlined two-step historical takeover API into ContractTakeoverPage", () => {
     const source = readFileSync(resolve(__dirname, "ContractTakeoverPage.vue"), "utf8");
 
-    expect(source).toContain("previewContractTakeoverBatchAbandonment");
-    expect(source).toContain("applyContractTakeoverBatchAbandonment");
-    expect(source).toContain("previewHash: preview.previewHash");
+    expect(source).toContain("listSimpleTakeovers");
+    expect(source).toContain("createSimpleTakeover");
+    expect(source).toContain("saveSimpleTakeover");
+    expect(source).toContain("submitSimpleTakeoverReview");
+    expect(source).toContain("rejectSimpleTakeoverReview");
+    expect(source).toContain("approveSimpleTakeoverReview");
     expect(source).toContain('colKey: "contractNo"');
     expect(source).toContain('colKey: "contractName"');
-    expect(source).toContain('colKey: "blockers"');
-    expect(source).toContain("request.action !== \"delete_pristine_draft\"");
-    expect(source).toContain("<BusinessDraftAction");
   });
 
   it("blocks a mixed batch because batch abandonment is all-or-nothing", () => {

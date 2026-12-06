@@ -14,25 +14,25 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "0cdc003a0d72c83dc41189e16b241ab70d4ff0efe3a22f9a53227098b42f55b4",
+      "sha256": "568bab44df8121fcb185a02501db1108b7ed1534c964a1cc2ed952e8b7084489",
       "status": "ready",
       "summary": {
-        "routeCount": 919
+        "routeCount": 931
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "976321d55c13b532fa9dad1e4e32af7c84097925f25b23cc48a9b7af59d1ff82",
+      "sha256": "01bd37968f0a3476f35a1613a51bbbe158cce3d63ac8c020a639803a0e179c20",
       "status": "ready",
       "summary": {
-        "apiModuleCount": 59,
-        "exportedFunctionCount": 777,
-        "transportWrapperCount": 758,
+        "apiModuleCount": 60,
+        "exportedFunctionCount": 789,
+        "transportWrapperCount": 770,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 842,
+        "mainRequestBindingCount": 854,
         "ticketFollowupCount": 6,
-        "requestEdgeCount": 785,
-        "productionConsumerCount": 619,
+        "requestEdgeCount": 797,
+        "productionConsumerCount": 587,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,74 +42,74 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "e51ccc518e661d2934f5c11a0724a6a782e32d5e3e52d0f83dd8af4453b6acce",
+      "sha256": "3835d0afb5f197b79093379184993160cd7319442644925bcf3907a2d634ebec",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 419,
+        "registeredActionCount": 391,
         "pageActionCount": 100,
-        "backgroundActionCount": 319,
-        "reachableVueFileCount": 227,
+        "backgroundActionCount": 291,
+        "reachableVueFileCount": 217,
         "routeRootCount": 82,
         "totalVueFileCount": 245,
         "parsedVueFileCount": 245,
-        "reachableProductionModuleCount": 388,
-        "templateEventDirectiveCount": 1396,
-        "propCallbackDirectiveCount": 6,
-        "coveredProductionMutationConsumerCount": 412,
-        "candidateProductionMutationConsumerCount": 412,
-        "acceptedProductionMutationConsumerCount": 412,
-        "productionMutationConsumerPairCount": 412,
+        "reachableProductionModuleCount": 374,
+        "templateEventDirectiveCount": 1277,
+        "propCallbackDirectiveCount": 4,
+        "coveredProductionMutationConsumerCount": 384,
+        "candidateProductionMutationConsumerCount": 384,
+        "acceptedProductionMutationConsumerCount": 384,
+        "productionMutationConsumerPairCount": 384,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "69ea5a925dd7fa1e78a7aa2d1b204176895b2bbc1b9eb02fbd6d0e28c6fa8d9f",
+      "sha256": "627456dc362ed80e1167efd1b745b7d51b68533025173d10449339f63b967ff3",
       "status": "ready",
       "summary": {
-        "routeCount": 919,
-        "exactRouteCount": 919,
-        "normalizedRouteCount": 919,
-        "classificationOverrideCount": 336,
+        "routeCount": 931,
+        "exactRouteCount": 931,
+        "normalizedRouteCount": 931,
+        "classificationOverrideCount": 339,
         "consumerSurfaceOverrideCount": 111,
-        "classificationOverrideSha256": "8170a9fe79a33cd1da81d8038c7a55e0392c7f831fabd1b85b2f7c4ad1ff47d7",
+        "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
         "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
-        "derivedProductionPageCount": 583,
-        "pageRouteCount": 602,
-        "externalTakeoverCount": 70,
+        "derivedProductionPageCount": 592,
+        "pageRouteCount": 611,
+        "externalTakeoverCount": 73,
         "exitCandidateCount": 138,
         "internalTaskCount": 109,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 654,
+          "web_api_wrapper": 622,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
           "operator_endpoint": 107,
-          "none": 149
+          "none": 193
         },
         "blockerCount": 0
       }
     }
   },
   "summary": {
-    "routeCount": 919,
-    "pageRouteCount": 602,
-    "externalTakeoverRouteCount": 70,
+    "routeCount": 931,
+    "pageRouteCount": 611,
+    "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 138,
     "internalTaskRouteCount": 109,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 842,
+    "mainRequestBindingCount": 854,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 419,
-    "actionBindingCount": 518,
-    "acceptedActionBindingCount": 478,
+    "registeredActionCount": 391,
+    "actionBindingCount": 489,
+    "acceptedActionBindingCount": 450,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 412,
-    "coveredProductionMutationConsumerPairCount": 412,
+    "productionMutationConsumerPairCount": 384,
+    "coveredProductionMutationConsumerPairCount": 384,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -411,6 +411,72 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "DELETE",
+        "path": "/contract-takeovers/simple/:takeoverId/files/:fileId",
+        "normalizedKey": "DELETE /contract-takeovers/simple/:param/files/:param",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "removeFile",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "removeSimpleTakeoverSignedScan",
+          "method": "DELETE",
+          "path": "/contract-takeovers/simple/:param/files/:param",
+          "normalizedKey": "DELETE /contract-takeovers/simple/:param/files/:param",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.remove-signed-scan",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.remove-signed-scan\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000removeSimpleTakeoverSignedScan\u0000DELETE\u0000DELETE /contract-takeovers/simple/:param/files/:param\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSaveDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "removeSimpleTakeoverSignedScan",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
@@ -986,7 +1052,6 @@
           "bodyKind": "none",
           "productionConsumers": [
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/delegations/DelegationListPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
           ],
@@ -1523,8 +1588,7 @@
           "normalizedKey": "GET /business-parties/:param",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
-            "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue"
+            "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/contract-workbench.api.test.ts"
@@ -1606,8 +1670,7 @@
           "normalizedKey": "GET /business-parties",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
-            "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue"
+            "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/contract-workbench.api.test.ts"
@@ -4098,6 +4161,144 @@
     {
       "route": {
         "method": "GET",
+        "path": "/contract-takeovers/simple/:takeoverId",
+        "normalizedKey": "GET /contract-takeovers/simple/:param",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "get",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "positions",
+        "isPublic": false,
+        "requiredPositions": [
+          "comprehensive_director",
+          "contract_director",
+          "contract_staff",
+          "finance_director",
+          "finance_staff"
+        ],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "fetchSimpleTakeover",
+          "method": "GET",
+          "path": "/contract-takeovers/simple/:param",
+          "normalizedKey": "GET /contract-takeovers/simple/:param",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/contract-takeovers/simple/:takeoverId/files/:fileId",
+        "normalizedKey": "GET /contract-takeovers/simple/:param/files/:param",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "readFile",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "positions",
+        "isPublic": false,
+        "requiredPositions": [
+          "comprehensive_director",
+          "contract_director",
+          "contract_staff",
+          "finance_director",
+          "finance_staff"
+        ],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "fetchSimpleTakeoverSignedScanBlob",
+          "method": "GET",
+          "path": "/contract-takeovers/simple/:param/files/:param",
+          "normalizedKey": "GET /contract-takeovers/simple/:param/files/:param",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/contract-takeovers/simple",
+        "normalizedKey": "GET /contract-takeovers/simple",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "list",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "positions",
+        "isPublic": false,
+        "requiredPositions": [
+          "comprehensive_director",
+          "contract_director",
+          "contract_staff",
+          "finance_director",
+          "finance_staff"
+        ],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "listSimpleTakeovers",
+          "method": "GET",
+          "path": "/contract-takeovers/simple",
+          "normalizedKey": "GET /contract-takeovers/simple",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
         "path": "/contract-templates/:templateId",
         "normalizedKey": "GET /contract-templates/:param",
         "controller": "ContractTemplateController",
@@ -5020,6 +5221,7 @@
           "normalizedKey": "GET /contracts/create-capability",
           "bodyKind": "none",
           "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
           ],
           "testConsumers": []
@@ -5912,7 +6114,6 @@
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
@@ -5933,7 +6134,6 @@
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
@@ -6046,32 +6246,6 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-          ],
-          "causalVerified": true,
-          "accepted": false,
-          "blockerCodes": []
-        },
-        {
-          "actionId": "contract-takeover.original-pdf-preview",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.original-pdf-preview\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000GET\u0000GET /files/:param/download-ticket-capability\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_private_file_download_ticket",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],
           "causalVerified": true,
           "accepted": false,
@@ -10698,7 +10872,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10707,9 +10881,7 @@
           "path": "/projects/:param/contract-takeovers/:param/detail-export",
           "normalizedKey": "GET /projects/:param/contract-takeovers/:param/detail-export",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -10745,8 +10917,8 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10755,9 +10927,7 @@
           "path": "/projects/:param/contract-takeovers/:param/handover",
           "normalizedKey": "GET /projects/:param/contract-takeovers/:param/handover",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -10794,7 +10964,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10803,9 +10973,7 @@
           "path": "/projects/:param/contract-takeovers/:param",
           "normalizedKey": "GET /projects/:param/contract-takeovers/:param",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -10842,7 +11010,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -10851,9 +11019,7 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions",
           "normalizedKey": "GET /projects/:param/contract-takeovers/:param/tax-fact-revisions",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
@@ -10890,7 +11056,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10899,11 +11065,7 @@
           "path": "/projects/:param/contract-takeovers/capability",
           "normalizedKey": "GET /projects/:param/contract-takeovers/capability",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-            "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": []
         }
       ],
@@ -10932,7 +11094,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10941,9 +11103,7 @@
           "path": "/projects/:param/contract-takeovers/company-entity-candidates",
           "normalizedKey": "GET /projects/:param/contract-takeovers/company-entity-candidates",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -10974,7 +11134,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -10983,9 +11143,7 @@
           "path": "/projects/:param/contract-takeovers/import-batches",
           "normalizedKey": "GET /projects/:param/contract-takeovers/import-batches",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -11016,7 +11174,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -11025,9 +11183,7 @@
           "path": "/projects/:param/contract-takeovers/import-template",
           "normalizedKey": "GET /projects/:param/contract-takeovers/import-template",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -11064,7 +11220,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -11073,9 +11229,7 @@
           "path": "/projects/:param/contract-takeovers/ledger-export",
           "normalizedKey": "GET /projects/:param/contract-takeovers/ledger-export",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -11112,7 +11266,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -11121,9 +11275,7 @@
           "path": "/projects/:param/contract-takeovers",
           "normalizedKey": "GET /projects/:param/contract-takeovers",
           "bodyKind": "none",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
@@ -13293,6 +13445,7 @@
           "normalizedKey": "GET /projects/contract-create-options",
           "bodyKind": "none",
           "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
           ],
           "testConsumers": []
@@ -13420,7 +13573,6 @@
             "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
             "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
             "apps/web-admin/src/pages/contracts/ContractListPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
             "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
             "apps/web-admin/src/pages/home/HomePage.vue",
@@ -17065,7 +17217,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -17074,44 +17226,15 @@
           "path": "/projects/:param/contract-takeovers/:param",
           "normalizedKey": "PATCH /projects/:param/contract-takeovers/:param",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.update",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.update\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000updateContractTakeover\u0000PATCH\u0000PATCH /projects/:param/contract-takeovers/:param\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "update_takeover",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "updateContractTakeover",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -17134,7 +17257,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -17143,44 +17266,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param",
           "normalizedKey": "PATCH /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.update-revision",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.update-revision\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000updateContractTaxFactRevision\u0000PATCH\u0000PATCH /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "update_tax_fact_revision",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "updateContractTaxFactRevision",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -17203,7 +17297,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -17212,44 +17306,15 @@
           "path": "/projects/:param/contract-takeovers/import-batches/:param/review-result",
           "normalizedKey": "PATCH /projects/:param/contract-takeovers/import-batches/:param/review-result",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.review-import-batch",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.review-import-batch\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000reviewContractTakeoverImportBatch\u0000PATCH\u0000PATCH /projects/:param/contract-takeovers/import-batches/:param/review-result\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "review_import_batch",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "reviewContractTakeoverImportBatch",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -25068,6 +25133,475 @@
     {
       "route": {
         "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/approve-review",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "approveReview",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.archive.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "approveSimpleTakeoverReview",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/approve-review",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.approve-review",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.approve-review\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000approveSimpleTakeoverReview\u0000POST\u0000POST /contract-takeovers/simple/:param/approve-review\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canReview",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "approveSimpleTakeoverReview",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/bill/export-xlsx",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/bill/export-xlsx",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "exportBill",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "positions",
+        "isPublic": false,
+        "requiredPositions": [
+          "comprehensive_director",
+          "contract_director",
+          "contract_staff",
+          "finance_director",
+          "finance_staff"
+        ],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "exportSimpleTakeoverBill",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/bill/export-xlsx",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/bill/export-xlsx",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.export-bill",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.export-bill\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000exportSimpleTakeoverBill\u0000POST\u0000POST /contract-takeovers/simple/:param/bill/export-xlsx\u00000",
+          "usage": "background",
+          "semantic": "technical_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSaveDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "exportSimpleTakeoverBill",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/bill/import-xlsx",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/bill/import-xlsx",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "importBill",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "importSimpleTakeoverBill",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/bill/import-xlsx",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/bill/import-xlsx",
+          "bodyKind": "form_data",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.import-bill",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.import-bill\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000importSimpleTakeoverBill\u0000POST\u0000POST /contract-takeovers/simple/:param/bill/import-xlsx\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSaveDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "importSimpleTakeoverBill",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/files",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/files",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "uploadFile",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "uploadSimpleTakeoverSignedScan",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/files",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/files",
+          "bodyKind": "form_data",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.upload-signed-scan",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.upload-signed-scan\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000uploadSimpleTakeoverSignedScan\u0000POST\u0000POST /contract-takeovers/simple/:param/files\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSaveDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "uploadSimpleTakeoverSignedScan",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/reject-review",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/reject-review",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "rejectReview",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.archive.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "rejectSimpleTakeoverReview",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/reject-review",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/reject-review",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.reject-review",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.reject-review\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000rejectSimpleTakeoverReview\u0000POST\u0000POST /contract-takeovers/simple/:param/reject-review\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canReview",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "rejectSimpleTakeoverReview",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/submit-review",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/submit-review",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "submitReview",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "submitSimpleTakeoverReview",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/submit-review",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/submit-review",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.submit-review",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.submit-review\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000submitSimpleTakeoverReview\u0000POST\u0000POST /contract-takeovers/simple/:param/submit-review\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSubmitReview",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "submitSimpleTakeoverReview",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple",
+        "normalizedKey": "POST /contract-takeovers/simple",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "create",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "createSimpleTakeover",
+          "method": "POST",
+          "path": "/contract-takeovers/simple",
+          "normalizedKey": "POST /contract-takeovers/simple",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.create",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.create\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000createSimpleTakeover\u0000POST\u0000POST /contract-takeovers/simple\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_contract_draft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "createSimpleTakeover",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
         "path": "/contract-template-versions/:versionId/clone",
         "normalizedKey": "POST /contract-template-versions/:param/clone",
         "controller": "ContractTemplateController",
@@ -29585,7 +30119,6 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
             "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
@@ -29605,7 +30138,6 @@
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
@@ -29770,58 +30302,6 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        },
-        {
-          "actionId": "contract-takeover.file-download-ticket",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.file-download-ticket\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000createPrivateFileDownloadTicket\u0000POST\u0000POST /files/:param/download-ticket\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_private_file_download_ticket",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "createPrivateFileDownloadTicket",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        },
-        {
-          "actionId": "contract-takeover.original-pdf-preview",
-          "bindingIndex": 1,
-          "identity": "contract-takeover.original-pdf-preview\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000POST\u0000POST /files/:param/download-ticket\u00001",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_private_file_download_ticket",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "downloadPrivateFileByTicket",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
@@ -39229,7 +39709,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39238,44 +39718,15 @@
           "path": "/projects/:param/contract-takeovers/:param/abandonment",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/abandonment",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.abandon",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.abandon\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000abandonContractTakeover\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/abandonment\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "abandon_takeover",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "abandonContractTakeover",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39298,7 +39749,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39307,44 +39758,15 @@
           "path": "/projects/:param/contract-takeovers/:param/change-baseline-confirmation",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/change-baseline-confirmation",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.confirm-change-baseline",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.confirm-change-baseline\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000confirmContractTakeoverChangeBaseline\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/change-baseline-confirmation\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "confirm_change_baseline",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "confirmContractTakeoverChangeBaseline",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39367,7 +39789,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39376,44 +39798,15 @@
           "path": "/projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.review-company-entity-correction",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.review-company-entity-correction\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000reviewContractTakeoverCompanyEntityCorrection\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "review_company_entity_correction",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "reviewContractTakeoverCompanyEntityCorrection",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39436,7 +39829,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39445,44 +39838,15 @@
           "path": "/projects/:param/contract-takeovers/:param/company-entity-corrections",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/company-entity-corrections",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.submit-company-entity-correction",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.submit-company-entity-correction\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000submitContractTakeoverCompanyEntityCorrection\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/company-entity-corrections\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "submit_company_entity_correction",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "submitContractTakeoverCompanyEntityCorrection",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39532,7 +39896,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39541,44 +39905,15 @@
           "path": "/projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.withdraw-contract-side-confirmation",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.withdraw-contract-side-confirmation\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000withdrawContractTakeoverContractSideConfirmation\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "withdraw_contract_side_confirmation",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "withdrawContractTakeoverContractSideConfirmation",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39601,7 +39936,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39610,44 +39945,15 @@
           "path": "/projects/:param/contract-takeovers/:param/contract-side/confirmation",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.confirm-contract-side",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.confirm-contract-side\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000confirmContractTakeoverContractSide\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/contract-side/confirmation\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "confirm_contract_side",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "confirmContractTakeoverContractSide",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39670,7 +39976,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39679,44 +39985,15 @@
           "path": "/projects/:param/contract-takeovers/:param/corrections/:param/review",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/corrections/:param/review",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.review-correction",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.review-correction\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000reviewContractTakeoverCorrection\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/corrections/:param/review\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "review_correction",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "reviewContractTakeoverCorrection",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39739,7 +40016,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39748,44 +40025,15 @@
           "path": "/projects/:param/contract-takeovers/:param/corrections",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/corrections",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.submit-correction",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.submit-correction\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000submitContractTakeoverCorrection\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/corrections\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "submit_correction",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "submitContractTakeoverCorrection",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39808,7 +40056,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39817,44 +40065,15 @@
           "path": "/projects/:param/contract-takeovers/:param/evidence-files",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/evidence-files",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.attach-contract-evidence",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.attach-contract-evidence\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000attachContractTakeoverEvidenceFile\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/evidence-files\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "attach_contract_evidence",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "attachContractTakeoverEvidenceFile",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39877,7 +40096,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39886,44 +40105,15 @@
           "path": "/projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.withdraw-finance-side-confirmation",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.withdraw-finance-side-confirmation\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000withdrawContractTakeoverFinanceSideConfirmation\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "withdraw_finance_side_confirmation",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "withdrawContractTakeoverFinanceSideConfirmation",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39946,7 +40136,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -39955,44 +40145,15 @@
           "path": "/projects/:param/contract-takeovers/:param/finance-side/confirmation",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.confirm-finance-side",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.confirm-finance-side\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000confirmContractTakeoverFinanceSide\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/finance-side/confirmation\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "confirm_finance_side",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "confirmContractTakeoverFinanceSide",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40014,8 +40175,8 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40024,42 +40185,13 @@
           "path": "/projects/:param/contract-takeovers/:param/finance-supplement-return",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-supplement-return",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": []
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.finance-return-for-supplement",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.finance-return-for-supplement\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000returnContractTakeoverForFinanceSupplement\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/finance-supplement-return\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "return_finance_for_supplement",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "returnContractTakeoverForFinanceSupplement",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40082,7 +40214,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40091,44 +40223,15 @@
           "path": "/projects/:param/contract-takeovers/:param/payment-evidence-files",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/payment-evidence-files",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.attach-payment-voucher",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.attach-payment-voucher\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000attachHistoricalPaymentVoucher\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/payment-evidence-files\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "attach_payment_voucher",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "attachHistoricalPaymentVoucher",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40151,7 +40254,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40160,44 +40263,15 @@
           "path": "/projects/:param/contract-takeovers/:param/review-submission",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/review-submission",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.submit-review",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.submit-review\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000submitContractTakeoverReview\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/review-submission\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "submit_review",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "submitContractTakeoverReview",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40220,7 +40294,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40229,44 +40303,15 @@
           "path": "/projects/:param/contract-takeovers/:param/supplement-return",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/supplement-return",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.return-for-supplement",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.return-for-supplement\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000returnContractTakeoverForSupplement\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/supplement-return\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "return_for_supplement",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "returnContractTakeoverForSupplement",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40289,7 +40334,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -40298,44 +40343,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.abandon-revision",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.abandon-revision\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000abandonContractTaxFactRevision\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "abandon_tax_fact_revision",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "abandonContractTaxFactRevision",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40358,7 +40374,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -40367,44 +40383,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.contract-confirm",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.contract-confirm\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000confirmContractTaxFactRevision\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "confirm_tax_fact_by_contract",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "confirmContractTaxFactRevision",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40427,7 +40414,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -40436,44 +40423,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.submit-finance-review",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.submit-finance-review\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000submitContractTaxFactRevisionForFinanceReview\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "submit_tax_fact_finance_review",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "submitContractTaxFactRevisionForFinanceReview",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40496,7 +40454,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -40505,44 +40463,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.finance-review",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.finance-review\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000reviewContractTaxFactRevisionByFinance\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "review_tax_fact_by_finance",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "reviewContractTaxFactRevisionByFinance",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40565,7 +40494,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
@@ -40574,44 +40503,15 @@
           "path": "/projects/:param/contract-takeovers/:param/tax-fact-revisions",
           "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-tax-fact.create-revision",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.create-revision\u0000apps/web-admin/src/api/contract-tax-facts.api.ts\u0000createContractTaxFactRevision\u0000POST\u0000POST /projects/:param/contract-takeovers/:param/tax-fact-revisions\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_tax_fact_revision",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "wrapper": "createContractTaxFactRevision",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40634,7 +40534,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40643,71 +40543,13 @@
           "path": "/projects/:param/contract-takeovers/files",
           "normalizedKey": "POST /projects/:param/contract-takeovers/files",
           "bodyKind": "form_data",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": []
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.upload-file",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.upload-file\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000uploadContractTakeoverPrivateFile\u0000POST\u0000POST /projects/:param/contract-takeovers/files\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "upload_takeover_file",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "uploadContractTakeoverPrivateFile",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        },
-        {
-          "actionId": "contract-tax-fact.upload-evidence",
-          "bindingIndex": 0,
-          "identity": "contract-tax-fact.upload-evidence\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000uploadContractTakeoverPrivateFile\u0000POST\u0000POST /projects/:param/contract-takeovers/files\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "upload_takeover_file",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "uploadContractTakeoverPrivateFile",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40730,7 +40572,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40739,44 +40581,15 @@
           "path": "/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply",
           "normalizedKey": "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.apply-batch-abandonment",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.apply-batch-abandonment\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000applyContractTakeoverBatchAbandonment\u0000POST\u0000POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "apply_batch_abandonment",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "applyContractTakeoverBatchAbandonment",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40799,7 +40612,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40808,44 +40621,15 @@
           "path": "/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview",
           "normalizedKey": "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.preview-batch-abandonment",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.preview-batch-abandonment\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000previewContractTakeoverBatchAbandonment\u0000POST\u0000POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "preview_batch_abandonment",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "previewContractTakeoverBatchAbandonment",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40868,7 +40652,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40877,44 +40661,15 @@
           "path": "/projects/:param/contract-takeovers/import-drafts",
           "normalizedKey": "POST /projects/:param/contract-takeovers/import-drafts",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.create-import-drafts",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.create-import-drafts\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000createContractTakeoverDraftsFromImport\u0000POST\u0000POST /projects/:param/contract-takeovers/import-drafts\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_import_drafts",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "createContractTakeoverDraftsFromImport",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40937,7 +40692,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -40946,44 +40701,15 @@
           "path": "/projects/:param/contract-takeovers/import-precheck",
           "normalizedKey": "POST /projects/:param/contract-takeovers/import-precheck",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.precheck-import",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.precheck-import\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000precheckContractTakeoverImport\u0000POST\u0000POST /projects/:param/contract-takeovers/import-precheck\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "precheck_import",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "precheckContractTakeoverImport",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -41006,7 +40732,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -41015,44 +40741,15 @@
           "path": "/projects/:param/contract-takeovers/imports/apply",
           "normalizedKey": "POST /projects/:param/contract-takeovers/imports/apply",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.apply-excel-import",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.apply-excel-import\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000applyContractTakeoverExcelImport\u0000POST\u0000POST /projects/:param/contract-takeovers/imports/apply\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "apply_excel_import",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "applyContractTakeoverExcelImport",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -41075,7 +40772,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -41084,44 +40781,15 @@
           "path": "/projects/:param/contract-takeovers/imports/preview",
           "normalizedKey": "POST /projects/:param/contract-takeovers/imports/preview",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.preview-excel-import",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.preview-excel-import\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000previewContractTakeoverExcelImport\u0000POST\u0000POST /projects/:param/contract-takeovers/imports/preview\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "preview_excel_import",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "previewContractTakeoverExcelImport",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -41144,7 +40812,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -41153,44 +40821,15 @@
           "path": "/projects/:param/contract-takeovers",
           "normalizedKey": "POST /projects/:param/contract-takeovers",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.create",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.create\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000createContractTakeover\u0000POST\u0000POST /projects/:param/contract-takeovers\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "create_takeover",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "createContractTakeover",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -51694,6 +51333,72 @@
     {
       "route": {
         "method": "PUT",
+        "path": "/contract-takeovers/simple/:takeoverId",
+        "normalizedKey": "PUT /contract-takeovers/simple/:param",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "save",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.create",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "saveSimpleTakeover",
+          "method": "PUT",
+          "path": "/contract-takeovers/simple/:param",
+          "normalizedKey": "PUT /contract-takeovers/simple/:param",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.save",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.save\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000saveSimpleTakeover\u0000PUT\u0000PUT /contract-takeovers/simple/:param\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.readiness.canSaveDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "saveSimpleTakeover",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "PUT",
         "path": "/contract-versions/:toContractVersionId/bill-transitions",
         "normalizedKey": "PUT /contract-versions/:param/bill-transitions",
         "controller": "ContractBillTransitionController",
@@ -51751,7 +51456,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -51760,44 +51465,15 @@
           "path": "/projects/:param/contract-takeovers/:param/contract-side",
           "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/contract-side",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.save-contract-side",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.save-contract-side\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000saveContractTakeoverContractSide\u0000PUT\u0000PUT /projects/:param/contract-takeovers/:param/contract-side\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "save_contract_side",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "saveContractTakeoverContractSide",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -51820,7 +51496,7 @@
         "contractCutoverTombstoneWrite": false
       },
       "usage": "external_takeover",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -51829,44 +51505,15 @@
           "path": "/projects/:param/contract-takeovers/:param/finance-side",
           "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/finance-side",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.save-finance-side",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.save-finance-side\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000saveContractTakeoverFinanceSide\u0000PUT\u0000PUT /projects/:param/contract-takeovers/:param/finance-side\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "save_finance_side",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "saveContractTakeoverFinanceSide",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -51888,8 +51535,8 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "consumerSurface": "none",
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
@@ -51898,44 +51545,15 @@
           "path": "/projects/:param/contract-takeovers/:param/handover",
           "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/handover",
           "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-          ],
+          "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
           ]
         }
       ],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "contract-takeover.register-handover",
-          "bindingIndex": 0,
-          "identity": "contract-takeover.register-handover\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000saveContractTakeoverHandover\u0000PUT\u0000PUT /projects/:param/contract-takeovers/:param/handover\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "register_handover",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "saveContractTakeoverHandover",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     }
   ]

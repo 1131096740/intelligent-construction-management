@@ -77,7 +77,7 @@
       v-else-if="readonly"
       class="file-info"
     >
-      暂无资质与参考附件
+      {{ emptyText ?? "暂无资质与参考附件" }}
     </p>
     <t-dialog
       :visible="Boolean(current)"
@@ -126,6 +126,8 @@ const props = defineProps<{
   pending?: PendingFile[];
   disabled?: boolean;
   readonly?: boolean;
+  fetchBlob?: (fileId: string) => Promise<Blob>;
+  emptyText?: string;
 }>();
 const emit = defineEmits<{ upload: [files: File[]]; remove: [id: string] }>();
 const picker = ref<HTMLInputElement>();
@@ -148,7 +150,9 @@ watch(items, (files, _, onCleanup) => {
   thumbnails.value = {};
   onCleanup(() => { cancelled = true; urls.forEach(url => URL.revokeObjectURL(url)); });
   for (const file of files.filter(item => item.mimeType.startsWith("image/"))) {
-    const promise = file.local ? Promise.resolve(file.local) : fetchSimpleContractFileBlob(props.versionId, file.id);
+    const promise = file.local
+      ? Promise.resolve(file.local)
+      : (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
     void promise.then(blob => {
       if (cancelled) return;
       const url = URL.createObjectURL(blob);
@@ -179,7 +183,8 @@ async function preview(file: Item) {
   closePreview();
   current.value = file;
   try {
-    const blob = file.local ?? await fetchSimpleContractFileBlob(props.versionId, file.id);
+    const blob = file.local
+      ?? await (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
     if (current.value?.id !== file.id) return;
     previewImage.value = /^image\/(jpeg|png|webp)$/iu.test(blob.type);
     if (!previewImage.value && blob.type !== "application/pdf") throw new Error("附件格式不支持预览");

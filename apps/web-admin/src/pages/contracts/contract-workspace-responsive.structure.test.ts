@@ -18,8 +18,8 @@ describe("contract workspace responsive governance", () => {
   it("keeps takeover cards static while each TDesign table owns its own horizontal scroll", () => {
     expect(takeover).toContain("jg-responsive-workspace");
     expect(takeover).toContain('data-jg-scroll-owner="child"');
-    expect(takeover.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(takeover.match(/horizontal-scroll-affixed-bottom/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(takeover.match(/jg-table-region/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(takeover.match(/horizontal-scroll-affixed-bottom/g)?.length).toBeGreaterThanOrEqual(1);
     expect(takeover).not.toMatch(/:deep\(\.t-card__body\)\s*\{[^}]*overflow-x/su);
   });
 

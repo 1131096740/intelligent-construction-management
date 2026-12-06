@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 301 条 |
+| Controller 源码路由 | 已扫描 313 条 |
 | Web API 请求 | 已扫描 184 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 919 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 931 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 58 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 113 |
+| matched | 78 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 130 |
+| backend_without_frontend | 177 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 58 |
@@ -34,9 +34,9 @@
 | Method | Route | API wrapper | 生产消费者 | 分类 | 决策 | 物理删除授权 | 退出/删除缺失证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/archives/contracts/:param/bundle/download` | downloadContractArchiveBundle | apps/web-admin/src/pages/archives/ArchiveListPage.vue<br>apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
-| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue | matched | 保留 | 否 | — |
+| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/business-parties/:param` | getBusinessParty | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue<br>apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue | matched | 保留 | 否 | — |
+| GET | `/business-parties/:param` | getBusinessParty | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | GET | `/business-parties/:param/maintenance-capability` | getBusinessPartyMaintenanceCapability | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties/:param/status` | updateBusinessPartyStatus | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties/:param/versions` | createBusinessPartyVersion | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
@@ -163,6 +163,18 @@
 | POST | `/contract-rich-templates/:param/preview-pdf` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-rich-templates/:param/reset` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/contract-scenario-template-mappings/:param` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
+| GET | `/contract-takeovers/simple` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-takeovers/simple/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PUT | `/contract-takeovers/simple/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/approve-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/bill/export-xlsx` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/bill/import-xlsx` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| DELETE | `/contract-takeovers/simple/:param/files/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/contract-takeovers/simple/:param/files/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/reject-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/contract-takeovers/simple/:param/submit-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/contract-template-versions/:param` | updateContractTemplateVersion |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | POST | `/contract-template-versions/:param/clone` | cloneContractTemplateVersion |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | POST | `/contract-template-versions/:param/discard` | discardContractTemplateVersion |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
@@ -245,7 +257,7 @@
 | PATCH | `/contracts/:param/work-completions/:param` | reviseWorkCompletionDraft | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/work-completions/:param/approval` | reviewWorkCompletion | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
 | POST | `/contracts/:param/work-completions/:param/submission` | submitWorkCompletion | apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue | matched | 保留 | 否 | — |
-| GET | `/contracts/create-capability` | fetchContractCreateCapabilities | apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
+| GET | `/contracts/create-capability` | fetchContractCreateCapabilities | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/contracts/ledger-export` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contracts/lifecycle-ledger` | fetchContractLifecycleLedger | apps/web-admin/src/pages/contracts/ContractDetailPage.vue<br>apps/web-admin/src/pages/contracts/ContractListPage.vue | matched | 保留 | 否 | — |
 | GET | `/contracts/payment-create-options` | fetchPaymentContractOptions | apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue | matched | 保留 | 否 | — |
@@ -263,31 +275,31 @@
 | POST | `/projects/:param/affiliate-contract-facts/:param/confirmation` | confirmProjectAffiliateContractFact | apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue | matched | 保留 | 否 | — |
 | POST | `/projects/:param/affiliate-contract-facts/file-uploads` | uploadProjectAffiliateContractPrivateFile | apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue | matched | 保留 | 否 | — |
 | POST | `/projects/:param/close-profit/downstream-cost/attestations/contract` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/projects/:param/contract-takeovers` | listContractTakeovers | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers` | createContractTakeover | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/:param` | getContractTakeover | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| PATCH | `/projects/:param/contract-takeovers/:param` | updateContractTakeover | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/abandonment` | abandonContractTakeover | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/change-baseline-confirmation` | confirmContractTakeoverChangeBaseline | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/company-entity-corrections` | submitContractTakeoverCompanyEntityCorrection | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review` | reviewContractTakeoverCompanyEntityCorrection | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
+| GET | `/projects/:param/contract-takeovers` | listContractTakeovers |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers` | createContractTakeover |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/:param` | getContractTakeover |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/projects/:param/contract-takeovers/:param` | updateContractTakeover |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/abandonment` | abandonContractTakeover |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/change-baseline-confirmation` | confirmContractTakeoverChangeBaseline |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/company-entity-corrections` | submitContractTakeoverCompanyEntityCorrection |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review` | reviewContractTakeoverCompanyEntityCorrection |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/contract-takeovers/:param/confirmation` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
-| PUT | `/projects/:param/contract-takeovers/:param/contract-side` | saveContractTakeoverContractSide | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/contract-side/confirmation` | confirmContractTakeoverContractSide | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal` | withdrawContractTakeoverContractSideConfirmation | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/corrections` | submitContractTakeoverCorrection | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/corrections/:param/review` | reviewContractTakeoverCorrection | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
+| PUT | `/projects/:param/contract-takeovers/:param/contract-side` | saveContractTakeoverContractSide |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/contract-side/confirmation` | confirmContractTakeoverContractSide |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal` | withdrawContractTakeoverContractSideConfirmation |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/corrections` | submitContractTakeoverCorrection |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/corrections/:param/review` | reviewContractTakeoverCorrection |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/contract-takeovers/:param/detail-export` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/evidence-files` | attachContractTakeoverEvidenceFile | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| PUT | `/projects/:param/contract-takeovers/:param/finance-side` | saveContractTakeoverFinanceSide | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/finance-side/confirmation` | confirmContractTakeoverFinanceSide | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal` | withdrawContractTakeoverFinanceSideConfirmation | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/finance-supplement-return` | returnContractTakeoverForFinanceSupplement | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/:param/handover` | getContractTakeoverHandover | apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue | matched | 保留 | 否 | — |
-| PUT | `/projects/:param/contract-takeovers/:param/handover` | saveContractTakeoverHandover | apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/payment-evidence-files` | attachHistoricalPaymentVoucher | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/review-submission` | submitContractTakeoverReview | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/:param/supplement-return` | returnContractTakeoverForSupplement | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/evidence-files` | attachContractTakeoverEvidenceFile |  | backend_without_frontend | 补入口 | 否 | — |
+| PUT | `/projects/:param/contract-takeovers/:param/finance-side` | saveContractTakeoverFinanceSide |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/finance-side/confirmation` | confirmContractTakeoverFinanceSide |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal` | withdrawContractTakeoverFinanceSideConfirmation |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/finance-supplement-return` | returnContractTakeoverForFinanceSupplement |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/:param/handover` | getContractTakeoverHandover |  | backend_without_frontend | 补入口 | 否 | — |
+| PUT | `/projects/:param/contract-takeovers/:param/handover` | saveContractTakeoverHandover |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/payment-evidence-files` | attachHistoricalPaymentVoucher |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/review-submission` | submitContractTakeoverReview |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/:param/supplement-return` | returnContractTakeoverForSupplement |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/contract-takeovers/:param/tax-fact-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/contract-takeovers/:param/tax-fact-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -295,18 +307,18 @@
 | POST | `/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/capability` | fetchContractTakeoverProjectCapability | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue<br>apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue | matched | 保留 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/company-entity-candidates` | listHistoricalCompanyEntityCandidates | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/files` | uploadContractTakeoverPrivateFile | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue | matched | 保留 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/import-batches` | listContractTakeoverImportBatches | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply` | applyContractTakeoverBatchAbandonment | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview` | previewContractTakeoverBatchAbandonment | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| PATCH | `/projects/:param/contract-takeovers/import-batches/:param/review-result` | reviewContractTakeoverImportBatch | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/import-drafts` | createContractTakeoverDraftsFromImport | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/import-precheck` | precheckContractTakeoverImport | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| GET | `/projects/:param/contract-takeovers/import-template` | downloadContractTakeoverImportTemplate | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/imports/apply` | applyContractTakeoverExcelImport | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
-| POST | `/projects/:param/contract-takeovers/imports/preview` | previewContractTakeoverExcelImport | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue | matched | 保留 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/capability` | fetchContractTakeoverProjectCapability |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/company-entity-candidates` | listHistoricalCompanyEntityCandidates |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/files` | uploadContractTakeoverPrivateFile |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/import-batches` | listContractTakeoverImportBatches |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply` | applyContractTakeoverBatchAbandonment |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview` | previewContractTakeoverBatchAbandonment |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/projects/:param/contract-takeovers/import-batches/:param/review-result` | reviewContractTakeoverImportBatch |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/import-drafts` | createContractTakeoverDraftsFromImport |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/import-precheck` | precheckContractTakeoverImport |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/contract-takeovers/import-template` | downloadContractTakeoverImportTemplate |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/imports/apply` | applyContractTakeoverExcelImport |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/contract-takeovers/imports/preview` | previewContractTakeoverExcelImport |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/contract-takeovers/ledger-export` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts` | recordProjectOwnerContract |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/owner-contracts/:param/confirmation` | confirmProjectOwnerContract |  | backend_without_frontend | 补入口 | 否 | — |
@@ -322,7 +334,7 @@
 | GET | `/projects/:param/signed-contract-settlements/contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/signed-contract-settlements/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/signed-contract-settlements/payment-basis` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/projects/contract-create-options` | listSimpleContractProjects | apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
+| GET | `/projects/contract-create-options` | listSimpleContractProjects | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/import-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/settlement-workbench/contract-versions/:param/imports/preview` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/settlement-workbench/contract-versions/:param/participant-options` | — |  | backend_without_frontend | 补入口 | 否 | — |

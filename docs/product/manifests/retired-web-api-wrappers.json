@@ -294,6 +294,78 @@
       "wrappers": [
         "fetchContractCreateProjects"
       ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
+      "classification": "test_only",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
+      "wrappers": [
+        "abandonContractTaxFactRevision",
+        "confirmContractTaxFactRevision",
+        "createContractTaxFactRevision",
+        "fetchContractTaxFactRevisions",
+        "reviewContractTaxFactRevisionByFinance",
+        "submitContractTaxFactRevisionForFinanceReview",
+        "updateContractTaxFactRevision"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "classification": "test_only",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
+      "wrappers": [
+        "abandonContractTakeover",
+        "applyContractTakeoverBatchAbandonment",
+        "applyContractTakeoverExcelImport",
+        "attachContractTakeoverEvidenceFile",
+        "attachHistoricalPaymentVoucher",
+        "confirmContractTakeoverChangeBaseline",
+        "confirmContractTakeoverContractSide",
+        "confirmContractTakeoverFinanceSide",
+        "createContractTakeover",
+        "createContractTakeoverDraftsFromImport",
+        "downloadContractTakeoverDetailExport",
+        "downloadContractTakeoverImportTemplate",
+        "downloadContractTakeoverLedgerExport",
+        "getContractTakeover",
+        "getContractTakeoverHandover",
+        "listContractTakeoverImportBatches",
+        "listContractTakeovers",
+        "listHistoricalCompanyEntityCandidates",
+        "precheckContractTakeoverImport",
+        "previewContractTakeoverBatchAbandonment",
+        "previewContractTakeoverExcelImport",
+        "returnContractTakeoverForSupplement",
+        "reviewContractTakeoverCompanyEntityCorrection",
+        "reviewContractTakeoverCorrection",
+        "reviewContractTakeoverImportBatch",
+        "saveContractTakeoverContractSide",
+        "saveContractTakeoverFinanceSide",
+        "saveContractTakeoverHandover",
+        "submitContractTakeoverCompanyEntityCorrection",
+        "submitContractTakeoverCorrection",
+        "submitContractTakeoverReview",
+        "updateContractTakeover",
+        "withdrawContractTakeoverContractSideConfirmation",
+        "withdrawContractTakeoverFinanceSideConfirmation"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "classification": "unreachable_only",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
+      "wrappers": [
+        "fetchContractTakeoverProjectCapability",
+        "uploadContractTakeoverPrivateFile"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "classification": "unreferenced",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
+      "wrappers": [
+        "returnContractTakeoverForFinanceSupplement"
+      ]
     }
   ]
 }
