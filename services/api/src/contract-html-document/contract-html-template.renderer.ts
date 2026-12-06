@@ -326,7 +326,9 @@ export function renderContractHtmlTemplate(
     `<h3>${e(label)}</h3>${paragraph(content)}`).join("");
   const signatures = ["甲方", "乙方"].map((label, index) => {
     const names = normalized.parties[index].map(party => party[0]).filter(filledPartyValue).join("、");
-    return `<td><p><strong>${label}盖章</strong></p><p>${e(names || "_______________")}</p><p>法定代表人或委托代理人：_______________</p><p>日期：______年____月____日</p></td>`;
+    const phones = normalized.parties[index].map(party => party[5]).filter(filledPartyValue).join("、");
+    const addresses = normalized.parties[index].map(party => party[6]).filter(filledPartyValue).join("、");
+    return `<td><p><strong>${label}盖章</strong></p><p>${e(names || "_______________")}</p><p>法定代表人或授权代表：_______________</p>${phones ? `<p>联系电话：${e(phones)}</p>` : "<p>联系电话：_______________</p>"}${addresses ? `<p>联系地址：${e(addresses)}</p>` : "<p>联系地址：_______________</p>"}<p>签署日期：______年____月____日</p></td>`;
   }).join("");
   const html = [
     `<h1 class="contract-title" style="text-align: center">${e(title)}</h1>`,
@@ -335,8 +337,8 @@ export function renderContractHtmlTemplate(
       normalized.name && normalized.name !== title ? paragraph(`合同名称：${normalized.name}`) : "",
     form.simple?.original ? paragraph(`原合同：${form.simple.original.name}（${form.simple.original.code}）`) : "",
     template.introduction ? paragraph(template.introduction) : "",
-    parties ? `<h2>一、合同双方</h2><table class="info-table">${header(["项目", "甲方", "乙方"])}<tbody>${parties}</tbody></table>` : "",
-    normalized.change ? "<h2>二、变更事项与价款</h2>" : "<h2>二、合同范围与价款</h2>",
+    parties ? `<h2>第一条  合同双方</h2><table class="info-table">${header(["项目", "甲方", "乙方"])}<tbody>${parties}</tbody></table>` : "",
+    normalized.change ? "<h2>第二条  变更事项与价款</h2>" : "<h2>第二条  合同范围与价款</h2>",
     normalized.change ? paragraph(`变更原因：${normalized.change.reason || "待填写"}`) : "",
     normalized.scope.length ? normalized.scope.map(([label, value]) => paragraph(`${label}：${value}`)).join("") : paragraph("双方按本合同及经双方确认的清单、附件约定履行。"),
     normalized.change && bills ? "<h3>调整后清单</h3>" : "",
@@ -344,15 +346,15 @@ export function renderContractHtmlTemplate(
     normalized.change ? paragraph(`变更前金额：${normalized.change.before ?? "待核对"}`) : "",
     paragraph(normalized.change ? `变更后金额：${amount}` : amount),
     taxTerms,
-    "<h2>三、付款约定</h2>",
+    "<h2>第三条  付款约定</h2>",
     normalized.paymentText ? paragraph(normalized.paymentText) : stages ? "" : paragraph("付款条件、期限及方式由双方填写确认。"),
     stages,
-    "<h2>四、履行与验收</h2>",
+    "<h2>第四条  履行与验收</h2>",
     headings(template.clauses),
-    normalized.clauses.length || normalized.notes ? "<h2>五、特别约定</h2>" : "",
+    normalized.clauses.length || normalized.notes ? "<h2>第五条  特别约定</h2>" : "",
     normalized.clauses.map((clause) => paragraph(clause.label ? `${clause.label}：${clause.content}` : clause.content)).join(""),
     normalized.notes ? paragraph(normalized.notes) : "",
-    simple?.extraClausesText ? `<h2>特别约定及补充条款</h2>${simple.extraClausesText.split("\n").filter(line => line.trim()).map(paragraph).join("")}` : "",
+    simple?.extraClausesText ? `<h2>第五条  特别约定及补充条款</h2>${simple.extraClausesText.split("\n").filter(line => line.trim()).map(paragraph).join("")}` : "",
     form.simple?.qualificationFiles?.length
       ? `<h2>合同附件清单</h2><ol>${form.simple.qualificationFiles.map((file, index) => `<li>附件${index + 1}：${e(file.originalName)}</li>`).join("")}</ol>`
       : "",

@@ -104,7 +104,7 @@ describe("合同正文模板", () => {
       notionBill: defaultNotionBillDocument()
     };
     const { html } = renderContractHtmlTemplate(form);
-    expect(html).not.toMatch(/一、合同双方|info-table/);
+    expect(html).not.toMatch(/第一条\s+合同双方|一、合同双方|info-table/);
     expect(html).toContain("<strong>甲方盖章</strong></p><p>_______________</p>");
     expect(html).toContain("<strong>乙方盖章</strong></p><p>_______________</p>");
   });

@@ -194,8 +194,8 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 .word-editor {
   --contract-paper-width: 210mm;
   --contract-paper-height: 297mm;
-  --contract-paper-block-margin: 22mm;
-  --contract-paper-inline-margin: 18mm;
+  --contract-paper-block-margin: 25mm;
+  --contract-paper-inline-margin: 30mm;
   display: grid;
   gap: var(--jg-space-sm);
   min-width: 0;
@@ -252,7 +252,9 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   background: var(--jg-bg-panel);
   filter: drop-shadow(var(--jg-shadow-contract-paper));
   color: var(--jg-text-primary);
-  font: 11pt/1.65 "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
+  font-size: 14pt;
+  line-height: 25pt;
 }
 
 .word-paper :deep(.tiptap) {
@@ -262,20 +264,62 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   overflow-wrap: anywhere;
 }
 .word-paper :deep(.tiptap:focus-visible) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
-.word-paper :deep(h1) { font-size: 20pt; margin: 0 0 var(--jg-space-md); }
-.word-paper :deep(h2) { font-size: 14pt; margin: var(--jg-space-md) 0 var(--jg-space-xs); }
-.word-paper :deep(h3) { font-size: 12pt; margin: var(--jg-space-sm) 0 var(--jg-space-xs); }
-.word-paper :deep(p) { margin: 0 0 var(--jg-space-xs); }
-.word-paper :deep(table) { width: 100%; table-layout: fixed; border-collapse: collapse; margin: var(--jg-space-xs) 0 var(--jg-space-md); }
+.word-paper :deep(h1) {
+  font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", serif;
+  font-size: 22pt;
+  font-weight: 400;
+  line-height: 28pt;
+  text-align: center;
+  text-indent: 0;
+  margin: 0 0 12pt;
+}
+.word-paper :deep(h2) {
+  font-family: "Times New Roman", "黑体", "SimHei", "Heiti SC", "STHeiti", sans-serif;
+  font-size: 14pt;
+  font-weight: 400;
+  line-height: 25pt;
+  text-indent: 2em;
+  margin: 0;
+}
+.word-paper :deep(h3) {
+  font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", serif;
+  font-size: 14pt;
+  font-weight: 400;
+  line-height: 25pt;
+  text-indent: 2em;
+  margin: 0;
+}
+.word-paper :deep(p) {
+  margin: 0;
+  text-indent: 2em;
+  text-align: justify;
+  line-height: 25pt;
+}
+.word-paper :deep(.contract-meta) { text-indent: 0; text-align: left; }
+.word-paper :deep(ol),
+.word-paper :deep(ul) { padding-left: 2em; margin: 0; }
+.word-paper :deep(li) { line-height: 25pt; text-align: justify; }
+.word-paper :deep(li p) { text-indent: 0; }
+.word-paper :deep(table) {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 6pt 0;
+  font-size: 10.5pt;
+  line-height: 1.4;
+}
 .word-paper :deep(th),
-.word-paper :deep(td) { border: 1px solid var(--jg-border); padding: var(--jg-space-xs); vertical-align: top; }
-.word-paper :deep(th) { background: var(--jg-contract-desk); text-align: left; }
+.word-paper :deep(td) { border: 1px solid var(--jg-border); padding: var(--jg-space-xs); vertical-align: middle; }
+.word-paper :deep(th) { background: var(--jg-contract-desk); font-weight: 700; text-align: center; }
 .word-paper :deep(td p),
-.word-paper :deep(th p) { margin: 0; }
+.word-paper :deep(th p) { margin: 0; text-indent: 0; line-height: 1.4; text-align: left; }
+.word-paper :deep(th p) { text-align: center; }
 .word-paper :deep(.notion-bill-table) { font-size: 9pt; line-height: 1.35; }
 .word-paper :deep(.notion-bill-table th),
 .word-paper :deep(.notion-bill-table td) { padding: var(--jg-space-xs); }
-.word-paper :deep(.signature-table td) { height: 32mm; }
+.word-paper :deep(.signature-table) { font-size: 14pt; line-height: 25pt; }
+.word-paper :deep(.signature-table td) { height: 40mm; vertical-align: top; }
+.word-paper :deep(.signature-table p) { text-indent: 0; line-height: 25pt; text-align: left; }
 .word-paper :deep(.selectedCell) { outline: 2px solid var(--td-brand-color); outline-offset: -2px; }
 .word-paper :deep(.contract-page-break) { border-top: 1px dashed var(--jg-border); margin: var(--jg-space-md) 0; }
 .word-preview { display: block; width: 100%; height: 72vh; border: 0; }
