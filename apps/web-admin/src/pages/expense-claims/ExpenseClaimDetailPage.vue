@@ -1382,8 +1382,15 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 :disabled="submitting"
               />
             </t-form-item>
-            <t-form-item v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement" label="成本承担公司">
-              <t-select v-model="draftForm.costBearingCompany" :options="returnedBearingOptions" :disabled="submitting" />
+            <t-form-item
+              v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
+              label="成本承担公司"
+            >
+              <t-select
+                v-model="draftForm.costBearingCompany"
+                :options="returnedBearingOptions"
+                :disabled="submitting"
+              />
             </t-form-item>
             <t-form-item
               v-if="detail.claimType === 'incidental_expense'"
@@ -1665,7 +1672,10 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 <span>批次成本：{{ detail.sourcePurchase.costConfirmed ? '已确认（只计一次）' : '尚未确认' }}</span>
                 <span v-if="detail.sourcePurchase.attachments.length">
                   原采购附件：
-                  <template v-for="attachment in detail.sourcePurchase.attachments" :key="attachment.fileId">
+                  <template
+                    v-for="attachment in detail.sourcePurchase.attachments"
+                    :key="attachment.fileId"
+                  >
                     {{ attachment.fileName }}（{{ attachment.fileStatus === 'active' ? '可查阅' : '文件待核对' }}）
                   </template>
                 </span>
@@ -1962,6 +1972,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
     <DutySmsStatusPanel
       v-if="!workbenchAction && detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
       domain="expense-claims"
+      label="费用付款待办短信"
       :business-id="detail.id"
     />
     <ApprovalProgressPanel

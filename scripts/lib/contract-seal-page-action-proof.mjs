@@ -359,7 +359,7 @@ function sealFactoryState(factory, symbols, syntax) {
     !syntax.sameExpression(watch.arguments[0], "scope") ||
     callback?.type !== "ArrowFunctionExpression" || !callback.async || callback.params.length !== 0 ||
     !syntax.sameExpression(watch.arguments[2], '{ immediate: true, flush: "sync" }') ||
-    watched.length !== 10 ||
+    watched.length !== 11 ||
     !syntax.matches(epoch, "scopeEpoch++;") ||
     !syntax.matches(sequence, "const sequence = ++hydrateSequence, started = captureScope();") ||
     !syntax.matches(resetBusy, "busy.value = false;") ||

@@ -10,32 +10,32 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 899,
-    "exactRouteCount": 899,
-    "normalizedRouteCount": 899,
-    "classificationOverrideCount": 302,
-    "consumerSurfaceOverrideCount": 77,
-    "classificationOverrideSha256": "81f356a0791b4b36267fc58a13eacc196e5887c3c20d8a9092c9267aad4f30b7",
-    "consumerSurfaceOverrideSha256": "4aed76e7d6975c5022f2d4d4bf61b02db965152f637d5c82040ddc875f0b5bf4",
-    "derivedProductionPageCount": 597,
-    "pageRouteCount": 616,
-    "externalTakeoverCount": 70,
+    "routeCount": 933,
+    "exactRouteCount": 933,
+    "normalizedRouteCount": 933,
+    "classificationOverrideCount": 339,
+    "consumerSurfaceOverrideCount": 111,
+    "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
+    "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
+    "derivedProductionPageCount": 594,
+    "pageRouteCount": 613,
+    "externalTakeoverCount": 73,
     "exitCandidateCount": 138,
-    "internalTaskCount": 75,
+    "internalTaskCount": 109,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 668,
+      "web_api_wrapper": 624,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 73,
-      "none": 149
+      "operator_endpoint": 107,
+      "none": 193
     },
     "blockerCount": 0
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 668,
+    "productionWrapperRouteCount": 624,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -136,12 +136,12 @@
         "webApiWrappers": [
           {
             "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeDeletePristineContractDraftAction",
+            "wrapper": "deletePristineContractDraft",
             "method": "DELETE",
             "normalizedPath": "/contract-drafts/:param",
             "normalizedKey": "DELETE /contract-drafts/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue"
             ]
           }
         ],
@@ -169,6 +169,36 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
+      "consumerEvidence": {
+        "webApiWrappers": [],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+      "normalizedKey": "DELETE /contract-drafts/:param/simple/files/:param",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "remove",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
       "usage": "page",
       "classificationSource": "production_web_evidence",
       "classificationReason": null,
@@ -176,13 +206,54 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "releaseContractDraftEditLease",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "deleteSimpleContractFile",
             "method": "DELETE",
-            "normalizedPath": "/contract-drafts/:param/edit-lease",
-            "normalizedKey": "DELETE /contract-drafts/:param/edit-lease",
+            "normalizedPath": "/contract-drafts/:param/simple/files/:param",
+            "normalizedKey": "DELETE /contract-drafts/:param/simple/files/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/contract-takeovers/simple/:takeoverId/files/:fileId",
+      "normalizedKey": "DELETE /contract-takeovers/simple/:param/files/:param",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "removeFile",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "removeSimpleTakeoverSignedScan",
+            "method": "DELETE",
+            "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
+            "normalizedKey": "DELETE /contract-takeovers/simple/:param/files/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
             ]
           }
         ],
@@ -210,26 +281,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "discardContractBillTransitions",
-            "method": "DELETE",
-            "normalizedPath": "/contract-versions/:param/bill-transitions",
-            "normalizedKey": "DELETE /contract-versions/:param/bill-transitions",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -728,8 +788,6 @@
             "normalizedKey": "GET /approval-delegations/user-options",
             "productionConsumers": [
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
               "apps/web-admin/src/pages/delegations/DelegationListPage.vue",
               "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
             ]
@@ -1023,6 +1081,17 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
+            "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+            "wrapper": "getArchiveBundleCapability",
+            "method": "GET",
+            "normalizedPath": "/archives",
+            "normalizedKey": "GET /archives",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+            ]
+          },
+          {
             "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
             "wrapper": "fetchArchives",
             "method": "GET",
@@ -1236,10 +1305,17 @@
             "normalizedPath": "/business-parties",
             "normalizedKey": "GET /business-parties",
             "productionConsumers": [
-              "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
-              "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/DirectPendingDraftSection.vue"
+              "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue"
+            ]
+          },
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "searchSimpleContractCompanies",
+            "method": "GET",
+            "normalizedPath": "/business-parties",
+            "normalizedKey": "GET /business-parties",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue"
             ]
           }
         ],
@@ -1280,9 +1356,7 @@
             "normalizedPath": "/business-parties/:param",
             "normalizedKey": "GET /business-parties/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
-              "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue",
-              "apps/web-admin/src/pages/contracts/workbench/DirectPendingDraftSection.vue"
+              "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
             ]
           }
         ],
@@ -1603,7 +1677,6 @@
             "normalizedKey": "GET /company-entities",
             "productionConsumers": [
               "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBasicSection.vue",
               "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
               "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -2321,26 +2394,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "downloadBillExcelTemplate",
-            "method": "GET",
-            "normalizedPath": "/contract-bills/:param/excel-template",
-            "normalizedKey": "GET /contract-bills/:param/excel-template",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -2466,26 +2528,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "exportContractDraftBill",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/bills/:param/export",
-            "normalizedKey": "GET /contract-drafts/:param/bills/:param/export",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -2507,26 +2558,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "downloadContractDraftBillExcelTemplate",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/bills/:param/template",
-            "normalizedKey": "GET /contract-drafts/:param/bills/:param/template",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -2548,6 +2588,78 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
+      "consumerEvidence": {
+        "webApiWrappers": [],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/rich-body",
+      "normalizedKey": "GET /contract-drafts/:param/rich-body",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "getRichBody",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "getRichBody",
+            "method": "GET",
+            "normalizedPath": "/contract-drafts/:param/rich-body",
+            "normalizedKey": "GET /contract-drafts/:param/rich-body",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/rich-body/counterparty-scans/:fileId",
+      "normalizedKey": "GET /contract-drafts/:param/rich-body/counterparty-scans/:param",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "readCounterpartyScan",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
       "usage": "page",
       "classificationSource": "production_web_evidence",
       "classificationReason": null,
@@ -2556,23 +2668,53 @@
         "webApiWrappers": [
           {
             "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractDraftBody",
+            "wrapper": "fetchContractCounterpartyScan",
             "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/document-body",
-            "normalizedKey": "GET /contract-drafts/:param/document-body",
+            "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
+            "normalizedKey": "GET /contract-drafts/:param/rich-body/counterparty-scans/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyEditor.vue"
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
             ]
-          },
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/rich-body/pdf",
+      "normalizedKey": "GET /contract-drafts/:param/rich-body/pdf",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "readRichBodyPdf",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractPaperDraftIdentity",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "readRichBodyPdf",
             "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/document-body",
-            "normalizedKey": "GET /contract-drafts/:param/document-body",
+            "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
+            "normalizedKey": "GET /contract-drafts/:param/rich-body/pdf",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue"
+              "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
             ]
           }
         ],
@@ -2600,6 +2742,36 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
+      "consumerEvidence": {
+        "webApiWrappers": [],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/simple",
+      "normalizedKey": "GET /contract-drafts/:param/simple",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "get",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
       "usage": "page",
       "classificationSource": "production_web_evidence",
       "classificationReason": null,
@@ -2607,23 +2779,64 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractDraftSaveResult",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "fetchSimpleContractWorkbench",
             "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/save-requests/:param",
-            "normalizedKey": "GET /contract-drafts/:param/save-requests/:param",
+            "normalizedPath": "/contract-drafts/:param/simple",
+            "normalizedKey": "GET /contract-drafts/:param/simple",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-drafts/:contractVersionId/simple/files/:fileId",
+      "normalizedKey": "GET /contract-drafts/:param/simple/files/:param",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "file",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/contract-detail.api.ts",
+            "wrapper": "fetchSimpleContractFile",
+            "method": "GET",
+            "normalizedPath": "/contract-drafts/:param/simple/files/:param",
+            "normalizedKey": "GET /contract-drafts/:param/simple/files/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
             ]
           },
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchDirectPendingSaveResult",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "fetchSimpleContractFileBlob",
             "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/save-requests/:param",
-            "normalizedKey": "GET /contract-drafts/:param/save-requests/:param",
+            "normalizedPath": "/contract-drafts/:param/simple/files/:param",
+            "normalizedKey": "GET /contract-drafts/:param/simple/files/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/SimpleContractAttachments.vue"
             ]
           }
         ],
@@ -2651,26 +2864,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractDraftSubmissionResult",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/submission-requests/:param",
-            "normalizedKey": "GET /contract-drafts/:param/submission-requests/:param",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -2700,61 +2902,12 @@
         "webApiWrappers": [
           {
             "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeAbandonContractDraftAction",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/workbench",
-            "normalizedKey": "GET /contract-drafts/:param/workbench",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          },
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeContractBillRemainderCancellation",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/workbench",
-            "normalizedKey": "GET /contract-drafts/:param/workbench",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          },
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeDeletePristineContractDraftAction",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/workbench",
-            "normalizedKey": "GET /contract-drafts/:param/workbench",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          },
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractDraftOperationCapabilities",
-            "method": "GET",
-            "normalizedPath": "/contract-drafts/:param/workbench",
-            "normalizedKey": "GET /contract-drafts/:param/workbench",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          },
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
             "wrapper": "fetchContractDraftWorkbench",
             "method": "GET",
             "normalizedPath": "/contract-drafts/:param/workbench",
             "normalizedKey": "GET /contract-drafts/:param/workbench",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-              "apps/web-admin/src/pages/contracts/workbench/use-direct-contract-registration.ts"
+              "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue"
             ]
           }
         ],
@@ -3079,26 +3232,15 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "listPublishedLayoutTemplates",
-            "method": "GET",
-            "normalizedPath": "/contract-layout-templates",
-            "normalizedKey": "GET /contract-layout-templates",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -3588,6 +3730,201 @@
     },
     {
       "method": "GET",
+      "path": "/contract-rich-templates",
+      "normalizedKey": "GET /contract-rich-templates",
+      "controller": "ContractRichTemplateController",
+      "handler": "list",
+      "sourceFile": "services/api/src/contract-html-document/contract-rich-template.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+            "wrapper": "getContractRichTemplateEditCapability",
+            "method": "GET",
+            "normalizedPath": "/contract-rich-templates",
+            "normalizedKey": "GET /contract-rich-templates",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+            ]
+          },
+          {
+            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+            "wrapper": "listContractRichTemplates",
+            "method": "GET",
+            "normalizedPath": "/contract-rich-templates",
+            "normalizedKey": "GET /contract-rich-templates",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-takeovers/simple",
+      "normalizedKey": "GET /contract-takeovers/simple",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "list",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "contract_director",
+        "contract_staff",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "listSimpleTakeovers",
+            "method": "GET",
+            "normalizedPath": "/contract-takeovers/simple",
+            "normalizedKey": "GET /contract-takeovers/simple",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-takeovers/simple/:takeoverId",
+      "normalizedKey": "GET /contract-takeovers/simple/:param",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "get",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "contract_director",
+        "contract_staff",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "fetchSimpleTakeover",
+            "method": "GET",
+            "normalizedPath": "/contract-takeovers/simple/:param",
+            "normalizedKey": "GET /contract-takeovers/simple/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/contract-takeovers/simple/:takeoverId/files/:fileId",
+      "normalizedKey": "GET /contract-takeovers/simple/:param/files/:param",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "readFile",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "contract_director",
+        "contract_staff",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "fetchSimpleTakeoverSignedScanBlob",
+            "method": "GET",
+            "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
+            "normalizedKey": "GET /contract-takeovers/simple/:param/files/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
       "path": "/contract-templates",
       "normalizedKey": "GET /contract-templates",
       "controller": "ContractTemplateController",
@@ -3616,9 +3953,7 @@
             "normalizedPath": "/contract-templates",
             "normalizedKey": "GET /contract-templates",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue",
-              "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyListPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
+              "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue"
             ]
           }
         ],
@@ -3690,26 +4025,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractBillTransitions",
-            "method": "GET",
-            "normalizedPath": "/contract-versions/:param/bill-transitions",
-            "normalizedKey": "GET /contract-versions/:param/bill-transitions",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -3731,26 +4055,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractBillTransitionOptions",
-            "method": "GET",
-            "normalizedPath": "/contract-versions/:param/bill-transitions/options",
-            "normalizedKey": "GET /contract-versions/:param/bill-transitions/options",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -3832,26 +4145,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "fetchContractDraftTransferCapabilities",
-            "method": "GET",
-            "normalizedPath": "/contract-workbench/:param/transfer-capability",
-            "normalizedKey": "GET /contract-workbench/:param/transfer-capability",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -3873,28 +4175,15 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "listContractDocuments",
-            "method": "GET",
-            "normalizedPath": "/contract-workbench/:param/documents",
-            "normalizedKey": "GET /contract-workbench/:param/documents",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -4010,7 +4299,6 @@
             "normalizedPath": "/contracts",
             "normalizedKey": "GET /contracts",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/DirectPendingDraftSection.vue",
               "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
             ]
           }
@@ -4063,7 +4351,8 @@
             "normalizedKey": "GET /contracts/:param",
             "productionConsumers": [
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
+              "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
           },
           {
@@ -4117,16 +4406,6 @@
       "consumerSurface": "web_api_wrapper",
       "consumerEvidence": {
         "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "fetchDirectSignedContractResult",
-            "method": "GET",
-            "normalizedPath": "/contracts/:param/archive-requests/:param",
-            "normalizedKey": "GET /contracts/:param/archive-requests/:param",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-direct-contract-registration.ts"
-            ]
-          },
           {
             "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
             "wrapper": "fetchSignedContractArchiveV2Result",
@@ -4263,26 +4542,15 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "listCounterpartySignedFiles",
-            "method": "GET",
-            "normalizedPath": "/contracts/:param/formal-files/counterparty",
-            "normalizedKey": "GET /contracts/:param/formal-files/counterparty",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -4440,7 +4708,8 @@
             "normalizedPath": "/contracts/create-capability",
             "normalizedKey": "GET /contracts/create-capability",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
           }
         ],
@@ -4549,6 +4818,7 @@
             "normalizedPath": "/contracts/lifecycle-ledger",
             "normalizedKey": "GET /contracts/lifecycle-ledger",
             "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
               "apps/web-admin/src/pages/contracts/ContractListPage.vue"
             ]
           }
@@ -5279,14 +5549,12 @@
             "wrapper": "downloadPrivateFileByTicket",
             "method": "GET",
             "ticketField": "downloadUrl",
-            "sourceLine": 5709,
+            "sourceLine": 5704,
             "productionConsumers": [
               "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
               "apps/web-admin/src/components/files/PrivatePdfActions.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
               "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
               "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
               "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
@@ -5331,9 +5599,7 @@
               "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
               "apps/web-admin/src/components/files/PrivatePdfActions.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
               "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
               "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
               "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
@@ -5349,9 +5615,6 @@
               "apps/web-admin/src/components/files/PrivatePdfActions.vue",
               "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
               "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
               "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
@@ -9043,9 +9306,9 @@
             "normalizedKey": "GET /projects",
             "productionConsumers": [
               "apps/web-admin/src/components/ContractRelationshipLedger.vue",
+              "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
               "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
               "apps/web-admin/src/pages/contracts/ContractListPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
               "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
               "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
               "apps/web-admin/src/pages/home/HomePage.vue",
@@ -9566,20 +9829,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "listContractTakeovers",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers",
-            "normalizedKey": "GET /projects/:param/contract-takeovers",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9613,20 +9865,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "getContractTakeover",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/:param",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9660,20 +9901,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "downloadContractTakeoverDetailExport",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/detail-export",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/:param/detail-export",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9704,23 +9934,12 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "classificationSource": "registry_override",
+      "classificationReason": "historical_contract_takeover_external_workbench",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "getContractTakeoverHandover",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/handover",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/:param/handover",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9754,20 +9973,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "fetchContractTaxFactRevisions",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/:param/tax-fact-revisions",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9801,22 +10009,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "fetchContractTakeoverProjectCapability",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/capability",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/capability",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-              "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9844,20 +10039,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "listHistoricalCompanyEntityCandidates",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/company-entity-candidates",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/company-entity-candidates",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9885,20 +10069,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "listContractTakeoverImportBatches",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-batches",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/import-batches",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9926,20 +10099,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "downloadContractTakeoverImportTemplate",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-template",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/import-template",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -9973,20 +10135,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "downloadContractTakeoverLedgerExport",
-            "method": "GET",
-            "normalizedPath": "/projects/:param/contract-takeovers/ledger-export",
-            "normalizedKey": "GET /projects/:param/contract-takeovers/ledger-export",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -10703,6 +10854,8 @@
             "normalizedKey": "GET /projects/:param/operating-profile",
             "productionConsumers": [
               "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
               "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
               "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
               "apps/web-admin/src/pages/projects/components/ProjectOperatingProfilePanel.vue"
@@ -11805,13 +11958,14 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "fetchContractCreateProjects",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "listSimpleContractProjects",
             "method": "GET",
             "normalizedPath": "/projects/contract-create-options",
             "normalizedKey": "GET /projects/contract-create-options",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
           }
         ],
@@ -13687,8 +13841,7 @@
             "normalizedPath": "/standard-clauses",
             "normalizedKey": "GET /standard-clauses",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contract-templates/StandardClauseReadonlyPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractClausesSection.vue"
+              "apps/web-admin/src/pages/contract-templates/StandardClauseReadonlyPage.vue"
             ]
           }
         ],
@@ -14943,20 +15096,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "updateContractTakeover",
-            "method": "PATCH",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param",
-            "normalizedKey": "PATCH /projects/:param/contract-takeovers/:param",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -14984,20 +15126,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "updateContractTaxFactRevision",
-            "method": "PATCH",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param",
-            "normalizedKey": "PATCH /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -15025,20 +15156,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "reviewContractTakeoverImportBatch",
-            "method": "PATCH",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-batches/:param/review-result",
-            "normalizedKey": "PATCH /projects/:param/contract-takeovers/import-batches/:param/review-result",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -16411,6 +16531,107 @@
             "normalizedKey": "POST /approval-progress/:param/remind",
             "productionConsumers": [
               "apps/web-admin/src/components/ApprovalProgressPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/archives/contracts/:contractId/bundle/download",
+      "normalizedKey": "POST /archives/contracts/:param/bundle/download",
+      "controller": "ArchiveController",
+      "handler": "downloadContractBundle",
+      "sourceFile": "services/api/src/archive/archive.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+            "wrapper": "downloadContractArchiveBundle",
+            "method": "POST",
+            "normalizedPath": "/archives/contracts/:param/bundle/download",
+            "normalizedKey": "POST /archives/contracts/:param/bundle/download",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/archives/projects/:projectId/bundle/download",
+      "normalizedKey": "POST /archives/projects/:param/bundle/download",
+      "controller": "ArchiveController",
+      "handler": "downloadProjectBundle",
+      "sourceFile": "services/api/src/archive/archive.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "contract_director",
+        "contract_staff",
+        "deputy_general_manager",
+        "finance_director",
+        "finance_staff",
+        "general_manager",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+            "wrapper": "downloadProjectArchiveBundle",
+            "method": "POST",
+            "normalizedPath": "/archives/projects/:param/bundle/download",
+            "normalizedKey": "POST /archives/projects/:param/bundle/download",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
             ]
           }
         ],
@@ -18127,26 +18348,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeContractBillRemainderCancellation",
-            "method": "POST",
-            "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
-            "normalizedKey": "POST /contract-bills/:param/rows/:param/remainder-cancellation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18294,26 +18504,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "retryContractDocument",
-            "method": "POST",
-            "normalizedPath": "/contract-documents/:param/retry",
-            "normalizedKey": "POST /contract-documents/:param/retry",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18335,26 +18534,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "previewContractDraftBillExcelImport",
-            "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/bills/:param/import-preview",
-            "normalizedKey": "POST /contract-drafts/:param/bills/:param/import-preview",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18376,26 +18564,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "acquireContractDraftEditLease",
-            "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/edit-lease",
-            "normalizedKey": "POST /contract-drafts/:param/edit-lease",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18417,26 +18594,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "heartbeatContractDraftEditLease",
-            "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/edit-lease/heartbeat",
-            "normalizedKey": "POST /contract-drafts/:param/edit-lease/heartbeat",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18458,26 +18624,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "takeOverContractDraftEditLease",
-            "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/edit-lease/takeover",
-            "normalizedKey": "POST /contract-drafts/:param/edit-lease/takeover",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18499,31 +18654,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "uploadContractWorkbenchPrivateFile",
-            "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/files",
-            "normalizedKey": "POST /contract-drafts/:param/files",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -18545,6 +18684,36 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
+      "consumerEvidence": {
+        "webApiWrappers": [],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/rich-body/generate",
+      "normalizedKey": "POST /contract-drafts/:param/rich-body/generate",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "generateRichBody",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
       "usage": "page",
       "classificationSource": "production_web_evidence",
       "classificationReason": null,
@@ -18552,14 +18721,178 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "queueContractDraftPreview",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "generateRichBody",
             "method": "POST",
-            "normalizedPath": "/contract-drafts/:param/preview-generation",
-            "normalizedKey": "POST /contract-drafts/:param/preview-generation",
+            "normalizedPath": "/contract-drafts/:param/rich-body/generate",
+            "normalizedKey": "POST /contract-drafts/:param/rich-body/generate",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/rich-body/pdf",
+      "normalizedKey": "POST /contract-drafts/:param/rich-body/pdf",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "generateRichBodyPdf",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "generateRichBodyPdf",
+            "method": "POST",
+            "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
+            "normalizedKey": "POST /contract-drafts/:param/rich-body/pdf",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/bill/export-xlsx",
+      "normalizedKey": "POST /contract-drafts/:param/simple/bill/export-xlsx",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "exportBill",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "exportSimpleBillXlsx",
+            "method": "POST",
+            "normalizedPath": "/contract-drafts/:param/simple/bill/export-xlsx",
+            "normalizedKey": "POST /contract-drafts/:param/simple/bill/export-xlsx",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/bill/import-xlsx",
+      "normalizedKey": "POST /contract-drafts/:param/simple/bill/import-xlsx",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "importBill",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "importSimpleBillXlsx",
+            "method": "POST",
+            "normalizedPath": "/contract-drafts/:param/simple/bill/import-xlsx",
+            "normalizedKey": "POST /contract-drafts/:param/simple/bill/import-xlsx",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/:contractVersionId/simple/files",
+      "normalizedKey": "POST /contract-drafts/:param/simple/files",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "upload",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "uploadSimpleContractFile",
+            "method": "POST",
+            "normalizedPath": "/contract-drafts/:param/simple/files",
+            "normalizedKey": "POST /contract-drafts/:param/simple/files",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
           }
         ],
@@ -18594,13 +18927,54 @@
       "consumerEvidence": {
         "webApiWrappers": [
           {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "submitContractDraft",
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "submitRichContractForApproval",
             "method": "POST",
             "normalizedPath": "/contract-drafts/:param/submission",
             "normalizedKey": "POST /contract-drafts/:param/submission",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-drafts/simple",
+      "normalizedKey": "POST /contract-drafts/simple",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "create",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "createSimpleContractDraft",
+            "method": "POST",
+            "normalizedPath": "/contract-drafts/simple",
+            "normalizedKey": "POST /contract-drafts/simple",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
           }
         ],
@@ -19544,6 +19918,469 @@
     },
     {
       "method": "POST",
+      "path": "/contract-rich-templates/:templateKey/preview-pdf",
+      "normalizedKey": "POST /contract-rich-templates/:param/preview-pdf",
+      "controller": "ContractRichTemplateController",
+      "handler": "preview",
+      "sourceFile": "services/api/src/contract-html-document/contract-rich-template.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+            "wrapper": "previewContractRichTemplate",
+            "method": "POST",
+            "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
+            "normalizedKey": "POST /contract-rich-templates/:param/preview-pdf",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-rich-templates/:templateKey/reset",
+      "normalizedKey": "POST /contract-rich-templates/:param/reset",
+      "controller": "ContractRichTemplateController",
+      "handler": "reset",
+      "sourceFile": "services/api/src/contract-html-document/contract-rich-template.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+            "wrapper": "resetContractRichTemplate",
+            "method": "POST",
+            "normalizedPath": "/contract-rich-templates/:param/reset",
+            "normalizedKey": "POST /contract-rich-templates/:param/reset",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple",
+      "normalizedKey": "POST /contract-takeovers/simple",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "create",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "createSimpleTakeover",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple",
+            "normalizedKey": "POST /contract-takeovers/simple",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/approve-review",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "approveReview",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.archive.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "approveSimpleTakeoverReview",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/approve-review",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/bill/export-xlsx",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/bill/export-xlsx",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "exportBill",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "contract_director",
+        "contract_staff",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "exportSimpleTakeoverBill",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/bill/export-xlsx",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/bill/export-xlsx",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/bill/import-xlsx",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/bill/import-xlsx",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "importBill",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "importSimpleTakeoverBill",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/bill/import-xlsx",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/bill/import-xlsx",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/files",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/files",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "uploadFile",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "uploadSimpleTakeoverSignedScan",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/files",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/files",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/finance-confirm",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "financeConfirm",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.takeover.finance_facts.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "confirmSimpleTakeoverFinance",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/finance-confirm",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/finance-reject",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "financeReject",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.takeover.finance_facts.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "rejectSimpleTakeoverFinance",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/finance-reject",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/reject-review",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/reject-review",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "rejectReview",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.archive.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "rejectSimpleTakeoverReview",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/reject-review",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/reject-review",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/submit-review",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/submit-review",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "submitReview",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "submitSimpleTakeoverReview",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/submit-review",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/submit-review",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/contract-template-versions/:versionId/clone",
       "normalizedKey": "POST /contract-template-versions/:param/clone",
       "controller": "ContractTemplateController",
@@ -19783,26 +20620,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "confirmContractBillTransitions",
-            "method": "POST",
-            "normalizedPath": "/contract-versions/:param/bill-transitions/confirm",
-            "normalizedKey": "POST /contract-versions/:param/bill-transitions/confirm",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -19854,26 +20680,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "transferContractDraft",
-            "method": "POST",
-            "normalizedPath": "/contract-workbench/:param/transfer",
-            "normalizedKey": "POST /contract-workbench/:param/transfer",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -19985,26 +20800,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "queueContractDocument",
-            "method": "POST",
-            "normalizedPath": "/contract-workbench/:param/documents",
-            "normalizedKey": "POST /contract-workbench/:param/documents",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20116,26 +20920,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "confirmContractSettlementMode",
-            "method": "POST",
-            "normalizedPath": "/contract-workbench/:param/settlement-mode/confirm",
-            "normalizedKey": "POST /contract-workbench/:param/settlement-mode/confirm",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20157,26 +20950,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "applyContractTypeChange",
-            "method": "POST",
-            "normalizedPath": "/contract-workbench/:param/type-change",
-            "normalizedKey": "POST /contract-workbench/:param/type-change",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20198,26 +20980,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "previewContractTypeChange",
-            "method": "POST",
-            "normalizedPath": "/contract-workbench/:param/type-change-preview",
-            "normalizedKey": "POST /contract-workbench/:param/type-change-preview",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20239,26 +21010,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "createWorkbenchDraft",
-            "method": "POST",
-            "normalizedPath": "/contracts",
-            "normalizedKey": "POST /contracts",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20288,12 +21048,12 @@
         "webApiWrappers": [
           {
             "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "executeAbandonContractDraftAction",
+            "wrapper": "abandonContractDraft",
             "method": "POST",
             "normalizedPath": "/contracts/:param/abandonment",
             "normalizedKey": "POST /contracts/:param/abandonment",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue"
             ]
           }
         ],
@@ -20627,26 +21387,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "setContractAuthorization",
-            "method": "POST",
-            "normalizedPath": "/contracts/:param/authorizations",
-            "normalizedKey": "POST /contracts/:param/authorizations",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20799,26 +21548,15 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "uploadCounterpartySignedFiles",
-            "method": "POST",
-            "normalizedPath": "/contracts/:param/formal-files/counterparty",
-            "normalizedKey": "POST /contracts/:param/formal-files/counterparty",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -20840,26 +21578,15 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "confirmCounterpartySignedFile",
-            "method": "POST",
-            "normalizedPath": "/contracts/:param/formal-files/counterparty/confirmation",
-            "normalizedKey": "POST /contracts/:param/formal-files/counterparty/confirmation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -21219,8 +21946,7 @@
             "normalizedPath": "/contracts/:param/signed-archive",
             "normalizedKey": "POST /contracts/:param/signed-archive",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
-              "apps/web-admin/src/pages/contracts/workbench/use-direct-contract-registration.ts"
+              "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
             ]
           }
         ],
@@ -22759,8 +23485,6 @@
             "productionConsumers": [
               "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
               "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
               "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
               "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
@@ -22776,9 +23500,7 @@
               "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
               "apps/web-admin/src/components/files/PrivatePdfActions.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
               "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-              "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
               "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
               "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
@@ -28320,20 +29042,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "createContractTakeover",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers",
-            "normalizedKey": "POST /projects/:param/contract-takeovers",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28361,20 +29072,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "abandonContractTakeover",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/abandonment",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/abandonment",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28402,20 +29102,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "confirmContractTakeoverChangeBaseline",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/change-baseline-confirmation",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/change-baseline-confirmation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28443,20 +29132,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "submitContractTakeoverCompanyEntityCorrection",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/company-entity-corrections",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/company-entity-corrections",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28484,20 +29162,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "reviewContractTakeoverCompanyEntityCorrection",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28555,20 +29222,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "confirmContractTakeoverContractSide",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/contract-side/confirmation",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28596,20 +29252,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "withdrawContractTakeoverContractSideConfirmation",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28637,20 +29282,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "submitContractTakeoverCorrection",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/corrections",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/corrections",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28678,20 +29312,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "reviewContractTakeoverCorrection",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/corrections/:param/review",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/corrections/:param/review",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28719,20 +29342,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "attachContractTakeoverEvidenceFile",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/evidence-files",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/evidence-files",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28760,20 +29372,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "confirmContractTakeoverFinanceSide",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/finance-side/confirmation",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28801,20 +29402,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "withdrawContractTakeoverFinanceSideConfirmation",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28839,23 +29429,12 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "classificationSource": "registry_override",
+      "classificationReason": "historical_contract_takeover_external_workbench",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "returnContractTakeoverForFinanceSupplement",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/finance-supplement-return",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/finance-supplement-return",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28883,20 +29462,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "attachHistoricalPaymentVoucher",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/payment-evidence-files",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/payment-evidence-files",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28924,20 +29492,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "submitContractTakeoverReview",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/review-submission",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/review-submission",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -28965,20 +29522,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "returnContractTakeoverForSupplement",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/supplement-return",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/supplement-return",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29006,20 +29552,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "createContractTaxFactRevision",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29047,20 +29582,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "abandonContractTaxFactRevision",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29088,20 +29612,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "confirmContractTaxFactRevision",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29129,20 +29642,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "reviewContractTaxFactRevisionByFinance",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29170,20 +29672,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-            "wrapper": "submitContractTaxFactRevisionForFinanceReview",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29211,21 +29702,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "uploadContractTakeoverPrivateFile",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/files",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/files",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-              "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29253,20 +29732,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "applyContractTakeoverBatchAbandonment",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29294,20 +29762,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "previewContractTakeoverBatchAbandonment",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29335,20 +29792,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "createContractTakeoverDraftsFromImport",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-drafts",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/import-drafts",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29376,20 +29822,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "precheckContractTakeoverImport",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/import-precheck",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/import-precheck",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29417,20 +29852,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "applyContractTakeoverExcelImport",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/imports/apply",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/imports/apply",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -29458,20 +29882,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "previewContractTakeoverExcelImport",
-            "method": "POST",
-            "normalizedPath": "/projects/:param/contract-takeovers/imports/preview",
-            "normalizedKey": "POST /projects/:param/contract-takeovers/imports/preview",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -36208,6 +36621,121 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
+      "consumerEvidence": {
+        "webApiWrappers": [],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId/rich-body",
+      "normalizedKey": "PUT /contract-drafts/:param/rich-body",
+      "controller": "ContractHtmlDocumentController",
+      "handler": "saveRichBody",
+      "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "saveRichBody",
+            "method": "PUT",
+            "normalizedPath": "/contract-drafts/:param/rich-body",
+            "normalizedKey": "PUT /contract-drafts/:param/rich-body",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-drafts/:contractVersionId/simple",
+      "normalizedKey": "PUT /contract-drafts/:param/simple",
+      "controller": "ContractSimpleWorkbenchController",
+      "handler": "save",
+      "sourceFile": "services/api/src/contract-html-document/contract-simple-workbench.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": true,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+            "wrapper": "saveSimpleContractWorkbench",
+            "method": "PUT",
+            "normalizedPath": "/contract-drafts/:param/simple",
+            "normalizedKey": "PUT /contract-drafts/:param/simple",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-rich-templates/:templateKey",
+      "normalizedKey": "PUT /contract-rich-templates/:param",
+      "controller": "ContractRichTemplateController",
+      "handler": "publish",
+      "sourceFile": "services/api/src/contract-html-document/contract-rich-template.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
       "usage": "page",
       "classificationSource": "production_web_evidence",
       "classificationReason": null,
@@ -36216,12 +36744,53 @@
         "webApiWrappers": [
           {
             "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "saveContractDraftAggregate",
+            "wrapper": "publishContractRichTemplate",
             "method": "PUT",
-            "normalizedPath": "/contract-drafts/:param",
-            "normalizedKey": "PUT /contract-drafts/:param",
+            "normalizedPath": "/contract-rich-templates/:param",
+            "normalizedKey": "PUT /contract-rich-templates/:param",
             "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts"
+              "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "PUT",
+      "path": "/contract-takeovers/simple/:takeoverId",
+      "normalizedKey": "PUT /contract-takeovers/simple/:param",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "save",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "saveSimpleTakeover",
+            "method": "PUT",
+            "normalizedPath": "/contract-takeovers/simple/:param",
+            "normalizedKey": "PUT /contract-takeovers/simple/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
             ]
           }
         ],
@@ -36249,26 +36818,15 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "internal_task",
+      "classificationSource": "registry_override",
+      "classificationReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover",
+      "consumerSurface": "operator_endpoint",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-            "wrapper": "saveContractBillTransitions",
-            "method": "PUT",
-            "normalizedPath": "/contract-versions/:param/bill-transitions",
-            "normalizedKey": "PUT /contract-versions/:param/bill-transitions",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": null
+        "manualSurfaceReason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -36293,20 +36851,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "saveContractTakeoverContractSide",
-            "method": "PUT",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/contract-side",
-            "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/contract-side",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -36334,20 +36881,9 @@
       "usage": "external_takeover",
       "classificationSource": "registry_override",
       "classificationReason": "historical_contract_takeover_external_workbench",
-      "consumerSurface": "web_api_wrapper",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "saveContractTakeoverFinanceSide",
-            "method": "PUT",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/finance-side",
-            "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/finance-side",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null
@@ -36372,23 +36908,12 @@
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "page",
-      "classificationSource": "production_web_evidence",
-      "classificationReason": null,
-      "consumerSurface": "web_api_wrapper",
+      "usage": "external_takeover",
+      "classificationSource": "registry_override",
+      "classificationReason": "historical_contract_takeover_external_workbench",
+      "consumerSurface": "none",
       "consumerEvidence": {
-        "webApiWrappers": [
-          {
-            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-            "wrapper": "saveContractTakeoverHandover",
-            "method": "PUT",
-            "normalizedPath": "/projects/:param/contract-takeovers/:param/handover",
-            "normalizedKey": "PUT /projects/:param/contract-takeovers/:param/handover",
-            "productionConsumers": [
-              "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-            ]
-          }
-        ],
+        "webApiWrappers": [],
         "authStore": [],
         "ticketFollowups": [],
         "manualSurfaceReason": null

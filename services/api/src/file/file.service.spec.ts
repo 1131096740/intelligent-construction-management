@@ -8559,6 +8559,7 @@ describe("FileService", () => {
   it("reads a private file through a short-lived ticket and records download audit", async () => {
     const buffer = Buffer.from("private-file");
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -8816,6 +8817,7 @@ describe("FileService", () => {
       contentSha256: createHash("sha256").update(buffer).digest("hex")
     };
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: { findUnique: jest.fn().mockResolvedValue(file) },
       contractFormalFile: { findFirst: jest.fn().mockResolvedValue({
@@ -8884,6 +8886,7 @@ describe("FileService", () => {
     const expectedHash = "0".repeat(64);
     const actualHash = createHash("sha256").update("tampered-file").digest("hex");
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -8952,6 +8955,7 @@ describe("FileService", () => {
     ["non-hex", "g".repeat(64)]
   ])("rejects a non-null malformed stored content hash: %s", async (_caseName, contentSha256) => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9013,6 +9017,7 @@ describe("FileService", () => {
 
   it("keeps historical files without a content hash readable", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9060,6 +9065,7 @@ describe("FileService", () => {
 
   it("rejects an inactive ticket file before storage read or download success audit", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9205,6 +9211,7 @@ describe("FileService", () => {
 
   it("returns a business message when private storage cannot read a ticket file", async () => {
     const tx = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, mustChangePassword: false }) },
       contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
       fileObject: {
         findUnique: jest.fn().mockResolvedValue({
@@ -9276,4 +9283,91 @@ describe("FileService", () => {
     expect(storage.read).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
+
+  it.each(["image/jpeg", "image/png", "image/webp"])(
+    "allows previewing confirmed contract archive %s scan images for management and project_manager while denying super_admin (P1-5)",
+    async (mimeType) => {
+      const makeService = (roleKey: string) => {
+        const tx = {
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "archive-scan-1",
+              bucket: "private-local",
+              objectKey: "uploads/archive-scan-1.jpg",
+              originalName: "合同盖章页.jpg",
+              mimeType,
+              sizeBytes: 2048,
+              uploadedByUserId: "staff-1",
+              storageStatus: "active",
+              contentSha256: null
+            })
+          },
+          projectOwnerContract: { findFirst: jest.fn().mockResolvedValue(null) },
+          contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) },
+          contractArchiveFile: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "caf-1",
+              contractVersionId: "version-1",
+              fileId: "archive-scan-1",
+              status: "confirmed",
+              archiveProtocolVersion: 1
+            })
+          },
+          contractVersion: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "version-1",
+              contractId: "contract-1"
+            })
+          },
+          contract: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "contract-1",
+              projectId: "project-1"
+            })
+          },
+          settlementArchiveFile: { findFirst: jest.fn().mockResolvedValue(null) },
+          paymentExecution: { findFirst: jest.fn().mockResolvedValue(null) },
+          pdfDocument: { findFirst: jest.fn().mockResolvedValue(null) },
+          userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue([{ positionKey: roleKey }])
+          },
+          auditLog: { create: jest.fn() }
+        };
+        const prisma = {
+          $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) =>
+            callback(legacyFileTransaction(tx))
+          )
+        } as unknown as PrismaService;
+        return new FileService(
+          prisma,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+      };
+
+      const ticket = await makeService("project_manager").createDownloadTicket("archive-scan-1", {
+        actorUserId: "pm-1",
+        downloadReason: "合同归档图片预览",
+        accessMode: "preview"
+      });
+      expect(ticket.downloadUrl).toContain("accessMode=preview");
+
+      const chairmanTicket = await makeService("chairman").createDownloadTicket("archive-scan-1", {
+        actorUserId: "chairman-1",
+        downloadReason: "董事长查阅合同归档",
+        accessMode: "download"
+      });
+      expect(chairmanTicket.downloadUrl).toContain("archive-scan-1");
+
+      await expect(
+        makeService("super_admin").createDownloadTicket("archive-scan-1", {
+          actorUserId: "admin-1",
+          downloadReason: "管理员尝试下载",
+          accessMode: "download"
+        })
+      ).rejects.toThrow("当前账号无权下载该资料");
+    }
+  );
 });

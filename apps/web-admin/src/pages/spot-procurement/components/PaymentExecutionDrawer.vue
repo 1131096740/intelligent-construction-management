@@ -258,7 +258,11 @@ function setInnerInputLabel(
           :options="channelOptions"
           :disabled="locked"
         /></label>
-        <slot v-if="!locked" name="funding" :paid-at="form.paidAt" />
+        <slot
+          v-if="!locked"
+          name="funding"
+          :paid-at="form.paidAt"
+        />
         <label v-if="!locked"><span>{{ voucherLabel }}</span><t-upload
           v-model="voucherFiles"
           theme="file-flow"

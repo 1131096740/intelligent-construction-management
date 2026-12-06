@@ -1,3 +1,4 @@
+import { CONTRACT_RICH_BODY_OBJECT_ROOT } from "./contract-rich-body-file";
 import { ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { readFileBindingCatalog, registeredPaymentInstalled as registeredPaymentVoucherInstalled } from "../database/registered-payment-catalog";
@@ -407,7 +408,7 @@ export async function nonReceiptBusinessFileBindingIds(
         SELECT x."id"
         FROM "FileObject" x
         JOIN candidates c ON c."id" = x."id"
-        WHERE x."supersedesFileObjectId" IS NOT NULL
+        WHERE x."supersedesFileObjectId" IS NOT NULL OR starts_with(x."objectKey", ${CONTRACT_RICH_BODY_OBJECT_ROOT})
         UNION ALL
         SELECT x."supersedesFileObjectId"
         FROM "FileObject" x

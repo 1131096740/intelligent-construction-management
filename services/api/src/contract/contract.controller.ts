@@ -113,7 +113,7 @@ export class ContractController {
       this.dutyNotifications?.notificationStatus(versionId,user.id)??[],
       this.workCompletionNotifications?.notificationStatusForVersion(versionId,user.id)??[]
     ]);
-    return {notices:[...versionNotices,...completionNotices]};
+    return {notices:[...versionNotices,...completionNotices],configured:this.dutyNotifications?.isConfigured()??false};
   }
 
   @Post(":contractVersionId/duty-sms/retry")
@@ -358,13 +358,11 @@ export class ContractController {
     @Query() query?: Record<string, string | string[] | undefined>,
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
-    const result = query === undefined
-      ? await this.contractRead.exportLedger(
-          await this.projectVisibility.visibleProjectIds(user.id),
-          user.id
-        )
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(user.id);
+    const result = query === undefined && protocol === undefined
+      ? await this.contractRead.exportLedger(visibleProjectIds, user.id)
       : await this.contractRead.exportLedger(
-          await this.projectVisibility.visibleProjectIds(user.id),
+          visibleProjectIds,
           user.id,
           query,
           protocol

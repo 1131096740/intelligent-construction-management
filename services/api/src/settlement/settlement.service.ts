@@ -1,4 +1,5 @@
 import { contractTaxForNewSettlement, readOrdinaryContractTaxFact } from "../contract/contract-effective-tax.service";
+import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
 import { finalApprovalEvidence } from "../approval/approval-evidence";
 import { assertTakeoverContinuationAllowed } from "../contract-takeover/contract-takeover-handover";
 import { assertSettlementApplicant } from "./settlement-applicant";
@@ -259,6 +260,7 @@ interface SettlementLineClient {
         taxInclusiveAmountCents: true;
         isProvisional: true;
         pricingFactStatus: true;
+        numericProtocolVersion?: true;
       };
     }): Promise<
       Array<{
@@ -272,6 +274,7 @@ interface SettlementLineClient {
         taxInclusiveAmountCents: bigint | null;
         isProvisional: boolean;
         pricingFactStatus: string;
+        numericProtocolVersion?: number | null;
       }>
     >;
   };
@@ -781,12 +784,15 @@ export class SettlementService {
       const blocker = settlementSubmissionBlocker(row, {
         invoiceType: version.invoiceType,
         taxFactStatus: version.taxFactStatus,
+        numericProtocolVersion: version.numericProtocolVersion,
         remedyPath: `/合同工作台/${version.contractId}`
       });
       if (!blocker) {
         return canonicalSettlementLine(
           line,
-          row,
+          version.invoiceType === "none" || version.numericProtocolVersion === 2
+            ? { ...row, numericProtocolVersion: 2 }
+            : row,
           this.sortOrder(line.sortOrder, index)
         );
       }
@@ -829,7 +835,8 @@ export class SettlementService {
   private async normalizeSettlementLines(
     tx: unknown,
     contractVersionId: string,
-    lines: CreateSettlementLineDto[] | undefined
+    lines: CreateSettlementLineDto[] | undefined,
+    allowZeroTaxRate = false
   ): Promise<NormalizedSettlementLine[]> {
     if (!lines?.length) return [];
 
@@ -850,9 +857,12 @@ export class SettlementService {
       const rowId = line.sourceType === "contract_bill_row"
         ? this.requiredText(line.contractBillRowId, "合同清单项")
         : null;
+      const sourceRow = rowId ? contractBillRows.get(rowId) : undefined;
       return canonicalSettlementLine(
         line,
-        rowId ? contractBillRows.get(rowId) : undefined,
+        sourceRow && allowZeroTaxRate
+          ? { ...sourceRow, numericProtocolVersion: 2 }
+          : sourceRow,
         this.sortOrder(line.sortOrder, index)
       );
     });
@@ -885,7 +895,8 @@ export class SettlementService {
         taxRate: true,
         taxInclusiveAmountCents: true,
         isProvisional: true,
-        pricingFactStatus: true
+        pricingFactStatus: true,
+        numericProtocolVersion: true
       }
     });
     const billById = new Map(bills.map((bill) => [bill.id, bill]));
@@ -941,12 +952,18 @@ export class SettlementService {
         remedyPath
       });
     }
-    if (
-      !["frozen", "confirmed"].includes(version.taxFactStatus) ||
-      version.defaultTaxRatePercent === null ||
-      (version.defaultTaxRatePercent !== undefined &&
-        version.defaultTaxRatePercent.lessThanOrEqualTo(0))
-    ) {
+    const allowsZeroTaxRate =
+      version.invoiceType === "none" || version.numericProtocolVersion === 2;
+    const taxFactsConfirmed = ["frozen", "confirmed"].includes(version.taxFactStatus);
+    const multipleRateContract = version.taxMode === "multiple_rate";
+    const defaultRateInvalid =
+      !multipleRateContract &&
+      (version.defaultTaxRatePercent === null ||
+        (version.defaultTaxRatePercent !== undefined &&
+          (allowsZeroTaxRate
+            ? version.defaultTaxRatePercent.lessThan(0)
+            : version.defaultTaxRatePercent.lessThanOrEqualTo(0))));
+    if (!taxFactsConfirmed || defaultRateInvalid) {
       this.throwSubmissionBlocker({
         code: "missing_tax_rate",
         contractBillRowId: null,
@@ -972,6 +989,7 @@ export class SettlementService {
       const blocker = settlementSubmissionBlocker(row, {
         invoiceType: version.invoiceType,
         taxFactStatus: version.taxFactStatus,
+        numericProtocolVersion: version.numericProtocolVersion,
         remedyPath
       });
       if (blocker) {
@@ -1477,7 +1495,8 @@ export class SettlementService {
     const settlementLines = await this.normalizeSettlementLines(
       tx,
       version.id,
-      input.settlementLines
+      input.settlementLines,
+      version.invoiceType === "none" || version.numericProtocolVersion === 2
     );
     await this.assertNegativeAdjustmentSources(tx, version.contractId, settlementLines);
 
@@ -3210,8 +3229,51 @@ export class SettlementService {
     confirmationPassword: string | undefined,
     downloadReason: string | undefined
   ) {
-    if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
-    return this.approvalForms.renderForDownload("settlement", settlementId, actorUserId, confirmationPassword, downloadReason);
+    const round = this.prisma && await this.pendingApprovalPdfRound(this.prisma, settlementId);
+    if (!round) {
+      if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
+      return this.approvalForms.renderForDownload("settlement", settlementId, actorUserId, confirmationPassword, downloadReason);
+    }
+    if (!this.auth || !this.files || !this.prisma) throw new BadRequestException("结算单下载服务暂不可用");
+    if (!confirmationPassword?.trim() || !downloadReason?.trim()) throw new BadRequestException("请填写当前密码和下载原因");
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    await this.files.assertCanViewApprovalFlow("settlement", settlementId, actorUserId);
+    const input = await this.prisma.$transaction(async (tx) => {
+      const current = await this.pendingApprovalPdfRound(tx, settlementId);
+      if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {
+        throw new ConflictException("结算审批进度已变化，请刷新后重新下载");
+      }
+      return this.loadSettlementDocumentInput(tx, settlementId);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const downloader = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+    const buffer = await watermarkApprovalPdf(await renderSettlementArchivePdf({ ...input, approvalPreview: true }), [
+      "建工智管", "审批未完成，仅供查看", `下载人：${downloader?.name ?? "下载人未读取"}`, new Date().toISOString()
+    ]);
+    const current = await this.pendingApprovalPdfRound(this.prisma, settlementId);
+    if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {
+      throw new ConflictException("结算审批进度已变化，请刷新后重新下载");
+    }
+    await this.audit.record(this.prisma, {
+      actorUserId, action: "approval.form.download", businessType: "settlement", businessId: settlementId,
+      metadata: { approvalInstanceId: round.id, businessCode: input.settlementCode, downloadReason: downloadReason.trim(), incomplete: true }
+    });
+    return { buffer, fileName: `审批未完成-${input.settlementCode}-结算审批单.pdf` };
+  }
+
+  async canDownloadPendingApprovalPdf(settlementId: string, actorUserId: string) {
+    if (!this.prisma || !this.auth || !this.files || !await this.pendingApprovalPdfRound(this.prisma, settlementId)) return false;
+    return this.files.canViewApprovalFlow("settlement", settlementId, actorUserId);
+  }
+
+  private async pendingApprovalPdfRound(tx: Prisma.TransactionClient, settlementId: string) {
+    const settlement = await tx.settlement.findUnique({ where: { id: settlementId }, select: { status: true } });
+    if (!settlement || !["in_approval", "approval_pending"].includes(settlement.status)) return null;
+    const instance = await tx.approvalInstance.findFirst({
+      where: { businessType: "settlement", businessId: settlementId, flowType: "settlement.approve" },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: { id: true, status: true, updatedAt: true }
+    });
+    return instance && ["in_progress", "approval_pending"].includes(instance.status) ? instance : null;
   }
 
   private async loadSettlementDocumentInput(
@@ -3803,13 +3865,19 @@ function settlementDocumentUnitPrices(
 }
 
 function settlementInvoiceTypeLabel(value: string | null): string {
+  if (value === "none") return "无票";
   return value === "vat_general" || value === "vat_special"
     ? contractInvoiceTypeLabel(value as ContractInvoiceType)
     : "—";
 }
 
 function assertSettlementDocumentTaxFacts(invoiceType: string | null, taxMode: string | null) {
-  if (invoiceType !== null && invoiceType !== "vat_general" && invoiceType !== "vat_special") {
+  if (
+    invoiceType !== null &&
+    invoiceType !== "vat_general" &&
+    invoiceType !== "vat_special" &&
+    invoiceType !== "none"
+  ) {
     throw new BadRequestException("结算单税务事实不完整，不能生成业务制品");
   }
   if (taxMode !== null && taxMode !== "single_rate" && taxMode !== "multiple_rate") {

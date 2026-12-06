@@ -751,6 +751,15 @@ export class PermissionGuard implements CanActivate {
       );
     }
 
+    const takeoverIdFromParams = request.params?.takeoverId;
+    if (takeoverIdFromParams && !request.params?.projectId) {
+      const takeover = await this.prisma.contractTakeover.findUnique({
+        where: { id: takeoverIdFromParams },
+        select: { projectId: true }
+      });
+      return takeover?.projectId;
+    }
+
     const generatedDocumentId = request.params?.documentId;
     if (generatedDocumentId) {
       return this.extractProjectIdFromContractGeneratedDocument(

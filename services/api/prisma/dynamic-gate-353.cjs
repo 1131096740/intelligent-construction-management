@@ -76,5 +76,33 @@ function matchesBaseline354(baseline) {
     baseline.terminalMigration==='20261130010000_registered_payment_voucher_runtime_v2'&&
     baseline.terminalMigrationChecksum==='24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3';
 }
+function commandFor355(groupId,sha,shard) {
+  return commandFor354(groupId,sha,shard);
+}
+function unadmittedGroups355(groups) {
+  return unadmittedGroups354(groups);
+}
+function matchesBaseline355(baseline) {
+  return baseline?.expectedDirectoryCount===355&&
+    baseline.terminalMigration==='20261206000000_contract_rich_html_pdf_archive_v1'&&
+    baseline.terminalMigrationChecksum==='f632e7fbb09a21e8a1255707a03a799c43aec87e7194f82a914f56fbbc9dbf0e';
+}
+function commandFor356(groupId,sha,shard) {
+  if(!shard && groupId==='contract_simple_takeover') {
+    return ['services/api/prisma/run-contract-simple-takeover-356.sh',sha];
+  }
+  return commandFor355(groupId,sha,shard);
+}
+function unadmittedGroups356(groups) {
+  return groups.filter(group=>group.ciExecution!=='manual-only'&&
+    !commandFor356(group.id,undefined,group.pol113Pol115Shard)).map(group=>group.id);
+}
+function matchesBaseline356(baseline) {
+  return baseline?.expectedDirectoryCount===356&&
+    baseline.terminalMigration==='20261206200000_contract_invoice_type_none'&&
+    baseline.terminalMigrationChecksum==='a67db774d75218a7014b131e2bc3ab1c1e0d708c790a6ac57fd78e38e3bd4e77';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
-  commandFor354,unadmittedGroups354,matchesBaseline354};
+  commandFor354,unadmittedGroups354,matchesBaseline354,
+  commandFor355,unadmittedGroups355,matchesBaseline355,
+  commandFor356,unadmittedGroups356,matchesBaseline356};

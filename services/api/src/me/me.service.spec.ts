@@ -758,9 +758,13 @@ describe("MeService", () => {
       expect.objectContaining({ key: "supplement", title: "待补资料", count: 1 })
     ]);
     const blockedCall = prisma.contractTakeover.findMany.mock.calls.find(
-      ([input]) => Boolean(input.where.OR)
+      ([input]) => input.where.historicalBalanceConfirmedAt === null
     );
+    expect(blockedCall?.[0].where.takeoverStatus.in).toEqual(["confirmed"]);
     expect(blockedCall?.[0].where.takeoverStatus.in).not.toContain("draft");
+    expect(blockedCall?.[0].where.takeoverStatus.in).not.toContain("pending_finance");
+    expect(blockedCall?.[0].where.takeoverStatus.in).not.toContain("pending_review");
+    expect(blockedCall?.[0].where.takeoverStatus.in).not.toContain("needs_supplement");
   });
 
   it("aggregates every owned draft domain and reports an exact truncated total", async () => {
@@ -2548,8 +2552,11 @@ describe("MeService takeover handover continuation", () => {
     expect(items).toEqual([
       expect.objectContaining({
         id: "takeover-continuation:takeover-1:contract",
+        projectId: "project-1",
+        businessType: "contract_takeover",
+        businessId: "takeover-1",
         currentNode: "继续办理新结算",
-        targetPath: "/结算工作台/新建?project=project-1&contract=contract-row-1"
+        targetPath: "/结算工作台/已签登记?projectId=project-1&contractId=contract-row-1"
       })
     ]);
     await expect(
@@ -2599,5 +2606,166 @@ describe("MeService takeover handover continuation", () => {
         new Map()
       )
     ).resolves.toEqual([]);
+  });
+
+  it("includes signing identity for takeover classification, routes drafts with takeoverId, tracks started takeovers, and scopes simple needs_supplement (P1-3, P1-4, P2-6)", async () => {
+    const updatedAt = new Date("2026-11-10T08:00:00.000Z");
+    const simpleTakeoverDraft = {
+      id: "tk-draft-1",
+      projectId: "project-1",
+      contractId: "contract-1",
+      contractVersionId: "version-1",
+      createdByUserId: "creator-1",
+      takeoverStatus: "draft",
+      historicalApprovalPendingPaymentCents: 0n,
+      historicalApprovedPendingPaymentCents: 0n,
+      historicalPaidCents: 100_000n,
+      historicalProxyPaidCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      historicalRetentionWithheldCents: 0n,
+      otherConfirmedOccupancyCents: 0n,
+      historicalBalanceConfirmedAt: null,
+      updatedAt
+    };
+    const simpleTakeoverReturned = {
+      ...simpleTakeoverDraft,
+      id: "tk-returned-1",
+      contractId: "contract-2",
+      contractVersionId: "version-2",
+      createdByUserId: "other-creator",
+      takeoverStatus: "needs_supplement"
+    };
+    const simpleTakeoverPendingFinance = {
+      ...simpleTakeoverDraft,
+      id: "tk-started-1",
+      contractId: "contract-3",
+      contractVersionId: "version-3",
+      createdByUserId: "creator-1",
+      takeoverStatus: "pending_finance"
+    };
+    const versions = [
+      {
+        id: "version-1",
+        amountCents: 500_000n,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "co-1",
+        companyEntityVersionId: "co-v1",
+        affiliateAssignmentId: null,
+        affiliateBusinessPartyVersionId: null,
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "version-2",
+        amountCents: 500_000n,
+        signingSubjectType: "affiliate",
+        companyEntityIdSnapshot: null,
+        companyEntityVersionId: null,
+        affiliateAssignmentId: "aff-1",
+        affiliateBusinessPartyVersionId: "bp-v1",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "version-3",
+        amountCents: 600_000n,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "co-1",
+        companyEntityVersionId: "co-v1",
+        affiliateAssignmentId: null,
+        affiliateBusinessPartyVersionId: null,
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      }
+    ];
+    const prisma = {
+      $transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(prisma),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([
+          { projectId: "project-1", positionKey: "contract_staff" },
+          { projectId: "project-1", positionKey: "finance_staff" }
+        ])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "一号项目" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockImplementation(({ where }: {
+          where: { takeoverStatus?: { in?: string[] } | string; createdByUserId?: string };
+        }) => {
+          const statuses = Array.isArray((where.takeoverStatus as { in?: string[] })?.in)
+            ? (where.takeoverStatus as { in: string[] }).in
+            : typeof where.takeoverStatus === "string"
+              ? [where.takeoverStatus]
+              : [];
+          if (where.createdByUserId === "creator-1" && statuses.includes("pending_finance")) {
+            return [simpleTakeoverPendingFinance];
+          }
+          if (statuses.includes("draft")) return [simpleTakeoverDraft];
+          if (statuses.includes("needs_supplement")) return [simpleTakeoverReturned];
+          if (statuses.includes("pending_finance")) return [simpleTakeoverPendingFinance];
+          return [];
+        }),
+        count: jest.fn().mockResolvedValue(1)
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "contract-1", code: "HT-1", temporaryCode: null, name: "历史表内草稿", counterparty: "乙方1" },
+          { id: "contract-2", code: "HT-2", temporaryCode: null, name: "历史挂靠退回", counterparty: "乙方2" },
+          { id: "contract-3", code: "HT-3", temporaryCode: null, name: "历史待财务核对", counterparty: "乙方3" }
+        ])
+      },
+      contractVersion: { findMany: jest.fn().mockResolvedValue(versions) },
+      archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      contractSealTask: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      spotProcurement: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeoverConfirmationEvent: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const service = new MeService(prisma as never, {} as never);
+
+    const result = await service.getWorkItems("creator-1");
+
+    // P1-4: home draft link includes ?takeoverId=...
+    expect(result.queues.drafts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "takeover:tk-draft-1",
+          targetPath: "/历史合同接管?takeoverId=tk-draft-1"
+        })
+      ])
+    );
+    // P1-4: started queue includes user's own pending_finance takeover
+    expect(result.queues.started).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "takeover-started:tk-started-1",
+          currentNode: "待财务核对",
+          targetPath: "/历史合同接管?takeoverId=tk-started-1",
+          contractRelationshipLabel: "表内（我方签约）"
+        })
+      ])
+    );
+    // P1-3: pending takeover item has businessType/businessId/projectId and classified label
+    expect(result.queues.pending).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "takeover:tk-started-1",
+          projectId: "project-1",
+          businessType: "contract_takeover",
+          businessId: "tk-started-1",
+          contractRelationshipLabel: "表内（我方签约）"
+        })
+      ])
+    );
+    // P2-6: simple takeover needs_supplement owned by other-creator is NOT shown to creator-1,
+    // and phantom finance payment-evidence todo is NOT emitted for simple takeover.
+    expect(result.queues.pending.some((item) => item.id === "takeover:tk-returned-1")).toBe(false);
+    expect(result.queues.pending.some((item) => item.id === "takeover-payment-evidence:tk-returned-1")).toBe(false);
   });
 });

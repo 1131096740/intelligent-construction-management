@@ -25,15 +25,11 @@ describe("business read-only page boundaries", () => {
   it("keeps historical takeover writes behind their original business permissions", () => {
     const source = read("./contracts/ContractTakeoverPage.vue");
 
-    expect(source).toContain('v-if="canManageTakeovers"');
-    expect(source).toContain('v-if="canSubmitTakeovers"');
-    expect(source).toContain('v-if="canConfirmTakeovers"');
-    expect(source).toContain(
-      "canManageTakeovers.value\n        ? listContractTakeoverImportBatches(projectId)"
-    );
-    expect(source).toContain(
-      'setMessage("当前岗位不能上传或导入历史合同接管数据", "danger")'
-    );
+    expect(source).toContain('canPerform("contract.create", auth.user?.roleKeys ?? [])');
+    expect(source).toContain('v-if="canCreate"');
+    expect(source).toContain('v-if="editable"');
+    expect(source).toContain('v-else-if="canReview"');
+    expect(source).toContain("canSubmitReview");
   });
 
   it("does not reopen a historical tax draft after the user loses supplement permission", () => {

@@ -23,6 +23,19 @@ describe("project operating serialization constraints", () => {
     expect(JSON.stringify((result as BadRequestException).getResponse())).not.toContain("ConnectorError");
   });
 
+  it("将合同发票类型和税率 CHECK 约束转为中文 400 提示", async () => {
+    const cause = new Prisma.PrismaClientUnknownRequestError(
+      `ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "23514", message: "new row for relation \\"ContractVersion\\" violates check constraint \\"ContractVersion_invoice_type_check\\"", severity: "ERROR" }), transient: false })`,
+      { clientVersion: "5.22.0" }
+    );
+    const result = await translateOperatingProfileConstraint(Promise.reject(cause)).catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(BadRequestException);
+    expect((result as BadRequestException).getResponse()).toMatchObject({
+      statusCode: 400,
+      message: "合同发票类型无效，请重新选择发票类型后重试"
+    });
+  });
+
   it.each([
     new Error('PostgresError { code: "23514", message: "启用经营账前必须先设置唯一施工企业", severity: "ERROR" }'),
     new Prisma.PrismaClientUnknownRequestError('PostgresError { code: "42501", message: "启用经营账前必须先设置唯一施工企业", severity: "ERROR" }', { clientVersion: "5.22.0" }),

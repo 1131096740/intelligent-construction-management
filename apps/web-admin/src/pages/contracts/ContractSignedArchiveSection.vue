@@ -1,5 +1,9 @@
 <template>
-  <section class="contract-v2-signing" aria-label="盖章与签章归档">
+  <section
+    v-if="context?.state !== 'archived' || locked || message"
+    class="contract-v2-signing"
+    aria-label="盖章与签章归档"
+  >
     <h2>盖章与签章归档</h2>
     <p v-if="detail.v2Lifecycle?.status === 'unavailable'">{{ detail.v2Lifecycle.reason }}</p>
     <p v-else-if="context && context.state !== 'archived' && !context.webWriteReleased">新版合同办理入口尚未开放，当前资料仅供核对。</p>
@@ -29,6 +33,7 @@
         <t-button v-if="canArchive" :loading="busy" @click="openArchiveDialog">归档双方签章原件</t-button>
         <t-button v-if="archiveIntent" :loading="busy" variant="outline" @click="queryArchive">查询本次归档结果</t-button>
         <t-button v-if="canContinueArchive" :loading="busy" variant="outline" @click="continueDialog = true">按原请求继续</t-button>
+        <t-button v-if="canClearArchiveIntent" :loading="busy" variant="outline" theme="danger" @click="clearArchiveIntent">重新选择签章 PDF</t-button>
       </div>
     </template>
     <t-dialog v-model:visible="sealDialog" header="确认线下盖章" confirm-btn="确认办理" cancel-btn="取消"
@@ -57,8 +62,8 @@ import { useContractSignedArchive, type ContractSigningCompletion } from "./use-
 const props = defineProps<{ detail: ContractDetailReadModel; actorUserId?: string; routeContractId: string; externalBusy: boolean }>();
 const emit = defineEmits<{ completed: [completion: ContractSigningCompletion]; lock: [value: boolean] }>();
 const sealDialog = ref(false), sealContinueDialog = ref(false), archiveDialog = ref(false), continueDialog = ref(false), matching = ref(false);
-const { context, busy, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, locked,
-  confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive } = useContractSignedArchive({
+const { context, busy, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, canClearArchiveIntent, locked,
+  confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive, clearArchiveIntent } = useContractSignedArchive({
   detail: computed(() => props.detail), actor: computed(() => props.actorUserId), routeContractId: computed(() => props.routeContractId),
   externalBusy: computed(() => props.externalBusy), refresh: completion => emit("completed", completion)
 });

@@ -190,15 +190,28 @@ watch(actor, owner => {
           <t-button variant="outline" :disabled="saving" @click="selected = null">取消</t-button>
         </t-space>
       </t-space>
-      <t-card v-for="row in model?.handovers" :key="row.id" :title="`${row.fromName} → ${row.toName}`">
+      <t-card
+        v-for="row in model?.handovers"
+        :key="row.id"
+        :title="`${row.fromName} → ${row.toName}`"
+      >
         <p>{{ statusText[row.status] }} · {{ chinaDateTimeInput(new Date(row.createdAt)) }} · 发起人 {{ row.startedByName }}</p>
         <p>交出 {{ amount(row.deliveredYuan) }} · 交接时系统余额 {{ amount(row.expectedBalanceYuan) }}</p>
         <p>{{ row.evidenceReference }}</p>
         <p v-if="row.confirmation">
           实点 {{ amount(row.confirmation.amountReceivedYuan) }} · 账实差额 {{ amount(row.confirmation.discrepancyYuan) }} · 交付与实点差额 {{ amount(row.confirmation.handoverDifferenceYuan) }}
         </p>
-        <p v-if="row.status === 'awaiting_reconciliation'">余额沿用原账，差额请由财务在公共现金发起余额核对更正。</p>
-        <t-button v-if="row.canConfirm && !pending" variant="outline" :disabled="saving" @click="selected = row; receivedYuan = ''">核对并接收</t-button>
+        <p v-if="row.status === 'awaiting_reconciliation'">
+          余额沿用原账，差额请由财务在公共现金发起余额核对更正。
+        </p>
+        <t-button
+          v-if="row.canConfirm && !pending"
+          variant="outline"
+          :disabled="saving"
+          @click="selected = row; receivedYuan = ''"
+        >
+          核对并接收
+        </t-button>
       </t-card>
     </t-space>
   </t-card>

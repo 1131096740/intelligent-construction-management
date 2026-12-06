@@ -1,6 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectApprovalProgressLoaded, mockApprovalProgress } from "./helpers/approval-progress-mocks";
 
+async function mockRead(page: Page, path: string, json: unknown) {
+  await page.route(url => url.pathname === path, route => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json });
+  });
+}
+
 async function loginWithMockedAuth(page: Page, roleKeys: string[], globalRoleKeys: string[] = []) {
   await page.route("**/api/approval-delegations/user-options", (route) =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify([]) })
@@ -29,6 +36,11 @@ async function loginWithMockedAuth(page: Page, roleKeys: string[], globalRoleKey
 }
 
 async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false, paymentReviewGranted = () => false) {
+  await mockRead(page, "/api/projects", []);
+  await mockRead(page, "/api/contracts/contract-version-e2e/work-completions", { canRegister: false, entries: [] });
+  await mockRead(page, "/api/approval-forms/contract_version/contract-version-e2e/capability", { available: false });
+  await mockRead(page, "/api/approval-forms/payment_request/FK-E2E-001/capability", { available: false });
+  await mockRead(page, "/api/approval-forms/settlement/JS-E2E-001/capability", { available: false });
   await mockApprovalProgress(page, [
     { businessType: "contract_version", businessId: "contract-version-e2e" },
     { businessType: "settlement", businessId: "JS-E2E-001" },
@@ -295,6 +307,15 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
     taxFactExplanation: null,
     taxFactMissingFields: ["发票类型", "默认税率"],
     pricingItems: [],
+    relationship: "outside",
+    relationshipLabel: "表外（外部相对方）",
+    historicalFactStatus: "pending_verification",
+    historicalFactStatusLabel: "待核对",
+    historicalPaidTotalCents: "30000000",
+    historicalOverpaidCents: "0",
+    historicalOverpaymentLabel: "未超付",
+    historicalReceiptsCents: "0",
+    historicalOverReceivedCents: "0",
     takeoverLevel: "B",
     suggestedTakeoverLevel: "B",
     takeoverLevelAdjustmentReason: null,
@@ -408,6 +429,20 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await page.route("**/api/projects/project-1/contract-takeovers/takeover-1", (route) =>
     route.fulfill({ contentType: "application/json", body: JSON.stringify(takeover) })
   );
+  await mockRead(page, "/api/projects/project-1/contract-takeovers/takeover-1/handover", {
+    projectId: "project-1",
+    takeoverId: takeover.id,
+    contractId: "contract-takeover-1",
+    takeoverStatus: takeover.takeoverStatus,
+    takeoverLevel: takeover.takeoverLevel,
+    takeoverLevelLabel: "B级",
+    requiresHandover: false,
+    registered: false,
+    revision: null,
+    assignments: [],
+    history: [],
+    actorDuty: null
+  });
   await page.route(
     "**/api/projects/project-1/contract-takeovers/takeover-1/tax-fact-revisions",
     (route) =>
@@ -474,7 +509,7 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await expect(page.locator(".detail-panel").getByRole("heading", { name: "复核确认" })).toBeVisible();
   const confirmationSummary = page.locator(".detail-panel .confirmation-summary");
   await expect(confirmationSummary.getByText("历史累计结算")).toBeVisible();
-  await expect(confirmationSummary.getByText("¥600,000.00")).toBeVisible();
+  await expect(confirmationSummary.getByText("¥600,000.00", { exact: true })).toBeVisible();
   await expect(confirmationSummary.getByText("确认后会形成系统期初事实")).toBeVisible();
 
   await page.locator(".detail-panel").getByText("确认合同侧", { exact: true }).click();
@@ -980,6 +1015,7 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
     return route.fulfill({ status: 201, json: status });
   });
 
+  await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/资金账户");
@@ -1038,6 +1074,7 @@ test("company transfer SMS retries only the chosen independent reconciliation du
       ...statuses[1], attemptId: "incoming-retry", status: "queued", canRetry: false
     } });
   });
+  await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/公司互转台账");
@@ -1095,6 +1132,7 @@ test("bank verification retries only the original pending independent review", a
     return route.fulfill({ status: 201, json: { attemptId: id + "-retry", status: "queued", canRetry: false } });
   });
 
+  await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_director"], ["finance_director"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/公司互转台账");
@@ -1151,6 +1189,8 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
     const selected = body.attemptId === approval[0].attemptId ? approval[0] : correction;
     return route.fulfill({ status: 201, json: { ...selected, attemptId: selected.attemptId + "-retry", status: "accepted", canRetry: false } });
   });
+  await mockRead(page, "/api/projects", []);
+  await mockRead(page, "/api/actual-purchase-batches", { items: [] });
   await loginWithMockedAuth(page, ["comprehensive_director"], ["comprehensive_director"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/综合采购申请/synthetic-general");
@@ -1335,6 +1375,7 @@ test("company transfer deep link opens one authorized record on reload without s
   });
   await page.route(url => url.pathname === "/api/approval-forms/company_transfer/exact-transfer/capability",
     route => route.fulfill({ status: 404, json: {} }));
+  await mockRead(page, "/api/projects", []);
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   const target = "/公司互转台账?projectId=sample-project&transferId=exact-transfer";

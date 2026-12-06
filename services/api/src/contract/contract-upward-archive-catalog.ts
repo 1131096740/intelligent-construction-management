@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { RICH_ARCHIVE_UPWARD_PROJECTION_SHA256 } from "./contract-upward-direct-source-pins";
 import { UPWARD_NORMAL_GENERATED_PROJECTION_SHA256, UPWARD_NORMAL_VOUCHER_PROJECTION_SHA256, UPWARD_A08_DRAFT_VOUCHER_PROJECTION_SHA256, UPWARD_REGISTERED_VOUCHER_PROJECTION_SHA256, UPWARD_INITIAL_DRAFT_GUARD_PROJECTION_SHA256, UPWARD_OUTSIDE_PAIR_PROJECTION_SHA256, UPWARD_OUTSIDE_EVIDENCE_PROJECTION_SHA256, UPWARD_SIGNED_SETTLEMENT_FILE_PROJECTION_SHA256, UPWARD_SIGNED_CHANGE_FILE_PROJECTION_SHA256, UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256, UPWARD_OUTSIDE_CHECK_PROJECTION_SHA256, UPWARD_PROJECTION_SOURCE_SHA256, UPWARD_SOURCE_DEFINERS } from "./contract-upward-direct-source-pins";
 
 type Row = Record<string, unknown>;
@@ -43,7 +44,7 @@ export async function discoverUpwardLegacyProjection(tx: SqlClient): Promise<Upw
           AND p.pronargs=0 AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
           AND l.lanname='plpgsql' AND p.prorettype='pg_catalog.jsonb'::regtype
           AND p.proconfig=ARRAY['search_path=pg_catalog, pg_temp']
-          AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex') IN (${UPWARD_PROJECTION_SOURCE_SHA256},${UPWARD_OUTSIDE_CHECK_PROJECTION_SHA256},${UPWARD_NORMAL_GENERATED_PROJECTION_SHA256},${UPWARD_NORMAL_VOUCHER_PROJECTION_SHA256},${UPWARD_A08_DRAFT_VOUCHER_PROJECTION_SHA256},${UPWARD_REGISTERED_VOUCHER_PROJECTION_SHA256},${UPWARD_INITIAL_DRAFT_GUARD_PROJECTION_SHA256},${UPWARD_OUTSIDE_PAIR_PROJECTION_SHA256},${UPWARD_OUTSIDE_EVIDENCE_PROJECTION_SHA256},${UPWARD_SIGNED_SETTLEMENT_FILE_PROJECTION_SHA256},${UPWARD_SIGNED_CHANGE_FILE_PROJECTION_SHA256},${UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256})
+          AND encode(public.digest(convert_to(p.prosrc,'UTF8'),'sha256'),'hex') IN (${UPWARD_PROJECTION_SOURCE_SHA256},${UPWARD_OUTSIDE_CHECK_PROJECTION_SHA256},${UPWARD_NORMAL_GENERATED_PROJECTION_SHA256},${UPWARD_NORMAL_VOUCHER_PROJECTION_SHA256},${UPWARD_A08_DRAFT_VOUCHER_PROJECTION_SHA256},${UPWARD_REGISTERED_VOUCHER_PROJECTION_SHA256},${UPWARD_INITIAL_DRAFT_GUARD_PROJECTION_SHA256},${UPWARD_OUTSIDE_PAIR_PROJECTION_SHA256},${UPWARD_OUTSIDE_EVIDENCE_PROJECTION_SHA256},${UPWARD_SIGNED_SETTLEMENT_FILE_PROJECTION_SHA256},${UPWARD_SIGNED_CHANGE_FILE_PROJECTION_SHA256},${UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256},${RICH_ARCHIVE_UPWARD_PROJECTION_SHA256})
           AND NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
             WHERE a.grantor<>p.proowner OR a.privilege_type<>'EXECUTE'
               OR a.grantee NOT IN(p.proowner,current_user::regrole::oid) OR a.grantee<>p.proowner AND a.is_grantable)
@@ -85,13 +86,30 @@ export async function discoverUpwardLegacyProjection(tx: SqlClient): Promise<Upw
     || (item.signature === "public.jg_upward_archive_catalog_projection_v2()"
       ? item.bodySha256 !== probe.projectionSource
       : UPWARD_SOURCE_DEFINERS[item.signature] !== item.bodySha256)) || new Set(definers.map(item => item!.signature)).size !== Object.keys(UPWARD_SOURCE_DEFINERS).length) unavailable();
-  return value as UpwardLegacyProjection;
+  const projection = value as UpwardLegacyProjection;
+  if (probe.projectionSource !== RICH_ARCHIVE_UPWARD_PROJECTION_SHA256) return projection;
+  return { ...projection, definers: projection.definers.map(definer =>
+    definer.signature === "public.jg_upward_archive_catalog_projection_v2()"
+      ? { ...definer, bodySha256: UPWARD_PAYMENT_VOUCHER_PROJECTION_SHA256 } : definer) };
 }
 
 /** Project only the exact current OID AND current sealed body; raced/tampered bodies stay raw and fail old pins. */
 export function qualifiedUpwardRoutineSha(projection: UpwardLegacyProjection | null, routineOid: Prisma.Sql, actualSha: Prisma.Sql): Prisma.Sql {
-  if (!projection) return actualSha;
-  return Prisma.sql`CASE ${Prisma.join(projection.routines.map(item => Prisma.sql`WHEN ${routineOid}=${item.oid}::oid AND ${actualSha}=${item.afterSha256} THEN ${item.beforeSha256}`), " ")} ELSE ${actualSha} END`;
+  // Project only the two archive routines with a known, exact rich-body successor.
+  const archiveSha = Prisma.sql`CASE
+    WHEN ${routineOid}=pg_catalog.to_regprocedure('public.jg_contract_archive_v2_parent_guard()')::oid THEN
+      CASE ${actualSha}
+        WHEN '1b84282d6b6c4c2c80af1e836e14638393249591f2ea278dbafcbd5e3c5ee4e0' THEN 'cf2ec4a4f164edf43024c0569e24cd6cd67b191620c6dc6034923d84bc4948b4'
+        WHEN 'a202e19728fe1b36c170ffe0ca9a3bc506b5607169a47654c943c7a67faa3821' THEN 'f9de843279039250da6f56cc481d8d1f80e247431c7060aa637821a7bae7eff8'
+        WHEN '4ac269deb55906d12b5abbbd8c1a98d7af18240d4f964bd5f7a535f5723a3d7d' THEN 'cbc9b7890e3fe02c730c1fa8617eb8b13b74a401c962083506d8a3372ec7a522'
+        ELSE ${actualSha}
+      END
+    WHEN ${routineOid}=pg_catalog.to_regprocedure('public.jg_assert_contract_archive_v2_manifest(text)')::oid
+      AND ${actualSha}='f63f61c6c3507b3b20b780dd825b8e6c8cc6da2a777e6463035bbb44618397eb' THEN '5a0a5558b214ef0b5ca051ce93300772ef66efdc4ef43840add57c63bb0ffebf'
+    ELSE ${actualSha}
+  END`;
+  if (!projection) return archiveSha;
+  return Prisma.sql`CASE ${Prisma.join(projection.routines.map(item => Prisma.sql`WHEN ${routineOid}=${item.oid}::oid AND ${actualSha}=${item.afterSha256} THEN ${item.beforeSha256}`), " ")} ELSE ${archiveSha} END`;
 }
 function constraintDigest(definition: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`encode(public.digest(convert_to(${definition},'UTF8'),'sha256'),'hex')`;

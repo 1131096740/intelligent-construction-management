@@ -276,6 +276,11 @@ export type ContractV2LifecycleReadModel = {
 
 export interface ContractDetailReadModel {
   v2Lifecycle?: ContractV2LifecycleReadModel;
+  richBodyDocument?: { title: string; revision: number; pdfFileName: string };
+  richBodyLifecycle?: {
+    status: string;
+    counterpartySignedFiles: Array<{ fileId: string; originalName: string }>;
+  };
   businessEntrySubmissions?: Array<{
     approvalInstanceId: string;
     snapshot: import("./business-entry-definition").BusinessEntryFrozenSnapshot;

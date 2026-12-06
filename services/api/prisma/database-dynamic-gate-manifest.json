@@ -3,9 +3,9 @@
   "id": "jiangkong-local-postgresql16-pending-dynamic-gate",
   "description": "Current RUN_* gated database test inventory and the disposable local PostgreSQL 16 runners that can execute a verified subset.",
   "migrationBaseline": {
-    "expectedDirectoryCount": 354,
-    "terminalMigration": "20261130010000_registered_payment_voucher_runtime_v2",
-    "terminalMigrationChecksum": "24615e2c2acffd6366455770bea7aef89d9ecbb505b7ef3d2fd00b78b95183e3",
+    "expectedDirectoryCount": 356,
+    "terminalMigration": "20261206200000_contract_invoice_type_none",
+    "terminalMigrationChecksum": "a67db774d75218a7014b131e2bc3ab1c1e0d708c790a6ac57fd78e38e3bd4e77",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false
@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 114,
-    "fullyPendingSuites": 94,
+    "pendingFiles": 115,
+    "fullyPendingSuites": 95,
     "partiallyPendingSuites": 20,
-    "pendingTests": 641,
-    "coveredFiles": 114,
-    "coveredTests": 641,
+    "pendingTests": 644,
+    "coveredFiles": 115,
+    "coveredTests": 644,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -1192,14 +1192,35 @@
       "ciExecution": "manual-only",
       "executionStatus": "NOT_EXECUTED",
       "scope": "isolated macOS arm64 project chain; exact SHA and explicit materials; separate acceptance required"
+    },
+    {
+      "id": "contract_simple_takeover",
+      "pendingTests": 3,
+      "testFiles": [
+        {
+          "path": "services/api/src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts",
+          "pendingTests": 3,
+          "suiteStatus": "fully_pending",
+          "runFlag": "RUN_SIMPLE_TAKEOVER_E2E_PG16",
+          "databaseEnv": [
+            "DATABASE_URL"
+          ]
+        }
+      ],
+      "runner": {
+        "kind": "workspaceScript",
+        "script": "verify:contract-simple-takeover:local",
+        "path": "services/api/prisma/run-contract-simple-takeover-local.cjs"
+      },
+      "state": "executable_local_runner"
     }
   ],
   "remainingFiles": [],
   "executionInventory": {
     "ciEligible": {
-      "groups": 46,
-      "files": 112,
-      "tests": 639
+      "groups": 47,
+      "files": 113,
+      "tests": 642
     },
     "manualOnly": {
       "groups": 2,

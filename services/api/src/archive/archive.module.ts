@@ -1,12 +1,17 @@
 import { Module } from "@nestjs/common";
+import { AuditModule } from "../audit/audit.module";
+import { ContractModule } from "../contract/contract.module";
+import { FileModule } from "../file/file.module";
+import { SpotProcurementAccessModule } from "../spot-procurement/spot-procurement-access.module";
+import { ArchiveBundleService } from "./archive-bundle.service";
 import { AuthModule } from "../auth/auth.module";
 import { DatabaseModule } from "../database/database.module";
 import { ArchiveController } from "./archive.controller";
 import { ArchiveService } from "./archive.service";
 
 @Module({
-  imports: [AuthModule, DatabaseModule],
+  imports: [AuthModule, DatabaseModule, FileModule, AuditModule, ContractModule, SpotProcurementAccessModule],
   controllers: [ArchiveController],
-  providers: [ArchiveService]
+  providers: [ArchiveService, ArchiveBundleService]
 })
 export class ArchiveModule {}

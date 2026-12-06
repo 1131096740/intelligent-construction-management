@@ -7,7 +7,7 @@ function source(fileName: string) {
 }
 
 describe("contract pages sensitive confirmations", () => {
-  it.each(["ContractWorkbenchPage.vue", "ContractTakeoverPage.vue"])(
+  it.each(["workbench/SimpleContractDraftActions.vue", "ContractTakeoverPage.vue"])(
     "does not use browser-native confirm or prompt in %s",
     (fileName) => {
       const page = source(fileName);
@@ -20,11 +20,11 @@ describe("contract pages sensitive confirmations", () => {
     }
   );
 
-  it("uses governed upload and password confirmation for historical entity corrections", () => {
+  it("uses governed sensitive dialogs for submitting, rejecting, and approving historical takeovers", () => {
     const page = source("ContractTakeoverPage.vue");
-    expect(page).toContain('v-model="companyEntityCorrectionFiles"');
-    expect(page).toContain('v-model="companyEntityCorrectionReviewVisible"');
-    expect(page).toContain("require-password");
-    expect(page).not.toContain('ref="companyEntityCorrectionInputRef"');
+    expect(page).toContain('v-model="submitConfirmVisible"');
+    expect(page).toContain('v-model="approveConfirmVisible"');
+    expect(page).toContain('v-model="rejectDialogVisible"');
+    expect(page).toContain("require-reason");
   });
 });

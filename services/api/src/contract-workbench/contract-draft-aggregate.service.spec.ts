@@ -485,6 +485,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
       id: "cv-1",
       contractId: "contract-1",
       status: options.versionStatus ?? "draft",
+      versionNo: 1,
       draftRevision: options.versionRevision ?? 7,
       documentContentRevision: options.documentContentRevision ?? 1,
       documentContentFingerprint: options.documentContentFingerprint ?? null,
@@ -520,6 +521,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
       ownerUserId: options.ownerUserId ?? "owner-1",
       voidedAt: null,
       contractTypeKey: "material_purchase",
+      source: "system",
       code: null
     };
     const takeoverRelationState = {
@@ -612,6 +614,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
         update: jest.fn(),
         createMany: jest.fn()
       },
+      fileObject: { count: jest.fn().mockResolvedValue(0) },
       contractNegotiationRound: { findFirst: jest.fn() },
       contractOfflineRevision: { findFirst: jest.fn() }
     };
@@ -844,6 +847,41 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
       })
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+  });
+
+  it("乙方盖章件使用当前合同版本的上传范围，并拒绝伪装成 PDF 的文件", async () => {
+    const { files, service } = makeSaveService();
+    const buffer = Buffer.from("%PDF-1.7\n");
+    const input = { slotKey: "counterparty_signed" as const, originalName: "乙方盖章.pdf",
+      mimeType: "application/pdf", buffer, sizeBytes: buffer.length };
+    await expect(service.uploadPrivateFile("cv-1", "owner-1", { ...input, buffer: Buffer.from("普通文本") }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    await expect(service.uploadPrivateFile("cv-1", "owner-1", input)).resolves.toEqual({ id: "file-1" });
+    expect(files.uploadPrivateFile).toHaveBeenCalledWith({
+      originalName: input.originalName, mimeType: input.mimeType, sizeBytes: input.sizeBytes, buffer,
+      uploadedByUserId: "owner-1", contractCounterpartyScanVersionId: "cv-1"
+    });
+  });
+
+  it("仅将当前合同版本上传的乙方盖章件保存为草稿附件", async () => {
+    const { service, tx } = makeSaveService();
+    const attachment = { slotKey: "counterparty_signed", fileId: "scan-1", displayOrder: 0 };
+    await expect(service.saveAggregate("cv-1", "owner-1", leaseToken, {
+      ...aggregateInput(), attachments: [attachment]
+    } as never)).rejects.toThrow("请在当前合同中重新上传乙方盖章回传件");
+    expect(tx.contractDraftAttachment.createMany).not.toHaveBeenCalled();
+    expect(tx.fileObject.count).toHaveBeenCalledWith({ where: expect.objectContaining({
+      id: { in: ["scan-1"] }, uploadedByUserId: "owner-1",
+      storageStatus: "active", objectKey: { startsWith: "uploads/contract-counterparty-scan/cv-1/" }
+    }) });
+    tx.fileObject.count.mockResolvedValueOnce(1);
+    await service.saveAggregate("cv-1", "owner-1", leaseToken, {
+      ...aggregateInput(), attachments: [attachment]
+    } as never);
+    expect(tx.contractDraftAttachment.createMany).toHaveBeenCalledWith({
+      data: [{ ...attachment, contractVersionId: "cv-1", createdByUserId: "owner-1" }]
+    });
   });
 
   it("rejects aggregate save and private-file upload for a final-rejected retained application", async () => {

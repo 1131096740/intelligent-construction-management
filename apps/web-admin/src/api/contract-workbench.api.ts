@@ -278,9 +278,8 @@ export interface ContractCreateCapabilityReadModel {
   availableActions: string[];
 }
 
-export function fetchContractCreateCapabilities(projectId: string, options?: GuardedRequestOptions, relationship?: "upward") {
-  const path = `/contracts/create-capability?projectId=${encodeURIComponent(projectId)}`;
-  return readJson<ContractCreateCapabilityReadModel>(relationship ? `${path}&relationship=${relationship}` : path, false, undefined, options);
+export function fetchContractCreateCapabilities(projectId: string) {
+  return readJson<ContractCreateCapabilityReadModel>(`/contracts/create-capability?projectId=${encodeURIComponent(projectId)}`);
 }
 
 export function createWorkbenchDraft(body: CreateWorkbenchDraftPayload, responseIsCurrent?: () => boolean) {
@@ -293,7 +292,7 @@ export interface ContractWorkbenchReadModel extends SharedContractWorkbenchReadM
 }
 
 export type ContractDraftWorkbenchReadModel =
-  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms"> & {
+  Omit<ContractWorkbenchReadModel, "checkpoints" | "paymentTerms" | "version"> & {
     paymentTerms: ContractWorkbenchReadModel["paymentTerms"] | null;
     directPendingInput?: unknown;
     directPendingCapabilities?: unknown;
@@ -302,8 +301,10 @@ export type ContractDraftWorkbenchReadModel =
     attachments: ContractDraftAttachmentModel[];
     draftOperationAvailableActions: string[];
     lease: ContractDraftLeaseState;
-    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision"> & {
+    version: Omit<ContractWorkbenchReadModel["version"], "documentContentRevision" | "signingSubjectType"> & {
       contractId?: string;
+      changeType?: "original" | "change" | "supplement" | "historical_takeover";
+      signingSubjectType?: ContractWorkbenchReadModel["version"]["signingSubjectType"] | "upward";
       documentContentRevision: number | null;
       originalSignedNumber?: string | null;
       originalSignedNumberState?: "available" | "unavailable";
@@ -316,6 +317,8 @@ export interface ContractDraftAttachmentModel {
   slotKey: string;
   fileId: string;
   displayOrder: number;
+  originalName?: string;
+  sizeBytes?: number;
   [key: string]: unknown;
 }
 
@@ -465,23 +468,9 @@ export interface SaveDirectPendingDraftResult {
   availableActions: [];
 }
 
-export function fetchDirectPendingSaveResult(contractVersionId: string, idempotencyKey: string, responseIsCurrent: () => boolean) {
-  return readJson<{ status: "unknown" } | { status: "saved"; result: SaveDirectPendingDraftResult; latestRevision: number }>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/save-requests/${encodeURIComponent(idempotencyKey)}`, false,
-    { "x-contract-numeric-protocol": "2" }, { retryUnauthorized: false, responseIsCurrent }
-  );
-}
-
 export function fetchContractWorkbench(contractId: string) {
   return readJson<ContractWorkbenchReadModel>(
     `/contract-workbench/${encodeURIComponent(contractId)}`, false, { "x-contract-numeric-protocol": "2" }
-  );
-}
-
-export function fetchContractDraftSaveResult(contractVersionId: string, idempotencyKey: string) {
-  return readJson<{ status: "unknown" } | { status: "saved"; result: SaveContractDraftAggregateResult; latestRevision: number }>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/save-requests/${encodeURIComponent(idempotencyKey)}`, false,
-    { "x-contract-numeric-protocol": "2" }
   );
 }
 
@@ -564,14 +553,6 @@ function normalizeBodyWarnings(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 8 || value.some(item => typeof item !== "string" || item.length > 256 || !approvedBodyWarnings.has(item))) return [incompleteBodyWarning];
   return [...new Set(value as string[])];
 }
-export function fetchContractPaperDraftIdentity(contractVersionId: string) {
-  return readJson<Pick<ContractDraftBodyReadModel,
-    "contractVersionId" | "draftRevision" | "documentContentRevision" | "layoutTemplateVersionId" | "sourceSha256" | "mechanicalContactLayoutVersion">>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/document-body`, true,
-    { "x-contract-numeric-protocol": "2" }
-  );
-}
-
 export async function fetchContractDraftBody(contractVersionId: string) {
   const body = await readJson<ContractDraftBodyReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/document-body`, true,
@@ -589,17 +570,6 @@ export async function fetchContractDraftBody(contractVersionId: string) {
   const validLaborRecovery=laborRecovery&&Array.isArray(laborRecovery.entries)&&laborRecovery.entries.length>0&&laborRecovery.entries.length<=64&&laborRecovery.entries.every(entry=>entry&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000&&(entry.kind==="edit"||entry.kind==="deletion"))&&new Set(laborRecovery.entries.map(entry=>entry.id)).size===laborRecovery.entries.length&&Array.isArray(laborRecovery.groups)&&laborRecovery.groups.length<=3000&&laborRecovery.groups.every(group=>Array.isArray(group)&&group.length<=3000&&group.every(id=>typeof id==="string"&&/^[a-f0-9]{64}$/u.test(id)))&&laborRecovery.groups.flat().length<=3000&&new Set(laborRecovery.groups.flat()).size===laborRecovery.groups.flat().length;
   const validReview=review&&typeof review.digest==="string"&&/^[a-f0-9]{64}$/u.test(review.digest)&&typeof review.confirmed==="boolean"&&(review.scope===undefined||review.scope==="company-and-bank"||review.scope==="labor-company-and-bank")&&Array.isArray(review.entries)&&review.entries.length>0&&review.entries.length<=32&&review.entries.every(entry=>entry&&(entry.role==="party_a"||entry.role==="party_b")&&typeof entry.id==="string"&&/^[a-f0-9]{64}$/u.test(entry.id)&&typeof entry.text==="string"&&entry.text.length<=20000)&&review.entries.reduce((sum,entry)=>sum+entry.text.length,0)<=500000;
   return { ...body, warnings: normalizeBodyWarnings(body.warnings),partyDetailsRecovery:accepted?{roleIds:roles,groups}:undefined,laborSignatureRecovery:validLaborRecovery?laborRecovery:undefined,signatureSupplementReview:validReview?review:undefined };
-}
-
-export function fetchContractDraftOperationCapabilities(
-  contractVersionId: string,
-  options?: GuardedRequestOptions
-) {
-  return readJson<ContractDraftWorkbenchReadModel>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/workbench`,
-    true,
-    { "x-contract-numeric-protocol": "2" }, options
-  );
 }
 
 export function acquireContractDraftEditLease(contractVersionId: string, options?: GuardedRequestOptions) {
@@ -686,19 +656,17 @@ export interface ContractDraftSubmissionResult {
   firstSubmittedAt?: string;
 }
 
-export interface ContractDraftV2SubmissionIntent {
+type ContractDraftV2SubmissionContext = {
   expectedRevision: number;
   submissionProtocolVersion: 2;
   documentContentRevision: number;
   documentContentFingerprint: string;
-  generatedDocumentId: string;
-  sourceSha256: string;
-  blanksReviewed: true;
-}
+};
 
-export type ContractDraftSubmissionPayload =
-  | { expectedRevision: number; idempotencyKey: string }
-  | (ContractDraftV2SubmissionIntent & { idempotencyKey: string });
+export type ContractDraftV2SubmissionIntent = ContractDraftV2SubmissionContext & (
+  | { bodySource?: "legacy_docx"; generatedDocumentId: string; sourceSha256: string; blanksReviewed: true }
+  | { bodySource: "rich_html_pdf"; counterpartySignedFileIds: string[] }
+);
 
 export type ContractDraftSubmissionLookup = { status: "unknown" } | {
   status: "submitted";
@@ -706,24 +674,6 @@ export type ContractDraftSubmissionLookup = { status: "unknown" } | {
   requestSha256: string;
   intent: ContractDraftV2SubmissionIntent;
 };
-
-export function fetchContractDraftSubmissionResult(contractVersionId: string, idempotencyKey: string) {
-  return readJson<ContractDraftSubmissionLookup>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/submission-requests/${encodeURIComponent(idempotencyKey)}`
-  );
-}
-
-export function submitContractDraft(
-  contractVersionId: string,
-  leaseToken: string,
-  payload: ContractDraftSubmissionPayload
-) {
-  return postJsonWithHeaders<ContractDraftSubmissionResult>(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/submission`,
-    payload,
-    { "X-Contract-Draft-Lease": leaseToken }
-  );
-}
 
 export function deletePristineContractDraft(
   contractVersionId: string,
@@ -1299,41 +1249,20 @@ export interface CounterpartySignedConfirmationReceipt {
   confirmationValid: true;
 }
 
-export function uploadCounterpartySignedFiles(
-  contractVersionId: string,
-  body: UploadCounterpartySignedFilesPayload
-) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/formal-files/counterparty`, body);
-}
-
-export function confirmCounterpartySignedFile(
-  contractVersionId: string,
-  body: ConfirmCounterpartySignedFilePayload
-) {
-  return postJson<CounterpartySignedConfirmationReceipt>(
-    `/contracts/${contractVersionId}/formal-files/counterparty/confirmation`,
-    body
-  );
-}
-
-export function listCounterpartySignedFiles(contractVersionId: string) {
-  return readJson<CounterpartySignedReadModel>(
-    `/contracts/${contractVersionId}/formal-files/counterparty`
-  );
-}
-
 export function uploadContractWorkbenchPrivateFile(
   contractVersionId: string,
   file: Blob,
   fileName: string,
   idempotencyKey?: string,
-  options?: GuardedRequestOptions
+  options?: GuardedRequestOptions,
+  slotKey?: "counterparty_signed"
 ) {
   const form = new FormData();
   form.append("file", file, fileName);
   if (idempotencyKey !== undefined) {
     form.append("idempotencyKey", idempotencyKey);
   }
+  if (slotKey) form.append("slotKey", slotKey);
   return postForm<PrivateFileReadModel>(
     `/contract-drafts/${encodeURIComponent(contractVersionId)}/files`,
     form,
@@ -1495,12 +1424,6 @@ export interface ContractDraftTransferCapabilityReadModel {
   availableActions: string[];
 }
 
-export function fetchContractDraftTransferCapabilities(contractId: string) {
-  return readJson<ContractDraftTransferCapabilityReadModel>(
-    `/contract-workbench/${encodeURIComponent(contractId)}/transfer-capability`
-  );
-}
-
 export function transferContractDraft(contractId: string, body: TransferContractDraftPayload) {
   return postJson<unknown>(`/contract-workbench/${contractId}/transfer`, body);
 }
@@ -1511,10 +1434,6 @@ export interface VoidContractDraftPayload {
 
 export function voidContractDraft(contractId: string, body: VoidContractDraftPayload) {
   return postJson<unknown>(`/contract-workbench/${contractId}/void`, body);
-}
-
-export function restoreContractDraft(contractId: string) {
-  return postJson<unknown>(`/contract-workbench/${contractId}/restore`);
 }
 
 // ---------------------------------------------------------------------------
@@ -2440,13 +2359,6 @@ export async function downloadContractDraftBillExcelTemplate(
   );
 }
 
-export async function exportContractDraftBill(contractVersionId: string, billKey: string): Promise<void> {
-  return downloadBillExcelTemplateFromPath(
-    `/contract-drafts/${encodeURIComponent(contractVersionId)}/bills/${encodeURIComponent(billKey)}/export`,
-    "合同清单.xlsx", "导出合同清单失败，请稍后重试"
-  );
-}
-
 async function downloadBillExcelTemplateFromPath(
   path: string,
   fallbackFileName: string,
@@ -2530,4 +2442,111 @@ export function listContractDocuments(contractVersionId: string) {
 
 export function retryContractDocument(documentId: string) {
   return postJson<unknown>(`/contract-documents/${documentId}/retry`);
+}
+
+export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "generic" | "change_supplement";
+
+export interface ContractRichTemplateContent {
+  title: string;
+  introduction: string;
+  clauses: [string, string][];
+  signatureNote: string;
+}
+
+export interface ContractRichTemplateDefinition {
+  key: ContractHtmlTemplateKey;
+  builtInTitle: string;
+  revision: number;
+  customized: boolean;
+  content: ContractRichTemplateContent;
+}
+
+const richTemplatesPath = "/contract-rich-templates";
+
+export function listContractRichTemplates() {
+  return readJson<ContractRichTemplateDefinition[]>(richTemplatesPath);
+}
+
+export function getContractRichTemplateEditCapability() {
+  return readJson<{ canEdit: boolean }>(`${richTemplatesPath}?capability=edit`);
+}
+
+export function publishContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number, content: ContractRichTemplateContent) {
+  return putJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}`, { expectedRevision, content });
+}
+
+export function resetContractRichTemplate(key: ContractHtmlTemplateKey, expectedRevision: number) {
+  return postJson<ContractRichTemplateDefinition>(`${richTemplatesPath}/${key}/reset`, { expectedRevision });
+}
+
+export async function previewContractRichTemplate(key: ContractHtmlTemplateKey, content: ContractRichTemplateContent) {
+  const response = await apiFetch(`${richTemplatesPath}/${key}/preview-pdf`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content })
+  });
+  await ensureOk(response, "生成合同正文样张失败");
+  if (!/^application\/pdf(?:\s*;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("合同正文样张文件格式不正确，请重试");
+  }
+  return response.blob();
+}
+
+export interface ContractRichBodyDocument {
+  schemaVersion: 1;
+  templateKey: ContractHtmlTemplateKey;
+  title: string;
+  html: string;
+  plainTextExcerpt: string;
+  sourceFormSha256: string;
+  contentSha256: string;
+  revision: number;
+  pdfFileId: string | null;
+  pdfSha256: string | null;
+  pdfFileName: string | null;
+  pdfSizeBytes: number | null;
+  generatedAt: string;
+  updatedAt: string;
+  updatedByUserId: string;
+}
+
+export interface ContractRichBodyRead {
+  document: ContractRichBodyDocument | null;
+  formChangedSinceGenerate: boolean;
+  recommendedTemplateKey: ContractHtmlTemplateKey;
+  canEdit: boolean;
+  contractStatus: string;
+}
+
+export interface ContractRichBodyPdf {
+  pdfFileId: string;
+  pdfSha256: string;
+  fileName: string;
+  sizeBytes: number;
+  revision: number;
+  contentSha256: string;
+}
+
+export { readRichBodyPdf as fetchContractRichBodyPdfBlob } from "./simple-contract-workbench.api";
+
+export async function fetchContractCounterpartyScan(contractVersionId: string, fileId: string) {
+  const response = await apiFetch(`/contract-drafts/${encodeURIComponent(contractVersionId)}/rich-body/counterparty-scans/${encodeURIComponent(fileId)}`);
+  await ensureOk(response, "读取乙方盖章回传件失败");
+  if (!/^(application\/pdf|image\/(jpeg|png|webp))(?:;|$)/iu.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("乙方盖章回传件格式不正确，请核对文件");
+  }
+  return response.blob();
+}
+
+export interface WorkCompletionEntry {
+  id: string;
+  status: string;
+  work: string;
+  amountYuan: string;
+  exceedsContractAmount: boolean;
+  approvalInstanceId: string | null;
+  canSubmit: boolean;
+  canRevise: boolean;
+  rejectionReason: string | null;
+  duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
 }

@@ -1,6 +1,8 @@
 :root {
   --jg-export-control-width: 240px;
   --jg-export-panel-width: 520px;
+  --jg-contract-desk: #f3f5f8;
+  --jg-shadow-contract-paper: 0 2px 7px rgba(21, 25, 34, 0.10);
 
   /* Lark / Arco pure neutral enterprise palette (zero Tailwind blue-gray cast) */
   --jg-color-bg-page: #f2f3f5;

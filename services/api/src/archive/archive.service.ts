@@ -212,6 +212,7 @@ export class ArchiveService {
         const canDownload = row.status === "confirmed" || Boolean(row.confirmedAt);
         return {
           projectId: contract?.projectId,
+          contractId: contract?.id,
           contractNo: contract?.code ?? contract?.temporaryCode ?? "",
           contractName: contract?.name ?? "",
           counterpartyName: contract?.counterparty ?? "",
@@ -244,6 +245,7 @@ export class ArchiveService {
           : null;
         return [{
           projectId: settlement?.projectId,
+          contractId: settlementContract?.id,
           contractNo: settlementContract?.code ?? settlementContract?.temporaryCode ?? "",
           contractName: settlementContract?.name ?? "",
           counterpartyName: settlementContract?.counterparty ?? "",
@@ -274,6 +276,7 @@ export class ArchiveService {
           : null;
         return {
           projectId: payment?.projectId,
+          contractId: paymentContract?.id,
           contractNo: paymentContract?.code ?? paymentContract?.temporaryCode ?? "",
           contractName: paymentContract?.name ?? "",
           counterpartyName: paymentContract?.counterparty ?? "",
@@ -335,6 +338,7 @@ export class ArchiveService {
             expenseById,
             takeoverById
           }),
+          contractId: recordContract?.id,
           contractNo: recordContract?.code ?? recordContract?.temporaryCode ?? "",
           contractName: recordContract?.name ?? "",
           counterpartyName: recordContract?.counterparty ?? "",
@@ -637,6 +641,7 @@ export class ArchiveService {
       .slice(0, take)
       .map((row) => ({
         id: row.id,
+        ...("contractId" in row && typeof row.contractId === "string" ? { contractId: row.contractId } : {}),
         contractNo: rowContractNo(row),
         contractName: rowContractName(row),
         counterpartyName: rowCounterpartyName(row),
@@ -691,6 +696,7 @@ export class ArchiveService {
             projectId: true;
             code: true;
             periodLabel: true;
+            contractId: true;
           };
         }): Promise<
           Array<{
@@ -698,6 +704,7 @@ export class ArchiveService {
             projectId: string;
             code: string;
             periodLabel: string;
+            contractId: string;
           }>
         >;
       };
@@ -771,7 +778,7 @@ export class ArchiveService {
       },
       orderBy: { updatedAt: "desc" },
       take,
-      select: { id: true, projectId: true, code: true, periodLabel: true }
+      select: { id: true, projectId: true, contractId: true, code: true, periodLabel: true }
     });
     if (!settlements.length) return [];
     const settlementIds = settlements.map((settlement) => settlement.id);
@@ -849,6 +856,7 @@ export class ArchiveService {
       const original = document.purpose === "counterparty_signed_original";
       return [{
         projectId: settlement.projectId,
+        contractId: settlement.contractId,
         id: `settlement-evidence-${document.id}`,
         documentNo: document.id,
         fileId: document.fileId,

@@ -62,6 +62,7 @@ export interface WorkItemActionGroupInput {
   title?: string;
   currentNode?: string;
   nextAction?: string;
+  targetPath?: string;
   actionGroup?: WorkItemActionGroupKey;
 }
 
@@ -128,8 +129,16 @@ export function groupWorkItems<T extends WorkItemActionGroupInput>(
   return WORK_ITEM_ACTION_GROUPS.flatMap((definition) => {
     const bucket = grouped.get(definition.key);
     if (!bucket?.length) return [];
+    const targetPath =
+      definition.key === "review" &&
+      bucket.every((entry) => entry.type === "contract_takeover")
+        ? (bucket.length === 1 && bucket[0]?.targetPath
+            ? bucket[0].targetPath
+            : "/历史合同接管")
+        : definition.targetPath;
     return [{
       ...definition,
+      targetPath,
       count: bucket.length,
       items: bucket.slice(0, 3)
     }];

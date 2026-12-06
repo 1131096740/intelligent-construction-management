@@ -5,6 +5,7 @@ export const CONTRACT_TAKEOVER_BALANCE_SELECT = {
   contractId: true,
   contractVersionId: true,
   paymentTermsVersionId: true,
+  takeoverLevel: true,
   takeoverStatus: true,
   historicalBalanceConfirmedAt: true,
   historicalSettledCents: true,
@@ -24,6 +25,7 @@ export interface ContractTakeoverBalanceRow {
   contractId: string;
   contractVersionId: string;
   paymentTermsVersionId: string;
+  takeoverLevel?: string | null;
   takeoverStatus: string;
   historicalBalanceConfirmedAt: Date | null;
   historicalSettledCents: bigint;
@@ -51,6 +53,7 @@ export function toHistoricalContractPaymentBalance(
 
   return {
     paymentTermsVersionId: takeover.paymentTermsVersionId,
+    takeoverLevel: takeover.takeoverLevel ?? null,
     balanceConfirmedAt: takeover.historicalBalanceConfirmedAt,
     settledCents: takeover.historicalSettledCents,
     approvalPendingPaymentCents: takeover.historicalApprovalPendingPaymentCents,

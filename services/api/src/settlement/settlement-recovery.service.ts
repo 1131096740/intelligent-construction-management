@@ -66,21 +66,32 @@ export class SettlementRecoveryService {
     const amountCents = parsePositive(input.amountCents, "回收金额");
     const occurredAt = parseDate(input.occurredOn);
     const idempotencyKey = required(input.idempotencyKey, "幂等键");
+    const relatedPaymentId = input.relatedPaymentId?.trim() || null;
+    const evidenceFileId = required(input.evidenceFileId, "回收凭证");
+    const reason = required(input.reason, "回收原因");
     return this.prisma.$transaction(async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
       const existing = await tx.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
-      if (existing) return this.assertIdempotent(existing, balance.id, input.entryType, amountCents, input.evidenceFileId);
+      if (existing) {
+        if (existing.balanceId !== balance.id || existing.entryType !== input.entryType ||
+          existing.amountCents !== amountCents || existing.occurredAt.getTime() !== occurredAt.getTime() ||
+          existing.relatedPaymentId !== relatedPaymentId || existing.evidenceFileId !== evidenceFileId ||
+          existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
+          throw new ConflictException("幂等键已被其他回收事实使用");
+        }
+        return { entry: existing, idempotent: true };
+      }
       if (amountCents > balance.outstandingAmountCents) {
         throw new BadRequestException(`回收金额超过待处理余额，当前最多 ${balance.outstandingAmountCents.toString()} 分`);
       }
-      if (input.entryType === "offset" && !input.relatedPaymentId?.trim()) {
+      if (input.entryType === "offset" && !relatedPaymentId) {
         throw new BadRequestException("抵扣登记必须关联付款申请");
       }
-      if (input.relatedPaymentId?.trim()) await this.assertRelatedPayment(tx, input.relatedPaymentId.trim(), balance);
-      await this.files.assertCanAttachUnlinkedFile(tx, required(input.evidenceFileId, "回收凭证"), actorUserId);
+      if (relatedPaymentId) await this.assertRelatedPayment(tx, relatedPaymentId, balance);
+      await this.files.assertCanAttachUnlinkedFile(tx, evidenceFileId, actorUserId);
       const entry = await tx.settlementRecoveryEntry.create({
-        data: { balanceId: balance.id, entryType: input.entryType, amountCents, occurredAt, relatedPaymentId: input.relatedPaymentId?.trim() || null, evidenceFileId: input.evidenceFileId.trim(), reason: required(input.reason, "回收原因"), recordedByUserId: actorUserId, idempotencyKey }
+        data: { balanceId: balance.id, entryType: input.entryType, amountCents, occurredAt, relatedPaymentId, evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey }
       });
       const nextResolved = balance.resolvedAmountCents + amountCents;
       const nextOutstanding = balance.outstandingAmountCents - amountCents;
@@ -98,12 +109,16 @@ export class SettlementRecoveryService {
   ) {
     await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
     const idempotencyKey = required(input.idempotencyKey, "幂等键");
+    const evidenceFileId = required(input.evidenceFileId, "反向更正凭证");
+    const reason = required(input.reason, "反向更正原因");
     return this.prisma.$transaction(async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
       const existing = await tx.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
       if (existing) {
-        if (existing.balanceId !== balance.id || existing.entryType !== "reversal" || existing.reversalOfEntryId !== entryId) {
+        if (existing.balanceId !== balance.id || existing.entryType !== "reversal" ||
+          existing.reversalOfEntryId !== entryId || existing.evidenceFileId !== evidenceFileId ||
+          existing.reason !== reason || existing.recordedByUserId !== actorUserId) {
           throw new ConflictException("幂等键已被其他回收事实使用");
         }
         return { entry: existing, idempotent: true };
@@ -112,9 +127,9 @@ export class SettlementRecoveryService {
       if (!original || original.entryType === "reversal") throw new BadRequestException("只能反向更正原退款或抵扣登记");
       const alreadyReversed = await tx.settlementRecoveryEntry.findFirst({ where: { reversalOfEntryId: original.id } });
       if (alreadyReversed) throw new ConflictException("该回收登记已经完成反向更正");
-      await this.files.assertCanAttachUnlinkedFile(tx, required(input.evidenceFileId, "反向更正凭证"), actorUserId);
+      await this.files.assertCanAttachUnlinkedFile(tx, evidenceFileId, actorUserId);
       const entry = await tx.settlementRecoveryEntry.create({
-        data: { balanceId: balance.id, entryType: "reversal", amountCents: original.amountCents, occurredAt: new Date(), evidenceFileId: input.evidenceFileId.trim(), reason: required(input.reason, "反向更正原因"), recordedByUserId: actorUserId, idempotencyKey, reversalOfEntryId: original.id }
+        data: { balanceId: balance.id, entryType: "reversal", amountCents: original.amountCents, occurredAt: new Date(), evidenceFileId, reason, recordedByUserId: actorUserId, idempotencyKey, reversalOfEntryId: original.id }
       });
       const nextResolved = balance.resolvedAmountCents - original.amountCents;
       const nextOutstanding = balance.outstandingAmountCents + original.amountCents;
@@ -141,12 +156,15 @@ export class SettlementRecoveryService {
     if (!payment || payment.projectId !== balance.projectId || payment.contractId !== balance.contractId) throw new BadRequestException("关联付款申请不属于该结算合同");
   }
 
-  private assertIdempotent(existing: { balanceId: string; entryType: string; amountCents: bigint; evidenceFileId: string }, balanceId: string, entryType: string, amountCents: bigint, evidenceFileId: string) {
-    if (existing.balanceId !== balanceId || existing.entryType !== entryType || existing.amountCents !== amountCents || existing.evidenceFileId !== evidenceFileId.trim()) throw new ConflictException("幂等键已被其他回收事实使用");
-    return { entry: existing, idempotent: true };
-  }
 }
 
 function required(value: string | undefined, label: string) { const result = value?.trim(); if (!result) throw new BadRequestException(`${label}不能为空`); return result; }
 function parsePositive(value: string, label: string) { const amount = parseMoneyCentsInput(value, label); if (amount <= 0n) throw new BadRequestException(`${label}必须大于 0`); return amount; }
-function parseDate(value: string) { const date = new Date(`${required(value, "发生日期")}T00:00:00.000Z`); if (Number.isNaN(date.valueOf())) throw new BadRequestException("发生日期格式不正确"); return date; }
+function parseDate(value: string) {
+  const day = required(value, "发生日期");
+  const date = new Date(`${day}T00:00:00.000Z`);
+  if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== day) {
+    throw new BadRequestException("发生日期格式不正确");
+  }
+  return date;
+}

@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 const detail = readFileSync(new URL("./ContractDetailPage.vue", import.meta.url), "utf8");
 const ledger = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
 const signedChanges = readFileSync(new URL("./SignedContractChanges.vue", import.meta.url), "utf8");
-const workbench = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
-const draft = readFileSync(new URL("./workbench/use-contract-draft.ts", import.meta.url), "utf8");
 
 describe("contract change Web closure", () => {
   it("opens one signed supplement workflow from the formal ledger and effective contract", () => {
@@ -15,7 +13,6 @@ describe("contract change Web closure", () => {
     expect(detail).not.toContain("createContractChangeDraftWithCapability");
     expect(signedChanges).toContain("补充/变更");
     expect(signedChanges).toContain("提交合同部主管复核");
-    expect(workbench).toContain("补充协议（历史）");
   });
 
   it("uses server capabilities separately for submitting and reviewing the current supplement", () => {
@@ -28,51 +25,6 @@ describe("contract change Web closure", () => {
   it("renders backend route/history and fails closed around change policy", () => {
     expect(detail).toContain("contractChangeVersions");
     expect(detail).toContain("approvalRouteLabel(version.approvalRoute)");
-    expect(workbench).toContain("contractChangePolicyView(workbench.value)");
-    expect(workbench).toContain("当前后端未返回有效变更白名单");
-    expect(workbench).toContain(":editable-keys=\"isChangeVersion ? changePolicy.editableFieldKeys : undefined\"");
-    expect(workbench).toContain(":editable-keys=\"isChangeVersion ? changePolicy.editableClauseKeys : undefined\"");
-  });
-
-  it("fails visibly and clears the stale workbench on an exact-version mismatch", () => {
-    expect(workbench).toContain("v-if=\"exactVersionError\"");
-    expect(workbench).toContain("工作台返回的合同版本与刚创建的变更草稿不一致");
-    expect(workbench).toContain("const receipt = authoritySnapshot.value?.workbench;");
-    const loadExistingSource = workbench.slice(
-      workbench.indexOf("async function loadExisting()"),
-      workbench.indexOf("function contractWorkbenchLoadContextCurrent")
-    );
-    const exactVersionMismatch = loadExistingSource.slice(
-      loadExistingSource.indexOf(
-        "message.includes(\"响应版本与请求版本不一致\")"
-      ),
-      loadExistingSource.indexOf(
-        "errorMessage.value = formatUnknownApiError(error, \"工作台加载失败\")"
-      )
-    );
-    expect(exactVersionMismatch).toContain("clearAuthoritySnapshot();");
-    const loadExpectedWorkbenchSource = workbench.slice(
-      workbench.indexOf("async function loadExpectedWorkbench"),
-      workbench.indexOf("function returnToContractDetail()")
-    );
-    const authoritySnapshotMismatch = loadExpectedWorkbenchSource.slice(
-      loadExpectedWorkbenchSource.indexOf("!snapshot ||"),
-      loadExpectedWorkbenchSource.indexOf("throw new Error(exactVersionError.value)")
-    );
-    expect(authoritySnapshotMismatch).toContain(
-      "snapshot.contractVersionId !== expectedVersionId"
-    );
-    expect(authoritySnapshotMismatch).toContain("clearAuthoritySnapshot();");
-    expect(workbench).toContain("@click=\"returnToContractDetail\"");
-    expect(workbench).toContain("v-if=\"workbench && !exactVersionError && isChangeVersion\"");
-  });
-
-  it("inherits amount limit and never resubmits immutable payment rules for a change", () => {
-    expect(workbench).toContain("initializeDraft.amountLimitType.value");
-    expect(draft).toContain("amountLimitType: initAmountLimitType.value");
-    expect(draft).toContain("const paymentTerms = isChangeDraft");
-    expect(draft).toContain('section !== "payment_terms"');
-    expect(workbench).toContain(":disabled=\"editorDisabled || isChangeVersion\"");
   });
 
   it("shows structured archive replacement facts only for the current pending effect", () => {

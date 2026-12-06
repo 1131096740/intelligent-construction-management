@@ -1,27 +1,10 @@
 # GitHub Actions responsibilities
 
-Pull requests and pushes to `main` run `.github/workflows/ci.yml`. Independent
-quality, unit-test, build/manifest, and PostgreSQL 16 matrix shards execute in
-parallel. The stable `Release gates` summary succeeds only when every branch
-passes. This remote check complements the operator Mac's exact-SHA
-`pnpm release:local` receipt; it does not replace the production release gate.
-
-`deploy-production.yml` is the only production deployment workflow. It can only be
-started manually after pnpm deploy:local has validated a clean, exact
-origin/main checkout and a complete local release receipt. The runner does
-not install project dependencies, run tests, install browsers, or build the
-application; it validates the non-sensitive receipt summary, then calls the
-existing server-side backup, migration, deployment, health-check, confirmation,
-and recovery chain.
-
-`deploy-production.yml` remains manually dispatched and does not rebuild or
-retest the application. Restoring CI does not authorize deployment, migration,
-data cleanup, or production access.
-
-The deployment receipt has the same 17 mandatory checks as the local tool,
-including migration-baseline and pol22-readonly-preflight. Missing checks or
-durations are rejected. The existing deploy workflow remains a regular
-compatibility release path; its server deployer rejects operational write freezes
-and stopped APIs before deployment mutations. POL-25B requires the separate
-[maintenance activation contract](../../docs/runbooks/pol25b-maintenance-activation.md),
-whose production executor remains unavailable pending #123.
+- **`.github/workflows/ci.yml`** runs a change-aware fast CI pipeline on pull requests and a full verification pipeline on pushes to `main` and `workflow_dispatch`:
+  - **`changes`** detects changed domains against `origin/<base_ref>...HEAD` and outputs `web`, `api`, `shared`, `prisma`, `ci`, and the dynamic `unit_targets` matrix (all flags `true` and full 4-way API shard matrix on `push` to `main` / `workflow_dispatch`).
+  - **`quality-gates`** always enforces the repository safety baseline (`check:migration-baseline`, `test:ci-orchestration`, `pnpm audit --prod --audit-level high`, `check-business-language`, `check:business-errors`, and `scripts/ops/go-live-safety-self-test.sh`), and runs incremental TypeScript (`*.tsbuildinfo` cached via `actions/cache`) plus ESLint only for affected workspaces.
+  - **`unit-test-gates`** compiles API Jest specs via `@swc/jest` with multi-worker parallelism (`--maxWorkers=100%`, no `--runInBand`). Pull requests run only affected API/Web tests (`--changedSince` / `--changed` with `--passWithNoTests`) and skip unaffected runners (e.g., web-only PRs skip API tests, API builds, and PostgreSQL 16 containers); `push` to `main` and `workflow_dispatch` run all 4 parallel API shards plus full Web and shared-domain test suites.
+  - **`build-and-smoke`** builds only affected packages with pnpm and `*.tsbuildinfo` caching, runs Web UI governance (`check:ui`) on frontend changes, and gates the heavy `pnpm inspect:release-manifests` scan (plus `postgresql16-core-gate` across 3 parallel PostgreSQL 16 groups: `contract_simple_takeover`, `issue420_approval_center`, and `issue421_signed_settlement_ledger`) to `prisma/` changes, `push` to `main`, or `workflow_dispatch` (P0 browser smoke runs on `main` / `workflow_dispatch`).
+  - **`release-gates`** (`Release gates`) aggregates all jobs and accepts `success` or `skipped` for conditional jobs while strictly requiring `changes` and `quality-gates` to succeed.
+- **`.github/workflows/ci-full-matrix.yml`** is `workflow_dispatch`-only and preserves the full multi-shard PostgreSQL 16 verification matrix for major release rehearsals when explicitly triggered.
+- **`.github/workflows/deploy-production.yml`** remains the sole manual production deployment workflow and requires a clean exact-SHA local release receipt from `pnpm release:local` / `pnpm deploy:local`.

@@ -21,8 +21,10 @@ import { confirmDirectReviewFromRaw, createDirectReviewFromRaw, directReviewObse
 import { ContractEconomicReviewOperatingSourceAdapter } from "../contract-ledger/contract-economic-review-operating-source.adapter";
 import { MeController } from "../me/me.controller";
 import { MeService } from "../me/me.service";
+import { ArchiveBundleService } from "../archive/archive-bundle.service";
 import { ArchiveController } from "../archive/archive.controller";
 import { ArchiveService } from "../archive/archive.service";
+import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { ContractEconomicReviewService } from "../contract-ledger/contract-economic-review.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -32,6 +34,7 @@ import { OperatingLedgerService } from "../operating-ledger/operating-ledger.ser
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
 import { ContractOperatingSourceAdapter } from "../contract/contract-operating-source.adapter";
+import { CONTRACT_RICH_BODY_OBJECT_ROOT } from "../file/contract-rich-body-file";
 import { NON_RECEIPT_FILE_BINDINGS } from "../file/file-business-binding";
 import { ContractV2ArchiveService } from "../contract/contract-v2-archive.service";
 import { ContractVersionActivationService } from "../contract/contract-version-activation.service";
@@ -814,9 +817,11 @@ export class TemplateSyntheticStore {
         if (!query.values.length || query.values.some(value => typeof value !== "string") || new Set(query.values).size !== query.values.length) throw new Error("合成单位锁参数不正确");
         return this.table("businessParty").findMany({ where: { id: { in: query.values } }, orderBy: { id: "asc" } });
       }
-      if (createHash("sha256").update(text.replace(/\(VALUES \(\?\)(?:,\(\?\))*\)/u, "(VALUES (?))")).digest("hex") === "e7790890300fd3cf5aea96a7d0f7772e942b4b4e60084c2856a4697dcacb2a0f") {
-        if (!this.transactionBindingLockHeld || !query.values.length || query.values.length > 20 || query.values.some(value => typeof value !== "string")) throw new Error("合成排他绑定查询参数不符");
-        return query.values.filter(id => NON_RECEIPT_FILE_BINDINGS.some(binding => binding.table !== "ContractDraftAttachment" && (this.rows[binding.table[0].toLowerCase()+binding.table.slice(1)] ?? []).some(row => binding.columns.some(column => row[column] === id))) || (this.rows.fileObject ?? []).some(row => (row.id === id && row.supersedesFileObjectId != null) || row.supersedesFileObjectId === id)).map(fileId => ({ fileId }));
+      if (createHash("sha256").update(text.replace(/\(VALUES \(\?\)(?:,\(\?\))*\)/u, "(VALUES (?))")).digest("hex") === "6e0d7d68ba86e7052ef55c3996861bd79d368a155bc99c5c8116787160b375e5") {
+        const rootPrefix = query.values.at(-1);
+        const fileIds = query.values.slice(0, -1);
+        if (!this.transactionBindingLockHeld || rootPrefix !== CONTRACT_RICH_BODY_OBJECT_ROOT || !fileIds.length || fileIds.length > 20 || fileIds.some(value => typeof value !== "string")) throw new Error("合成排他绑定查询参数不符");
+        return fileIds.filter(id => NON_RECEIPT_FILE_BINDINGS.some(binding => binding.table !== "ContractDraftAttachment" && (this.rows[binding.table[0].toLowerCase()+binding.table.slice(1)] ?? []).some(row => binding.columns.some(column => row[column] === id))) || (this.rows.fileObject ?? []).some(row => (row.id === id && (row.supersedesFileObjectId != null || String(row.objectKey ?? "").startsWith(CONTRACT_RICH_BODY_OBJECT_ROOT))) || row.supersedesFileObjectId === id)).map(fileId => ({ fileId }));
       }
       if (text === 'SELECT v."id", v."contractId", c."projectId", c."name", c."code", c."ownerUserId", v."changeType", v."status", v."draftRevision", v."firstSubmittedAt", v."effectiveAt", v."baseVersionId", v."supersedesVersionId", v."copiedFromContractVersionId", v."draftData" FROM "ContractVersion" v JOIN "Contract" c ON c."id" = v."contractId" WHERE v."id" = ? FOR UPDATE OF c, v') {
         if (query.values.length !== 1 || typeof query.values[0] !== "string") throw new Error("合成纯净草稿锁参数不符");
@@ -1041,9 +1046,9 @@ export class TemplateSyntheticStore {
       // Fixed FileService referenced-file projection. All declared adjacent
       // binding relations begin empty in this synthetic store; actual stored
       // references and replacement links are evaluated, never guessed unbound.
-      if (createHash("sha256").update(text).digest("hex") === "d5b16e3a5f1b898c6514727442b7b8b02ff1f4d3e351f67db1cf33a6affa1b20") {
+      if (createHash("sha256").update(text).digest("hex") === "ad66865315ddf48a6cc4a7b6168830520b83b48f3e5dfc1b17d9cc62cffc9f86") {
         const id = query.values[0];
-        if (typeof id !== "string" || query.values.length !== 75 || !query.values.every(value => value === id)) throw new Error("合成文件引用参数不符");
+        if (typeof id !== "string" || query.values.length !== 77 || !query.values.every(value => value === id)) throw new Error("合成文件引用参数不符");
         const bound = NON_RECEIPT_FILE_BINDINGS.filter(binding => binding.table !== "ContractDraftAttachment").some(binding => (this.rows[binding.table[0].toLowerCase() + binding.table.slice(1)] ?? []).some(row => binding.columns.some(column => row[column] === id)));
         const replacement = (this.rows.fileObject ?? []).some(row => row.supersedesFileObjectId === id || row.id === id && row.supersedesFileObjectId != null);
         const directRetained = text.includes(`"slotKey" = 'direct_signed_originals_v1'`) && (this.rows.contractDraftAttachment ?? []).some(row => row.fileId === id && row.slotKey === "direct_signed_originals_v1");
@@ -1233,7 +1238,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
       // Real creation and read-only project choices join the same guarded workbench seam.
       { provide: ContractFormalFileService, useFactory: (files: FileService) => new ContractFormalFileService(prisma, audit, files), inject: [FileService] },
       { provide: ContractAuthorizationService, useFactory: (formal: ContractFormalFileService) => new ContractAuthorizationService(prisma, formal, audit), inject: [ContractFormalFileService] },
-      ArchiveService, ContractApprovalRouteService, BusinessNumberingService, ContractV2SubmissionService, ContractV2ArchiveService, ContractVersionActivationService,
+      ArchiveService, SpotProcurementAccessService, ArchiveBundleService, ContractApprovalRouteService, BusinessNumberingService, ContractV2SubmissionService, ContractV2ArchiveService, ContractVersionActivationService,
       ...(options.dutyNotifications ? [ContractDutyNotificationService,
         { provide: ApprovalSmsService, useValue: { available: () => false } }] : []),
       { provide: GENERATED_UPWARD_OPERATING_ACTIVATION, useValue: nativeGeneratedUpwardOperatingActivation },

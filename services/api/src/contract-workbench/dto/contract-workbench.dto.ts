@@ -33,6 +33,14 @@ import {
   IsRequiredText
 } from "../../validation/static-field-validation";
 import { API_VALIDATION_ERROR_CODE } from "../../validation/api-validation";
+import { UploadPrivateFileDto } from "../../file/dto/upload-private-file.dto";
+import { CONTRACT_COUNTERPARTY_SCAN_SLOT } from "../../file/contract-rich-body-file";
+
+export class UploadContractDraftFileDto extends UploadPrivateFileDto {
+  @IsOptional()
+  @IsIn([CONTRACT_COUNTERPARTY_SCAN_SLOT])
+  slotKey?: typeof CONTRACT_COUNTERPARTY_SCAN_SLOT;
+}
 
 export class SaveContractTaxFactsDto {
   @ValidateIf((_object, value) => value !== null)
@@ -484,15 +492,32 @@ export class SubmitContractDraftDto {
   @Matches(/^[a-f0-9]{64}$/u)
   documentContentFingerprint?: string;
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2)
+  @IsOptional()
+  @IsIn(["legacy_docx", "rich_html_pdf"])
+  bodySource?: "legacy_docx" | "rich_html_pdf";
+
+  @IsOptional()
+  @IsBoolean()
+  richBody?: boolean;
+
+  @ValidateIf(o => o.counterpartySignedFileIds !== undefined)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(128, { each: true })
+  counterpartySignedFileIds?: string[];
+
+  @ValidateIf((_o, value) => value !== undefined)
   @IsUUID("4")
   generatedDocumentId?: string;
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2)
+  @ValidateIf((_o, value) => value !== undefined)
   @Matches(/^[a-f0-9]{64}$/u)
   sourceSha256?: string;
 
-  @ValidateIf(o => o.submissionProtocolVersion === 2)
+  @ValidateIf((_o, value) => value !== undefined)
   @IsBoolean()
   blanksReviewed?: boolean;
 

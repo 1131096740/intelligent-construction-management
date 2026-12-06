@@ -5,7 +5,6 @@ import type {
   ContractApprovalWithdrawalContextReadModel,
   ContractWorkbenchLedgerPage,
   ContractWorkbenchView,
-  ContractDetailReadModel,
   ContractSigningMaterialChangeStatus,
   ContractPaymentApplicationPreviewReadModel,
   DetailActionReadModel,
@@ -30,6 +29,7 @@ import { ContractSigningMaterialChangeResultUnknownError } from "../lib/contract
 import { apiFetch } from "./api-fetch";
 import type { ApiFetchInit } from "./http";
 import { formatApiErrorMessage } from "./error-message";
+import type { ContractDetailResponse as ContractDetailReadModel } from "./contract-detail.api";
 
 export class CoreFlowApiError extends Error {
   constructor(
@@ -186,11 +186,6 @@ export function archiveSignedContractV2(
   const options = { retryUnauthorized: false, responseIsCurrent };
   return postJson<ContractSignedArchiveV2Result>(`/contracts/${encodeURIComponent(versionId)}/signed-archive`, body, options);
 }
-export function fetchDirectSignedContractResult(versionId: string, key: string, responseIsCurrent: () => boolean) {
-  return readJson<ContractDirectRegistrationLookup>(`/contracts/${encodeURIComponent(versionId)}/archive-requests/${encodeURIComponent(key)}`,
-    undefined, { retryUnauthorized: false, responseIsCurrent });
-}
-
 export interface ContractSigningMaterialChangeActionContext {
   routeContractId: string;
   contractId: string;
@@ -7309,35 +7304,17 @@ export function generateSettlementPdfArchive(
   return postJson<unknown>(`/settlements/${settlementId}/pdf-generation`, body);
 }
 
-export interface ApprovalDelegationReadModel {
-  reviewPath?: string;
-  actionKey?: string | null;
-  resourceType?: string | null;
-  resourceId?: string | null;
-  scopeLabel?: string;
-  id: string;
-  fromUserId: string;
-  fromUserName?: string;
-  toUserId: string;
-  toUserName?: string;
-  startsAt: string;
-  endsAt: string;
-  enabled: boolean;
-  createdAt: string;
-}
-
-export interface UserOptionReadModel {
-  id: string;
-  name: string;
-}
-
-export type ApprovalDelegationDutyScope =
-  | { actionKey: "spot_procurement.approve"; resourceType: "spot_procurement_approval_duty" }
-  | { actionKey: "general_procurement.approve"; resourceType: "general_procurement_approval_duty" }
-  | { actionKey: "fund_account.balance.review"; resourceType: "fund_account_balance_review_duty" };
-export type CreateApprovalDelegationPayload = {
-  resourceId?: string; toUserId: string; startsAt: string; endsAt: string;
-} & (ApprovalDelegationDutyScope | { actionKey?: never; resourceType?: never });
+// These type-only imports follow the download wrappers because the release manifest records their source lines.
+import type {
+  ApprovalDelegationDutyScope, ApprovalDelegationReadModel, ApprovalRuleAssignmentsReadModel,
+  CreateApprovalDelegationPayload, UserOptionReadModel
+} from "./approval-progress.api";
+import type { WorkCompletionEntry } from "./contract-workbench.api";
+export type {
+  ApprovalDelegationDutyScope, ApprovalDelegationReadModel, ApprovalRuleAssignmentsReadModel,
+  CreateApprovalDelegationPayload, UserOptionReadModel
+} from "./approval-progress.api";
+export type { WorkCompletionEntry } from "./contract-workbench.api";
 
 export function listApprovalDelegations() {
   return readJson<ApprovalDelegationReadModel[]>("/approval-delegations");
@@ -7369,11 +7346,6 @@ export function fetchContractFinancialBalances(input:{projectId?:string;companyE
  return readJson<OperatingProjectionAggregateReadModel>(`/operating-projections/as-of?${query}`);
 }
 
-export interface ApprovalRuleAssignmentsReadModel {
-  projects: Array<{id: string; name: string}>;
-  projectId: string | null;
-  roles: Array<{roleKey: string; people: Array<{id: string; name: string}>; missing: boolean}>;
-}
 export function fetchApprovalRuleAssignments(projectId?: string) {
   return readJson<ApprovalRuleAssignmentsReadModel>(`/approval-rule-assignments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`);
 }
@@ -7383,19 +7355,6 @@ export function fetchApprovalDelegationDutyCapability(dutyId: string) {
 }
 export function fetchApprovalDelegationRevokeCapability(id: string) {
   return readJson<{canRevoke: boolean}>(`/approval-delegations/${encodeURIComponent(id)}/revoke-capability`);
-}
-
-export interface WorkCompletionEntry {
-  id: string;
-  status: string;
-  work: string;
-  amountYuan: string;
-  exceedsContractAmount: boolean;
-  approvalInstanceId: string | null;
-  canSubmit: boolean;
-  canRevise: boolean;
-  rejectionReason: string | null;
-  duties: { index: number; name: string; selfReview: boolean; canReview: boolean }[];
 }
 
 export function fetchWorkCompletions(versionId: string) {

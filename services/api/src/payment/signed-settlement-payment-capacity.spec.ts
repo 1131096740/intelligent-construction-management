@@ -110,4 +110,59 @@ describe("signed settlement payment capacity (PAY-03/PAY-04/PAY-07/PAY-08)", () 
     });
     expect(settlementAmountYuanToCents(new Prisma.Decimal("-0.005"))).toBe(-1n);
   });
+
+  it.each([
+    ["paid <= settled", 50_000n, 20_000n, 0n, "100.0000", 60_000n, 20_000n, 40_000n, false],
+    ["paid > settled > 0", 20_000n, 20_000n, 30_000n, "400.0000", 60_000n, 50_000n, 10_000n, false],
+    ["settled = 0 & paid > 0", 0n, 0n, 50_000n, "400.0000", 40_000n, 50_000n, 0n, true]
+  ])(
+    "computes simple takeover signed-settlement capacity accurately for %s (P0-6)",
+    async (
+      _label,
+      historicalSettledCents,
+      historicalPaidCents,
+      historicalAdvancePaidCents,
+      newSignedYuan,
+      expectedConfirmed,
+      expectedNetPaid,
+      expectedRemaining,
+      expectedSuspended
+    ) => {
+      const tx = {
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "signed-1",
+              number: "接管后一期",
+              amountYuan: newSignedYuan,
+              confirmationNo: 1n,
+              reviewedAt: new Date("2026-11-24T00:00:00Z")
+            }
+          ])
+        },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "takeover-simple",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: new Date("2026-11-23T00:00:00Z"),
+            historicalSettledCents,
+            historicalPaidCents,
+            historicalAdvancePaidCents
+          })
+        },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+
+      await expect(loadSignedSettlementPaymentBasis(tx as never, "contract")).resolves.toMatchObject({
+        confirmedCents: expectedConfirmed,
+        netPaidCents: expectedNetPaid,
+        advancePaidCents: historicalAdvancePaidCents,
+        remainingCents: expectedRemaining,
+        suspended: expectedSuspended
+      });
+    }
+  );
 });

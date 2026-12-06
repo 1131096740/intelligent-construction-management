@@ -1,3 +1,4 @@
+import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix, isContractQualificationObjectKey, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
 import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
@@ -71,6 +72,9 @@ export interface UploadPrivateFileInput {
   buffer: Buffer;
   idempotencyKey?: string;
   signedSettlementProjectId?: string;
+  contractRichBodyVersionId?: string;
+  contractCounterpartyScanVersionId?: string;
+  contractQualificationVersionId?: string;
   approvalFormGenerationClaim?: {
     approvalInstanceId: string;
     claimToken: string;
@@ -201,6 +205,22 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "finance_staff",
   "finance_director"
 ];
+const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
+  "contract_staff",
+  "contract_director",
+  "finance_staff",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "comprehensive_director",
+  "project_manager"
+];
+const CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+]);
 const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director"];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
@@ -920,7 +940,9 @@ export class FileService {
       throw new BadRequestException("上传文件超过系统限制，请压缩后重新上传或联系管理员");
     }
 
-    if (!ALLOWED_EXTENSIONS.has(extname(input.originalName).toLowerCase())) {
+    const extension = extname(input.originalName).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(extension) &&
+      !((input.contractCounterpartyScanVersionId || input.contractQualificationVersionId) && input.mimeType === "image/webp" && extension === ".webp")) {
       throw new BadRequestException("文件格式不支持，请上传 PDF、Word、Excel 或图片资料");
     }
 
@@ -950,7 +972,27 @@ export class FileService {
     const signedSettlementPrefix = input.signedSettlementProjectId === undefined
       ? null
       : signedSettlementUploadPrefix(input.signedSettlementProjectId);
-    const objectKey = signedSettlementPrefix
+    const richBodyVersionId = input.contractRichBodyVersionId;
+    const scanVersionId = input.contractCounterpartyScanVersionId;
+    if (richBodyVersionId && !UUID_V4_PATTERN.test(richBodyVersionId)) {
+      throw new BadRequestException("合同正文文件来源不正确");
+    }
+    if (scanVersionId && !UUID_V4_PATTERN.test(scanVersionId)) {
+      throw new BadRequestException("乙方盖章回传件的合同版本不正确");
+    }
+    const qualificationVersionId = input.contractQualificationVersionId;
+    if (qualificationVersionId && !UUID_V4_PATTERN.test(qualificationVersionId)) {
+      throw new BadRequestException("合同资质附件所属版本不正确");
+    }
+    const scanPrefix = scanVersionId ? contractCounterpartyScanObjectPrefix(scanVersionId) : null;
+    const qualificationPrefix = qualificationVersionId ? contractQualificationObjectPrefix(qualificationVersionId) : null;
+    const objectKey = richBodyVersionId
+      ? `${contractRichBodyObjectPrefix(richBodyVersionId)}${randomUUID()}.pdf`
+      : scanPrefix
+      ? `${scanPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      : qualificationPrefix
+      ? `${qualificationPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
+      : signedSettlementPrefix
       ? `${signedSettlementPrefix}${randomUUID()}-${this.safeFileName(input.originalName)}`
       : settlementClaimToken
       ? `uploads/settlement-signed-generation/${settlementClaimToken}.pdf`
@@ -970,7 +1012,9 @@ export class FileService {
       file.contentSha256 === contentSha256 &&
       file.storageStatus === "active" &&
       file.supersedesFileObjectId === null &&
-      (signedSettlementPrefix ? file.objectKey.startsWith(signedSettlementPrefix) : !isSignedSettlementObjectKey(file.objectKey));
+      (signedSettlementPrefix ? file.objectKey.startsWith(signedSettlementPrefix) : !isSignedSettlementObjectKey(file.objectKey)) &&
+      (scanPrefix ? file.objectKey.startsWith(scanPrefix) : !file.objectKey.startsWith("uploads/contract-counterparty-scan/")) &&
+      (qualificationPrefix ? file.objectKey.startsWith(qualificationPrefix) : !isContractQualificationObjectKey(file.objectKey));
 
     if (idempotencyKey) {
       const existing = await this.prisma.fileObject.findUnique({
@@ -1368,8 +1412,8 @@ export class FileService {
         throw new Error("资料文件不存在或已被移除");
       }
 
-      if (accessMode === "preview" && !this.canPreviewPrivateFile(file)) {
-        throw new BadRequestException("仅 PDF 文件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, file))) {
+        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
 
       const access = await this.assertCanDownloadFileObject(
@@ -1604,8 +1648,18 @@ export class FileService {
         delegatorUserId,
         "ticket"
       );
-      if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
-        throw new BadRequestException("仅 PDF 文件支持在线预览，请下载原文件查看");
+      const actor = await tx.user.findUnique({
+        where: { id: input.actorUserId },
+        select: { isActive: true, mustChangePassword: true }
+      });
+      if (!actor?.isActive) {
+        throw new ForbiddenException("当前账号已停用或不存在，不能下载资料");
+      }
+      if (actor.mustChangePassword) {
+        throw new ForbiddenException("请先修改初始密码后再下载资料");
+      }
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
+        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -1679,7 +1733,7 @@ export class FileService {
     const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!contract || actor?.isActive !== true || (!(direct && authorizedReviewHistory)
-      && !await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))) {
+      && !await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES))) {
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
     if (direct) {
@@ -1713,6 +1767,30 @@ export class FileService {
       throw new Error("资料文件不存在或已被移除");
     }
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
+  }
+
+  async discardUnlinkedContractRichBodyPdf(fileId: string): Promise<void> {
+    const object = await this.prisma.fileObject.findUnique({ where: { id: fileId } });
+    if (!object || !isContractRichBodyObjectKey(object.objectKey) || object.bucket !== this.storage.bucketName()) return;
+    const versionId = object.objectKey.split("/")[2];
+    if (!UUID_V4_PATTERN.test(versionId)) return;
+    const discarded = await this.prisma.$transaction(async (tx) => {
+      const [version] = await tx.$queryRaw<Array<{ bound: boolean }>>(Prisma.sql`
+        SELECT ("draftData" #>> '{richBodyDocument,pdfFileId}' = ${fileId} OR EXISTS (
+          SELECT 1 FROM "ApprovalInstance" a
+          WHERE a."businessType" = 'contract_version' AND a."businessId" = ${versionId}
+            AND a."frozenNodes" #>> '{0,submissionSnapshot,draftData,richBodyDocument,pdfFileId}' = ${fileId}
+        )) AS "bound"
+        FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE
+      `);
+      if (version?.bound || await this.isFileReferenced(tx, fileId)) return false;
+      const updated = await tx.fileObject.updateMany({
+        where: { id: fileId, objectKey: object.objectKey, storageStatus: "active", purgeReceiptId: null },
+        data: { storageStatus: "discarded" }
+      });
+      return updated.count === 1;
+    });
+    if (discarded) await this.storage.delete(object.objectKey);
   }
 
   async discardUnlinkedGeneratedFile(fileId: string, actorUserId: string): Promise<void> {
@@ -1810,6 +1888,8 @@ export class FileService {
         UNION ALL SELECT 1 FROM "SettlementSignedDocumentGenerationClaim" WHERE "uploadedFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ApprovalFormGenerationClaim" WHERE "uploadedFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "SettlementArchiveFile" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "SettlementLineAttachment" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "SettlementRecoveryEntry" WHERE "evidenceFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ContractArchiveFile" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ContractArchiveEvidenceFile" WHERE "fileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ArchiveRecord" WHERE "fileId" = ${fileId}
@@ -2401,9 +2481,49 @@ export class FileService {
     return buffer;
   }
 
-  private canPreviewPrivateFile(file: FileObject) {
-    return file.mimeType === "application/pdf" ||
-      (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType));
+  private async isConfirmedContractArchiveFile(
+    tx: Prisma.TransactionClient,
+    fileId: string
+  ): Promise<boolean> {
+    const directArchive =
+      typeof tx.contractArchiveFile?.findFirst === "function"
+        ? await tx.contractArchiveFile.findFirst({ where: { fileId } })
+        : null;
+    if (directArchive?.status === "confirmed") {
+      return true;
+    }
+    const evidence =
+      typeof tx.contractArchiveEvidenceFile?.findFirst === "function"
+        ? await tx.contractArchiveEvidenceFile.findFirst({ where: { fileId } })
+        : null;
+    if (!evidence || typeof tx.contractArchiveFile?.findUnique !== "function") {
+      return false;
+    }
+    const parent = await tx.contractArchiveFile.findUnique({
+      where: { id: evidence.archiveFileId }
+    });
+    return Boolean(
+      parent &&
+      parent.archiveProtocolVersion === 2 &&
+      parent.status === "confirmed" &&
+      parent.contractVersionId === evidence.contractVersionId
+    );
+  }
+
+  private async canPreviewPrivateFile(
+    tx: Prisma.TransactionClient,
+    file: FileObject
+  ): Promise<boolean> {
+    if (
+      file.mimeType === "application/pdf" ||
+      (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType))
+    ) {
+      return true;
+    }
+    if (!CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES.has(file.mimeType)) {
+      return false;
+    }
+    return this.isConfirmedContractArchiveFile(tx, file.id);
   }
 
   private async assertSignedSettlementFileAccess(tx: Prisma.TransactionClient, file: FileObject, actorUserId: string) {
@@ -2431,6 +2551,9 @@ export class FileService {
     delegatorUserId?: string,
     purpose?: "ticket"
   ): Promise<GlobalInvoiceFileAccessContext | ContractReviewFileAccess | undefined> {
+    if (isContractRichBodyObjectKey(file.objectKey) || isContractQualificationObjectKey(file.objectKey)) {
+      throw new ForbiddenException("合同正文必须通过合同工作台下载");
+    }
     if (isSignedSettlementObjectKey(file.objectKey)) {
       await this.assertSignedSettlementFileAccess(tx, file, actorUserId);
       return;
@@ -2990,7 +3113,7 @@ export class FileService {
       });
       if (!archive) return;
       const projectId = await this.resolveApprovalProjectId(tx, archive.businessType, archive.businessId);
-      if (projectId && await this.hasProjectRole(tx, actorUserId, projectId, ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
+      if (projectId && await this.hasProjectRole(tx, actorUserId, projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
@@ -3002,7 +3125,7 @@ export class FileService {
       }
       const version = await tx.contractVersion.findUnique({ where: { id: parent.contractVersionId } });
       const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
-      if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
+      if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
@@ -3022,7 +3145,7 @@ export class FileService {
 
       if (
         contract &&
-        (await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))
+        (await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES))
       ) {
         return;
       }
@@ -3373,9 +3496,13 @@ export class FileService {
         archiveRecord.businessType,
         archiveRecord.businessId
       );
+      const allowedArchiveRoles =
+        archiveRecord.businessType === "contract_version"
+          ? CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES
+          : ARCHIVE_FILE_DOWNLOAD_ROLES;
       if (
         projectId &&
-        (await this.hasProjectRole(tx, actorUserId, projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))
+        (await this.hasProjectRole(tx, actorUserId, projectId, allowedArchiveRoles))
       ) {
         return;
       }

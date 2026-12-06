@@ -999,6 +999,34 @@ describe("ContractController authorization wiring", () => {
     );
   });
 
+  it("forwards numericProtocol header in exportLedger even when query is omitted (P2-8)", async () => {
+    const contractRead = {
+      exportLedger: jest.fn().mockResolvedValue({
+        fileName: "contracts.xlsx",
+        buffer: Buffer.from("xlsx")
+      })
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-1"])
+    };
+    const controller = new ContractController(
+      {} as never,
+      contractRead as never,
+      {} as never,
+      projectVisibility as never
+    );
+    const response = { set: jest.fn() };
+
+    await controller.exportLedger({ id: "user-1" } as never, response, undefined, "2");
+
+    expect(contractRead.exportLedger).toHaveBeenCalledWith(
+      ["project-1"],
+      "user-1",
+      undefined,
+      "2"
+    );
+  });
+
   it("forwards number-rule maintenance bodies to runtime-validating service methods", () => {
     const numbering = {
       create: jest.fn(),

@@ -1,0 +1,517 @@
+<template>
+  <div class="form-layout">
+    <t-card
+      title="基础信息与合同编号"
+      :bordered="true"
+    >
+      <div class="fields">
+        <label>所属项目
+          <t-select
+            :model-value="projectId"
+            :options="projects"
+            filterable
+            :disabled="disabled || Boolean(versionId) || projectLocked"
+            placeholder="请选择项目"
+            @change="(value: unknown) => $emit('scope-change', String(value ?? ''), form.contractRelationship)"
+          />
+        </label>
+        <label>合同类型
+          <t-select
+            v-model="form.contractTypeKey"
+            :options="visibleContractTypeOptions"
+            :disabled="disabled || Boolean(contractTypeLocked)"
+          />
+        </label>
+        <label>合同关系
+          <t-select
+            :model-value="form.contractRelationship"
+            :options="relationships"
+            :disabled="disabled"
+            @change="(value: unknown) => $emit('scope-change', projectId, value as SimpleContractForm['contractRelationship'])"
+          />
+        </label>
+        <label>合同名称
+          <t-input
+            v-model="form.contractName"
+            :disabled="disabled"
+            placeholder="填写合同名称"
+          />
+        </label>
+        <label>合同编号
+          <t-input
+            v-model="form.contractNo"
+            :disabled="disabled"
+            :placeholder="mode === 'takeover' ? '填写原纸面合同编号（留空则复核后自动编号）' : '保存后自动编号，可手动填写'"
+          />
+        </label>
+      </div>
+    </t-card>
+
+    <t-card
+      title="甲乙方信息"
+      :bordered="true"
+    >
+      <div class="parties">
+        <div class="party">
+          <h3>甲方</h3>
+          <template v-if="usePartyASelect">
+            <label>甲方单位
+              <t-select
+                :model-value="selectedPartyAId"
+                :options="partyASelectOptions"
+                filterable
+                :disabled="disabled"
+                :placeholder="partyASelectOptions.length ? '请选择项目有效参与公司' : '当前项目尚未配置有效参与公司'"
+                @change="choosePartyA"
+              />
+            </label>
+            <span
+              v-if="partyAWarning"
+              class="party-warning"
+            >{{ partyAWarning }}</span>
+          </template>
+          <label v-else>甲方单位
+            <t-input
+              :model-value="form.partyA.name"
+              :disabled="disabled"
+              placeholder="按所属项目带出，可手动修改"
+              @change="(name: unknown) => editParty('partyA', String(name))"
+            />
+          </label>
+          <label>甲方联系人 <t-input
+            v-model="form.partyA.contactName"
+            :disabled="disabled"
+          /></label>
+          <label>甲方联系电话 <t-input
+            v-model="form.partyA.contactPhone"
+            :disabled="disabled"
+            type="tel"
+          /></label>
+        </div>
+        <div class="party">
+          <h3>乙方</h3>
+          <t-select
+            :model-value="form.partyB.companyId ?? ''"
+            :options="companies"
+            filterable
+            :filter="() => true"
+            :loading="searching"
+            :disabled="disabled"
+            aria-label="从往来单位选择乙方"
+            placeholder="搜索往来单位"
+            @search="searchCompanies"
+            @change="chooseCompany"
+          />
+          <label>乙方单位
+            <t-input
+              :model-value="form.partyB.name"
+              :disabled="disabled"
+              placeholder="也可手动填写"
+              @change="(name: unknown) => editParty('partyB', String(name))"
+            />
+          </label>
+          <label>乙方联系人 <t-input
+            v-model="form.partyB.contactName"
+            :disabled="disabled"
+          /></label>
+          <label>乙方联系电话 <t-input
+            v-model="form.partyB.contactPhone"
+            :disabled="disabled"
+            type="tel"
+          /></label>
+          <label>开户银行 <t-input
+            v-model="form.partyB.bankName"
+            :disabled="disabled"
+          /></label>
+          <label>银行户名 <t-input
+            v-model="form.partyB.bankAccountName"
+            :disabled="disabled"
+          /></label>
+          <label>收款账号 <t-input
+            v-model="form.partyB.bankAccountNo"
+            :disabled="disabled"
+            inputmode="numeric"
+          /></label>
+        </div>
+      </div>
+    </t-card>
+
+    <t-card
+      title="金额与税务"
+      :bordered="true"
+    >
+      <div class="fields">
+        <div class="full amount-field">
+          <label>合同总金额（含税）
+            <t-input-number
+              :model-value="form.amountYuan ?? undefined"
+              :disabled="disabled"
+              :readonly="billPriced"
+              :min="0"
+              :decimal-places="2"
+              theme="normal"
+              placeholder="填写合同总金额"
+              @change="(value: unknown) => !billPriced && (form.amountYuan = typeof value === 'number' && Number.isFinite(value) ? value : null)"
+            />
+          </label>
+          <span
+            v-if="form.amountYuan !== null"
+            class="supporting"
+          >人民币大写 {{ capitalAmount }}</span>
+          <t-tag
+            v-if="billPriced"
+            size="small"
+            theme="primary"
+            variant="light"
+          >已随清单自动汇总</t-tag>
+        </div>
+        <dl
+          v-if="billPriced"
+          class="bill-tax-totals full"
+        >
+          <div>
+            <dt>不含税总金额</dt>
+            <dd>¥ {{ formatNotionBillMoney(bill.totalAmountExclTaxYuan) }}</dd>
+          </div>
+          <div>
+            <dt>税金合计</dt>
+            <dd>¥ {{ formatNotionBillMoney(bill.totalTaxAmountYuan) }}</dd>
+          </div>
+        </dl>
+        <label>税率 <t-select
+          v-model="form.taxRatePercent"
+          :options="taxRates"
+          :disabled="disabled || billRates.length === 1"
+          clearable
+        /></label>
+        <p
+          v-if="billRates.length > 1"
+          class="supporting full"
+        >清单包含多档税率：{{ billRates.map(rate => `${rate}%`).join('、') }}</p>
+        <label>发票类型
+          <t-select
+            v-model="form.invoiceType"
+            :options="invoiceTypes"
+            :disabled="disabled"
+            clearable
+          />
+        </label>
+        <label>计价方式
+          <t-select
+            v-model="form.pricingMode"
+            :options="pricingModes"
+            :disabled="disabled"
+            clearable
+          />
+        </label>
+      </div>
+    </t-card>
+
+    <t-card
+      title="工期与履约地点"
+      :bordered="true"
+    >
+      <div class="fields">
+        <label
+          v-for="field in dates"
+          :key="field.key"
+        >{{ field.label }}
+          <t-date-picker
+            :model-value="form[field.key]"
+            value-type="YYYY-MM-DD"
+            :disabled="disabled"
+            clearable
+            @change="(value: unknown) => form[field.key] = typeof value === 'string' ? value : ''"
+          />
+        </label>
+        <label>交货或施工地点 <t-input
+          v-model="form.deliveryLocation"
+          :disabled="disabled"
+        /></label>
+        <label class="full">质量与验收要求（可选） <t-textarea
+          v-model="form.qualityRequirement"
+          :disabled="disabled"
+        /></label>
+      </div>
+    </t-card>
+
+    <t-card
+      title="结算与付款约定"
+      :bordered="true"
+      class="full"
+    >
+      <div class="fields">
+        <label>结算方式
+          <t-input
+            v-model="form.settlementMethod"
+            :disabled="disabled"
+            placeholder="例如按验收数量据实结算"
+          />
+        </label>
+        <label>付款约定说明 <t-textarea
+          v-model="form.paymentTermsText"
+          :disabled="disabled"
+        /></label>
+      </div>
+    </t-card>
+
+    <t-card
+      title="合同清单（可选）"
+      :bordered="true"
+      class="full"
+    >
+      <NotionBillTable
+        v-model="bill"
+        :disabled="disabled"
+        :export-disabled="Boolean(billExportDisabled)"
+        :default-tax-rate="form.taxRatePercent"
+        @import="$emit('import-bill', $event)"
+        @export="$emit('export-bill')"
+      />
+    </t-card>
+
+    <slot
+      v-if="mode === 'takeover'"
+      name="takeover-sections"
+    />
+
+    <t-card
+      v-if="mode !== 'takeover'"
+      title="额外合同条款（可选）"
+      :bordered="true"
+      class="full"
+    >
+      <t-textarea
+        v-model="form.extraClausesText"
+        :disabled="disabled"
+        :autosize="{ minRows: 6 }"
+        aria-label="额外合同条款"
+        placeholder="填写需要写入合同正文的补充约定或特别条款，生成正文时会自动排版入内"
+      />
+    </t-card>
+
+    <t-card
+      v-if="mode !== 'takeover'"
+      title="资质与参考附件（可选）"
+      :bordered="true"
+      class="full"
+    >
+      <SimpleContractAttachments
+        :version-id="versionId"
+        label="上传资质与参考附件"
+        :files="files"
+        :pending="pending"
+        :disabled="disabled"
+        @upload="$emit('upload', $event)"
+        @remove="$emit('remove', $event)"
+      />
+    </t-card>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from "vue";
+import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
+import { MessagePlugin } from "tdesign-vue-next";
+import { searchSimpleContractCompanies, type NotionBillDocument, type SimpleContractFile, type SimpleContractForm } from "../../../api/simple-contract-workbench.api";
+import { formatUnknownApiError } from "../../../api/error-message";
+import NotionBillTable from "./NotionBillTable.vue";
+import SimpleContractAttachments from "./SimpleContractAttachments.vue";
+import { contractTypeOptions } from "./use-simple-contract-workbench";
+
+const props = defineProps<{
+  projectId: string;
+  projects: Array<{ label: string; value: string }>;
+  versionId: string;
+  files: SimpleContractFile[];
+  pending: Array<{ id: string; file: File }>;
+  disabled?: boolean;
+  projectLocked?: boolean;
+  contractTypeLocked?: boolean;
+  billExportDisabled?: boolean;
+  partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
+  mode?: "new_contract" | "takeover";
+}>();
+defineEmits<{
+  "scope-change": [project: string, relationship: SimpleContractForm["contractRelationship"]];
+  "import-bill": [file: File];
+  "export-bill": [];
+  upload: [files: File[]];
+  remove: [id: string];
+}>();
+const form = defineModel<SimpleContractForm>("form", { required: true });
+const bill = defineModel<NotionBillDocument>("bill", { required: true });
+const relationships = computed(() =>
+  props.mode === "takeover"
+    ? [{ label: "表内我方签约", value: "in_ledger" }, { label: "关联挂靠", value: "affiliate" }]
+    : [{ label: "表内我方签约", value: "in_ledger" }]
+);
+const visibleContractTypeOptions = computed(() => {
+  if (props.mode === "takeover") {
+    return contractTypeOptions.filter(option => option.value !== "change_supplement");
+  }
+  if (form.value.contractTypeKey === "change_supplement") {
+    return contractTypeOptions;
+  }
+  return contractTypeOptions.filter(option => option.value !== "change_supplement");
+});
+const usePartyASelect = computed(() =>
+  form.value.contractRelationship !== "affiliate" && props.partyAOptions !== undefined
+);
+const partyASelectOptions = computed(() =>
+  (props.partyAOptions ?? []).map(item => ({
+    label: item.creditCode ? `${item.name}（${item.creditCode}）` : item.name,
+    value: item.companyId
+  }))
+);
+const selectedPartyAId = computed(() => {
+  const options = props.partyAOptions ?? [];
+  const byId = form.value.partyA.companyId
+    ? options.find(item => item.companyId === form.value.partyA.companyId && (!form.value.partyA.name || item.name === form.value.partyA.name))
+    : undefined;
+  if (byId) return byId.companyId;
+  const byName = form.value.partyA.name
+    ? options.find(item => item.name === form.value.partyA.name)
+    : undefined;
+  return byName?.companyId ?? "";
+});
+const partyAWarning = computed(() => {
+  if (!usePartyASelect.value || !props.projectId) return "";
+  if (!props.partyAOptions?.length) return "当前项目尚未配置有效参与公司，请先在项目设置中维护参与公司";
+  if (form.value.partyA.name.trim() && !selectedPartyAId.value) {
+    return `当前甲方「${form.value.partyA.name}」未命中本项目有效参与公司，请重新选择`;
+  }
+  return "";
+});
+const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
+const billRates = computed(() => notionBillTaxRates(bill.value));
+const taxRates = computed(() => {
+  const current = readBillTaxRate(form.value.taxRatePercent);
+  const rates = new Set<number>(notionBillTaxPresets);
+  if (current !== undefined) rates.add(current);
+  return [...rates].map(rate => ({ label: rate ? `${rate}%` : "0% 免税", value: String(rate) }));
+});
+const invoiceTypes = ["增值税专用发票", "增值税普通发票", "无票"].map(value => ({ value, label: value }));
+const pricingModes = ["固定单价", "固定总价", "暂定总价"].map(value => ({ value, label: value }));
+const dates = [
+  { key: "signDate", label: "签订日期" }, { key: "startDate", label: "计划开工或供货日期" }, { key: "endDate", label: "计划竣工或结束日期" }
+] as const;
+const matches = ref<Array<{ label: string; value: string }>>([]);
+const companies = computed(() => {
+  const { companyId, name } = form.value.partyB;
+  return companyId && !matches.value.some(item => item.value === companyId)
+    ? [{ label: name, value: companyId }, ...matches.value] : matches.value;
+});
+const searching = ref(false);
+let searchSequence = 0;
+let searchTimer: ReturnType<typeof setTimeout>;
+
+function searchCompanies(keyword: string) {
+  clearTimeout(searchTimer);
+  const sequence = ++searchSequence;
+  const query = keyword.trim();
+  searching.value = Boolean(query);
+  if (!query) {
+    matches.value = [];
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    try {
+      const results = await searchSimpleContractCompanies(query);
+      if (sequence !== searchSequence) return;
+      matches.value = results.filter(company => company.status === "active").map(company => ({ label: company.name, value: company.id }));
+    } catch (failure) {
+      if (sequence === searchSequence) MessagePlugin.error(formatUnknownApiError(failure, "搜索往来单位失败"));
+    } finally {
+      if (sequence === searchSequence) searching.value = false;
+    }
+  }, 250);
+}
+
+onBeforeUnmount(() => { searchSequence++; clearTimeout(searchTimer); });
+
+function chooseCompany(value: unknown) {
+  const company = companies.value.find(item => item.value === value);
+  if (!company || props.disabled) return;
+  editParty("partyB", company.label);
+  form.value.partyB.companyId = company.value;
+}
+
+function choosePartyA(value: unknown) {
+  if (props.disabled) return;
+  const selected = (props.partyAOptions ?? []).find(item => item.companyId === value);
+  if (!selected) return;
+  const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value.partyA;
+  form.value.partyA = {
+    name: selected.name,
+    companyId: selected.companyId,
+    contactName,
+    contactPhone,
+    bankName,
+    bankAccountName,
+    bankAccountNo
+  };
+}
+
+function editParty(key: "partyA" | "partyB", name: string) {
+  if (props.disabled || name === form.value[key].name) return;
+  const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value[key];
+  form.value[key] = { name, companyId: null, contactName, contactPhone, bankName, bankAccountName, bankAccountNo };
+}
+
+const digits = "零壹贰叁肆伍陆柒捌玖";
+const capitalAmount = computed(() => {
+  const cents = Math.round((form.value.amountYuan ?? 0) * 100);
+  if (!Number.isSafeInteger(cents) || cents < 0) return "";
+  let integer = Math.floor(cents / 100);
+  const sections = ["", "万", "亿", "兆"];
+  const units = ["", "拾", "佰", "仟"];
+  let display = "";
+  let group = 0;
+  let gap = false;
+  while (integer) {
+    const part = integer % 10000;
+    if (part) {
+      const converted = String(part).split("").map((digit, index, all) =>
+        digit === "0" ? "零" : digits[Number(digit)] + units[all.length - index - 1]
+      ).join("").replace(/零+/gu, "零").replace(/零$/u, "");
+      display = converted + sections[group] + (display && gap ? "零" : "") + display;
+    }
+    if (part || display) gap = part < 1000;
+    integer = Math.floor(integer / 10000);
+    group++;
+  }
+  const jiao = Math.floor(cents % 100 / 10);
+  const fen = cents % 10;
+  return `${display || "零"}元${jiao ? digits[jiao] + "角" : fen && display ? "零" : ""}${fen ? digits[fen] + "分" : jiao ? "" : "整"}`;
+});
+</script>
+
+<style scoped>
+.form-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
+.form-layout :deep(.t-card) { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
+.form-layout :deep(.t-card__header) { padding: var(--jg-space-md) var(--jg-space-lg); border-bottom: 1px solid var(--jg-color-border-subtle); }
+.form-layout :deep(.t-card__title) { font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
+.form-layout :deep(.t-card__body) { padding: var(--jg-space-lg); }
+.fields, .parties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); align-items: start; }
+.full { grid-column: 1 / -1; min-width: 0; }
+.party { display: grid; gap: var(--jg-space-md); min-width: 0; align-content: start; padding: var(--jg-space-md);
+  background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-panel); }
+.party h3 { margin: 0; padding-bottom: var(--jg-space-xs); border-bottom: 1px solid var(--jg-color-border);
+  color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
+label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
+.supporting { color: var(--jg-color-brand); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
+.amount-field label { width: 100%; }
+.bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-lg); width: 100%; margin: 0;
+  padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-muted);
+  border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }
+.bill-tax-totals dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.bill-tax-totals dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
+@media (max-width: 960px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
+</style>

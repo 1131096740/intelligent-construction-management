@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 424,
-    "technicalActionCount": 8,
-    "activeBindingCount": 526,
+    "activeBusinessActionCount": 384,
+    "technicalActionCount": 6,
+    "activeBindingCount": 481,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -208,6 +208,22 @@
       "causalVerified": true
     },
     {
+      "id": "archive.download-contract-bundle",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /archives/contracts/:param/bundle/download"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "archive.download-package",
       "status": "unified_candidate",
       "usage": "background",
@@ -235,6 +251,22 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /files/:param/download-ticket"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "archive.download-project-bundle",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /archives/projects/:param/bundle/download"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -757,38 +789,6 @@
       "causalVerified": true
     },
     {
-      "id": "contract-authorization.set",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contracts/:param/authorizations"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-authorization.upload-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
       "id": "contract-bank-verification.decideBankVerification",
       "status": "unified_candidate",
       "usage": "background",
@@ -854,242 +854,16 @@
       "causalVerified": true
     },
     {
-      "id": "contract-bill-import.preview",
+      "id": "contract-detail.download-archive-bundle",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
-        "/合同工作台/:contractId"
+        "/合同管理/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/bills/:param/import-preview"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-bill-import.upload-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-bill-transition.confirm",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-versions/:param/bill-transitions/confirm"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-bill-transition.discard",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "DELETE /contract-versions/:param/bill-transitions"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-bill-transition.save",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PUT /contract-versions/:param/bill-transitions"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-bill.remainder-cancellation",
-      "status": "unified_candidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "detail_action",
-      "bindingKeys": [
-        "GET /contract-drafts/:param/workbench",
-        "POST /contract-bills/:param/rows/:param/remainder-cancellation"
-      ],
-      "bindingCount": 2,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-counterparty-signed.confirm",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contracts/:param/formal-files/counterparty/confirmation"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-counterparty-signed.submit-files",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contracts/:param/formal-files/counterparty"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-counterparty-signed.upload-private-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-direct-registration.confirm",
-      "status": "unified_candidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
       "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /contracts/:param/signed-archive"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-direct-registration.resume-original",
-      "status": "unified_candidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "server_boolean",
-      "bindingKeys": [
-        "POST /contracts/:param/signed-archive"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-document.download-ticket",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /files/:param/download-ticket"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-document.queue",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-workbench/:param/documents"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-document.retry",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-documents/:param/retry"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-document.upload-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/files"
+        "POST /archives/contracts/:param/bundle/download"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1098,36 +872,17 @@
     {
       "id": "contract-draft.abandon-application",
       "status": "unified_candidate",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue",
       "capabilityKind": "detail_action",
       "bindingKeys": [
-        "GET /contract-drafts/:param/workbench",
         "POST /contracts/:param/abandonment"
       ],
-      "bindingCount": 2,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-draft.body-paper-preview",
-      "status": "unified_candidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "GET /files/:param/download-ticket-capability",
-        "POST /files/:param/download-ticket"
-      ],
-      "bindingCount": 2,
+      "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
@@ -1136,12 +891,13 @@
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
+        "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
       "capabilityKind": "available_action_string",
       "bindingKeys": [
-        "POST /contracts"
+        "POST /contract-drafts/simple"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1150,33 +906,15 @@
     {
       "id": "contract-draft.delete-pristine",
       "status": "unified_candidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "detail_action",
-      "bindingKeys": [
-        "DELETE /contract-drafts/:param",
-        "GET /contract-drafts/:param/workbench"
-      ],
-      "bindingCount": 2,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-draft.lease-takeover",
-      "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue",
+      "capabilityKind": "detail_action",
       "bindingKeys": [
-        "POST /contract-drafts/:param/edit-lease/takeover"
+        "DELETE /contract-drafts/:param"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1190,27 +928,112 @@
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "PUT /contract-drafts/:param"
+        "PUT /contract-drafts/:param/simple"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-draft.transfer",
+      "id": "contract-draft.rich-body.generate",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /contract-workbench/:param/transfer"
+        "POST /contract-drafts/:param/rich-body/generate"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.generate-initial",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/rich-body/generate"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.rich-body.save",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "PUT /contract-drafts/:param/rich-body"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.simple-bill.import",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/simple/bill/import-xlsx"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.simple-file.delete",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "DELETE /contract-drafts/:param/simple/files/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-draft.simple-file.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/:contractId",
+        "/合同工作台/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-drafts/:param/simple/files"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1427,22 +1250,6 @@
       "causalVerified": true
     },
     {
-      "id": "contract-party.upload-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 2,
-      "causalVerified": true
-    },
-    {
       "id": "contract-proxy-execution.decideContractProxyExecution",
       "status": "unified_candidate",
       "usage": "background",
@@ -1485,6 +1292,38 @@
       "capabilityKind": "server_boolean",
       "bindingKeys": [
         "POST /files"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-rich-template.publish",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "PUT /contract-rich-templates/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-rich-template.reset",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-rich-templates/:param/reset"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1573,128 +1412,16 @@
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.abandon",
+      "id": "contract-takeover.approve-review",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/abandonment"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.apply-batch-abandonment",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-apply"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.apply-excel-import",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/imports/apply"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.attach-contract-evidence",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/evidence-files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.attach-payment-voucher",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/payment-evidence-files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.confirm-change-baseline",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/change-baseline-confirmation"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.confirm-contract-side",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.confirm-finance-side",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation"
+        "POST /contract-takeovers/simple/:param/approve-review"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1710,264 +1437,103 @@
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
       "capabilityKind": "available_action_string",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers"
+        "POST /contract-takeovers/simple"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.create-import-drafts",
+      "id": "contract-takeover.finance-confirm",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/import-drafts"
+        "POST /contract-takeovers/simple/:param/finance-confirm"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.file-download-ticket",
+      "id": "contract-takeover.finance-reject",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /files/:param/download-ticket"
+        "POST /contract-takeovers/simple/:param/finance-reject"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.finance-return-for-supplement",
+      "id": "contract-takeover.import-bill",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/finance-supplement-return"
+        "POST /contract-takeovers/simple/:param/bill/import-xlsx"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.original-pdf-preview",
+      "id": "contract-takeover.reject-review",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "GET /files/:param/download-ticket-capability",
-        "POST /files/:param/download-ticket"
-      ],
-      "bindingCount": 2,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.precheck-import",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/import-precheck"
+        "POST /contract-takeovers/simple/:param/reject-review"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.preview-batch-abandonment",
+      "id": "contract-takeover.remove-signed-scan",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/import-batches/:param/draft-abandonment-preview"
+        "DELETE /contract-takeovers/simple/:param/files/:param"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.preview-excel-import",
+      "id": "contract-takeover.save",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/imports/preview"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.register-handover",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PUT /projects/:param/contract-takeovers/:param/handover"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.return-for-supplement",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/supplement-return"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.review-company-entity-correction",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/company-entity-corrections/:param/review"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.review-correction",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/corrections/:param/review"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.review-import-batch",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PATCH /projects/:param/contract-takeovers/import-batches/:param/review-result"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.save-contract-side",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PUT /projects/:param/contract-takeovers/:param/contract-side"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.save-finance-side",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PUT /projects/:param/contract-takeovers/:param/finance-side"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.submit-company-entity-correction",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/company-entity-corrections"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.submit-correction",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/corrections"
+        "PUT /contract-takeovers/simple/:param"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -1981,185 +1547,25 @@
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/review-submission"
+        "POST /contract-takeovers/simple/:param/submit-review"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-takeover.update",
+      "id": "contract-takeover.upload-signed-scan",
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
         "/历史合同接管"
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "PATCH /projects/:param/contract-takeovers/:param"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.upload-file",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/files"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 2,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.withdraw-contract-side-confirmation",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-takeover.withdraw-finance-side-confirmation",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/finance-side/confirmation-withdrawal"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.abandon-revision",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/abandonment"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.contract-confirm",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/contract-confirmation"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.create-revision",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.finance-review",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.submit-finance-review",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param/finance-review-submission"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.update-revision",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "PATCH /projects/:param/contract-takeovers/:param/tax-fact-revisions/:param"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-tax-fact.upload-evidence",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /projects/:param/contract-takeovers/files"
+        "POST /contract-takeovers/simple/:param/files"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -2262,54 +1668,6 @@
       "causalVerified": true
     },
     {
-      "id": "contract-workbench.apply-type-change",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-workbench/:param/type-change"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-workbench.confirm-settlement-mode",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-workbench/:param/settlement-mode/confirm"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-workbench.preview-type-change",
-      "status": "unified_candidate",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-workbench/:param/type-change-preview"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
       "id": "contract-workbench.submit",
       "status": "unified_candidate",
       "usage": "background",
@@ -2317,8 +1675,8 @@
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
         "POST /contract-drafts/:param/submission"
       ],
@@ -3679,7 +3037,6 @@
       "status": "unified_candidate",
       "usage": "background",
       "routePaths": [
-        "/合同工作台/:contractId",
         "/合同模板库/版式/:layoutTemplateId"
       ],
       "sourceFile": "apps/web-admin/src/components/files/PrivatePdfActions.vue",
@@ -6983,102 +6340,66 @@
   ],
   "technicalEntries": [
     {
-      "id": "contract-draft.aggregate-autosave",
+      "id": "contract-draft.rich-body.pdf",
       "status": "technical_only",
       "usage": "background",
       "routePaths": [
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "PUT /contract-drafts/:param"
+        "POST /contract-drafts/:param/rich-body/pdf"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-draft.body-paper-generate",
-      "status": "technical_only",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/preview-generation"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-draft.lease-acquire",
+      "id": "contract-draft.simple-bill.export",
       "status": "technical_only",
       "usage": "background",
       "routePaths": [
         "/合同工作台/:contractId",
         "/合同工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /contract-drafts/:param/edit-lease"
+        "POST /contract-drafts/:param/simple/bill/export-xlsx"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-draft.lease-heartbeat",
+      "id": "contract-rich-template.preview",
       "status": "technical_only",
       "usage": "background",
       "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
+        "/合同模板库"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /contract-drafts/:param/edit-lease/heartbeat"
+        "POST /contract-rich-templates/:param/preview-pdf"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
     {
-      "id": "contract-draft.lease-release",
+      "id": "contract-takeover.export-bill",
       "status": "technical_only",
       "usage": "background",
       "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
+        "/历史合同接管"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "DELETE /contract-drafts/:param/edit-lease"
-      ],
-      "bindingCount": 1,
-      "productionConsumerCount": 1,
-      "causalVerified": true
-    },
-    {
-      "id": "contract-draft.preview-queue",
-      "status": "technical_only",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId",
-        "/合同工作台/新建"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "capabilityKind": "available_action_string",
-      "bindingKeys": [
-        "POST /contract-drafts/:param/preview-generation"
+        "POST /contract-takeovers/simple/:param/bill/export-xlsx"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

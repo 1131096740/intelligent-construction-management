@@ -23,6 +23,10 @@ const DRAFT_DELETION_ACTION_LABELS: Record<string, string> = {
 };
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "contract.rich_body.generate": "生成合同正文",
+  "contract.rich_body.save": "保存合同正文",
+  "contract.rich_body.pdf": "生成合同正文 PDF",
+  "contract.rich_body.pdf.read": "读取合同正文 PDF",
   "company_transfer.settled_return": "登记代还到账后退款或退回",
   "fund_account.opening.register": "登记资金期初余额",
   "fund_account.correction.request": "申请余额核对更正",

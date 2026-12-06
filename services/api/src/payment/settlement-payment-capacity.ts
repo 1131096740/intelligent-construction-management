@@ -1,3 +1,4 @@
+import { historicalAdvancePaymentBasis } from "./contract-takeover-balance";
 import {
   dbMoneyToBigInt,
   formatMoneyCentsAsYuan,
@@ -74,6 +75,7 @@ export interface ContractAdvancePaymentRequest extends SettlementCapacityPayment
 
 export interface HistoricalContractPaymentBalance {
   paymentTermsVersionId?: string;
+  takeoverLevel?: string | null;
   balanceConfirmedAt?: Date | null;
   settledCents?: bigint;
   approvalPendingPaymentCents?: bigint;
@@ -444,7 +446,7 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
     actualPaidAmountCents +
     dbMoneyToBigInt(input.proxyPaidAmountCents ?? 0n, "项目代付金额") +
     outstandingPaymentCents +
-    historicalOccupiedCents(capacityHistoricalBalance);
+    historicalOccupiedCents(capacityHistoricalBalance, input.paymentTermsStages);
   const remainingCents = duePayableCents - occupiedCents - advanceDeductionCents;
 
   return {
@@ -642,7 +644,10 @@ export function buildContractPaymentApplicationPreview(input: {
   const totalCumulativeEffectiveSettlementCents =
     cumulativeEffectiveSettlementCents + capacityHistoricalBalance.settledCents;
   const historicalSettledCents = capacityHistoricalBalance.settledCents;
-  const historicalOccupiedAmountCents = historicalOccupiedCents(capacityHistoricalBalance);
+  const historicalOccupiedAmountCents = historicalOccupiedCents(
+    capacityHistoricalBalance,
+    input.paymentTermsStages
+  );
   const historicalAdvanceDeductedCents = capacityHistoricalBalance.advanceDeductedCents;
   const remainingAdvanceToDeductCents = maxBigInt(
     paidAdvanceCents - historicalAdvanceDeductedCents - currentDeductionCents,
@@ -853,15 +858,28 @@ function historicalBalanceRepresentedBySettlements(
     return balance;
   }
 
+  const initialSettlementPaidCents = settlements
+    .filter(isHistoricalInitialSettlement)
+    .reduce<bigint>(
+      (total, settlement) =>
+        total + dbMoneyToBigInt(settlement.paidAmountCents ?? 0n, "期初结算已付金额"),
+      0n
+    );
+  const unrepresentedPaidCents =
+    balance.paidCents > initialSettlementPaidCents
+      ? balance.paidCents - initialSettlementPaidCents
+      : 0n;
+
   return {
     ...balance,
     settledCents: 0n,
-    paidCents: 0n
+    paidCents: unrepresentedPaidCents
   };
 }
 
 interface NormalizedHistoricalContractPaymentBalance {
   paymentTermsVersionId?: string;
+  takeoverLevel?: string | null;
   balanceConfirmedAt: Date | null;
   settledCents: bigint;
   approvalPendingPaymentCents: bigint;
@@ -880,6 +898,7 @@ function normalizeHistoricalBalance(
 ): NormalizedHistoricalContractPaymentBalance {
   const empty = {
     paymentTermsVersionId: undefined,
+    takeoverLevel: null,
     balanceConfirmedAt: null,
     settledCents: 0n,
     approvalPendingPaymentCents: 0n,
@@ -899,6 +918,7 @@ function normalizeHistoricalBalance(
 
   return {
     paymentTermsVersionId: value.paymentTermsVersionId,
+    takeoverLevel: value.takeoverLevel ?? null,
     balanceConfirmedAt: value.balanceConfirmedAt,
     settledCents: nonNegativeBigIntCents(value.settledCents ?? 0n, "历史已结算金额"),
     approvalPendingPaymentCents: nonNegativeBigIntCents(
@@ -967,12 +987,41 @@ function historicalBalanceReadModel(balance: NormalizedHistoricalContractPayment
   };
 }
 
-function historicalOccupiedCents(balance: NormalizedHistoricalContractPaymentBalance): bigint {
+function hasScheduledAdvanceDeductionStage(
+  stages: readonly ContractDuePaymentTermsStage[]
+): boolean {
+  return stages.some(
+    (stage) =>
+      isContractAdvanceStage(stage) &&
+      (stage.advanceDeductionMode ?? "none") !== "none"
+  );
+}
+
+function unscheduledHistoricalAdvanceOccupancyCents(
+  balance: NormalizedHistoricalContractPaymentBalance,
+  stages: readonly ContractDuePaymentTermsStage[]
+): bigint {
+  if (hasScheduledAdvanceDeductionStage(stages)) {
+    return 0n;
+  }
+
+  return historicalAdvancePaymentBasis({
+    takeoverLevel: balance.takeoverLevel,
+    historicalAdvancePaidCents: balance.advancePaidCents,
+    historicalAdvanceDeductedCents: balance.advanceDeductedCents
+  }).advanceOutsidePaidTotalCents;
+}
+
+function historicalOccupiedCents(
+  balance: NormalizedHistoricalContractPaymentBalance,
+  stages: readonly ContractDuePaymentTermsStage[] = []
+): bigint {
   return (
     balance.paidCents +
     balance.approvalPendingPaymentCents +
     balance.approvedPendingPaymentCents +
     balance.proxyPaidCents +
+    unscheduledHistoricalAdvanceOccupancyCents(balance, stages) +
     (balance.retentionWithheldCents > balance.retentionReleasedCents
       ? balance.retentionWithheldCents - balance.retentionReleasedCents
       : 0n) +

@@ -1,3 +1,5 @@
+import { canEditSimpleWorkbench, isSimpleWorkbenchEditable, readSimpleWorkbenchData } from "../contract-html-document/contract-simple-workbench-read";
+import { SIMPLE_FORM_KEY } from "../contract-html-document/contract-simple-workbench.types";
 import { isConfirmedTextAgreementContract } from "../payment/payment-text-agreement";
 import { isLegacyContractParallelRound, isPendingLegacyContractCutover } from "./contract-approval-cutover";
 import { contractApprovalFormHasReaderRole, contractParallelApprovalEpoch, contractParallelDutyIdentity, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "./contract-parallel-duty-access";
@@ -11,6 +13,7 @@ import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../aut
 import { Prisma } from "@prisma/client";
 import { assertContractDraftNumericProtocol } from "../contract-workbench/contract-draft-numeric-protocol";
 import { businessAmountFromLegacyCents, downstreamContractRelationship, sumBusinessAmounts, CONTRACT_RELATIONSHIP_LABELS, type ContractSigningIdentity } from "@jiangkong/shared-domain";
+import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   BadRequestException,
   ConflictException,
@@ -29,6 +32,7 @@ import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canCreatePaymentFromSettlementStatus,
   canUseCurrentContractApprovalForm,
+  canPerform,
   contractInvoiceTypeLabel,
   resolveEffectiveRoleKeys,
   type ContractVisibilityLevel,
@@ -132,6 +136,18 @@ const HISTORICAL_TAKEOVER_READ_ROLES = new Set<RoleKey>(
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS
 );
 
+const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES = new Set<RoleKey>([
+  "contract_staff",
+  "contract_director",
+  "finance_staff",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "comprehensive_director",
+  "project_manager"
+]);
+
 const MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS: Record<
   ContractSigningMaterialChangeStatus,
   string
@@ -140,6 +156,15 @@ const MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS: Record<
   in_seal: "in_seal",
   seal_approved_pending_archive: "completed",
   pending_archive_confirm: "completed"
+};
+
+type SimpleWorkbenchDetail = {
+  simpleForm?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["form"];
+  notionBill?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["notionBill"];
+  qualificationFiles?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["qualificationFiles"];
+  counterpartyScans?: Awaited<ReturnType<typeof readSimpleWorkbenchData>>["counterpartyScans"];
+  richBody?: NonNullable<ReturnType<typeof readRichBodyDocument>> & { pdfDownloadUrl: string | null };
+  canEditInSimpleWorkbench?: boolean;
 };
 
 @Injectable()
@@ -213,7 +238,11 @@ export class ContractReadService {
     return toHistoricalContractPaymentBalance(takeover);
   }
 
-  private async contractArchiveFilesForVersion(contractVersionId: string): Promise<ContractDetailReadModel["archiveFiles"]> {
+  private async contractArchiveFilesForVersion(
+    contractVersionId: string,
+    roleKeys?: readonly RoleKey[],
+    actorUserId?: string
+  ): Promise<ContractDetailReadModel["archiveFiles"]> {
     const client = this.prisma;
     if (!client.contractArchiveFile || !client.fileObject) return [];
     const parents = await client.contractArchiveFile.findMany({ where: { contractVersionId }, orderBy: { createdAt: "desc" } });
@@ -237,6 +266,10 @@ export class ContractReadService {
     const [files, users] = await Promise.all([client.fileObject.findMany({ where: { id: { in: ids } } }), client.user && userIds.length ? client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : Promise.resolve([])]);
     const fileById = new Map(files.map(file => [file.id, file]));
     const names = new Map(users.map(user => [user.id, user.name]));
+    const roleAllowed =
+      !actorUserId ||
+      !this.ledgerRoleResolutionAvailable() ||
+      (roleKeys ?? []).some((role) => CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES.has(role));
     return refs.flatMap(({ parent, fileId, evidence: child }) => {
       const file = fileById.get(fileId);
       if (!file) {
@@ -244,12 +277,13 @@ export class ContractReadService {
         return []; // Preserve the old single-file historical read behavior.
       }
       if (child && (child.mimeType !== file.mimeType || child.sizeBytes !== file.sizeBytes || child.contentSha256 !== file.contentSha256)) throw new BadRequestException("归档原件身份与冻结记录不一致，请核对原文件");
-      const canDownload = parent.status === "confirmed" || Boolean(parent.confirmedAt);
+      const isConfirmed = parent.status === "confirmed" || Boolean(parent.confirmedAt);
+      const canDownload = isConfirmed && roleAllowed;
       return [{ archiveRecordId: parent.id, ...(child ? { archiveProtocolVersion: 2 as const, evidenceId: child.id, displayOrder: child.displayOrder } : {}),
         fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, status: parent.status,
         statusLabel: child ? "已归档" : this.settlementArchiveFileStatusLabel(parent), uploadedByName: names.get(parent.uploadedByUserId) ?? "上传人未读取", createdAt: parent.createdAt.toISOString(),
         confirmedByName: parent.confirmedByUserId ? (names.get(parent.confirmedByUserId) ?? "确认人未读取") : null, confirmedAt: parent.confirmedAt?.toISOString() ?? null,
-        canDownload, disabledReason: canDownload ? null : "归档确认后开放下载" }];
+        canDownload, disabledReason: !isConfirmed ? "归档确认后开放下载" : !roleAllowed ? "当前角色无归档原件下载权限" : null }];
     });
   }
 
@@ -366,9 +400,10 @@ export class ContractReadService {
     ]);
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, internalOptions?.actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
-      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings)
+      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
     ]);
     const versionByContractId = new Map<string, (typeof versions)[number]>();
     for (const contract of contracts) {
@@ -425,12 +460,16 @@ export class ContractReadService {
         )];
       }
       const termsVersion = termsByContractId.get(contract.id);
+      const initiatorName = contract.ownerUserId
+        ? initiatorNamesById.get(contract.ownerUserId)
+        : undefined;
       return [this.contractLedgerRow(
         contract,
         version,
         termsVersion,
         projectById.get(contract.projectId),
         {
+          ...(initiatorName ? { initiatorName } : {}),
           contractVersionId: version.id,
           contractLifecycleStage: lifecycleByVersion.get(version.id)?.contractLifecycleStage,
           contractLifecycleCapabilities: lifecycleByVersion.get(version.id)?.capabilities,
@@ -764,9 +803,10 @@ export class ContractReadService {
     ]);
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
-      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings)
+      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const versionsByContract = new Map<string, typeof versions>();
@@ -809,12 +849,16 @@ export class ContractReadService {
               projectById.get(contract.projectId)
             )];
       }
+      const initiatorName = contract.ownerUserId
+        ? initiatorNamesById.get(contract.ownerUserId)
+        : undefined;
       return [this.contractLedgerRow(
         contract,
         rowVersion,
         termsByVersion.get(rowVersion.id),
         projectById.get(contract.projectId),
         {
+          ...(initiatorName ? { initiatorName } : {}),
           contractVersionId: rowVersion.id,
           contractLifecycleStage: draftLifecycle.contractLifecycleStage,
           contractLifecycleCapabilities: draftLifecycle.capabilities,
@@ -938,9 +982,10 @@ export class ContractReadService {
     );
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
-      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings)
+      this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
     ]);
     const versionsByContract = new Map<string, typeof versions>();
     for (const version of versions) {
@@ -976,12 +1021,16 @@ export class ContractReadService {
         pendingVersionIds,
         projectRoleKeys
       )) return [];
+      const initiatorName = contract.ownerUserId
+        ? initiatorNamesById.get(contract.ownerUserId)
+        : undefined;
       return [this.contractLedgerRow(
         contract,
         version,
         termsByVersion.get(version.id),
         projectById.get(contract.projectId),
         {
+          ...(initiatorName ? { initiatorName } : {}),
           contractVersionId: version.id,
           status: version.status,
           contractLifecycleStage: draftLifecycle.contractLifecycleStage,
@@ -1352,7 +1401,7 @@ export class ContractReadService {
     actorUserId?: string,
     requestedVersionId?: string,
     numericProtocol?: string
-  ): Promise<ContractDetailReadModel> {
+  ): Promise<ContractDetailReadModel & SimpleWorkbenchDetail> {
     if (process.env.SKIP_DATABASE_CONNECT === "true") {
       return this.sampleDetail(contractId);
     }
@@ -1463,6 +1512,8 @@ export class ContractReadService {
     }
 
     if (!this.canReadContractVersionDraft(version, contract.ownerUserId, actorUserId, roleKeys)) throw new NotFoundException("未找到合同，请刷新合同台账后重试");
+    const simpleWorkbench = Object.hasOwn(recordValue(version.draftData), SIMPLE_FORM_KEY);
+    if (simpleWorkbench) numericProtocol ??= "2";
     assertContractDraftNumericProtocol(version, numericProtocol);
 
     const directPending = hasDirectSigningInput(version.draftData);
@@ -1472,7 +1523,7 @@ export class ContractReadService {
       ? typeof sourceMarker?.fixedPaymentTermsVersionId === "string" ? await this.prisma.paymentTermsVersion.findUnique({ where: { id: sourceMarker.fixedPaymentTermsVersionId } }) : null
       : await this.prisma.paymentTermsVersion.findFirst({ where: { contractVersionId: version.id }, orderBy: { versionNo: "desc" } });
     if (directPending && terms && (terms.contractVersionId !== version.id || terms.contractId !== contract.id)) throw new NotFoundException("付款约定来源与本合同不一致，请核对后重试");
-    if (!terms && !directPending) {
+    if (!terms && !directPending && !simpleWorkbench) {
       throw new NotFoundException("未找到合同付款条款版本，请刷新合同台账后重试");
     }
 
@@ -1498,7 +1549,7 @@ export class ContractReadService {
         where: { contractId: contract.id },
         orderBy: { updatedAt: "desc" }
       }),
-      this.contractArchiveFilesForVersion(version.id),
+      this.contractArchiveFilesForVersion(version.id, roleKeys, actorUserId),
       approvalTimelineForBusiness(this.prisma, "contract_version", version.id),
       version.contractGovernanceVersion === 1
         ? this.governedSigningFacts(version.id)
@@ -1829,6 +1880,38 @@ export class ContractReadService {
       financialReadModel.summary = [];
       financialReadModel.calculationNote = "仅展示本人发起或参与的结算及付款记录；因资料权限范围有限，不展示汇总余额，请由有权岗位核对。";
     }
+    const richBody = readRichBodyDocument(version.draftData);
+    let richBodyLifecycle: ContractDetailReadModel["richBodyLifecycle"];
+    let richBodyDocument: ContractDetailReadModel["richBodyDocument"];
+    let simpleDetail: SimpleWorkbenchDetail = {
+      canEditInSimpleWorkbench: Boolean(actorUserId && contract.ownerUserId === actorUserId &&
+        draftLifecycle.capabilities.canEdit && isSimpleWorkbenchEditable(contract, version) && canPerform("contract.create", roleKeys))
+    };
+    if ((simpleWorkbench || richBody) && actorUserId) {
+      try {
+        await this.assertCanReadVersionFile(this.prisma, version.id, actorUserId);
+        const data = await readSimpleWorkbenchData(this.prisma, contract, version);
+        simpleDetail = {
+          simpleForm: data.form, notionBill: data.notionBill, qualificationFiles: data.qualificationFiles,
+          counterpartyScans: data.counterpartyScans,
+          canEditInSimpleWorkbench: Boolean(this.projectVisibility &&
+            await canEditSimpleWorkbench(this.prisma, this.projectVisibility, contract, version, actorUserId)),
+          ...(data.richBody ? { richBody: { ...data.richBody, pdfDownloadUrl: `/contract-drafts/${version.id}/rich-body/pdf` } } : {})
+        };
+        if (richBody?.pdfFileId && richBody.pdfFileName) {
+          richBodyDocument = { title: richBody.title, revision: richBody.revision, pdfFileName: richBody.pdfFileName };
+        }
+        const snapshot = recordValue(version.readinessSnapshot);
+        if (snapshot.bodySource === "rich_html_pdf" && Array.isArray(snapshot.counterpartySignedFiles)) {
+          richBodyLifecycle = { status: version.status, counterpartySignedFiles: snapshot.counterpartySignedFiles.flatMap(value => {
+            const { fileId, originalName } = recordValue(value);
+            return typeof fileId === "string" && typeof originalName === "string" ? [{ fileId, originalName }] : [];
+          }) };
+        }
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
     return {
       businessEntrySubmissions,
       id: directPending ? contract.id : contractCode,
@@ -1884,6 +1967,9 @@ export class ContractReadService {
       settlementBlockMessage: this.settlementBlockMessage(version.status, contract.contractTypeKey),
       settlementPayment: financialReadModel,
       archiveFiles: contractArchiveFiles,
+      ...simpleDetail,
+      ...(richBodyDocument ? { richBodyDocument } : {}),
+      ...(richBodyLifecycle ? { richBodyLifecycle } : {}),
       ...(v2Lifecycle ? { v2Lifecycle } : {}),
       formalFiles: signingFacts.formalFiles,
       ...(ownerContractRiskReadModel
@@ -2059,6 +2145,8 @@ export class ContractReadService {
       status: string;
       amountCents: bigint;
       payableAmountCents: bigint;
+      sourceType?: string | null;
+      sourceTakeoverId?: string | null;
       updatedAt: Date;
     }>,
     settlementArchiveFiles: Array<{
@@ -2148,7 +2236,12 @@ export class ContractReadService {
 
     let cumulativeEffectiveSettlementCents = 0n;
     let cumulativeEffectivePayableCents = 0n;
-    const settlementRows = settlements.map((settlement) => {
+    const systemSettlements = settlements.filter(
+      (settlement) =>
+        settlement.sourceType !== "historical_takeover" &&
+        !settlement.sourceTakeoverId
+    );
+    const settlementRows = systemSettlements.map((settlement) => {
       const archiveFile = archiveFileBySettlementId.get(settlement.id);
       const before = cumulativeEffectiveSettlementCents;
       if (this.isEffectiveSettlementStatus(settlement.status)) {
@@ -2991,10 +3084,12 @@ export class ContractReadService {
   private takeoverStatusLabel(status: string): string {
     const labels: Record<string, string> = {
       draft: "草稿",
+      pending_finance: "待财务核对",
       pending_review: "待复核",
       confirmed: "已接管",
       needs_supplement: "待补充",
-      voided: "已作废"
+      voided: "已作废",
+      abandoned: "已放弃"
     };
 
     return labels[status] ?? "接管状态未读取";
@@ -3330,9 +3425,34 @@ export class ContractReadService {
   }
 
   private formatContractInvoiceType(value?: string | null): string {
+    if (value === "none") return "无票";
     return value && CONTRACT_INVOICE_TYPES.some((item) => item === value)
       ? contractInvoiceTypeLabel(value as "vat_general" | "vat_special")
       : "未明确";
+  }
+
+  private async loadInitiatorNames(
+    ownerUserIds: readonly (string | null | undefined)[]
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        ownerUserIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0
+        )
+      )
+    ];
+    if (!ids.length || typeof this.prisma.user?.findMany !== "function") {
+      return new Map();
+    }
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true }
+    });
+    return new Map(
+      users
+        .filter((user) => Boolean(user.name?.trim()))
+        .map((user) => [user.id, user.name.trim()])
+    );
   }
 
   private toBigIntCents(amountCents: bigint): bigint {
@@ -3414,7 +3534,6 @@ export class ContractReadService {
     } | undefined,
     canReadTakeover: boolean
   ): Record<string, unknown> {
-    const hasHistoricalMarker = version.changeType === "historical_takeover";
     const hasTakeoverRelation = Boolean(takeover);
     const hasExactTakeoverRelation = Boolean(
       takeover &&
@@ -3423,6 +3542,10 @@ export class ContractReadService {
       takeover.contractId === contract.id &&
       takeover.projectId === contract.projectId
     );
+    const hasHistoricalMarker =
+      version.changeType === "historical_takeover" ||
+      (contract.source === "historical_takeover" &&
+        (hasExactTakeoverRelation || version.changeType === "original"));
     const historicalTakeoverFlow = hasHistoricalMarker || hasTakeoverRelation;
     const takeoverRelationMismatch =
       hasHistoricalMarker !== hasExactTakeoverRelation ||
@@ -3485,6 +3608,12 @@ export class ContractReadService {
         pendingOwner: "接管责任人",
         nextAction: "补充接管资料"
       },
+      pending_finance: {
+        currentNode: "待财务核对",
+        nodeTone: "primary",
+        pendingOwner: "财务部",
+        nextAction: "财务核对"
+      },
       pending_review: {
         currentNode: "复核确认",
         nodeTone: "primary",
@@ -3510,7 +3639,7 @@ export class ContractReadService {
         nextAction: "查看合同详情"
       }
     } as const)[takeover?.takeoverStatus as "draft" | "needs_supplement" |
-      "pending_review" | "confirmed" | "voided" | "abandoned"] ?? {
+      "pending_finance" | "pending_review" | "confirmed" | "voided" | "abandoned"] ?? {
       currentNode: "接管关联异常",
       nodeTone: "danger",
       pendingOwner: "历史接管工作台",

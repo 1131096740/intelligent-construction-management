@@ -36,7 +36,11 @@ export function contractVersionStatusLabel(value?: string | null) {
     {
       draft: "草稿",
       approval_rejected: "已退回",
+      rejected: "已驳回",
+      withdrawn: "已撤回",
       in_approval: "审批中",
+      approved: "待用章",
+      pending_seal: "待用章",
       approved_pending_seal: "待用章",
       in_seal: "用章中",
       seal_approved_pending_archive: "待上传归档",

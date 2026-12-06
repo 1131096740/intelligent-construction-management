@@ -168,8 +168,12 @@ export function inspectPol21CrossDomainAcceptance({
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
   const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
-  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354) {
-    const { matchesBaseline, unadmittedGroups } = migrationCount === 354
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 356
+      ? { matchesBaseline: gate353.matchesBaseline356, unadmittedGroups: gate353.unadmittedGroups356 }
+      : migrationCount === 355
+      ? { matchesBaseline: gate353.matchesBaseline355, unadmittedGroups: gate353.unadmittedGroups355 }
+      : migrationCount === 354
       ? { matchesBaseline: gate353.matchesBaseline354, unadmittedGroups: gate353.unadmittedGroups354 }
       : migrationCount === 353
       ? { matchesBaseline: gate353.matchesBaseline353, unadmittedGroups: gate353.unadmittedGroups353 }
@@ -181,7 +185,7 @@ export function inspectPol21CrossDomainAcceptance({
     const groups = dynamicGateManifest.coveredGroups ?? [];
     const manualIds = new Set(["enterprise_task01_entry", "task426_sealed_project_chain"]);
     const invalid353Classification = migrationCount >= 353 && (
-      groups.filter(group => !manualIds.has(group.id)).length !== 46 ||
+      groups.filter(group => !manualIds.has(group.id)).length !== (migrationCount === 356 ? 47 : 46) ||
       new Set(groups.map(group => group.id)).size !== groups.length ||
       groups.some(group => manualIds.has(group.id)
         ? group.ciExecution !== "manual-only" || group.executionStatus !== "NOT_EXECUTED"

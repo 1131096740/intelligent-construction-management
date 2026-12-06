@@ -11,6 +11,7 @@ const CONTRACT_VERSION_STATUSES = new Set([
   "draft", "in_approval", "approval_rejected", "approved_pending_seal", "in_seal",
   "seal_approved_pending_archive", "pending_archive_confirm", "effective", "superseded", "voided"
 ]);
+const DETAIL_SIGNING_STATUSES = new Set(["rejected", "withdrawn", "approved", "pending_seal"]);
 const ENHANCED_REASONS = new Set([
   "unlimited_amount_change",
   "cumulative_change_strictly_over_ten_percent"
@@ -315,7 +316,8 @@ export function normalizeContractChangeVersions(value: unknown): NormalizedContr
     const normalizedApprovalRouteLabel = approvalRouteLabel(source["approvalRouteLabel"]);
     const archiveEffect = source["archiveEffect"] === null ? null : normalizeArchiveEffect(source["archiveEffect"]);
     const readableHistoricalAbandonment = status === "abandoned" && changeType === "historical_takeover";
-    if (!versionNo || (!CONTRACT_VERSION_STATUSES.has(String(status)) && !readableHistoricalAbandonment) ||
+    const readableStatus = CONTRACT_VERSION_STATUSES.has(String(status)) || DETAIL_SIGNING_STATUSES.has(String(status));
+    if (!versionNo || (!readableStatus && !readableHistoricalAbandonment) ||
       !CHANGE_TYPES.has(String(changeType)) || changeReason === undefined ||
       !(changeDirection === null || CHANGE_DIRECTIONS.has(String(changeDirection))) ||
       !(changeAmountCents === null || isPostgresBigIntText(changeAmountCents)) ||

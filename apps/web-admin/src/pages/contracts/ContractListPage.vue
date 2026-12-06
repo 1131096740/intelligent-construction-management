@@ -688,6 +688,9 @@ function goNewContract() {
 
 function recordActionLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
   if (!isLedgerView.value) {
+    if (!props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)) {
+      return historicalTakeoverLedgerOperationLabel(row);
+    }
     return activeTab.value === "my_drafts"
       ? (canDeleteDraftFromLedger(row) ? "进入工作台删除草稿" : "进入工作台")
       : "继续办理";
@@ -698,8 +701,10 @@ function recordActionLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow) 
 }
 
 function openRecord(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
+  if (!props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)) {
+    return openHistoricalTakeoverRow(row);
+  }
   if (!isLedgerView.value) return openLifecycleRow(row);
-  if (!props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)) return openHistoricalTakeoverRow(row);
   openDetail(row.id, activeTab.value === "ended" ? row.contractVersionId : undefined);
 }
 
@@ -716,7 +721,7 @@ function openDetail(contractId: string, versionId?: string, signedChange = false
 
 function openLifecycleRow(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
   void router.push({
-    path: `/contracts/${contractWorkbenchRouteContractId(row)}/workbench`,
+    path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`,
     query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined
   });
 }

@@ -525,8 +525,14 @@ function finishRecovery() {
                   :placeholder="form.claimType !== 'reimbursement' && !availableProjects.length ? '暂无可申请的所属项目' : '报销项目可选；零星费用必选'"
                 />
               </t-form-item>
-              <t-form-item v-if="canSelectBearingCompany" label="成本承担公司">
-                <t-select v-model="form.costBearingCompany" :options="bearingCompanyOptions" />
+              <t-form-item
+                v-if="canSelectBearingCompany"
+                label="成本承担公司"
+              >
+                <t-select
+                  v-model="form.costBearingCompany"
+                  :options="bearingCompanyOptions"
+                />
               </t-form-item>
               <t-form-item
                 v-if="showFactWitness"

@@ -16,6 +16,7 @@ import { ContractDocumentWorkerModule } from "./contract-document/contract-docum
 import { ContractModule } from "./contract/contract.module";
 import { ContractTemplateModule } from "./contract-template/contract-template.module";
 import { ContractTakeoverModule } from "./contract-takeover/contract-takeover.module";
+import { ContractHtmlDocumentModule } from "./contract-html-document/contract-html-document.module";
 import { ContractWorkbenchModule } from "./contract-workbench/contract-workbench.module";
 import { DatabaseModule } from "./database/database.module";
 import { FileModule } from "./file/file.module";
@@ -63,6 +64,7 @@ import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-di
     ContractDocumentModule,
     ContractDocumentWorkerModule,
     ContractWorkbenchModule,
+    ContractHtmlDocumentModule,
     ContractTemplateModule,
     ContractTakeoverModule,
     BusinessPartyModule,

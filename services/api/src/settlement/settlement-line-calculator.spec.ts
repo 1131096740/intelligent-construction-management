@@ -320,4 +320,49 @@ describe("canonicalSettlementLine", () => {
     expect(line.contractBillRowLimitCents).toBeNull();
     expect(line.amountCents).toBe(27778n);
   });
+
+  it("allows 0% tax rate rows for invoiceType none or numericProtocolVersion 2 while rejecting negative rates and v1 0%", () => {
+    const zeroRateV2Row = {
+      ...normalRow,
+      taxRatePercent: new Prisma.Decimal("0"),
+      numericProtocolVersion: 2
+    };
+    expect(
+      settlementSubmissionBlocker(zeroRateV2Row, {
+        invoiceType: "vat_general",
+        taxFactStatus: "confirmed",
+        numericProtocolVersion: 2
+      })
+    ).toBeNull();
+    expect(
+      settlementSubmissionBlocker(
+        { ...normalRow, taxRatePercent: new Prisma.Decimal("0") },
+        { invoiceType: "none", taxFactStatus: "confirmed" }
+      )
+    ).toBeNull();
+    expect(
+      settlementSubmissionBlocker(
+        { ...normalRow, taxRatePercent: new Prisma.Decimal("0") },
+        { invoiceType: "vat_special", taxFactStatus: "confirmed", numericProtocolVersion: 1 }
+      )
+    ).toMatchObject({ code: "missing_tax_rate" });
+    expect(
+      settlementSubmissionBlocker(
+        { ...zeroRateV2Row, taxRatePercent: new Prisma.Decimal("-1") },
+        { invoiceType: "none", taxFactStatus: "confirmed", numericProtocolVersion: 2 }
+      )
+    ).toMatchObject({ code: "missing_tax_rate" });
+
+    const line = canonicalSettlementLine(
+      {
+        sourceType: "contract_bill_row",
+        contractBillRowId: zeroRateV2Row.id,
+        quantity: "2"
+      },
+      zeroRateV2Row,
+      0
+    );
+    expect(line.taxRatePercentSnapshot?.toString()).toBe("0");
+    expect(line.amountCents).toBe(24691n);
+  });
 });

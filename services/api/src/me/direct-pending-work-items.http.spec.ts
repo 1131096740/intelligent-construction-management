@@ -113,7 +113,7 @@ describe("本人草稿队列读取真实直接签署输入（公开HTTP，模拟
     await server.store.prisma.contract.update({ where: { id: "c-takeover-v" }, data: { source: "historical_takeover", code: "历史原编号" } });
     await server.store.prisma.contractTakeover.create({ data: { id: "historical-me", projectId: "me-project", contractId: "c-takeover-v", contractVersionId: "takeover-v", takeoverStatus: "draft", responsibleUserId: "staff", createdByUserId: "staff" } });
     const rows = await drafts();
-    expect(rows.find(row => row.id === "takeover:historical-me")).toMatchObject({ businessCode: "历史原编号", amountText: "¥9,999.99", targetPath: "/历史合同接管" });
+    expect(rows.find(row => row.id === "takeover:historical-me")).toMatchObject({ businessCode: "历史原编号", amountText: "¥9,999.99", targetPath: "/历史合同接管?takeoverId=historical-me" });
     expect(rows.some(row => row.id === "contract-draft:takeover-v")).toBe(false);
   });
 

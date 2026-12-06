@@ -854,6 +854,79 @@ describe("SettlementService", () => {
     expect(tx.settlement.create).not.toHaveBeenCalled();
   });
 
+  it("allows invoiceType none (0%) and numericProtocolVersion 2 (0% / multiple_rate) contracts to pass settlement tax readiness (P0-1 & P1-13)", async () => {
+    const cases = [
+      {
+        label: "无票 0% 税率",
+        invoiceType: "none",
+        taxMode: "single_rate",
+        defaultTaxRatePercent: new Decimal("0"),
+        taxFactStatus: "confirmed",
+        numericProtocolVersion: 1
+      },
+      {
+        label: "v2 0% 免税",
+        invoiceType: "vat_general",
+        taxMode: "single_rate",
+        defaultTaxRatePercent: new Decimal("0"),
+        taxFactStatus: "confirmed",
+        numericProtocolVersion: 2
+      },
+      {
+        label: "v2 多税率无默认税率",
+        invoiceType: "vat_special",
+        taxMode: "multiple_rate",
+        defaultTaxRatePercent: null,
+        taxFactStatus: "confirmed",
+        numericProtocolVersion: 2
+      }
+    ];
+    for (const scenario of cases) {
+      const tx = {
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue(settlementCapacityLineage),
+          findUnique: jest.fn().mockResolvedValue({
+            id: "contract-version-1",
+            contractId: "contract-1",
+            status: "effective",
+            taxFactRevision: 1,
+            ...scenario
+          })
+        },
+        settlement: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn()
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (callback) => callback(tx))
+      };
+      const settlementService = new SettlementService(prisma as never, audit as never);
+
+      await expect(
+        settlementService.create({
+          contractVersionId: "contract-version-1",
+          code: "JS-ZERO-TAX",
+          periodLabel: "2026-07",
+          settlementLines: [
+            {
+              sourceType: "manual_adjustment",
+              name: "本期签认",
+              amountCents: "100",
+              reason: "现场签认"
+            }
+          ]
+        })
+      ).rejects.toThrow("未找到结算关联合同");
+    }
+  });
+
   it("accepts frozen new-contract tax facts as ready for settlement submission", async () => {
     const tx = {
       contractVersion: {

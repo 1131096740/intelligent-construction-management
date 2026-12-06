@@ -1,0 +1,192 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors
+} from "@nestjs/common";
+import { IsNotEmpty, IsString } from "class-validator";
+import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
+import { recordValue } from "../contract-html-document/contract-html-document.types";
+import {
+  exportSimpleBill,
+  importSimpleBill,
+  SIMPLE_BILL_UPLOAD_LIMIT,
+  SIMPLE_BILL_XLSX_MIME
+} from "../contract-html-document/contract-simple-workbench-excel";
+import { fileContentDisposition } from "../file/download-content-disposition";
+import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import { ContractSimpleTakeoverService } from "./contract-simple-takeover.service";
+import { normalizeNotionBill, simpleText } from "./contract-simple-takeover.types";
+
+class RejectSimpleTakeoverDto {
+  @IsString({ message: "退回原因必须为文本" })
+  @IsNotEmpty({ message: "请填写退回原因" })
+  reason!: string;
+}
+
+@Controller("contract-takeovers/simple")
+export class ContractSimpleTakeoverController {
+  constructor(private readonly simpleTakeovers: ContractSimpleTakeoverService) {}
+
+  @Get()
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("projectId") projectId?: string,
+    @Query("status") status?: string
+  ) {
+    return this.simpleTakeovers.list(user.id, { projectId, status });
+  }
+
+  @Post()
+  @RequireProjectRole("contract.create")
+  create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.simpleTakeovers.create(user.id, body);
+  }
+
+  @Get(":takeoverId")
+  @Header("Cache-Control", "no-store")
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  get(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.simpleTakeovers.get(takeoverId, user.id);
+  }
+
+  @Put(":takeoverId")
+  @RequireProjectRole("contract.create")
+  save(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown
+  ) {
+    return this.simpleTakeovers.save(takeoverId, user.id, body);
+  }
+
+  @Post(":takeoverId/files")
+  @RequireProjectRole("contract.create")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))
+  uploadFile(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: MemoryUploadedFile | undefined
+  ) {
+    return this.simpleTakeovers.uploadSignedScan(takeoverId, user.id, file);
+  }
+
+  @Delete(":takeoverId/files/:fileId")
+  @RequireProjectRole("contract.create")
+  removeFile(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @Param("fileId", ParseUUIDPipe) fileId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.simpleTakeovers.removeSignedScan(takeoverId, user.id, fileId);
+  }
+
+  @Get(":takeoverId/files/:fileId")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  async readFile(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @Param("fileId", ParseUUIDPipe) fileId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("download") download?: string
+  ) {
+    const result = await this.simpleTakeovers.readSignedScan(takeoverId, user.id, fileId);
+    return new StreamableFile(result.buffer, {
+      type: result.mimeType,
+      disposition: fileContentDisposition(result.fileName, download === "1" ? "attachment" : "inline")
+    });
+  }
+
+  @Post(":takeoverId/bill/import-xlsx")
+  @RequireProjectRole("contract.create")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIMPLE_BILL_UPLOAD_LIMIT } }))
+  async importBill(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: MemoryUploadedFile | undefined
+  ) {
+    await this.simpleTakeovers.assertCanImportBill(takeoverId, user.id);
+    return { notionBill: await importSimpleBill(file) };
+  }
+
+  @Post(":takeoverId/bill/export-xlsx")
+  @Header("Cache-Control", "no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  async exportBill(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() raw: unknown
+  ) {
+    const snapshot = await this.simpleTakeovers.get(takeoverId, user.id);
+    const body = recordValue(raw);
+    const bill = body.notionBill === undefined
+      ? snapshot.notionBill
+      : normalizeNotionBill(body.notionBill, snapshot.form.taxRatePercent);
+    const name = Array.from(
+      (simpleText(body.contractName) || snapshot.form.contractName)
+        .replace(/[<>:"/\\|?*\p{Control}\p{Format}\p{Surrogate}]/gu, " ")
+    ).slice(0, 100).join("");
+    return new StreamableFile(await exportSimpleBill(bill), {
+      type: SIMPLE_BILL_XLSX_MIME,
+      disposition: fileContentDisposition(`${name || "历史合同"}-合同清单.xlsx`)
+    });
+  }
+
+  @Post(":takeoverId/submit-review")
+  @RequireProjectRole("contract.create")
+  submitReview(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.simpleTakeovers.submitReview(takeoverId, user.id);
+  }
+
+  @Post(":takeoverId/finance-confirm")
+  @RequireProjectRole("contract.takeover.finance_facts.confirm")
+  financeConfirm(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown
+  ) {
+    return this.simpleTakeovers.financeConfirm(takeoverId, user.id, body);
+  }
+
+  @Post(":takeoverId/finance-reject")
+  @RequireProjectRole("contract.takeover.finance_facts.confirm")
+  financeReject(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RejectSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.financeReject(takeoverId, user.id, body.reason);
+  }
+
+  @Post(":takeoverId/reject-review")
+  @RequireProjectRole("contract.archive.confirm")
+  rejectReview(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RejectSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.rejectReview(takeoverId, user.id, body.reason);
+  }
+
+  @Post(":takeoverId/approve-review")
+  @RequireProjectRole("contract.archive.confirm")
+  approveReview(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.simpleTakeovers.approveReview(takeoverId, user.id);
+  }
+}

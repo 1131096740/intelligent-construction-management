@@ -1,9 +1,10 @@
+import { NOTION_BILL_KEY, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "../contract-html-document/contract-simple-workbench.types";
 import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
 import { PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit } from "../payment/payment-text-agreement";
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { isPendingLegacyContractCutover, readLegacyContractSignature } from "../contract/contract-approval-cutover";
 import { isDeepStrictEqual } from "node:util";
-import { contractPendingApprovalSnapshot } from "../contract/contract-parallel-duty-access";
+import { contractPendingApprovalSnapshot, contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { hasVersionedApprovalNodes, isParallelApprovalRound } from "./parallel-approval-protocol";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { approvalDate as formatDate, approvalDateTime as formatDateTime } from "./approval-date";
@@ -228,6 +229,7 @@ interface RenderInput {
   title: string;
   companyName: string;
   businessCode: string;
+  contractName?: string;
   applicantName: string;
   summary: Array<{ label: string; value: string }>;
   nodes: FrozenNode[];
@@ -461,6 +463,13 @@ function pendingContractFormFacts(snapshot: Record<string, unknown>) {
     throw new BadRequestException("当前轮合同编号证据缺失，暂不能下载审批单");
   }
   const draft = approvalEvidenceMetadata(snapshot.draftData);
+  const simple = approvalEvidenceMetadata(draft[SIMPLE_FORM_KEY]);
+  const contractName = simpleText(simple.contractName) || simpleText(draft.contractName);
+  const bill = normalizeNotionBill(draft[NOTION_BILL_KEY]);
+  const extraClausesText = simpleText(simple.extraClausesText);
+  const qualifications = (Array.isArray(snapshot.qualificationFiles) ? snapshot.qualificationFiles : [])
+    .map(item => simpleText(approvalEvidenceMetadata(item).originalName)).filter(Boolean);
+  const qualificationLabel = qualifications.slice(0, 5).map(name => abbreviatedApprovalText(name, 40)).join("、");
   const version = approvalEvidenceMetadata(snapshot.versionFacts);
   const identity = approvalEvidenceMetadata(snapshot.signingIdentity);
   const { relationship } = identity;
@@ -473,20 +482,30 @@ function pendingContractFormFacts(snapshot: Record<string, unknown>) {
   const signingParty = relationship === "outside" ? version.affiliateNameSnapshot : companyName;
   return {
     code: snapshot.formalCode,
+    contractName,
     companyName,
     summary: [
-      { label: "合同名称", value: typeof draft.contractName === "string" ? empty(draft.contractName) : "待核对" },
+      { label: "合同名称", value: contractName || "待核对" },
       { label: "对方单位", value: typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对" },
       { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[isContractRelationship(relationship) ? relationship : "unclassified"] },
       { label: "签约主体", value: typeof signingParty === "string" && signingParty ? signingParty : "待核对" },
       { label: "合同金额", value: typeof snapshot.amountYuan === "string" ? `${snapshot.amountYuan} 元`
         : version.amountLimitType === "uncapped" ? "未约定总额" : "待确定" },
-      { label: "版本号", value: Number.isInteger(version.versionNo) ? `第 ${version.versionNo} 版` : "待核对" }
+      { label: "版本号", value: Number.isInteger(version.versionNo) ? `第 ${version.versionNo} 版` : "待核对" },
+      ...(Object.hasOwn(draft, NOTION_BILL_KEY) ? [{ label: "合同清单", value: `${bill.rows.length} 项，合计 ${bill.totalAmountYuan.toFixed(2)} 元` }] : []),
+      ...(extraClausesText ? [{ label: "特别约定及补充条款", value: abbreviatedApprovalText(extraClausesText.replace(/\s+/gu, " "), 300) }] : []),
+      ...(qualifications.length ? [{ label: "资质与参考附件", value: `共 ${qualifications.length} 份：${qualificationLabel}${qualifications.length > 5 ? " 等" : ""}` }] : [])
     ]
   };
 }
 
-function approvalFileName(input: Pick<RenderInput, "title" | "businessCode">): string {
+function abbreviatedApprovalText(text: string, max: number) {
+  const characters = Array.from(text);
+  return characters.length > max ? `${characters.slice(0, max).join("")}…` : text;
+}
+
+function approvalFileName(input: Pick<RenderInput, "title" | "businessCode" | "contractName">): string {
+  if (input.contractName) return simpleContractPdfName(input.contractName, "合同审批单");
   const prefix = input.title.startsWith("项目零星材料")
     ? input.title
     : input.title === "项目付款审批表"
@@ -1404,7 +1423,7 @@ export class ApprovalFormService {
     }
     await this.audit.record(prisma, { actorUserId: downloaderUserId, action: "approval.form.download", businessType, businessId,
       metadata: { approvalInstanceId: instance.id, businessCode: input.businessCode, downloadReason, incomplete: true } });
-    return { buffer, fileName: `审批未完成-${approvalFileName(input)}` };
+    return { buffer, fileName: approvalFileName(input) };
   }
 
   private async assertCanViewPendingParallelRound(
@@ -1474,7 +1493,7 @@ export class ApprovalFormService {
       const companyName = version.companyEntityNameSnapshot ?? "";
       const signingParty = version.signingSubjectType === "affiliate" ? version.affiliateNameSnapshot : companyName;
       const facts: ReturnType<typeof pendingContractFormFacts> = {
-        code: contract.code, companyName,
+        code: contract.code, companyName, contractName: simpleText(draft.contractName),
         summary: [
           { label: "合同名称", value: typeof draft.contractName === "string" && draft.contractName.trim() ? draft.contractName : "待核对" },
           { label: "对方单位", value: typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对" },
@@ -1532,7 +1551,11 @@ export class ApprovalFormService {
       approvalActionSetHash = settlementApprovalActionSetHash([submission, ...logs]);
     }
     const facts = await additionalApprovalFacts(prisma, instance.businessType, instance.businessId, logs, instance.id);
-    const frozenContract = pendingContract?.facts;
+    const submittedContract = instance.businessType === "contract_version" && instance.status === "approved"
+      ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
+    const frozenContract = pendingContract?.facts ??
+      (submittedContract?.bodySource === "rich_html_pdf" && submittedContract.contractVersionId === instance.businessId
+        ? pendingContractFormFacts(submittedContract) : undefined);
     const [businessCode, companyName, expenseClaim] = await Promise.all([
       frozenContract?.code ?? facts?.code ?? this.resolveBusinessCode(prisma, instance.businessType, instance.businessId),
       frozenContract?.companyName ?? facts?.companyName ?? this.resolveCompanyName(prisma, instance.businessType, instance.businessId),
@@ -1628,6 +1651,9 @@ export class ApprovalFormService {
         : BUSINESS_TYPE_LABELS[instance.businessType] ?? "审批单"),
       companyName,
       businessCode,
+      ...(instance.businessType === "contract_version" ? {
+        contractName: frozenContract?.contractName || summary.find(item => item.label === "合同名称")?.value || businessCode
+      } : {}),
       applicantName,
       summary,
       nodes,

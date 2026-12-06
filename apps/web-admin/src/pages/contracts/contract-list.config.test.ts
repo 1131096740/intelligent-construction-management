@@ -75,16 +75,11 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain('all: "formal_ledger"');
   });
 
-  it("renders the server-advertised lifecycle confirmation actions", () => {
-    const source = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
-    expect(source).toContain(
-      "contractDraftActionEnabled('delete_pristine_draft')"
-    );
-    expect(source).toContain(
-      "contractDraftActionEnabled('abandon_application')"
-    );
-    expect(source).toContain('@confirm="confirmDeletePristineDraft"');
-    expect(source).toContain('@confirm="confirmAbandonApplication"');
+  it("reads server-advertised draft lifecycle actions before showing the confirmation", () => {
+    const source = readFileSync(new URL("./workbench/SimpleContractDraftActions.vue", import.meta.url), "utf8");
+    expect(source).toContain("fetchContractDraftWorkbench(props.versionId)");
+    expect(source).toContain('item.enabled && (item.key === "delete_pristine_draft" || item.key === "abandon_application")');
+    expect(source).toContain('<SensitiveActionDialog');
   });
 
   it("routes pristine-draft deletion through the exact workbench instead of mutating from the ledger", () => {
@@ -94,7 +89,7 @@ describe("contract ledger page configuration", () => {
     );
     expect(source).toContain("openLifecycleRow(row)");
     expect(source).toContain(
-      "path: `/contracts/${contractWorkbenchRouteContractId(row)}/workbench`"
+      "path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`"
     );
     expect(source).toContain(
       "query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined"
@@ -116,19 +111,6 @@ describe("contract ledger page configuration", () => {
       "row.takeoverReadable === false"
     );
     expect(source).toContain("openDetail(row.id)");
-  });
-
-  it("does not render a historical takeover as a new-sign workbench after a stale direct link", () => {
-    const source = readFileSync(new URL("./ContractWorkbenchPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("HISTORICAL_TAKEOVER_WORKBENCH_REQUIRED");
-    expect(source).toContain("historicalTakeoverRouteRequired.value = true");
-    expect(source).toContain("historicalTakeoverReturnTarget.value");
-    expect(source).toContain('path: "/历史合同接管"');
-    expect(source).toContain("projectId: target.projectId");
-    expect(source).toContain("takeoverId: target.takeoverId");
-    expect(source).toContain("contractWorkbenchLoadContextCurrent(loadContext)");
-    expect(source).toContain("returnToHistoricalTakeover");
-    expect(source).toContain("返回历史合同接管");
   });
 
   it("routes a coded draft by its internal contract id", () => {
@@ -243,6 +225,23 @@ describe("contract ledger page configuration", () => {
       projectId: "project-2",
       takeoverId: "takeover-1"
     }))).toBeNull();
+  });
+
+  it("recognizes simple historical takeover rows (changeType original) and maps pending_finance/pending_review labels (P0-7)", () => {
+    const row = contractRow({
+      source: "historical_takeover",
+      changeType: "original",
+      projectId: "project-2",
+      takeoverId: "takeover-simple-1",
+      takeoverStatus: "pending_finance"
+    });
+    expect(isHistoricalTakeoverLedgerRow(row)).toBe(true);
+    expect(historicalTakeoverOperationLabel(row)).toBe("财务核对");
+    expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_review" })).toBe("主管复核");
+    expect(historicalTakeoverRouteForContractLedgerRow(row)).toEqual({
+      path: "/历史合同接管",
+      query: { projectId: "project-2", takeoverId: "takeover-simple-1" }
+    });
   });
 
   it("builds stable select options from the currently loaded contract ledger", () => {

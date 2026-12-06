@@ -555,6 +555,54 @@
       ]
     },
     {
+      "id": "archive.download-contract-bundle",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadContractBundleWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDownload"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "name": "downloadContractArchiveBundle"
+        }
+      ]
+    },
+    {
+      "id": "archive.download-project-bundle",
+      "usage": "background",
+      "routePaths": [
+        "/资料库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadProjectBundleWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDownload"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "name": "downloadProjectArchiveBundle"
+        }
+      ]
+    },
+    {
       "id": "user-self-profile.update",
       "usage": "background",
       "routePaths": [
@@ -757,53 +805,53 @@
     },
     {
       "id": "contract-draft.abandon-application",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmAbandonApplication"
+        "element": "module",
+        "event": "call",
+        "handler": "abandonDraftWithCapability"
       },
       "semantic": "business_write",
       "capability": {
         "kind": "detail_action",
-        "source": "contractDraftAvailableActions",
+        "source": "draft.availableActions",
         "key": "abandon_application"
       },
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "executeAbandonContractDraftAction"
+          "name": "abandonContractDraft"
         }
       ]
     },
     {
       "id": "contract-draft.delete-pristine",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/SimpleContractDraftActions.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmDeletePristineDraft"
+        "element": "module",
+        "event": "call",
+        "handler": "deleteDraftWithCapability"
       },
       "semantic": "business_write",
       "capability": {
         "kind": "detail_action",
-        "source": "contractDraftAvailableActions",
+        "source": "draft.availableActions",
         "key": "delete_pristine_draft"
       },
       "wrappers": [
         {
           "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "executeDeletePristineContractDraftAction"
+          "name": "deletePristineContractDraft"
         }
       ]
     },
@@ -928,142 +976,17 @@
       ]
     },
     {
-      "id": "contract-direct-registration.confirm",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "confirmDirectRegistration"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "directPendingCapabilities.registrationEnabled"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "archiveSignedContractV2"
-        }
-      ]
-    },
-    {
-      "id": "contract-direct-registration.lookup-original",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "directRegistration",
-        "variant": "lookup-original"
-      },
-      "semantic": "read_only",
-      "capability": {
-        "kind": "none",
-        "source": "localStorage.pending"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "fetchDirectSignedContractResult"
-        }
-      ]
-    },
-    {
-      "id": "contract-direct-registration.resume-original",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "directRegistration",
-        "variant": "resume-original"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "directPendingCapabilities.registrationEnabled"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "archiveSignedContractV2"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.aggregate-autosave",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "autoSaveContractDraftAggregateWithCapability"
-      },
-      "semantic": "technical_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "save_contract_draft"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "saveContractDraftAggregate"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill.remainder-cancellation",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "contract-bill-focus-editor",
-        "event": "action-handler",
-        "handler": "executeFocusedBillRemainderCancellation"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "contractDraftAvailableActions",
-        "key": "contract-bill.remainder-cancellation"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "executeContractBillRemainderCancellation"
-        }
-      ]
-    },
-    {
       "id": "contract-draft.create",
       "usage": "background",
       "routePaths": [
-        "/合同工作台/新建"
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "createWorkbenchDraftWithCapability"
+        "handler": "createDraftWithCapability"
       },
       "semantic": "business_write",
       "capability": {
@@ -1073,86 +996,83 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "createWorkbenchDraft"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "createSimpleContractDraft"
         }
       ]
     },
     {
-      "id": "contract-draft.lease-acquire",
+      "id": "contract-draft.rich-body.generate",
       "usage": "background",
       "routePaths": [
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "acquireContractDraftEditLeaseWithCapability"
+        "handler": "generateRichBodyWithCapability"
       },
-      "semantic": "technical_write",
+      "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "acquire_contract_draft_edit_lease"
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "acquireContractDraftEditLease"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "generateRichBody"
         }
       ]
     },
     {
-      "id": "contract-draft.lease-heartbeat",
+      "id": "contract-draft.rich-body.save",
       "usage": "background",
       "routePaths": [
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "heartbeatContractDraftEditLeaseWithCapability"
+        "handler": "saveRichBodyWithCapability"
       },
-      "semantic": "technical_write",
+      "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "heartbeat_contract_draft_edit_lease"
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "heartbeatContractDraftEditLease"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "saveRichBody"
         }
       ]
     },
     {
-      "id": "contract-draft.lease-release",
+      "id": "contract-draft.rich-body.pdf",
       "usage": "background",
       "routePaths": [
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "releaseContractDraftEditLeaseWithCapability"
+        "handler": "generateRichBodyPdfWithCapability"
       },
       "semantic": "technical_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "release_contract_draft_edit_lease"
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "releaseContractDraftEditLease"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "generateRichBodyPdf"
         }
       ]
     },
@@ -1163,550 +1083,21 @@
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "manualSaveContractDraftAggregateWithCapability"
+        "handler": "saveDraftWithCapability"
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "save_contract_draft"
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "saveContractDraftAggregate"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.preview-queue",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "queueContractDraftPreviewWithCapability"
-      },
-      "semantic": "technical_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "queue_contract_draft_preview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "queueContractDraftPreview"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.lease-takeover",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "takeOverContractDraftEditLeaseWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "take_over_contract_draft_edit_lease"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "takeOverContractDraftEditLease"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.transfer",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "transferContractDraftWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "transfer_contract_draft"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "transferContractDraft"
-        }
-      ]
-    },
-    {
-      "id": "contract-workbench.apply-type-change",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "applyContractTypeChangeWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "apply_contract_type_change"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "applyContractTypeChange"
-        }
-      ]
-    },
-    {
-      "id": "contract-workbench.confirm-settlement-mode",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractSettlementModeWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "confirm_contract_settlement_mode"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "confirmContractSettlementMode"
-        }
-      ]
-    },
-    {
-      "id": "contract-workbench.preview-type-change",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractWorkbenchPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "previewContractTypeChangeWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "preview_contract_type_change"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "previewContractTypeChange"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill-transition.save",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveContractBillTransitionsWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "save_contract_bill_transitions"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "saveContractBillTransitions"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill-transition.discard",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "discardContractBillTransitionsWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "discard_contract_bill_transitions"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "discardContractBillTransitions"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill-transition.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillTransitionsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractBillTransitionsWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "confirm_contract_bill_transitions"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "confirmContractBillTransitions"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill-import.upload-file",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractBillImportFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_workbench_private_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadContractWorkbenchPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-bill-import.preview",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBillFocusEditor.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "previewContractDraftBillExcelImportWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "preview_contract_draft_bill_excel_import"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "previewContractDraftBillExcelImport"
-        }
-      ]
-    },
-    {
-      "id": "contract-document.queue",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "queueContractDocumentWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "queue_contract_document"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "queueContractDocument"
-        }
-      ]
-    },
-    {
-      "id": "contract-document.upload-file",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractDocumentFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_workbench_private_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadContractWorkbenchPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-document.retry",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "retryContractDocumentWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "retry_contract_document"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "retryContractDocument"
-        }
-      ]
-    },
-    {
-      "id": "contract-document.download-ticket",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractDocumentsSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractDocumentDownloadTicketWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_private_file_download_ticket"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "createPrivateFileDownloadTicket"
-        }
-      ]
-    },
-    {
-      "id": "contract-authorization.upload-file",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractAuthorizationFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_workbench_private_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadContractWorkbenchPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-authorization.set",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractAuthorizationSection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "setContractAuthorizationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "set_contract_authorization"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "setContractAuthorization"
-        }
-      ]
-    },
-    {
-      "id": "contract-counterparty-signed.upload-private-file",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadPrivateFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_workbench_private_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadContractWorkbenchPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-counterparty-signed.submit-files",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadCounterpartySignedFilesWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_counterparty_signed_files"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadCounterpartySignedFiles"
-        }
-      ]
-    },
-    {
-      "id": "contract-counterparty-signed.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractCounterpartySignedFilesPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmCounterpartySignedFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "confirm_contract_counterparty_signed_files"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "confirmCounterpartySignedFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-party.upload-file",
-      "usage": "background",
-      "routePaths": [
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractPartySection.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractPartyFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.draftOperationAvailableActions",
-        "key": "upload_contract_workbench_private_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "uploadContractWorkbenchPrivateFile"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "saveSimpleContractWorkbench"
         }
       ]
     },
@@ -2144,22 +1535,21 @@
         "/合同工作台/新建",
         "/合同工作台/:contractId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-contract-draft.ts",
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "submitContractDraftWithCapability"
+        "handler": "submitWithCapability"
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "available_action_string",
-        "source": "operationCapabilities.draftOperationAvailableActions",
-        "key": "submit_contract_draft"
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSubmitApproval"
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "submitContractDraft"
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "submitRichContractForApproval"
         }
       ]
     },
@@ -3138,906 +2528,6 @@
         {
           "apiFile": "apps/web-admin/src/api/project-financing-quota.api.ts",
           "name": "executeProjectFinancingQuotaTerminationAction"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.create",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractTakeoverWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_takeover"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "createContractTakeover"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.precheck-import",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "precheckContractTakeoverImportWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "precheck_import"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "precheckContractTakeoverImport"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.create-import-drafts",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractTakeoverDraftsFromImportWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_import_drafts"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "createContractTakeoverDraftsFromImport"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.preview-excel-import",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "previewContractTakeoverExcelImportWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "preview_excel_import"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "previewContractTakeoverExcelImport"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.apply-excel-import",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "applyContractTakeoverExcelImportWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "apply_excel_import"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "applyContractTakeoverExcelImport"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.review-import-batch",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reviewContractTakeoverImportBatchWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "review_import_batch"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "reviewContractTakeoverImportBatch"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.preview-batch-abandonment",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "previewContractTakeoverBatchAbandonmentWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "preview_batch_abandonment"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "previewContractTakeoverBatchAbandonment"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.apply-batch-abandonment",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "applyContractTakeoverBatchAbandonmentWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "apply_batch_abandonment"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "applyContractTakeoverBatchAbandonment"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.upload-file",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractTakeoverPrivateFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "upload_takeover_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "uploadContractTakeoverPrivateFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.update",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateContractTakeoverWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "update_takeover"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "updateContractTakeover"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.submit-review",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitContractTakeoverReviewWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_review"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "submitContractTakeoverReview"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.abandon",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonContractTakeoverWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "abandon_takeover"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "abandonContractTakeover"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.return-for-supplement",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "returnContractTakeoverForSupplementWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "return_for_supplement"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "returnContractTakeoverForSupplement"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.finance-return-for-supplement",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "returnContractTakeoverForFinanceSupplementWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "return_finance_for_supplement"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "returnContractTakeoverForFinanceSupplement"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.confirm-change-baseline",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractTakeoverChangeBaselineWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_change_baseline"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "confirmContractTakeoverChangeBaseline"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.attach-contract-evidence",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "attachContractTakeoverEvidenceFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "attach_contract_evidence"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "attachContractTakeoverEvidenceFile"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.attach-payment-voucher",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "attachHistoricalPaymentVoucherWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "attach_payment_voucher"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "attachHistoricalPaymentVoucher"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.save-contract-side",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveContractTakeoverContractSideWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "save_contract_side"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "saveContractTakeoverContractSide"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.save-finance-side",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveContractTakeoverFinanceSideWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "save_finance_side"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "saveContractTakeoverFinanceSide"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.confirm-contract-side",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractTakeoverContractSideWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_contract_side"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "confirmContractTakeoverContractSide"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.confirm-finance-side",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractTakeoverFinanceSideWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_finance_side"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "confirmContractTakeoverFinanceSide"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.withdraw-contract-side-confirmation",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawContractTakeoverContractSideConfirmationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "withdraw_contract_side_confirmation"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "withdrawContractTakeoverContractSideConfirmation"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.withdraw-finance-side-confirmation",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "withdrawContractTakeoverFinanceSideConfirmationWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "withdraw_finance_side_confirmation"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "withdrawContractTakeoverFinanceSideConfirmation"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.submit-correction",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitContractTakeoverCorrectionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_correction"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "submitContractTakeoverCorrection"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.review-correction",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reviewContractTakeoverCorrectionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "review_correction"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "reviewContractTakeoverCorrection"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.submit-company-entity-correction",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitContractTakeoverCompanyEntityCorrectionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_company_entity_correction"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "submitContractTakeoverCompanyEntityCorrection"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.review-company-entity-correction",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reviewContractTakeoverCompanyEntityCorrectionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "review_company_entity_correction"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "reviewContractTakeoverCompanyEntityCorrection"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.file-download-ticket",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractTakeoverFileDownloadTicketWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_private_file_download_ticket"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "createPrivateFileDownloadTicket"
-        }
-      ]
-    },
-    {
-      "id": "contract-takeover.original-pdf-preview",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "readOriginalPdf"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_private_file_download_ticket"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "downloadPrivateFileByTicket"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.create-revision",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "createContractTaxFactRevisionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "create_tax_fact_revision"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "createContractTaxFactRevision"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.update-revision",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "updateContractTaxFactRevisionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "update_tax_fact_revision"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "updateContractTaxFactRevision"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.submit-finance-review",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "submitContractTaxFactRevisionForFinanceReviewWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "submit_tax_fact_finance_review"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "submitContractTaxFactRevisionForFinanceReview"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.finance-review",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reviewContractTaxFactRevisionByFinanceWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "review_tax_fact_by_finance"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "reviewContractTaxFactRevisionByFinance"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.contract-confirm",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmContractTaxFactRevisionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "confirm_tax_fact_by_contract"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "confirmContractTaxFactRevision"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.abandon-revision",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "abandonContractTaxFactRevisionWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "abandon_tax_fact_revision"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-tax-facts.api.ts",
-          "name": "abandonContractTaxFactRevision"
-        }
-      ]
-    },
-    {
-      "id": "contract-tax-fact.upload-evidence",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadContractTaxFactEvidenceFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "upload_takeover_file"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "uploadContractTakeoverPrivateFile"
         }
       ]
     },
@@ -8878,8 +7368,7 @@
       "id": "layout-sample.read-private-pdf",
       "usage": "background",
       "routePaths": [
-        "/合同模板库/版式/:layoutTemplateId",
-        "/合同工作台/:contractId"
+        "/合同模板库/版式/:layoutTemplateId"
       ],
       "sourceFile": "apps/web-admin/src/components/files/PrivatePdfActions.vue",
       "trigger": {
@@ -9446,6 +7935,78 @@
       ]
     },
     {
+      "id": "contract-rich-template.preview",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "previewWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "previewContractRichTemplate"
+        }
+      ]
+    },
+    {
+      "id": "contract-rich-template.publish",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "publishWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "publishContractRichTemplate"
+        }
+      ]
+    },
+    {
+      "id": "contract-rich-template.reset",
+      "usage": "background",
+      "routePaths": [
+        "/合同模板库"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contract-templates/ContractRichTemplateStudioPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resetWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "name": "resetContractRichTemplate"
+        }
+      ]
+    },
+    {
       "id": "public-cash-handover.claim",
       "usage": "page_action",
       "routePaths": [
@@ -9996,58 +8557,6 @@
         {
           "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
           "name": "supplementRegisteredPaymentVoucher"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.body-paper-generate",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "generateCurrentDraft"
-      },
-      "semantic": "technical_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "generationGrant.value.actions",
-        "key": "queue_contract_draft_preview"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "name": "queueContractDraftPreview"
-        }
-      ]
-    },
-    {
-      "id": "contract-draft.body-paper-preview",
-      "usage": "page_action",
-      "routePaths": [
-        "/合同工作台/新建",
-        "/合同工作台/:contractId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/ContractBodyPaperPreview.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "confirmPreview"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "previewGrant.value.serverAvailableActions",
-        "key": "create_private_file_download_ticket"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "downloadPrivateFileByTicket"
         }
       ]
     },
@@ -10677,31 +9186,6 @@
       ]
     },
     {
-      "id": "contract-takeover.register-handover",
-      "usage": "background",
-      "routePaths": [
-        "/历史合同接管"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "saveContractTakeoverHandoverWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "available_action_string",
-        "source": "capability.availableActions",
-        "key": "register_handover"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "saveContractTakeoverHandover"
-        }
-      ]
-    },
-    {
       "id": "actual-purchase-batch.create",
       "usage": "page_action",
       "routePaths": [
@@ -11039,6 +9523,420 @@
         {
           "apiFile": "apps/web-admin/src/api/cost-attribution.api.ts",
           "name": "reviewCostAttribution"
+        }
+      ]
+    },
+    {
+      "id": "contract-detail.download-archive-bundle",
+      "usage": "background",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadArchiveBundleWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canDownload"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/archive-bundle.api.ts",
+          "name": "downloadContractArchiveBundle"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.rich-body.generate-initial",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateInitialBodyWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canEdit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "generateRichBody"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.simple-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "uploadSimpleContractFile"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.simple-file.delete",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "deleteSimpleContractFile"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.simple-bill.import",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "importBillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "importSimpleBillXlsx"
+        }
+      ]
+    },
+    {
+      "id": "contract-draft.simple-bill.export",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/新建",
+        "/合同工作台/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "exportBillWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+          "name": "exportSimpleBillXlsx"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.create",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createTakeoverWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_contract_draft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "createSimpleTakeover"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.save",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "saveTakeoverWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "saveSimpleTakeover"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.upload-signed-scan",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSignedScanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "uploadSimpleTakeoverSignedScan"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.remove-signed-scan",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "removeSignedScanWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "removeSimpleTakeoverSignedScan"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.import-bill",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "importTakeoverBillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSaveDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "importSimpleTakeoverBill"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.export-bill",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "exportTakeoverBillWithCapability"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canExportBill"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "exportSimpleTakeoverBill"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.submit-review",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitTakeoverReviewWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.readiness.canSubmitReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "submitSimpleTakeoverReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.reject-review",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectTakeoverReviewWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "rejectSimpleTakeoverReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.approve-review",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "approveTakeoverReviewWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "approveSimpleTakeoverReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.finance-confirm",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmTakeoverFinanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "confirmSimpleTakeoverFinance"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.finance-reject",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectTakeoverFinanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "rejectSimpleTakeoverFinance"
         }
       ]
     }

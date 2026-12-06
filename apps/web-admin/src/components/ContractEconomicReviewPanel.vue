@@ -131,7 +131,11 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         domain="contract-economic-reviews"
         :business-id="r.id"
       />
-      <ApprovalDocumentDownload business-type="contract_economic_review" :business-id="r.id" :refresh-key="r.status" />
+      <ApprovalDocumentDownload
+        business-type="contract_economic_review"
+        :business-id="r.id"
+        :refresh-key="r.status"
+      />
     </article>
     <article
       v-for="pending in data?.pendingSettlements ?? []"

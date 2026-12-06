@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `7556fa93ea7edb428e92b7e30eae4c7c1900b518fbbf500fbc550783a665a423` |
-| webApiWrappers | ready | `02d75040d2ef33409db9d1f4082fd7b230196efc486d3c60950284df9fe15455` |
-| webPageActions | ready | `9c6357417085963c8d6248ff70e71a94982f11d3c38437068731fd54eb6c2114` |
-| routeUsage | ready | `f835240aaa98d4366035a040d08ed67a8de87ed502b0da38e2a762320042c60d` |
+| nestRoutes | ready | `f66699fa7c9372b42c2290c2da567f00e344c467588a29f9f01b74934624adba` |
+| webApiWrappers | ready | `2c0431c3fee52ac751f4f4afe65cb40e977d1a38b0ec9bfe3666b3e715fb8d8e` |
+| webPageActions | ready | `ff303199c80a41cc5e44c09de86cfa666b76a13732b9510596045f9aa004b3d7` |
+| routeUsage | ready | `9b0b01601e6c4ed07181ff097511e2c668e7a0dff0ceb710d484e7b5d17b59e4` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 899 |
-| pageRouteCount | 616 |
-| externalTakeoverRouteCount | 70 |
+| routeCount | 933 |
+| pageRouteCount | 613 |
+| externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 138 |
-| internalTaskRouteCount | 75 |
+| internalTaskRouteCount | 109 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 829 |
+| mainRequestBindingCount | 856 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 436 |
-| actionBindingCount | 539 |
-| acceptedActionBindingCount | 494 |
+| registeredActionCount | 393 |
+| actionBindingCount | 491 |
+| acceptedActionBindingCount | 452 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 427 |
-| coveredProductionMutationConsumerPairCount | 427 |
+| productionMutationConsumerPairCount | 386 |
+| coveredProductionMutationConsumerPairCount | 386 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -42,8 +42,10 @@
 | DELETE | /approval-delegations/:delegationId | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#revokeApprovalDelegation | approval-delegation.revoke | covered | — |
 | DELETE | /contract-bills/:billId/rows/:rowKey | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#deleteBillRow | — | not_applicable | — |
 | DELETE | /contract-drafts/:contractVersionId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#deletePristineContractDraft<br>apps/web-admin/src/api/contract-workbench.api.ts#executeDeletePristineContractDraftAction | contract-draft.delete-pristine | covered | — |
-| DELETE | /contract-drafts/:contractVersionId/edit-lease | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#releaseContractDraftEditLease | contract-draft.lease-release | covered | — |
-| DELETE | /contract-versions/:toContractVersionId/bill-transitions | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#discardContractBillTransitions | contract-bill-transition.discard | covered | — |
+| DELETE | /contract-drafts/:contractVersionId/edit-lease | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#releaseContractDraftEditLease | — | not_applicable | — |
+| DELETE | /contract-drafts/:contractVersionId/simple/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#deleteSimpleContractFile | contract-draft.simple-file.delete | covered | — |
+| DELETE | /contract-takeovers/simple/:takeoverId/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#removeSimpleTakeoverSignedScan | contract-takeover.remove-signed-scan | covered | — |
+| DELETE | /contract-versions/:toContractVersionId/bill-transitions | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#discardContractBillTransitions | — | not_applicable | — |
 | DELETE | /contract-workbench/:contractVersionId/parties/:partySnapshotId | exit_candidate | none | — | — | not_applicable | — |
 | DELETE | /projects/:projectId/participating-companies/:participantId | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#removeProjectParticipatingCompany | project-operating-profile.remove-participating-company | covered | — |
 | DELETE | /spot-procurements/:procurementId/receipt/photos/:photoId | exit_candidate | none | — | — | not_applicable | — |
@@ -63,14 +65,14 @@
 | GET | /approval-progress/:instanceId/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /approval-progress | page | web_api_wrapper | apps/web-admin/src/api/approval-progress.api.ts#fetchRelatedApprovals | — | not_applicable | — |
 | GET | /approval-rule-assignments | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchApprovalRuleAssignments | — | not_applicable | — |
-| GET | /archives | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchArchives | — | not_applicable | — |
+| GET | /archives | page | web_api_wrapper | apps/web-admin/src/api/archive-bundle.api.ts#getArchiveBundleCapability<br>apps/web-admin/src/api/core-flow-read.api.ts#fetchArchives | — | not_applicable | — |
 | GET | /audit-logs | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchAuditLogs | — | not_applicable | — |
 | GET | /audit-logs/file-downloads | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchFileDownloadAudits | — | not_applicable | — |
 | GET | /business-entry-definitions/:sceneKey | external_takeover | web_api_wrapper | apps/web-admin/src/api/business-entry.api.ts#fetchBusinessEntryDefinition | — | not_applicable | — |
 | GET | /business-entry-definitions/:sceneKey/excel-template | external_takeover | none | apps/web-admin/src/api/business-entry.api.ts#downloadBusinessEntryExcelTemplate | — | not_applicable | — |
 | GET | /business-parties/:partyId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getBusinessParty | — | not_applicable | — |
 | GET | /business-parties/:partyId/maintenance-capability | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getBusinessPartyMaintenanceCapability | — | not_applicable | — |
-| GET | /business-parties | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listBusinessParties | — | not_applicable | — |
+| GET | /business-parties | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listBusinessParties<br>apps/web-admin/src/api/simple-contract-workbench.api.ts#searchSimpleContractCompanies | — | not_applicable | — |
 | GET | /business-parties/create-capability | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getBusinessPartyCreateCapability | — | not_applicable | — |
 | GET | /business-parties/creation-result | page | web_api_wrapper | apps/web-admin/src/api/business-entry.api.ts#getBusinessPartyCreationResult | — | not_applicable | — |
 | GET | /clearing-cases/:caseId | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#fetchClearingCase | — | not_applicable | — |
@@ -94,16 +96,21 @@
 | GET | /company-transfers/export | page | web_api_wrapper | apps/web-admin/src/api/company-transfer.api.ts#exportCompanyTransfers | — | not_applicable | — |
 | GET | /contract-bank-verifications/:id/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /contract-bank-verifications | page | web_api_wrapper | apps/web-admin/src/api/contract-bank-verification.api.ts#fetchBankVerifications | — | not_applicable | — |
-| GET | /contract-bills/:billId/excel-template | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#downloadBillExcelTemplate | — | not_applicable | — |
+| GET | /contract-bills/:billId/excel-template | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#downloadBillExcelTemplate | — | not_applicable | — |
 | GET | /contract-business-scenarios/available | exit_candidate | none | apps/web-admin/src/api/contract-scenario.api.ts#listAvailableContractBusinessScenarios | — | not_applicable | — |
 | GET | /contract-business-scenarios | page | web_api_wrapper | apps/web-admin/src/api/contract-scenario.api.ts#listContractScenarioGovernance | — | not_applicable | — |
 | GET | /contract-business-scenarios/recommendations | exit_candidate | none | apps/web-admin/src/api/contract-scenario.api.ts#recommendContractScenarioTemplates | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/bills/:billKey/export | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#exportContractDraftBill | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/bills/:billKey/template | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#downloadContractDraftBillExcelTemplate | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/document-body | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftBody<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchContractPaperDraftIdentity | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/save-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftSaveResult<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchDirectPendingSaveResult | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/submission-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftSubmissionResult | — | not_applicable | — |
-| GET | /contract-drafts/:contractVersionId/workbench | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#executeAbandonContractDraftAction<br>apps/web-admin/src/api/contract-workbench.api.ts#executeContractBillRemainderCancellation<br>apps/web-admin/src/api/contract-workbench.api.ts#executeDeletePristineContractDraftAction<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftOperationCapabilities<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftWorkbench | contract-bill.remainder-cancellation<br>contract-draft.abandon-application<br>contract-draft.delete-pristine | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/bills/:billKey/export | internal_task | operator_endpoint | — | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/bills/:billKey/template | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#downloadContractDraftBillExcelTemplate | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/document-body | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftBody | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/rich-body | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#getRichBody | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/rich-body/counterparty-scans/:fileId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractCounterpartyScan | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/rich-body/pdf | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#readRichBodyPdf | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/save-requests/:idempotencyKey | internal_task | operator_endpoint | — | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#fetchSimpleContractWorkbench | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/simple/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/contract-detail.api.ts#fetchSimpleContractFile<br>apps/web-admin/src/api/simple-contract-workbench.api.ts#fetchSimpleContractFileBlob | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/submission-requests/:idempotencyKey | internal_task | operator_endpoint | — | — | not_applicable | — |
+| GET | /contract-drafts/:contractVersionId/workbench | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#executeAbandonContractDraftAction<br>apps/web-admin/src/api/contract-workbench.api.ts#executeContractBillRemainderCancellation<br>apps/web-admin/src/api/contract-workbench.api.ts#executeDeletePristineContractDraftAction<br>apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftWorkbench | — | not_applicable | — |
 | GET | /contract-economic-reviews/:id/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /contract-economic-reviews | page | web_api_wrapper | apps/web-admin/src/api/contract-economic-review.api.ts#fetchEconomicReviews | — | not_applicable | — |
 | GET | /contract-economic-reviews/counterparties | page | web_api_wrapper | apps/web-admin/src/api/contract-economic-review.api.ts#fetchContractCounterparties | — | not_applicable | — |
@@ -112,7 +119,7 @@
 | GET | /contract-layout-template-versions/:versionId/preview-generation | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getLatestLayoutTemplatePreview | — | not_applicable | — |
 | GET | /contract-layout-template-versions/:versionId/source-positions | page | web_api_wrapper | apps/web-admin/src/api/contract-template-mapping.api.ts#getLayoutSourcePositions | — | not_applicable | — |
 | GET | /contract-layout-templates/:templateId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getLayoutTemplate | — | not_applicable | — |
-| GET | /contract-layout-templates | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listPublishedLayoutTemplates | — | not_applicable | — |
+| GET | /contract-layout-templates | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#listPublishedLayoutTemplates | — | not_applicable | — |
 | GET | /contract-layout-templates/creation-capability | page | web_api_wrapper | apps/web-admin/src/api/contract-template-mapping.api.ts#getLayoutCreationCapability | — | not_applicable | — |
 | GET | /contract-layout-templates/maintenance | page | web_api_wrapper | apps/web-admin/src/api/contract-template-mapping.api.ts#listMaintainedLayouts | — | not_applicable | — |
 | GET | /contract-number-rules | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listContractNumberRules<br>apps/web-admin/src/api/core-flow-read.api.ts#fetchActiveContractNumberRules | — | not_applicable | — |
@@ -122,22 +129,26 @@
 | GET | /contract-relationship-ledger | page | web_api_wrapper | apps/web-admin/src/api/contract-relationship-ledger.api.ts#fetchContractRelationshipLedger | — | not_applicable | — |
 | GET | /contract-relationship-ledger/export | page | web_api_wrapper | apps/web-admin/src/api/contract-relationship-ledger.api.ts#exportContractRelationshipLedger | — | not_applicable | — |
 | GET | /contract-relationship-ledger/preflight | page | web_api_wrapper | apps/web-admin/src/api/contract-relationship-ledger.api.ts#fetchContractClassificationPreflight | — | not_applicable | — |
+| GET | /contract-rich-templates | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getContractRichTemplateEditCapability<br>apps/web-admin/src/api/contract-workbench.api.ts#listContractRichTemplates | — | not_applicable | — |
+| GET | /contract-takeovers/simple/:takeoverId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#fetchSimpleTakeover | — | not_applicable | — |
+| GET | /contract-takeovers/simple/:takeoverId/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#fetchSimpleTakeoverSignedScanBlob | — | not_applicable | — |
+| GET | /contract-takeovers/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#listSimpleTakeovers | — | not_applicable | — |
 | GET | /contract-templates/:templateId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#getContractTemplate | — | not_applicable | — |
 | GET | /contract-templates | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listPublishedContractTemplates | — | not_applicable | — |
-| GET | /contract-versions/:toContractVersionId/bill-transitions | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractBillTransitions | — | not_applicable | — |
-| GET | /contract-versions/:toContractVersionId/bill-transitions/options | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractBillTransitionOptions | — | not_applicable | — |
+| GET | /contract-versions/:toContractVersionId/bill-transitions | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractBillTransitions | — | not_applicable | — |
+| GET | /contract-versions/:toContractVersionId/bill-transitions/options | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractBillTransitionOptions | — | not_applicable | — |
 | GET | /contract-workbench/:contractId | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractWorkbench | — | not_applicable | — |
-| GET | /contract-workbench/:contractVersionId/documents | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listContractDocuments | — | not_applicable | — |
+| GET | /contract-workbench/:contractVersionId/documents | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#listContractDocuments | — | not_applicable | — |
 | GET | /contract-workbench/:contractVersionId/negotiation-rounds | exit_candidate | none | apps/web-admin/src/api/contract-negotiation.api.ts#listContractNegotiationRounds | — | not_applicable | — |
 | GET | /contract-workbench/:contractVersionId/offline-revisions | exit_candidate | none | apps/web-admin/src/api/contract-negotiation.api.ts#listContractOfflineRevisionHistory | — | not_applicable | — |
-| GET | /contract-workbench/:contractId/transfer-capability | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#fetchContractDraftTransferCapabilities | — | not_applicable | — |
+| GET | /contract-workbench/:contractId/transfer-capability | internal_task | operator_endpoint | — | — | not_applicable | — |
 | GET | /contract-workbench | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#listContractDrafts | — | not_applicable | — |
-| GET | /contracts/:contractVersionId/archive-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchDirectSignedContractResult<br>apps/web-admin/src/api/core-flow-read.api.ts#fetchSignedContractArchiveV2Result | contract-direct-registration.lookup-original | not_applicable | — |
+| GET | /contracts/:contractVersionId/archive-requests/:idempotencyKey | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchSignedContractArchiveV2Result | — | not_applicable | — |
 | GET | /contracts/:contractVersionId/authorizations/readiness | exit_candidate | none | — | — | not_applicable | — |
 | GET | /contracts/:contractVersionId/change-eligibility | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractChangeEligibility | — | not_applicable | — |
 | GET | /contracts/:contractId | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#executeContractSigningMaterialChange<br>apps/web-admin/src/api/core-flow-read.api.ts#fetchContractDetail<br>apps/web-admin/src/api/core-flow-read.api.ts#prepareContractApprovalReviewAction<br>apps/web-admin/src/api/core-flow-read.api.ts#prepareContractApprovalWithdrawalAction | contract-seal-v2.lookup-original<br>contract.signing-material-change | not_applicable | — |
 | GET | /contracts/:contractVersionId/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/multi-duty-sms.api.ts#fetchMultiDutySms | — | not_applicable | — |
-| GET | /contracts/:contractVersionId/formal-files/counterparty | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listCounterpartySignedFiles | — | not_applicable | — |
+| GET | /contracts/:contractVersionId/formal-files/counterparty | internal_task | operator_endpoint | — | — | not_applicable | — |
 | GET | /contracts/:contractVersionId/signed-changes | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchSignedContractChanges | — | not_applicable | — |
 | GET | /contracts/:contractVersionId/tax-revisions | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractTaxRevisions | — | not_applicable | — |
 | GET | /contracts/:contractVersionId/work-completions | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchWorkCompletions | — | not_applicable | — |
@@ -162,7 +173,7 @@
 | GET | /expense-claims/ledger-export | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#downloadExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/ledger | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/selectable-purchase-batches | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimSelectablePurchaseBatches | — | not_applicable | — |
-| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-draft.body-paper-preview<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>contract-takeover.original-pdf-preview<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment | not_applicable | — |
+| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment | not_applicable | — |
 | GET | /files/:fileId/download | page | signed_ticket_delivery | — | — | not_applicable | — |
 | GET | /files/download-package-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#getArchiveDownloadPackageCapability | archive.download-package | not_applicable | — |
 | GET | /fund-account-advance-receipts/company-owned-bank-options | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#fetchCompanyOwnedBankOptions | — | not_applicable | — |
@@ -257,16 +268,16 @@
 | GET | /projects/:projectId/construction-enterprise-options | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#fetchProjectConstructionEnterpriseOptions | — | not_applicable | — |
 | GET | /projects/:projectId/construction-enterprise-paid | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchConstructionEnterprisePaid | — | not_applicable | — |
 | GET | /projects/:projectId/construction-payment-corrections/capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchConstructionPaymentCorrectionCapability | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/:takeoverId/detail-export | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverDetailExport | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/:takeoverId/handover | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#getContractTakeoverHandover | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/:takeoverId | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#getContractTakeover | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#fetchContractTaxFactRevisions | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/capability | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractTakeoverProjectCapability | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/company-entity-candidates | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#listHistoricalCompanyEntityCandidates | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/import-batches | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#listContractTakeoverImportBatches | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/import-template | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverImportTemplate | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers/ledger-export | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverLedgerExport | — | not_applicable | — |
-| GET | /projects/:projectId/contract-takeovers | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#listContractTakeovers | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/:takeoverId/detail-export | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverDetailExport | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/:takeoverId/handover | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#getContractTakeoverHandover | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/:takeoverId | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#getContractTakeover | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#fetchContractTaxFactRevisions | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/capability | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractTakeoverProjectCapability | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/company-entity-candidates | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#listHistoricalCompanyEntityCandidates | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/import-batches | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#listContractTakeoverImportBatches | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/import-template | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverImportTemplate | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers/ledger-export | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#downloadContractTakeoverLedgerExport | — | not_applicable | — |
+| GET | /projects/:projectId/contract-takeovers | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#listContractTakeovers | — | not_applicable | — |
 | GET | /projects/:projectId/cost-attributions | page | web_api_wrapper | apps/web-admin/src/api/cost-attribution.api.ts#fetchCostAttributions | — | not_applicable | — |
 | GET | /projects/:projectId/expense-requests/:expenseRequestId/approval-detail | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectExpenseApprovalDetail<br>apps/web-admin/src/api/core-flow-read.api.ts#prepareProjectExpenseApprovalReviewAction<br>apps/web-admin/src/api/core-flow-read.api.ts#prepareProjectExpenseWithdrawalAction<br>apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseExecutionWithUpload<br>apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseFinanceWithPreflight | project-expense.execution-local-status<br>project-expense.finance-local-status | not_applicable | — |
 | GET | /projects/:projectId/expense-requests/:expenseRequestId/capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectExpenseActionCapability | — | not_applicable | — |
@@ -308,7 +319,7 @@
 | GET | /projects/:projectId/upstream-fund-facts/record-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectUpstreamFundRecordCapability | — | not_applicable | — |
 | GET | /projects/:projectId/upstream-fund-facts/reference-options | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectUpstreamFundReferenceOptions | — | not_applicable | — |
 | GET | /projects/affiliate-mapping-report | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectAffiliateMappingReport | — | not_applicable | — |
-| GET | /projects/contract-create-options | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractCreateProjects | — | not_applicable | — |
+| GET | /projects/contract-create-options | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchContractCreateProjects<br>apps/web-admin/src/api/simple-contract-workbench.api.ts#listSimpleContractProjects | — | not_applicable | — |
 | GET | /projects/create-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectCreateCapability | — | not_applicable | — |
 | GET | /projects/management | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#fetchProjectManagement | — | not_applicable | — |
 | GET | /projects | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjects | — | not_applicable | — |
@@ -383,9 +394,9 @@
 | PATCH | /fund-executions/cases/:caseId/reversal | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#updateFundExecutionReversalReason | fund-execution.reversal.update-reason | covered | — |
 | PATCH | /organization/departments/:departmentId | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#updateOrganizationDepartment | organization.department.update | covered | — |
 | PATCH | /organization/users/:userId | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#updateOrganizationUser | organization.user.update | covered | — |
-| PATCH | /projects/:projectId/contract-takeovers/:takeoverId | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#updateContractTakeover | contract-takeover.update | covered | — |
-| PATCH | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#updateContractTaxFactRevision | contract-tax-fact.update-revision | covered | — |
-| PATCH | /projects/:projectId/contract-takeovers/import-batches/:batchId/review-result | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverImportBatch | contract-takeover.review-import-batch | covered | — |
+| PATCH | /projects/:projectId/contract-takeovers/:takeoverId | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#updateContractTakeover | — | not_applicable | — |
+| PATCH | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#updateContractTaxFactRevision | — | not_applicable | — |
+| PATCH | /projects/:projectId/contract-takeovers/import-batches/:batchId/review-result | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverImportBatch | — | not_applicable | — |
 | PATCH | /projects/:projectId/history-expenses/batches/:batchId/rows/:rowId | page | web_api_wrapper | apps/web-admin/src/api/history-expense.api.ts#verifyHistoryExpenseRow | history-expense.verify-row | covered | — |
 | PATCH | /projects/:projectId/operating-profile | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#updateProjectOperatingProfile | project-operating-profile.save | covered | — |
 | PATCH | /projects/:projectId/operating-takeovers/:batchId/rows/:rowId | external_takeover | web_api_wrapper | apps/web-admin/src/api/operating-takeover.api.ts#updateOperatingTakeoverRow | operating-takeover.update-row | covered | — |
@@ -422,6 +433,8 @@
 | POST | /approval-forms/:businessType/:businessId/download | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadApprovalForm | approval-documents.download-form<br>contract-approval.download-form<br>payment-detail.approval-pdf<br>spot-procurement-payment.pdf.download<br>spot-procurement.application-pdf.download | covered | — |
 | POST | /approval-progress/:instanceId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /approval-progress/:instanceId/remind | page | web_api_wrapper | apps/web-admin/src/api/approval-progress.api.ts#remindApprovalBySms | approval-progress.remind-by-sms | covered | — |
+| POST | /archives/contracts/:contractId/bundle/download | page | web_api_wrapper | apps/web-admin/src/api/archive-bundle.api.ts#downloadContractArchiveBundle | archive.download-contract-bundle<br>contract-detail.download-archive-bundle | covered | — |
+| POST | /archives/projects/:projectId/bundle/download | page | web_api_wrapper | apps/web-admin/src/api/archive-bundle.api.ts#downloadProjectArchiveBundle | archive.download-project-bundle | covered | — |
 | POST | /auth/change-password | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/login | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/logout | page | auth_store | — | — | not_applicable | — |
@@ -464,20 +477,26 @@
 | POST | /contract-bank-verifications | page | web_api_wrapper | apps/web-admin/src/api/contract-bank-verification.api.ts#prepareBankVerification | contract-bank-verification.prepareBankVerification | covered | — |
 | POST | /contract-bill-imports/:importId/apply | exit_candidate | none | — | — | not_applicable | — |
 | POST | /contract-bills/:billId/excel-imports | exit_candidate | none | — | — | not_applicable | — |
-| POST | /contract-bills/:billId/rows/:rowKey/remainder-cancellation | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#executeContractBillRemainderCancellation | contract-bill.remainder-cancellation | covered | — |
+| POST | /contract-bills/:billId/rows/:rowKey/remainder-cancellation | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#executeContractBillRemainderCancellation | — | not_applicable | — |
 | POST | /contract-bills/:billId/rows | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#addBillRow | — | not_applicable | — |
 | POST | /contract-bills/:billId/rows/reorder | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#reorderBillRows | — | not_applicable | — |
 | POST | /contract-business-scenarios/:scenarioId/template-mappings | exit_candidate | none | apps/web-admin/src/api/contract-scenario.api.ts#createContractScenarioMapping | — | not_applicable | — |
 | POST | /contract-business-scenarios | exit_candidate | none | apps/web-admin/src/api/contract-scenario.api.ts#createContractBusinessScenario | — | not_applicable | — |
 | POST | /contract-document-differences/:differenceId/disposition | exit_candidate | none | apps/web-admin/src/api/contract-negotiation.api.ts#disposeContractDocumentDifference | — | not_applicable | — |
-| POST | /contract-documents/:documentId/retry | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#retryContractDocument | contract-document.retry | covered | — |
-| POST | /contract-drafts/:contractVersionId/bills/:billKey/import-preview | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#previewContractDraftBillExcelImport | contract-bill-import.preview | covered | — |
-| POST | /contract-drafts/:contractVersionId/edit-lease | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#acquireContractDraftEditLease | contract-draft.lease-acquire | covered | — |
-| POST | /contract-drafts/:contractVersionId/edit-lease/heartbeat | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#heartbeatContractDraftEditLease | contract-draft.lease-heartbeat | covered | — |
-| POST | /contract-drafts/:contractVersionId/edit-lease/takeover | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#takeOverContractDraftEditLease | contract-draft.lease-takeover | covered | — |
-| POST | /contract-drafts/:contractVersionId/files | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#uploadContractWorkbenchPrivateFile | contract-authorization.upload-file<br>contract-bill-import.upload-file<br>contract-counterparty-signed.upload-private-file<br>contract-document.upload-file<br>contract-party.upload-file | covered | — |
-| POST | /contract-drafts/:contractVersionId/preview-generation | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDraftPreview | contract-draft.body-paper-generate<br>contract-draft.preview-queue | covered | — |
-| POST | /contract-drafts/:contractVersionId/submission | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#submitContractDraft | contract-workbench.submit | covered | — |
+| POST | /contract-documents/:documentId/retry | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#retryContractDocument | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/bills/:billKey/import-preview | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#previewContractDraftBillExcelImport | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/edit-lease | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#acquireContractDraftEditLease | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/edit-lease/heartbeat | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#heartbeatContractDraftEditLease | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/edit-lease/takeover | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#takeOverContractDraftEditLease | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/files | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#uploadContractWorkbenchPrivateFile | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/preview-generation | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDraftPreview | — | not_applicable | — |
+| POST | /contract-drafts/:contractVersionId/rich-body/generate | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#generateRichBody | contract-draft.rich-body.generate<br>contract-draft.rich-body.generate-initial | covered | — |
+| POST | /contract-drafts/:contractVersionId/rich-body/pdf | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#generateRichBodyPdf | contract-draft.rich-body.pdf | covered | — |
+| POST | /contract-drafts/:contractVersionId/simple/bill/export-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#exportSimpleBillXlsx | contract-draft.simple-bill.export | covered | — |
+| POST | /contract-drafts/:contractVersionId/simple/bill/import-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#importSimpleBillXlsx | contract-draft.simple-bill.import | covered | — |
+| POST | /contract-drafts/:contractVersionId/simple/files | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#uploadSimpleContractFile | contract-draft.simple-file.upload | covered | — |
+| POST | /contract-drafts/:contractVersionId/submission | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#submitRichContractForApproval | contract-workbench.submit | covered | — |
+| POST | /contract-drafts/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#createSimpleContractDraft | contract-draft.create | covered | — |
 | POST | /contract-economic-reviews/:id/decision | page | web_api_wrapper | apps/web-admin/src/api/contract-economic-review.api.ts#decideEconomicReview | contract-economic-review.decideEconomicReview | covered | — |
 | POST | /contract-economic-reviews/:id/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /contract-economic-reviews | page | web_api_wrapper | apps/web-admin/src/api/contract-economic-review.api.ts#prepareEconomicReview | contract-economic-review.prepareEconomicReview | covered | — |
@@ -502,6 +521,17 @@
 | POST | /contract-proxy-executions/:id/decision | page | web_api_wrapper | apps/web-admin/src/api/contract-proxy-execution.api.ts#decideContractProxyExecution | contract-proxy-execution.decideContractProxyExecution | covered | — |
 | POST | /contract-proxy-executions/:id/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /contract-proxy-executions | page | web_api_wrapper | apps/web-admin/src/api/contract-proxy-execution.api.ts#prepareContractProxyExecution | contract-proxy-execution.prepareContractProxyExecution | covered | — |
+| POST | /contract-rich-templates/:templateKey/preview-pdf | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#previewContractRichTemplate | contract-rich-template.preview | covered | — |
+| POST | /contract-rich-templates/:templateKey/reset | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#resetContractRichTemplate | contract-rich-template.reset | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/approve-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#approveSimpleTakeoverReview | contract-takeover.approve-review | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/bill/export-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#exportSimpleTakeoverBill | contract-takeover.export-bill | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/bill/import-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#importSimpleTakeoverBill | contract-takeover.import-bill | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/files | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#uploadSimpleTakeoverSignedScan | contract-takeover.upload-signed-scan | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/finance-confirm | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#confirmSimpleTakeoverFinance | contract-takeover.finance-confirm | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/finance-reject | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#rejectSimpleTakeoverFinance | contract-takeover.finance-reject | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/reject-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#rejectSimpleTakeoverReview | contract-takeover.reject-review | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/submit-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#submitSimpleTakeoverReview | contract-takeover.submit-review | covered | — |
+| POST | /contract-takeovers/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#createSimpleTakeover | contract-takeover.create | covered | — |
 | POST | /contract-template-versions/:versionId/clone | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#cloneContractTemplateVersion | — | not_applicable | — |
 | POST | /contract-template-versions/:versionId/discard | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#discardContractTemplateVersion | — | not_applicable | — |
 | POST | /contract-template-versions/:versionId/publication | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#publishContractTemplateVersion | — | not_applicable | — |
@@ -509,18 +539,18 @@
 | POST | /contract-template-versions/:versionId/stop | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#stopContractTemplateVersion | — | not_applicable | — |
 | POST | /contract-template-versions/:versionId/submission | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#submitContractTemplateVersion | — | not_applicable | — |
 | POST | /contract-templates | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#createContractTemplate | — | not_applicable | — |
-| POST | /contract-versions/:toContractVersionId/bill-transitions/confirm | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#confirmContractBillTransitions | contract-bill-transition.confirm | covered | — |
+| POST | /contract-versions/:toContractVersionId/bill-transitions/confirm | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#confirmContractBillTransitions | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/checkpoints/:checkpointId/restore | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#restoreDraftCheckpoint | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/checkpoints | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#createDraftCheckpoint | — | not_applicable | — |
-| POST | /contract-workbench/:contractVersionId/documents | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDocument | contract-document.queue | covered | — |
+| POST | /contract-workbench/:contractVersionId/documents | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDocument | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/negotiation-rounds | exit_candidate | none | apps/web-admin/src/api/contract-negotiation.api.ts#openContractNegotiationRound | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/offline-revisions | exit_candidate | none | apps/web-admin/src/api/contract-negotiation.api.ts#uploadContractNegotiationRevision | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/parties | exit_candidate | none | — | — | not_applicable | — |
-| POST | /contract-workbench/:contractId/restore | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#restoreContractDraft | — | not_applicable | — |
-| POST | /contract-workbench/:contractVersionId/settlement-mode/confirm | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#confirmContractSettlementMode | contract-workbench.confirm-settlement-mode | covered | — |
-| POST | /contract-workbench/:contractId/transfer | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#transferContractDraft | contract-draft.transfer | covered | — |
-| POST | /contract-workbench/:contractVersionId/type-change-preview | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#previewContractTypeChange | contract-workbench.preview-type-change | covered | — |
-| POST | /contract-workbench/:contractVersionId/type-change | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#applyContractTypeChange | contract-workbench.apply-type-change | covered | — |
+| POST | /contract-workbench/:contractId/restore | exit_candidate | none | — | — | not_applicable | — |
+| POST | /contract-workbench/:contractVersionId/settlement-mode/confirm | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#confirmContractSettlementMode | — | not_applicable | — |
+| POST | /contract-workbench/:contractId/transfer | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#transferContractDraft | — | not_applicable | — |
+| POST | /contract-workbench/:contractVersionId/type-change-preview | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#previewContractTypeChange | — | not_applicable | — |
+| POST | /contract-workbench/:contractVersionId/type-change | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#applyContractTypeChange | — | not_applicable | — |
 | POST | /contract-workbench/:contractId/void | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#voidContractDraft | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#abandonContractDraft<br>apps/web-admin/src/api/contract-workbench.api.ts#executeAbandonContractDraftAction | contract-draft.abandon-application | covered | — |
 | POST | /contracts/:contractVersionId/approval-delegation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#delegateContractApproval | contract-approval.delegate | covered | — |
@@ -531,13 +561,13 @@
 | POST | /contracts/:contractVersionId/approval | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#executeContractApprovalReviewAction | contract-approval.review-approve<br>contract-approval.review-reject | covered | — |
 | POST | /contracts/:contractVersionId/archive-confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractArchive | contract-archive.confirm | covered | — |
 | POST | /contracts/:contractVersionId/archive-files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadContractArchiveFile | contract-archive.associate | covered | — |
-| POST | /contracts/:contractVersionId/authorizations | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#setContractAuthorization | contract-authorization.set | covered | — |
+| POST | /contracts/:contractVersionId/authorizations | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#setContractAuthorization | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/change-drafts | exit_candidate | none | — | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/copies | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#copyAbandonedContractDraft | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/multi-duty-sms.api.ts#retryMultiDutySms | multi-duty-sms.retry | covered | — |
 | POST | /contracts/:contractVersionId/formal-files/approval | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#uploadContractFormalApprovalFile | — | not_applicable | — |
-| POST | /contracts/:contractVersionId/formal-files/counterparty/confirmation | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#confirmCounterpartySignedFile | contract-counterparty-signed.confirm | covered | — |
-| POST | /contracts/:contractVersionId/formal-files/counterparty | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#uploadCounterpartySignedFiles | contract-counterparty-signed.submit-files | covered | — |
+| POST | /contracts/:contractVersionId/formal-files/counterparty/confirmation | internal_task | operator_endpoint | — | — | not_applicable | — |
+| POST | /contracts/:contractVersionId/formal-files/counterparty | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/formal-files/final/confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmMutuallySignedContract | contract-final.confirm | covered | — |
 | POST | /contracts/:contractVersionId/formal-files/final | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadMutuallySignedContract | contract-final.associate | covered | — |
 | POST | /contracts/:contractVersionId/formal-files/final/return | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#returnMutuallySignedContractForCorrection | contract-final.return | covered | — |
@@ -547,7 +577,7 @@
 | POST | /contracts/:contractVersionId/seal-confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractSealV2 | contract-seal-v2.confirm<br>contract-seal-v2.resume-original | covered | — |
 | POST | /contracts/:contractVersionId/seal/approve | exit_candidate | none | — | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/seal/complete | exit_candidate | none | — | — | not_applicable | — |
-| POST | /contracts/:contractVersionId/signed-archive | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#archiveSignedContractV2 | contract-direct-registration.confirm<br>contract-direct-registration.resume-original<br>contract-generated-archive.confirm<br>contract-generated-archive.resume-original | covered | — |
+| POST | /contracts/:contractVersionId/signed-archive | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#archiveSignedContractV2 | contract-generated-archive.confirm<br>contract-generated-archive.resume-original | covered | — |
 | POST | /contracts/:contractVersionId/signed-changes/:changeId/review | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewSignedContractChange | contract-signed-change.review | covered | — |
 | POST | /contracts/:contractVersionId/signed-changes | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitSignedContractChange | contract-signed-change.submit | covered | — |
 | POST | /contracts/:contractVersionId/signing/material-change | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#executeContractSigningMaterialChange | contract.signing-material-change | covered | — |
@@ -556,7 +586,7 @@
 | POST | /contracts/:contractVersionId/work-completion-drafts | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#saveWorkCompletionDraft | contract-work-completion.save-draft | covered | — |
 | POST | /contracts/:contractVersionId/work-completions/:completionId/approval | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewWorkCompletion | contract-work-completion.review | covered | — |
 | POST | /contracts/:contractVersionId/work-completions/:completionId/submission | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitWorkCompletion | contract-work-completion.submit | covered | — |
-| POST | /contracts | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#createWorkbenchDraft | contract-draft.create | covered | — |
+| POST | /contracts | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#createWorkbenchDraft | — | not_applicable | — |
 | POST | /draft-retention/controlled-entry | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /employee-onboarding/applications/:id/review | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#reviewEmployeeApplication | employee.review | covered | — |
 | POST | /employee-onboarding/login | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#loginApplication | employee.application-login | covered | — |
@@ -586,7 +616,7 @@
 | POST | /expense-claims/:claimId/submission | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#submitExpenseClaim | expense-claim.submit | covered | — |
 | POST | /expense-claims/:claimId/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#withdrawExpenseClaim | expense-claim.withdrawal | covered | — |
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |
-| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-document.download-ticket<br>contract-draft.body-paper-preview<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>contract-takeover.file-download-ticket<br>contract-takeover.original-pdf-preview<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket | covered | — |
+| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket | covered | — |
 | POST | /files/download-package | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createArchiveDownloadPackage | archive.download-package | covered | — |
 | POST | /files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadPrivateFile | company-transfer.uploadPrivateFile<br>contract-archive.upload-file<br>contract-bank-verification.uploadPrivateFile<br>contract-final.upload-file<br>contract-generated-archive.confirm<br>contract-proxy-execution.uploadPrivateFile<br>contract-signed-change.submit<br>global-invoice.upload-file<br>layout-template.create<br>layout-template.save<br>necessary-expense-reserve.evidence.upload<br>project-fund-dispute.evidence.upload<br>template-workbench.create-source<br>template-workbench.save-source<br>upward-contract-amount.uploadPrivateFile | covered | — |
 | POST | /fund-account-advance-receipts/company-owned | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#registerCompanyOwnedFund | fund-advance.recover-original<br>fund-advance.register | covered | — |
@@ -722,35 +752,35 @@
 | POST | /projects/:projectId/construction-enterprise | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#assignProjectConstructionEnterprise | project-operating-profile.set-construction-enterprise | covered | — |
 | POST | /projects/:projectId/construction-payment-corrections/:sourceType/:originalFactId/confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmConstructionPaymentCorrection | project.construction-deduction.correction-confirm<br>project.construction-payment.correction-confirm | covered | — |
 | POST | /projects/:projectId/construction-payment-corrections | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#requestConstructionPaymentCorrection | project.construction-deduction.correction-request<br>project.construction-payment.correction-request | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/abandonment | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#abandonContractTakeover | contract-takeover.abandon | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/change-baseline-confirmation | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverChangeBaseline | contract-takeover.confirm-change-baseline | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections/:correctionId/review | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverCompanyEntityCorrection | contract-takeover.review-company-entity-correction | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverCompanyEntityCorrection | contract-takeover.submit-company-entity-correction | covered | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/abandonment | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#abandonContractTakeover | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/change-baseline-confirmation | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverChangeBaseline | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections/:correctionId/review | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverCompanyEntityCorrection | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverCompanyEntityCorrection | — | not_applicable | — |
 | POST | /projects/:projectId/contract-takeovers/:takeoverId/confirmation | exit_candidate | none | — | — | not_applicable | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation-withdrawal | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#withdrawContractTakeoverContractSideConfirmation | contract-takeover.withdraw-contract-side-confirmation | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverContractSide | contract-takeover.confirm-contract-side | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/corrections/:correctionId/review | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverCorrection | contract-takeover.review-correction | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/corrections | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverCorrection | contract-takeover.submit-correction | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/evidence-files | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#attachContractTakeoverEvidenceFile | contract-takeover.attach-contract-evidence | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation-withdrawal | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#withdrawContractTakeoverFinanceSideConfirmation | contract-takeover.withdraw-finance-side-confirmation | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverFinanceSide | contract-takeover.confirm-finance-side | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#returnContractTakeoverForFinanceSupplement | contract-takeover.finance-return-for-supplement | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/payment-evidence-files | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#attachHistoricalPaymentVoucher | contract-takeover.attach-payment-voucher | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/review-submission | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverReview | contract-takeover.submit-review | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/supplement-return | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#returnContractTakeoverForSupplement | contract-takeover.return-for-supplement | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/abandonment | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#abandonContractTaxFactRevision | contract-tax-fact.abandon-revision | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/contract-confirmation | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#confirmContractTaxFactRevision | contract-tax-fact.contract-confirm | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review-submission | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#submitContractTaxFactRevisionForFinanceReview | contract-tax-fact.submit-finance-review | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#reviewContractTaxFactRevisionByFinance | contract-tax-fact.finance-review | covered | — |
-| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions | external_takeover | web_api_wrapper | apps/web-admin/src/api/contract-tax-facts.api.ts#createContractTaxFactRevision | contract-tax-fact.create-revision | covered | — |
-| POST | /projects/:projectId/contract-takeovers/files | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadContractTakeoverPrivateFile | contract-takeover.upload-file<br>contract-tax-fact.upload-evidence | covered | — |
-| POST | /projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-apply | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#applyContractTakeoverBatchAbandonment | contract-takeover.apply-batch-abandonment | covered | — |
-| POST | /projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-preview | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#previewContractTakeoverBatchAbandonment | contract-takeover.preview-batch-abandonment | covered | — |
-| POST | /projects/:projectId/contract-takeovers/import-drafts | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createContractTakeoverDraftsFromImport | contract-takeover.create-import-drafts | covered | — |
-| POST | /projects/:projectId/contract-takeovers/import-precheck | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#precheckContractTakeoverImport | contract-takeover.precheck-import | covered | — |
-| POST | /projects/:projectId/contract-takeovers/imports/apply | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#applyContractTakeoverExcelImport | contract-takeover.apply-excel-import | covered | — |
-| POST | /projects/:projectId/contract-takeovers/imports/preview | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#previewContractTakeoverExcelImport | contract-takeover.preview-excel-import | covered | — |
-| POST | /projects/:projectId/contract-takeovers | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createContractTakeover | contract-takeover.create | covered | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation-withdrawal | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#withdrawContractTakeoverContractSideConfirmation | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverContractSide | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/corrections/:correctionId/review | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#reviewContractTakeoverCorrection | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/corrections | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverCorrection | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/evidence-files | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#attachContractTakeoverEvidenceFile | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation-withdrawal | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#withdrawContractTakeoverFinanceSideConfirmation | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-side/confirmation | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractTakeoverFinanceSide | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#returnContractTakeoverForFinanceSupplement | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/payment-evidence-files | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#attachHistoricalPaymentVoucher | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/review-submission | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#submitContractTakeoverReview | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/supplement-return | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#returnContractTakeoverForSupplement | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/abandonment | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#abandonContractTaxFactRevision | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/contract-confirmation | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#confirmContractTaxFactRevision | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review-submission | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#submitContractTaxFactRevisionForFinanceReview | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions/:revisionId/finance-review | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#reviewContractTaxFactRevisionByFinance | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/:takeoverId/tax-fact-revisions | external_takeover | none | apps/web-admin/src/api/contract-tax-facts.api.ts#createContractTaxFactRevision | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/files | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#uploadContractTakeoverPrivateFile | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-apply | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#applyContractTakeoverBatchAbandonment | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/import-batches/:batchId/draft-abandonment-preview | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#previewContractTakeoverBatchAbandonment | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/import-drafts | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#createContractTakeoverDraftsFromImport | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/import-precheck | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#precheckContractTakeoverImport | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/imports/apply | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#applyContractTakeoverExcelImport | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers/imports/preview | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#previewContractTakeoverExcelImport | — | not_applicable | — |
+| POST | /projects/:projectId/contract-takeovers | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#createContractTakeover | — | not_applicable | — |
 | POST | /projects/:projectId/cost-attributions/:factId | page | web_api_wrapper | apps/web-admin/src/api/cost-attribution.api.ts#requestCostAttribution | cost-attribution.request | covered | — |
 | POST | /projects/:projectId/cost-attributions/:id/review | page | web_api_wrapper | apps/web-admin/src/api/cost-attribution.api.ts#reviewCostAttribution | cost-attribution.review | covered | — |
 | POST | /projects/:projectId/expense-requests/:expenseRequestId/approval-pdf-download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadProjectExpenseApprovalPdf | project-expense.approval-pdf-download | covered | — |
@@ -933,11 +963,15 @@
 | POST | /wage-statements/approved-sources | exit_candidate | none | — | — | not_applicable | — |
 | POST | /wage-statements/drafts | exit_candidate | none | — | — | not_applicable | — |
 | PUT | /contract-bills/:billId/rows | exit_candidate | none | — | — | not_applicable | — |
-| PUT | /contract-drafts/:contractVersionId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#saveContractDraftAggregate | contract-draft.aggregate-autosave<br>contract-draft.manual-save | covered | — |
-| PUT | /contract-versions/:toContractVersionId/bill-transitions | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#saveContractBillTransitions | contract-bill-transition.save | covered | — |
-| PUT | /projects/:projectId/contract-takeovers/:takeoverId/contract-side | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverContractSide | contract-takeover.save-contract-side | covered | — |
-| PUT | /projects/:projectId/contract-takeovers/:takeoverId/finance-side | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverFinanceSide | contract-takeover.save-finance-side | covered | — |
-| PUT | /projects/:projectId/contract-takeovers/:takeoverId/handover | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverHandover | contract-takeover.register-handover | covered | — |
+| PUT | /contract-drafts/:contractVersionId | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#saveContractDraftAggregate | — | not_applicable | — |
+| PUT | /contract-drafts/:contractVersionId/rich-body | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#saveRichBody | contract-draft.rich-body.save | covered | — |
+| PUT | /contract-drafts/:contractVersionId/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#saveSimpleContractWorkbench | contract-draft.manual-save | covered | — |
+| PUT | /contract-rich-templates/:templateKey | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#publishContractRichTemplate | contract-rich-template.publish | covered | — |
+| PUT | /contract-takeovers/simple/:takeoverId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#saveSimpleTakeover | contract-takeover.save | covered | — |
+| PUT | /contract-versions/:toContractVersionId/bill-transitions | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#saveContractBillTransitions | — | not_applicable | — |
+| PUT | /projects/:projectId/contract-takeovers/:takeoverId/contract-side | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverContractSide | — | not_applicable | — |
+| PUT | /projects/:projectId/contract-takeovers/:takeoverId/finance-side | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverFinanceSide | — | not_applicable | — |
+| PUT | /projects/:projectId/contract-takeovers/:takeoverId/handover | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#saveContractTakeoverHandover | — | not_applicable | — |
 
 ## 阻塞附录
 

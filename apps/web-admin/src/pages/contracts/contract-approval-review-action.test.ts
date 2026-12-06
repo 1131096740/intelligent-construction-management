@@ -1,5 +1,7 @@
 import { effectScope, reactive } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
+import { fetchMultiDutySms, retryMultiDutySms, type MultiDutySmsNotice } from "../../api/multi-duty-sms.api";
 import ContractDetailPage from "./ContractDetailPage.vue";
 
 const reviewRuntime = vi.hoisted(() => ({
@@ -48,6 +50,8 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => {
   };
 });
 
+vi.mock("../../api/multi-duty-sms.api", () => ({ fetchMultiDutySms: vi.fn(), retryMultiDutySms: vi.fn() }));
+
 reviewRuntime.route = reactive(reviewRuntime.route);
 
 type MutableValue<T> = { value: T };
@@ -89,6 +93,9 @@ type ExecuteInput = {
 };
 type ContractPageBindings = {
   archiveActionBusy: MutableValue<string>;
+  contractDetailVersionStatus: MutableValue<string | undefined>;
+  isEffectiveContract: MutableValue<boolean>;
+  requestContractApprovalFormDownload: () => void;
   archiveActionMessage: MutableValue<string>;
   clearContractActionTransientState: () => void;
   confirmContractReviewApprove: (values: { reason: string; password: string }) => Promise<boolean>;
@@ -297,6 +304,50 @@ describe("contract approval review page ownership", () => {
       scope.stop();
     }
   });
+});
+
+it("审批及盖章阶段可读取当前状态，归档生效后开放电子归档入口", () => {
+  const { bindings, scope } = setupReviewPage();
+  try {
+    const detail = contractDetail();
+    for (const status of ["in_approval", "approved_pending_seal", "seal_approved_pending_archive", "effective"]) {
+      bindings.contractDetail.value = { ...detail, richBodyLifecycle: { status, counterpartySignedFiles: [] } };
+      expect(bindings.contractDetailVersionStatus.value).toBe(status);
+      expect(bindings.isEffectiveContract.value).toBe(status === "effective");
+      if (status === "in_approval") {
+        bindings.requestContractApprovalFormDownload();
+        expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "approvalFormDownload" });
+      }
+    }
+  } finally { scope.stop(); }
+});
+
+it("合同短信面板显示未配置状态，并只重发本账号明确失败的尝试", async () => {
+  const scope = effectScope();
+  const panel = scope.run(() => (MultiDutySmsStatusPanel as unknown as {
+    setup(props: object, context: object): {
+      refresh(): Promise<void>;
+      retry(attemptId: string): Promise<void>;
+      configured: MutableValue<boolean>;
+      notices: MutableValue<MultiDutySmsNotice[]>;
+    };
+  }).setup({ domain: "contracts", businessId: "version-a", showEmpty: true }, { expose: vi.fn() }))!;
+  try {
+    vi.mocked(fetchMultiDutySms).mockResolvedValueOnce({ configured: false, notices: [] });
+    await panel.refresh();
+    expect(panel.configured.value).toBe(false);
+    const failed = { attemptId: "failed-1", dutyName: "合同部主管", status: "failed" as const, canRetry: true };
+    const accepted = { ...failed, attemptId: "accepted-1", status: "accepted" as const, canRetry: false };
+    vi.mocked(fetchMultiDutySms).mockResolvedValueOnce({ configured: true, notices: [failed, accepted] });
+    await panel.refresh();
+    await panel.retry(accepted.attemptId);
+    expect(retryMultiDutySms).not.toHaveBeenCalled();
+    const queued = { ...failed, attemptId: "queued-1", status: "queued" as const, canRetry: false };
+    vi.mocked(retryMultiDutySms).mockResolvedValueOnce(queued);
+    await panel.retry(failed.attemptId);
+    expect(retryMultiDutySms).toHaveBeenCalledWith("contracts", "version-a", failed.attemptId);
+    expect(panel.notices.value).toEqual([queued, accepted]);
+  } finally { scope.stop(); }
 });
 
 function setupReviewPage() {

@@ -3719,7 +3719,7 @@ it("旧合同并联待审审批单只用旧版冻结事实和经核验的原签�
   await expect(service.downloadAvailability("contract_version", version.id, "applicant-1"))
     .resolves.toEqual({ available: true, incomplete: true });
   const result = await download();
-  expect(result.fileName).toBe("审批未完成-审批单-HT-2026-001.pdf");
+  expect(result.fileName).toBe("《旧轮冻结名称》-合同审批单.pdf");
   const rendered = pdfPublicTextItems(result.buffer).map(item => item.text).join("\n");
   for (const text of ["审批未完成", "经理甲", "董事长/总经理", "旧轮冻结名称", "原签约对方", "原签约公司", "123.00"]) {
     expect(rendered).toContain(text);
@@ -3745,11 +3745,36 @@ it("旧合同并联待审审批单只用旧版冻结事实和经核验的原签�
   expect(audit.record).toHaveBeenCalledTimes(1);
 });
 
-it("新版合同公开下载只读取当前审批中的已同意签名，并固定空职责位置", async () => {
-  const { service, version, prisma, audit, read, download } = pendingContractApprovalFixture();
+it("在合同审批单展示清单总额、特别约定与冻结的资质附件名称", async () => {
+  const { instance, version, download } = pendingContractApprovalFixture();
+  Object.assign(instance.frozenNodes[0].submissionSnapshot!, {
+    bodySource: "rich_html_pdf",
+    richBodyDocumentMeta: { revision: version.documentContentRevision, contentSha256: version.documentContentFingerprint },
+    files: [{ fileId: "body-pdf", mimeType: "application/pdf", contentSha256: "b".repeat(64), sizeBytes: 100 }],
+    draftData: {
+      contractName: "冻结合同", simpleForm: { contractName: "新工作台合同", extraClausesText: "双方以实测验收" },
+      notionBill: { rows: [{ id: "steel", cells: { name: "钢材", quantity: 2, unitPrice: 7.5 } }] }
+    },
+    qualificationFiles: [{ fileId: "qualification", originalName: "资质证书.pdf" }]
+  });
+  const result = await download();
+  expect(result.fileName).toBe("《新工作台合同》-合同审批单.pdf");
+  const rendered = pdfPublicTextItems(result.buffer).map(item => item.text).join("\n");
+  for (const text of ["双方以实测验收", "15.00", "资质证书.pdf"]) expect(rendered).toContain(text);
+});
+
+it.each(["legacy_docx", "rich_html_pdf"])("新版合同公开下载只读取当前审批中的已同意签名（%s）", async bodySource => {
+  const { service, version, instance, prisma, audit, read, download } = pendingContractApprovalFixture();
+  if (bodySource === "rich_html_pdf") {
+    Object.assign(instance.frozenNodes[0].submissionSnapshot!, {
+      bodySource, richBodyDocumentMeta: { revision: version.documentContentRevision, contentSha256: version.documentContentFingerprint },
+      files: [{ fileId: "body-pdf", mimeType: "application/pdf", contentSha256: "b".repeat(64), sizeBytes: 100 }]
+    });
+  }
   await expect(service.downloadAvailability("contract_version", version.id, "applicant-1")).resolves.toEqual({ available: true, incomplete: true });
   const result = await download();
-  expect(result.fileName).toBe("审批未完成-审批单-HT-2026-001.pdf");
+  expect(result.buffer.subarray(0, 5).toString()).toBe("%PDF-");
+  expect(result.fileName).toBe("《冻结合同》-合同审批单.pdf");
   const rendered = pdfPublicTextItems(result.buffer).map(item => item.text).join("\n");
   expect(rendered).toContain("审批未完成");
   expect(rendered).toContain("合同部主管");
@@ -3825,11 +3850,11 @@ it("物资主管查看合同审批中PDF须持冻结职责指定的公司岗位"
   expect(read).not.toHaveBeenCalled();
   prisma.projectMember.findMany.mockResolvedValue([{ positionKey: "contract_staff" }]);
   await expect(availability()).resolves.toEqual({ available: true, incomplete: true });
-  expect((await download()).fileName).toContain("审批未完成");
+  expect((await download()).fileName).toBe("《冻结合同》-合同审批单.pdf");
   prisma.projectMember.findMany.mockResolvedValue([]);
   allowAt(null);
   await expect(availability()).resolves.toEqual({ available: true, incomplete: true });
-  expect((await download()).fileName).toContain("审批未完成");
+  expect((await download()).fileName).toBe("《冻结合同》-合同审批单.pdf");
 });
 
 

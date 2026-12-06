@@ -865,7 +865,14 @@ onMounted(load);
       <p>核对日期：{{ evidence.asOfDate }} · {{ amount(evidence.balanceYuan) }}</p>
       <p>原依据：{{ evidence.evidenceReference }}</p>
       <p>本次核对已包含的冻结实付清单：</p>
-      <ul><li v-for="payment in evidence.coveredPayments ?? []" :key="payment.executionId">{{ coveragePaymentLabel(payment) }}</li></ul>
+      <ul>
+        <li
+          v-for="payment in evidence.coveredPayments ?? []"
+          :key="payment.executionId"
+        >
+          {{ coveragePaymentLabel(payment) }}
+        </li>
+      </ul>
       <p v-if="!evidence.approvalEvidence?.length">
         本次为期初核对登记或尚未签批；核对依据与审计记录继续保留。
       </p>

@@ -1,6 +1,7 @@
-import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
+import { canPerform, CONTRACT_RELATIONSHIP_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import type { BusinessStatusSummaryItem } from "../../components/business-status-summary.config";
+import type { SimpleContractForm, SimpleContractParty } from "../../api/contract-detail.api";
 
 export type DetailTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -213,6 +214,82 @@ export function buildContractDetailHeader(
 
 export function contractOverviewBaseInfo(items: readonly DetailMetaItem[]) {
   return items.filter((item) => !["合同编号", "合同金额"].includes(item.label));
+}
+
+export const richContractTypeLabels: Record<SimpleContractForm["contractTypeKey"], string> = {
+  material_purchase: "材料采购合同",
+  equipment_rental: "设备租赁合同",
+  labor_subcontract: "劳务分包合同",
+  generic: "通用合同",
+  change_supplement: "变更与补充协议"
+};
+
+export function simpleContractRelationshipLabel(relationship: SimpleContractForm["contractRelationship"]) {
+  const keys = { in_ledger: "inside", upward: "upward", affiliate: "outside" } as const;
+  return relationship ? CONTRACT_RELATIONSHIP_LABELS[keys[relationship]] : "";
+}
+
+const yuanFormatter = new Intl.NumberFormat("zh-CN", {
+  style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+
+export function formatContractDetailYuan(amount: number) {
+  return yuanFormatter.format(amount);
+}
+
+function uppercaseContractAmount(cents: number) {
+  const digits = "零壹贰叁肆伍陆柒捌玖";
+  const placeUnits = ["", "拾", "佰", "仟"];
+  const groupUnits = ["", "万", "亿", "兆"];
+  const yuan = Math.floor(cents / 100);
+  const whole = String(yuan);
+  let chinese = "";
+  let needsZero = false;
+  for (const [index, character] of [...whole].entries()) {
+    const digit = Number(character);
+    const place = whole.length - index - 1;
+    if (digit) {
+      if (needsZero) chinese += digits[0];
+      chinese += `${digits[digit]}${placeUnits[place % 4]}`;
+    }
+    if (place % 4 === 0 && Number(whole.slice(Math.max(0, index - 3), index + 1))) {
+      chinese += groupUnits[Math.floor(place / 4)];
+    }
+    needsZero = digit === 0 && Boolean(chinese);
+  }
+  const jiao = Math.floor(cents / 10) % 10;
+  const fen = cents % 10;
+  const fraction = `${jiao ? `${digits[jiao]}角` : fen && yuan ? digits[0] : ""}${fen ? `${digits[fen]}分` : ""}`;
+  return `人民币${chinese || digits[0]}元${fraction || "整"}`;
+}
+
+export function simpleContractSummary(form: SimpleContractForm) {
+  const amountCents = form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
+  const partyFacts = (party: SimpleContractParty) => [
+    { label: "名称", value: party.name || "—" },
+    { label: "联系人", value: party.contactName },
+    { label: "联系电话", value: party.contactPhone },
+    { label: "开户行", value: party.bankName },
+    { label: "账户名称", value: party.bankAccountName },
+    { label: "银行账号", value: party.bankAccountNo }
+  ].filter(item => item.value);
+  return {
+    parties: [{ label: "甲方", facts: partyFacts(form.partyA) }, { label: "乙方", facts: partyFacts(form.partyB) }],
+    terms: [
+      { label: "合同金额", value: amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100) },
+      { label: "金额大写", value: amountCents === null ? "—" : uppercaseContractAmount(amountCents) },
+      { label: "税率", value: form.taxRatePercent ? `${form.taxRatePercent}%` : "—" },
+      { label: "发票类型", value: form.invoiceType || "—" },
+      { label: "计价方式", value: ({ tax_inclusive: "含税", tax_exclusive: "不含税" } as Record<string, string>)[form.pricingMode] ?? (form.pricingMode || "—") },
+      { label: "签订日期", value: form.signDate || "—" },
+      { label: "开始日期", value: form.startDate || "—" },
+      { label: "结束日期", value: form.endDate || "—" },
+      { label: "交付地点", value: form.deliveryLocation || "—" },
+      { label: "质量要求", value: form.qualityRequirement || "—" },
+      { label: "结算方式", value: form.settlementMethod || "—" },
+      { label: "付款条款", value: form.paymentTermsText || "—" }
+    ]
+  };
 }
 
 export const contractSettlementLedgerColumns: PrimaryTableCol<ContractSettlementLedgerRow>[] = [

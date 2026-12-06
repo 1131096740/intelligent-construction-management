@@ -24,6 +24,7 @@ export interface ArchiveLedgerRow {
   documentType: string;
   businessRef: string;
   project: string;
+  contractId?: string;
   contractNo?: string;
   contractName?: string;
   counterpartyName?: string;

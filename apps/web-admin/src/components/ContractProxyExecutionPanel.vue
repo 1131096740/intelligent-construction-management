@@ -114,7 +114,11 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         domain="contract-proxy-executions"
         :business-id="entry.id"
       />
-      <ApprovalDocumentDownload business-type="contract_proxy_execution" :business-id="entry.id" :refresh-key="entry.status" />
+      <ApprovalDocumentDownload
+        business-type="contract_proxy_execution"
+        :business-id="entry.id"
+        :refresh-key="entry.status"
+      />
     </article>
     <t-drawer
       v-model:visible="show"

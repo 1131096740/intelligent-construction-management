@@ -55,6 +55,7 @@ interface ContractAdvancePaymentRequest {
 
 interface HistoricalContractPaymentBalance {
   paymentTermsVersionId?: string;
+  takeoverLevel?: string | null;
   balanceConfirmedAt?: Date | null;
   settledCents?: bigint;
   approvalPendingPaymentCents?: bigint;
@@ -2504,5 +2505,170 @@ describe("allocateHistoricalTakeoverPayments", () => {
         capacityCents: 500n
       })
     ).toThrow("历史实付超出可承接金额，必须先确认超额款项性质");
+  });
+});
+
+describe("simple takeover historical paid capacity combinations (P0-6)", () => {
+  const asOf = new Date("2026-07-01T00:00:00.000Z");
+  const progressOnlyStages = [
+    {
+      paymentTermsVersionId: "terms-1",
+      stageType: "progress" as const,
+      basis: "current_settlement" as const,
+      ratioBps: 10000,
+      fixedAmountCents: null,
+      triggerAnchor: "settlement_effective" as const,
+      dueDays: 0
+    }
+  ];
+
+  it("handles paid <= settled without double deduction when initial settlement exists", () => {
+    const capacity = calculateContractCapacity({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-open",
+          status: "effective",
+          amountCents: 500_000n,
+          paidAmountCents: 200_000n,
+          paymentTermsVersionId: "terms-1",
+          sourceType: "historical_takeover",
+          sourceTakeoverId: "takeover-1"
+        }
+      ],
+      paymentTermsStages: progressOnlyStages,
+      settlementArchiveFiles: [],
+      paymentRequests: [],
+      historicalBalance: {
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel: "A",
+        balanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settledCents: 500_000n,
+        paidCents: 200_000n,
+        advancePaidCents: 0n
+      }
+    });
+    expect(capacity).toEqual({
+      duePayableCents: 500_000n,
+      occupiedCents: 200_000n,
+      remainingCents: 300_000n
+    });
+  });
+
+  it("deducts paid > settled excess even when contract has no advance payment stage", () => {
+    const capacity = calculateContractCapacity({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-open",
+          status: "effective",
+          amountCents: 200_000n,
+          paidAmountCents: 200_000n,
+          paymentTermsVersionId: "terms-1",
+          sourceType: "historical_takeover",
+          sourceTakeoverId: "takeover-1"
+        },
+        {
+          id: "settlement-new",
+          status: "effective",
+          amountCents: 400_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-1"
+        }
+      ],
+      paymentTermsStages: progressOnlyStages,
+      settlementArchiveFiles: [
+        { settlementId: "settlement-new", confirmedAt: new Date("2026-06-15T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      historicalBalance: {
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel: "A",
+        balanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settledCents: 200_000n,
+        paidCents: 200_000n,
+        advancePaidCents: 300_000n
+      }
+    });
+    expect(capacity).toEqual({
+      duePayableCents: 600_000n,
+      occupiedCents: 500_000n,
+      remainingCents: 100_000n
+    });
+  });
+
+  it("deducts settled = 0 & paid > 0 historical advance against new settlements", () => {
+    const capacity = calculateContractCapacity({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-new",
+          status: "effective",
+          amountCents: 400_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-1"
+        }
+      ],
+      paymentTermsStages: progressOnlyStages,
+      settlementArchiveFiles: [
+        { settlementId: "settlement-new", confirmedAt: new Date("2026-06-15T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      historicalBalance: {
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel: "A",
+        balanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settledCents: 0n,
+        paidCents: 0n,
+        advancePaidCents: 500_000n
+      }
+    });
+    expect(capacity).toEqual({
+      duePayableCents: 400_000n,
+      occupiedCents: 500_000n,
+      remainingCents: -100_000n
+    });
+  });
+
+  it("keeps NONE-level unrepresented excess deducted once without double counting advance", () => {
+    const capacity = calculateContractCapacity({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-open",
+          status: "effective",
+          amountCents: 200_000n,
+          paidAmountCents: 200_000n,
+          paymentTermsVersionId: "terms-1",
+          sourceType: "historical_takeover",
+          sourceTakeoverId: "takeover-1"
+        },
+        {
+          id: "settlement-new",
+          status: "effective",
+          amountCents: 400_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-1"
+        }
+      ],
+      paymentTermsStages: progressOnlyStages,
+      settlementArchiveFiles: [
+        { settlementId: "settlement-new", confirmedAt: new Date("2026-06-15T00:00:00.000Z") }
+      ],
+      paymentRequests: [],
+      historicalBalance: {
+        paymentTermsVersionId: "terms-1",
+        takeoverLevel: "NONE",
+        balanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settledCents: 200_000n,
+        paidCents: 500_000n,
+        advancePaidCents: 300_000n
+      }
+    });
+    expect(capacity).toEqual({
+      duePayableCents: 600_000n,
+      occupiedCents: 500_000n,
+      remainingCents: 100_000n
+    });
   });
 });
