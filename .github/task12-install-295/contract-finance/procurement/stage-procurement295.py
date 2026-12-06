@@ -2,6 +2,7 @@ from pathlib import Path
 from hashlib import sha256
 import gzip
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,8 @@ voucher_changed_delta = frozenset(('package.json','services/api/prisma/database-
     'services/api/src/file/file-business-binding.ts'))
 voucher_migrations = {}
 if voucher:
+    verify_jxc_inputs = runpy.run_path(str(plan.parent / 'jxc_sso_354_inputs.py'))['jxc_sso_inputs']
+    jxc_inputs = verify_jxc_inputs(repo, workspace, source['sourceSha'], scope='procurement')
     changes=json.loads((repo/'services/api/prisma/production-install-changes.json').read_bytes())
     if changes.get('baseCommit')!='37da07d23d38f55ab7395d0ca7667cba4fa7524d':raise ValueError('PROCUREMENT_354_MIGRATIONS')
     voucher_migrations={f"services/api/prisma/migrations/{row['migration']}/migration.sql":row['candidateSha256'] for row in changes['migrations']}
@@ -126,10 +129,25 @@ current_test_fixtures = {
     ),
 } if forward else {}
 staged_role = set()
+checked_jxc = set()
 for row in json.loads(manifest)['files']:
     relative, expected = row['file'], row['sha256']
     current = workspace / relative
     tested = digest(read(current)) if current.is_file() else None
+    if voucher and relative in jxc_inputs:
+        entry = jxc_inputs[relative]
+        if entry['candidateSha256'] != tested or relative in original['overlays']:
+            raise ValueError(f'PROCUREMENT_354_JXC_SSO_PIN {relative}')
+        if relative in delta:
+            proof = delta[relative]
+            archived = proof['expected'][lane] if isinstance(proof['expected'], dict) else proof['expected']
+            if archived != expected or proof['candidate'] != entry['historicalSha256']:
+                raise ValueError(f'PROCUREMENT_354_JXC_SSO_PIN {relative}')
+            seen.add(relative)
+        elif entry['historicalSha256'] != expected:
+            raise ValueError(f'PROCUREMENT_354_JXC_SSO_PIN {relative}')
+        checked_jxc.add(relative)
+        continue
     if voucher and relative in voucher_runtime_files:
         committed = subprocess.check_output(['git', '-C', str(repo), 'show', source['sourceSha'] + ':' + relative])
         if tested is None or read(current) != committed:
@@ -193,6 +211,8 @@ if staged_role != role_material:
     raise ValueError('PROCUREMENT_295_ROLE_MATERIAL_CLOSURE')
 if seen != set(delta):
     raise ValueError('PROCUREMENT_295_DELTA_CLOSURE')
+if voucher and checked_jxc != {name for name, entry in jxc_inputs.items() if entry['historicalSha256'] is not None}:
+    raise ValueError('PROCUREMENT_354_JXC_SSO_CLOSURE')
 
 if voucher and lane == 'project11':
     fixture = out / 'workspace/services/api/src/database/procurement-owned.test-support.ts'

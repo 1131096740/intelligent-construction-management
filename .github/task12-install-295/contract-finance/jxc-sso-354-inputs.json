@@ -1,0 +1,121 @@
+{
+  "reviewedCommit": "a86f08fe880b0e77524d57f71473e8c356f749d2",
+  "historicalCommit": "37da07d23d38f55ab7395d0ca7667cba4fa7524d",
+  "files": {
+    "apps/web-admin/src/app/AdminLayout.vue": {
+      "historicalSha256": "8637add4352275a833efb60013d1dab3887d0051650f2d6e2a3593f9a620ef96",
+      "candidateSha256": "42cee86b94db9c2642813d4ba7feafae96652bf52743e88ca655b39c7b8b0392",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/components/BusinessNavigation.vue": {
+      "historicalSha256": "7f6c73cf17116a0f3772b40b4ead557160904829dc05a7826da51020996b84e1",
+      "candidateSha256": "7ea21d6731b43aeacad42aec58dc2054161583619949d8b1d993dca940e774f5",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "apps/web-admin/src/integrations/jxc-sso.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "10cfaade35ca41e3810e810ebf2e38e363778d94f4e1dde1e737648cefc07688",
+      "scopes": [
+        "onboarding"
+      ]
+    },
+    "apps/web-admin/src/routes/route-records.ts": {
+      "historicalSha256": "7f0017db976e6c7e1ff0d9e206f4a8f9bb37d5e0189208533f2f212b27433b33",
+      "candidateSha256": "d3fac7f3910457974b10cf21c66e6c499ff3465aacb508c29bf128f82defb660",
+      "scopes": [
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/index.ts": {
+      "historicalSha256": "090d197b341c5e054bffbc9ffa69bd700e02fabf3922fb87c813ab130659dc9e",
+      "candidateSha256": "7ecf17017e89360d5288113c00116ad8e7dbc067ad686bc3aa8c74225c45fd24",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "packages/shared-domain/src/jxc-integration.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "47e830ba276b0fe0fe90884511aaedb13a06e120ad2a9a7a4da6c1bf4f78464c",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "packages/shared-domain/src/navigation-access.ts": {
+      "historicalSha256": "0e3da21e15d81fe94e8a147bdd7977b2c2402cbc91fdc4b5eec4a388d4dd83a0",
+      "candidateSha256": "d842e6c80b406ad38edaa3f5009000f4e062b0c2535c9f79f4e90bff832e0dc7",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "services/api/src/app.module.ts": {
+      "historicalSha256": "71052a9e85c72abd1bd259216da0237b82e28c0bfc9cf44aee61f78a2776710f",
+      "candidateSha256": "c1009d87259909fff3c0cab1cef25a6bb447cdae153cfb643ce7cd3a3fdd003a",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/audit/audit.service.ts": {
+      "historicalSha256": "7cc4af48194cdae04a4be3a126973d9898a8674d865d78dde113d29757fc24b4",
+      "candidateSha256": "12b6d8600ee4ec05eef27c977c6fd4b649cf3b5b39301efa17b6e8f9e0e70f7c",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    },
+    "services/api/src/integrations/jxc/jxc-sso-ticket.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "24216032fc105279e4f11417e5f89c5fc3f219ec61d017533a5f746eaf2194dd",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "services/api/src/integrations/jxc/jxc-sso.controller.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "ff5afbca469018041950bfe214a42ce2945eb1ca6c89b0f8354db246f5f894cd",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "services/api/src/integrations/jxc/jxc-sso.module.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "847a990d8e084fc77c5330816cc5e08b2f2d9ec6b3f65c1e71caf9ed670a6a35",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "services/api/src/integrations/jxc/jxc-sso.service.ts": {
+      "historicalSha256": null,
+      "candidateSha256": "23631b8de7188f2f75ab6f70a304f066949d38c0f1c0c7ff5ce9f3d966e0675b",
+      "scopes": [
+        "bank",
+        "onboarding"
+      ]
+    },
+    "services/api/src/operational-write-freeze/operational-write-freeze.registry.ts": {
+      "historicalSha256": "d7c0316b15a660992bd6b626f9cbf26efb8ef11075c3de515bbc9a32bce40e81",
+      "candidateSha256": "ed4f334f85b49a5933c9862cab243295f4725a275c2419131d313581588040b7",
+      "scopes": [
+        "bank",
+        "onboarding",
+        "procurement"
+      ]
+    }
+  }
+}
