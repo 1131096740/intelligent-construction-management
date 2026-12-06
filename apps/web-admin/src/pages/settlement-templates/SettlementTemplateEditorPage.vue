@@ -9,7 +9,7 @@
           variant="outline"
           @click="router.push('/结算模板工作台')"
         >
-          返回模板工作台
+          返回模板库
         </t-button>
       </template>
     </BusinessPageHeader>
@@ -835,6 +835,14 @@ onMounted(async () => {
 .inspection-layout {
   display: grid;
   gap: var(--jg-space-lg);
+}
+
+.template-editor-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.template-editor-page > * {
+  min-width: 0;
 }
 
 .source-row,
