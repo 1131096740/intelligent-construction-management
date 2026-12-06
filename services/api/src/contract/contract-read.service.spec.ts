@@ -3985,5 +3985,291 @@ describe("ContractReadService", () => {
         disabledReason: "当前角色无归档原件下载权限"
       });
     });
+
+    it("reflects approved ContractSignedChange effective amounts across listRecent, lifecycleLedger, workbenchLedger, and exportLedger while ignoring pending/rejected changes", async () => {
+      jest.useRealTimers();
+      const now = new Date("2026-12-01T08:00:00.000Z");
+      const contracts = [
+        {
+          id: "c-increase",
+          projectId: "p1",
+          code: "HT-INC-001",
+          temporaryCode: null,
+          name: "增项合同",
+          counterparty: "甲供应商",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-staff",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-decrease",
+          projectId: "p1",
+          code: "HT-DEC-001",
+          temporaryCode: null,
+          name: "减项合同",
+          counterparty: "乙供应商",
+          contractTypeKey: "labor_subcontract",
+          ownerUserId: "u-staff",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-pending",
+          projectId: "p1",
+          code: "HT-PND-001",
+          temporaryCode: null,
+          name: "未复核变更合同",
+          counterparty: "丙供应商",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-staff",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-baseline",
+          projectId: "p1",
+          code: "HT-BASE-001",
+          temporaryCode: null,
+          name: "无变更合同",
+          counterparty: "丁供应商",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-staff",
+          voidedAt: null,
+          updatedAt: now
+        },
+        {
+          id: "c-framework",
+          projectId: "p1",
+          code: "HT-FW-001",
+          temporaryCode: null,
+          name: "框架不设总价合同",
+          counterparty: "戊供应商",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-staff",
+          voidedAt: null,
+          updatedAt: now
+        }
+      ];
+      const versions = [
+        {
+          id: "v-increase",
+          contractId: "c-increase",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          amountCents: 10_000_000n,
+          amountLimitType: "capped",
+          pricingNature: "fixed_total",
+          numericProtocolVersion: 1,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "建工一公司",
+          draftRevision: 1,
+          updatedAt: now
+        },
+        {
+          id: "v-decrease",
+          contractId: "c-decrease",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          amountCents: 20_000_000n,
+          amountLimitType: "capped",
+          pricingNature: "fixed_total",
+          numericProtocolVersion: 2,
+          amountYuan: new Prisma.Decimal("200000.0000"),
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "建工一公司",
+          draftRevision: 1,
+          updatedAt: now
+        },
+        {
+          id: "v-pending",
+          contractId: "c-pending",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          amountCents: 15_000_000n,
+          amountLimitType: "capped",
+          pricingNature: "fixed_total",
+          numericProtocolVersion: 1,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "建工一公司",
+          draftRevision: 1,
+          updatedAt: now
+        },
+        {
+          id: "v-baseline",
+          contractId: "c-baseline",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          amountCents: 5_000_000n,
+          amountLimitType: "capped",
+          pricingNature: "fixed_total",
+          numericProtocolVersion: 1,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "建工一公司",
+          draftRevision: 1,
+          updatedAt: now
+        },
+        {
+          id: "v-framework",
+          contractId: "c-framework",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          amountCents: 0n,
+          amountLimitType: "unlimited",
+          pricingNature: "framework",
+          numericProtocolVersion: 2,
+          amountYuan: null,
+          signingSubjectType: "our_company",
+          companyEntityNameSnapshot: "建工一公司",
+          draftRevision: 1,
+          updatedAt: now
+        }
+      ];
+      const prisma = {
+        contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+        contractVersion: { findMany: jest.fn().mockResolvedValue(versions) },
+        paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", name: "项目一" }]) },
+        user: { findMany: jest.fn().mockResolvedValue([{ id: "u-staff", name: "经办人" }]) },
+        contractSignedChange: {
+          findMany: jest.fn().mockResolvedValue([
+            // Multiple approved changes on c-increase (out-of-order to verify latest sequenceNo wins)
+            {
+              contractId: "c-increase",
+              baseVersionId: "v-increase",
+              status: "approved",
+              sequenceNo: 1,
+              effectiveAmountYuan: new Prisma.Decimal("110000.0000")
+            },
+            {
+              contractId: "c-increase",
+              baseVersionId: "v-increase",
+              status: "approved",
+              sequenceNo: 2,
+              effectiveAmountYuan: new Prisma.Decimal("125000.5000")
+            },
+            // Negative decrease on c-decrease
+            {
+              contractId: "c-decrease",
+              baseVersionId: "v-decrease",
+              status: "approved",
+              sequenceNo: 1,
+              effectiveAmountYuan: new Prisma.Decimal("180000.2500")
+            },
+            // Pending & rejected rows must NEVER alter amounts even if a mock ignores where
+            {
+              contractId: "c-pending",
+              baseVersionId: "v-pending",
+              status: "pending_review",
+              sequenceNo: 1,
+              effectiveAmountYuan: new Prisma.Decimal("999999.0000")
+            },
+            {
+              contractId: "c-pending",
+              baseVersionId: "v-pending",
+              status: "rejected",
+              sequenceNo: 2,
+              effectiveAmountYuan: new Prisma.Decimal("1.0000")
+            },
+            // Unlimited framework contract approved change has null effectiveAmountYuan
+            {
+              contractId: "c-framework",
+              baseVersionId: "v-framework",
+              status: "approved",
+              sequenceNo: 1,
+              effectiveAmountYuan: null
+            }
+          ])
+        }
+      };
+      const visibility = {
+        effectiveRoleKeysByProject: jest.fn().mockResolvedValue(new Map([["p1", ["contract_staff"]]]))
+      };
+      const audit = { record: jest.fn().mockResolvedValue({ id: "audit-export" }) };
+      const service = new ContractReadService(prisma as never, visibility as never, audit as never);
+
+      const expectedAmounts = (rows: Array<Record<string, unknown>>) =>
+        Object.fromEntries(rows.map((row) => [row.contractNo, { amount: row.amount, amountYuan: row.amountYuan }]));
+
+      const expected = {
+        "HT-INC-001": { amount: "¥125000.5000", amountYuan: "125000.5000" },
+        "HT-DEC-001": { amount: "¥180000.2500", amountYuan: "180000.2500" },
+        "HT-PND-001": { amount: "¥150,000.00", amountYuan: "150000.00" },
+        "HT-BASE-001": { amount: "¥50,000.00", amountYuan: "50000.00" },
+        "HT-FW-001": { amount: "不设合同总价", amountYuan: null }
+      };
+
+      const recent = await service.listRecent(20, ["p1"], { actorUserId: "u-staff", numericProtocol: "2" });
+      expect(expectedAmounts(recent.rows)).toEqual(expected);
+      expect(prisma.contractSignedChange.findMany).toHaveBeenCalledTimes(1);
+
+      const lifecycle = await service.lifecycleLedger("formal_ledger", 1, 20, ["p1"], "u-staff", "2", {
+        query: { sortField: "amountYuan", sortDirection: "desc" }
+      });
+      expect(expectedAmounts(lifecycle.rows)).toEqual(expected);
+      // Sorted by post-change effective amount descending: 180000.25 > 150000 > 125000.5 > 50000 > null
+      expect(lifecycle.rows.map((row) => row.contractNo)).toEqual([
+        "HT-DEC-001",
+        "HT-PND-001",
+        "HT-INC-001",
+        "HT-BASE-001",
+        "HT-FW-001"
+      ]);
+
+      const workbench = await service.workbenchLedger("effective", 1, 20, ["p1"], "u-staff", "2");
+      expect(expectedAmounts(workbench.rows)).toEqual(expected);
+
+      const exported = await service.exportLedger(["p1"], "u-staff", { scope: "formal_ledger" }, "2");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+      const sheet = workbook.getWorksheet("合同台账")!;
+      const exportedByCode = new Map<string, { amountYuan: unknown; amountDisplay: unknown }>();
+      for (let rowIndex = 2; rowIndex <= 6; rowIndex += 1) {
+        const row = sheet.getRow(rowIndex);
+        exportedByCode.set(String(row.getCell(1).value), {
+          amountYuan: row.getCell(8).value,
+          amountDisplay: row.getCell(9).value
+        });
+      }
+      expect(exportedByCode.get("HT-INC-001")).toEqual({ amountYuan: 125000.5, amountDisplay: "¥125000.5000" });
+      expect(exportedByCode.get("HT-DEC-001")).toEqual({ amountYuan: 180000.25, amountDisplay: "¥180000.2500" });
+      expect(exportedByCode.get("HT-PND-001")).toEqual({ amountYuan: 150000, amountDisplay: "¥150,000.00" });
+      expect(exportedByCode.get("HT-BASE-001")).toEqual({ amountYuan: 50000, amountDisplay: "¥50,000.00" });
+      expect(exportedByCode.get("HT-FW-001")).toEqual({ amountYuan: "不设合同总价", amountDisplay: "不设合同总价" });
+
+      // Also verify injected ContractEffectiveTaxService batch path takes precedence over direct table read
+      const readEffectiveContractChangeAmounts = jest.fn().mockResolvedValue(
+        new Map([
+          ["v-increase", { effectiveAmountYuan: new Prisma.Decimal("130000.0000") }],
+          ["v-decrease", { effectiveAmountYuan: new Prisma.Decimal("0.0000") }]
+        ])
+      );
+      const prismaWithoutTableAccess = {
+        ...prisma,
+        contractSignedChange: {
+          findMany: jest.fn().mockRejectedValue(new Error("42501 permission denied"))
+        }
+      };
+      const injectedService = new ContractReadService(
+        prismaWithoutTableAccess as never,
+        visibility as never,
+        audit as never,
+        undefined,
+        { readEffectiveContractChangeAmounts } as never
+      );
+      const injectedLedger = await injectedService.lifecycleLedger("formal_ledger", 1, 20, ["p1"], "u-staff", "2");
+      expect(readEffectiveContractChangeAmounts).toHaveBeenCalledTimes(1);
+      expect(prismaWithoutTableAccess.contractSignedChange.findMany).not.toHaveBeenCalled();
+      expect(expectedAmounts(injectedLedger.rows)).toMatchObject({
+        "HT-INC-001": { amount: "¥130000.0000", amountYuan: "130000.0000" },
+        "HT-DEC-001": { amount: "¥0.0000", amountYuan: "0.0000" },
+        "HT-BASE-001": { amount: "¥50,000.00", amountYuan: "50000.00" }
+      });
+    });
   });
 });

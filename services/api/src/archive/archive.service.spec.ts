@@ -1489,4 +1489,148 @@ describe("ArchiveService", () => {
       })
     ]);
   });
+
+  it("lists confirmed contract signed_change_appendix files while excluding unconfirmed, rejected, invalidated, or invisible-project rows", async () => {
+    const confirmedAt = new Date("2026-11-15T06:00:00.000Z");
+    const prisma = {
+      ...emptySpotArchivePrisma(),
+      contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      contractFormalFile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "appendix-confirmed",
+            contractVersionId: "cv-visible",
+            purpose: "signed_change_appendix",
+            fileId: "file-appendix-ok",
+            status: "active",
+            invalidatedAt: null,
+            uploadedByUserId: "u-staff",
+            confirmedByUserId: "u-director",
+            confirmedAt,
+            createdAt: new Date("2026-11-14T06:00:00.000Z")
+          },
+          {
+            id: "appendix-pending",
+            contractVersionId: "cv-visible",
+            purpose: "signed_change_appendix",
+            fileId: "file-appendix-pending",
+            status: "active",
+            invalidatedAt: null,
+            uploadedByUserId: "u-staff",
+            confirmedByUserId: null,
+            confirmedAt: null,
+            createdAt: new Date("2026-11-16T06:00:00.000Z")
+          },
+          {
+            id: "appendix-invalidated",
+            contractVersionId: "cv-visible",
+            purpose: "signed_change_appendix",
+            fileId: "file-appendix-invalidated",
+            status: "active",
+            invalidatedAt: new Date("2026-11-16T07:00:00.000Z"),
+            uploadedByUserId: "u-staff",
+            confirmedByUserId: "u-director",
+            confirmedAt,
+            createdAt: new Date("2026-11-14T06:00:00.000Z")
+          },
+          {
+            id: "appendix-other-project",
+            contractVersionId: "cv-hidden",
+            purpose: "signed_change_appendix",
+            fileId: "file-appendix-hidden",
+            status: "active",
+            invalidatedAt: null,
+            uploadedByUserId: "u-staff",
+            confirmedByUserId: "u-director",
+            confirmedAt,
+            createdAt: new Date("2026-11-14T06:00:00.000Z")
+          }
+        ])
+      },
+      settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+      archiveRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "cv-visible", contractId: "c-visible", versionNo: 1, signingSubjectType: "our_company" },
+          { id: "cv-hidden", contractId: "c-hidden", versionNo: 1, signingSubjectType: "our_company" }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-visible",
+            projectId: "project-visible",
+            code: "HT-2026-100",
+            temporaryCode: null,
+            name: "钢结构施工合同",
+            counterparty: "钢结构分包商",
+            voidedAt: null
+          },
+          {
+            id: "c-hidden",
+            projectId: "project-hidden",
+            code: "HT-2026-999",
+            temporaryCode: null,
+            name: "隐藏项目合同",
+            counterparty: "其他单位",
+            voidedAt: null
+          }
+        ])
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "file-appendix-ok",
+            originalName: "补充协议一.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 2048,
+            storageStatus: "active"
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "u-staff", name: "合同员" },
+          { id: "u-director", name: "合同部主管" }
+        ])
+      },
+      project: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "project-visible", name: "可见项目" }
+        ])
+      }
+    };
+    const service = new ArchiveService(prisma as never);
+
+    const result = await service.listRecent(20, ["project-visible"]);
+
+    expect(prisma.contractFormalFile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          purpose: "signed_change_appendix",
+          status: "active",
+          invalidatedAt: null,
+          confirmedAt: { not: null },
+          confirmedByUserId: { not: null }
+        }
+      })
+    );
+    expect(result.rows).toEqual([
+      expect.objectContaining({
+        id: "contract-signed-change-appendix-confirmed",
+        contractId: "c-visible",
+        contractNo: "HT-2026-100",
+        documentType: "合同补充协议原件",
+        businessRef: "HT-2026-100 / v1",
+        fileId: "file-appendix-ok",
+        fileSource: "补充协议一.pdf",
+        archiveStatus: "已复核归档",
+        confirmedBy: "合同部主管",
+        canDownload: true,
+        disabledReason: null
+      })
+    ]);
+    expect(result.summary.contractArchives).toBe(1);
+  });
 });

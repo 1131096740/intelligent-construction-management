@@ -73,9 +73,10 @@ export class ArchiveService {
           ]
         }
       : undefined;
-    const [contractArchives, settlementArchives, rawPaymentVouchers, archiveRecords, spotArchives] =
+    const [contractArchives, signedChangeAppendices, settlementArchives, rawPaymentVouchers, archiveRecords, spotArchives] =
       await Promise.all([
         this.prisma.contractArchiveFile.findMany({ take: scanTake, orderBy: { createdAt: "desc" } }),
+        this.findSignedChangeAppendices(scanTake),
         this.prisma.settlementArchiveFile.findMany({ take: scanTake, orderBy: { createdAt: "desc" } }),
         this.prisma.paymentExecution.findMany({ take: scanTake, orderBy: { createdAt: "desc" } }),
         this.prisma.archiveRecord.findMany({
@@ -110,6 +111,7 @@ export class ArchiveService {
 
     const contractVersionIds = [
       ...contractArchives.map((row) => row.contractVersionId),
+      ...signedChangeAppendices.map((row) => row.contractVersionId),
       ...archiveRecords
         .filter((row) => row.businessType === "contract_version")
         .map((row) => row.businessId)
@@ -132,6 +134,7 @@ export class ArchiveService {
       .map((row) => row.businessId);
     const fileIds = [
       ...contractArchiveRefs.map((ref) => ref.fileId),
+      ...signedChangeAppendices.map((row) => row.fileId),
       ...settlementArchives.map((row) => row.fileId),
       ...paymentVouchers.map((row) => row.voucherFileId),
       ...archiveRecords.map((row) => row.fileId),
@@ -146,6 +149,7 @@ export class ArchiveService {
     ].filter((fileId): fileId is string => Boolean(fileId));
     const userIds = [
       ...contractArchives.flatMap((row) => [row.uploadedByUserId, row.confirmedByUserId]),
+      ...signedChangeAppendices.flatMap((row) => [row.uploadedByUserId, row.confirmedByUserId]),
       ...settlementArchives.flatMap((row) => [row.uploadedByUserId, row.confirmedByUserId]),
       ...paymentVouchers.map((row) => row.executedByUserId),
       ...spotArchives.paymentExecutions.map((row) => row.executedByUserId),
@@ -235,6 +239,40 @@ export class ArchiveService {
           disabledReason: canDownload ? null : "归档确认后开放下载",
           createdAt: row.createdAt
         };
+      }),
+      ...signedChangeAppendices.flatMap((row) => {
+        const version = versionById.get(row.contractVersionId);
+        const contract = version ? contractById.get(version.contractId) : null;
+        if (contract && "voidedAt" in contract && contract.voidedAt) return [];
+        const file = fileById.get(row.fileId);
+        const storageAvailable =
+          Boolean(file) && (file!.storageStatus === undefined || file!.storageStatus === "active");
+        return [{
+          projectId: contract?.projectId,
+          contractId: contract?.id,
+          contractNo: contract?.code ?? contract?.temporaryCode ?? "",
+          contractName: contract?.name ?? "",
+          counterpartyName: contract?.counterparty ?? "",
+          id: `contract-signed-change-${row.id}`,
+          contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
+          documentNo: row.id,
+          fileId: row.fileId,
+          fileSizeBytes: file?.sizeBytes ?? 0,
+          documentType: "合同补充协议原件",
+          businessRef: this.contractRef(contract, version),
+          project: this.projectName(projectById, contract?.projectId),
+          fileSource: this.fileName(fileById, row.fileId),
+          archiveStatus: storageAvailable ? "已复核归档" : "文件暂不可用",
+          statusTone: (storageAvailable ? "success" : "warning") as ArchiveTone,
+          uploadDepartment: "合同部",
+          confirmedBy: row.confirmedByUserId
+            ? userById.get(row.confirmedByUserId)?.name ?? "确认人未读取"
+            : "-",
+          lastAction: this.date(row.confirmedAt ?? row.createdAt),
+          canDownload: storageAvailable,
+          disabledReason: storageAvailable ? null : "文件当前不可用，请联系管理员处理",
+          createdAt: row.confirmedAt ?? row.createdAt
+        }];
       }),
       ...settlementArchives.flatMap((row) => {
         const settlement = settlementById.get(row.settlementId);
@@ -676,6 +714,81 @@ export class ArchiveService {
         pending: searchRows.filter((row) => row.archiveStatus.includes("待")).length
       }
     };
+  }
+
+  private async findSignedChangeAppendices(take: number) {
+    const client = (this.prisma as unknown as {
+      contractFormalFile?: {
+        findMany?: (args: {
+          where: {
+            purpose: "signed_change_appendix";
+            status: "active";
+            invalidatedAt: null;
+            confirmedAt: { not: null };
+            confirmedByUserId: { not: null };
+          };
+          take: number;
+          orderBy: Array<{ confirmedAt: "desc" } | { id: "desc" }>;
+          select: {
+            id: true;
+            contractVersionId: true;
+            purpose: true;
+            fileId: true;
+            status: true;
+            invalidatedAt: true;
+            uploadedByUserId: true;
+            confirmedByUserId: true;
+            confirmedAt: true;
+            createdAt: true;
+          };
+        }) => Promise<Array<{
+          id: string;
+          contractVersionId: string;
+          purpose?: string;
+          fileId: string;
+          status?: string;
+          invalidatedAt?: Date | null;
+          uploadedByUserId: string;
+          confirmedByUserId: string | null;
+          confirmedAt: Date | null;
+          createdAt: Date;
+        }>>;
+      };
+    }).contractFormalFile;
+    if (typeof client?.findMany !== "function") {
+      return [];
+    }
+    const rows = await client.findMany({
+      where: {
+        purpose: "signed_change_appendix",
+        status: "active",
+        invalidatedAt: null,
+        confirmedAt: { not: null },
+        confirmedByUserId: { not: null }
+      },
+      take,
+      orderBy: [{ confirmedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        contractVersionId: true,
+        purpose: true,
+        fileId: true,
+        status: true,
+        invalidatedAt: true,
+        uploadedByUserId: true,
+        confirmedByUserId: true,
+        confirmedAt: true,
+        createdAt: true
+      }
+    });
+    return (rows ?? []).filter(
+      (row) =>
+        (row.purpose === undefined || row.purpose === "signed_change_appendix") &&
+        (row.status === undefined || row.status === "active") &&
+        (row.invalidatedAt === undefined || row.invalidatedAt === null) &&
+        row.confirmedAt != null &&
+        Boolean(row.confirmedByUserId)
+    );
   }
 
   private async findGovernedSettlementEvidence(

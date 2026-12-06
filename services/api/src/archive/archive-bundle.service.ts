@@ -165,8 +165,31 @@ export class ArchiveBundleService {
     if (!ids.length) return folders;
     const [formalFiles, archives, approvals] = await Promise.all([
       this.prisma.contractFormalFile.findMany({
-        where: { contractVersionId: { in: ids }, purpose: "counterparty_signed", status: "active", invalidatedAt: null },
-        select: { fileId: true, contentSha256: true }
+        where: {
+          contractVersionId: { in: ids },
+          status: "active",
+          invalidatedAt: null,
+          OR: [
+            { purpose: "counterparty_signed" },
+            {
+              purpose: "signed_change_appendix",
+              confirmedAt: { not: null },
+              confirmedByUserId: { not: null }
+            }
+          ]
+        },
+        orderBy: [{ confirmedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          purpose: true,
+          fileId: true,
+          contentSha256: true,
+          status: true,
+          invalidatedAt: true,
+          confirmedAt: true,
+          confirmedByUserId: true,
+          createdAt: true
+        }
       }),
       this.prisma.contractArchiveFile.findMany({
         where: { contractVersionId: { in: ids }, status: "confirmed" },
@@ -174,7 +197,23 @@ export class ArchiveBundleService {
       }),
       this.approvalFiles("contract_version", ids, actorUserId)
     ]);
-    scans.push(...formalFiles.map(({ fileId, contentSha256 }) => ({ fileId, facts: { contentSha256 } })));
+    const counterpartyScans = formalFiles.filter((row) => row.purpose !== "signed_change_appendix");
+    const confirmedSignedChangeAppendices = formalFiles
+      .filter((row) =>
+        row.purpose === "signed_change_appendix" &&
+        (row.status === undefined || row.status === "active") &&
+        (row.invalidatedAt === undefined || row.invalidatedAt === null) &&
+        row.confirmedAt != null &&
+        Boolean(row.confirmedByUserId)
+      )
+      .sort((a, b) => {
+        const confirmedDiff = (a.confirmedAt?.getTime() ?? 0) - (b.confirmedAt?.getTime() ?? 0);
+        if (confirmedDiff !== 0) return confirmedDiff;
+        const createdDiff = (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0);
+        if (createdDiff !== 0) return createdDiff;
+        return (a.id ?? a.fileId).localeCompare(b.id ?? b.fileId);
+      });
+    scans.push(...counterpartyScans.map(({ fileId, contentSha256 }) => ({ fileId, facts: { contentSha256 } })));
     const archiveById = new Map(archives.filter((row) => row.archiveProtocolVersion === 2).map((row) => [row.id, row]));
     signed.push(...archives.filter((row) => row.archiveProtocolVersion !== 2).map(({ fileId }) => ({ fileId })));
     const evidence = await this.prisma.contractArchiveEvidenceFile.findMany({
@@ -195,6 +234,12 @@ export class ArchiveBundleService {
     for (const id of archiveById.keys()) {
       if (!parentsWithEvidence.has(id)) signed.push({ fileId: null });
     }
+    signed.push(
+      ...confirmedSignedChangeAppendices.map(({ fileId, contentSha256 }) => ({
+        fileId,
+        facts: { contentSha256, mimeType: "application/pdf" }
+      }))
+    );
 
     for (const version of versions) {
       const { id } = version;

@@ -111,4 +111,35 @@ describe("ContractEffectiveTaxService", () => {
     }));
     expect(base).toMatchObject({ invoiceType: null, taxFactRevision: 1 });
   });
+
+  it("batch-reads effective contract change amounts via unnest and lateral jg_read_effective_contract_change_amount_v1", async () => {
+    const queryRaw = jest.fn().mockResolvedValue([
+      { versionId: "v-up", effectiveAmountYuan: new Prisma.Decimal("125000.5000") },
+      { versionId: "v-down", effectiveAmountYuan: "80000.0000" },
+      { versionId: "v-null", effectiveAmountYuan: null }
+    ]);
+    const service = new ContractEffectiveTaxService({ $queryRaw: queryRaw } as never, {} as never);
+
+    await expect(service.readEffectiveContractChangeAmounts([])).resolves.toEqual(new Map());
+    expect(queryRaw).not.toHaveBeenCalled();
+
+    const result = await service.readEffectiveContractChangeAmounts([
+      { versionId: "v-up", projectId: "p-1", contractId: "c-up" },
+      { versionId: "v-down", projectId: "p-1", contractId: "c-down" },
+      { versionId: "v-none", projectId: "p-1", contractId: "c-none" },
+      { versionId: "v-null", projectId: "p-1", contractId: "c-null" }
+    ]);
+
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining("jg_read_effective_contract_change_amount_v1")]),
+      ["v-up", "v-down", "v-none", "v-null"],
+      ["p-1", "p-1", "p-1", "p-1"],
+      ["c-up", "c-down", "c-none", "c-null"]
+    );
+    expect(result.get("v-up")?.effectiveAmountYuan?.toFixed(4)).toBe("125000.5000");
+    expect(result.get("v-down")?.effectiveAmountYuan?.toFixed(4)).toBe("80000.0000");
+    expect(result.get("v-null")).toEqual({ effectiveAmountYuan: null });
+    expect(result.has("v-none")).toBe(false);
+  });
 });

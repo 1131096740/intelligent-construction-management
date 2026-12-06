@@ -400,10 +400,11 @@ export class ContractReadService {
     ]);
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, internalOptions?.actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById, effectiveChangeAmounts] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
       this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
-      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId)),
+      this.effectiveChangeAmountsByVersion(contracts, versions)
     ]);
     const versionByContractId = new Map<string, (typeof versions)[number]>();
     for (const contract of contracts) {
@@ -486,7 +487,8 @@ export class ContractReadService {
             false
           )
         },
-        internalOptions?.numericProtocol
+        internalOptions?.numericProtocol,
+        effectiveChangeAmounts.get(version.id)
       )];
     });
 
@@ -803,10 +805,11 @@ export class ContractReadService {
     ]);
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById, effectiveChangeAmounts] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
       this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
-      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId)),
+      this.effectiveChangeAmountsByVersion(contracts, versions)
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const versionsByContract = new Map<string, typeof versions>();
@@ -880,7 +883,8 @@ export class ContractReadService {
             takeoverReadableProjectIds.has(contract.projectId)
           )
         },
-        numericProtocol
+        numericProtocol,
+        effectiveChangeAmounts.get(rowVersion.id)
       )];
     });
     const summary = {
@@ -982,10 +986,11 @@ export class ContractReadService {
     );
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, actorUserId);
     const inconsistentDirectEndings = new Set<string>();
-    const [takeovers, lifecycleByVersion, initiatorNamesById] = await Promise.all([
+    const [takeovers, lifecycleByVersion, initiatorNamesById, effectiveChangeAmounts] = await Promise.all([
       this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
       this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
-      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId))
+      this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId)),
+      this.effectiveChangeAmountsByVersion(contracts, versions)
     ]);
     const versionsByContract = new Map<string, typeof versions>();
     for (const version of versions) {
@@ -1053,7 +1058,8 @@ export class ContractReadService {
             takeoverReadableProjectIds.has(contract.projectId)
           )
         },
-        numericProtocol
+        numericProtocol,
+        effectiveChangeAmounts.get(version.id)
       )];
     });
     const count = (targetView: ContractWorkbenchView) => contracts.filter((contract) => {
@@ -3394,14 +3400,20 @@ export class ContractReadService {
     pricingNature?: string | null;
     numericProtocolVersion?: number;
     amountYuan?: { toFixed(scale: number): string } | null;
-  }, numericProtocol?: string): string {
+  }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string {
     assertContractDraftNumericProtocol(version, numericProtocol);
     if (version.amountLimitType === "unlimited" &&
       version.pricingNature === "framework"
     ) {
       return "不设合同总价";
     }
-    const amount = version.numericProtocolVersion === 2 ? version.amountYuan == null ? "待确定" : `¥${version.amountYuan.toFixed(4)}` : this.formatMoney(version.amountCents);
+    const amount = effectiveChangeAmount !== undefined
+      ? effectiveChangeAmount.effectiveAmountYuan == null
+        ? "待确定"
+        : `¥${effectiveChangeAmount.effectiveAmountYuan.toFixed(4)}`
+      : version.numericProtocolVersion === 2
+        ? version.amountYuan == null ? "待确定" : `¥${version.amountYuan.toFixed(4)}`
+        : this.formatMoney(version.amountCents);
     return ["provisional_total", "unit_price"].includes(version.pricingNature ?? "")
       ? `控制金额 ${amount}`
       : amount;
@@ -3816,6 +3828,102 @@ export class ContractReadService {
     };
   }
 
+  private async effectiveChangeAmountsByVersion(
+    contracts: ReadonlyArray<{ id: string; projectId: string; voidedAt?: Date | null }>,
+    versions: ReadonlyArray<{ id: string; contractId: string; versionNo?: number | null; status: string }>
+  ): Promise<Map<string, { effectiveAmountYuan: Prisma.Decimal | null }>> {
+    const latestEffectiveByContract = new Map<string, { id: string; versionNo: number }>();
+    for (const version of versions) {
+      if (version.status !== "effective") continue;
+      const versionNo = version.versionNo ?? 1;
+      const current = latestEffectiveByContract.get(version.contractId);
+      if (!current || versionNo > current.versionNo) {
+        latestEffectiveByContract.set(version.contractId, { id: version.id, versionNo });
+      }
+    }
+    const targets: Array<{ versionId: string; projectId: string; contractId: string }> = [];
+    for (const contract of contracts) {
+      if (contract.voidedAt) continue;
+      const latest = latestEffectiveByContract.get(contract.id);
+      if (!latest) continue;
+      targets.push({ versionId: latest.id, projectId: contract.projectId, contractId: contract.id });
+    }
+    if (!targets.length) return new Map();
+
+    if (typeof this.effectiveFacts?.readEffectiveContractChangeAmounts === "function") {
+      return this.effectiveFacts.readEffectiveContractChangeAmounts(targets);
+    }
+
+    const signedChangeClient = (this.prisma as unknown as {
+      contractSignedChange?: {
+        findMany?: (args: {
+          where: {
+            baseVersionId: { in: string[] };
+            status: "approved";
+          };
+          orderBy: Array<{ baseVersionId: "asc" } | { sequenceNo: "desc" }>;
+          select: {
+            contractId: true;
+            baseVersionId: true;
+            status: true;
+            sequenceNo: true;
+            effectiveAmountYuan: true;
+          };
+        }) => Promise<Array<{
+          contractId?: string;
+          baseVersionId: string;
+          status?: string;
+          sequenceNo?: number;
+          effectiveAmountYuan: Prisma.Decimal | string | number | null;
+        }>>;
+      };
+    }).contractSignedChange;
+
+    if (typeof signedChangeClient?.findMany !== "function") {
+      return new Map();
+    }
+
+    const targetByVersionId = new Map(targets.map((target) => [target.versionId, target]));
+    const rows = await signedChangeClient.findMany({
+      where: {
+        baseVersionId: { in: targets.map((target) => target.versionId) },
+        status: "approved"
+      },
+      orderBy: [{ baseVersionId: "asc" }, { sequenceNo: "desc" }],
+      select: {
+        contractId: true,
+        baseVersionId: true,
+        status: true,
+        sequenceNo: true,
+        effectiveAmountYuan: true
+      }
+    });
+
+    const latestByVersionId = new Map<string, { sequenceNo: number; effectiveAmountYuan: Prisma.Decimal | null }>();
+    for (const row of rows ?? []) {
+      const target = targetByVersionId.get(row.baseVersionId);
+      if (!target) continue;
+      if (row.contractId !== undefined && row.contractId !== target.contractId) continue;
+      if (row.status !== undefined && row.status !== "approved") continue;
+      const sequenceNo = row.sequenceNo ?? 0;
+      const existing = latestByVersionId.get(row.baseVersionId);
+      if (existing && existing.sequenceNo >= sequenceNo) continue;
+      const effectiveAmountYuan = row.effectiveAmountYuan == null
+        ? null
+        : row.effectiveAmountYuan instanceof Prisma.Decimal
+          ? row.effectiveAmountYuan
+          : new Prisma.Decimal(row.effectiveAmountYuan);
+      latestByVersionId.set(row.baseVersionId, { sequenceNo, effectiveAmountYuan });
+    }
+
+    return new Map(
+      [...latestByVersionId.entries()].map(([versionId, value]) => [
+        versionId,
+        { effectiveAmountYuan: value.effectiveAmountYuan }
+      ])
+    );
+  }
+
   private contractLedgerRow(
     contract: {
       id: string; code: string | null; temporaryCode: string | null; name: string;
@@ -3830,7 +3938,8 @@ export class ContractReadService {
     termsVersion?: { versionNo: number } | null,
     project?: { name: string } | null,
     lifecycle: Record<string, unknown> = {},
-    numericProtocol?: string
+    numericProtocol?: string,
+    effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }
   ) {
     const status = this.statusView(version.status);
     const nextAction = this.nextActionLabel(version.status);
@@ -3849,8 +3958,8 @@ export class ContractReadService {
       signingParty: signingParty?.trim() || "待确定",
       counterparty: contract.counterparty,
       typePricing: this.contractTypePricingLabel(contract.contractTypeKey, version.pricingNature),
-      amount: this.formatContractAmount(version, numericProtocol),
-      amountYuan: this.contractAmountYuan(version, numericProtocol),
+      amount: this.formatContractAmount(version, numericProtocol, effectiveChangeAmount),
+      amountYuan: this.contractAmountYuan(version, numericProtocol, effectiveChangeAmount),
       occurredAt: contract.updatedAt.toISOString(),
       version: `v${version.versionNo}`,
       status: version.status,
@@ -3879,10 +3988,15 @@ export class ContractReadService {
     pricingNature?: string | null;
     numericProtocolVersion?: number;
     amountYuan?: { toFixed(scale: number): string } | null;
-  }, numericProtocol?: string): string | null {
+  }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string | null {
     assertContractDraftNumericProtocol(version, numericProtocol);
     if (version.amountLimitType === "unlimited" && version.pricingNature === "framework") {
       return null;
+    }
+    if (effectiveChangeAmount !== undefined) {
+      return effectiveChangeAmount.effectiveAmountYuan == null
+        ? null
+        : effectiveChangeAmount.effectiveAmountYuan.toFixed(4);
     }
     if (version.numericProtocolVersion === 2) {
       return version.amountYuan == null ? null : version.amountYuan.toFixed(4);
