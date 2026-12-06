@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `568bab44df8121fcb185a02501db1108b7ed1534c964a1cc2ed952e8b7084489` |
-| webApiWrappers | ready | `01bd37968f0a3476f35a1613a51bbbe158cce3d63ac8c020a639803a0e179c20` |
-| webPageActions | ready | `3835d0afb5f197b79093379184993160cd7319442644925bcf3907a2d634ebec` |
-| routeUsage | ready | `627456dc362ed80e1167efd1b745b7d51b68533025173d10449339f63b967ff3` |
+| nestRoutes | ready | `abd146abd83decb7d1b3368a1578a89775ea9d910e173ae9ee8ccdfb133b26f4` |
+| webApiWrappers | ready | `24eaf64a4c704ce96e5282f3f517c9e0b7d46d44f8837d17659b5b1e69e61ee2` |
+| webPageActions | ready | `d6fcf1ca595c22a5261169cc2fd338700b0dfc255d05985693d574cd4cf46277` |
+| routeUsage | ready | `b12cb89ae42e7b52ca7e6636dcc9c2a0cbb0766c7c87e9d8a6941107490eed50` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 931 |
-| pageRouteCount | 611 |
+| routeCount | 933 |
+| pageRouteCount | 613 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 138 |
 | internalTaskRouteCount | 109 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 854 |
+| mainRequestBindingCount | 856 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 391 |
-| actionBindingCount | 489 |
-| acceptedActionBindingCount | 450 |
+| registeredActionCount | 393 |
+| actionBindingCount | 491 |
+| acceptedActionBindingCount | 452 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 384 |
-| coveredProductionMutationConsumerPairCount | 384 |
+| productionMutationConsumerPairCount | 386 |
+| coveredProductionMutationConsumerPairCount | 386 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -527,6 +527,8 @@
 | POST | /contract-takeovers/simple/:takeoverId/bill/export-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#exportSimpleTakeoverBill | contract-takeover.export-bill | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/bill/import-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#importSimpleTakeoverBill | contract-takeover.import-bill | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/files | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#uploadSimpleTakeoverSignedScan | contract-takeover.upload-signed-scan | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/finance-confirm | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#confirmSimpleTakeoverFinance | contract-takeover.finance-confirm | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/finance-reject | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#rejectSimpleTakeoverFinance | contract-takeover.finance-reject | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/reject-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#rejectSimpleTakeoverReview | contract-takeover.reject-review | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/submit-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#submitSimpleTakeoverReview | contract-takeover.submit-review | covered | — |
 | POST | /contract-takeovers/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#createSimpleTakeover | contract-takeover.create | covered | — |

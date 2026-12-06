@@ -154,6 +154,26 @@ export class ContractSimpleTakeoverController {
     return this.simpleTakeovers.submitReview(takeoverId, user.id);
   }
 
+  @Post(":takeoverId/finance-confirm")
+  @RequireProjectRole("contract.takeover.finance_facts.confirm")
+  financeConfirm(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: unknown
+  ) {
+    return this.simpleTakeovers.financeConfirm(takeoverId, user.id, body);
+  }
+
+  @Post(":takeoverId/finance-reject")
+  @RequireProjectRole("contract.takeover.finance_facts.confirm")
+  financeReject(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RejectSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.financeReject(takeoverId, user.id, body.reason);
+  }
+
   @Post(":takeoverId/reject-review")
   @RequireProjectRole("contract.archive.confirm")
   rejectReview(

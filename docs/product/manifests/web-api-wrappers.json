@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 789,
-    "transportWrapperCount": 770,
+    "exportedFunctionCount": 791,
+    "transportWrapperCount": 772,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 854,
+    "mainRequestBindingCount": 856,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 797,
-    "productionConsumerCount": 587,
+    "requestEdgeCount": 799,
+    "productionConsumerCount": 589,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -21624,7 +21624,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 247,
+          "sourceLine": 276,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/approve-review",
           "normalizedPath": "/contract-takeovers/simple/:param/approve-review",
@@ -21644,6 +21644,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "confirmSimpleTakeoverFinance",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 243,
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-confirm",
+          "normalizedPath": "/contract-takeovers/simple/:param/finance-confirm",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmSimpleTakeoverFinance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "createSimpleTakeover",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -21651,7 +21678,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 130,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -21678,7 +21705,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 216,
+          "sourceLine": 220,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/export-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/export-xlsx",
@@ -21705,7 +21732,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 141,
+          "sourceLine": 145,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -21732,7 +21759,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 195,
+          "sourceLine": 199,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -21759,7 +21786,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 206,
+          "sourceLine": 210,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/import-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/import-xlsx",
@@ -21786,7 +21813,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 117,
+          "sourceLine": 121,
           "method": "GET",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -21806,6 +21833,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "rejectSimpleTakeoverFinance",
+      "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 254,
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-reject",
+          "normalizedPath": "/contract-takeovers/simple/:param/finance-reject",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "rejectSimpleTakeoverFinance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "rejectSimpleTakeoverReview",
       "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
       "kind": "transport",
@@ -21813,7 +21867,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 236,
+          "sourceLine": 265,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/reject-review",
           "normalizedPath": "/contract-takeovers/simple/:param/reject-review",
@@ -21840,7 +21894,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 186,
+          "sourceLine": 190,
           "method": "DELETE",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -21867,7 +21921,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 156,
+          "sourceLine": 160,
           "method": "PUT",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -21894,7 +21948,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 227,
+          "sourceLine": 231,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/submit-review",
           "normalizedPath": "/contract-takeovers/simple/:param/submit-review",
@@ -21921,7 +21975,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 173,
+          "sourceLine": 177,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/files",
           "normalizedPath": "/contract-takeovers/simple/:param/files",

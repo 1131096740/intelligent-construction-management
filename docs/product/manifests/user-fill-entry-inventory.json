@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 382,
+    "activeBusinessActionCount": 384,
     "technicalActionCount": 6,
-    "activeBindingCount": 479,
+    "activeBindingCount": 481,
     "retiredWriteEntryCount": 125,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -1438,6 +1438,38 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /contract-takeovers/simple"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-takeover.finance-confirm",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-takeovers/simple/:param/finance-confirm"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-takeover.finance-reject",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-takeovers/simple/:param/finance-reject"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

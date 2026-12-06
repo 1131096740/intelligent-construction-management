@@ -18,24 +18,29 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain("接管前历史已付金额");
   });
 
-  it("supports deep-link takeover opening and two-step director review workflow", () => {
+  it("supports deep-link takeover opening, finance verification, and director archive workflow", () => {
     expect(page).toContain("useRoute");
     expect(page).toContain("route.query.takeoverId");
     expect(page).toContain("录入历史合同信息与已签扫描件");
-    expect(page).toContain("提交合同部主管复核与归档");
-    expect(page).toContain("推送合同部主管复核");
+    expect(page).toContain("财务核对期初与主管归档");
+    expect(page).toContain("推送财务核对");
+    expect(page).toContain("确认期初金额并转合同部主管");
     expect(page).toContain("退回修改");
     expect(page).toContain("复核通过并归档入账");
     expect(page).toContain("submitSimpleTakeoverReview");
+    expect(page).toContain("confirmSimpleTakeoverFinance");
+    expect(page).toContain("rejectSimpleTakeoverFinance");
     expect(page).toContain("rejectSimpleTakeoverReview");
     expect(page).toContain("approveSimpleTakeoverReview");
   });
 
-  it("targets the streamlined takeover API routes with scan upload and Excel bill import/export", () => {
+  it("targets the streamlined takeover API routes with scan upload, finance review, and Excel bill import/export", () => {
     expect(api).toContain("/contract-takeovers/simple");
     expect(api).toContain("/bill/import-xlsx");
     expect(api).toContain("/bill/export-xlsx");
     expect(api).toContain("/submit-review");
+    expect(api).toContain("/finance-confirm");
+    expect(api).toContain("/finance-reject");
     expect(api).toContain("/reject-review");
     expect(api).toContain("/approve-review");
   });

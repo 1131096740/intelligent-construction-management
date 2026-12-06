@@ -9891,6 +9891,54 @@
           "name": "approveSimpleTakeoverReview"
         }
       ]
+    },
+    {
+      "id": "contract-takeover.finance-confirm",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmTakeoverFinanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "confirmSimpleTakeoverFinance"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.finance-reject",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectTakeoverFinanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "rejectSimpleTakeoverFinance"
+        }
+      ]
     }
   ]
 }

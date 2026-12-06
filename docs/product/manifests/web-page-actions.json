@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 391,
+    "registeredActionCount": 393,
     "pageActionCount": 100,
-    "backgroundActionCount": 291,
+    "backgroundActionCount": 293,
     "reachableVueFileCount": 217,
     "routeRootCount": 82,
     "totalVueFileCount": 245,
     "parsedVueFileCount": 245,
     "reachableProductionModuleCount": 374,
-    "templateEventDirectiveCount": 1277,
+    "templateEventDirectiveCount": 1281,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 384,
-    "candidateProductionMutationConsumerCount": 384,
-    "acceptedProductionMutationConsumerCount": 384,
-    "productionMutationConsumerPairCount": 384,
+    "coveredProductionMutationConsumerCount": 386,
+    "candidateProductionMutationConsumerCount": 386,
+    "acceptedProductionMutationConsumerCount": 386,
+    "productionMutationConsumerPairCount": 386,
     "blockerCount": 0
   },
   "evidence": {
@@ -6504,7 +6504,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 662,
+        "sourceLine": 791,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6568,7 +6568,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 590,
+        "sourceLine": 698,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6633,7 +6633,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 635,
+        "sourceLine": 743,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -6689,6 +6689,134 @@
       ]
     },
     {
+      "id": "contract-takeover.finance-confirm",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "ownerRoutePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmTakeoverFinanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 761,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "confirmSimpleTakeoverFinance",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-confirm",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-takeovers/simple/:takeoverId/finance-confirm",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+            "controller": "ContractSimpleTakeoverController",
+            "handler": "financeConfirm",
+            "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "contract.takeover.finance_facts.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmTakeoverFinanceWithCapability",
+              "confirmSimpleTakeoverFinance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.finance-reject",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "ownerRoutePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "rejectTakeoverFinanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 773,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canFinanceReview",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "rejectSimpleTakeoverFinance",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-reject",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-takeovers/simple/:takeoverId/finance-reject",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+            "controller": "ContractSimpleTakeoverController",
+            "handler": "financeReject",
+            "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "contract.takeover.finance_facts.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "rejectTakeoverFinanceWithCapability",
+              "rejectSimpleTakeoverFinance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "contract-takeover.import-bill",
       "usage": "background",
       "routePaths": [
@@ -6703,7 +6831,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 626,
+        "sourceLine": 734,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6767,7 +6895,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 653,
+        "sourceLine": 782,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6831,7 +6959,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 617,
+        "sourceLine": 725,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6895,7 +7023,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 599,
+        "sourceLine": 707,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6959,7 +7087,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 644,
+        "sourceLine": 752,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7023,7 +7151,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 608,
+        "sourceLine": 716,
         "sourceColumn": 0
       },
       "semantic": "business_write",

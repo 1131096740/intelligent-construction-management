@@ -2,7 +2,7 @@ import type { NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { SimpleContractFile, SimpleContractForm } from "./simple-contract-workbench.api";
 
-export type SimpleTakeoverStatus = "draft" | "pending_review" | "returned" | "confirmed";
+export type SimpleTakeoverStatus = "draft" | "pending_finance" | "pending_review" | "returned" | "confirmed";
 
 export interface SimpleTakeoverListItem {
   takeoverId: string;
@@ -22,6 +22,7 @@ export interface SimpleTakeoverListItem {
   reviewComment: string | null;
   createdByName: string;
   canEdit: boolean;
+  canFinanceReview: boolean;
   canReview: boolean;
   createdAt: string;
   updatedAt: string;
@@ -38,6 +39,8 @@ export interface SimpleTakeoverSnapshot {
     reviewComment: string | null;
     historicalSettledYuan: number;
     historicalPaidYuan: number;
+    financeConfirmedByName: string | null;
+    financeConfirmedAt: string | null;
     historicalInitialSettlementId: string | null;
     submittedAt: string | null;
     confirmedAt: string | null;
@@ -68,6 +71,7 @@ export interface SimpleTakeoverSnapshot {
   notionBill: NotionBillDocument;
   signedScans: SimpleContractFile[];
   canEdit: boolean;
+  canFinanceReview: boolean;
   canReview: boolean;
   readiness: {
     canSaveDraft: boolean;
@@ -227,7 +231,32 @@ export async function submitSimpleTakeoverReview(takeoverId: string) {
     await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/submit-review`, {
       method: "POST"
     }),
-    "推送合同部主管复核失败"
+    "推送财务核对失败"
+  );
+}
+
+export async function confirmSimpleTakeoverFinance(
+  takeoverId: string,
+  payload: { historicalSettledYuan: number; historicalPaidYuan: number }
+) {
+  return json<SimpleTakeoverSnapshot>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/finance-confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }),
+    "财务确认期初金额失败"
+  );
+}
+
+export async function rejectSimpleTakeoverFinance(takeoverId: string, reason: string) {
+  return json<SimpleTakeoverSnapshot>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/finance-reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason })
+    }),
+    "财务退回修改失败"
   );
 }
 

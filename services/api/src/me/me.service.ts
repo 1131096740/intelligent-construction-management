@@ -34,7 +34,9 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, type ContractVersion } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  CONTRACT_RELATIONSHIP_LABELS,
   canPerform,
+  downstreamContractRelationship,
   isApprovalOverdue,
   resolveEffectiveRoleKeys,
   type BusinessAction,
@@ -828,19 +830,19 @@ export class MeService {
         }
       )),
       ...(await this.contractTakeoverWorkItems(
-        this.projectIdsFor(scopes, ["contract.takeover.finance_facts.edit"]),
+        this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
         ["pending_finance"],
         projectNameById,
-        "核对历史收付",
-        "合同部已提交，请核对历史实际收付，完成财务核对后交合同主管复核",
+        "财务核对期初",
+        "核对期初金额",
         "primary"
       )),
       ...(await this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.archive.confirm"]),
         ["pending_review"],
         projectNameById,
-        "复核历史合同接管",
-        "财务已核对金额，请复核后作为系统事实起点",
+        "合同主管复核",
+        "复核历史合同",
         "warning"
       )),
       ...(await this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById)),
@@ -1768,6 +1770,7 @@ export class MeService {
         historicalAdvancePaidCents: true,
         historicalRetentionWithheldCents: true,
         otherConfirmedOccupancyCents: true,
+        historicalBalanceConfirmedAt: true,
         updatedAt: true
       }
     });
@@ -1787,7 +1790,7 @@ export class MeService {
       visibleTakeovers.length
         ? this.prisma.contractVersion.findMany({
             where: { id: { in: [...new Set(visibleTakeovers.map((item) => item.contractVersionId))] } },
-            select: { id: true, amountCents: true }
+            select: { id: true, amountCents: true, signingSubjectType: true }
           })
         : Promise.resolve([])
     ]);
@@ -1796,19 +1799,25 @@ export class MeService {
 
     return visibleTakeovers.map((takeover) => {
       const contract = contractById.get(takeover.contractId);
+      const version = versionById.get(takeover.contractVersionId);
       const code = contract?.code ?? contract?.temporaryCode ?? takeover.contractId;
+      const resolvedNextAction =
+        statuses.includes("pending_review") && takeover.historicalBalanceConfirmedAt
+          ? "财务已核，复核归档"
+          : nextAction;
       return {
         id: `${options.idPrefix ?? "takeover"}:${takeover.id}`,
         type: tone === "danger" ? "blocker" : "contract_takeover",
+        contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
         businessCode: code,
-        amountText: this.amountText(versionById.get(takeover.contractVersionId)?.amountCents ?? 0n),
+        amountText: this.amountText(version?.amountCents ?? 0n),
         currentNode,
         [workItemNoticeAt]: takeover.updatedAt,
         stayedText: this.stayedText(takeover.updatedAt),
-        nextAction,
-        targetPath: "/历史合同接管",
+        nextAction: resolvedNextAction,
+        targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
         tone
       };
     });

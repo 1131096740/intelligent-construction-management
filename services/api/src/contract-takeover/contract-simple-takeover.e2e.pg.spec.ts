@@ -16,9 +16,10 @@ const enabled = process.env.RUN_SIMPLE_TAKEOVER_E2E_PG16 === "1";
 const ALL_ROLES = [
   "contract_staff",
   "contract_director",
+  "finance_staff",
+  "finance_director",
   "comprehensive_director",
   "project_manager",
-  "finance_director",
   "deputy_general_manager",
   "general_manager",
   "chairman"
@@ -292,7 +293,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     return Buffer.from(await pdf.save());
   }
 
-  it("完整贯通：录入(含清单与扫描件) → 推送主管复核 → 退回重提 → 主管归档 → 台账与扫描件下载 → 新建结算 → 新建付款", async () => {
+  it("完整贯通：录入(期初不填+清单+扫描件) → 推送财务 → 财务专员填写/核对 → 主管退回重提 → 财务主管确认 → 主管归档 → 台账与扫描件下载 → 新建结算 → 新建付款", async () => {
     const suffix = randomUUID().slice(0, 6).toUpperCase();
     const paperContractNo = `HT-HIST-${suffix}`;
     const contractName = `历史钢筋混凝土采购合同-${suffix}`;
@@ -339,7 +340,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       totalAmountYuan: 100000
     };
 
-    // 1. 经办人创建历史合同接管草稿（含清单、金额、甲乙方、期初历史已结/已付）
+    // 1. 经办人创建历史合同接管草稿（不填期初金额，由财务专员/主管填写与核对）
     const created = await api<{
       takeover: { id: string; contractId: string; contractVersionId: string; takeoverStatus: string };
       readiness: { canSubmitReview: boolean; missingForReview: string[] };
@@ -359,9 +360,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
         signDate: "2025-10-15",
         paymentTermsText: "按月对账结算后30日内支付80%，竣工验收后付至97%"
       },
-      notionBill: initialBill,
-      historicalSettledYuan: 20000,
-      historicalPaidYuan: 10000
+      notionBill: initialBill
     });
     expect(created.status).toBe(201);
     expect(created.body.takeover.takeoverStatus).toBe("draft");
@@ -418,7 +417,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(uploadedScan.readiness.canSubmitReview).toBe(true);
     const signedScanFileId = uploadedScan.file.id;
 
-    // 2. 经办人推送合同部主管复核（并验证触发短信提醒）
+    // 2. 经办人推送财务核对（状态进入 pending_finance，触发财务短信提醒与财务首页待办）
     smsCalls.length = 0;
     const submitted1 = await api<{ takeover: { takeoverStatus: string } }>(
       "contract_staff",
@@ -426,12 +425,62 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       "POST"
     );
     expect(submitted1.status).toBe(201);
-    expect(submitted1.body.takeover.takeoverStatus).toBe("pending_review");
+    expect(submitted1.body.takeover.takeoverStatus).toBe("pending_finance");
+    expect(
+      smsCalls.some(call => call.phone === actors.finance_staff.phone && call.nodeName === "财务")
+    ).toBe(true);
+
+    // 验证财务专员可在首页工作台看到直达链接待办且合同分类不为“无合同业务”
+    const financeWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string; contractRelationshipLabel?: string }> } }>(
+      "finance_staff",
+      "/me/work-items"
+    );
+    expect(financeWork.status).toBe(200);
+    const financeItem = financeWork.body.queues.pending.find(item => item.id === `takeover:${takeoverId}`);
+    expect(financeItem).toMatchObject({
+      nextAction: "核对期初金额",
+      targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}`
+    });
+    expect(financeItem?.contractRelationshipLabel).not.toBe("无合同业务");
+
+    // 2b. 财务专员直接填写历史期初金额并确认转合同部主管（触发主管短信）
+    smsCalls.length = 0;
+    const financeConfirmed1 = await api<{
+      takeover: {
+        takeoverStatus: string;
+        historicalSettledYuan: number;
+        historicalPaidYuan: number;
+        financeConfirmedByName: string | null;
+        financeConfirmedAt: string | null;
+      };
+    }>("finance_staff", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 10000
+    });
+    expect(financeConfirmed1.status).toBe(201);
+    expect(financeConfirmed1.body.takeover).toMatchObject({
+      takeoverStatus: "pending_review",
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 10000
+    });
+    expect(financeConfirmed1.body.takeover.financeConfirmedByName).toBeTruthy();
+    expect(financeConfirmed1.body.takeover.financeConfirmedAt).toBeTruthy();
     expect(
       smsCalls.some(call => call.phone === actors.contract_director.phone && call.nodeName === "合同部主管")
     ).toBe(true);
 
-    // 3. 合同部主管退回修改（必填退回原因）
+    // 验证合同部主管首页待办真实展示“财务已核，复核归档”并直达详情页
+    const directorWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string }> } }>(
+      "contract_director",
+      "/me/work-items"
+    );
+    expect(directorWork.status).toBe(200);
+    expect(directorWork.body.queues.pending.find(item => item.id === `takeover:${takeoverId}`)).toMatchObject({
+      nextAction: "财务已核，复核归档",
+      targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}`
+    });
+
+    // 3. 合同部主管退回修改（必填退回原因，清空财务确认状态）
     const rejected = await api<{ takeover: { takeoverStatus: string; reviewComment: string } }>(
       "contract_director",
       `/contract-takeovers/simple/${takeoverId}/reject-review`,
@@ -442,7 +491,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(rejected.body.takeover.takeoverStatus).toBe("returned");
     expect(rejected.body.takeover.reviewComment).toBe("请补充钢材规格备注并核对付款条件");
 
-    // 4. 经办人修改保存并重新提交复核
+    // 4. 经办人修改保存并重新提交 -> 财务主管确认期初金额并转合同部主管
     const updated = await api<{ takeover: { takeoverStatus: string } }>(
       "contract_staff",
       `/contract-takeovers/simple/${takeoverId}`,
@@ -462,9 +511,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
           signDate: "2025-10-15",
           paymentTermsText: "按月对账结算后30日内支付85%，竣工验收后付至97%"
         },
-        notionBill: initialBill,
-        historicalSettledYuan: 20000,
-        historicalPaidYuan: 10000
+        notionBill: initialBill
       }
     );
     expect(updated.status).toBe(200);
@@ -475,7 +522,16 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       "POST"
     );
     expect(submitted2.status).toBe(201);
-    expect(submitted2.body.takeover.takeoverStatus).toBe("pending_review");
+    expect(submitted2.body.takeover.takeoverStatus).toBe("pending_finance");
+
+    const financeConfirmed2 = await api<{ takeover: { takeoverStatus: string; historicalSettledYuan: number; historicalPaidYuan: number } }>(
+      "finance_director",
+      `/contract-takeovers/simple/${takeoverId}/finance-confirm`,
+      "POST",
+      { historicalSettledYuan: 20000, historicalPaidYuan: 10000 }
+    );
+    expect(financeConfirmed2.status).toBe(201);
+    expect(financeConfirmed2.body.takeover.takeoverStatus).toBe("pending_review");
 
     // 5. 合同部主管复核通过并同事务归档生效
     const approved = await api<{

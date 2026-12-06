@@ -78,7 +78,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     );
   });
 
-  it("dispatches best-effort SMS to active contract directors upon submitReview", async () => {
+  it("dispatches best-effort SMS to active finance reviewers upon submitReview", async () => {
     const sendSms = jest.fn().mockResolvedValue({ sent: true });
     const recordAudit = jest.fn().mockResolvedValue(undefined);
     const tx = {
@@ -107,10 +107,13 @@ describe("ContractSimpleTakeoverService unit tests", () => {
           contractId: "contract-1",
           contractVersionId: "version-1",
           paymentTermsVersionId: "terms-1",
-          takeoverStatus: "pending_review",
+          createdByUserId: "staff-1",
+          takeoverStatus: "pending_finance",
           reviewComment: null,
           historicalSettledCents: 0n,
           historicalPaidCents: 0n,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
           historicalInitialSettlementId: null,
           submittedAt: new Date("2026-06-01T01:00:00Z"),
           confirmedAt: null,
@@ -187,13 +190,13 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         ])
       },
       position: {
-        findUnique: jest.fn().mockResolvedValue({ id: "pos-director" })
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-finance-staff" }, { id: "pos-finance-director" }])
       },
       userPosition: {
-        findMany: jest.fn().mockResolvedValue([{ userId: "director-1" }])
+        findMany: jest.fn().mockResolvedValue([{ userId: "finance-1" }])
       },
       user: {
-        findMany: jest.fn().mockResolvedValue([{ id: "director-1", name: "周工", phone: "13800001004" }])
+        findMany: jest.fn().mockResolvedValue([{ id: "finance-1", name: "赵会计", phone: "13800001005" }])
       }
     };
 
@@ -225,9 +228,9 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     const service = module.get(ContractSimpleTakeoverService);
     const result = await service.submitReview("takeover-1", "staff-1");
 
-    expect(result.takeover.takeoverStatus).toBe("pending_review");
+    expect(result.takeover.takeoverStatus).toBe("pending_finance");
     expect(sendSms).toHaveBeenCalledTimes(1);
-    expect(sendSms).toHaveBeenCalledWith("13800001004", "历史合同接管复核", "合同部主管");
+    expect(sendSms).toHaveBeenCalledWith("13800001005", "历史合同期初金额核对", "财务");
   });
 
   it("blocks non-contract-director users from approving a takeover review", async () => {

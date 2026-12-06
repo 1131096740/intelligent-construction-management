@@ -14,25 +14,25 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "568bab44df8121fcb185a02501db1108b7ed1534c964a1cc2ed952e8b7084489",
+      "sha256": "abd146abd83decb7d1b3368a1578a89775ea9d910e173ae9ee8ccdfb133b26f4",
       "status": "ready",
       "summary": {
-        "routeCount": 931
+        "routeCount": 933
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "01bd37968f0a3476f35a1613a51bbbe158cce3d63ac8c020a639803a0e179c20",
+      "sha256": "24eaf64a4c704ce96e5282f3f517c9e0b7d46d44f8837d17659b5b1e69e61ee2",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 789,
-        "transportWrapperCount": 770,
+        "exportedFunctionCount": 791,
+        "transportWrapperCount": 772,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 854,
+        "mainRequestBindingCount": 856,
         "ticketFollowupCount": 6,
-        "requestEdgeCount": 797,
-        "productionConsumerCount": 587,
+        "requestEdgeCount": 799,
+        "productionConsumerCount": 589,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,46 +42,46 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "3835d0afb5f197b79093379184993160cd7319442644925bcf3907a2d634ebec",
+      "sha256": "d6fcf1ca595c22a5261169cc2fd338700b0dfc255d05985693d574cd4cf46277",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 391,
+        "registeredActionCount": 393,
         "pageActionCount": 100,
-        "backgroundActionCount": 291,
+        "backgroundActionCount": 293,
         "reachableVueFileCount": 217,
         "routeRootCount": 82,
         "totalVueFileCount": 245,
         "parsedVueFileCount": 245,
         "reachableProductionModuleCount": 374,
-        "templateEventDirectiveCount": 1277,
+        "templateEventDirectiveCount": 1281,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 384,
-        "candidateProductionMutationConsumerCount": 384,
-        "acceptedProductionMutationConsumerCount": 384,
-        "productionMutationConsumerPairCount": 384,
+        "coveredProductionMutationConsumerCount": 386,
+        "candidateProductionMutationConsumerCount": 386,
+        "acceptedProductionMutationConsumerCount": 386,
+        "productionMutationConsumerPairCount": 386,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "627456dc362ed80e1167efd1b745b7d51b68533025173d10449339f63b967ff3",
+      "sha256": "b12cb89ae42e7b52ca7e6636dcc9c2a0cbb0766c7c87e9d8a6941107490eed50",
       "status": "ready",
       "summary": {
-        "routeCount": 931,
-        "exactRouteCount": 931,
-        "normalizedRouteCount": 931,
+        "routeCount": 933,
+        "exactRouteCount": 933,
+        "normalizedRouteCount": 933,
         "classificationOverrideCount": 339,
         "consumerSurfaceOverrideCount": 111,
         "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
         "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
-        "derivedProductionPageCount": 592,
-        "pageRouteCount": 611,
+        "derivedProductionPageCount": 594,
+        "pageRouteCount": 613,
         "externalTakeoverCount": 73,
         "exitCandidateCount": 138,
         "internalTaskCount": 109,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 622,
+          "web_api_wrapper": 624,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
@@ -93,23 +93,23 @@
     }
   },
   "summary": {
-    "routeCount": 931,
-    "pageRouteCount": 611,
+    "routeCount": 933,
+    "pageRouteCount": 613,
     "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 138,
     "internalTaskRouteCount": 109,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 854,
+    "mainRequestBindingCount": 856,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 391,
-    "actionBindingCount": 489,
-    "acceptedActionBindingCount": 450,
+    "registeredActionCount": 393,
+    "actionBindingCount": 491,
+    "acceptedActionBindingCount": 452,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 384,
-    "coveredProductionMutationConsumerPairCount": 384,
+    "productionMutationConsumerPairCount": 386,
+    "coveredProductionMutationConsumerPairCount": 386,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -25386,6 +25386,138 @@
           },
           "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
           "wrapper": "uploadSimpleTakeoverSignedScan",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/finance-confirm",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "financeConfirm",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.takeover.finance_facts.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "confirmSimpleTakeoverFinance",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-confirm",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-confirm",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.finance-confirm",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.finance-confirm\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000confirmSimpleTakeoverFinance\u0000POST\u0000POST /contract-takeovers/simple/:param/finance-confirm\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canFinanceReview",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "confirmSimpleTakeoverFinance",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/finance-reject",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "financeReject",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.takeover.finance_facts.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "rejectSimpleTakeoverFinance",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/finance-reject",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/finance-reject",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.finance-reject",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.finance-reject\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000rejectSimpleTakeoverFinance\u0000POST\u0000POST /contract-takeovers/simple/:param/finance-reject\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canFinanceReview",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "rejectSimpleTakeoverFinance",
           "productionConsumers": [
             "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
           ],

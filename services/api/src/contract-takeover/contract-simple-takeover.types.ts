@@ -10,7 +10,7 @@ import { recordValue } from "../contract-html-document/contract-html-document.ty
 export const SIMPLE_TAKEOVER_KEY = "simpleTakeover";
 export const SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT = 20;
 
-export type SimpleTakeoverStatus = "draft" | "pending_review" | "returned" | "confirmed";
+export type SimpleTakeoverStatus = "draft" | "pending_finance" | "pending_review" | "returned" | "confirmed";
 
 export interface SimpleTakeoverMetadata {
   entry: "simple_takeover";
