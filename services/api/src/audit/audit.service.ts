@@ -55,7 +55,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.password.recovery_code": "通过恢复码找回密码",
   "auth.recovery_code.generate": "生成本人恢复码",
   "delegation.create": "创建委托",
-  "delegation.revoke": "撤销委托"
+  "delegation.revoke": "撤销委托",
+  "integration.jxc.sso_ticket": "签发建材进销存免登票据"
 };
 
 const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
@@ -80,7 +81,8 @@ const AUDIT_BUSINESS_TYPE_LABELS: Record<string, string> = {
   project_owner_settlement_entry: "业主结算",
   settlement: "结算",
   settlement_import: "结算导入",
-  settlement_draft: "结算草稿"
+  settlement_draft: "结算草稿",
+  jxc_integration: "建材进销存集成"
 };
 
 export interface RecordAuditLogInput {

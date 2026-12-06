@@ -31,6 +31,7 @@ import { FundMovementModule } from "./fund-movement/fund-movement.module";
 import { FundExecutionModule } from "./fund-execution/fund-execution.module";
 import { HistoryExpenseModule } from "./history-expense/history-expense.module";
 import { HealthController } from "./health.controller";
+import { JxcSsoModule } from "./integrations/jxc/jxc-sso.module";
 import { InvoiceLedgerModule } from "./invoice-ledger/invoice-ledger.module";
 import { MeModule } from "./me/me.module";
 import { OrganizationModule } from "./organization/organization.module";
@@ -100,6 +101,7 @@ import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-di
     ArchiveModule,
     AuditModule,
     AuthModule,
+    JxcSsoModule,
     PdfModule
   ],
   controllers: [HealthController],
