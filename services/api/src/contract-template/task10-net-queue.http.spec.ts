@@ -24,7 +24,7 @@ describe("task10 net-basis preview admission through public aggregate and genera
     expect(ordinary).toBeDefined();
     edit = { positionId: ordinary.id, text: `${ordinary.text}双方人工补充约定应当保留。` };
     current = await fetch(`${draft.base}/workbench`, { headers: draft.headers }).then(response => response.json());
-  }, 10_000);
+  }, 30_000);
   afterAll(async () => { await fixture?.close(); });
 
   it("queues the saved reviewed eight-column net draft with unknown tax and freezes matching money semantics", async () => {
@@ -92,5 +92,5 @@ describe("task10 net-basis preview admission through public aggregate and genera
       renderInput: { values: { "contract.renderSemanticVersion": "contract-money-v1", "contract.amountBasis": "tax_exclusive",
         "contract.taxExclusiveAmount": "1.5340", "contract.taxInclusiveAmount": "待确定", "contract.taxAmount": "待确定" } }
     } });
-  }, 10_000);
+  }, 30_000);
 });

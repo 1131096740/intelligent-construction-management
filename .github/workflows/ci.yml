@@ -180,6 +180,9 @@ jobs:
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
 
+      - name: Generate Prisma client
+        run: pnpm --filter @jiangkong/api exec prisma generate
+
       - name: Verify migration baseline
         run: pnpm check:migration-baseline
 
@@ -195,10 +198,6 @@ jobs:
           node services/api/scripts/check-business-errors.self-test.cjs
           pnpm --filter @jiangkong/api check:business-errors
           bash scripts/ops/go-live-safety-self-test.sh
-
-      - name: Generate Prisma client
-        if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
-        run: pnpm --filter @jiangkong/api exec prisma generate
 
       - name: Build shared domain for typecheck and lint
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
@@ -458,6 +457,9 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm --filter @jiangkong/api exec prisma generate
+
+      - name: Build shared domain
+        run: pnpm --filter @jiangkong/shared-domain build
 
       - name: Verify migration baseline
         run: pnpm check:migration-baseline

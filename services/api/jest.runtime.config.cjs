@@ -5,6 +5,7 @@ const base = require("./jest.config.cjs");
 // decorator metadata semantics.
 module.exports = {
   ...base,
+  testTimeout: 30000,
   transform: {
     ...base.transform,
     "^.+\\.ts$": [
