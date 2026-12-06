@@ -85,10 +85,12 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
   assert.match(pgCore, /fail-fast: false/u);
   assert.match(
     pgCore,
-    /group: \[contract_template_scenario, payment_execution, issue420_approval_center\]/u
+    /group: \[contract_simple_takeover, issue420_approval_center, issue421_signed_settlement_ledger\]/u
   );
   assert.match(pgCore, /PG16_GATE_GROUP: \$\{\{ matrix\.group \}\}/u);
-  assert.match(pgCore, /--group "\$PG16_GATE_GROUP"/u);
+  assert.match(pgCore, /run-contract-simple-takeover-local\.cjs/u);
+  assert.match(pgCore, /run-issue420-approval-center-local\.cjs/u);
+  assert.match(pgCore, /run-issue421-ledger-local\.cjs/u);
   assert.doesNotMatch(pgCore, /for group in/u);
 
   const release = jobBlock(workflow, "release-gates");

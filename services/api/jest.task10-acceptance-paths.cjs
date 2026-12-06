@@ -15,6 +15,8 @@ const browserFiles = Object.freeze([
   "contract-template/task10-only-addition-deletion-browser.http.spec.ts",
   "contract-template/task10-paragraph-reorder-browser.http.spec.ts",
   "contract-template/task10-sole-delete-ack-browser.http.spec.ts",
+  "contract-template/task10-labor-signature-recovery-browser.http.spec.ts",
+  "contract-template/task10-signature-review-browser.http.spec.ts",
   "contract-template/task10-template-switch-body-command-browser.http.spec.ts",
   "contract-template/task10-template-switch-browser.http.spec.ts"
 ]);

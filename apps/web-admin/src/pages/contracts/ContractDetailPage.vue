@@ -1361,7 +1361,7 @@ import {
   normalizeContractChangeVersions,
   type NormalizedContractChangeVersion
 } from "./contract-change.state";
-import { contractVersionStatusLabel, formatContractVersionLabel, isOriginalContractVersion } from "./contract-labels";
+import { contractVersionStatusLabel, formatContractVersionLabel } from "./contract-labels";
 
 function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
   return {

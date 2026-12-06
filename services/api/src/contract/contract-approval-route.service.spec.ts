@@ -342,7 +342,7 @@ describe("ContractApprovalRouteService", () => {
     ).rejects.toThrow("董事长或总经理没有可审批本合同的人员，请先完善岗位配置");
   });
 
-  it("blocks both serial and parallel freeze when no active deputy_general_manager is configured", async () => {
+  it("blocks serial freeze when no active deputy_general_manager is configured and retains pending duty in parallel mode", async () => {
     const { tx: serialTx } = txFor({
       globalCandidates: [
         { userId: "contract-director-2", roleKey: "contract_director" },
@@ -365,13 +365,8 @@ describe("ContractApprovalRouteService", () => {
       ]
     });
 
-    await expect(
-      service.freezeNewContractRoute(parallelTx as Prisma.TransactionClient, contract("material_purchase"), "staff-1", true)
-    ).rejects.toThrow("副总经理没有可审批本合同的人员，请先完善岗位配置");
-
-    const { tx: readyParallelTx } = txFor();
     const parallelNodes = await service.freezeNewContractRoute(
-      readyParallelTx as Prisma.TransactionClient,
+      parallelTx as Prisma.TransactionClient,
       contract("material_purchase"),
       "staff-1",
       true
@@ -380,7 +375,15 @@ describe("ContractApprovalRouteService", () => {
       name: "副总经理",
       mode: "any",
       roleKeys: ["deputy_general_manager"],
-      candidateUserIds: ["deputy-gm-2"],
+      candidateUserIds: [],
+      protocolVersion: 1,
+      executionMode: "parallel",
+      approvedRoleKeys: []
+    });
+    expect(parallelNodes.at(-1)).toMatchObject({
+      name: "董事长/总经理",
+      mode: "any",
+      roleKeys: ["chairman", "general_manager"],
       protocolVersion: 1,
       executionMode: "parallel",
       approvedRoleKeys: []

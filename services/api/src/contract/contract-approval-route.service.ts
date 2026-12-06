@@ -312,7 +312,7 @@ export class ContractApprovalRouteService {
         definition.roleKeys.flatMap((roleKey) => candidateUserIdsByRole[roleKey] ?? [])
       );
 
-      if (candidateUserIds.length === 0) {
+      if (candidateUserIds.length === 0 && !parallel) {
         if (definition.roleKeys.length > 1) {
           throw new BadRequestException("董事长或总经理没有可审批本合同的人员，请先完善岗位配置");
         }

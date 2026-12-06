@@ -101,7 +101,9 @@ jobs:
           fi
 
           targets=()
-          if [ "$api" = true ] || [ "$shared" = true ] || [ "$prisma" = true ] || [ "$ci" = true ]; then
+          if [ "$shared" = true ] || [ "$ci" = true ]; then
+            targets+=('"api-1"' '"api-2"' '"api-3"' '"api-4"')
+          elif [ "$api" = true ] || [ "$prisma" = true ]; then
             targets+=('"api-changed"')
           fi
           if [ "$web" = true ] || [ "$shared" = true ] || [ "$ci" = true ]; then
@@ -395,7 +397,7 @@ jobs:
 
       - name: Verify business cleanup preservation and safety
         if: needs.changes.outputs.api == 'true' || needs.changes.outputs.prisma == 'true' || needs.changes.outputs.ci == 'true'
-        run: pnpm test:business-zeroing-tools
+        run: env -u NODE_PATH node --test services/api/scripts/business-zeroing-tool.test.cjs
 
       - name: Verify Web UI governance
         if: needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
@@ -424,7 +426,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [contract_template_scenario, payment_execution, issue420_approval_center]
+        group: [contract_simple_takeover, issue420_approval_center, issue421_signed_settlement_ledger]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -468,12 +470,21 @@ jobs:
           PG16_GATE_GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
-          candidate_sha="$(git rev-parse HEAD)"
-          node services/api/prisma/run-database-dynamic-gate-local.cjs \
-            --execute \
-            --group "$PG16_GATE_GROUP" \
-            --candidate-sha "$candidate_sha" \
-            --confirm LOCAL_PG16_DYNAMIC_GATE
+          case "$PG16_GATE_GROUP" in
+            contract_simple_takeover)
+              node services/api/prisma/run-contract-simple-takeover-local.cjs
+              ;;
+            issue420_approval_center)
+              node services/api/prisma/run-issue420-approval-center-local.cjs
+              ;;
+            issue421_signed_settlement_ledger)
+              node services/api/prisma/run-issue421-ledger-local.cjs
+              ;;
+            *)
+              echo "Unsupported PG16 core gate group: $PG16_GATE_GROUP" >&2
+              exit 1
+              ;;
+          esac
 
   release-gates:
     name: Release gates

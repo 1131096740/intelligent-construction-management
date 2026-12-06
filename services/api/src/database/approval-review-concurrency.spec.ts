@@ -23,10 +23,14 @@ describe("approval review concurrency boundary", () => {
   it.each([
     ["contract/contract.service.ts", "ContractVersion"],
     ["settlement/settlement.service.ts", "Settlement"],
-    ["payment/payment-request.service.ts", "PaymentRequest"]
+    ["payment/payment-request-approval.ts", "PaymentRequest"]
   ])("locks %s business row before ApprovalInstance", (relative, businessTable) => {
     const source = fs.readFileSync(path.resolve(process.cwd(), "src", relative), "utf8");
-    const review = source.slice(source.indexOf("async reviewApproval("));
+    const review = source.slice(
+      businessTable === "PaymentRequest"
+        ? source.indexOf("export async function reviewApproval(")
+        : source.indexOf("async reviewApproval(")
+    );
     const businessLock = businessTable === "PaymentRequest"
       ? review.indexOf("lockPaymentRequestForUpdate")
       : review.indexOf(`FROM "${businessTable}"`);

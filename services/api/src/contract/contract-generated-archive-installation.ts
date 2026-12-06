@@ -59,7 +59,10 @@ function sealUnavailable() {
 }
 
 export async function qualifyGeneratedArchiveSealAuthority(tx: Prisma.TransactionClient, scope: GeneratedArchiveSealScope) {
-  const witness = await readGeneratedArchiveSealAuthority(tx, JSON.parse(JSON.stringify(scope)) as GeneratedArchiveSealScope).catch(() => { throw sealUnavailable(); });
+  const reader = (typeof exports === "object" && exports && "readGeneratedArchiveSealAuthority" in exports
+    ? (exports as { readGeneratedArchiveSealAuthority: typeof readGeneratedArchiveSealAuthority }).readGeneratedArchiveSealAuthority
+    : readGeneratedArchiveSealAuthority);
+  const witness = await reader(tx, JSON.parse(JSON.stringify(scope)) as GeneratedArchiveSealScope).catch(() => { throw sealUnavailable(); });
   if (!witness || witness.transaction !== tx || !isDeepStrictEqual(witness.scope, scope)) throw sealUnavailable();
   const { installation } = witness;
   if (!installation || installation.currentRoleOid !== installation.sessionRoleOid
