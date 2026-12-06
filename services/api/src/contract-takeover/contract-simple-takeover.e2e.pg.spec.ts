@@ -738,4 +738,58 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       requestedAmountCents: "1500000"
     });
   }, 60_000);
+
+  it("支持挂靠（affiliate）历史合同经财务核对与合同部主管复核通过并写入施工企业快照", async () => {
+    const suffix = randomUUID().slice(0, 6).toUpperCase();
+    const created = await api<{ takeover: { id: string } }>(
+      "contract_staff",
+      "/contract-takeovers/simple",
+      "POST",
+      {
+        projectId,
+        form: {
+          contractName: `历史挂靠材料合同-${suffix}`,
+          contractNo: `HT-AFF-${suffix}`,
+          contractTypeKey: "material_purchase",
+          contractRelationship: "affiliate",
+          partyA: { name: "挂靠施工企业甲方" },
+          partyB: { name: "挂靠供应商乙方" },
+          amountYuan: 24.86,
+          taxRatePercent: "13",
+          invoiceType: "vat_special",
+          pricingMode: "fixed_unit_price",
+          signDate: "2025-11-01"
+        }
+      }
+    );
+    expect(created.status).toBe(201);
+    const takeoverId = created.body.takeover.id;
+
+    const pdfBytes = await makeSamplePdfBytes(`AFF-${suffix}`);
+    const scanForm = new FormData();
+    scanForm.append("file", new Blob([pdfBytes], { type: "application/pdf" }), `aff-${suffix}.pdf`);
+    const uploadRes = await fetch(`${baseUrl}/contract-takeovers/simple/${takeoverId}/files`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+      body: scanForm
+    });
+    expect(uploadRes.status).toBe(201);
+
+    expect((await api("contract_staff", `/contract-takeovers/simple/${takeoverId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_staff", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 10,
+        historicalPaidYuan: 10
+      })).status
+    ).toBe(201);
+
+    const approved = await api<{ takeover: { takeoverStatus: string }; version: { status: string } }>(
+      "contract_director",
+      `/contract-takeovers/simple/${takeoverId}/approve-review`,
+      "POST"
+    );
+    expect(approved.status).toBe(201);
+    expect(approved.body.takeover.takeoverStatus).toBe("confirmed");
+    expect(approved.body.version.status).toBe("effective");
+  }, 60_000);
 });

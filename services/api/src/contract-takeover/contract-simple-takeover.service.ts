@@ -758,6 +758,15 @@ export class ContractSimpleTakeoverService {
           const taxMode = billRates.length > 1 ? "multiple_rate" : "single_rate";
           const signingSubjectType = form.contractRelationship === "affiliate" ? "affiliate" : "our_company";
           const settlementMode = isSettlementContract ? "settlement_required" : "direct_payment";
+          const affiliateAssignment = signingSubjectType === "affiliate"
+            ? await tx.projectAffiliateAssignment.findFirst({
+                where: { projectId: scope.contract.projectId, endedAt: null },
+                orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+              })
+            : null;
+          if (signingSubjectType === "affiliate" && !affiliateAssignment) {
+            throw new BadRequestException("当前项目尚未配置唯一施工企业（挂靠主体），请先在项目经营配置中设置后再复核挂靠合同");
+          }
 
           const updatedContract = await tx.contract.update({
             where: { id: scope.contract.id },
@@ -785,6 +794,19 @@ export class ContractSimpleTakeoverService {
               settlementModeConfirmedByUserId: actor,
               settlementModeConfirmedAt: approvedAt,
               signingSubjectType,
+              ...(signingSubjectType === "affiliate" && affiliateAssignment
+                ? {
+                    affiliateAssignmentId: affiliateAssignment.id,
+                    affiliateBusinessPartyVersionId: affiliateAssignment.businessPartyVersionId,
+                    affiliateNameSnapshot: affiliateAssignment.affiliateNameSnapshot,
+                    affiliateCreditCodeSnapshot: affiliateAssignment.affiliateCreditCodeSnapshot
+                  }
+                : {
+                    affiliateAssignmentId: null,
+                    affiliateBusinessPartyVersionId: null,
+                    affiliateNameSnapshot: null,
+                    affiliateCreditCodeSnapshot: null
+                  }),
               ...(companySelection
                 ? {
                     companyEntityIdSnapshot: companySelection.id,
