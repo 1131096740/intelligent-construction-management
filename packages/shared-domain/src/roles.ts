@@ -1,6 +1,7 @@
 export const ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "project_manager",
   "contract_director",
   "contract_staff",
@@ -29,6 +30,7 @@ export const BUSINESS_APPROVAL_ROLES = ROLE_KEYS.filter(
 export const GLOBAL_BUSINESS_ROLE_KEYS: readonly RoleKey[] = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "engineering_department_director",
   "finance_staff",
   "finance_director",
@@ -96,6 +98,7 @@ export const CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS = [
 export const CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "contract_director",
   "contract_staff",
   "material_director",

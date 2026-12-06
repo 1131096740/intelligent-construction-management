@@ -174,6 +174,7 @@ describe("permission policy table", () => {
           "comprehensive_director",
           "project_manager",
           "finance_director",
+          "deputy_general_manager",
           "chairman",
           "general_manager"
         ]
@@ -220,6 +221,7 @@ describe("permission policy table", () => {
           "project_manager",
           "finance_staff",
           "finance_director",
+          "deputy_general_manager",
           "chairman",
           "general_manager"
         ]
@@ -247,12 +249,16 @@ describe("permission policy table", () => {
     }
   });
 
-  it("keeps chairman/general_manager out of settlement approval", () => {
+  it("keeps chairman/general_manager/deputy_general_manager out of settlement approval", () => {
     expect(ACTION_REQUIRED_ROLES["settlement.approve"]).not.toContain("chairman");
     expect(ACTION_REQUIRED_ROLES["settlement.approve"]).not.toContain(
       "general_manager"
     );
+    expect(ACTION_REQUIRED_ROLES["settlement.approve"]).not.toContain(
+      "deputy_general_manager"
+    );
     expect(canPerform("settlement.approve", ["chairman"])).toBe(false);
+    expect(canPerform("settlement.approve", ["deputy_general_manager"])).toBe(false);
   });
 
   it("allows settlement approval route roles before service-level node checks", () => {
@@ -274,11 +280,17 @@ describe("permission policy table", () => {
 });
 
 describe("final approval OR-sign", () => {
-  it("lets either chairman or general_manager perform final contract approval and payment final node", () => {
+  it("lets either chairman or general_manager perform final contract approval and payment final node, and admits deputy_general_manager", () => {
     expect(canPerform("contract.approve", ["chairman"])).toBe(true);
     expect(canPerform("contract.approve", ["general_manager"])).toBe(true);
+    expect(canPerform("contract.approve", ["deputy_general_manager"])).toBe(true);
     expect(canPerform("payment.approve", ["chairman"])).toBe(true);
     expect(canPerform("payment.approve", ["general_manager"])).toBe(true);
+    expect(canPerform("payment.approve", ["deputy_general_manager"])).toBe(true);
+    expect(canPerform("project_expense.approve", ["deputy_general_manager"])).toBe(true);
+    expect(canPerform("expense_claim.approve", ["deputy_general_manager"])).toBe(true);
+    expect(canPerform("spot_procurement.payment.approve", ["deputy_general_manager"])).toBe(true);
+    expect(canPerform("fund_flow.read", ["deputy_general_manager"])).toBe(true);
   });
 
   it("allows enhanced contract route roles before service-level node checks", () => {
@@ -708,6 +720,7 @@ describe("missingRolesFor", () => {
       "project_manager",
       "finance_director",
       "contract_director",
+      "deputy_general_manager",
       "chairman",
       "general_manager"
     ]);

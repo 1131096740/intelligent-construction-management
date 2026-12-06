@@ -113,6 +113,7 @@ const PAYMENT_EXECUTABLE_STATUSES = new Set([
 const ROLE_LABELS: Record<string, string> = {
   chairman: "董事长",
   general_manager: "总经理",
+  deputy_general_manager: "副总经理",
   project_manager: "项目经理",
   contract_director: "合同部主管",
   contract_staff: "合同员",

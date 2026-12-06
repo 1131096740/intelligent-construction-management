@@ -32,7 +32,7 @@ export class CompanyTransferService {
       if (!await companyTransferCashAccess(tx,this.visibility,actor,projects,roles)) throw new ForbiddenException("公司互转须由所属资金范围的财务办理");
       return roles;
     }
-    if (roles.some(r => ["finance_staff", "finance_director", "chairman", "general_manager"].includes(r))) return roles;
+    if (roles.some(r => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(r))) return roles;
     if (projects.some(p => !p)) throw new ForbiddenException("无权查看或办理公司自有资金互转");
     const visible = await this.visibility.visibleProjectIdsInTransaction(tx, actor); if (projects.some(p => !visible.includes(p!))) throw new ForbiddenException("无权访问本次互转项目");
     const byProject = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actor, projects as string[]);

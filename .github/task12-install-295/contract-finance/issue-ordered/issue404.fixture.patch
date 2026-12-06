@@ -3,21 +3,21 @@
 @@ -3 +3 @@
 -import { PrismaClient } from "@prisma/client";
 +import { PrismaClient, type Prisma } from "@prisma/client";
-@@ -251 +251 @@
+@@ -252 +252 @@
 -  });
 +  }, 45_000);
-@@ -256 +256 @@
+@@ -257 +257 @@
 -    const fixture = await seedFixture(prisma);
 +    const fixture = await seedFixture(prisma, true);
-@@ -469 +469 @@
+@@ -471 +471 @@
 -  });
 +  }, 45_000);
-@@ -567,2 +567,2 @@
+@@ -569,2 +569,2 @@
 -    assertFileHasNoBusinessBinding: async (_tx: unknown, fileId: string) => {
 -      const file = await prisma.fileObject.findUniqueOrThrow({ where: { id: fileId }, select: { uploadedByUserId: true } });
 +    assertFileHasNoBusinessBinding: async (tx: Prisma.TransactionClient, fileId: string) => {
 +      const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId }, select: { uploadedByUserId: true } });
-@@ -638,0 +639,18 @@
+@@ -640,0 +641,18 @@
 +  const orderedDatabase = process.env.JG_ISSUE404_ORDERED_344_DATABASE;
 +  if (orderedDatabase) {
 +    if (
@@ -36,10 +36,10 @@
 +    }
 +    return raw;
 +  }
-@@ -645 +663 @@
+@@ -647 +665 @@
 -async function seedFixture(prisma: PrismaClient) {
 +async function seedFixture(prisma: PrismaClient, seedRefundAccount = false) {
-@@ -664 +682,10 @@
+@@ -667 +685,10 @@
 -  await prisma.companyEntity.create({ data: { id: companyId, name: `合成费用公司 ${prefix}`, dataStatus: "complete" } });
 +  const start = new Date("2026-11-01");
 +  const creditCode = `91310000${prefix.toUpperCase()}18`;
@@ -51,11 +51,11 @@
 +    currentVersionNo: 1,
 +    dataStatus: "complete"
 +  } });
-@@ -669,2 +696 @@
+@@ -672,2 +699 @@
 -      name: `#404 真库项目 ${prefix}`,
 -      operatingLedgerEffectiveDate: new Date("2026-11-01")
 +      name: `#404 真库项目 ${prefix}`
-@@ -724,0 +751,20 @@
+@@ -730,0 +757,20 @@
 +  const companyVersion = await prisma.companyEntityVersion.create({ data: {
 +    companyEntityId: companyId,
 +    versionNo: 1,
@@ -76,7 +76,7 @@
 +    addedByUserId: financeStaffUserId
 +  } });
 +  await prisma.project.update({ where: { id: projectId }, data: { operatingLedgerEffectiveDate: start } });
-@@ -726,0 +773,11 @@
+@@ -732,0 +779,11 @@
 +  const requestLine = (name: string) => ({
 +    id: randomUUID(),
 +    name,
@@ -88,13 +88,13 @@
 +    requiredOn: null,
 +    note: null
 +  });
-@@ -743 +800 @@
+@@ -749 +806 @@
 -        lines: [],
 +        lines: [requestLine("办公用品")],
-@@ -760 +817 @@
+@@ -766 +823 @@
 -        lines: [],
 +        lines: [requestLine("后勤用品")],
-@@ -812,32 +869,33 @@
+@@ -818,32 +875,33 @@
 -  await prisma.registeredFundAccount.create({ data: { id: accountId, scopeKey: `public_cash_404_${prefix}`, kind: "public_cash" } });
 -  await prisma.fundAccountBalanceRegistration.create({
 -    data: {

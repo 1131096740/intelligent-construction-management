@@ -16,7 +16,7 @@ export async function generalRequestActor(tx: Prisma.TransactionClient, visibili
   return { ...actor, globalRoleKeys: positions.map(row => row.key as RoleKey), projectRoleKeys: [] as RoleKey[] };
 }
 export function generalRequestCanRead(row: Pick<GeneralProcurement, "applicantUserId">, actor: Awaited<ReturnType<typeof generalRequestActor>>) {
-  return row.applicantUserId === actor.id || actor.globalRoleKeys.some(role => ["chairman", "general_manager", "comprehensive_director"].includes(role)) || actor.projectRoleKeys.some(role => ["project_manager", "comprehensive_director"].includes(role));
+  return row.applicantUserId === actor.id || actor.globalRoleKeys.some(role => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director"].includes(role)) || actor.projectRoleKeys.some(role => ["project_manager", "comprehensive_director"].includes(role));
 }
 async function lockCurrentAuthority(tx: Prisma.TransactionClient, userId: string, projectId: string | null) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR SHARE`);

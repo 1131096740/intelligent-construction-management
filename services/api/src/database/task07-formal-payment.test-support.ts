@@ -71,11 +71,13 @@ export async function prepareTask07FormalPayment(db: PrismaClient, fixture: Task
     const comprehensive = await identity(`${fixture.prefix}_comprehensive`);
     const projectManager = await identity(`${fixture.prefix}_manager`);
     const contractDirector = await identity(`${fixture.prefix}_contract_director`);
+    const deputyGeneralManager = await identity(`${fixture.prefix}_deputy_gm`);
     const chairman = await identity(`${fixture.prefix}_chairman`);
     await assign(comprehensive, "comprehensive_director");
     await assign(contractDirector, "contract_director");
+    await assign(deputyGeneralManager, "deputy_general_manager");
     await assign(chairman, "chairman");
-    const reviewers = [comprehensive, projectManager, verifier, contractDirector, chairman];
+    const reviewers = [comprehensive, projectManager, verifier, contractDirector, deputyGeneralManager, chairman];
     const scenarios = [
       { scenario: fixture.scenarios.remaining, checks: [[fixture.vouchers.remainingA, 700], [fixture.vouchers.remainingB, 700]] },
       { scenario: fixture.scenarios.replay, checks: [[fixture.vouchers.replay, 400], ["other-project", 700]] },

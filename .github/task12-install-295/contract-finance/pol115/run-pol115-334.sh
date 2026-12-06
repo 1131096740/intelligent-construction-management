@@ -51,7 +51,7 @@ if (hostOnly) {
   }
   const declared = receipts.reduce((sum, item) => sum + item.declared, 0);
   const currentCases = receipts.reduce((sum, item) => sum + item.currentCases, 0);
-  assert.deepEqual([declared, currentCases], [138, 140]);
+  assert.deepEqual([declared, currentCases], [138, 141]);
   combined = { status: 'POL115_' + source.migrationCount + '_HOST_READY', sourceSha: source.sourceSha, sourceTree: source.sourceTree,
     scope: 'pol115', ledgerSha256: source.ledgerSha256, declared, currentCases,
     shards: Object.fromEntries(receipts.map(receipt => [receipt.scope, receipt.currentCases])) };

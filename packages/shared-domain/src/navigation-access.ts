@@ -41,6 +41,7 @@ export const PROJECT_OVERVIEW_READ_ROLE_KEYS = [
 export const ARCHIVE_READ_ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "contract_director",
   "contract_staff",
   "finance_director",
@@ -75,6 +76,7 @@ export const FUND_EXECUTION_READ_ROLE_KEYS = [
 export const ORGANIZATION_DIRECTORY_READ_ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "engineering_department_director",
   "finance_director",
   "contract_director",
@@ -180,7 +182,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   fund_handling_workbench: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
   fund_execution_cases: {
     kind: "positions",
-    roles: [...new Set([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES])]
+    roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])]
   },
   company_transfer_ledger: {
     kind: "actions",

@@ -9,7 +9,7 @@ import type { FileService } from "../file/file.service";
 import { supportsExpenseParallelApproval } from "./expense-claim-parallel-approval";
 import type { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 
-const validRoles = new Set(["comprehensive_director", "project_manager", "employee", "finance_director", "chairman", "general_manager"]);
+const validRoles = new Set(["comprehensive_director", "project_manager", "employee", "finance_director", "deputy_general_manager", "chairman", "general_manager"]);
 const cutoverAction = "expense_claim.approval.legacy_cutover";
 
 export type ExpenseApprovalCutoverCoordinates = {

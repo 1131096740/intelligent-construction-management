@@ -347,6 +347,7 @@ describe("ProjectExpenseController authorization wiring", () => {
   const fundsOverviewPositions = [
     "chairman",
     "general_manager",
+    "deputy_general_manager",
     "project_manager",
     "finance_director",
     "finance_staff",

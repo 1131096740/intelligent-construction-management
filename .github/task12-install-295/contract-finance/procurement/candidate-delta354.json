@@ -257,7 +257,7 @@
   {
     "path": "apps/web-admin/src/components/ContractRelationshipLedger.vue",
     "expected": "a49a95c2b13d5e1b3a298f0a316dd0b2bcae7a8f7fa807a2913b8cf3b9cd7c70",
-    "candidate": "db063642a718eccc183cc0061ca5d31e368d001b214cd8743a74665881ce6a4f"
+    "candidate": "d8c8c24ad0e4549463883e483db5d910d231db45999efb61aac1bb07f5133089"
   },
   {
     "path": "apps/web-admin/src/components/ContractTemplateUsagePreviewDrawer.vue",
@@ -747,7 +747,7 @@
   {
     "path": "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue",
     "expected": "d407ee01a3f21c2a94805c9b6a0c1be27187170a73965b521c57267a4c81cde6",
-    "candidate": "b7c6b1f0bab9c9be5626e5ee9c52ad9f54e69d30fb61615f5f9d2bc166bb99a1"
+    "candidate": "887a4a731e5900a61a18848fb0928be22041d1b126c0f8f6e7ddbfa6ff59c5ba"
   },
   {
     "path": "apps/web-admin/src/pages/projects/ProjectOperatingTakeoverPage.vue",

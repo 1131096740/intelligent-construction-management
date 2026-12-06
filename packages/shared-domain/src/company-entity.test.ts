@@ -21,7 +21,8 @@ describe("company entity domain constants", () => {
       "finance_staff",
       "finance_director",
       "chairman",
-      "general_manager"
+      "general_manager",
+      "deputy_general_manager"
     ]);
   });
 

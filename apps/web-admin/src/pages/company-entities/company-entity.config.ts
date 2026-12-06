@@ -36,7 +36,8 @@ const ROLE_LABELS: Partial<Record<RoleKey, string>> = {
   finance_staff: "财务人员",
   finance_director: "财务主管",
   chairman: "董事长",
-  general_manager: "总经理"
+  general_manager: "总经理",
+  deputy_general_manager: "副总经理"
 };
 
 export function companyEntityActionLabel(action: string) {

@@ -1451,6 +1451,7 @@ type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 const GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS = new Set<RoleKey>([
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "engineering_department_director",
   "finance_staff",
   "finance_director",
@@ -1799,7 +1800,7 @@ const visibleExpenseTypeOptions = computed(() =>
 );
 
 const canManageProjects = computed(
-  () => auth.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director" || role === "general_manager") ?? false
+  () => auth.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director" || role === "general_manager" || role === "deputy_general_manager") ?? false
 );
 
 const canManageProjectEntities = computed(
@@ -1950,6 +1951,7 @@ const canReadProjectOverview = computed(
       [
         "chairman",
         "general_manager",
+        "deputy_general_manager",
         "engineering_department_director",
         "finance_staff",
         "finance_director",
@@ -1969,6 +1971,7 @@ const canReadProjectExpenseLedger = computed(
       [
         "chairman",
         "general_manager",
+        "deputy_general_manager",
         "project_manager",
         "finance_director",
         "finance_staff",

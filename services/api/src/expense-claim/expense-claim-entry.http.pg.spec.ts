@@ -76,7 +76,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     let employeePositionId = "";
     let projectManagerPositionId = "";
     let projectManagerUserId = "";
-    for (const key of ["employee", "comprehensive_director", "project_manager", "finance_director", "chairman", "finance_staff"]) {
+    for (const key of ["employee", "comprehensive_director", "project_manager", "finance_director", "chairman", "deputy_general_manager", "finance_staff"]) {
       const position = await prisma.position.upsert({ where: { key }, create: { key, name: key }, update: {} });
       const positionUser = key === "employee" ? actor : await prisma.user.create({ data: { name: `审批岗位${key}`, phone: `pol115-${key}-${suffix}`, passwordHash: await hash(password, 4), mustChangePassword: false } });
       const userId = positionUser.id;
@@ -709,7 +709,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
       expect(await db.expenseClaimEntrySnapshot.findFirstOrThrow({ where: { expenseClaimId: created.body.id, submissionRevision: newId } }))
         .toMatchObject({ valuesSnapshot: expect.objectContaining({ requestedAmountCents: "8", reason: "合成事由已修订" }) });
       const newRound = await db.approvalInstance.findUniqueOrThrow({ where: { id: newId } });
-      expect(newRound.frozenNodes).toHaveLength(4);
+      expect(newRound.frozenNodes).toHaveLength(5);
       expect(await db.approvalActionLog.count({ where: { approvalInstanceId: newId, action: "approve" } })).toBe(0);
       const newSigned = await parallelReviewCoordinates(path, approvalTokens[2]!);
       expect((await request(`${path}/approval`, { decision: "approve", ...newSigned }, approvalTokens[2]!)).status).toBe(201);
@@ -739,8 +739,8 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
         expect(input.approvalInstanceId).toBe(finalId);
         expect((await request(`${path}/approval`, input, reviewer)).status).toBe(201);
       }
-      expect(await db.approvalActionLog.count({ where: { approvalInstanceId: finalId, action: "approve" } })).toBe(4);
-      await expectPdfSignatures(finalId, 4);
+      expect(await db.approvalActionLog.count({ where: { approvalInstanceId: finalId, action: "approve" } })).toBe(5);
+      await expectPdfSignatures(finalId, 5);
       expect(await db.pdfDocument.findMany({ where: { businessId: created.body.id }, select: { approvalInstanceId: true } }))
         .toEqual([{ approvalInstanceId: finalId }]);
       expect(await downloadAudits()).toBe(4);
@@ -756,8 +756,8 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     const capability = "/approval-forms/expense_claim/" + claimId + "/capability";
     expect(await request(capability)).toMatchObject({ status: 200, body: { available: false } });
     expect((await request(path + "/submission", {})).status).toBe(201);
-    const roles = ["comprehensive_director", "project_manager", "finance_director", "chairman"];
-    const order = [2, 3, 0, 1];
+    const roles = ["comprehensive_director", "project_manager", "finance_director", "chairman", "deputy_general_manager"];
+    const order = [2, 4, 3, 0, 1];
     for (const index of order) {
       const approvalToken = approvalTokens[index]!;
       expect(await request(capability)).toMatchObject({ status: 200, body: { available: true, incomplete: true } });
@@ -1036,12 +1036,13 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     expect(detail.body.entrySnapshots).toHaveLength(1);
     expect(detail.body.entrySnapshots[0]!.definitionSnapshot).toEqual(options.body.entryDefinition);
     expect(detail.body.entrySnapshots[0]!.valuesSnapshot).toMatchObject({ projectId: null, claimType: "reimbursement", companyPayableAmountCents: "3500", lines: [{ expenseCategory: "交通费", amountCents: "3500", noEvidenceReason: "公共交通无纸质凭证" }] });
-    const companyDuties = await Promise.all([0, 2, 3].map(index => parallelReviewCoordinates(path, approvalTokens[index]!)));
-    expect(companyDuties.map(item => item.approvalDutyIndex)).toEqual([0, 1, 2]);
+    const companyIndexes = [0, 2, 4, 3];
+    const companyDuties = await Promise.all(companyIndexes.map(index => parallelReviewCoordinates(path, approvalTokens[index]!)));
+    expect(companyDuties.map(item => item.approvalDutyIndex)).toEqual([0, 1, 2, 3]);
     expect(new Set(companyDuties.map(item => item.approvalInstanceId)).size).toBe(1);
-    for (const index of [2, 1, 0]) {
+    for (const index of [3, 2, 1, 0]) {
       const duty = companyDuties[index]!;
-      const reviewerToken = approvalTokens[[0, 2, 3][index]!]!;
+      const reviewerToken = approvalTokens[companyIndexes[index]!]!;
       expect((await request(`${path}/approval`, { decision: "approve", ...duty }, reviewerToken)).status).toBe(201);
     }
     expect(await request(path)).toMatchObject({ status: 200, body: { status: "approved_pending_payment" } });

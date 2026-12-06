@@ -5,7 +5,11 @@ import {
 } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
-const LEADER_SELF_REVIEW_BUSINESS_ROLES = new Set<RoleKey>(["chairman", "general_manager"]);
+const LEADER_SELF_REVIEW_BUSINESS_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
 
 export interface ApprovalSelfReviewInput {
   applicantUserId: string;
@@ -110,6 +114,7 @@ function isAllowedSelfReviewRole(
 }
 
 function selfReviewRoleLabel(roleKey: RoleKey) {
+  if (roleKey === "deputy_general_manager") return "副总经理";
   if (LEADER_SELF_REVIEW_BUSINESS_ROLES.has(roleKey)) return "董事长或总经理";
   return roleKey === "contract_director" ? "合同部主管" : "当前审批岗位";
 }

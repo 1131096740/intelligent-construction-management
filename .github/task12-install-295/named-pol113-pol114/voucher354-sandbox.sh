@@ -29,7 +29,7 @@ named_voucher354_sandbox() {
     terminal.cjs terminal.json payout-terminal.cjs multi-witness.cjs terminal.sql payout-terminal.sql multi-witness.sql; do
     sandbox+=(--mount "type=bind,src=$ctx/$file,dst=/qualification/$file,readonly")
   done
-  for file in $(node -p 'Object.keys(require(process.argv[1]).workspace).join(" ")' "$plan/pins.json") services/api/prisma/signed-change-qualification.cjs; do
+  for file in $(node -p 'Object.keys(require(process.argv[1]).workspace).join(" ")' "$plan/pins.json") services/api/prisma/signed-change-qualification.cjs apps/web-admin/e2e/pol113-project-profile-real.e2e.ts; do
     sandbox+=(--mount "type=bind,src=$ctx/workspace/$file,dst=/qualification/workspace/$file,readonly")
   done
 }

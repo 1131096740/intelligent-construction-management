@@ -76,7 +76,8 @@ if voucher:
             if expected_before != entry['historicalSha256']:
                 raise SystemExit('ONBOARDING_354_JXC_SSO_CLOSURE ' + name)
         elif name in additional:
-            raise SystemExit('ONBOARDING_354_JXC_SSO_CLOSURE ' + name)
+            if additional[name] != entry['historicalSha256']:
+                raise SystemExit('ONBOARDING_354_JXC_SSO_CLOSURE ' + name)
     raw=subprocess.check_output(['git','-C',str(root),'ls-tree','-r','-z',source_record['sourceSha']])
     blobs={}
     for row in raw.split(b'\0'):
@@ -139,7 +140,7 @@ if voucher:
                 raise SystemExit('ONBOARDING_354_ORIGINAL_TEST_UNCONFIRMED '+name)
             test_overrides[name]=preserved
             value=expected
-        elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and migrations.get(name)!=value:
+        elif value!=expected and name!='services/api/prisma/dynamic-gate-353.cjs' and name not in jxc_inputs and migrations.get(name)!=value:
             raise SystemExit('ONBOARDING_354_SOURCE_INPUT '+name)
         additional[name]=value
     additional.update({name: entry['candidateSha256'] for name, entry in jxc_inputs.items()

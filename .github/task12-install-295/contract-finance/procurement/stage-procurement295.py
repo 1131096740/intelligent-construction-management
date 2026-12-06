@@ -120,11 +120,11 @@ role_material = {
 # Only the linked-expense approval requests and assertions follow current 329.
 current_test_fixtures = {
     'services/api/src/database/general-procurement-http-postgres.spec.ts': (
-        '    expect((await request(`${claimPath}/submission`, "POST", {}, director.token)).status).toBe(201);\n',
+        '    const claimPath = `/expense-claims/${claim.body.id}`;\n',
         '    const uploadVoucher = async (token: string) => {',
     ),
     'services/api/src/database/project-business-scope-http-postgres.spec.ts': (
-        '    expect((await request(`${claimRoute}/submission`, director, {})).status).toBe(201);\n',
+        '    const claimRoute = `/expense-claims/${claim.body.id}`;\n',
         '    expect((await request(claimRoute, director)).body).toMatchObject({ projectId: second, status: "approved_pending_payment",',
     ),
 } if forward else {}
@@ -168,7 +168,11 @@ for row in json.loads(manifest)['files']:
             preserved=subprocess.check_output(['git','-C',str(repo),'show','37da07d23d38f55ab7395d0ca7667cba4fa7524d:'+relative])
             if archived != expected or digest(preserved) != proof['candidate']:
                 raise ValueError(f'PROCUREMENT_354_ORIGINAL_TEST_PIN {relative}')
-            write(out / 'workspace' / relative,preserved);seen.add(relative)
+            if relative in current_test_fixtures:
+                stage_approval_fixture(relative, expected, current, current_test_fixtures[relative])
+            else:
+                write(out / 'workspace' / relative,preserved)
+            seen.add(relative)
             continue
         if archived != expected or (proof['candidate'] != tested and not (voucher and relative in voucher_changed_delta and current.is_file() and
                 subprocess.check_output(['git','-C',str(repo),'show',source['sourceSha']+':'+relative]) == read(current))):
@@ -502,13 +506,15 @@ if forward:
         spec = out / 'workspace/services/api/src/database/project-business-scope-http-postgres.spec.ts'
         fixture = spec.read_text()
         reviewers = {
-            '  let financeDirector: Actor;': '  let financeDirector: Actor;\n  let contractDirector: Actor;',
+            '  let financeDirector: Actor;': '  let financeDirector: Actor;\n  let contractDirector: Actor;\n  let deputyGm: Actor;',
             '    await person("contract_director", [null]);':
-                '    contractDirector = await person("contract_director", [null]);',
+                '    contractDirector = await person("contract_director", [null]);\n    deputyGm = await person("deputy_general_manager", [null]);',
             'materialDirector, financeDirector, employee]) {':
-                'materialDirector, financeDirector, contractDirector, employee]) {',
+                'materialDirector, financeDirector, contractDirector, deputyGm, employee]) {',
             'for (const actor of [financeDirector, chairman]) {':
-                'for (const actor of [financeDirector, contractDirector, chairman]) {',
+                'for (const actor of [financeDirector, contractDirector, deputyGm, chairman]) {',
+            'for (const reviewer of [secondManager, financeDirector, chairman]) {':
+                'for (const reviewer of [secondManager, financeDirector, deputyGm, chairman]) {',
         }
         for old, new in reviewers.items():
             if fixture.count(old) != 1:

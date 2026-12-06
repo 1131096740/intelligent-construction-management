@@ -30,6 +30,7 @@ import { PrismaService } from "../database/prisma.service";
 export const SIGNED_SETTLEMENT_LEDGER_READ_ROLE_KEYS = [
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "contract_director",
   "contract_staff",
   "finance_staff",

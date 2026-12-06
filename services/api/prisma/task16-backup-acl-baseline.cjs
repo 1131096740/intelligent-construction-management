@@ -1409,7 +1409,7 @@ function adaptIssue403Guard(source,identity){
  return source;
 }
 function adaptIssue426A01Spec(source,identity){
- need(typeof source==='string'&&sha(source)==='501f200bedadd2b7804fc024f407a65381426a8b23e35fc82a5efe57715bc284'&&identity?.database==='rehearsal'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(identity.ownerName),'SYNTHETIC_BUSINESS_SOURCE');
+ need(typeof source==='string'&&sha(source)==='2bfb04227f33582e69eebbeb57660aa134b9733651c395825f512132f3400d8e'&&identity?.database==='rehearsal'&&/^[a-z_][a-z0-9_]{0,62}$/u.test(identity.ownerName),'SYNTHETIC_BUSINESS_SOURCE');
  const replace=(before,after)=>{need(source.split(before).length===2,'SYNTHETIC_BUSINESS_SOURCE');source=source.replace(before,after);};
  replace('url.username !== "jg_task01_owner"',`url.username !== ${JSON.stringify(identity.ownerName)}`);
  replace('!/^jg_task01_[a-f0-9]{32}$/u.test(database ?? "")',`database !== ${JSON.stringify(identity.database)}`);return source;

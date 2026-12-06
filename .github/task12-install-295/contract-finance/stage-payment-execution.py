@@ -148,7 +148,7 @@ if options == ['--voucher-354']:
             changes += [
               ('withCombinedCompanyHistory352, withCombinedPaymentRefund353\n', 'withCombinedCompanyHistory352, withCombinedPaymentRefund353, withCombinedVoucher354\n'),
               ("require(paymentRefund ? './payment-refund-353-profile.cjs'", "require(voucher ? './voucher-354-profile.cjs' : paymentRefund ? './payment-refund-353-profile.cjs'"),
-              ("const signedSubcentFixture = paymentRefund ?", "const signedSubcentFixture = voucher ? 'd9d5b84a7ac9f341cf855185faee77df1ed6eef4cb5f917f91a4feaa9ec55ae8' : paymentRefund ?")]
+              ("const signedSubcentFixture = paymentRefund ?", "const signedSubcentFixture = voucher ? 'ed758dd7392072162990801f298dc3909a6a465ef506f936cd62fbfe2092ae18' : paymentRefund ?")]
         else:
             changes += [
               ("const profile = paymentRefund ? require('./payment-refund-353-profile.cjs')", "const profile = voucher ? require('./voucher-354-profile.cjs') : paymentRefund ? require('./payment-refund-353-profile.cjs')"),

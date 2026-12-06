@@ -1021,11 +1021,11 @@ export class TemplateSyntheticStore {
           return position && roles.includes(String(position.key)) && users.some(u => u.id === row.userId && u.isActive === true) ? [{ userId: row.userId, roleKey: position.key }] : [];
         });
       }
-      const candidateSql = 'SELECT up."userId", p."key" AS "roleKey" FROM "UserPosition" up INNER JOIN "Position" p ON p."id" = up."positionId" INNER JOIN "User" u ON u."id" = up."userId" WHERE up."projectId" IS NULL AND u."isActive" = TRUE AND p."key" IN ( \'contract_director\', \'material_director\', \'comprehensive_director\', \'finance_director\', \'chairman\', \'general_manager\' ) FOR SHARE OF up, p, u';
+      const candidateSql = 'SELECT up."userId", p."key" AS "roleKey" FROM "UserPosition" up INNER JOIN "Position" p ON p."id" = up."positionId" INNER JOIN "User" u ON u."id" = up."userId" WHERE up."projectId" IS NULL AND u."isActive" = TRUE AND p."key" IN ( \'contract_director\', \'material_director\', \'comprehensive_director\', \'finance_director\', \'deputy_general_manager\', \'chairman\', \'general_manager\' ) FOR SHARE OF up, p, u';
       if (text === applicantSql || text === candidateSql) {
         if (query.values.length !== (text === applicantSql ? 1 : 0)) throw new Error("合成全局职责参数不符");
         const positions = await this.prisma.position.findMany(), users = await this.prisma.user.findMany();
-        const roles = text === applicantSql ? ["contract_staff", "contract_director"] : ["contract_director", "material_director", "comprehensive_director", "finance_director", "chairman", "general_manager"];
+        const roles = text === applicantSql ? ["contract_staff", "contract_director"] : ["contract_director", "material_director", "comprehensive_director", "finance_director", "deputy_general_manager", "chairman", "general_manager"];
         return (await this.prisma.userPosition.findMany({ where: { projectId: null } })).flatMap(row => {
           const position = positions.find(p => p.id === row.positionId);
           return position && roles.includes(String(position.key)) && users.some(u => u.id === row.userId && u.isActive === true) && (text !== applicantSql || row.userId === query.values[0]) ? [{ userId: row.userId, roleKey: position.key }] : [];
@@ -1172,7 +1172,8 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
     { id: "technical", name: "合成技术管理员", phone: "13800001103", role: "super_admin" },
     { id: "employee", name: "合成普通员工", phone: "13800001104", role: "employee" },
     { id: "finance", name: "合成财务经办人", phone: "13800001105", role: "finance_staff" },
-    { id: "manager", name: "合成项目经理", phone: "13800001106", role: "employee" }
+    { id: "manager", name: "合成项目经理", phone: "13800001106", role: "employee" },
+    { id: "deputy", name: "合成副总经理", phone: "13800001107", role: "employee" }
   ];
   const password = "Synthetic-Template-Only-2026!";
   for (const actor of actors) {

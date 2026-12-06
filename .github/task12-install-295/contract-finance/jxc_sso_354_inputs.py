@@ -8,8 +8,9 @@ ALLOWED_PREFIXES = (
     ("apps", "web-admin", "src"),
     ("packages", "shared-domain", "src"),
     ("services", "api", "src"),
+    ("services", "api", "prisma"),
 )
-ALLOWED_SUFFIXES = (".ts", ".vue")
+ALLOWED_SUFFIXES = (".ts", ".vue", ".cjs")
 ALLOWED_SCOPES = frozenset(("bank", "onboarding", "procurement"))
 
 
@@ -22,11 +23,26 @@ def jxc_sso_inputs(repo, workspace, source_sha, scope=None):
     if scope is not None and scope not in ALLOWED_SCOPES:
         raise ValueError(f"JXC_SSO_354_SCOPE {scope}")
 
+    merged_files = dict(profile["files"])
+    deputy_path = Path(__file__).with_name("deputy-gm-354-inputs.json")
+    if deputy_path.is_file():
+        deputy = json.loads(deputy_path.read_bytes())
+        if deputy["historicalCommit"] != historical or not re.fullmatch(r"[0-9a-f]{40}", deputy["reviewedCommit"]):
+            raise ValueError("DEPUTY_GM_354_SOURCE_SHA")
+        for relative, entry in deputy["files"].items():
+            if relative in merged_files:
+                prior = merged_files[relative]
+                if entry.get("predecessorSha256") != prior["candidateSha256"]:
+                    raise ValueError(f"DEPUTY_GM_354_CHAIN {relative}")
+                if entry["historicalSha256"] != prior["historicalSha256"]:
+                    raise ValueError(f"DEPUTY_GM_354_HISTORICAL_CHAIN {relative}")
+            merged_files[relative] = entry
+
     def git(*args):
         return subprocess.check_output(["git", "-C", str(repo), *args])
 
     selected = {}
-    for relative, entry in profile["files"].items():
+    for relative, entry in merged_files.items():
         parts = Path(relative).parts
         if (
             parts[:3] not in ALLOWED_PREFIXES

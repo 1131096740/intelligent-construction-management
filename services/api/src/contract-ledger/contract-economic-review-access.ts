@@ -9,7 +9,7 @@ export const CONTRACT_ECONOMIC_REVIEW_PREPARER_ROLES: readonly RoleKey[] = [
 
 export const CONTRACT_ECONOMIC_REVIEW_READER_ROLES: readonly RoleKey[] = [
   ...CONTRACT_ECONOMIC_REVIEW_PREPARER_ROLES,
-  "finance_staff", "finance_director", "project_manager", "chairman", "general_manager"
+  "finance_staff", "finance_director", "project_manager", "chairman", "general_manager", "deputy_general_manager"
 ];
 
 export async function requireEconomicReviewRoles(tx: Prisma.TransactionClient, visibility: ProjectVisibilityService,

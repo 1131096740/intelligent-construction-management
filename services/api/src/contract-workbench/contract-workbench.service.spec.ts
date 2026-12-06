@@ -2742,6 +2742,7 @@ describe("ContractWorkbenchService", () => {
       "contract_director",
       "project_manager",
       "finance_director",
+      "deputy_general_manager",
       "chairman_or_general_manager"
     ]);
     expect(result.change.approvalRoute).not.toContain("budget_director");

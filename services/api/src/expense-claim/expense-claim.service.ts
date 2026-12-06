@@ -711,7 +711,7 @@ export class ExpenseClaimService {
       claim.status === "approved_pending_payment" &&
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
     const procurementActor = claim.generalProcurementId && claim.projectId ? await generalProcurementActor(this.prisma, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId) : null;
-    const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)));
+    const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)));
     const existingDetailAccess = isOwner || duties.length > 0 || canReadExistingExpenseEvidence || Boolean(canReadProcurementPayment);
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
     const canPayClaim = ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
@@ -2298,6 +2298,7 @@ export class ExpenseClaimService {
         node("综合部主管", [COMPREHENSIVE_ROLE]),
         ...(claim.projectId ? [node("项目经理", ["project_manager"])] : []),
         node("财务主管", ["finance_director"]),
+        node("副总经理", ["deputy_general_manager"]),
         node("董事长/总经理", FINAL_ROLES)
       ];
       return nodes.map(frozen => ({
@@ -2314,7 +2315,13 @@ export class ExpenseClaimService {
         ? { name: "事实证明人", mode: "any" as const, roleKeys: ["employee" as RoleKey], candidateUserIds: [claim.factWitnessUserId], candidateUserIdsByRole: { employee: [claim.factWitnessUserId] }, selectedUserId: claim.factWitnessUserId }
         : null;
     if (!witnessNode) throw new BadRequestException("事实证明人不存在或已停用，请重新选择后再提交");
-    return [node("综合部主管", [COMPREHENSIVE_ROLE]), witnessNode, node("财务主管", ["finance_director"]), node("董事长/总经理", FINAL_ROLES)];
+    return [
+      node("综合部主管", [COMPREHENSIVE_ROLE]),
+      witnessNode,
+      node("财务主管", ["finance_director"]),
+      node("副总经理", ["deputy_general_manager"]),
+      node("董事长/总经理", FINAL_ROLES)
+    ];
   }
 
   private async reserveLoanOffsets(
@@ -2616,6 +2623,7 @@ type ExpenseLedgerRow = {
 const EXPENSE_LEDGER_GLOBAL_ROLES = new Set<RoleKey>([
   "chairman",
   "general_manager",
+  "deputy_general_manager",
   "finance_staff",
   "finance_director",
   "comprehensive_director",

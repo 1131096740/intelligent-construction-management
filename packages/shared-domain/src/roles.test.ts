@@ -20,6 +20,7 @@ describe("role constants", () => {
       expect.arrayContaining([
         "chairman",
         "general_manager",
+        "deputy_general_manager",
         "contract_director",
         "contract_staff",
         "finance_director",
@@ -35,10 +36,14 @@ describe("role constants", () => {
 
   it("excludes super admin from business approval roles", () => {
     expect(BUSINESS_APPROVAL_ROLES).toContain("chairman");
+    expect(BUSINESS_APPROVAL_ROLES).toContain("deputy_general_manager");
     expect(BUSINESS_APPROVAL_ROLES).not.toContain("super_admin");
   });
 
   it("keeps company engineering membership project-scoped", () => {
+    expect(GLOBAL_BUSINESS_ROLE_KEYS).toContain("deputy_general_manager");
+    expect(GLOBAL_USER_POSITION_ROLE_KEYS).toContain("deputy_general_manager");
+    expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toContain("deputy_general_manager");
     expect(GLOBAL_BUSINESS_ROLE_KEYS).toContain("engineering_department_director");
     expect(GLOBAL_USER_POSITION_ROLE_KEYS).toContain("contract_staff");
     expect(DUAL_SCOPE_ROLE_KEYS).toEqual(["contract_staff", "finance_staff"]);
@@ -114,6 +119,7 @@ describe("role constants", () => {
       expect.arrayContaining([
         "chairman",
         "general_manager",
+        "deputy_general_manager",
         "contract_director",
         "contract_staff",
         "material_director",
@@ -125,7 +131,7 @@ describe("role constants", () => {
         "super_admin"
       ])
     );
-    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(11);
+    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(12);
   });
 
   it("covers the spec project full-view positions exactly", () => {
