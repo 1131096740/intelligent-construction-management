@@ -7,10 +7,10 @@
 | 证据 | 状态 |
 | --- | --- |
 | Controller 源码路由 | 已扫描 315 条 |
-| Web API 请求 | 已扫描 184 条 |
+| Web API 请求 | 已扫描 181 条 |
 | 实际 Nest route manifest | 已通过 `app.init()` 读取，共 937 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
-| route-usage 候选退出 | 已读取 58 条合同专项候选；物理删除授权固定为否 |
+| route-usage 候选退出 | 已读取 61 条合同专项候选；物理删除授权固定为否 |
 
 ## 分类汇总
 
@@ -18,10 +18,10 @@
 | --- | ---: |
 | matched | 78 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 179 |
+| backend_without_frontend | 176 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
-| exit_candidate | 58 |
+| exit_candidate | 61 |
 
 ## 不存在的页面 API wrapper
 
@@ -187,10 +187,10 @@
 | GET | `/contract-templates` | listPublishedContractTemplates | apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue | matched | 保留 | 否 | — |
 | POST | `/contract-templates` | createContractTemplate |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/contract-templates/:param` | getContractTemplate | apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue | matched | 保留 | 否 | — |
-| DELETE | `/contract-versions/:param/bill-transitions` | discardContractBillTransitions |  | backend_without_frontend | 补入口 | 否 | — |
+| DELETE | `/contract-versions/:param/bill-transitions` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/contract-versions/:param/bill-transitions` | fetchContractBillTransitions |  | backend_without_frontend | 补入口 | 否 | — |
-| PUT | `/contract-versions/:param/bill-transitions` | saveContractBillTransitions |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/contract-versions/:param/bill-transitions/confirm` | confirmContractBillTransitions |  | backend_without_frontend | 补入口 | 否 | — |
+| PUT | `/contract-versions/:param/bill-transitions` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
+| POST | `/contract-versions/:param/bill-transitions/confirm` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/contract-versions/:param/bill-transitions/options` | fetchContractBillTransitionOptions |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-workbench` | listContractDrafts |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/contract-workbench/:param` | fetchContractWorkbench |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |

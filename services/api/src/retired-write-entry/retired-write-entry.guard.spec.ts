@@ -164,3 +164,73 @@ describe("unified approval reminder retirement", () => {
     expect(new RetiredWriteEntryGuard().canActivate(contextFor({ controller: "ApprovalProgressController", handler: "remind" }))).toBe(true);
   });
 });
+
+describe("issue #457 global invoice write retirement", () => {
+  it.each([
+    "createGlobalInvoice",
+    "createRedGlobalInvoice",
+    "createReissueGlobalInvoice",
+    "voidGlobalInvoice",
+    "createClearingAllocation",
+    "reverseClearingAllocation",
+    "resolveEvidenceRepairImpact"
+  ])("returns 410 OLD_WRITE_ENTRY_RETIRED for InvoiceLedgerController.%s", (handler) => {
+    const guard = new RetiredWriteEntryGuard();
+    try {
+      guard.canActivate(contextFor({ controller: "InvoiceLedgerController", handler, method: "POST" }));
+      throw new Error(`expected InvoiceLedgerController.${handler} to be retired`);
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(410);
+      expect((error as HttpException).getResponse()).toEqual(
+        expect.objectContaining({
+          statusCode: 410,
+          code: "OLD_WRITE_ENTRY_RETIRED"
+        })
+      );
+    }
+  });
+
+  it.each([
+    "globalInvoiceCapabilities",
+    "listGlobalInvoices",
+    "listGlobalInvoiceEvidenceRepairImpacts"
+  ])("keeps read-only InvoiceLedgerController.%s accessible", (handler) => {
+    expect(
+      new RetiredWriteEntryGuard().canActivate(
+        contextFor({ controller: "InvoiceLedgerController", handler, method: "GET" })
+      )
+    ).toBe(true);
+  });
+});
+
+describe("issue #459 legacy V1 contract bill transition write retirement", () => {
+  it.each([
+    ["save", "PUT"],
+    ["confirm", "POST"],
+    ["discard", "DELETE"]
+  ] as const)("returns 410 OLD_WRITE_ENTRY_RETIRED for ContractBillTransitionController.%s (%s)", (handler, method) => {
+    const guard = new RetiredWriteEntryGuard();
+    try {
+      guard.canActivate(contextFor({ controller: "ContractBillTransitionController", handler, method }));
+      throw new Error(`expected ContractBillTransitionController.${handler} to be retired`);
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(410);
+      expect((error as HttpException).getResponse()).toEqual(
+        expect.objectContaining({
+          statusCode: 410,
+          code: "OLD_WRITE_ENTRY_RETIRED"
+        })
+      );
+    }
+  });
+
+  it.each(["list", "options"])("keeps read-only ContractBillTransitionController.%s accessible", (handler) => {
+    expect(
+      new RetiredWriteEntryGuard().canActivate(
+        contextFor({ controller: "ContractBillTransitionController", handler, method: "GET" })
+      )
+    ).toBe(true);
+  });
+});

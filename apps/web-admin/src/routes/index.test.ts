@@ -635,7 +635,7 @@ describe("web admin routes", () => {
       { label: "清分工作台", path: "/清分工作台" },
       { label: "必要费用准备", path: "/必要费用准备" },
       { label: "一般争议资金", path: "/一般争议资金" },
-      { label: "全局发票与清分分配", path: "/全局发票与清分分配" },
+      { label: "历史全局发票记录", path: "/全局发票与清分分配" },
       { label: "合同工作台", path: "/合同工作台" },
       { label: "结算工作台", path: "/结算工作台" },
       { label: "历史合同接管", path: "/历史合同接管" },

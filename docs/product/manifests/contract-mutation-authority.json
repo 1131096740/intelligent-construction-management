@@ -15,11 +15,11 @@
     "routeCount": 95,
     "authorityCounts": {
       "aggregate_member_writer": 1,
-      "governed_specialized_command": 69,
-      "exit_candidate": 25
+      "governed_specialized_command": 66,
+      "exit_candidate": 28
     },
     "actionTargetCount": 29,
-    "advertisedActionCount": 22,
+    "advertisedActionCount": 19,
     "blockerCount": 0
   },
   "routes": [
@@ -65,8 +65,8 @@
       "controller": "ContractBillTransitionController",
       "handler": "discard",
       "tombstoned": false,
-      "authority": "governed_specialized_command",
-      "authorityRule": "governed_specialized_command"
+      "authority": "exit_candidate",
+      "authorityRule": "registered_exit_candidate"
     },
     {
       "method": "DELETE",
@@ -344,8 +344,8 @@
       "controller": "ContractBillTransitionController",
       "handler": "confirm",
       "tombstoned": false,
-      "authority": "governed_specialized_command",
-      "authorityRule": "governed_specialized_command"
+      "authority": "exit_candidate",
+      "authorityRule": "registered_exit_candidate"
     },
     {
       "method": "POST",
@@ -848,8 +848,8 @@
       "controller": "ContractBillTransitionController",
       "handler": "save",
       "tombstoned": false,
-      "authority": "governed_specialized_command",
-      "authorityRule": "governed_specialized_command"
+      "authority": "exit_candidate",
+      "authorityRule": "registered_exit_candidate"
     },
     {
       "method": "PUT",
@@ -922,9 +922,9 @@
         "method": "POST",
         "controller": "ContractBillTransitionController",
         "handler": "confirm",
-        "authority": "governed_specialized_command",
-        "authorityRule": "governed_specialized_command",
-        "advertised": true
+        "authority": "exit_candidate",
+        "authorityRule": "registered_exit_candidate",
+        "advertised": false
       },
       {
         "key": "confirm_contract_counterparty_signed_files",
@@ -949,9 +949,9 @@
         "method": "DELETE",
         "controller": "ContractBillTransitionController",
         "handler": "discard",
-        "authority": "governed_specialized_command",
-        "authorityRule": "governed_specialized_command",
-        "advertised": true
+        "authority": "exit_candidate",
+        "authorityRule": "registered_exit_candidate",
+        "advertised": false
       },
       {
         "key": "dispose_contract_document_difference",
@@ -1057,9 +1057,9 @@
         "method": "PUT",
         "controller": "ContractBillTransitionController",
         "handler": "save",
-        "authority": "governed_specialized_command",
-        "authorityRule": "governed_specialized_command",
-        "advertised": true
+        "authority": "exit_candidate",
+        "authorityRule": "registered_exit_candidate",
+        "advertised": false
       },
       {
         "key": "save_contract_draft",
@@ -1147,10 +1147,8 @@
       "acquire_contract_draft_edit_lease",
       "apply_contract_type_change",
       "check_contract_submission_readiness",
-      "confirm_contract_bill_transitions",
       "confirm_contract_counterparty_signed_files",
       "confirm_contract_settlement_mode",
-      "discard_contract_bill_transitions",
       "heartbeat_contract_draft_edit_lease",
       "preview_contract_draft_bill_excel_import",
       "preview_contract_type_change",
@@ -1158,7 +1156,6 @@
       "queue_contract_draft_preview",
       "release_contract_draft_edit_lease",
       "retry_contract_document",
-      "save_contract_bill_transitions",
       "save_contract_draft",
       "set_contract_authorization",
       "submit_contract_draft",

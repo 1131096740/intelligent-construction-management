@@ -41,6 +41,7 @@ const AGGREGATE_MEMBER_WRITER: ContractMutationTarget = {
 const EXIT_CANDIDATE_TARGETS = new Set([
   "DELETE\u0000BusinessPartyController\u0000removeContractParty",
   "DELETE\u0000ContractBillController\u0000deleteRow",
+  "DELETE\u0000ContractBillTransitionController\u0000discard",
   "PATCH\u0000BusinessPartyController\u0000updateContractPartyRole",
   "PATCH\u0000ContractBillController\u0000updateRow",
   "POST\u0000BusinessPartyController\u0000addContractParty",
@@ -48,6 +49,7 @@ const EXIT_CANDIDATE_TARGETS = new Set([
   "POST\u0000ContractBillController\u0000reorderRows",
   "POST\u0000ContractBillExcelController\u0000applyImport",
   "POST\u0000ContractBillExcelController\u0000previewImport",
+  "POST\u0000ContractBillTransitionController\u0000confirm",
   "POST\u0000ContractDocumentController\u0000createOfflineRevisionPreviewDownloadTicket",
   "POST\u0000ContractWorkbenchController\u0000createCheckpoint",
   "POST\u0000ContractWorkbenchController\u0000restore",
@@ -57,7 +59,8 @@ const EXIT_CANDIDATE_TARGETS = new Set([
   "POST\u0000ContractController\u0000createChangeDraft",
   "POST\u0000ContractController\u0000remindApproval",
   "POST\u0000ContractController\u0000submitApproval",
-  "PUT\u0000ContractBillController\u0000replaceRows"
+  "PUT\u0000ContractBillController\u0000replaceRows",
+  "PUT\u0000ContractBillTransitionController\u0000save"
 ]);
 
 export const CONTRACT_DRAFT_OPERATION_TARGETS = {

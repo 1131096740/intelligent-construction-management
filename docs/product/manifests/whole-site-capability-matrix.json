@@ -22,17 +22,17 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "58465a2cf7879cb18ac3e840e1815925a3d5fe9003b10135cf7f714b3c9fcde9",
+      "sha256": "664b37fcae2c0fa8d102b93fdd2d062bba4911a8605a49cf670a16a46908df0d",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 795,
-        "transportWrapperCount": 776,
+        "exportedFunctionCount": 785,
+        "transportWrapperCount": 766,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 860,
+        "mainRequestBindingCount": 850,
         "ticketFollowupCount": 6,
-        "requestEdgeCount": 803,
-        "productionConsumerCount": 593,
+        "requestEdgeCount": 793,
+        "productionConsumerCount": 586,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,51 +42,51 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "5b4fbb7aca76c117b0c9cc5cd6398efb44de2f9d54feea025de8c19506c0eb18",
+      "sha256": "d4e9bee09c5a7916c9e3e99fb612122add23e16fe74db142420602e04ce9f66d",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 397,
+        "registeredActionCount": 389,
         "pageActionCount": 100,
-        "backgroundActionCount": 297,
+        "backgroundActionCount": 289,
         "reachableVueFileCount": 217,
         "routeRootCount": 82,
         "totalVueFileCount": 245,
         "parsedVueFileCount": 245,
         "reachableProductionModuleCount": 374,
-        "templateEventDirectiveCount": 1290,
+        "templateEventDirectiveCount": 1282,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 390,
-        "candidateProductionMutationConsumerCount": 390,
-        "acceptedProductionMutationConsumerCount": 390,
-        "productionMutationConsumerPairCount": 390,
+        "coveredProductionMutationConsumerCount": 382,
+        "candidateProductionMutationConsumerCount": 382,
+        "acceptedProductionMutationConsumerCount": 382,
+        "productionMutationConsumerPairCount": 382,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "174ef602ffb97ba33cc7515580be58d782821dd476510a1485331d29d4865831",
+      "sha256": "f439c2de46f08baced0e810c277fc4f1d527b3617bf9001f610e454bf4cde24c",
       "status": "ready",
       "summary": {
         "routeCount": 937,
         "exactRouteCount": 937,
         "normalizedRouteCount": 937,
-        "classificationOverrideCount": 339,
-        "consumerSurfaceOverrideCount": 111,
-        "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
-        "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
-        "derivedProductionPageCount": 598,
-        "pageRouteCount": 617,
+        "classificationOverrideCount": 346,
+        "consumerSurfaceOverrideCount": 108,
+        "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
+        "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
+        "derivedProductionPageCount": 591,
+        "pageRouteCount": 610,
         "externalTakeoverCount": 73,
-        "exitCandidateCount": 138,
-        "internalTaskCount": 109,
+        "exitCandidateCount": 148,
+        "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 628,
+          "web_api_wrapper": 621,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
-          "operator_endpoint": 107,
-          "none": 193
+          "operator_endpoint": 104,
+          "none": 203
         },
         "blockerCount": 0
       }
@@ -94,22 +94,22 @@
   },
   "summary": {
     "routeCount": 937,
-    "pageRouteCount": 617,
+    "pageRouteCount": 610,
     "externalTakeoverRouteCount": 73,
-    "exitCandidateRouteCount": 138,
-    "internalTaskRouteCount": 109,
+    "exitCandidateRouteCount": 148,
+    "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 860,
+    "mainRequestBindingCount": 850,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 397,
-    "actionBindingCount": 495,
-    "acceptedActionBindingCount": 456,
+    "registeredActionCount": 389,
+    "actionBindingCount": 487,
+    "acceptedActionBindingCount": 448,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 390,
-    "coveredProductionMutationConsumerPairCount": 390,
+    "productionMutationConsumerPairCount": 382,
+    "coveredProductionMutationConsumerPairCount": 382,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -505,22 +505,9 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "internal_task",
-      "consumerSurface": "operator_endpoint",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "discardContractBillTransitions",
-          "method": "DELETE",
-          "path": "/contract-versions/:param/bill-transitions",
-          "normalizedKey": "DELETE /contract-versions/:param/bill-transitions",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",
@@ -1851,8 +1838,7 @@
           "normalizedKey": "GET /clearing-cases/capabilities",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/clearing.api.test.ts"
@@ -1894,8 +1880,7 @@
           "normalizedKey": "GET /clearing-cases",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+            "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
           ],
           "testConsumers": []
         }
@@ -2222,7 +2207,6 @@
           "normalizedKey": "GET /company-entities",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
             "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
             "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -8061,7 +8045,9 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
           ],
-          "testConsumers": []
+          "testConsumers": [
+            "apps/web-admin/src/api/global-invoice.api.test.ts"
+          ]
         }
       ],
       "authTransports": [],
@@ -26111,22 +26097,9 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "internal_task",
-      "consumerSurface": "operator_endpoint",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "confirmContractBillTransitions",
-          "method": "POST",
-          "path": "/contract-versions/:param/bill-transitions/confirm",
-          "normalizedKey": "POST /contract-versions/:param/bill-transitions/confirm",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",
@@ -30772,7 +30745,6 @@
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
             "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
             "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
             "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
@@ -30963,31 +30935,6 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        },
-        {
-          "actionId": "global-invoice.upload-file",
-          "bindingIndex": 0,
-          "identity": "global-invoice.upload-file\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000uploadPrivateFile\u0000POST\u0000POST /files\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.create",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "uploadPrivateFile",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
@@ -33702,53 +33649,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "voidGlobalInvoice",
-          "method": "POST",
-          "path": "/global-invoices/:param/void",
-          "normalizedKey": "POST /global-invoices/:param/void",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.void",
-          "bindingIndex": 0,
-          "identity": "global-invoice.void\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000voidGlobalInvoice\u0000POST\u0000POST /global-invoices/:param/void\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.correct",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "voidGlobalInvoice",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -33773,53 +33679,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createGlobalInvoice",
-          "method": "POST",
-          "path": "/global-invoices",
-          "normalizedKey": "POST /global-invoices",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.create",
-          "bindingIndex": 0,
-          "identity": "global-invoice.create\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000createGlobalInvoice\u0000POST\u0000POST /global-invoices\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.create",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createGlobalInvoice",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -33843,53 +33708,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createRedGlobalInvoice",
-          "method": "POST",
-          "path": "/global-invoices/red",
-          "normalizedKey": "POST /global-invoices/red",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.red",
-          "bindingIndex": 0,
-          "identity": "global-invoice.red\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000createRedGlobalInvoice\u0000POST\u0000POST /global-invoices/red\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.correct",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createRedGlobalInvoice",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -33913,53 +33737,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createReissueGlobalInvoice",
-          "method": "POST",
-          "path": "/global-invoices/reissue",
-          "normalizedKey": "POST /global-invoices/reissue",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.reissue",
-          "bindingIndex": 0,
-          "identity": "global-invoice.reissue\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000createReissueGlobalInvoice\u0000POST\u0000POST /global-invoices/reissue\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "server_boolean",
-            "source": "capability.correct",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "createReissueGlobalInvoice",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -34044,54 +33827,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "reverseGlobalInvoiceAllocation",
-          "method": "POST",
-          "path": "/invoice-clearing-allocations/:param/reversal",
-          "normalizedKey": "POST /invoice-clearing-allocations/:param/reversal",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.reverse-clearing-allocation",
-          "bindingIndex": 0,
-          "identity": "global-invoice.reverse-clearing-allocation\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000reverseGlobalInvoiceAllocation\u0000POST\u0000POST /invoice-clearing-allocations/:param/reversal\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "clearing.confirm",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "reverseGlobalInvoiceAllocation",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -34113,54 +33854,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "allocateGlobalInvoice",
-          "method": "POST",
-          "path": "/invoice-clearing-allocations",
-          "normalizedKey": "POST /invoice-clearing-allocations",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.allocate-clearing",
-          "bindingIndex": 0,
-          "identity": "global-invoice.allocate-clearing\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000allocateGlobalInvoice\u0000POST\u0000POST /invoice-clearing-allocations\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "clearing.confirm",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "allocateGlobalInvoice",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -34182,54 +33881,12 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "page",
-      "consumerSurface": "web_api_wrapper",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "resolveGlobalInvoiceEvidenceRepairImpact",
-          "method": "POST",
-          "path": "/invoice-evidence-repair-impacts/:param/resolution",
-          "normalizedKey": "POST /invoice-evidence-repair-impacts/:param/resolution",
-          "bodyKind": "json",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "testConsumers": [
-            "apps/web-admin/src/api/global-invoice.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
-      "actions": [
-        {
-          "actionId": "global-invoice.evidence-repair.resolve",
-          "bindingIndex": 0,
-          "identity": "global-invoice.evidence-repair.resolve\u0000apps/web-admin/src/api/global-invoice.api.ts\u0000resolveGlobalInvoiceEvidenceRepairImpact\u0000POST\u0000POST /invoice-evidence-repair-impacts/:param/resolution\u00000",
-          "usage": "background",
-          "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-          "capability": {
-            "kind": "available_action_string",
-            "source": "capability.availableActions",
-            "key": "clearing.confirm",
-            "serverDerived": true,
-            "dominatesTrigger": true
-          },
-          "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-          "wrapper": "resolveGlobalInvoiceEvidenceRepairImpact",
-          "productionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-          ],
-          "causalVerified": true,
-          "accepted": true,
-          "blockerCodes": []
-        }
-      ],
-      "mutationCoverage": "covered",
+      "actions": [],
+      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -51815,22 +51472,9 @@
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": false
       },
-      "usage": "internal_task",
-      "consumerSurface": "operator_endpoint",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "saveContractBillTransitions",
-          "method": "PUT",
-          "path": "/contract-versions/:param/bill-transitions",
-          "normalizedKey": "PUT /contract-versions/:param/bill-transitions",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
+      "usage": "exit_candidate",
+      "consumerSurface": "none",
+      "wrapperRequests": [],
       "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",

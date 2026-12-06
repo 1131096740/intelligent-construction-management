@@ -487,12 +487,12 @@ describe("ContractService change draft version lineage", () => {
       expect.objectContaining({
         eligible: false,
         availableActions: [],
-        reason: expect.stringContaining("历史接管合同缺少已确认的甲方名称")
+        reason: expect.stringContaining("旧版多版本合同变更入口已停用")
       })
     );
   });
 
-  it("publishes the change-draft action only for the current eligible effective version", async () => {
+  it("consistently reports legacy V1 change entry as retired even for an effective version", async () => {
     const prisma = makeChangeTx();
     prisma.contractVersion.findFirst = jest.fn()
       .mockResolvedValueOnce(latestEffective)
@@ -513,45 +513,44 @@ describe("ContractService change draft version lineage", () => {
 
     await expect(service.changeEligibility("v1")).resolves.toEqual(
       expect.objectContaining({
-        eligible: true,
-        availableActions: ["create_contract_change_draft"],
-        reason: null
+        eligible: false,
+        availableActions: [],
+        reason: expect.stringContaining("签后变更与补充协议"),
+        currentEffective: expect.objectContaining({ id: "v1" }),
+        activeChange: null
       })
     );
   });
 
-  it("blocks only future change eligibility when a confirmed historical contract lacks its baseline", async () => {
+  it("reports legacy V1 change entry as retired while preserving historical activeChange projection", async () => {
     const current = {
       ...latestEffective,
       changeType: "historical_takeover",
       originalBaseAmountCents: null
+    };
+    const activeChange = {
+      ...latestEffective,
+      id: "v2-draft",
+      versionNo: 2,
+      changeType: "change",
+      status: "draft"
     };
     const prisma = {
       contractVersion: {
         findUnique: jest.fn().mockResolvedValue({ id: "v1", contractId: "contract-1" }),
         findFirst: jest.fn()
           .mockResolvedValueOnce(current)
-          .mockResolvedValueOnce(null),
-        findMany: jest.fn().mockResolvedValue([current])
-      },
-      contract: { findUnique: jest.fn().mockResolvedValue({
-        id: "contract-1", source: "historical_takeover", contractTypeKey: "material_purchase",
-        companyEntityName: "我方公司", counterparty: "历史乙方", voidedAt: null
-      }) },
-      contractPartySnapshot: { findMany: jest.fn().mockResolvedValue([
-        { roleKey: "party_a", displayOrder: 1, businessPartyVersionId: null, snapshot: { name: "我方公司" } },
-        { roleKey: "party_b", displayOrder: 1, businessPartyVersionId: null, snapshot: { name: "历史乙方" } }
-      ]) },
-      contractBill: { findMany: jest.fn().mockResolvedValue([sourceBill]) },
-      paymentTermsVersion: { findFirst: jest.fn().mockResolvedValue({
-        id: "terms-v1", versionNo: 1, originalText: "原付款条款"
-      }) }
+          .mockResolvedValueOnce(activeChange)
+      }
     };
     const service = new ContractService(prisma as never, { record: jest.fn() } as never);
 
     await expect(service.changeEligibility("v1")).resolves.toEqual(expect.objectContaining({
       eligible: false,
-      reason: expect.stringContaining("历史合同尚未确认历史变更基线")
+      availableActions: [],
+      reason: expect.stringContaining("历史在途变更记录"),
+      currentEffective: expect.objectContaining({ id: "v1" }),
+      activeChange: expect.objectContaining({ id: "v2-draft" })
     }));
   });
 

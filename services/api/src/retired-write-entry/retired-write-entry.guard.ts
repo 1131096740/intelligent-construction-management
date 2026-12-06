@@ -22,6 +22,9 @@ export const RETIRED_WRITE_ENTRIES: readonly RetiredWriteEntry[] = [
   { controller: "ContractBillController", handler: "updateRow" },
   { controller: "ContractBillExcelController", handler: "applyImport" },
   { controller: "ContractBillExcelController", handler: "previewImport" },
+  { controller: "ContractBillTransitionController", handler: "confirm" },
+  { controller: "ContractBillTransitionController", handler: "discard" },
+  { controller: "ContractBillTransitionController", handler: "save" },
   { controller: "ContractController", handler: "approveGovernedSeal" },
   { controller: "ContractController", handler: "approveSeal" },
   { controller: "ContractController", handler: "completeGovernedSeal" },
@@ -79,18 +82,34 @@ export const RETIRED_WRITE_ENTRIES: readonly RetiredWriteEntry[] = [
   { controller: "ExpenseClaimController", handler: "reverseRepayment" },
   { controller: "ExpenseClaimController", handler: "uploadDisbursementVoucherFile" },
   { controller: "ExpenseClaimController", handler: "uploadRepaymentVoucherFile" },
+  { controller: "InvoiceLedgerController", handler: "createClearingAllocation" },
+  { controller: "InvoiceLedgerController", handler: "createGlobalInvoice" },
   { controller: "InvoiceLedgerController", handler: "createInvoiceException" },
   {
     controller: "InvoiceLedgerController",
     handler: "createNoInvoiceConfirmation"
   },
   { controller: "InvoiceLedgerController", handler: "createProcurementInvoice" },
+  { controller: "InvoiceLedgerController", handler: "createRedGlobalInvoice" },
+  {
+    controller: "InvoiceLedgerController",
+    handler: "createReissueGlobalInvoice"
+  },
+  {
+    controller: "InvoiceLedgerController",
+    handler: "resolveEvidenceRepairImpact"
+  },
   { controller: "InvoiceLedgerController", handler: "reverseAllocation" },
+  {
+    controller: "InvoiceLedgerController",
+    handler: "reverseClearingAllocation"
+  },
   { controller: "InvoiceLedgerController", handler: "reviewInvoiceException" },
   {
     controller: "InvoiceLedgerController",
     handler: "reviewNoInvoiceConfirmation"
   },
+  { controller: "InvoiceLedgerController", handler: "voidGlobalInvoice" },
   { controller: "MeController", handler: "uploadSignature" },
   {
     controller: "OrganizationController",

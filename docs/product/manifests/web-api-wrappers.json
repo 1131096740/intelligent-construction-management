@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 795,
-    "transportWrapperCount": 776,
+    "exportedFunctionCount": 785,
+    "transportWrapperCount": 766,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 860,
+    "mainRequestBindingCount": 850,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 803,
-    "productionConsumerCount": 593,
+    "requestEdgeCount": 793,
+    "productionConsumerCount": 586,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -1052,8 +1052,7 @@
         "apps/web-admin/src/api/clearing.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -1110,8 +1109,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
+        "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -1286,7 +1284,6 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
         "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -3319,34 +3316,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "confirmContractBillTransitions",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-versions/:param/bill-transitions/confirm",
-          "normalizedPath": "/contract-versions/:param/bill-transitions/confirm",
-          "normalizedKey": "POST /contract-versions/:param/bill-transitions/confirm",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmContractBillTransitions",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "confirmContractSettlementMode",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3639,34 +3608,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "discardContractBillTransitions",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 209,
-          "method": "DELETE",
-          "path": "/contract-versions/:param/bill-transitions",
-          "normalizedPath": "/contract-versions/:param/bill-transitions",
-          "normalizedKey": "DELETE /contract-versions/:param/bill-transitions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "discardContractBillTransitions",
-              "deleteJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "discardContractTemplateVersion",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3762,7 +3703,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2367,
+          "sourceLine": 2346,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -3790,7 +3731,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2367,
+          "sourceLine": 2346,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -3882,7 +3823,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 1931,
+          "sourceLine": 1910,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -4014,7 +3955,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2533,
+          "sourceLine": 2512,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
           "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
@@ -4188,7 +4129,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1449,
+          "sourceLine": 1428,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -4724,7 +4665,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2483,
+          "sourceLine": 2462,
           "method": "POST",
           "path": "/contract-rich-templates/:param/preview-pdf",
           "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
@@ -5161,34 +5102,6 @@
             [
               "revokeLayoutTemplateVersion",
               "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveContractBillTransitions",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 183,
-          "method": "PUT",
-          "path": "/contract-versions/:param/bill-transitions",
-          "normalizedPath": "/contract-versions/:param/bill-transitions",
-          "normalizedKey": "PUT /contract-versions/:param/bill-transitions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveContractBillTransitions",
-              "putJson"
             ]
           ]
         }
@@ -12127,7 +12040,6 @@
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
         "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
         "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
@@ -16048,126 +15960,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "allocateGlobalInvoice",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/invoice-clearing-allocations",
-          "normalizedPath": "/invoice-clearing-allocations",
-          "normalizedKey": "POST /invoice-clearing-allocations",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "allocateGlobalInvoice",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createGlobalInvoice",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/global-invoices",
-          "normalizedPath": "/global-invoices",
-          "normalizedKey": "POST /global-invoices",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createGlobalInvoice",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createRedGlobalInvoice",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/global-invoices/red",
-          "normalizedPath": "/global-invoices/red",
-          "normalizedKey": "POST /global-invoices/red",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createRedGlobalInvoice",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createReissueGlobalInvoice",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/global-invoices/reissue",
-          "normalizedPath": "/global-invoices/reissue",
-          "normalizedKey": "POST /global-invoices/reissue",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createReissueGlobalInvoice",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "fetchGlobalInvoiceCapabilities",
       "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
       "kind": "transport",
@@ -16175,7 +15967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 80,
+          "sourceLine": 57,
           "method": "GET",
           "path": "/global-invoices/capabilities",
           "normalizedPath": "/global-invoices/capabilities",
@@ -16188,10 +15980,12 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/global-invoice.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -16202,7 +15996,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 86,
+          "sourceLine": 63,
           "method": "GET",
           "path": "/invoice-evidence-repair-impacts",
           "normalizedPath": "/invoice-evidence-repair-impacts",
@@ -16231,7 +16025,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 74,
+          "sourceLine": 51,
           "method": "GET",
           "path": "/global-invoices",
           "normalizedPath": "/global-invoices",
@@ -16240,96 +16034,6 @@
           "localCallChains": [
             [
               "fetchGlobalInvoices"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "resolveGlobalInvoiceEvidenceRepairImpact",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/invoice-evidence-repair-impacts/:param/resolution",
-          "normalizedPath": "/invoice-evidence-repair-impacts/:param/resolution",
-          "normalizedKey": "POST /invoice-evidence-repair-impacts/:param/resolution",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "resolveGlobalInvoiceEvidenceRepairImpact",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reverseGlobalInvoiceAllocation",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/invoice-clearing-allocations/:param/reversal",
-          "normalizedPath": "/invoice-clearing-allocations/:param/reversal",
-          "normalizedKey": "POST /invoice-clearing-allocations/:param/reversal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reverseGlobalInvoiceAllocation",
-              "post"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/global-invoice.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "voidGlobalInvoice",
-      "apiFile": "apps/web-admin/src/api/global-invoice.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 11,
-          "method": "POST",
-          "path": "/global-invoices/:param/void",
-          "normalizedPath": "/global-invoices/:param/void",
-          "normalizedKey": "POST /global-invoices/:param/void",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "voidGlobalInvoice",
-              "post"
             ]
           ]
         }
@@ -24909,12 +24613,6 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "confirmContractBillTransitions",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "wrapper": "confirmContractSettlementMode",
       "classification": "test_only",
       "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
@@ -24922,12 +24620,6 @@
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "wrapper": "createWorkbenchDraft",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "discardContractBillTransitions",
       "classification": "test_only",
       "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
     },
@@ -25030,12 +24722,6 @@
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "wrapper": "retryContractDocument",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "saveContractBillTransitions",
       "classification": "test_only",
       "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
     },
