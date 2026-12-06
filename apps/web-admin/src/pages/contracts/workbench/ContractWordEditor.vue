@@ -255,6 +255,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
   font-size: 14pt;
   line-height: 25pt;
+  font-synthesis: weight style;
 }
 
 .word-paper :deep(.tiptap) {
@@ -274,9 +275,9 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   margin: 0 0 12pt;
 }
 .word-paper :deep(h2) {
-  font-family: "Times New Roman", "黑体", "SimHei", "Heiti SC", "STHeiti", sans-serif;
+  font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
   font-size: 14pt;
-  font-weight: 400;
+  font-weight: 700;
   line-height: 25pt;
   text-indent: 2em;
   margin: 0;

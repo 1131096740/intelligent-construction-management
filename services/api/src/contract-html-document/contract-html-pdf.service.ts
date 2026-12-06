@@ -63,8 +63,8 @@ function printDocument(html: string, fontFace: string) {
       font-size: 22pt; line-height: 25pt; text-align: center; text-indent: 0; margin: 0 0 12pt;
     }
     h2 {
-      font-family: "Times New Roman", "黑体", "SimHei", "Heiti SC", "STHeiti", "Contract Chinese", sans-serif;
-      font-size: 14pt; text-indent: 2em;
+      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Contract Chinese", serif;
+      font-size: 14pt; font-weight: 700; text-indent: 2em;
     }
     h3 {
       font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", "Contract Chinese", serif;
@@ -122,10 +122,10 @@ function imageAppendixDocument(title: string, dataUri: string, landscape: boolea
     @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 20mm 20mm 20mm 20mm; }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; }
-    body { display: flex; flex-direction: column; align-items: center; color: #000000; }
+    body { display: flex; flex-direction: column; align-items: center; color: #000000; font-synthesis: weight style; }
     h2 {
-      width: 100%; margin: 0 0 6mm; text-align: center; font-weight: 400; font-size: 14pt; line-height: 25pt;
-      font-family: "Times New Roman", "黑体", "SimHei", "Heiti SC", "STHeiti", "Contract Chinese", sans-serif;
+      width: 100%; margin: 0 0 6mm; text-align: center; font-weight: 700; font-size: 14pt; line-height: 25pt;
+      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Contract Chinese", serif;
     }
     .frame { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
     img { max-width: 100%; max-height: ${landscape ? "155mm" : "240mm"}; object-fit: contain; display: block; }
