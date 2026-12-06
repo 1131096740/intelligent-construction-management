@@ -76,6 +76,7 @@ export function useContractSignedArchive(input: {
   externalBusy: Ref<boolean>; refresh: (completion: ContractSigningCompletion) => void;
 }) {
   const busy = ref(false), hydrating = ref(false), storageBlocked = ref(false), message = ref("");
+  const archiveResettable = ref(false);
   const sealIntent = ref<SealIntent | null>(null), archiveIntent = ref<ArchiveIntent | null>(null), files = ref<SignedFile[]>([]);
   const scope = computed(() => `${input.actor.value ?? ""}:${input.detail.value?.contractVersionId ?? ""}`);
   const context = computed(() => readyContext(input.detail.value, input.actor.value));
@@ -88,7 +89,7 @@ export function useContractSignedArchive(input: {
     scopeEpoch++;
     const sequence = ++hydrateSequence, started = captureScope();
     busy.value = false;
-    sealIntent.value = null; archiveIntent.value = null; files.value = []; message.value = ""; storageBlocked.value = false; hydrating.value = true;
+    sealIntent.value = null; archiveIntent.value = null; files.value = []; message.value = ""; storageBlocked.value = false; archiveResettable.value = false; hydrating.value = true;
     try {
       if (!input.actor.value || !input.detail.value) return;
       const sealRaw = localStorage.getItem(storageKey("seal")), archiveRaw = localStorage.getItem(storageKey("archive"));
@@ -119,6 +120,7 @@ export function useContractSignedArchive(input: {
   const canArchive = computed(() => canSelectFiles.value && files.value.length >= 1 && files.value.length <= 20);
   const canContinueSeal = computed(() => !!sealIntent.value && !archiveIntent.value && !busy.value && !hydrating.value && !storageBlocked.value && !input.externalBusy.value && sealEligible(context.value));
   const canContinueArchive = computed(() => !!archiveIntent.value && !sealIntent.value && !busy.value && !hydrating.value && !storageBlocked.value && !input.externalBusy.value && archiveEligible(context.value));
+  const canClearArchiveIntent = computed(() => !!archiveIntent.value && archiveResettable.value && !busy.value && !hydrating.value && !storageBlocked.value && !input.externalBusy.value);
   function persist(kind: "seal" | "archive", value: SealIntent | ArchiveIntent) {
     if (localStorage.getItem(storageKey(kind))) { storageBlocked.value = true; throw new Error(); }
     localStorage.setItem(storageKey(kind), JSON.stringify(value));
@@ -214,13 +216,42 @@ export function useContractSignedArchive(input: {
       !object(result.result) || !uuid.test(result.result.archiveId) || result.result.contractVersionId !== intent.versionId || result.result.status !== "effective" || !sameStrings(result.result.fileIds, intent.body.fileIds)) {
       message.value = "返回结果与原归档请求尚未核对一致，请保留原请求并查询"; return "mismatch";
     }
-    removeSaved("archive", intent); archiveIntent.value = null; files.value = [];
+    removeSaved("archive", intent); archiveIntent.value = null; archiveResettable.value = false; files.value = [];
     message.value = "双方签章原件已归档，合同已生效"; input.refresh({ actor: intent.actor, versionId: intent.versionId, kind: "archive" }); return "archived";
   }
   async function sendArchive(intent: ArchiveIntent, started: OperationScope) {
     if (!current(started)) return;
-    try { await archiveSignedContractV2(intent.versionId, intent.body, () => current(started)); } catch { /* Recovery reads the original request. */ }
-    if (current(started)) await readArchive(intent, started);
+    let submitError: unknown;
+    try { await archiveSignedContractV2(intent.versionId, intent.body, () => current(started)); } catch (error) { submitError = error; }
+    if (!current(started)) return;
+    const outcome = await readArchive(intent, started);
+    if (!current(started)) return;
+    if (outcome === "unknown" && submitError instanceof CoreFlowApiError && [400, 409].includes(submitError.status)) {
+      archiveResettable.value = true;
+      message.value = submitError.message || "归档请求未通过校验，请核对后重新选择签章 PDF";
+    }
+  }
+  async function clearArchiveIntent() {
+    if (!canClearArchiveIntent.value || !archiveIntent.value) return;
+    const started = captureScope(), intent = JSON.parse(JSON.stringify(archiveIntent.value)) as ArchiveIntent;
+    busy.value = true;
+    try {
+      const outcome = await readArchive(intent, started);
+      if (!current(started) || outcome !== "unknown") return;
+      removeSaved("archive", intent);
+      archiveIntent.value = null;
+      archiveResettable.value = false;
+      files.value = [];
+      message.value = "已清除未落库的归档记录，请重新选择双方签章 PDF";
+    } catch (error) {
+      if (current(started)) {
+        message.value = error instanceof CoreFlowApiError && error.message
+          ? error.message
+          : "暂时无法核对归档状态，请稍后重试";
+      }
+    } finally {
+      if (current(started)) busy.value = false;
+    }
   }
   async function confirmArchive() {
     if (!canArchive.value || !context.value) return;
@@ -283,6 +314,6 @@ export function useContractSignedArchive(input: {
       ? "当前账号权限已变化，已保留原请求和原件，请核对权限后查询" : "暂时无法继续核对原请求，已保留原请求和原件"; }
     finally { if (current(started)) busy.value = false; }
   }
-  return { context, busy, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, locked,
-    confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive };
+  return { context, busy, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, canClearArchiveIntent, locked,
+    confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive, clearArchiveIntent };
 }

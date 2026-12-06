@@ -48,7 +48,7 @@ export const SIMPLE_FORM_KEY = "simpleForm";
 export const NOTION_BILL_KEY = "notionBill";
 export const QUALIFICATION_FILES_KEY = "simpleQualificationFileIds";
 export const SIMPLE_SCAN_FILES_KEY = "richCounterpartySignedFileIds";
-export const SIMPLE_EDITABLE_STATUSES = ["draft", "rejected", "withdrawn"];
+export const SIMPLE_EDITABLE_STATUSES = ["draft"];
 
 const partyFields = [
   "unifiedSocialCreditCode", "legalRepresentative", "authorizedAgentName", "address", "paymentBank", "paymentAccount",
@@ -85,12 +85,12 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     }
     return normalized;
   };
-  const key = source.contractTypeKey;
+  const rawTypeKey = source.contractTypeKey === "generic_contract" ? "generic" : source.contractTypeKey;
   const relationship = source.contractRelationship ?? fallback?.contractRelationship;
   const amount = Object.hasOwn(source, "amountYuan") ? finiteNumber(source.amountYuan) : fallback?.amountYuan;
   return {
     contractName: text("contractName"), contractNo: text("contractNo"),
-    contractTypeKey: isContractHtmlTemplateKey(key) ? key : fallback?.contractTypeKey ?? "generic",
+    contractTypeKey: isContractHtmlTemplateKey(rawTypeKey) ? rawTypeKey : fallback?.contractTypeKey ?? "generic",
     ...(relationship === "in_ledger" || relationship === "upward" || relationship === "affiliate"
       ? { contractRelationship: relationship } : {}),
     partyA: party("partyA"), partyB: party("partyB"),
@@ -123,9 +123,12 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
       bankName: snapshot.bankName ?? snapshot.openingBank, bankAccountNo: snapshot.bankAccountNo ?? snapshot.bankAccount
     };
   };
+  const persistedTypeKey = basics.businessType ?? contract.contractTypeKey;
   const legacy = normalizeSimpleForm({
     contractName: draft.contractName ?? contract.name, contractNo: contract.code ?? contract.temporaryCode,
-    contractTypeKey: version.changeType === "original" ? basics.businessType ?? contract.contractTypeKey : "change_supplement",
+    contractTypeKey: version.changeType === "original"
+      ? (persistedTypeKey === "generic_contract" ? "generic" : persistedTypeKey)
+      : "change_supplement",
     contractRelationship: version.signingSubjectType === "affiliate" || basics.relationship === "outside" ? "affiliate"
       : basics.relationship === "inside" ? "in_ledger" : basics.relationship,
     partyA: legacyParty("party_a", {

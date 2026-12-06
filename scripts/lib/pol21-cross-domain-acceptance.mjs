@@ -168,8 +168,10 @@ export function inspectPol21CrossDomainAcceptance({
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
   const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
-  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355) {
-    const { matchesBaseline, unadmittedGroups } = migrationCount === 355
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 356
+      ? { matchesBaseline: gate353.matchesBaseline356, unadmittedGroups: gate353.unadmittedGroups356 }
+      : migrationCount === 355
       ? { matchesBaseline: gate353.matchesBaseline355, unadmittedGroups: gate353.unadmittedGroups355 }
       : migrationCount === 354
       ? { matchesBaseline: gate353.matchesBaseline354, unadmittedGroups: gate353.unadmittedGroups354 }

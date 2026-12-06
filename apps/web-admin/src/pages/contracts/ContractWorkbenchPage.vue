@@ -145,8 +145,11 @@
           v-model:bill="notionBill"
           :project-id="projectId"
           :projects="projects"
+          :party-a-options="partyAOptions"
           :version-id="id"
           :project-locked="Boolean(route.query.originalContractId && projectId)"
+          :contract-type-locked="Boolean(route.query.originalContractId)"
+          mode="new_contract"
           :files="qualificationFiles"
           :pending="pendingQualifications"
           :disabled="writeBusy"
@@ -249,7 +252,7 @@ import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-work
 const route = useRoute();
 const router = useRouter();
 const {
-  step, id, projectId, form, notionBill, projects, snapshot, wordDirty, savedAt, previousStatus, loading, error, projectError,
+  step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, wordDirty, savedAt, previousStatus, loading, error, projectError,
   operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
   status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
   queueFiles, removeFile, importBill, exportBill, submit
@@ -259,8 +262,10 @@ const steps = [
   { value: 1, label: "填写核心信息与清单" }, { value: 2, label: "生成和编辑正文" }, { value: 3, label: "回传盖章件并审批" }
 ];
 const labels: Record<string, string> = {
-  draft: "草稿", rejected: "已退回", withdrawn: "已撤回", in_approval: "审批中", approved: "已审批",
-  approved_pending_seal: "待盖章", seal_approved_pending_archive: "待归档", effective: "已生效", superseded: "已替代"
+  draft: "草稿", approval_rejected: "审批退回", in_approval: "审批中",
+  approved_pending_seal: "待盖章", in_seal: "用印中", seal_approved_pending_archive: "待归档",
+  pending_archive_confirm: "待确认归档", effective: "已生效", superseded: "已替代",
+  voided: "已作废", abandoned: "已放弃"
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
 const statusLabel = computed(() => labels[status.value] ?? "只读");
@@ -286,7 +291,7 @@ function showStep(value: number) {
 }
 
 function requestImport(file: File) {
-  if (notionBill.value.rows.length || notionBill.value.columns.length > 7) pendingImport.value = file;
+  if (notionBill.value.rows.length > 0 || notionBill.value.columns.some(column => !column.systemKey)) pendingImport.value = file;
   else void importBill(file);
 }
 

@@ -9,7 +9,6 @@ import {
   type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave, type SimpleContractWorkbench
 } from "../../../api/simple-contract-workbench.api";
 import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
-import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { fetchContractCreateCapabilities } from "../../../api/contract-workbench.api";
@@ -108,7 +107,7 @@ async function submitWithCapability(
   return submitRichContractForApproval(versionId, { ...intent, idempotencyKey: idempotencyKey(intent) });
 }
 
-export const editableDraftStates = ["draft", "rejected", "withdrawn"];
+export const editableDraftStates = ["draft"];
 export const contractTypeOptions: Array<{ label: string; value: ContractHtmlTemplateKey }> = [
   { label: "材料采购", value: "material_purchase" }, { label: "设备租赁", value: "equipment_rental" },
   { label: "劳务分包", value: "labor_subcontract" }, { label: "通用合同", value: "generic" },
@@ -136,6 +135,8 @@ export function useSimpleContractWorkbench() {
   const notionBill = ref(emptyNotionBill());
   const snapshot = shallowRef<SimpleContractWorkbench>();
   const projects = ref<Array<{ label: string; value: string }>>([]);
+  const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
+  const partyAOptionsProjectId = ref("");
   const richBody = shallowRef<ContractRichBodyDocument | null>(null);
   const serverStale = ref(false);
   const wordDirty = ref(false);
@@ -153,7 +154,18 @@ export function useSimpleContractWorkbench() {
   const atNewRoute = computed(() => !text(route.params.contractId));
   const editable = computed(() => snapshot.value ? editableDraftStates.includes(snapshot.value.version.status) && snapshot.value.readiness.canSaveDraft : atNewRoute.value && !loading.value);
   const canSave = computed(() => editable.value && Boolean(projectId.value && form.value.contractName.trim()));
-  const hasCore = computed(() => Boolean(projectId.value && form.value.contractName.trim() && form.value.partyA.name.trim() &&
+  const hasValidPartyA = computed(() => {
+    const name = form.value.partyA.name.trim();
+    if (!name) return false;
+    if ((form.value.contractRelationship ?? "in_ledger") !== "in_ledger") return true;
+    if (projectId.value && partyAOptionsProjectId.value === projectId.value) {
+      return partyAOptions.value.some(option =>
+        (!form.value.partyA.companyId || option.companyId === form.value.partyA.companyId) && option.name === name
+      );
+    }
+    return snapshot.value?.readiness.companySelectionValid ?? Boolean(form.value.partyA.companyId);
+  });
+  const hasCore = computed(() => Boolean(projectId.value && form.value.contractName.trim() && hasValidPartyA.value &&
     form.value.partyB.name.trim() && Math.round((form.value.amountYuan ?? 0) * 100) > 0));
   const hasSavedBody = computed(() => Boolean(richBody.value?.html.trim() && !wordDirty.value));
   const status = computed(() => snapshot.value?.version.status ?? "draft");
@@ -245,7 +257,9 @@ export function useSimpleContractWorkbench() {
         if (value.version.id !== expectedVersion || (explicitVersion && !matchesContract(value, routeId))) {
           throw new Error("读取的合同与当前链接不一致，请从合同工作台重新打开");
         }
-        if (["rejected", "withdrawn"].includes(value.version.status)) previousStatus.value = value.version.status;
+        previousStatus.value = value.version.status === "approval_rejected"
+          ? "rejected"
+          : value.lastApprovalOutcome ?? "";
         applySnapshot(value);
         if (editable.value) void loadProjects();
       } else {
@@ -270,39 +284,60 @@ export function useSimpleContractWorkbench() {
   watch(() => [route.params.contractId, route.query.versionId, route.query.projectId, route.query.contractTypeKey,
     route.query.contractType, route.query.originalContractId], () => void load(), { immediate: true });
 
-  async function defaultPartyA() {
+  let partyASequence = 0;
+
+  async function syncPartyAForScope(forceResetDefault = false) {
     const project = projectId.value;
-    const relationship = form.value.contractRelationship;
-    if (!project || !atNewRoute.value || originalContractId.value || loading.value || form.value.partyA.name.trim()) return;
+    const relationship = form.value.contractRelationship ?? "in_ledger";
+    if (!project || loading.value) {
+      partyAOptions.value = [];
+      partyAOptionsProjectId.value = "";
+      return;
+    }
+    const sequence = ++partyASequence;
     let party: { name: string; companyId: string } | undefined;
     try {
       const profile = await fetchProjectOperatingProfile(project);
+      if (sequence !== partyASequence || projectId.value !== project) return;
+      const activeParticipating = profile.participatingCompanies
+        .filter(row => row.status === "active" || row.status === "scheduled_inactive")
+        .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom));
+      partyAOptions.value = activeParticipating.map(row => ({
+        companyId: row.companyEntityId,
+        name: row.companyName,
+        creditCode: row.companyCreditCode ?? null
+      }));
+      partyAOptionsProjectId.value = project;
       if (relationship === "affiliate") {
         const enterprise = profile.constructionEnterprise;
         if (enterprise) party = { name: enterprise.name, companyId: enterprise.businessPartyId };
       } else {
-        const company = profile.participatingCompanies.filter(row => row.status === "active" || row.status === "scheduled_inactive")
-          .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom))[0];
+        const company = activeParticipating[0];
         if (company) party = { name: company.companyName, companyId: company.companyEntityId };
       }
     } catch {
-      // The create endpoint also resolves project signing defaults when party A is omitted.
+      if (sequence !== partyASequence) return;
+      partyAOptions.value = [];
+      partyAOptionsProjectId.value = "";
     }
-    if (!party && relationship !== "affiliate") {
-      const companies = await fetchActiveCompanyEntities().catch(() => []);
-      if (companies.length === 1) party = { name: companies[0].name, companyId: companies[0].id };
-    }
-    if (party && atNewRoute.value && projectId.value === project && form.value.contractRelationship === relationship && !form.value.partyA.name.trim()) {
+    if (!editable.value || projectId.value !== project || (form.value.contractRelationship ?? "in_ledger") !== relationship) return;
+    if (originalContractId.value && !forceResetDefault) return;
+    if (party && (forceResetDefault || !form.value.partyA.name.trim())) {
       form.value.partyA = { ...form.value.partyA, ...party };
     }
   }
 
-  watch([projectId, () => form.value.contractRelationship, loading], () => void defaultPartyA(), { immediate: true });
+  watch([projectId, () => form.value.contractRelationship, loading], () => void syncPartyAForScope(false), { immediate: true });
 
   function changeCreationScope(project: string, relationship = form.value.contractRelationship) {
-    if (!id.value && form.value.partyA.companyId && !originalContractId.value) form.value.partyA = { name: "" };
+    const nextRelationship = relationship ?? "in_ledger";
+    const changed = project !== projectId.value || nextRelationship !== (form.value.contractRelationship ?? "in_ledger");
+    if (changed) {
+      form.value.partyA = { name: "", companyId: null };
+    }
     projectId.value = project;
-    form.value.contractRelationship = relationship;
+    form.value.contractRelationship = nextRelationship;
+    if (changed) void syncPartyAForScope(true);
   }
 
   async function run(kind: NonNullable<typeof operation.value>, action: () => Promise<void>) {
@@ -438,7 +473,7 @@ export function useSimpleContractWorkbench() {
   }
 
   return {
-    step, id, projectId, form, notionBill, projects, snapshot, richBody, wordDirty, savedAt, previousStatus, loading,
+    step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, richBody, wordDirty, savedAt, previousStatus, loading,
     error, projectError, operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
     status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
     queueFiles, removeFile, importBill, exportBill, submit

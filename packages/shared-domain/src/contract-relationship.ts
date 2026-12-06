@@ -20,6 +20,9 @@ export function downstreamContractRelationship(identity: ContractSigningIdentity
       (identity.companyEntityIdSnapshot || identity.companyEntityVersionId)) return "inside";
   if (identity.signingSubjectType === "affiliate" && identity.affiliateAssignmentId &&
       identity.affiliateBusinessPartyVersionId) return "outside";
+  if (identity.signingSubjectType === "upward" &&
+      (identity.companyEntityIdSnapshot || identity.companyEntityVersionId) &&
+      identity.affiliateAssignmentId && identity.affiliateBusinessPartyVersionId) return "upward";
   return "unclassified";
 }
 export function contractRelationshipLabel(value: ContractRelationship): string {

@@ -70,7 +70,10 @@ export function isHistoricalTakeoverLedgerRow(
   if (typeof row.historicalTakeoverFlow === "boolean") {
     return row.historicalTakeoverFlow;
   }
-  if (row.changeType) return row.changeType === "historical_takeover";
+  if (row.changeType) {
+    if (row.changeType === "historical_takeover") return true;
+    return row.source === "historical_takeover" && row.changeType === "original";
+  }
   return row.source === "historical_takeover";
 }
 
@@ -98,6 +101,8 @@ export function historicalTakeoverOperationLabel(
 ) {
   if (row.takeoverRelationMismatch === true) return "检查关联";
   if (row.takeoverStatus === "abandoned") return "查看详情";
+  if (row.takeoverStatus === "pending_finance") return "财务核对";
+  if (row.takeoverStatus === "pending_review") return "主管复核";
   return row.takeoverStatus === "confirmed" || row.takeoverStatus === "voided"
     ? "查看接管"
     : "继续接管";

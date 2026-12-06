@@ -14,7 +14,7 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "abd146abd83decb7d1b3368a1578a89775ea9d910e173ae9ee8ccdfb133b26f4",
+      "sha256": "f66699fa7c9372b42c2290c2da567f00e344c467588a29f9f01b74934624adba",
       "status": "ready",
       "summary": {
         "routeCount": 933
@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "24eaf64a4c704ce96e5282f3f517c9e0b7d46d44f8837d17659b5b1e69e61ee2",
+      "sha256": "2c0431c3fee52ac751f4f4afe65cb40e977d1a38b0ec9bfe3666b3e715fb8d8e",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "d6fcf1ca595c22a5261169cc2fd338700b0dfc255d05985693d574cd4cf46277",
+      "sha256": "65fae493540dfabd866940fa1d0792b186a237d966bfddb9b29686436ce886bf",
       "status": "ready",
       "summary": {
         "registeredActionCount": 393,
@@ -53,7 +53,7 @@
         "totalVueFileCount": 245,
         "parsedVueFileCount": 245,
         "reachableProductionModuleCount": 374,
-        "templateEventDirectiveCount": 1281,
+        "templateEventDirectiveCount": 1283,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 386,
         "candidateProductionMutationConsumerCount": 386,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "b12cb89ae42e7b52ca7e6636dcc9c2a0cbb0766c7c87e9d8a6941107490eed50",
+      "sha256": "9b0b01601e6c4ed07181ff097511e2c668e7a0dff0ceb710d484e7b5d17b59e4",
       "status": "ready",
       "summary": {
         "routeCount": 933,
@@ -2223,7 +2223,6 @@
           "bodyKind": "none",
           "productionConsumers": [
             "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-            "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
             "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
             "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -2941,10 +2940,10 @@
         "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
         "authorizationScope": "guard_metadata_only",
         "authentication": "authenticated",
-        "guardAuthorization": "project_action",
+        "guardAuthorization": "authenticated_only",
         "isPublic": false,
         "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
+        "requiredProjectAction": null,
         "authorizationCombination": null,
         "contractCutoverSurface": true,
         "contractCutoverLegacyWrite": false,
@@ -12233,6 +12232,7 @@
           "bodyKind": "none",
           "productionConsumers": [
             "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
             "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
             "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
             "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
@@ -25248,7 +25248,7 @@
           "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
           "capability": {
             "kind": "server_boolean",
-            "source": "latest.readiness.canSaveDraft",
+            "source": "latest.readiness.canExportBill",
             "serverDerived": true,
             "dominatesTrigger": true
           },

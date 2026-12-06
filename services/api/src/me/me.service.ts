@@ -272,7 +272,26 @@ const LEGACY_APPROVAL_TYPES = [
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const RELEVANT_APPROVAL_TYPES = [...LEGACY_APPROVAL_TYPES, ...SPOT_APPROVAL_TYPES] as const;
 
-const activeTakeoverStatuses = ["draft", "pending_review", "confirmed", "needs_supplement"];
+const activeTakeoverStatuses = [
+  "draft",
+  "pending_finance",
+  "pending_review",
+  "confirmed",
+  "needs_supplement"
+];
+
+function isSimpleTakeoverDraftData(draftData: unknown): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+    typeof simple === "object" &&
+    !Array.isArray(simple) &&
+    (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
+}
 
 type ApprovalInstanceForWorkItem = {
   id: string;
@@ -637,7 +656,7 @@ export class MeService {
         id: "historical_balance_missing",
         title: "历史余额未确认",
         count: await this.countTakeovers(balanceProjects, {
-          takeoverStatus: { in: activeTakeoverStatuses },
+          takeoverStatus: "confirmed",
           historicalBalanceConfirmedAt: null
         }),
         description: "历史已付、待付或占用余额未确认，付款容量还不能放心使用。",
@@ -693,22 +712,22 @@ export class MeService {
     const blocked = [
       ...(await this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.create", "contract.archive.confirm", "payment.create"]),
-        activeTakeoverStatuses.filter((status) => status !== "draft"),
+        ["confirmed"],
         projectNameById,
         "历史余额未确认",
         "确认余额后付款容量才可信",
         "danger",
         {
-          OR: [
-            { takeoverStatus: { not: "confirmed" } },
-            { historicalBalanceConfirmedAt: null }
-          ]
+          historicalBalanceConfirmedAt: null
         }
       )),
       ...contractLifecycleItems.blocked
     ];
 
-    const started = await this.approvalWorkItems(scopes, userId, "started", evaluatedAt);
+    const started = [
+      ...(await this.approvalWorkItems(scopes, userId, "started", evaluatedAt)),
+      ...(await this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById))
+    ];
     const handledByMe = await this.handledApprovalWorkItems(scopes, userId);
 
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
@@ -814,7 +833,9 @@ export class MeService {
         projectNameById,
         "补录历史合同",
         "补齐资料后提交复核",
-        "primary"
+        "primary",
+        {},
+        { ownerUserIdForSimpleTakeover: userId }
       )),
       ...(await this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.takeover.payment_evidence.upload"]),
@@ -826,7 +847,8 @@ export class MeService {
         {},
         {
           idPrefix: "takeover-payment-evidence",
-          requiresMissingHistoricalPaymentVoucher: true
+          requiresMissingHistoricalPaymentVoucher: true,
+          excludeSimpleTakeover: true
         }
       )),
       ...(await this.contractTakeoverWorkItems(
@@ -1447,7 +1469,7 @@ export class MeService {
           [workItemNoticeAt]: takeover.updatedAt,
           stayedText: this.stayedText(takeover.updatedAt),
           nextAction: "继续补录后提交复核",
-          targetPath: "/历史合同接管",
+          targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
           tone: "default" as const,
           updatedAt: takeover.updatedAt
         };
@@ -1744,6 +1766,8 @@ export class MeService {
     options: {
       idPrefix?: string;
       requiresMissingHistoricalPaymentVoucher?: boolean;
+      ownerUserIdForSimpleTakeover?: string;
+      excludeSimpleTakeover?: boolean;
     } = {}
   ): Promise<WorkItem[]> {
     if (!projectIds.length) {
@@ -1763,6 +1787,7 @@ export class MeService {
         projectId: true,
         contractId: true,
         contractVersionId: true,
+        createdByUserId: true,
         historicalApprovalPendingPaymentCents: true,
         historicalApprovedPendingPaymentCents: true,
         historicalPaidCents: true,
@@ -1774,28 +1799,50 @@ export class MeService {
         updatedAt: true
       }
     });
+    const versions = takeovers.length
+      ? await this.prisma.contractVersion.findMany({
+          where: { id: { in: [...new Set(takeovers.map((item) => item.contractVersionId))] } },
+          select: {
+            id: true,
+            amountCents: true,
+            signingSubjectType: true,
+            companyEntityIdSnapshot: true,
+            companyEntityVersionId: true,
+            affiliateAssignmentId: true,
+            affiliateBusinessPartyVersionId: true,
+            draftData: true
+          }
+        })
+      : [];
+    const versionById = new Map(versions.map((version) => [version.id, version]));
+    const scopedTakeovers = takeovers.filter((takeover) => {
+      const version = versionById.get(takeover.contractVersionId);
+      const isSimple = isSimpleTakeoverDraftData(version?.draftData);
+      if (options.excludeSimpleTakeover && isSimple) {
+        return false;
+      }
+      if (
+        options.ownerUserIdForSimpleTakeover &&
+        isSimple &&
+        takeover.createdByUserId !== options.ownerUserIdForSimpleTakeover
+      ) {
+        return false;
+      }
+      return true;
+    });
     const missingVoucherTakeoverIds = options.requiresMissingHistoricalPaymentVoucher
-      ? await this.missingHistoricalPaymentVoucherTakeoverIds(takeovers)
+      ? await this.missingHistoricalPaymentVoucherTakeoverIds(scopedTakeovers)
       : null;
     const visibleTakeovers = missingVoucherTakeoverIds
-      ? takeovers.filter((takeover) => missingVoucherTakeoverIds.has(takeover.id))
-      : takeovers;
-    const [contracts, versions] = await Promise.all([
-      visibleTakeovers.length
-        ? this.prisma.contract.findMany({
-            where: { id: { in: [...new Set(visibleTakeovers.map((item) => item.contractId))] } },
-            select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true }
-          })
-        : Promise.resolve([]),
-      visibleTakeovers.length
-        ? this.prisma.contractVersion.findMany({
-            where: { id: { in: [...new Set(visibleTakeovers.map((item) => item.contractVersionId))] } },
-            select: { id: true, amountCents: true, signingSubjectType: true }
-          })
-        : Promise.resolve([])
-    ]);
+      ? scopedTakeovers.filter((takeover) => missingVoucherTakeoverIds.has(takeover.id))
+      : scopedTakeovers;
+    const contracts = visibleTakeovers.length
+      ? await this.prisma.contract.findMany({
+          where: { id: { in: [...new Set(visibleTakeovers.map((item) => item.contractId))] } },
+          select: { id: true, code: true, temporaryCode: true, name: true, counterparty: true }
+        })
+      : [];
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
-    const versionById = new Map(versions.map((version) => [version.id, version]));
 
     return visibleTakeovers.map((takeover) => {
       const contract = contractById.get(takeover.contractId);
@@ -1808,6 +1855,9 @@ export class MeService {
       return {
         id: `${options.idPrefix ?? "takeover"}:${takeover.id}`,
         type: tone === "danger" ? "blocker" : "contract_takeover",
+        projectId: takeover.projectId,
+        businessType: "contract_takeover",
+        businessId: takeover.id,
         contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
         title: contract?.name ?? "历史合同接管",
         projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
@@ -1819,6 +1869,88 @@ export class MeService {
         nextAction: resolvedNextAction,
         targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
         tone
+      };
+    });
+  }
+
+  private async startedContractTakeoverWorkItems(
+    userId: string,
+    projectIds: string[],
+    projectNameById: ReadonlyMap<string, string>
+  ): Promise<WorkItem[]> {
+    if (!projectIds.length || typeof this.prisma.contractTakeover?.findMany !== "function") {
+      return [];
+    }
+    const takeovers = await this.prisma.contractTakeover.findMany({
+      where: {
+        projectId: { in: projectIds },
+        createdByUserId: userId,
+        takeoverStatus: { in: ["pending_finance", "pending_review"] }
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        projectId: true,
+        contractId: true,
+        contractVersionId: true,
+        takeoverStatus: true,
+        historicalBalanceConfirmedAt: true,
+        updatedAt: true
+      }
+    });
+    if (!takeovers.length) return [];
+    const [contracts, versions] = await Promise.all([
+      typeof this.prisma.contract?.findMany === "function"
+        ? this.prisma.contract.findMany({
+            where: { id: { in: [...new Set(takeovers.map((item) => item.contractId))] } },
+            select: { id: true, code: true, temporaryCode: true, name: true }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.contractVersion?.findMany === "function"
+        ? this.prisma.contractVersion.findMany({
+            where: { id: { in: [...new Set(takeovers.map((item) => item.contractVersionId))] } },
+            select: {
+              id: true,
+              amountCents: true,
+              signingSubjectType: true,
+              companyEntityIdSnapshot: true,
+              companyEntityVersionId: true,
+              affiliateAssignmentId: true,
+              affiliateBusinessPartyVersionId: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+    const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const versionById = new Map(versions.map((version) => [version.id, version]));
+
+    return takeovers.map((takeover) => {
+      const contract = contractById.get(takeover.contractId);
+      const version = versionById.get(takeover.contractVersionId);
+      const isPendingFinance = takeover.takeoverStatus === "pending_finance";
+      return {
+        id: `takeover-started:${takeover.id}`,
+        type: "contract_takeover",
+        projectId: takeover.projectId,
+        businessType: "contract_takeover",
+        businessId: takeover.id,
+        contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
+        title: contract?.name ?? "历史合同接管",
+        projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
+        businessCode: contract?.code ?? contract?.temporaryCode ?? takeover.contractId,
+        amountText: this.amountText(version?.amountCents ?? 0n),
+        currentNode: isPendingFinance ? "待财务核对" : "待主管复核",
+        [workItemNoticeAt]: takeover.updatedAt,
+        stayedText: this.stayedText(takeover.updatedAt),
+        nextAction: isPendingFinance
+          ? "等待财务核对期初金额"
+          : takeover.historicalBalanceConfirmedAt
+            ? "财务已核，等待合同部主管复核归档"
+            : "等待合同部主管复核归档",
+        targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeover.id)}`,
+        tone: isPendingFinance ? "primary" : "warning",
+        canHandle: false
       };
     });
   }
@@ -1884,7 +2016,7 @@ export class MeService {
       return [];
     }
     const versionIds = [...new Set(assigned.map((takeover) => takeover.contractVersionId))];
-    const [settlementCounts, paymentCounts, contracts] = await Promise.all([
+    const [settlementCounts, paymentCounts, contracts, versions] = await Promise.all([
       this.prisma.settlement.groupBy({
         by: ["contractVersionId"],
         where: {
@@ -1901,7 +2033,20 @@ export class MeService {
       this.prisma.contract.findMany({
         where: { id: { in: [...new Set(assigned.map((takeover) => takeover.contractId))] } },
         select: { id: true, code: true, temporaryCode: true, name: true }
-      })
+      }),
+      typeof this.prisma.contractVersion?.findMany === "function"
+        ? this.prisma.contractVersion.findMany({
+            where: { id: { in: versionIds } },
+            select: {
+              id: true,
+              signingSubjectType: true,
+              companyEntityIdSnapshot: true,
+              companyEntityVersionId: true,
+              affiliateAssignmentId: true,
+              affiliateBusinessPartyVersionId: true
+            }
+          })
+        : Promise.resolve([])
     ]);
     const settlementCountByVersion = new Map(
       settlementCounts.map((row) => [row.contractVersionId, row._count._all])
@@ -1910,16 +2055,19 @@ export class MeService {
       paymentCounts.map((row) => [row.contractVersionId, row._count._all])
     );
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const versionById = new Map(versions.map((version) => [version.id, version]));
     const items: WorkItem[] = [];
     for (const takeover of assigned) {
       const duty = dutiesByTakeover.get(takeover.id)!;
       const settlementCount = settlementCountByVersion.get(takeover.contractVersionId) ?? 0;
       const paymentCount = paymentCountByVersion.get(takeover.contractVersionId) ?? 0;
+      const version = versionById.get(takeover.contractVersionId);
       if (duty === "contract" && settlementCount === 0) {
         items.push(this.takeoverContinuationItem(
           takeover,
           duty,
           contractById,
+          version,
           projectNameById,
           "继续办理新结算",
           "接管已确认，可按新分工发起后续结算"
@@ -1929,6 +2077,7 @@ export class MeService {
           takeover,
           duty,
           contractById,
+          version,
           projectNameById,
           "登记后续付款",
           "已有接管后结算，请按实际资金办理付款"
@@ -1950,6 +2099,15 @@ export class MeService {
       string,
       { id: string; code: string | null; temporaryCode: string | null; name: string }
     >,
+    version:
+      | {
+          signingSubjectType?: string | null;
+          companyEntityIdSnapshot?: string | null;
+          companyEntityVersionId?: string | null;
+          affiliateAssignmentId?: string | null;
+          affiliateBusinessPartyVersionId?: string | null;
+        }
+      | undefined,
     projectNameById: ReadonlyMap<string, string>,
     currentNode: string,
     nextAction: string
@@ -1960,6 +2118,10 @@ export class MeService {
     return {
       id: `takeover-continuation:${takeover.id}:${duty}`,
       type: "contract_takeover",
+      projectId: takeover.projectId,
+      businessType: "contract_takeover",
+      businessId: takeover.id,
+      contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version ?? {})],
       title: contract?.name ?? "历史合同接管",
       projectName: projectNameById.get(takeover.projectId) ?? takeover.projectId,
       businessCode: code,
@@ -1971,7 +2133,7 @@ export class MeService {
       targetPath:
         duty === "finance"
           ? `/付款工作台?project=${encodeURIComponent(takeover.projectId)}&contract=${encodeURIComponent(takeover.contractId)}`
-          : `/结算工作台/新建?project=${encodeURIComponent(takeover.projectId)}&contract=${encodeURIComponent(takeover.contractId)}`,
+          : `/结算工作台/已签登记?projectId=${encodeURIComponent(takeover.projectId)}&contractId=${encodeURIComponent(takeover.contractId)}`,
       tone: "primary"
     };
   }

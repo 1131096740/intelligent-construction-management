@@ -66,6 +66,7 @@ import {
 } from "../money/decimal-money";
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
+  historicalAdvancePaymentBasis,
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "./contract-takeover-balance";
@@ -2376,9 +2377,11 @@ export class PaymentReadService {
     historicalBalance: Awaited<ReturnType<PaymentReadService["confirmedHistoricalBalanceForContract"]>>
   ): bigint {
     if (!historicalBalance) return 0n;
-    const advanceUnrecoveredCents =
-      (historicalBalance.advancePaidCents ?? 0n) -
-      (historicalBalance.advanceDeductedCents ?? 0n);
+    const advanceOutsidePaidCents = historicalAdvancePaymentBasis({
+      takeoverLevel: historicalBalance.takeoverLevel,
+      historicalAdvancePaidCents: historicalBalance.advancePaidCents ?? 0n,
+      historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents ?? 0n
+    }).advanceOutsidePaidTotalCents;
     const retentionUnreleasedCents =
       (historicalBalance.retentionWithheldCents ?? 0n) -
       (historicalBalance.retentionReleasedCents ?? 0n);
@@ -2386,7 +2389,7 @@ export class PaymentReadService {
       (historicalBalance.approvalPendingPaymentCents ?? 0n) +
       (historicalBalance.approvedPendingPaymentCents ?? 0n) +
       (historicalBalance.proxyPaidCents ?? 0n) +
-      (advanceUnrecoveredCents > 0n ? advanceUnrecoveredCents : 0n) +
+      advanceOutsidePaidCents +
       (retentionUnreleasedCents > 0n ? retentionUnreleasedCents : 0n) +
       (historicalBalance.otherConfirmedOccupancyCents ?? 0n);
   }

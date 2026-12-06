@@ -3632,7 +3632,7 @@ export class ContractService {
       throw new ConflictException("新版合同请使用当前轮次的盖章确认入口");
     }
     if (governed?.contractGovernanceVersion === 1) {
-      throw new Error("受治理合同请使用用章确认入口");
+      throw new ConflictException("受治理合同请使用用章确认入口");
     }
     return this.updateVersionStatus({
       contractVersionId,
@@ -3656,11 +3656,11 @@ export class ContractService {
       throw new BadRequestException("新合同请在双方最终版中确认归档，不能使用旧归档入口");
     }
     if (!input.confirmationPassword?.trim()) {
-      throw new Error("确认合同归档需要当前登录密码");
+      throw new BadRequestException("确认合同归档需要当前登录密码");
     }
 
     if (!this.auth) {
-      throw new Error("当前密码校验服务暂不可用，请稍后重试或联系管理员");
+      throw new ConflictException("当前密码校验服务暂不可用，请稍后重试或联系管理员");
     }
 
     await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
@@ -3671,7 +3671,7 @@ export class ContractService {
         where: { id: contractVersionId }
       });
       if (!target) {
-        throw new Error("未找到合同版本，请刷新合同台账后重试");
+        throw new BadRequestException("未找到合同版本，请刷新合同台账后重试");
       }
       if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
         await tx.$queryRaw(Prisma.sql`
@@ -3679,10 +3679,10 @@ export class ContractService {
         `);
       }
       const version = await tx.contractVersion.findUnique({ where: { id: contractVersionId } });
-      if (!version) throw new Error("未找到合同版本，请刷新合同台账后重试");
+      if (!version) throw new BadRequestException("未找到合同版本，请刷新合同台账后重试");
 
       if (version.status !== "pending_archive_confirm") {
-        throw new Error("当前合同版本尚不能确认归档，请先完成用印并上传已签署合同归档文件");
+        throw new ConflictException("当前合同版本尚不能确认归档，请先完成用印并上传已签署合同归档文件");
       }
 
       const archiveFile = await tx.contractArchiveFile.findFirst({
@@ -3693,11 +3693,11 @@ export class ContractService {
       });
 
       if (!archiveFile) {
-        throw new Error("未找到待确认的合同归档文件，请刷新后重试");
+        throw new BadRequestException("未找到待确认的合同归档文件，请刷新后重试");
       }
 
       if (archiveFile.status !== "pending_confirm") {
-        throw new Error("该合同归档文件已处理，不能重复确认");
+        throw new ConflictException("该合同归档文件已处理，不能重复确认");
       }
 
       await this.assertStructuredSettlementPaymentStage(
@@ -3912,7 +3912,7 @@ export class ContractService {
     input: GenerateContractPdfArchiveDto = {}
   ) {
     if (!this.files) {
-      throw new Error("合同归档 PDF 服务暂不可用，请稍后重试或联系管理员");
+      throw new ConflictException("合同归档 PDF 服务暂不可用，请稍后重试或联系管理员");
     }
 
     const templateKey = input.templateKey ?? "contract_archive";
@@ -3923,17 +3923,17 @@ export class ContractService {
       });
 
       if (!version) {
-        throw new Error("未找到合同版本，请刷新合同台账后重试");
+        throw new BadRequestException("未找到合同版本，请刷新合同台账后重试");
       }
 
       if (version.status !== "effective") {
-        throw new Error("当前合同版本尚未生效，暂不能生成归档 PDF");
+        throw new ConflictException("当前合同版本尚未生效，暂不能生成归档 PDF");
       }
 
       const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
 
       if (!contract) {
-        throw new Error("未找到合同主数据，请刷新合同台账后重试");
+        throw new BadRequestException("未找到合同主数据，请刷新合同台账后重试");
       }
 
       const existingPdf = await tx.pdfDocument.findFirst({
@@ -3945,7 +3945,7 @@ export class ContractService {
       });
 
       if (existingPdf) {
-        throw new Error("合同归档 PDF 已生成，请勿重复生成");
+        throw new ConflictException("合同归档 PDF 已生成，请勿重复生成");
       }
 
       return { contract, version };

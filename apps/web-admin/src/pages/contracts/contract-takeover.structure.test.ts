@@ -50,4 +50,16 @@ describe("historical takeover two-step workbench structure", () => {
     expect(taxPanel).toContain('watch(isDirty, (dirty) => emit("dirty-change", dirty)');
     expect(taxPanel).toContain("已保留当前填写内容");
   });
+
+  it("wires reactive route/bill/partyA linkages, unlocked contract type, decoupled export, and scan validation", () => {
+    expect(page).toContain(':contract-type-locked="false"');
+    expect(page).toContain(':bill-export-disabled="false"');
+    expect(page).toContain(':party-a-options="partyAOptions"');
+    expect(page).toContain("watch(() => route.query.takeoverId");
+    expect(page).toContain("watch(notionBill");
+    expect(page).toContain("fetchProjectOperatingProfile");
+    expect(page).toContain("Math.round((form.value.amountYuan ?? 0) * 100) > 0");
+    expect(page).toContain("ALLOWED_SCAN_PATTERN");
+    expect(page).not.toContain('operationAllowed = latest.readiness.canSaveDraft;\n  if (!operationAllowed) throw new Error("当前历史合同不可从工作台导出清单');
+  });
 });

@@ -783,7 +783,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       })).status
     ).toBe(201);
 
-    const approved = await api<{ takeover: { takeoverStatus: string }; version: { status: string } }>(
+    const approved = await api<{ takeover: { takeoverStatus: string }; version: { status: string }; form: { partyA: { name: string } } }>(
       "contract_director",
       `/contract-takeovers/simple/${takeoverId}/approve-review`,
       "POST"
@@ -791,5 +791,273 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(approved.status).toBe(201);
     expect(approved.body.takeover.takeoverStatus).toBe("confirmed");
     expect(approved.body.version.status).toBe("effective");
+    expect(approved.body.form.partyA.name).toContain("云南建工合成施工企业-");
+  }, 60_000);
+
+  it("支持无票(none)+0%税率+4位单价(v2清单)、通用合同直付期初与超付拆分、以及启用经营账项目归档", async () => {
+    const suffix = randomUUID().slice(0, 6).toUpperCase();
+
+    // A. 边界拦截校验（upward / change_supplement / 税率>100% / 通用合同非零已结 / 重复合同号）
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId,
+        form: { contractName: `上游拦截-${suffix}`, contractRelationship: "upward", contractTypeKey: "material_purchase" }
+      })).status
+    ).toBe(400);
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId,
+        form: { contractName: `补充协议拦截-${suffix}`, contractRelationship: "in_ledger", contractTypeKey: "change_supplement" }
+      })).status
+    ).toBe(400);
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId,
+        form: { contractName: `超界税率拦截-${suffix}`, taxRatePercent: "120", contractTypeKey: "material_purchase" }
+      })).status
+    ).toBe(400);
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId,
+        form: { contractName: `通用合同非零已结拦截-${suffix}`, contractTypeKey: "generic", amountYuan: 10000 },
+        historicalSettledYuan: 1000
+      })).status
+    ).toBe(400);
+
+    // B. 无票(none) + 0% 税率 + 4 位单价 + 结算超付 (settled=200, paid=500) + 经营账项目归档
+    const opProject = await prisma.project.create({
+      data: {
+        code: `SIMP-OP-${suffix}`,
+        name: `极简接管经营账项目-${suffix}`
+      }
+    });
+    for (const role of ALL_ROLES) {
+      await prisma.projectRosterMember.create({ data: { projectId: opProject.id, userId: actors[role].id } });
+    }
+    const opPartyCe = await prisma.businessParty.create({
+      data: {
+        name: `经营账施工企业-${suffix}`,
+        normalizedName: `经营账施工企业-${suffix}`,
+        unifiedSocialCreditCode: `91530100OP${suffix}1`,
+        createdByUserId: actors.contract_staff.id
+      }
+    });
+    const opPartyCeVer = await prisma.businessPartyVersion.create({
+      data: {
+        businessPartyId: opPartyCe.id,
+        versionNo: 1,
+        createdByUserId: actors.contract_staff.id,
+        snapshot: { name: opPartyCe.name, unifiedSocialCreditCode: opPartyCe.unifiedSocialCreditCode }
+      }
+    });
+    await prisma.projectAffiliateAssignment.create({
+      data: {
+        projectId: opProject.id,
+        businessPartyId: opPartyCe.id,
+        businessPartyVersionId: opPartyCeVer.id,
+        affiliateNameSnapshot: opPartyCe.name,
+        affiliateCreditCodeSnapshot: opPartyCe.unifiedSocialCreditCode!,
+        effectiveFrom: new Date("2025-01-01T00:00:00.000Z"),
+        changeReason: "E2E 经营账施工企业",
+        assignedByUserId: actors.contract_staff.id
+      }
+    });
+    const companyRow = await prisma.companyEntity.findUniqueOrThrow({ where: { id: companyEntityId } });
+    const companyVer = await prisma.companyEntityVersion.findUniqueOrThrow({
+      where: { companyEntityId_versionNo: { companyEntityId, versionNo: companyRow.currentVersionNo } }
+    });
+    await prisma.projectParticipatingCompany.create({
+      data: {
+        projectId: opProject.id,
+        companyEntityId,
+        companyEntityVersionId: companyVer.id,
+        companyNameSnapshot: companyRow.name,
+        companyCreditCodeSnapshot: companyRow.unifiedSocialCreditCode!,
+        effectiveFrom: new Date("2025-01-01T00:00:00.000Z"),
+        changeReason: "E2E 经营账参与公司",
+        addedByUserId: actors.contract_staff.id
+      }
+    });
+    await prisma.project.update({
+      where: { id: opProject.id },
+      data: { operatingLedgerEffectiveDate: new Date("2025-01-01T00:00:00.000Z") }
+    });
+    const vendorParty = await prisma.businessParty.create({
+      data: {
+        name: `经营账受控供应商-${suffix}`,
+        normalizedName: `经营账受控供应商-${suffix}`,
+        unifiedSocialCreditCode: `91530100VD${suffix}1`,
+        createdByUserId: actors.contract_staff.id
+      }
+    });
+    const vendorPartyVer = await prisma.businessPartyVersion.create({
+      data: {
+        businessPartyId: vendorParty.id,
+        versionNo: 1,
+        createdByUserId: actors.contract_staff.id,
+        snapshot: { name: vendorParty.name, unifiedSocialCreditCode: vendorParty.unifiedSocialCreditCode }
+      }
+    });
+
+    const dupCode = `HT-OP-${suffix}`;
+    const createdOp = await api<{ takeover: { id: string; contractVersionId: string } }>(
+      "contract_staff",
+      "/contract-takeovers/simple",
+      "POST",
+      {
+        projectId: opProject.id,
+        form: {
+          contractName: `经营账无票零税合同-${suffix}`,
+          contractNo: dupCode,
+          contractTypeKey: "material_purchase",
+          contractRelationship: "in_ledger",
+          partyA: { companyId: companyEntityId, name: companyRow.name },
+          partyB: { companyId: vendorParty.id, name: vendorParty.name },
+          amountYuan: 1234.56,
+          taxRatePercent: "0",
+          invoiceType: "无票",
+          signDate: "2025-06-01"
+        },
+        notionBill: {
+          columns: [
+            { id: "name", name: "名称", type: "text", systemKey: "name", locked: true },
+            { id: "unit", name: "单位", type: "text", systemKey: "unit", locked: true },
+            { id: "quantity", name: "数量", type: "number", systemKey: "quantity", locked: true },
+            { id: "taxRate", name: "税率(%)", type: "number", systemKey: "taxRate", locked: true },
+            { id: "unitPriceInclTax", name: "含税单价(元)", type: "number", systemKey: "unitPriceInclTax", locked: true },
+            { id: "amountInclTax", name: "含税合价(元)", type: "number", systemKey: "amountInclTax", locked: true }
+          ],
+          rows: [
+            {
+              id: "row-zero-tax",
+              cells: { name: "免税砂石", unit: "吨", quantity: 100, taxRate: 0, unitPriceInclTax: 12.3456, amountInclTax: 1234.56 }
+            }
+          ]
+        }
+      }
+    );
+    expect(createdOp.status).toBe(201);
+    const opTakeoverId = createdOp.body.takeover.id;
+
+    // 重复 temporaryCode 应返回 400 而非 500
+    expect(
+      (await api("contract_staff", "/contract-takeovers/simple", "POST", {
+        projectId: opProject.id,
+        form: { contractName: `重复编号草稿-${suffix}`, contractNo: dupCode, contractTypeKey: "material_purchase" }
+      })).status
+    ).toBe(400);
+
+    const pdfBytes = await makeSamplePdfBytes(`OP-${suffix}`);
+    const scanForm = new FormData();
+    scanForm.append("file", new Blob([pdfBytes], { type: "application/pdf" }), `op-${suffix}.pdf`);
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${opTakeoverId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: scanForm
+      })).status
+    ).toBe(201);
+
+    expect((await api("contract_staff", `/contract-takeovers/simple/${opTakeoverId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_staff", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 200,
+        historicalPaidYuan: 500
+      })).status
+    ).toBe(201);
+
+    const approvedOp = await api<{ takeover: { takeoverStatus: string; historicalPaidYuan: number; historicalSettledYuan: number } }>(
+      "contract_director",
+      `/contract-takeovers/simple/${opTakeoverId}/approve-review`,
+      "POST"
+    );
+    if (approvedOp.status !== 201) {
+      throw new Error(`operating ledger approveReview failed: ${approvedOp.status} ${JSON.stringify(approvedOp.body)}`);
+    }
+    expect(approvedOp.body.takeover).toMatchObject({
+      takeoverStatus: "confirmed",
+      historicalSettledYuan: 200,
+      historicalPaidYuan: 500
+    });
+
+    const opTakeoverRow = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: opTakeoverId } });
+    expect(opTakeoverRow.historicalSettledCents).toBe(20000n);
+    expect(opTakeoverRow.historicalPaidCents).toBe(20000n);
+    expect(opTakeoverRow.historicalAdvancePaidCents).toBe(30000n);
+
+    const partyB = await prisma.contractPartySnapshot.findUniqueOrThrow({
+      where: {
+        contractVersionId_roleKey_displayOrder: {
+          contractVersionId: createdOp.body.takeover.contractVersionId,
+          roleKey: "party_b",
+          displayOrder: 0
+        }
+      }
+    });
+    expect(partyB.businessPartyVersionId).toBe(vendorPartyVer.id);
+
+    const settlementEv = await prisma.contractTakeoverSettlementEvidence.findFirst({
+      where: { takeoverId: opTakeoverId }
+    });
+    expect(settlementEv).toBeTruthy();
+
+    const opBill = await prisma.contractBill.findFirst({
+      where: { contractVersionId: createdOp.body.takeover.contractVersionId }
+    });
+    expect(opBill?.numericProtocolVersion).toBe(2);
+    const billRow = opBill
+      ? await prisma.contractBillRow.findFirst({ where: { contractBillId: opBill.id } })
+      : null;
+    expect(billRow?.numericProtocolVersion).toBe(2);
+    expect(billRow?.taxRate?.toString()).toBe("0");
+    expect(billRow?.unitPrice?.toString()).toBe("12.3456");
+    expect(billRow?.pricingFactStatus).toBe("confirmed");
+
+    // C. 通用合同（generic_contract）直付期初已付只记 historicalPaidCents，不建 historical_advance 余额账户
+    const createdGeneric = await api<{ takeover: { id: string } }>(
+      "contract_staff",
+      "/contract-takeovers/simple",
+      "POST",
+      {
+        projectId,
+        form: {
+          contractName: `历史通用合同-${suffix}`,
+          contractNo: `HT-GEN-${suffix}`,
+          contractTypeKey: "generic",
+          contractRelationship: "in_ledger",
+          partyA: { companyId: companyEntityId, name: companyRow.name },
+          partyB: { name: "通用服务乙方" },
+          amountYuan: 10000,
+          taxRatePercent: "6",
+          invoiceType: "vat_general",
+          signDate: "2025-07-01"
+        }
+      }
+    );
+    expect(createdGeneric.status).toBe(201);
+    const genId = createdGeneric.body.takeover.id;
+    const genScanForm = new FormData();
+    genScanForm.append("file", new Blob([await makeSamplePdfBytes(`GEN-${suffix}`)], { type: "application/pdf" }), `gen-${suffix}.pdf`);
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${genId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: genScanForm
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${genId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_staff", `/contract-takeovers/simple/${genId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 0,
+        historicalPaidYuan: 4000
+      })).status
+    ).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${genId}/approve-review`, "POST")).status).toBe(201);
+
+    const genRow = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: genId } });
+    expect(genRow.historicalSettledCents).toBe(0n);
+    expect(genRow.historicalPaidCents).toBe(400000n);
+    expect(genRow.historicalAdvancePaidCents).toBe(0n);
+    expect(await prisma.contractTakeoverBalanceAccount.count({ where: { takeoverId: genId } })).toBe(0);
   }, 60_000);
 });

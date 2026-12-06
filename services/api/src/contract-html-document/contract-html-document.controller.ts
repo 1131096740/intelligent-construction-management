@@ -38,7 +38,6 @@ export class ContractHtmlDocumentController {
   constructor(private readonly documents: ContractHtmlDocumentService) {}
 
   @Get(":contractVersionId/rich-body")
-  @RequireProjectRole("contract.create")
   @Header("Cache-Control", "no-store")
   getRichBody(@Param("contractVersionId", ParseUUIDPipe) id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.documents.get(id, user.id);

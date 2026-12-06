@@ -3729,4 +3729,261 @@ describe("ContractReadService", () => {
       }
     });
   });
+
+  describe("cross-flow contract read regressions (P0-7, P1-1, P1-5, P2-7)", () => {
+    it("projects simple historical takeover (changeType original) without mismatch and maps pending_finance (P0-7)", () => {
+      const service = new ContractReadService({} as never) as unknown as {
+        contractTakeoverLedgerProjection(
+          contract: { id: string; projectId: string; source?: string | null },
+          version: { id: string; contractId: string; changeType?: string | null },
+          takeover: {
+            id: string;
+            contractVersionId: string;
+            contractId: string;
+            projectId: string;
+            takeoverStatus: string;
+          } | undefined,
+          canReadTakeover: boolean
+        ): Record<string, unknown>;
+      };
+      const projection = service.contractTakeoverLedgerProjection(
+        { id: "c-simple-1", projectId: "p-1", source: "historical_takeover" },
+        { id: "v-simple-1", contractId: "c-simple-1", changeType: "original" },
+        {
+          id: "tk-simple-1",
+          contractVersionId: "v-simple-1",
+          contractId: "c-simple-1",
+          projectId: "p-1",
+          takeoverStatus: "pending_finance"
+        },
+        true
+      );
+      expect(projection).toEqual(
+        expect.objectContaining({
+          historicalTakeoverFlow: true,
+          takeoverRelationMismatch: false,
+          takeoverId: "tk-simple-1",
+          takeoverStatus: "pending_finance",
+          currentNode: "待财务核对",
+          pendingOwner: "财务部",
+          nextAction: "财务核对"
+        })
+      );
+    });
+
+    it("excludes opening historical_takeover settlement from system settlement totals and renders invoiceType none as 无票 (P1-1 & P2-7)", async () => {
+      const confirmedAt = new Date("2026-06-01T00:00:00.000Z");
+      const prisma = {
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "contract-his-1",
+            projectId: "project-1",
+            code: "HT-HIS-P11",
+            temporaryCode: null,
+            name: "历史无票结算合同",
+            counterparty: "测试乙方",
+            contractTypeKey: "material_purchase",
+            source: "historical_takeover",
+            ownerUserId: "u-owner",
+            updatedAt: new Date("2026-07-02T00:00:00.000Z")
+          })
+        },
+        project: {
+          findUnique: jest.fn().mockResolvedValue({ id: "project-1", name: "一号项目" })
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-1",
+              contractId: "contract-his-1",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              amountCents: 100_000_000n,
+              pricingNature: "fixed_total",
+              amountLimitType: "fixed",
+              invoiceType: "none",
+              defaultTaxRatePercent: new Prisma.Decimal("0"),
+              taxFactStatus: "confirmed",
+              taxFactRevision: 1,
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "co-1",
+              companyEntityNameSnapshot: "建工一公司",
+              updatedAt: new Date("2026-07-02T00:00:00.000Z")
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "terms-1",
+            versionNo: 1,
+            status: "effective"
+          })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "settlement-open",
+              code: "HT-OPEN-tk1",
+              periodLabel: "历史期初",
+              status: "effective",
+              amountCents: 20_000_000n,
+              payableAmountCents: 20_000_000n,
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-1",
+              updatedAt: confirmedAt
+            },
+            {
+              id: "settlement-sys-1",
+              code: "JS-2026-001",
+              periodLabel: "2026-07",
+              status: "effective",
+              amountCents: 10_000_000n,
+              payableAmountCents: 10_000_000n,
+              sourceType: "system",
+              sourceTakeoverId: null,
+              updatedAt: new Date("2026-07-02T00:00:00.000Z")
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-1",
+            contractId: "contract-his-1",
+            contractVersionId: "ver-1",
+            paymentTermsVersionId: "terms-1",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: confirmedAt,
+            historicalSettledCents: 20_000_000n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 5_000_000n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        }
+      };
+
+      const service = new ContractReadService(prisma as never);
+      const detail = await service.getDetail("HT-HIS-P11");
+
+      // P1-1: Total = 100k (system) + 200k (historical) = 300k (NOT 500k!); remaining = 700k (NOT 500k!).
+      expect(detail.settlementPayment.summary).toEqual(
+        expect.arrayContaining([
+          { label: "累计生效结算", value: "¥300,000.00", tone: "success" },
+          { label: "系统内累计生效结算", value: "¥100,000.00", tone: "default" },
+          { label: "历史累计生效结算", value: "¥200,000.00", tone: "success" },
+          { label: "最新合同剩余额度", value: "¥700,000.00", tone: "primary" }
+        ])
+      );
+      expect(detail.settlementPayment.settlementRows).toHaveLength(1);
+      expect(detail.settlementPayment.settlementRows[0].settlementNo).toBe("JS-2026-001");
+      // P2-7: invoiceType "none" renders as "无票"
+      expect(detail.baseInfo).toEqual(
+        expect.arrayContaining([{ label: "发票类型", value: "无票" }])
+      );
+    });
+
+    it("aligns archive file canDownload with FileService download roles and populates ledger initiatorName (P1-5 & P2-7)", async () => {
+      const now = new Date("2026-07-02T00:00:00.000Z");
+      const makeService = (roleKeys: string[]) => {
+        const prisma = {
+          contract: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "c1",
+                projectId: "p1",
+                code: "HT-1",
+                temporaryCode: null,
+                name: "测试合同",
+                counterparty: "测试乙方",
+                ownerUserId: "u-initiator",
+                voidedAt: null,
+                updatedAt: now,
+                contractTypeKey: "material_purchase"
+              }
+            ])
+          },
+          contractVersion: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "v1",
+                contractId: "c1",
+                versionNo: 1,
+                changeType: "original",
+                status: "effective",
+                amountCents: 100_000n,
+                signingSubjectType: "our_company",
+                companyEntityIdSnapshot: "co-1",
+                companyEntityNameSnapshot: "建工一公司",
+                updatedAt: now
+              }
+            ])
+          },
+          paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+          project: { findMany: jest.fn().mockResolvedValue([{ id: "p1", name: "项目一" }]) },
+          user: {
+            findMany: jest.fn().mockResolvedValue([{ id: "u-initiator", name: "张经办" }])
+          },
+          contractArchiveFile: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "caf-1",
+                contractVersionId: "v1",
+                archiveProtocolVersion: 1,
+                fileId: "file-img-1",
+                status: "confirmed",
+                uploadedByUserId: "u-initiator",
+                confirmedByUserId: "u-initiator",
+                createdAt: now,
+                confirmedAt: now
+              }
+            ])
+          },
+          fileObject: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "file-img-1",
+                originalName: "scan.jpg",
+                mimeType: "image/jpeg",
+                sizeBytes: 1024
+              }
+            ])
+          }
+        };
+        const projectVisibility = {
+          effectiveRoleKeysByProject: jest.fn().mockResolvedValue(new Map([["p1", roleKeys]]))
+        };
+        return new ContractReadService(prisma as never, projectVisibility as never);
+      };
+
+      const pmService = makeService(["project_manager"]);
+      const ledger = await pmService.lifecycleLedger("formal_ledger", 1, 10, ["p1"], "u-pm");
+      expect(ledger.rows[0]).toMatchObject({ initiatorName: "张经办" });
+
+      const pmArchives = await (pmService as unknown as {
+        contractArchiveFilesForVersion(id: string, roles: string[], actorId: string): Promise<Array<{ canDownload: boolean; disabledReason: string | null }>>;
+      }).contractArchiveFilesForVersion("v1", ["project_manager"], "u-pm");
+      expect(pmArchives[0]).toMatchObject({ canDownload: true, disabledReason: null });
+
+      const adminService = makeService(["super_admin"]);
+      const adminArchives = await (adminService as unknown as {
+        contractArchiveFilesForVersion(id: string, roles: string[], actorId: string): Promise<Array<{ canDownload: boolean; disabledReason: string | null }>>;
+      }).contractArchiveFilesForVersion("v1", ["super_admin"], "u-admin");
+      expect(adminArchives[0]).toMatchObject({
+        canDownload: false,
+        disabledReason: "当前角色无归档原件下载权限"
+      });
+    });
+  });
 });

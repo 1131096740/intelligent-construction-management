@@ -54,6 +54,7 @@ interface SimpleContractFiles {
     hasCoreFields: boolean;
     hasRichBody: boolean;
     hasCounterpartyScan: boolean;
+    companySelectionValid?: boolean;
     canSubmitApproval: boolean;
     missingForApproval: string[];
   };
@@ -73,6 +74,7 @@ export interface SimpleContractWorkbench extends SimpleContractFiles {
   notionBill: NotionBillDocument;
   richBody: ContractRichBodyDocument | null;
   richBodyStale: boolean;
+  lastApprovalOutcome?: "rejected" | "withdrawn" | null;
 }
 export interface SimpleContractSave {
   form: Omit<SimpleContractForm, "partyA" | "partyB"> & { partyA?: SimpleContractParty; partyB?: SimpleContractParty };

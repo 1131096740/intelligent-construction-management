@@ -10,7 +10,21 @@ import { recordValue } from "../contract-html-document/contract-html-document.ty
 export const SIMPLE_TAKEOVER_KEY = "simpleTakeover";
 export const SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT = 20;
 
-export type SimpleTakeoverStatus = "draft" | "pending_finance" | "pending_review" | "returned" | "confirmed";
+export type SimpleTakeoverStatus =
+  | "draft"
+  | "pending_finance"
+  | "pending_review"
+  | "returned"
+  | "confirmed"
+  | "voided"
+  | "abandoned";
+
+export type SimpleTakeoverContractTypeKey =
+  | "material_purchase"
+  | "equipment_rental"
+  | "labor_subcontract"
+  | "professional_subcontract"
+  | "generic";
 
 export interface SimpleTakeoverMetadata {
   entry: "simple_takeover";
@@ -64,7 +78,10 @@ export function normalizeSimpleTakeoverMetadata(raw: unknown): SimpleTakeoverMet
 
 export function toPersistedTakeoverContractTypeKey(formTypeKey: string): string {
   const clean = simpleText(formTypeKey);
-  if (clean === "generic" || clean === "generic_contract" || clean === "change_supplement") {
+  if (clean === "change_supplement") {
+    throw new Error("历史合同接管暂不支持直接录入变更补充协议，请先接管原合同后再发起合同变更");
+  }
+  if (clean === "generic" || clean === "generic_contract") {
     return "generic_contract";
   }
   if (
@@ -78,11 +95,14 @@ export function toPersistedTakeoverContractTypeKey(formTypeKey: string): string 
   return "generic_contract";
 }
 
-export function toSimpleFormContractTypeKey(persistedTypeKey: string | null | undefined): SimpleContractForm["contractTypeKey"] {
+export function toSimpleFormContractTypeKey(
+  persistedTypeKey: string | null | undefined
+): SimpleTakeoverContractTypeKey {
   if (
     persistedTypeKey === "material_purchase" ||
     persistedTypeKey === "equipment_rental" ||
-    persistedTypeKey === "labor_subcontract"
+    persistedTypeKey === "labor_subcontract" ||
+    persistedTypeKey === "professional_subcontract"
   ) {
     return persistedTypeKey;
   }

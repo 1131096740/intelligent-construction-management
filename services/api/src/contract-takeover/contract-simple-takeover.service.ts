@@ -10,13 +10,13 @@ import {
 } from "@nestjs/common";
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canPerform,
   chinaDateOnly,
   hasBillPrice,
   notionBillTaxRates,
-  readBillTaxRate,
   type NotionBillRow
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
@@ -69,7 +69,14 @@ const EDITABLE_TAKEOVER_STATUSES = new Set(["draft", "returned", "needs_suppleme
 
 function toSimpleTakeoverStatus(dbStatus: string): SimpleTakeoverStatus {
   if (dbStatus === "needs_supplement") return "returned";
-  if (dbStatus === "pending_finance" || dbStatus === "pending_review" || dbStatus === "confirmed" || dbStatus === "returned") {
+  if (
+    dbStatus === "pending_finance" ||
+    dbStatus === "pending_review" ||
+    dbStatus === "confirmed" ||
+    dbStatus === "returned" ||
+    dbStatus === "voided" ||
+    dbStatus === "abandoned"
+  ) {
     return dbStatus;
   }
   return "draft";
@@ -80,9 +87,17 @@ function toDbTakeoverStatusFilter(status: string): string {
 }
 
 function codeCollision(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" &&
-    (error.meta?.target === "Contract_code_key" ||
-      (Array.isArray(error.meta?.target) && error.meta.target.includes("code")));
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+    return false;
+  }
+  const target = error.meta?.target;
+  if (target === "Contract_code_key" || target === "Contract_temporaryCode_key") {
+    return true;
+  }
+  if (Array.isArray(target)) {
+    return target.includes("code") || target.includes("temporaryCode");
+  }
+  return false;
 }
 
 function duplicateNumber() {
@@ -92,12 +107,155 @@ function duplicateNumber() {
 function readNumericCell(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string") {
-    const clean = value.replace(/,/gu, "").trim();
+    const clean = value.normalize("NFKC").replace(/,/gu, "").trim();
     if (!clean) return undefined;
     const parsed = Number(clean);
     if (Number.isFinite(parsed)) return parsed;
   }
   return undefined;
+}
+
+function parseStrictTaxRate(value: unknown, label: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  const cleaned = typeof value === "string"
+    ? value.normalize("NFKC").replace(/,/gu, "").trim().replace(/%$/u, "").trim()
+    : value;
+  if (cleaned === "") return undefined;
+  const parsed = typeof cleaned === "number" ? cleaned : Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+    throw new BadRequestException(`${label}必须在 0% 到 100% 之间`);
+  }
+  return Math.round(parsed * 10000) / 10000;
+}
+
+function assertSupportedTakeoverScope(
+  rawForm: Record<string, unknown>,
+  form: SimpleContractForm,
+  persistedTypeKey?: string
+) {
+  const rawRel = simpleText(rawForm.contractRelationship);
+  if (rawRel === "upward" || form.contractRelationship === "upward") {
+    throw new BadRequestException("历史合同接管仅支持表内我方签约与关联挂靠合同，向上签约合同请通过专用入口办理");
+  }
+  const rawType = simpleText(rawForm.contractTypeKey);
+  if (
+    rawType === "change_supplement" ||
+    form.contractTypeKey === "change_supplement" ||
+    persistedTypeKey === "change_supplement"
+  ) {
+    throw new BadRequestException("历史合同接管暂不支持直接录入变更补充协议，请先接管原合同后再发起合同变更");
+  }
+}
+
+function assertValidTaxRatesAndBillNumbers(
+  rawForm: Record<string, unknown>,
+  rawBill: unknown,
+  form: SimpleContractForm,
+  normalizedBill: NotionBillDocument
+) {
+  if (Object.hasOwn(rawForm, "taxRatePercent")) {
+    parseStrictTaxRate(rawForm.taxRatePercent, "合同税率");
+  }
+  parseStrictTaxRate(form.taxRatePercent, "合同税率");
+
+  const billObj = recordValue(rawBill);
+  if (Array.isArray(billObj.rows)) {
+    const rawCols = Array.isArray(billObj.columns) ? billObj.columns.map(recordValue) : [];
+    const colIdsFor = (systemKey: string) => {
+      const ids = new Set<string>([systemKey]);
+      for (const col of rawCols) {
+        if (col.systemKey === systemKey && typeof col.id === "string" && col.id) {
+          ids.add(col.id);
+        }
+      }
+      return Array.from(ids);
+    };
+    const taxRateIds = colIdsFor("taxRate");
+    const nonNegativeKeys: Array<[string, string]> = [
+      ["quantity", "清单行数量"],
+      ["unitPriceInclTax", "清单行含税单价"],
+      ["unitPriceExclTax", "清单行不含税单价"],
+      ["amountInclTax", "清单行含税合价"],
+      ["amountExclTax", "清单行不含税合价"]
+    ];
+    for (const rawRow of billObj.rows) {
+      const cells = recordValue(recordValue(rawRow).cells);
+      for (const colId of taxRateIds) {
+        if (Object.hasOwn(cells, colId)) {
+          parseStrictTaxRate(cells[colId], "清单行税率");
+        }
+      }
+      for (const [sysKey, label] of nonNegativeKeys) {
+        for (const colId of colIdsFor(sysKey)) {
+          if (!Object.hasOwn(cells, colId)) continue;
+          const val = readNumericCell(cells[colId]);
+          if (val !== undefined && val < 0) {
+            throw new BadRequestException(`${label}不能为负数`);
+          }
+        }
+      }
+    }
+  }
+
+  const normalizedTaxColId = normalizedBill.columns.find(c => c.systemKey === "taxRate")?.id ?? "taxRate";
+  for (const row of normalizedBill.rows) {
+    if (Object.hasOwn(row.cells, normalizedTaxColId)) {
+      parseStrictTaxRate(row.cells[normalizedTaxColId], "清单行税率");
+    }
+  }
+}
+
+function assertOpeningAmountsValid(
+  persistedTypeKey: string,
+  amountYuan: number | null,
+  historicalSettledYuan: number,
+  historicalPaidYuan: number
+) {
+  const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(persistedTypeKey);
+  const settledCents = Math.round(historicalSettledYuan * 100);
+  const paidCents = Math.round(historicalPaidYuan * 100);
+  if (!isSettlementContract && settledCents > 0) {
+    throw new BadRequestException("通用合同不支持填写接管前历史已结算金额，请保持为 0");
+  }
+  const contractAmountCents = amountYuan !== null ? Math.round(amountYuan * 100) : 0;
+  if (contractAmountCents > 0) {
+    if (settledCents > contractAmountCents) {
+      throw new BadRequestException("接管前历史已结算金额不能超过合同总金额");
+    }
+    if (paidCents > contractAmountCents) {
+      throw new BadRequestException("接管前历史已付金额不能超过合同总金额");
+    }
+  }
+}
+
+function billHasCalculatedAmount(bill: NotionBillDocument) {
+  const amountColId = bill.columns.find(c => c.systemKey === "amountInclTax")?.id ?? "amountInclTax";
+  return bill.rows.some(row => {
+    const val = row.cells[amountColId];
+    return typeof val === "number" && Number.isFinite(val);
+  });
+}
+
+function totalHistoricalPaidYuanFromTakeover(takeover: Pick<ContractTakeover, "historicalPaidCents" | "historicalAdvancePaidCents">) {
+  return Number(takeover.historicalPaidCents + (takeover.historicalAdvancePaidCents ?? 0n)) / 100;
+}
+
+async function buildOpeningSettlementEvidencePdf(params: {
+  takeoverId: string;
+  contractCode: string;
+  settledYuan: number;
+  paidYuan: number;
+  approvedAt: Date;
+}): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([595, 420]);
+  page.drawText("Historical Contract Takeover - Opening Settlement Confirmation", { x: 40, y: 360, size: 14 });
+  page.drawText(`Takeover ID: ${params.takeoverId}`, { x: 40, y: 320, size: 11 });
+  page.drawText(`Contract Code: ${params.contractCode}`, { x: 40, y: 295, size: 11 });
+  page.drawText(`Opening Settled Amount (CNY): ${params.settledYuan.toFixed(2)}`, { x: 40, y: 270, size: 11 });
+  page.drawText(`Opening Paid Amount (CNY): ${params.paidYuan.toFixed(2)}`, { x: 40, y: 245, size: 11 });
+  page.drawText(`Confirmed At (UTC): ${params.approvedAt.toISOString()}`, { x: 40, y: 220, size: 11 });
+  return Buffer.from(await pdf.save());
 }
 
 function parseInput(input: unknown) {
@@ -112,7 +270,7 @@ function parseInput(input: unknown) {
 }
 
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
-  if (bill.rows.some(hasBillPrice)) {
+  if (billHasCalculatedAmount(bill)) {
     const amount = bill.totalAmountInclTaxYuan;
     form.amountYuan = amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
   }
@@ -231,14 +389,7 @@ export class ContractSimpleTakeoverService {
       }
 
       const normalizedMeta = normalizeSimpleTakeoverMetadata(meta);
-      const form = normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
-        contractName: contract.name,
-        contractNo: contract.code ?? contract.temporaryCode ?? "",
-        contractTypeKey: toSimpleFormContractTypeKey(contract.contractTypeKey),
-        partyA: { name: contract.companyEntityName ?? "" },
-        partyB: { name: contract.counterparty },
-        amountYuan: Number(version.amountCents) / 100
-      }));
+      const form = this.readForm(contract, version, draft);
 
       const canEdit = EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
         takeover.createdByUserId === actor &&
@@ -258,9 +409,9 @@ export class ContractSimpleTakeoverService {
         contractName: contract.name,
         contractTypeKey: contract.contractTypeKey ?? "generic_contract",
         counterparty: contract.counterparty,
-        amountYuan: Number(version.amountCents) / 100,
+        amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
-        historicalPaidYuan: Number(takeover.historicalPaidCents) / 100,
+        historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
         signedScanCount: normalizedMeta.signedScanIds.length,
         takeoverStatus: toSimpleTakeoverStatus(takeover.takeoverStatus),
         reviewComment: takeover.reviewComment,
@@ -282,103 +433,114 @@ export class ContractSimpleTakeoverService {
       throw new BadRequestException("请选择所属项目并填写合同名称");
     }
     const opening = parseOpeningAmounts(body);
-    return this.prisma.$transaction(async tx => {
-      const roles = await this.visibility.effectiveRoleKeys(actor, projectId);
-      if (!canPerform("contract.create", roles as never)) {
-        throw new ForbiddenException("当前账号无权在此项目录入历史合同接管");
-      }
-      const project = await tx.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isActive: true } });
-      if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能录入历史合同");
-
-      const form = normalizeSimpleForm({
-        ...rawForm,
-        contractNo: simpleText(rawForm.contractNo)
-      });
-      if (rawForm.partyA === undefined) {
-        form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
-      }
-      form.contractRelationship ??= "in_ledger";
-      const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
-      syncBillTerms(form, notionBill);
-
-      if (form.contractNo) await this.assertAvailableCode(tx, form.contractNo);
-
-      const persistedTypeKey = toPersistedTakeoverContractTypeKey(simpleText(rawForm.contractTypeKey) || form.contractTypeKey);
-      const { contractValues, versionValues, companySelection } = await this.draftValues(tx, projectId, form, persistedTypeKey);
-      const tempCode = form.contractNo || `HT-TK-${randomUUID().slice(0, 8).toUpperCase()}`;
-
-      const contract = await tx.contract.create({
-        data: {
-          ...contractValues,
-          code: null,
-          temporaryCode: tempCode,
-          source: "historical_takeover",
-          projectId,
-          ownerUserId: actor
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const roles = await this.visibility.effectiveRoleKeys(actor, projectId);
+        if (!canPerform("contract.create", roles as never)) {
+          throw new ForbiddenException("当前账号无权在此项目录入历史合同接管");
         }
-      });
+        const project = await tx.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, isActive: true } });
+        if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能录入历史合同");
 
-      const meta: SimpleTakeoverMetadata = {
-        entry: "simple_takeover",
-        historicalSettledYuan: opening.historicalSettledYuan,
-        historicalPaidYuan: opening.historicalPaidYuan,
-        signedScanIds: [],
-        originalContractTypeKey: persistedTypeKey
-      };
-
-      const version = await tx.contractVersion.create({
-        data: {
-          ...versionValues,
-          contractId: contract.id,
-          versionNo: 1,
-          changeType: "original",
-          status: "draft",
-          draftRevision: 1,
-          templateSnapshot: { historicalTakeover: true, entry: "simple_takeover" },
-          clauseSnapshot: [],
-          draftData: this.mergeDraft({}, form, notionBill, meta, companySelection)
+        const form = normalizeSimpleForm({
+          ...rawForm,
+          contractNo: simpleText(rawForm.contractNo)
+        });
+        if (simpleText(rawForm.contractTypeKey) === "professional_subcontract") {
+          (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
         }
-      });
-
-      await this.syncParties(tx, version.id, form);
-
-      const terms = await tx.paymentTermsVersion.create({
-        data: {
-          contractId: contract.id,
-          contractVersionId: version.id,
-          versionNo: 1,
-          status: "draft",
-          originalText: form.paymentTermsText || "按合同约定付款"
+        form.contractRelationship ??= "in_ledger";
+        assertSupportedTakeoverScope(rawForm, form);
+        if (rawForm.partyA === undefined) {
+          form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
         }
-      });
+        const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
+        assertValidTaxRatesAndBillNumbers(rawForm, body.notionBill, form, notionBill);
+        syncBillTerms(form, notionBill);
 
-      const takeover = await tx.contractTakeover.create({
-        data: {
-          projectId,
-          contractId: contract.id,
-          contractVersionId: version.id,
-          paymentTermsVersionId: terms.id,
-          takeoverLevel: "A",
-          takeoverStatus: "draft",
-          lifecycleStatus: "in_progress",
-          signedAt: parseSignedDate(form.signDate),
-          historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
-          historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
-          balanceSourceSummary: "极简接管期初",
-          createdByUserId: actor
-        }
-      });
+        const persistedTypeKey = toPersistedTakeoverContractTypeKey(simpleText(rawForm.contractTypeKey) || form.contractTypeKey);
+        assertOpeningAmountsValid(persistedTypeKey, form.amountYuan, opening.historicalSettledYuan, opening.historicalPaidYuan);
+        if (form.contractNo) await this.assertAvailableCode(tx, form.contractNo);
 
-      await this.audit.record(tx, {
-        actorUserId: actor,
-        action: "contract_takeover.simple.create",
-        businessType: "contract_takeover",
-        businessId: takeover.id,
-        metadata: { projectId, contractId: contract.id, contractVersionId: version.id, contractTypeKey: persistedTypeKey }
-      });
+        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, projectId, form, persistedTypeKey);
+        const tempCode = form.contractNo || `HT-TK-${randomUUID().slice(0, 8).toUpperCase()}`;
 
-      return this.snapshot(tx, { takeover, contract, version }, actor);
-    });
+        const contract = await tx.contract.create({
+          data: {
+            ...contractValues,
+            code: null,
+            temporaryCode: tempCode,
+            source: "historical_takeover",
+            projectId,
+            ownerUserId: actor
+          }
+        });
+
+        const meta: SimpleTakeoverMetadata = {
+          entry: "simple_takeover",
+          historicalSettledYuan: opening.historicalSettledYuan,
+          historicalPaidYuan: opening.historicalPaidYuan,
+          signedScanIds: [],
+          originalContractTypeKey: persistedTypeKey
+        };
+
+        const version = await tx.contractVersion.create({
+          data: {
+            ...versionValues,
+            contractId: contract.id,
+            versionNo: 1,
+            changeType: "original",
+            status: "draft",
+            draftRevision: 1,
+            templateSnapshot: { historicalTakeover: true, entry: "simple_takeover" },
+            clauseSnapshot: [],
+            draftData: this.mergeDraft({}, form, notionBill, meta, companySelection)
+          }
+        });
+
+        await this.syncParties(tx, version.id, form);
+
+        const terms = await tx.paymentTermsVersion.create({
+          data: {
+            contractId: contract.id,
+            contractVersionId: version.id,
+            versionNo: 1,
+            status: "draft",
+            originalText: form.paymentTermsText || "按合同约定付款"
+          }
+        });
+
+        const takeover = await tx.contractTakeover.create({
+          data: {
+            projectId,
+            contractId: contract.id,
+            contractVersionId: version.id,
+            paymentTermsVersionId: terms.id,
+            takeoverLevel: "A",
+            takeoverStatus: "draft",
+            lifecycleStatus: "in_progress",
+            signedAt: parseSignedDate(form.signDate),
+            historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
+            historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+            balanceSourceSummary: "极简接管期初",
+            createdByUserId: actor
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actor,
+          action: "contract_takeover.simple.create",
+          businessType: "contract_takeover",
+          businessId: takeover.id,
+          metadata: { projectId, contractId: contract.id, contractVersionId: version.id, contractTypeKey: persistedTypeKey }
+        });
+
+        return this.snapshot(tx, { takeover, contract, version }, actor);
+      });
+    } catch (error) {
+      if (codeCollision(error)) throw duplicateNumber();
+      throw error;
+    }
   }
 
   async get(takeoverId: string, actor: string) {
@@ -391,78 +553,101 @@ export class ContractSimpleTakeoverService {
 
   async save(takeoverId: string, actor: string, input: unknown) {
     const { body, rawForm } = parseInput(input);
-    return this.prisma.$transaction(async tx => {
-      const scope = await this.lockEditable(tx, takeoverId, actor);
-      const draft = recordValue(scope.version.draftData);
-      const currentMeta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
-      const currentForm = this.readForm(scope.contract, scope.version, draft);
-      const form = normalizeSimpleForm(rawForm, currentForm);
-      if (!form.contractName) throw new BadRequestException("请填写合同名称");
-      form.contractRelationship ??= "in_ledger";
-
-      const notionBill = body.notionBill === undefined
-        ? normalizeNotionBill(draft[NOTION_BILL_KEY], currentForm.taxRatePercent)
-        : normalizeNotionBill(body.notionBill, form.taxRatePercent);
-      if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
-
-      const opening = parseOpeningAmounts(body, currentMeta);
-      if (form.contractNo) await this.assertAvailableCode(tx, form.contractNo, scope.contract.id);
-
-      const persistedTypeKey = toPersistedTakeoverContractTypeKey(
-        simpleText(rawForm.contractTypeKey) || currentMeta.originalContractTypeKey || form.contractTypeKey
-      );
-      const { contractValues, versionValues, companySelection } = await this.draftValues(tx, scope.contract.projectId, form, persistedTypeKey);
-
-      const updatedContract = await tx.contract.update({
-        where: { id: scope.contract.id },
-        data: {
-          ...contractValues,
-          code: null,
-          ...(form.contractNo ? { temporaryCode: form.contractNo } : {})
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const scope = await this.lockEditable(tx, takeoverId, actor);
+        const draft = recordValue(scope.version.draftData);
+        const currentMeta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
+        const currentForm = this.readForm(scope.contract, scope.version, draft);
+        const form = normalizeSimpleForm(rawForm, currentForm);
+        const rawTypeKey = simpleText(rawForm.contractTypeKey);
+        if (rawTypeKey === "professional_subcontract" || (!rawTypeKey && (currentForm.contractTypeKey as string) === "professional_subcontract")) {
+          (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
         }
+        if (!form.contractName) throw new BadRequestException("请填写合同名称");
+        form.contractRelationship ??= "in_ledger";
+        assertSupportedTakeoverScope(rawForm, form);
+
+        const notionBill = body.notionBill === undefined
+          ? normalizeNotionBill(draft[NOTION_BILL_KEY], currentForm.taxRatePercent)
+          : normalizeNotionBill(body.notionBill, form.taxRatePercent);
+        assertValidTaxRatesAndBillNumbers(
+          rawForm,
+          body.notionBill === undefined ? draft[NOTION_BILL_KEY] : body.notionBill,
+          form,
+          notionBill
+        );
+        if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
+
+        const opening = parseOpeningAmounts(body, currentMeta);
+        const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+          rawTypeKey || currentMeta.originalContractTypeKey || form.contractTypeKey
+        );
+        assertOpeningAmountsValid(persistedTypeKey, form.amountYuan, opening.historicalSettledYuan, opening.historicalPaidYuan);
+        if (form.contractNo) await this.assertAvailableCode(tx, form.contractNo, scope.contract.id);
+
+        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, scope.contract.projectId, form, persistedTypeKey);
+        const nextTempCode = form.contractNo
+          ? form.contractNo
+          : (scope.contract.temporaryCode?.startsWith("HT-TK-")
+              ? scope.contract.temporaryCode
+              : `HT-TK-${randomUUID().slice(0, 8).toUpperCase()}`);
+
+        const updatedContract = await tx.contract.update({
+          where: { id: scope.contract.id },
+          data: {
+            ...contractValues,
+            code: null,
+            temporaryCode: nextTempCode
+          }
+        });
+
+        const nextMeta: SimpleTakeoverMetadata = {
+          ...currentMeta,
+          historicalSettledYuan: opening.historicalSettledYuan,
+          historicalPaidYuan: opening.historicalPaidYuan,
+          originalContractTypeKey: persistedTypeKey
+        };
+
+        const updatedVersion = await tx.contractVersion.update({
+          where: { id: scope.version.id },
+          data: {
+            ...versionValues,
+            draftRevision: { increment: 1 },
+            draftData: this.mergeDraft(draft, form, notionBill, nextMeta, companySelection)
+          }
+        });
+
+        await this.syncParties(tx, scope.version.id, form);
+        await tx.paymentTermsVersion.update({
+          where: { id: scope.takeover.paymentTermsVersionId },
+          data: { originalText: form.paymentTermsText || "按合同约定付款" }
+        });
+
+        const updatedTakeover = await tx.contractTakeover.update({
+          where: { id: scope.takeover.id },
+          data: {
+            signedAt: parseSignedDate(form.signDate),
+            historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
+            historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+            historicalAdvancePaidCents: 0n
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId: actor,
+          action: "contract_takeover.simple.save",
+          businessType: "contract_takeover",
+          businessId: scope.takeover.id,
+          metadata: { contractVersionId: scope.version.id }
+        });
+
+        return this.snapshot(tx, { takeover: updatedTakeover, contract: updatedContract, version: updatedVersion }, actor);
       });
-
-      const nextMeta: SimpleTakeoverMetadata = {
-        ...currentMeta,
-        historicalSettledYuan: opening.historicalSettledYuan,
-        historicalPaidYuan: opening.historicalPaidYuan,
-        originalContractTypeKey: persistedTypeKey
-      };
-
-      const updatedVersion = await tx.contractVersion.update({
-        where: { id: scope.version.id },
-        data: {
-          ...versionValues,
-          draftRevision: { increment: 1 },
-          draftData: this.mergeDraft(draft, form, notionBill, nextMeta, companySelection)
-        }
-      });
-
-      await this.syncParties(tx, scope.version.id, form);
-      await tx.paymentTermsVersion.update({
-        where: { id: scope.takeover.paymentTermsVersionId },
-        data: { originalText: form.paymentTermsText || "按合同约定付款" }
-      });
-
-      const updatedTakeover = await tx.contractTakeover.update({
-        where: { id: scope.takeover.id },
-        data: {
-          signedAt: parseSignedDate(form.signDate),
-          historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
-          historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100))
-        }
-      });
-
-      await this.audit.record(tx, {
-        actorUserId: actor,
-        action: "contract_takeover.simple.save",
-        businessType: "contract_takeover",
-        businessId: scope.takeover.id,
-        metadata: { contractVersionId: scope.version.id }
-      });
-
-      return this.snapshot(tx, { takeover: updatedTakeover, contract: updatedContract, version: updatedVersion }, actor);
-    });
+    } catch (error) {
+      if (codeCollision(error)) throw duplicateNumber();
+      throw error;
+    }
   }
 
   async uploadSignedScan(takeoverId: string, actor: string, upload: MemoryUploadedFile | undefined) {
@@ -520,7 +705,7 @@ export class ContractSimpleTakeoverService {
   }
 
   async removeSignedScan(takeoverId: string, actor: string, fileId: string) {
-    return this.prisma.$transaction(async tx => {
+    const result = await this.prisma.$transaction(async tx => {
       const scope = await this.lockEditable(tx, takeoverId, actor);
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
@@ -548,6 +733,10 @@ export class ContractSimpleTakeoverService {
       const snap = await this.snapshot(tx, { ...scope, version: updatedVersion }, actor);
       return { signedScans: snap.signedScans, readiness: snap.readiness };
     });
+    if (typeof this.files?.discardUnlinkedGeneratedFiles === "function") {
+      await this.files.discardUnlinkedGeneratedFiles([fileId], actor);
+    }
+    return result;
   }
 
   async readSignedScan(takeoverId: string, actor: string, fileId: string) {
@@ -573,6 +762,20 @@ export class ContractSimpleTakeoverService {
   async submitReview(takeoverId: string, actor: string) {
     const result = await this.prisma.$transaction(async tx => {
       const scope = await this.lockEditable(tx, takeoverId, actor);
+      const draft = recordValue(scope.version.draftData);
+      const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
+      const form = this.readForm(scope.contract, scope.version, draft);
+      const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
+      const rawTypeKey = meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey;
+      assertSupportedTakeoverScope({}, form, rawTypeKey);
+      assertValidTaxRatesAndBillNumbers({}, draft[NOTION_BILL_KEY], form, notionBill);
+      const persistedTypeKey = toPersistedTakeoverContractTypeKey(rawTypeKey);
+      assertOpeningAmountsValid(
+        persistedTypeKey,
+        form.amountYuan,
+        Number(scope.takeover.historicalSettledCents) / 100,
+        totalHistoricalPaidYuanFromTakeover(scope.takeover)
+      );
       const snap = await this.snapshot(tx, scope, actor);
       if (!snap.readiness.canSubmitReview) {
         throw new BadRequestException(snap.readiness.missingForReview.join("；") || "请补齐历史合同必填资料后再推送财务核对");
@@ -617,7 +820,12 @@ export class ContractSimpleTakeoverService {
       const scope = await this.lockPendingFinanceForFinance(tx, takeoverId, actor);
       const draft = recordValue(scope.version.draftData);
       const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
+      const form = this.readForm(scope.contract, scope.version, draft);
       const opening = parseOpeningAmounts(body, meta);
+      const persistedTypeKey = toPersistedTakeoverContractTypeKey(
+        meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey
+      );
+      assertOpeningAmountsValid(persistedTypeKey, form.amountYuan, opening.historicalSettledYuan, opening.historicalPaidYuan);
       const nextMeta: SimpleTakeoverMetadata = {
         ...meta,
         historicalSettledYuan: opening.historicalSettledYuan,
@@ -637,6 +845,7 @@ export class ContractSimpleTakeoverService {
           takeoverStatus: "pending_review",
           historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
           historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+          historicalAdvancePaidCents: 0n,
           historicalBalanceConfirmedByUserId: actor,
           historicalBalanceConfirmedAt: now,
           reviewComment: null
@@ -716,293 +925,457 @@ export class ContractSimpleTakeoverService {
   }
 
   async approveReview(takeoverId: string, actor: string) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await this.prisma.$transaction(async tx => {
-          const scope = await this.lockPendingReviewForDirector(tx, takeoverId, actor);
-          const draft = recordValue(scope.version.draftData);
-          const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
-          const form = this.readForm(scope.contract, scope.version, draft);
-          const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
+    let uploadedEvidenceFileId: string | null = null;
+    let evidenceFileBound = false;
 
-          if (meta.signedScanIds.length < 1 || meta.signedScanIds.length > SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT) {
-            throw new BadRequestException("请至少保留一份已签合同扫描件后再复核通过");
-          }
-          const amountCents = BigInt(Math.round((form.amountYuan ?? 0) * 100));
-          if (amountCents <= 0n) {
-            throw new BadRequestException("合同总金额必须大于 0");
-          }
-
-          const persistedTypeKey = toPersistedTakeoverContractTypeKey(
-            meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey
-          );
-          const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(persistedTypeKey);
-          const formalCode = simpleText(form.contractNo) || await this.nextFormalCode(tx);
-          await this.assertAvailableCode(tx, formalCode, scope.contract.id);
-
-          const approvedAt = new Date();
-          const { contractValues, versionValues, companySelection } = await this.draftValues(
-            tx,
-            scope.contract.projectId,
-            { ...form, contractNo: formalCode },
-            persistedTypeKey
-          );
-
-          const invoiceType = versionValues.invoiceType ?? "vat_special";
-          const billRates = notionBillTaxRates(notionBill);
-          const parsedFormRate = readBillTaxRate(form.taxRatePercent);
-          const effectiveRateNum = billRates.length === 1
-            ? billRates[0]
-            : (parsedFormRate ?? (billRates[0] ?? (invoiceType === "none" ? 0 : 13)));
-          const defaultTaxRatePercent = new Prisma.Decimal(effectiveRateNum);
-          const taxMode = billRates.length > 1 ? "multiple_rate" : "single_rate";
-          const signingSubjectType = form.contractRelationship === "affiliate" ? "affiliate" : "our_company";
-          const settlementMode = isSettlementContract ? "settlement_required" : "direct_payment";
-          const affiliateAssignment = signingSubjectType === "affiliate"
-            ? await tx.projectAffiliateAssignment.findFirst({
-                where: { projectId: scope.contract.projectId, endedAt: null },
-                orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
-              })
-            : null;
-          if (signingSubjectType === "affiliate" && !affiliateAssignment) {
-            throw new BadRequestException("当前项目尚未配置唯一施工企业（挂靠主体），请先在项目经营配置中设置后再复核挂靠合同");
-          }
-
-          const updatedContract = await tx.contract.update({
-            where: { id: scope.contract.id },
-            data: {
-              ...contractValues,
-              code: formalCode,
-              temporaryCode: formalCode
+    if (
+      typeof this.prisma.contractTakeover?.findUnique === "function" &&
+      typeof this.prisma.contract?.findUnique === "function" &&
+      typeof this.files?.uploadPrivateFile === "function"
+    ) {
+      const preTakeover = await this.prisma.contractTakeover.findUnique({
+        where: { id: takeoverId },
+        select: {
+          id: true,
+          projectId: true,
+          contractId: true,
+          takeoverStatus: true,
+          historicalSettledCents: true,
+          historicalPaidCents: true
+        }
+      });
+      if (preTakeover && preTakeover.takeoverStatus === "pending_review" && preTakeover.historicalSettledCents > 0n) {
+        const preRoles = await this.visibility.effectiveRoleKeys(actor, preTakeover.projectId);
+        if (canPerform("contract.archive.confirm", preRoles as never)) {
+          const preContract = await this.prisma.contract.findUnique({
+            where: { id: preTakeover.contractId },
+            select: { contractTypeKey: true, code: true, temporaryCode: true }
+          });
+          if (preContract && SETTLEMENT_CONTRACT_TYPE_KEYS.has(preContract.contractTypeKey ?? "")) {
+            const existingEvidence = typeof this.prisma.contractTakeoverSettlementEvidence?.findFirst === "function"
+              ? await this.prisma.contractTakeoverSettlementEvidence.findFirst({
+                  where: { takeoverId },
+                  select: { id: true }
+                })
+              : null;
+            if (!existingEvidence) {
+              this.freeze.assertCanWrite("files");
+              const pdfBuffer = await buildOpeningSettlementEvidencePdf({
+                takeoverId,
+                contractCode: preContract.code || preContract.temporaryCode || takeoverId.slice(0, 8),
+                settledYuan: Number(preTakeover.historicalSettledCents) / 100,
+                paidYuan: Number(preTakeover.historicalPaidCents) / 100,
+                approvedAt: new Date()
+              });
+              const uploaded = await this.files.uploadPrivateFile({
+                originalName: `历史期初结算确认依据-${takeoverId.slice(0, 8)}.pdf`,
+                mimeType: "application/pdf",
+                sizeBytes: pdfBuffer.length,
+                uploadedByUserId: actor,
+                buffer: pdfBuffer
+              });
+              uploadedEvidenceFileId = uploaded.id;
             }
-          });
+          }
+        }
+      }
+    }
 
-          const updatedVersion = await tx.contractVersion.update({
-            where: { id: scope.version.id },
-            data: {
-              ...versionValues,
-              status: "effective",
-              effectiveAt: approvedAt,
-              taxFactsFrozenAt: approvedAt,
-              taxFactStatus: "confirmed",
-              taxFactSource: "contract_document",
-              invoiceType,
-              defaultTaxRatePercent,
-              taxMode,
-              settlementMode,
-              settlementModeSource: "backfill",
-              settlementModeConfirmedByUserId: actor,
-              settlementModeConfirmedAt: approvedAt,
-              signingSubjectType,
-              ...(signingSubjectType === "affiliate" && affiliateAssignment
-                ? {
-                    affiliateAssignmentId: affiliateAssignment.id,
-                    affiliateBusinessPartyVersionId: affiliateAssignment.businessPartyVersionId,
-                    affiliateNameSnapshot: affiliateAssignment.affiliateNameSnapshot,
-                    affiliateCreditCodeSnapshot: affiliateAssignment.affiliateCreditCodeSnapshot
-                  }
-                : {
-                    affiliateAssignmentId: null,
-                    affiliateBusinessPartyVersionId: null,
-                    affiliateNameSnapshot: null,
-                    affiliateCreditCodeSnapshot: null
-                  }),
-              ...(companySelection
-                ? {
-                    companyEntityIdSnapshot: companySelection.id,
-                    companyEntityVersionId: companySelection.versionId,
-                    companyEntityNameSnapshot: companySelection.name,
-                    companyEntityCreditCodeSnapshot: companySelection.unifiedSocialCreditCode,
-                    companyEntityRegisteredAddressSnapshot: companySelection.registeredAddress
-                  }
-                : {}),
-              draftData: this.mergeDraft(
-                draft,
-                { ...form, contractNo: formalCode },
-                notionBill,
-                meta,
-                companySelection
-              )
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await this.prisma.$transaction(async tx => {
+            const scope = await this.lockPendingReviewForDirector(tx, takeoverId, actor);
+            const draft = recordValue(scope.version.draftData);
+            const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
+            const form = this.readForm(scope.contract, scope.version, draft);
+            const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
+
+            const rawTypeKey = meta.originalContractTypeKey || scope.contract.contractTypeKey || form.contractTypeKey;
+            assertSupportedTakeoverScope({}, form, rawTypeKey);
+            assertValidTaxRatesAndBillNumbers({}, draft[NOTION_BILL_KEY], form, notionBill);
+
+            if (meta.signedScanIds.length < 1 || meta.signedScanIds.length > SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT) {
+              throw new BadRequestException("请至少保留一份已签合同扫描件后再复核通过");
             }
-          });
+            const amountCents = BigInt(Math.round((form.amountYuan ?? 0) * 100));
+            if (amountCents <= 0n) {
+              throw new BadRequestException("合同总金额必须大于 0");
+            }
 
-          await this.syncParties(tx, scope.version.id, { ...form, contractNo: formalCode });
+            const persistedTypeKey = toPersistedTakeoverContractTypeKey(rawTypeKey);
+            const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(persistedTypeKey);
+            const openingSettledYuan = Number(scope.takeover.historicalSettledCents) / 100;
+            const openingPaidYuan = totalHistoricalPaidYuanFromTakeover(scope.takeover);
+            assertOpeningAmountsValid(persistedTypeKey, form.amountYuan, openingSettledYuan, openingPaidYuan);
 
-          // Freeze ContractBill & ContractBillRow for downstream settlement creation.
-          await this.freezeContractBill(tx, scope.version.id, notionBill, effectiveRateNum);
+            const approvedAt = new Date();
+            const project = await tx.project.findUnique({
+              where: { id: scope.contract.projectId },
+              select: { id: true, operatingLedgerEffectiveDate: true }
+            });
+            const activeConstructionEnterprise = await tx.projectAffiliateAssignment.findFirst({
+              where: {
+                projectId: scope.contract.projectId,
+                endedAt: null,
+                effectiveFrom: { lte: approvedAt }
+              },
+              orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+            });
+            if (!activeConstructionEnterprise) {
+              throw new BadRequestException("当前项目在生效日尚未配置有效的唯一施工企业，请先在项目经营配置中设置后再复核归档");
+            }
 
-          // Freeze PaymentTermsVersion & ensure a usable stage exists.
-          const termsText = form.paymentTermsText || "按合同约定付款";
-          await tx.paymentTermsVersion.update({
-            where: { id: scope.takeover.paymentTermsVersionId },
-            data: { status: "effective", originalText: termsText }
-          });
-          const existingStages = await tx.paymentTermsStage.count({
-            where: { paymentTermsVersionId: scope.takeover.paymentTermsVersionId }
-          });
-          if (existingStages === 0) {
-            await tx.paymentTermsStage.create({
+            const signingSubjectType = form.contractRelationship === "affiliate" ? "affiliate" : "our_company";
+            const effectiveForm: SimpleContractForm = {
+              ...form,
+              partyA: { ...form.partyA },
+              partyB: { ...form.partyB }
+            };
+            if (signingSubjectType === "affiliate") {
+              effectiveForm.partyA = {
+                ...effectiveForm.partyA,
+                name: activeConstructionEnterprise.affiliateNameSnapshot,
+                companyId: activeConstructionEnterprise.businessPartyId,
+                ...(activeConstructionEnterprise.affiliateCreditCodeSnapshot
+                  ? { unifiedSocialCreditCode: activeConstructionEnterprise.affiliateCreditCodeSnapshot }
+                  : {})
+              };
+            }
+
+            const formalCode = simpleText(effectiveForm.contractNo) || await this.nextFormalCode(tx);
+            await this.assertAvailableCode(tx, formalCode, scope.contract.id);
+            effectiveForm.contractNo = formalCode;
+
+            const { contractValues, versionValues, companySelection } = await this.draftValues(
+              tx,
+              scope.contract.projectId,
+              effectiveForm,
+              persistedTypeKey,
+              approvedAt
+            );
+
+            if (signingSubjectType === "our_company" && !companySelection) {
+              const activeParticipantsCount = await tx.projectParticipatingCompany.count({
+                where: {
+                  projectId: scope.contract.projectId,
+                  effectiveFrom: { lte: approvedAt },
+                  OR: [{ endedAt: null }, { endedAt: { gt: approvedAt } }]
+                }
+              });
+              if (activeParticipantsCount > 0) {
+                throw new BadRequestException("表内合同甲方必须为本项目有效参与公司，请退回并在第 1 步从项目参与公司中选择甲方后再复核归档");
+              }
+              throw new BadRequestException("当前项目尚未配置有效参与公司，请先在项目经营配置中添加参与公司后再复核表内合同");
+            }
+            if (signingSubjectType === "our_company" && companySelection) {
+              effectiveForm.partyA = {
+                ...effectiveForm.partyA,
+                companyId: companySelection.id,
+                name: companySelection.name,
+                ...(companySelection.unifiedSocialCreditCode
+                  ? { unifiedSocialCreditCode: companySelection.unifiedSocialCreditCode }
+                  : {})
+              };
+            }
+
+            const invoiceType = versionValues.invoiceType ?? "vat_special";
+            const billRates = notionBillTaxRates(notionBill);
+            const parsedFormRate = parseStrictTaxRate(effectiveForm.taxRatePercent, "合同税率");
+            const effectiveRateNum = billRates.length === 1
+              ? billRates[0]
+              : (parsedFormRate ?? (billRates[0] ?? (invoiceType === "none" ? 0 : 13)));
+            const defaultTaxRatePercent = new Prisma.Decimal(effectiveRateNum);
+            const taxMode = billRates.length > 1 ? "multiple_rate" : "single_rate";
+            const settlementMode = isSettlementContract ? "settlement_required" : "direct_payment";
+
+            const updatedContract = await tx.contract.update({
+              where: { id: scope.contract.id },
               data: {
-                id: randomUUID(),
-                paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
-                name: isSettlementContract ? "进度结算付款" : "按合同约定付款",
-                stageType: "progress",
-                basis: isSettlementContract ? "current_settlement" : "contract_amount",
-                ratioBps: 10000,
-                fixedAmountCents: null,
-                triggerAnchor: isSettlementContract ? "settlement_effective" : "contract_effective",
-                triggerEvent: isSettlementContract ? "结算生效后按约定付款" : "合同生效后按约定付款",
-                dueDays: 0,
-                requiresInvoice: invoiceType !== "none",
-                allowsEarlyPayment: false,
-                allowsInstallments: true,
-                originalText: termsText
+                ...contractValues,
+                companyEntityId: signingSubjectType === "our_company" ? (companySelection?.id ?? null) : null,
+                companyEntityName: effectiveForm.partyA.name || null,
+                code: formalCode,
+                temporaryCode: formalCode
               }
             });
-          }
 
-          // Archive all uploaded signed contract scan files into ContractArchiveFile (protocol v1).
-          const scanObjects = await tx.fileObject.findMany({
-            where: { id: { in: meta.signedScanIds } },
-            select: { id: true }
-          });
-          if (scanObjects.length !== meta.signedScanIds.length) {
-            throw new BadRequestException("部分已签合同扫描件已丢失，请重新上传后再复核");
-          }
-          for (const fileId of meta.signedScanIds) {
-            await tx.contractArchiveFile.create({
+            const syncedMeta: SimpleTakeoverMetadata = {
+              ...meta,
+              historicalSettledYuan: isSettlementContract ? openingSettledYuan : 0,
+              historicalPaidYuan: openingPaidYuan,
+              originalContractTypeKey: persistedTypeKey
+            };
+
+            const updatedVersion = await tx.contractVersion.update({
+              where: { id: scope.version.id },
               data: {
-                contractVersionId: scope.version.id,
-                fileId,
-                archiveProtocolVersion: 1,
-                uploadedByUserId: scope.takeover.createdByUserId,
+                ...versionValues,
+                status: "effective",
+                effectiveAt: approvedAt,
+                taxFactsFrozenAt: approvedAt,
+                taxFactStatus: "confirmed",
+                taxFactSource: "contract_document",
+                invoiceType,
+                defaultTaxRatePercent,
+                taxMode,
+                settlementMode,
+                settlementModeSource: "backfill",
+                settlementModeConfirmedByUserId: actor,
+                settlementModeConfirmedAt: approvedAt,
+                signingSubjectType,
+                ...(signingSubjectType === "affiliate"
+                  ? {
+                      affiliateAssignmentId: activeConstructionEnterprise.id,
+                      affiliateBusinessPartyVersionId: activeConstructionEnterprise.businessPartyVersionId,
+                      affiliateNameSnapshot: activeConstructionEnterprise.affiliateNameSnapshot,
+                      affiliateCreditCodeSnapshot: activeConstructionEnterprise.affiliateCreditCodeSnapshot,
+                      companyEntityIdSnapshot: null,
+                      companyEntityVersionId: null,
+                      companyEntityNameSnapshot: null,
+                      companyEntityCreditCodeSnapshot: null,
+                      companyEntityRegisteredAddressSnapshot: null
+                    }
+                  : {
+                      affiliateAssignmentId: null,
+                      affiliateBusinessPartyVersionId: null,
+                      affiliateNameSnapshot: null,
+                      affiliateCreditCodeSnapshot: null,
+                      ...(companySelection
+                        ? {
+                            companyEntityIdSnapshot: companySelection.id,
+                            companyEntityVersionId: companySelection.versionId,
+                            companyEntityNameSnapshot: companySelection.name,
+                            companyEntityCreditCodeSnapshot: companySelection.unifiedSocialCreditCode,
+                            companyEntityRegisteredAddressSnapshot: companySelection.registeredAddress
+                          }
+                        : {})
+                    }),
+                draftData: this.mergeDraft(
+                  draft,
+                  effectiveForm,
+                  notionBill,
+                  syncedMeta,
+                  companySelection
+                )
+              }
+            });
+
+            const syncedParties = await this.syncParties(
+              tx,
+              scope.version.id,
+              effectiveForm,
+              signingSubjectType === "affiliate" ? activeConstructionEnterprise.businessPartyVersionId : undefined
+            );
+            if (project?.operatingLedgerEffectiveDate && !syncedParties.partyBVersionId) {
+              throw new BadRequestException("当前项目已启用经营账，乙方单位必须关联已登记的受控往来单位主数据，请退回并在第 1 步从「搜索往来单位」中选择乙方后再复核归档");
+            }
+
+            // Freeze ContractBill & ContractBillRow (numericProtocolVersion: 2) for downstream settlement creation.
+            await this.freezeContractBill(tx, scope.version.id, notionBill, effectiveRateNum);
+
+            // Freeze PaymentTermsVersion & ensure a usable stage exists.
+            const termsText = effectiveForm.paymentTermsText || "按合同约定付款";
+            await tx.paymentTermsVersion.update({
+              where: { id: scope.takeover.paymentTermsVersionId },
+              data: { status: "effective", originalText: termsText }
+            });
+            const existingStages = await tx.paymentTermsStage.count({
+              where: { paymentTermsVersionId: scope.takeover.paymentTermsVersionId }
+            });
+            if (existingStages === 0) {
+              await tx.paymentTermsStage.create({
+                data: {
+                  id: randomUUID(),
+                  paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
+                  name: isSettlementContract ? "进度结算付款" : "按合同约定付款",
+                  stageType: "progress",
+                  basis: isSettlementContract ? "current_settlement" : "contract_amount",
+                  ratioBps: 10000,
+                  fixedAmountCents: null,
+                  triggerAnchor: isSettlementContract ? "settlement_effective" : "contract_effective",
+                  triggerEvent: isSettlementContract ? "结算生效后按约定付款" : "合同生效后按约定付款",
+                  dueDays: 0,
+                  requiresInvoice: invoiceType !== "none",
+                  allowsEarlyPayment: false,
+                  allowsInstallments: true,
+                  originalText: termsText
+                }
+              });
+            }
+
+            // Archive all uploaded signed contract scan files into ContractArchiveFile (protocol v1).
+            const scanObjects = await tx.fileObject.findMany({
+              where: { id: { in: syncedMeta.signedScanIds } },
+              select: { id: true }
+            });
+            if (scanObjects.length !== syncedMeta.signedScanIds.length) {
+              throw new BadRequestException("部分已签合同扫描件已丢失，请重新上传后再复核");
+            }
+            for (const fileId of syncedMeta.signedScanIds) {
+              await tx.contractArchiveFile.create({
+                data: {
+                  contractVersionId: scope.version.id,
+                  fileId,
+                  archiveProtocolVersion: 1,
+                  uploadedByUserId: scope.takeover.createdByUserId,
+                  confirmedByUserId: actor,
+                  confirmedAt: approvedAt,
+                  status: "confirmed"
+                }
+              });
+            }
+
+            // Aligned P0-6 opening balances (takeoverLevel: "A"):
+            // - Generic contract: historicalSettledCents = 0, historicalPaidCents = totalPaid, historicalAdvancePaidCents = 0, no balance account.
+            // - Settlement contract: normal = min(totalPaid, settled), excess = max(0, totalPaid - settled),
+            //   historicalPaidCents = normal, historicalAdvancePaidCents = excess, balance account only when excess > 0.
+            const historicalSettledCents = isSettlementContract ? BigInt(Math.round(openingSettledYuan * 100)) : 0n;
+            const historicalPaidTotalCents = BigInt(Math.round(openingPaidYuan * 100));
+            const normalAllocatedCents = isSettlementContract
+              ? (historicalPaidTotalCents < historicalSettledCents ? historicalPaidTotalCents : historicalSettledCents)
+              : historicalPaidTotalCents;
+            const excessAllocatedCents = isSettlementContract ? historicalPaidTotalCents - normalAllocatedCents : 0n;
+
+            let historicalInitialSettlementId: string | null = null;
+            if (isSettlementContract && historicalSettledCents > 0n) {
+              const settlement = await tx.settlement.create({
+                data: {
+                  projectId: scope.takeover.projectId,
+                  contractId: scope.contract.id,
+                  contractVersionId: scope.version.id,
+                  paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
+                  code: `HT-OPEN-${scope.takeover.id}`,
+                  periodLabel: "历史期初",
+                  status: "effective",
+                  amountCents: historicalSettledCents,
+                  payableAmountCents: historicalSettledCents,
+                  paidAmountCents: normalAllocatedCents,
+                  sourceType: "historical_takeover",
+                  sourceTakeoverId: scope.takeover.id,
+                  isFinal: false
+                },
+                select: { id: true }
+              });
+              historicalInitialSettlementId = settlement.id;
+
+              if (typeof tx.contractTakeoverSettlementEvidence?.findFirst === "function") {
+                const existingEvidence = await tx.contractTakeoverSettlementEvidence.findFirst({
+                  where: { takeoverId: scope.takeover.id },
+                  select: { id: true }
+                });
+                if (!existingEvidence && uploadedEvidenceFileId) {
+                  await tx.contractTakeoverSettlementEvidence.create({
+                    data: {
+                      takeoverId: scope.takeover.id,
+                      fileId: uploadedEvidenceFileId,
+                      displayOrder: 0,
+                      createdByUserId: actor
+                    }
+                  });
+                  evidenceFileBound = true;
+                }
+              }
+            }
+
+            if (isSettlementContract && excessAllocatedCents > 0n) {
+              const account = await tx.contractTakeoverBalanceAccount.create({
+                data: {
+                  takeoverId: scope.takeover.id,
+                  balanceType: "historical_advance",
+                  openingCents: excessAllocatedCents,
+                  balanceCents: excessAllocatedCents
+                },
+                select: { id: true }
+              });
+              await tx.contractTakeoverBalanceEntry.create({
+                data: {
+                  accountId: account.id,
+                  entryKind: "opening",
+                  amountCents: excessAllocatedCents,
+                  settlementId: historicalInitialSettlementId,
+                  idempotencyKey: `simple-takeover:${scope.takeover.id}:opening:historical_advance`,
+                  createdByUserId: actor
+                }
+              });
+            }
+
+            const updatedTakeover = await tx.contractTakeover.update({
+              where: { id: scope.takeover.id },
+              data: {
+                takeoverStatus: "confirmed",
+                takeoverLevel: "A",
                 confirmedByUserId: actor,
                 confirmedAt: approvedAt,
-                status: "confirmed"
+                historicalSettledCents,
+                historicalPaidCents: normalAllocatedCents,
+                historicalAdvancePaidCents: excessAllocatedCents,
+                historicalBalanceConfirmedByUserId: scope.takeover.historicalBalanceConfirmedByUserId ?? actor,
+                historicalBalanceConfirmedAt: scope.takeover.historicalBalanceConfirmedAt ?? approvedAt,
+                activatedByUserId: actor,
+                activatedAt: approvedAt,
+                activationIdempotencyKey: `simple-takeover:${scope.takeover.id}`,
+                historicalInitialSettlementId,
+                reviewComment: null
               }
             });
-          }
 
-          // Optional historical opening settled / paid balances.
-          const historicalSettledCents = BigInt(Math.round(meta.historicalSettledYuan * 100));
-          const historicalPaidCents = BigInt(Math.round(meta.historicalPaidYuan * 100));
-          const normalAllocatedCents = isSettlementContract
-            ? (historicalPaidCents < historicalSettledCents ? historicalPaidCents : historicalSettledCents)
-            : 0n;
-          const excessAllocatedCents = historicalPaidCents - normalAllocatedCents;
-
-          let historicalInitialSettlementId: string | null = null;
-          if (isSettlementContract && historicalSettledCents > 0n) {
-            const settlement = await tx.settlement.create({
-              data: {
-                projectId: scope.takeover.projectId,
-                contractId: scope.contract.id,
-                contractVersionId: scope.version.id,
-                paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
-                code: `HT-OPEN-${scope.takeover.id}`,
-                periodLabel: "历史期初",
-                status: "effective",
-                amountCents: historicalSettledCents,
-                payableAmountCents: historicalSettledCents,
-                paidAmountCents: normalAllocatedCents,
-                sourceType: "historical_takeover",
-                sourceTakeoverId: scope.takeover.id,
-                isFinal: false
-              },
-              select: { id: true }
-            });
-            historicalInitialSettlementId = settlement.id;
-          }
-
-          if (excessAllocatedCents > 0n) {
-            const account = await tx.contractTakeoverBalanceAccount.create({
-              data: {
-                takeoverId: scope.takeover.id,
-                balanceType: "historical_advance",
-                openingCents: excessAllocatedCents,
-                balanceCents: excessAllocatedCents
-              },
-              select: { id: true }
-            });
-            await tx.contractTakeoverBalanceEntry.create({
-              data: {
-                accountId: account.id,
-                entryKind: "opening",
-                amountCents: excessAllocatedCents,
-                settlementId: historicalInitialSettlementId,
-                idempotencyKey: `simple-takeover:${scope.takeover.id}:opening:historical_advance`,
-                createdByUserId: actor
-              }
-            });
-          }
-
-          const updatedTakeover = await tx.contractTakeover.update({
-            where: { id: scope.takeover.id },
-            data: {
-              takeoverStatus: "confirmed",
-              takeoverLevel: "A",
-              confirmedByUserId: actor,
-              confirmedAt: approvedAt,
-              historicalSettledCents,
-              historicalPaidCents,
-              historicalAdvancePaidCents: excessAllocatedCents,
-              historicalBalanceConfirmedByUserId: scope.takeover.historicalBalanceConfirmedByUserId ?? actor,
-              historicalBalanceConfirmedAt: scope.takeover.historicalBalanceConfirmedAt ?? approvedAt,
-              activatedByUserId: actor,
-              activatedAt: approvedAt,
-              activationIdempotencyKey: `simple-takeover:${scope.takeover.id}`,
-              historicalInitialSettlementId,
-              reviewComment: null
-            }
-          });
-
-          await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
-            tx,
-            {
-              projectId: scope.takeover.projectId,
-              sourceType: "contract_version",
-              sourceBusinessId: scope.version.id
-            },
-            actor
-          );
-          if (historicalInitialSettlementId) {
             await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
               tx,
               {
                 projectId: scope.takeover.projectId,
-                sourceType: "settlement",
-                sourceBusinessId: historicalInitialSettlementId
+                sourceType: "contract_version",
+                sourceBusinessId: scope.version.id
               },
               actor
             );
-          }
-
-          await this.audit.record(tx, {
-            actorUserId: actor,
-            action: "contract_takeover.simple.approve_review",
-            businessType: "contract_takeover",
-            businessId: scope.takeover.id,
-            metadata: {
-              contractId: updatedContract.id,
-              contractVersionId: updatedVersion.id,
-              formalCode,
-              archivedScanCount: meta.signedScanIds.length,
-              historicalSettledCents: historicalSettledCents.toString(),
-              historicalPaidCents: historicalPaidCents.toString(),
-              historicalInitialSettlementId
+            if (historicalInitialSettlementId) {
+              await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+                tx,
+                {
+                  projectId: scope.takeover.projectId,
+                  sourceType: "settlement",
+                  sourceBusinessId: historicalInitialSettlementId
+                },
+                actor
+              );
             }
-          });
 
-          return this.snapshot(tx, { takeover: updatedTakeover, contract: updatedContract, version: updatedVersion }, actor);
-        });
-      } catch (error) {
-        if (!codeCollision(error) || attempt === 2) {
-          if (codeCollision(error)) throw duplicateNumber();
-          throw error;
+            await this.audit.record(tx, {
+              actorUserId: actor,
+              action: "contract_takeover.simple.approve_review",
+              businessType: "contract_takeover",
+              businessId: scope.takeover.id,
+              metadata: {
+                contractId: updatedContract.id,
+                contractVersionId: updatedVersion.id,
+                formalCode,
+                archivedScanCount: syncedMeta.signedScanIds.length,
+                historicalSettledCents: historicalSettledCents.toString(),
+                historicalPaidCents: normalAllocatedCents.toString(),
+                historicalAdvancePaidCents: excessAllocatedCents.toString(),
+                historicalPaidTotalCents: historicalPaidTotalCents.toString(),
+                historicalInitialSettlementId,
+                selfReviewed: scope.takeover.createdByUserId === actor
+              }
+            });
+
+            return this.snapshot(tx, { takeover: updatedTakeover, contract: updatedContract, version: updatedVersion }, actor);
+          });
+        } catch (error) {
+          evidenceFileBound = false;
+          if (!codeCollision(error) || attempt === 2) {
+            if (codeCollision(error)) throw duplicateNumber();
+            throw error;
+          }
         }
       }
+      throw duplicateNumber();
+    } finally {
+      if (uploadedEvidenceFileId && !evidenceFileBound && typeof this.files?.discardUnlinkedGeneratedFiles === "function") {
+        await this.files.discardUnlinkedGeneratedFiles([uploadedEvidenceFileId], actor);
+      }
     }
-    throw duplicateNumber();
   }
 
   private async freezeContractBill(
@@ -1020,10 +1393,15 @@ export class ContractSimpleTakeoverService {
     const colByKey = new Map(notionBill.columns.filter(c => c.systemKey).map(c => [c.systemKey!, c.id]));
     const meaningfulRows = notionBill.rows.filter(row => {
       const name = simpleText(row.cells[colByKey.get("name") ?? "name"]);
-      return Boolean(name) || hasBillPrice(row);
+      const qty = readNumericCell(row.cells[colByKey.get("quantity") ?? "quantity"]);
+      const inclPrice = readNumericCell(row.cells[colByKey.get("unitPriceInclTax") ?? "unitPriceInclTax"]);
+      const exclPrice = readNumericCell(row.cells[colByKey.get("unitPriceExclTax") ?? "unitPriceExclTax"]);
+      return Boolean(name) || hasBillPrice(row) || qty !== undefined || inclPrice !== undefined || exclPrice !== undefined;
     });
     if (!meaningfulRows.length) return;
 
+    const one = new Prisma.Decimal(1);
+    const hundred = new Prisma.Decimal(100);
     const preparedRows = meaningfulRows.map((row: NotionBillRow, index: number) => {
       const itemName = simpleText(row.cells[colByKey.get("name") ?? "name"]) || `清单项 ${index + 1}`;
       const specification = simpleText(row.cells[colByKey.get("spec") ?? "spec"]) || null;
@@ -1031,27 +1409,55 @@ export class ContractSimpleTakeoverService {
       const qtyNum = readNumericCell(row.cells[colByKey.get("quantity") ?? "quantity"]);
       const inclPriceNum = readNumericCell(row.cells[colByKey.get("unitPriceInclTax") ?? "unitPriceInclTax"]);
       const exclPriceNum = readNumericCell(row.cells[colByKey.get("unitPriceExclTax") ?? "unitPriceExclTax"]);
-      const rowRateNum = readBillTaxRate(row.cells[colByKey.get("taxRate") ?? "taxRate"]);
-      const effectiveRate = rowRateNum ?? defaultTaxRate;
+      const rowRateNum = parseStrictTaxRate(row.cells[colByKey.get("taxRate") ?? "taxRate"], "清单行税率");
+      const effectiveRate = rowRateNum ?? parseStrictTaxRate(defaultTaxRate, "合同税率") ?? 0;
       const inclAmountNum = readNumericCell(row.cells[colByKey.get("amountInclTax") ?? "amountInclTax"]);
-      const exclAmountNum = readNumericCell(row.cells[colByKey.get("amountExclTax") ?? "amountExclTax"]);
 
-      const hasPricing = inclAmountNum !== undefined && inclAmountNum >= 0;
-      const taxInclusiveAmountCents = hasPricing ? BigInt(Math.round(inclAmountNum * 100)) : null;
-      const taxExclusiveAmountCents = hasPricing
-        ? BigInt(Math.round((exclAmountNum ?? (inclAmountNum / (1 + effectiveRate / 100))) * 100))
+      const taxRateDec = new Prisma.Decimal(effectiveRate).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
+      const rateFactor = one.plus(taxRateDec.div(hundred));
+
+      const quantityDec = qtyNum !== undefined && qtyNum > 0
+        ? new Prisma.Decimal(qtyNum).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+      const unitPriceDec = inclPriceNum !== undefined && inclPriceNum >= 0
+        ? new Prisma.Decimal(inclPriceNum).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : (exclPriceNum !== undefined && exclPriceNum >= 0
+            ? new Prisma.Decimal(exclPriceNum).mul(rateFactor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+            : null);
+      const taxExclusiveUnitPriceDec = unitPriceDec !== null
+        ? unitPriceDec.div(rateFactor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+
+      const formulaInclYuan = quantityDec !== null && unitPriceDec !== null
+        ? quantityDec.mul(unitPriceDec).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+      const manualInclYuan = inclAmountNum !== undefined && inclAmountNum >= 0
+        ? new Prisma.Decimal(inclAmountNum).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+      const usesManualAmount = Boolean(row.amountManual && manualInclYuan !== null && (!formulaInclYuan || !formulaInclYuan.eq(manualInclYuan))) ||
+        (formulaInclYuan === null && manualInclYuan !== null);
+
+      const taxInclusiveAmountYuan = usesManualAmount ? manualInclYuan : formulaInclYuan;
+      const taxExclusiveAmountYuan = taxInclusiveAmountYuan !== null
+        ? taxInclusiveAmountYuan.div(rateFactor).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+      const taxAmountYuan = taxInclusiveAmountYuan !== null && taxExclusiveAmountYuan !== null
+        ? taxInclusiveAmountYuan.minus(taxExclusiveAmountYuan).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP)
+        : null;
+
+      const taxInclusiveAmountCents = taxInclusiveAmountYuan !== null
+        ? BigInt(taxInclusiveAmountYuan.mul(hundred).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0))
+        : null;
+      const taxExclusiveAmountCents = taxExclusiveAmountYuan !== null
+        ? BigInt(taxExclusiveAmountYuan.mul(hundred).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0))
         : null;
       const taxAmountCents = taxInclusiveAmountCents !== null && taxExclusiveAmountCents !== null
         ? taxInclusiveAmountCents - taxExclusiveAmountCents
         : null;
 
-      const resolvedUnitPrice = inclPriceNum !== undefined
-        ? inclPriceNum
-        : (exclPriceNum !== undefined ? Math.round(exclPriceNum * (1 + effectiveRate / 100) * 100) / 100 : undefined);
-      const resolvedExclPrice = exclPriceNum !== undefined
-        ? exclPriceNum
-        : (resolvedUnitPrice !== undefined ? Math.round((resolvedUnitPrice / (1 + effectiveRate / 100)) * 100) / 100 : undefined);
-      const confirmedPricing = resolvedUnitPrice !== undefined && effectiveRate > 0;
+      const confirmedPricing = unitPriceDec !== null;
+      const numericSource = usesManualAmount ? "legacy_cents" : "decimal_input";
+      const numericReviewStatus = usesManualAmount ? "not_assessed" : "verified";
 
       return {
         rowKey: row.id || `row-${index + 1}`,
@@ -1060,14 +1466,19 @@ export class ContractSimpleTakeoverService {
         itemName,
         specification,
         unit,
-        quantity: qtyNum !== undefined ? new Prisma.Decimal(qtyNum) : null,
-        unitPrice: resolvedUnitPrice !== undefined ? new Prisma.Decimal(resolvedUnitPrice) : null,
-        taxExclusiveUnitPrice: resolvedExclPrice !== undefined ? new Prisma.Decimal(resolvedExclPrice) : null,
-        taxRate: effectiveRate > 0 ? new Prisma.Decimal(effectiveRate) : null,
+        quantity: quantityDec,
+        unitPrice: unitPriceDec,
+        taxExclusiveUnitPrice: taxExclusiveUnitPriceDec,
+        taxRate: taxRateDec,
         taxRateSource: rowRateNum !== undefined && rowRateNum !== defaultTaxRate ? "row_override" : "version_default",
         pricingFactStatus: confirmedPricing ? "confirmed" : "unconfirmed",
-        precisionPolicy: "two_decimal",
-        numericProtocolVersion: 1,
+        precisionPolicy: "four_decimal",
+        numericProtocolVersion: 2,
+        numericSource,
+        numericReviewStatus,
+        taxInclusiveAmountYuan,
+        taxExclusiveAmountYuan,
+        taxAmountYuan,
         taxInclusiveAmountCents,
         taxExclusiveAmountCents,
         taxAmountCents,
@@ -1083,12 +1494,21 @@ export class ContractSimpleTakeoverService {
 
     const totals = preparedRows.reduce(
       (sum, row) => ({
+        taxInclusiveAmountYuan: sum.taxInclusiveAmountYuan.plus(row.taxInclusiveAmountYuan ?? 0),
+        taxExclusiveAmountYuan: sum.taxExclusiveAmountYuan.plus(row.taxExclusiveAmountYuan ?? 0),
         taxInclusiveAmountCents: sum.taxInclusiveAmountCents + (row.taxInclusiveAmountCents ?? 0n),
-        taxExclusiveAmountCents: sum.taxExclusiveAmountCents + (row.taxExclusiveAmountCents ?? 0n),
-        taxAmountCents: sum.taxAmountCents + (row.taxAmountCents ?? 0n)
+        taxExclusiveAmountCents: sum.taxExclusiveAmountCents + (row.taxExclusiveAmountCents ?? 0n)
       }),
-      { taxInclusiveAmountCents: 0n, taxExclusiveAmountCents: 0n, taxAmountCents: 0n }
+      {
+        taxInclusiveAmountYuan: new Prisma.Decimal("0.0000"),
+        taxExclusiveAmountYuan: new Prisma.Decimal("0.0000"),
+        taxInclusiveAmountCents: 0n,
+        taxExclusiveAmountCents: 0n
+      }
     );
+    const billTaxInclusiveYuan = totals.taxInclusiveAmountYuan.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
+    const billTaxExclusiveYuan = totals.taxExclusiveAmountYuan.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
+    const billTaxAmountYuan = billTaxInclusiveYuan.minus(billTaxExclusiveYuan).toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP);
 
     const bill = await tx.contractBill.create({
       data: {
@@ -1097,14 +1517,20 @@ export class ContractSimpleTakeoverService {
         name: "合同清单",
         amountRole: "included",
         pricingMode: "tax_inclusive",
-        quantityScale: 2,
-        unitPriceScale: 2,
+        quantityScale: 4,
+        unitPriceScale: 4,
+        numericProtocolVersion: 2,
+        taxInclusiveAmountYuan: billTaxInclusiveYuan,
+        taxExclusiveAmountYuan: billTaxExclusiveYuan,
+        taxAmountYuan: billTaxAmountYuan,
+        taxInclusiveAmountCents: totals.taxInclusiveAmountCents,
+        taxExclusiveAmountCents: totals.taxExclusiveAmountCents,
+        taxAmountCents: totals.taxInclusiveAmountCents - totals.taxExclusiveAmountCents,
         schemaSnapshot: {
           historicalTakeover: true,
           simpleTakeover: true,
           columns: ["itemCode", "itemName", "specification", "unit", "quantity", "unitPrice", "taxRate"]
-        } as Prisma.InputJsonValue,
-        ...totals
+        } as Prisma.InputJsonValue
       }
     });
 
@@ -1124,6 +1550,11 @@ export class ContractSimpleTakeoverService {
       tx.contractVersion.findUnique({ where: { id: takeover.contractVersionId } })
     ]);
     if (!contract || !version) throw new NotFoundException("历史合同关联版本不完整，请联系管理员");
+    const draft = recordValue(version.draftData);
+    const meta = recordValue(draft[SIMPLE_TAKEOVER_KEY]);
+    if (meta.entry !== "simple_takeover") {
+      throw new NotFoundException("该记录不属于极简历史合同接管流程，请在原历史接管页面办理");
+    }
     return { takeover, contract, version };
   }
 
@@ -1182,22 +1613,29 @@ export class ContractSimpleTakeoverService {
       vat_general: "增值税普通发票",
       none: "无票"
     };
-    return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
+    const mappedTypeKey = toSimpleFormContractTypeKey(contract.contractTypeKey);
+    const form = normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
       contractName: contract.name,
       contractNo: contract.code ?? "",
-      contractTypeKey: toSimpleFormContractTypeKey(contract.contractTypeKey),
+      contractTypeKey: mappedTypeKey === "professional_subcontract" ? "generic" : mappedTypeKey,
       partyA: { name: contract.companyEntityName ?? "" },
       partyB: { name: contract.counterparty },
       amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
       invoiceType: version.invoiceType ? (invoiceByCode[version.invoiceType] ?? "") : "",
       taxRatePercent: version.defaultTaxRatePercent?.toString() ?? ""
     }));
+    const rawDraftType = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractTypeKey);
+    if (rawDraftType === "professional_subcontract" || (!rawDraftType && contract.contractTypeKey === "professional_subcontract")) {
+      (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
+    }
+    return form;
   }
 
   private async defaultPartyA(tx: Tx, projectId: string, relationship: SimpleContractForm["contractRelationship"]) {
+    const now = new Date();
     if (relationship === "affiliate") {
       const assignments = await tx.projectAffiliateAssignment.findMany({
-        where: { projectId, endedAt: null, effectiveFrom: { lte: new Date() } },
+        where: { projectId, endedAt: null, effectiveFrom: { lte: now } },
         take: 2
       });
       if (assignments.length === 1) {
@@ -1206,38 +1644,58 @@ export class ContractSimpleTakeoverService {
       return { name: "" };
     }
     const participant = await tx.projectParticipatingCompany.findFirst({
-      where: { projectId, endedAt: null, effectiveFrom: { lte: new Date() } },
+      where: {
+        projectId,
+        effectiveFrom: { lte: now },
+        OR: [{ endedAt: null }, { endedAt: { gt: now } }]
+      },
       orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
     });
     if (participant) return { name: participant.companyNameSnapshot, companyId: participant.companyEntityId };
-    const companies = await tx.companyEntity.findMany({ where: { isActive: true }, take: 2 });
-    return companies.length === 1 ? { name: companies[0].name, companyId: companies[0].id } : { name: "" };
+    return { name: "" };
   }
 
-  private async draftValues(tx: Tx, projectId: string, form: SimpleContractForm, persistedTypeKey: string) {
-    const member = form.partyA.name && form.contractRelationship !== "affiliate"
-      ? await tx.projectParticipatingCompany.findFirst({
+  private async draftValues(
+    tx: Tx,
+    projectId: string,
+    form: SimpleContractForm,
+    persistedTypeKey: string,
+    asOf: Date = new Date()
+  ) {
+    let member = null;
+    if (form.contractRelationship !== "affiliate" && (form.partyA.companyId || form.partyA.name)) {
+      if (form.partyA.companyId) {
+        member = await tx.projectParticipatingCompany.findFirst({
           where: {
             projectId,
-            endedAt: null,
-            effectiveFrom: { lte: new Date() },
-            companyNameSnapshot: form.partyA.name,
-            ...(form.partyA.companyId ? { companyEntityId: form.partyA.companyId } : {})
+            companyEntityId: form.partyA.companyId,
+            effectiveFrom: { lte: asOf },
+            OR: [{ endedAt: null }, { endedAt: { gt: asOf } }]
           },
           orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
-        })
-      : null;
+        });
+      }
+      if (!member && form.partyA.name) {
+        member = await tx.projectParticipatingCompany.findFirst({
+          where: {
+            projectId,
+            companyNameSnapshot: form.partyA.name,
+            effectiveFrom: { lte: asOf },
+            OR: [{ endedAt: null }, { endedAt: { gt: asOf } }]
+          },
+          orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
+        });
+      }
+    }
     const company = member
       ? await tx.companyEntity.findUnique({ where: { id: member.companyEntityId } })
-      : (form.partyA.name && form.contractRelationship !== "affiliate"
-          ? await tx.companyEntity.findFirst({ where: { isActive: true, name: form.partyA.name } })
-          : null);
+      : null;
     const companyVersion = company?.isActive
       ? await tx.companyEntityVersion.findUnique({
           where: { companyEntityId_versionNo: { companyEntityId: company.id, versionNo: company.currentVersionNo } }
         })
       : null;
-    const companySelection = companyVersion?.name === form.partyA.name
+    const companySelection = companyVersion
       ? {
           id: companyVersion.companyEntityId,
           versionId: companyVersion.id,
@@ -1248,7 +1706,7 @@ export class ContractSimpleTakeoverService {
         }
       : null;
 
-    const rate = form.taxRatePercent;
+    const parsedRate = parseStrictTaxRate(form.taxRatePercent, "合同税率");
     const cents = form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
       contractValues: {
@@ -1256,13 +1714,13 @@ export class ContractSimpleTakeoverService {
         contractTypeKey: persistedTypeKey,
         counterparty: form.partyB.name,
         companyEntityId: companySelection?.id ?? null,
-        companyEntityName: form.partyA.name || null
+        companyEntityName: (companySelection?.name ?? form.partyA.name) || null
       },
       versionValues: {
         numericProtocolVersion: 2,
         amountCents: BigInt(cents),
         amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
-        defaultTaxRatePercent: /^\d+(?:\.\d{1,4})?$/u.test(rate) && Number(rate) <= 100 ? new Prisma.Decimal(rate) : null,
+        defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
         invoiceType: mapInvoiceType(form.invoiceType)
       },
       companySelection
@@ -1287,21 +1745,68 @@ export class ContractSimpleTakeoverService {
       contractBasics: {
         ...recordValue(draft.contractBasics),
         businessType: form.contractTypeKey,
-        relationship: form.contractRelationship === "affiliate"
-          ? "outside"
-          : form.contractRelationship === "upward"
-            ? "upward"
-            : "inside"
+        relationship: form.contractRelationship === "affiliate" ? "outside" : "inside"
       }
     } as unknown as Prisma.InputJsonObject;
   }
 
-  private async syncParties(tx: Tx, versionId: string, form: SimpleContractForm) {
+  private async resolveBusinessPartyVersionId(
+    tx: Tx,
+    party: SimpleContractForm["partyA"]
+  ): Promise<string | null> {
+    if (!party.name && !party.companyId) return null;
+    if (
+      typeof tx.businessParty?.findFirst !== "function" ||
+      typeof tx.businessPartyVersion?.findFirst !== "function"
+    ) {
+      return null;
+    }
+    let bp = party.companyId
+      ? await tx.businessParty.findFirst({
+          where: { id: party.companyId, status: "active" },
+          select: { id: true, name: true }
+        })
+      : null;
+    if (bp && party.name && bp.name !== party.name) {
+      bp = null;
+    }
+    if (!bp && party.name) {
+      bp = await tx.businessParty.findFirst({
+        where: { normalizedName: party.name, status: "active" },
+        select: { id: true, name: true }
+      });
+    }
+    if (!bp) return null;
+    const latestVersion = await tx.businessPartyVersion.findFirst({
+      where: { businessPartyId: bp.id },
+      orderBy: { versionNo: "desc" },
+      select: { id: true }
+    });
+    return latestVersion?.id ?? null;
+  }
+
+  private async syncParties(
+    tx: Tx,
+    versionId: string,
+    form: SimpleContractForm,
+    affiliatePartyAVersionId?: string
+  ): Promise<{ partyAVersionId: string | null; partyBVersionId: string | null }> {
+    let partyAVersionId: string | null = null;
+    let partyBVersionId: string | null = null;
     for (const [roleKey, party] of [["party_a", form.partyA], ["party_b", form.partyB]] as const) {
       const where = { contractVersionId: versionId, roleKey, displayOrder: 0 };
       const existing = await tx.contractPartySnapshot.findUnique({ where: { contractVersionId_roleKey_displayOrder: where } });
       if (!party.name && !existing) continue;
       const sameParty = existing && recordValue(existing.snapshot).name === party.name;
+      const resolvedVersionId = roleKey === "party_a"
+        ? (affiliatePartyAVersionId ??
+            (form.contractRelationship === "affiliate"
+              ? await this.resolveBusinessPartyVersionId(tx, party)
+              : null))
+        : await this.resolveBusinessPartyVersionId(tx, party);
+      const nextVersionId = resolvedVersionId ?? (sameParty ? existing?.businessPartyVersionId ?? null : null);
+      if (roleKey === "party_a") partyAVersionId = nextVersionId;
+      else partyBVersionId = nextVersionId;
       const snapshot = {
         ...(sameParty ? recordValue(existing.snapshot) : {}),
         ...party,
@@ -1315,15 +1820,19 @@ export class ContractSimpleTakeoverService {
       } as Prisma.InputJsonObject;
       await tx.contractPartySnapshot.upsert({
         where: { contractVersionId_roleKey_displayOrder: where },
-        create: { ...where, snapshot },
-        update: { snapshot, ...(sameParty ? {} : { businessPartyVersionId: null }) }
+        create: { ...where, businessPartyVersionId: nextVersionId, snapshot },
+        update: { snapshot, businessPartyVersionId: nextVersionId }
       });
     }
+    return { partyAVersionId, partyBVersionId };
   }
 
   private async assertAvailableCode(tx: Tx, code: string, contractId?: string) {
     const existing = await tx.contract.findFirst({
-      where: { code, ...(contractId ? { id: { not: contractId } } : {}) },
+      where: {
+        OR: [{ code }, { temporaryCode: code }],
+        ...(contractId ? { id: { not: contractId } } : {})
+      },
       select: { id: true }
     });
     if (existing) throw duplicateNumber();
@@ -1334,10 +1843,16 @@ export class ContractSimpleTakeoverService {
     const prefix = `HT-${chinaDateOnly(new Date()).slice(0, 4)}-`;
     await tx.$queryRaw(Prisma.sql`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${prefix})::bigint)`);
     const [used, reserved] = await Promise.all([
-      tx.contract.findMany({ where: { code: { startsWith: prefix } }, select: { code: true } }),
+      tx.contract.findMany({
+        where: { OR: [{ code: { startsWith: prefix } }, { temporaryCode: { startsWith: prefix } }] },
+        select: { code: true, temporaryCode: true }
+      }),
       tx.contractNumberTombstone.findMany({ where: { formalCode: { startsWith: prefix } }, select: { formalCode: true } })
     ]);
-    const numbers = [...used.map(item => item.code), ...reserved.map(item => item.formalCode)];
+    const numbers = [
+      ...used.flatMap(item => [item.code, item.temporaryCode]),
+      ...reserved.map(item => item.formalCode)
+    ];
     const max = numbers.reduce((largest, code) => {
       const suffix = code?.slice(prefix.length) ?? "";
       const num = /^\d{3,9}$/u.test(suffix) ? Number(suffix) : 0;
@@ -1458,8 +1973,8 @@ export class ContractSimpleTakeoverService {
         contractVersionId: version.id,
         takeoverStatus: toSimpleTakeoverStatus(takeover.takeoverStatus),
         reviewComment: takeover.reviewComment,
-        historicalSettledYuan: meta.historicalSettledYuan,
-        historicalPaidYuan: meta.historicalPaidYuan,
+        historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
+        historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
         financeConfirmedByName: financeConfirmer?.name ?? null,
         financeConfirmedAt: takeover.historicalBalanceConfirmedAt?.toISOString() ?? null,
         historicalInitialSettlementId: takeover.historicalInitialSettlementId,
@@ -1496,6 +2011,7 @@ export class ContractSimpleTakeoverService {
       canReview,
       readiness: {
         canSaveDraft: editable && Boolean(form.contractName.trim()),
+        canExportBill: true,
         hasCoreFields: missingCore.length === 0,
         hasSignedScans,
         canSubmitReview: editable && missingForReview.length === 0,

@@ -40,7 +40,9 @@ const exactGates = new Map([
   [354, { commandFor: gate353.commandFor354, unadmittedGroups: gate353.unadmittedGroups354,
     matchesBaseline: gate353.matchesBaseline354, issue418Tests: gate353.issue418Tests353 }],
   [355, { commandFor: gate353.commandFor355, unadmittedGroups: gate353.unadmittedGroups355,
-    matchesBaseline: gate353.matchesBaseline355, issue418Tests: gate353.issue418Tests353 }]
+    matchesBaseline: gate353.matchesBaseline355, issue418Tests: gate353.issue418Tests353 }],
+  [356, { commandFor: gate353.commandFor356, unadmittedGroups: gate353.unadmittedGroups356,
+    matchesBaseline: gate353.matchesBaseline356, issue418Tests: gate353.issue418Tests353 }]
 ]);
 
 const root = path.resolve(__dirname, "../../..");
@@ -154,8 +156,8 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
     fail(`coveredGroups.${groupId}.runner.kind 不受支持`);
   }
   const exactGate = exactGates.get(migrationCount);
-  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355) && groupId === "issue418_operating_dedup") {
-    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
+  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355 || migrationCount === 356) && groupId === "issue418_operating_dedup") {
+    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
     if (runner.kind !== "exactLedgerShell" || runner.path !== expected ||
         Object.keys(runner).sort().join(",") !== "kind,path" ||
         !statSync(resolveRepositoryPath(expected, `${migrationCount} PostgreSQL 隔离入口`), { throwIfNoEntry: false })?.isFile()) {

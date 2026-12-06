@@ -19,7 +19,7 @@
         <t-button
           size="small"
           variant="outline"
-          :disabled="disabled"
+          :disabled="Boolean(exportDisabled)"
           @click="$emit('export')"
         >
           导出 Excel
@@ -325,7 +325,7 @@ import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../
 import { formatNotionBillCell, formatNotionBillMoney, notionBillTaxPresets } from "@jiangkong/shared-domain";
 import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, setBillCell, tagNames } from "./notion-bill.utils";
 
-const props = defineProps<{ modelValue: NotionBillDocument; disabled?: boolean; defaultTaxRate?: string }>();
+const props = defineProps<{ modelValue: NotionBillDocument; disabled?: boolean; exportDisabled?: boolean; defaultTaxRate?: string }>();
 const emit = defineEmits<{
   "update:modelValue": [bill: NotionBillDocument];
   import: [file: File];

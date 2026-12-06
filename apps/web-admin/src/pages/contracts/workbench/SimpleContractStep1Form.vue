@@ -18,8 +18,8 @@
         <label>合同类型
           <t-select
             v-model="form.contractTypeKey"
-            :options="contractTypeOptions"
-            :disabled="disabled || projectLocked"
+            :options="visibleContractTypeOptions"
+            :disabled="disabled || Boolean(contractTypeLocked)"
           />
         </label>
         <label>合同关系
@@ -54,7 +54,23 @@
       <div class="parties">
         <div class="party">
           <h3>甲方</h3>
-          <label>甲方单位
+          <template v-if="usePartyASelect">
+            <label>甲方单位
+              <t-select
+                :model-value="selectedPartyAId"
+                :options="partyASelectOptions"
+                filterable
+                :disabled="disabled"
+                :placeholder="partyASelectOptions.length ? '请选择项目有效参与公司' : '当前项目尚未配置有效参与公司'"
+                @change="choosePartyA"
+              />
+            </label>
+            <span
+              v-if="partyAWarning"
+              class="party-warning"
+            >{{ partyAWarning }}</span>
+          </template>
+          <label v-else>甲方单位
             <t-input
               :model-value="form.partyA.name"
               :disabled="disabled"
@@ -247,6 +263,7 @@
       <NotionBillTable
         v-model="bill"
         :disabled="disabled"
+        :export-disabled="Boolean(billExportDisabled)"
         :default-tax-rate="form.taxRatePercent"
         @import="$emit('import-bill', $event)"
         @export="$emit('export-bill')"
@@ -310,6 +327,9 @@ const props = defineProps<{
   pending: Array<{ id: string; file: File }>;
   disabled?: boolean;
   projectLocked?: boolean;
+  contractTypeLocked?: boolean;
+  billExportDisabled?: boolean;
+  partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
   mode?: "new_contract" | "takeover";
 }>();
 defineEmits<{
@@ -321,9 +341,48 @@ defineEmits<{
 }>();
 const form = defineModel<SimpleContractForm>("form", { required: true });
 const bill = defineModel<NotionBillDocument>("bill", { required: true });
-const relationships = [
-  { label: "表内我方签约", value: "in_ledger" }, { label: "向上签约", value: "upward" }, { label: "关联挂靠", value: "affiliate" }
-];
+const relationships = computed(() =>
+  props.mode === "takeover"
+    ? [{ label: "表内我方签约", value: "in_ledger" }, { label: "关联挂靠", value: "affiliate" }]
+    : [{ label: "表内我方签约", value: "in_ledger" }]
+);
+const visibleContractTypeOptions = computed(() => {
+  if (props.mode === "takeover") {
+    return contractTypeOptions.filter(option => option.value !== "change_supplement");
+  }
+  if (form.value.contractTypeKey === "change_supplement") {
+    return contractTypeOptions;
+  }
+  return contractTypeOptions.filter(option => option.value !== "change_supplement");
+});
+const usePartyASelect = computed(() =>
+  form.value.contractRelationship !== "affiliate" && props.partyAOptions !== undefined
+);
+const partyASelectOptions = computed(() =>
+  (props.partyAOptions ?? []).map(item => ({
+    label: item.creditCode ? `${item.name}（${item.creditCode}）` : item.name,
+    value: item.companyId
+  }))
+);
+const selectedPartyAId = computed(() => {
+  const options = props.partyAOptions ?? [];
+  const byId = form.value.partyA.companyId
+    ? options.find(item => item.companyId === form.value.partyA.companyId && (!form.value.partyA.name || item.name === form.value.partyA.name))
+    : undefined;
+  if (byId) return byId.companyId;
+  const byName = form.value.partyA.name
+    ? options.find(item => item.name === form.value.partyA.name)
+    : undefined;
+  return byName?.companyId ?? "";
+});
+const partyAWarning = computed(() => {
+  if (!usePartyASelect.value || !props.projectId) return "";
+  if (!props.partyAOptions?.length) return "当前项目尚未配置有效参与公司，请先在项目设置中维护参与公司";
+  if (form.value.partyA.name.trim() && !selectedPartyAId.value) {
+    return `当前甲方「${form.value.partyA.name}」未命中本项目有效参与公司，请重新选择`;
+  }
+  return "";
+});
 const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
 const billRates = computed(() => notionBillTaxRates(bill.value));
 const taxRates = computed(() => {
@@ -378,6 +437,22 @@ function chooseCompany(value: unknown) {
   form.value.partyB.companyId = company.value;
 }
 
+function choosePartyA(value: unknown) {
+  if (props.disabled) return;
+  const selected = (props.partyAOptions ?? []).find(item => item.companyId === value);
+  if (!selected) return;
+  const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value.partyA;
+  form.value.partyA = {
+    name: selected.name,
+    companyId: selected.companyId,
+    contactName,
+    contactPhone,
+    bankName,
+    bankAccountName,
+    bankAccountNo
+  };
+}
+
 function editParty(key: "partyA" | "partyB", name: string) {
   if (props.disabled || name === form.value[key].name) return;
   const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value[key];
@@ -428,6 +503,7 @@ label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-co
   font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
 .supporting { color: var(--jg-color-brand); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
 .amount-field label { width: 100%; }
 .bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-lg); width: 100%; margin: 0;

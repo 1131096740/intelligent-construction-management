@@ -7,6 +7,10 @@ describe("签约关系独立于付款主体", () => {
   it("使用具体公司/施工企业的冻结身份", () => {
     expect(downstreamContractRelationship({ signingSubjectType: "our_company", companyEntityVersionId: "c1" })).toBe("inside");
     expect(downstreamContractRelationship({ signingSubjectType: "affiliate", affiliateAssignmentId: "a1", affiliateBusinessPartyVersionId: "a2" })).toBe("outside");
+    expect(downstreamContractRelationship({
+      signingSubjectType: "upward", companyEntityVersionId: "c1", affiliateAssignmentId: "a1", affiliateBusinessPartyVersionId: "a2"
+    })).toBe("upward");
+    expect(downstreamContractRelationship({ signingSubjectType: "upward", companyEntityVersionId: "c1" })).toBe("unclassified");
   });
   it("施工企业代付表内合同不改变分类", () => {
     expect(operatingContractRelationship("payment_execution", { signingSubjectType: "our_company", companyEntityVersionId: "c1", actualPayerType: "affiliate" })).toBe("inside");

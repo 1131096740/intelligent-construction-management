@@ -74,7 +74,7 @@ export function paymentPostResponseToApi<T>(value: T) {
 }
 
 export interface PaymentExecutionLockRow {
-  companyDirectoryIsActive: boolean;
+  companyDirectoryIsActive: boolean | null;
   contractVersionStatus: string;
   contractProjectId: string;
   companyEntityVersionId: string | null;
@@ -164,7 +164,7 @@ export async function lockPaymentRequestForUpdate(
         ON version."id" = payment."contractVersionId" AND version."contractId" = payment."contractId"
       INNER JOIN "Contract" contract
         ON contract."id" = payment."contractId"
-      INNER JOIN "CompanyEntity" company
+      LEFT JOIN "CompanyEntity" company
         ON company."id" = version."companyEntityIdSnapshot"
       WHERE payment."id" = ${paymentId} OR payment."code" = ${paymentId}
       LIMIT 1

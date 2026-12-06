@@ -165,25 +165,30 @@ describe("ContractWorkbenchPage state", () => {
     expect(page.bodyStale.value).toBe(true);
   });
 
-  it.each(["rejected", "withdrawn"])("preserves form, bill, clauses, body and files when resubmitting a %s draft", async status => {
+  it.each([
+    ["rejected"],
+    ["withdrawn"]
+  ] as const)("preserves form, bill, clauses, body and files when resubmitting a %s draft", async lastApprovalOutcome => {
     route.params = { contractId: "c1" };
     route.query = { versionId: "v1" };
-    const original = workbench({ counterpartyScans: [scan], qualificationFiles: [qualification] });
+    const original = workbench({ counterpartyScans: [scan], qualificationFiles: [qualification], lastApprovalOutcome });
     original.notionBill = priceBill({ ...emptyNotionBill(), rows: [
       { id: "row", cells: { name: "钢材", quantity: 2, unitPriceInclTax: 2, taxRate: 13 } }
     ] });
     original.form.amountYuan = 4;
-    original.version.status = status;
-    const saved = { ...original, version: { ...original.version, status: "draft", draftRevision: 3 },
+    original.version.status = "draft";
+    const editedForm = { ...original.form, extraClausesText: `重提条款 ${lastApprovalOutcome}` };
+    const saved = { ...original, form: editedForm, version: { ...original.version, status: "draft", draftRevision: 3 },
       readiness: { ...original.readiness, hasCounterpartyScan: true, canSubmitApproval: true, missingForApproval: [] } };
     mocks.fetch.mockResolvedValueOnce(original).mockResolvedValue(saved);
     mocks.save.mockResolvedValue(saved);
     const page = await mount();
-    expect(page.previousStatus.value).toBe(status);
+    expect(page.previousStatus.value).toBe(lastApprovalOutcome);
     expect(page.counterpartyScans.value).toEqual([scan]);
     expect(page.qualificationFiles.value).toEqual([qualification]);
+    page.form.value.extraClausesText = editedForm.extraClausesText;
     await page.submit();
-    expect(mocks.save).toHaveBeenCalledWith("v1", expect.objectContaining({ notionBill: original.notionBill, form: original.form }));
+    expect(mocks.save).toHaveBeenCalledWith("v1", expect.objectContaining({ notionBill: original.notionBill, form: editedForm }));
     expect(mocks.generate).not.toHaveBeenCalled();
     expect(mocks.submit).toHaveBeenCalledWith("v1", expect.objectContaining({
       bodySource: "rich_html_pdf", expectedRevision: 3, documentContentRevision: 4,
@@ -239,5 +244,33 @@ describe("ContractWorkbenchPage state", () => {
     const page = await mount();
     expect(page.editable.value).toBe(false);
     expect(page.details.value).toEqual({ path: "/合同管理/c1", query: { versionId: "v1" } });
+  });
+
+  it("validates partyA against project participating companies and resets partyA when scope changes", async () => {
+    const page = await mount();
+    expect(page.partyAOptions.value).toEqual([{ companyId: "a", name: "我方公司", creditCode: null }]);
+    page.form.value.contractName = "合同";
+    page.form.value.partyB.name = "乙方";
+    page.form.value.amountYuan = 100;
+    expect(page.hasCore.value).toBe(true);
+
+    page.form.value.partyA = { name: "未参与公司", companyId: null };
+    expect(page.hasCore.value).toBe(false);
+
+    page.changeCreationScope("p2", "in_ledger");
+    expect(page.projectId.value).toBe("p2");
+    expect(page.form.value.partyA.name).toBe("");
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+    expect(page.form.value.partyA).toMatchObject({ name: "我方公司", companyId: "a" });
+  });
+
+  it("does not overwrite contract amount to 0 when bill row only has quantity or unit price", async () => {
+    const page = await mount();
+    page.form.value.amountYuan = 500;
+    page.notionBill.value = priceBill({
+      ...emptyNotionBill(),
+      rows: [{ id: "partial", cells: { name: "钢材", quantity: 10 } }]
+    });
+    expect(page.form.value.amountYuan).toBe(500);
   });
 });

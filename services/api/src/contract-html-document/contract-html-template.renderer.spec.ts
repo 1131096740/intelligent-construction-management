@@ -114,4 +114,20 @@ describe("合同正文模板", () => {
     form.version.amountYuan = new Prisma.Decimal("1234.5678");
     expect(renderContractHtmlTemplate(form).html).toContain("¥1,234.5678元，（大写）人民币壹仟贰佰叁拾肆元伍角陆分柒厘捌毫");
   });
+
+  it("无清单且无票或 0% 税率时正文仍展示不含税金额、税金与税率", () => {
+    const form = formFixture();
+    form.simple = {
+      form: normalizeSimpleForm({
+        contractName: "无票合同", partyA: { name: "甲公司" }, partyB: { name: "乙公司" },
+        amountYuan: 1000, taxRatePercent: "0", invoiceType: "无票"
+      }),
+      notionBill: defaultNotionBillDocument()
+    };
+    const { html } = renderContractHtmlTemplate(form);
+    expect(html).toContain("不含税金额：¥1,000.00元");
+    expect(html).toContain("税金：¥0.00元");
+    expect(html).toContain("发票类型：无票");
+    expect(html).toContain("适用税率：0%");
+  });
 });

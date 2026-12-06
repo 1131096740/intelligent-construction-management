@@ -9811,7 +9811,7 @@
       "semantic": "technical_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "latest.readiness.canSaveDraft"
+        "source": "latest.readiness.canExportBill"
       },
       "wrappers": [
         {

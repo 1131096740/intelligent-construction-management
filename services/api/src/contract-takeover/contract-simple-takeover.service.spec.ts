@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { Prisma } from "@prisma/client";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -27,11 +28,14 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(() => normalizeNonNegativeYuan("abc", "历史已付金额")).toThrow("历史已付金额必须为大于或等于 0 的数字");
   });
 
-  it("maps generic contract type key bidirectionally without losing compatibility", () => {
+  it("maps contract type keys bidirectionally, keeps professional_subcontract, and rejects change_supplement", () => {
     expect(toPersistedTakeoverContractTypeKey("generic")).toBe("generic_contract");
     expect(toPersistedTakeoverContractTypeKey("material_purchase")).toBe("material_purchase");
+    expect(toPersistedTakeoverContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
+    expect(() => toPersistedTakeoverContractTypeKey("change_supplement")).toThrow("变更补充协议");
     expect(toSimpleFormContractTypeKey("generic_contract")).toBe("generic");
     expect(toSimpleFormContractTypeKey("equipment_rental")).toBe("equipment_rental");
+    expect(toSimpleFormContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
   });
 
   it("deduplicates and sanitizes simple takeover metadata", () => {
@@ -166,6 +170,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
               extraClausesText: ""
             },
             simpleTakeover: {
+              entry: "simple_takeover",
               workflowVersion: 2,
               signedScanIds: ["file-1"],
               historicalSettledYuan: 0,
@@ -246,7 +251,12 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         })
       },
       contract: { findUnique: jest.fn().mockResolvedValue({ id: "contract-1" }) },
-      contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "version-1" }) }
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "version-1",
+          draftData: { simpleTakeover: { entry: "simple_takeover" } }
+        })
+      }
     };
     const prisma = {
       $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
@@ -275,5 +285,703 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
     const service = module.get(ContractSimpleTakeoverService);
     await expect(service.approveReview("takeover-1", "staff-1")).rejects.toThrow(ForbiddenException);
+  });
+
+  function buildService(
+    tx: Record<string, unknown>,
+    overrides: {
+      roles?: string[];
+      prismaExtra?: Record<string, unknown>;
+      files?: Record<string, unknown>;
+      operatingSources?: Record<string, unknown>;
+    } = {}
+  ) {
+    const prisma = {
+      $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+      ...(overrides.prismaExtra ?? {})
+    };
+    const files = {
+      discardUnlinkedGeneratedFiles: jest.fn().mockResolvedValue(undefined),
+      uploadPrivateFile: jest.fn().mockResolvedValue({ id: "evidence-file-1" }),
+      ...(overrides.files ?? {})
+    };
+    const operatingSources = {
+      appendConfirmedSourceIfEnabledInTransaction: jest.fn().mockResolvedValue(undefined),
+      ...(overrides.operatingSources ?? {})
+    };
+    return Test.createTestingModule({
+      providers: [
+        ContractSimpleTakeoverService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: AuditService, useValue: { record: jest.fn().mockResolvedValue(undefined) } },
+        {
+          provide: ProjectVisibilityService,
+          useValue: {
+            visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+            effectiveRoleKeys: jest.fn().mockResolvedValue(overrides.roles ?? ["contract_staff", "contract_director"])
+          }
+        },
+        { provide: FileService, useValue: files },
+        { provide: ApprovalSmsService, useValue: { available: jest.fn().mockReturnValue(false), send: jest.fn() } },
+        { provide: OperatingSourceReplayService, useValue: operatingSources },
+        { provide: OperationalWriteFreezeService, useValue: { assertCanWrite: jest.fn() } }
+      ]
+    })
+      .compile()
+      .then(module => ({
+        service: module.get(ContractSimpleTakeoverService),
+        files,
+        operatingSources
+      }));
+  }
+
+  function makeApproveTx(options: {
+    contractTypeKey?: string;
+    contractRelationship?: "in_ledger" | "affiliate" | "upward";
+    invoiceType?: string;
+    taxRatePercent?: string;
+    amountYuan?: number;
+    historicalSettledYuan?: number;
+    historicalPaidYuan?: number;
+    operatingLedgerEffectiveDate?: Date | null;
+    hasConstructionEnterprise?: boolean;
+    hasParticipatingCompany?: boolean;
+    hasControlledPartyB?: boolean;
+    notionBill?: unknown;
+  } = {}) {
+    const contractTypeKey = options.contractTypeKey ?? "material_purchase";
+    const contractRelationship = options.contractRelationship ?? "in_ledger";
+    const invoiceType = options.invoiceType ?? "vat_special";
+    const taxRatePercent = options.taxRatePercent ?? "13";
+    const amountYuan = options.amountYuan ?? 100000;
+    const settledYuan = options.historicalSettledYuan ?? 0;
+    const paidYuan = options.historicalPaidYuan ?? 0;
+    const baseTakeover = {
+      id: "takeover-1",
+      projectId: "proj-1",
+      contractId: "contract-1",
+      contractVersionId: "version-1",
+      paymentTermsVersionId: "terms-1",
+      createdByUserId: "staff-1",
+      takeoverStatus: "pending_review",
+      reviewComment: null,
+      historicalSettledCents: BigInt(Math.round(settledYuan * 100)),
+      historicalPaidCents: BigInt(Math.round(paidYuan * 100)),
+      historicalAdvancePaidCents: 0n,
+      historicalBalanceConfirmedByUserId: "finance-1",
+      historicalBalanceConfirmedAt: new Date("2026-06-01T00:00:00Z"),
+      historicalInitialSettlementId: null,
+      submittedAt: new Date("2026-06-01T00:00:00Z"),
+      confirmedAt: null,
+      createdAt: new Date("2026-06-01T00:00:00Z"),
+      updatedAt: new Date("2026-06-01T00:00:00Z")
+    };
+    const baseContract = {
+      id: "contract-1",
+      projectId: "proj-1",
+      code: null,
+      temporaryCode: "HT-HIST-001",
+      name: "测试历史合同",
+      contractTypeKey,
+      counterparty: "云南受控供应商",
+      companyEntityName: "云南参与公司A",
+      source: "historical_takeover"
+    };
+    const baseVersion = {
+      id: "version-1",
+      versionNo: 1,
+      status: "draft",
+      draftRevision: 1,
+      amountCents: BigInt(Math.round(amountYuan * 100)),
+      amountYuan: new Prisma.Decimal(amountYuan),
+      effectiveAt: null,
+      taxFactsFrozenAt: null,
+      invoiceType,
+      defaultTaxRatePercent: taxRatePercent ? new Prisma.Decimal(taxRatePercent) : null,
+      draftData: {
+        simpleForm: {
+          contractName: "测试历史合同",
+          contractNo: "HT-HIST-001",
+          contractTypeKey: contractTypeKey === "generic_contract" ? "generic" : contractTypeKey,
+          contractRelationship,
+          partyA: { companyId: contractRelationship === "in_ledger" ? "comp-1" : null, name: "云南参与公司A" },
+          partyB: { companyId: "bp-b", name: "云南受控供应商" },
+          amountYuan,
+          taxRatePercent,
+          invoiceType,
+          pricingMode: "fixed_unit_price",
+          signDate: "2026-01-15",
+          paymentTermsText: "按合同约定付款"
+        },
+        simpleTakeover: {
+          entry: "simple_takeover",
+          signedScanIds: ["scan-1"],
+          historicalSettledYuan: settledYuan,
+          historicalPaidYuan: paidYuan,
+          originalContractTypeKey: contractTypeKey
+        },
+        ...(options.notionBill ? { notionBill: options.notionBill } : {})
+      }
+    };
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "takeover-1" }]),
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue(baseTakeover),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseTakeover,
+          ...data
+        }))
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue(baseContract),
+        findFirst: jest.fn().mockResolvedValue(null),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseContract,
+          ...data
+        }))
+      },
+      contractNumberTombstone: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue(baseVersion),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseVersion,
+          ...data
+        }))
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-1",
+          name: "测试项目",
+          isActive: true,
+          operatingLedgerEffectiveDate: options.operatingLedgerEffectiveDate ?? null
+        })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue(
+          options.hasConstructionEnterprise === false
+            ? null
+            : {
+                id: "aff-assign-1",
+                projectId: "proj-1",
+                businessPartyId: "bp-ce",
+                businessPartyVersionId: "bpv-ce-1",
+                affiliateNameSnapshot: "云南唯一施工企业",
+                affiliateCreditCodeSnapshot: "91530100CE000001"
+              }
+        )
+      },
+      projectParticipatingCompany: {
+        findFirst: jest.fn().mockResolvedValue(
+          options.hasParticipatingCompany === false
+            ? null
+            : {
+                id: "part-1",
+                projectId: "proj-1",
+                companyEntityId: "comp-1",
+                companyNameSnapshot: "云南参与公司A"
+              }
+        ),
+        count: jest.fn().mockResolvedValue(options.hasParticipatingCompany === false ? 1 : 1)
+      },
+      companyEntity: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "comp-1",
+          name: "云南参与公司A",
+          isActive: true,
+          currentVersionNo: 1
+        })
+      },
+      companyEntityVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "comp-ver-1",
+          companyEntityId: "comp-1",
+          versionNo: 1,
+          name: "云南参与公司A",
+          unifiedSocialCreditCode: "91530100COMP0001",
+          registeredAddress: "昆明市"
+        })
+      },
+      businessParty: {
+        findFirst: jest.fn().mockResolvedValue(
+          options.hasControlledPartyB === false ? null : { id: "bp-b", name: "云南受控供应商" }
+        )
+      },
+      businessPartyVersion: {
+        findFirst: jest.fn().mockResolvedValue(
+          options.hasControlledPartyB === false ? null : { id: "bpv-b-1" }
+        )
+      },
+      contractPartySnapshot: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({})
+      },
+      contractBill: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn().mockResolvedValue({ id: "bill-1" })
+      },
+      contractBillRow: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 1 })
+      },
+      paymentTermsVersion: {
+        update: jest.fn().mockResolvedValue({})
+      },
+      paymentTermsStage: {
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn().mockResolvedValue({})
+      },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "scan-1",
+            originalName: "已签合同.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 1024,
+            createdAt: new Date("2026-06-01T00:00:00Z")
+          }
+        ])
+      },
+      contractArchiveFile: {
+        create: jest.fn().mockResolvedValue({})
+      },
+      settlement: {
+        create: jest.fn().mockResolvedValue({ id: "settlement-open-1" })
+      },
+      contractTakeoverSettlementEvidence: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: "ev-1" })
+      },
+      contractTakeoverBalanceAccount: {
+        create: jest.fn().mockResolvedValue({ id: "bal-acc-1" })
+      },
+      contractTakeoverBalanceEntry: {
+        create: jest.fn().mockResolvedValue({ id: "bal-entry-1" })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "赵会计" })
+      }
+    };
+    return tx;
+  }
+
+  it("P0-3 & P1-15: rejects upward relationship and change_supplement in create", async () => {
+    const tx = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目", isActive: true }) }
+    };
+    const { service } = await buildService(tx);
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: { contractName: "上游合同", contractRelationship: "upward", contractTypeKey: "material_purchase" }
+      })
+    ).rejects.toThrow("向上签约合同请通过专用入口办理");
+
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: { contractName: "补充协议", contractRelationship: "in_ledger", contractTypeKey: "change_supplement" }
+      })
+    ).rejects.toThrow("历史合同接管暂不支持直接录入变更补充协议");
+  });
+
+  it("P0-9: rejects out-of-range tax rates (> 100 or < 0) in form and bill rows", async () => {
+    const tx = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目", isActive: true }) },
+      projectParticipatingCompany: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const { service } = await buildService(tx);
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: { contractName: "超界税率合同", taxRatePercent: "120" }
+      })
+    ).rejects.toThrow("合同税率必须在 0% 到 100% 之间");
+
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: { contractName: "清单超界税率合同", taxRatePercent: "13" },
+        notionBill: {
+          columns: [{ id: "taxRate", name: "税率(%)", type: "number", systemKey: "taxRate" }],
+          rows: [{ id: "r1", cells: { name: "钢筋", taxRate: 150 } }]
+        }
+      })
+    ).rejects.toThrow("清单行税率必须在 0% 到 100% 之间");
+  });
+
+  it("P0-10: converts Prisma P2002 on Contract_temporaryCode_key to 400 and checks temporaryCode", async () => {
+    const tx = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目", isActive: true }) },
+      projectParticipatingCompany: { findFirst: jest.fn().mockResolvedValue(null) },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+            code: "P2002",
+            clientVersion: "test",
+            meta: { target: "Contract_temporaryCode_key" }
+          })
+        )
+      },
+      contractNumberTombstone: { findUnique: jest.fn().mockResolvedValue(null) }
+    };
+    const { service } = await buildService(tx);
+    await expect(
+      service.create("staff-1", {
+        projectId: "proj-1",
+        form: { contractName: "重复编号合同", contractNo: "HT-DUP-001", partyA: { name: "甲方" } }
+      })
+    ).rejects.toThrow("该合同编号已被使用，请更换后重试");
+    expect(tx.contract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [{ code: "HT-DUP-001" }, { temporaryCode: "HT-DUP-001" }]
+        })
+      })
+    );
+  });
+
+  it("P0-1 & P1-13: supports invoiceType='none' + 0% tax rate and freezes v2 ContractBillRow with 4-decimal precision", async () => {
+    const tx = makeApproveTx({
+      invoiceType: "none",
+      taxRatePercent: "0",
+      amountYuan: 123.46,
+      notionBill: {
+        columns: [
+          { id: "name", name: "名称", type: "text", systemKey: "name" },
+          { id: "unit", name: "单位", type: "text", systemKey: "unit" },
+          { id: "quantity", name: "数量", type: "number", systemKey: "quantity" },
+          { id: "taxRate", name: "税率(%)", type: "number", systemKey: "taxRate" },
+          { id: "unitPriceInclTax", name: "含税单价(元)", type: "number", systemKey: "unitPriceInclTax" },
+          { id: "amountInclTax", name: "含税合价(元)", type: "number", systemKey: "amountInclTax" }
+        ],
+        rows: [
+          {
+            id: "row-1",
+            cells: { name: "零星垫料", unit: "吨", quantity: 10, taxRate: 0, unitPriceInclTax: 12.3456, amountInclTax: 123.46 }
+          }
+        ]
+      }
+    });
+    const { service } = await buildService(tx);
+    await service.approveReview("takeover-1", "director-1");
+
+    expect(tx.contractVersion.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          invoiceType: "none",
+          defaultTaxRatePercent: new Prisma.Decimal(0)
+        })
+      })
+    );
+    expect(tx.paymentTermsStage.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ requiresInvoice: false })
+      })
+    );
+    expect(tx.contractBill.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          numericProtocolVersion: 2,
+          quantityScale: 4,
+          unitPriceScale: 4
+        })
+      })
+    );
+    const createdRows = tx.contractBillRow.createMany.mock.calls[0][0].data;
+    expect(createdRows[0]).toMatchObject({
+      numericProtocolVersion: 2,
+      numericSource: "decimal_input",
+      numericReviewStatus: "verified",
+      precisionPolicy: "four_decimal",
+      pricingFactStatus: "confirmed"
+    });
+    expect(createdRows[0].taxRate.toString()).toBe("0");
+    expect(createdRows[0].unitPrice.toString()).toBe("12.3456");
+    expect(createdRows[0].taxInclusiveAmountYuan.toFixed(4)).toBe("123.4560");
+    expect(createdRows[0].taxExclusiveAmountYuan.toFixed(4)).toBe("123.4560");
+    expect(createdRows[0].taxAmountYuan.toFixed(4)).toBe("0.0000");
+  });
+
+  it("P0-6: writes generic_contract paid amount only to historicalPaidCents (no advance/balance account) and rejects non-zero settled", async () => {
+    const txGenericOk = makeApproveTx({
+      contractTypeKey: "generic_contract",
+      amountYuan: 100000,
+      historicalSettledYuan: 0,
+      historicalPaidYuan: 50000
+    });
+    const { service: svcOk } = await buildService(txGenericOk);
+    const snap = await svcOk.approveReview("takeover-1", "director-1");
+
+    expect(txGenericOk.settlement.create).not.toHaveBeenCalled();
+    expect(txGenericOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
+    expect(txGenericOk.contractTakeover.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          takeoverLevel: "A",
+          historicalSettledCents: 0n,
+          historicalPaidCents: 5_000_000n,
+          historicalAdvancePaidCents: 0n
+        })
+      })
+    );
+    expect(snap.takeover.historicalPaidYuan).toBe(50000);
+
+    const txGenericBad = makeApproveTx({
+      contractTypeKey: "generic_contract",
+      amountYuan: 100000,
+      historicalSettledYuan: 10000,
+      historicalPaidYuan: 0
+    });
+    const { service: svcBad } = await buildService(txGenericBad);
+    await expect(svcBad.approveReview("takeover-1", "director-1")).rejects.toThrow("通用合同不支持填写接管前历史已结算金额");
+  });
+
+  it("P0-6: splits settlement contract paid > settled into normal historicalPaidCents + excess historicalAdvancePaidCents", async () => {
+    const tx = makeApproveTx({
+      contractTypeKey: "material_purchase",
+      amountYuan: 100000,
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 50000
+    });
+    const { service } = await buildService(tx);
+    const snap = await service.approveReview("takeover-1", "director-1");
+
+    expect(tx.settlement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amountCents: 2_000_000n,
+          payableAmountCents: 2_000_000n,
+          paidAmountCents: 2_000_000n
+        })
+      })
+    );
+    expect(tx.contractTakeoverBalanceAccount.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          balanceType: "historical_advance",
+          openingCents: 3_000_000n,
+          balanceCents: 3_000_000n
+        })
+      })
+    );
+    expect(tx.contractTakeover.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          takeoverLevel: "A",
+          historicalSettledCents: 2_000_000n,
+          historicalPaidCents: 2_000_000n,
+          historicalAdvancePaidCents: 3_000_000n
+        })
+      })
+    );
+    expect(snap.takeover.historicalSettledYuan).toBe(20000);
+    expect(snap.takeover.historicalPaidYuan).toBe(50000);
+  });
+
+  it("P0-8: binds controlled businessPartyVersionId and exclusive ContractTakeoverSettlementEvidence on operating-ledger projects", async () => {
+    const tx = makeApproveTx({
+      contractTypeKey: "material_purchase",
+      amountYuan: 100000,
+      historicalSettledYuan: 20000,
+      historicalPaidYuan: 10000,
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z"),
+      hasControlledPartyB: true
+    });
+    const { service, files, operatingSources } = await buildService(tx, {
+      prismaExtra: {
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "takeover-1",
+            projectId: "proj-1",
+            contractId: "contract-1",
+            takeoverStatus: "pending_review",
+            historicalSettledCents: 2_000_000n,
+            historicalPaidCents: 1_000_000n
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            contractTypeKey: "material_purchase",
+            code: null,
+            temporaryCode: "HT-HIST-001"
+          })
+        },
+        contractTakeoverSettlementEvidence: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        }
+      }
+    });
+
+    await service.approveReview("takeover-1", "director-1");
+
+    expect(tx.contractPartySnapshot.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { contractVersionId_roleKey_displayOrder: { contractVersionId: "version-1", roleKey: "party_b", displayOrder: 0 } },
+        create: expect.objectContaining({ businessPartyVersionId: "bpv-b-1" })
+      })
+    );
+    expect(files.uploadPrivateFile).toHaveBeenCalledTimes(1);
+    expect(tx.contractTakeoverSettlementEvidence.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          takeoverId: "takeover-1",
+          fileId: "evidence-file-1",
+          displayOrder: 0
+        })
+      })
+    );
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
+    expect(files.discardUnlinkedGeneratedFiles).not.toHaveBeenCalled();
+
+    // Missing controlled counterparty on operating-ledger project returns clear 400 and cleans up uploaded evidence file
+    const txNoPartyB = makeApproveTx({
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z"),
+      hasControlledPartyB: false,
+      historicalSettledYuan: 10000
+    });
+    const { service: svcNoPartyB, files: filesNoPartyB } = await buildService(txNoPartyB, {
+      prismaExtra: {
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "takeover-1",
+            projectId: "proj-1",
+            contractId: "contract-1",
+            takeoverStatus: "pending_review",
+            historicalSettledCents: 1_000_000n,
+            historicalPaidCents: 0n
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({ contractTypeKey: "material_purchase", code: null, temporaryCode: "HT-1" })
+        },
+        contractTakeoverSettlementEvidence: { findFirst: jest.fn().mockResolvedValue(null) }
+      }
+    });
+    await expect(svcNoPartyB.approveReview("takeover-1", "director-1")).rejects.toThrow("乙方单位必须关联已登记的受控往来单位主数据");
+    expect(filesNoPartyB.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(["evidence-file-1"], "director-1");
+  });
+
+  it("P1-14: validates active construction enterprise, in_ledger participating company, affiliate partyA sync, and opening amount caps", async () => {
+    const txNoCe = makeApproveTx({ hasConstructionEnterprise: false });
+    const { service: svcNoCe } = await buildService(txNoCe);
+    await expect(svcNoCe.approveReview("takeover-1", "director-1")).rejects.toThrow("尚未配置有效的唯一施工企业");
+
+    const txNoPart = makeApproveTx({ hasParticipatingCompany: false });
+    const { service: svcNoPart } = await buildService(txNoPart);
+    await expect(svcNoPart.approveReview("takeover-1", "director-1")).rejects.toThrow("表内合同甲方必须为本项目有效参与公司");
+
+    const txAff = makeApproveTx({ contractRelationship: "affiliate" });
+    const { service: svcAff } = await buildService(txAff);
+    await svcAff.approveReview("takeover-1", "director-1");
+    expect(txAff.contract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          companyEntityId: null,
+          companyEntityName: "云南唯一施工企业"
+        })
+      })
+    );
+
+    const txExceed = makeApproveTx({ amountYuan: 50000, historicalPaidYuan: 60000 });
+    const { service: svcExceed } = await buildService(txExceed);
+    await expect(svcExceed.approveReview("takeover-1", "director-1")).rejects.toThrow("接管前历史已付金额不能超过合同总金额");
+  });
+
+  it("P1-15: blocks legacy non-simple takeover records in loadScope", async () => {
+    const tx = {
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "legacy-1",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "v-1"
+        })
+      },
+      contract: { findUnique: jest.fn().mockResolvedValue({ id: "c-1" }) },
+      contractVersion: { findUnique: jest.fn().mockResolvedValue({ id: "v-1", draftData: {} }) }
+    };
+    const { service } = await buildService(tx);
+    await expect(service.get("legacy-1", "staff-1")).rejects.toThrow(NotFoundException);
+  });
+
+  it("P2-3: discards orphan FileObject when removing a signed scan", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "takeover-1" }]),
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "takeover-1",
+          projectId: "proj-1",
+          contractId: "c-1",
+          contractVersionId: "v-1",
+          createdByUserId: "staff-1",
+          takeoverStatus: "draft",
+          reviewComment: null,
+          historicalSettledCents: 0n,
+          historicalPaidCents: 0n,
+          historicalAdvancePaidCents: 0n,
+          historicalBalanceConfirmedByUserId: null,
+          historicalBalanceConfirmedAt: null,
+          historicalInitialSettlementId: null,
+          submittedAt: null,
+          confirmedAt: null,
+          createdAt: new Date("2026-06-01T00:00:00Z"),
+          updatedAt: new Date("2026-06-01T00:00:00Z")
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "c-1",
+          projectId: "proj-1",
+          code: null,
+          temporaryCode: "HT-1",
+          name: "测试合同",
+          contractTypeKey: "material_purchase",
+          counterparty: "乙方",
+          companyEntityName: "甲方",
+          source: "historical_takeover"
+        })
+      },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "v-1",
+          versionNo: 1,
+          status: "draft",
+          draftRevision: 1,
+          amountCents: 10000n,
+          amountYuan: null,
+          effectiveAt: null,
+          taxFactsFrozenAt: null,
+          draftData: {
+            simpleTakeover: {
+              entry: "simple_takeover",
+              signedScanIds: ["scan-to-remove"],
+              historicalSettledYuan: 0,
+              historicalPaidYuan: 0
+            }
+          }
+        }),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          id: "v-1",
+          versionNo: 1,
+          status: "draft",
+          draftRevision: 2,
+          amountCents: 10000n,
+          amountYuan: null,
+          effectiveAt: null,
+          taxFactsFrozenAt: null,
+          draftData: data.draftData
+        }))
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目" }) },
+      fileObject: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const { service, files } = await buildService(tx);
+    await service.removeSignedScan("takeover-1", "staff-1", "scan-to-remove");
+    expect(files.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(["scan-to-remove"], "staff-1");
   });
 });

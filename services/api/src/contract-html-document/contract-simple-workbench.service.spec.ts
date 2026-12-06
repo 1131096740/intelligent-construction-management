@@ -29,6 +29,10 @@ function fixture() {
   const stored = new Map<string, { objectKey: string; id: string; storageStatus: string; contentSha256: string;
     mimeType: string; originalName: string; sizeBytes: number; buffer: Buffer }>();
   let links: { slotKey: string; fileId: string; displayOrder: number }[] = [];
+  const paymentTermsVersions: Array<Record<string, unknown>> = [];
+  const paymentTermsStages: Array<Record<string, unknown>> = [];
+  const contractBills: Array<Record<string, unknown>> = [];
+  const contractBillRows: Array<Record<string, unknown>> = [];
   const tx = {
     $queryRaw: jest.fn(async ({ text }: Prisma.Sql) => {
       if (text.includes('FROM "ContractVersion" v JOIN "AuditLog"')) return [{ actorUserId: actor }];
@@ -38,7 +42,10 @@ function fixture() {
     }),
     project: { findUnique: jest.fn(async () => ({ isActive: true, name: "项目" })) },
     projectParticipatingCompany: {
-      findFirst: jest.fn(async () => ({ companyEntityId: existingCompany.id, companyNameSnapshot: existingCompany.name })),
+      findFirst: jest.fn<Promise<{ companyEntityId: string; companyNameSnapshot: string } | null>, []>(async () => ({
+        companyEntityId: existingCompany.id,
+        companyNameSnapshot: existingCompany.name
+      })),
       findMany: jest.fn(async () => [{ id: "participant" }])
     },
     companyEntity: { findUnique: jest.fn(async () => existingCompany) },
@@ -71,16 +78,69 @@ function fixture() {
       upsert: jest.fn(async ({ create }) => history.set(create.roleKey, create))
     },
     contractFormalFile: { findMany: jest.fn(async () => []) },
-    paymentTermsVersion: { findFirst: jest.fn(async () => null) },
+    paymentTermsVersion: {
+      findFirst: jest.fn(async ({ where }) => paymentTermsVersions.find(item =>
+        (!where.contractVersionId || item.contractVersionId === where.contractVersionId) &&
+        (!where.contractId || item.contractId === where.contractId) &&
+        (!where.status || item.status === where.status)
+      ) ?? null),
+      create: jest.fn(async ({ data }) => {
+        const created = { id: randomUUID(), ...data };
+        paymentTermsVersions.push(created);
+        return created;
+      }),
+      update: jest.fn(async ({ where, data }) => {
+        const found = paymentTermsVersions.find(item => item.id === where.id);
+        if (found) Object.assign(found, data);
+        return found;
+      })
+    },
+    paymentTermsStage: {
+      findMany: jest.fn(async ({ where }) => paymentTermsStages.filter(item => item.paymentTermsVersionId === where.paymentTermsVersionId)),
+      create: jest.fn(async ({ data }) => {
+        paymentTermsStages.push(data);
+        return data;
+      }),
+      update: jest.fn(async ({ where, data }) => {
+        const found = paymentTermsStages.find(item => item.id === where.id);
+        if (found) Object.assign(found, data);
+        return found;
+      })
+    },
     fileObject: {
       findMany: jest.fn(async ({ where }) => [...stored.values()].filter(file => where.id.in.includes(file.id))),
       findUnique: jest.fn(async ({ where }) => stored.get(where.id))
     },
     contractBusinessTemplate: { findUnique: jest.fn(async () => null) },
     contractNumberTombstone: { findMany: jest.fn(async () => []), findUnique: jest.fn(async () => null) },
-    contractBill: { findMany: jest.fn(async () => []) },
-    contractBillRow: { createMany: jest.fn(), findMany: jest.fn(async () => []) },
+    contractBill: {
+      findMany: jest.fn(async ({ where }) => contractBills.filter(item => item.contractVersionId === where.contractVersionId)),
+      create: jest.fn(async ({ data }) => {
+        const created = { id: randomUUID(), ...data };
+        contractBills.push(created);
+        return created;
+      }),
+      deleteMany: jest.fn(async ({ where }) => {
+        const ids = new Set(where.id?.in ?? []);
+        for (let i = contractBills.length - 1; i >= 0; i--) {
+          if (ids.has(contractBills[i].id)) contractBills.splice(i, 1);
+        }
+      })
+    },
+    contractBillRow: {
+      createMany: jest.fn(async ({ data }) => {
+        contractBillRows.push(...data);
+      }),
+      findMany: jest.fn(async ({ where }) => contractBillRows.filter(item => where.contractBillId?.in?.includes(item.contractBillId))),
+      deleteMany: jest.fn(async ({ where }) => {
+        const ids = new Set(where.contractBillId?.in ?? []);
+        for (let i = contractBillRows.length - 1; i >= 0; i--) {
+          if (ids.has(contractBillRows[i].contractBillId)) contractBillRows.splice(i, 1);
+        }
+      })
+    },
     approvalInstance: {
+      findFirst: jest.fn<Promise<unknown>, []>().mockResolvedValue(null),
       create: jest.fn(async ({ data }) => ({ ...data, id: randomUUID() }))
     },
     contractDraftSubmissionRequest: {
@@ -123,7 +183,8 @@ function fixture() {
   }]) };
   const submissions = new ContractV2SubmissionService(prisma as never, fileService as never, routes as never,
     {} as never, audit as never, {} as never, notifications as never);
-  return { workbench, documents, tx, version, stored, fileService, visibility, history, submissions, notifications };
+  return { workbench, documents, tx, version, stored, fileService, visibility, history, submissions, notifications,
+    paymentTermsVersions, paymentTermsStages, contractBills, contractBillRows };
 }
 
 const minimal = { projectId, contractName: "材料合同" };
@@ -274,13 +335,17 @@ it("平铺附件区分用途，校验文件内容，允许有权审批人预览�
   expect(version.draftData.richCounterpartySignedFileIds).toEqual([]);
 });
 
-it.each(["rejected", "withdrawn"])("编辑 %s 合同后回到草稿，保留手工正文并报告过期", async status => {
-  const { workbench, documents, version } = fixture();
+it.each([
+  ["rejected", "rejected"],
+  ["withdrawn", "withdrawn"]
+] as const)("编辑审批%s后回到草稿的合同，保留手工正文并报告过期", async (roundStatus, expectedOutcome) => {
+  const { workbench, documents, tx, version } = fixture();
   await workbench.create(actor, {
     ...minimal, partyA: { name: "项目甲方", contactName: "联系人", bankAccountName: "开户名", bankAccountNo: "123" },
     partyB: { name: "供货商" }, amountYuan: 120, notionBill: tagBill, extraClausesText: "第一条 <单位>\n第二条"
   });
-  version.status = status;
+  version.status = "draft";
+  tx.approvalInstance.findFirst.mockResolvedValue({ status: roundStatus });
   const rendered = await documents.generate(versionId, actor, {});
   expect(rendered.document.html).toContain("标签&lt;&gt;");
   expect(rendered.document.html).toContain("红、蓝");
@@ -291,6 +356,7 @@ it.each(["rejected", "withdrawn"])("编辑 %s 合同后回到草稿，保留手�
   expect(rendered.document.html).toContain("合同编号");
   const manual = await documents.save(versionId, actor, { html: "<p>手工改写</p>" });
   const before = await workbench.get(versionId, actor);
+  expect(before.lastApprovalOutcome).toBe(expectedOutcome);
   expect(before.richBodyStale).toBe(false);
   expect(manual.document.sourceFormSha256).toBe(computeSimpleSourceSha256(before.form, before.notionBill));
   expect(await documents.generatePdf(versionId, actor)).toMatchObject({ fileName: "《材料合同》-合同正文.pdf" });
@@ -302,11 +368,17 @@ it.each(["rejected", "withdrawn"])("编辑 %s 合同后回到草稿，保留手�
   expect(simpleContractPdfName("材料/合同", "合同审批单")).toBe("《材料 合同》-合同审批单.pdf");
 });
 
-it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产生新轮及待办", async () => {
-  const { workbench, documents, submissions, notifications, tx, version } = fixture();
+it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产生新轮及待办，且同步冻结 v2 清单与付款条款", async () => {
+  const { workbench, documents, submissions, notifications, tx, version, paymentTermsVersions, paymentTermsStages, contractBills, contractBillRows } = fixture();
   await workbench.create(actor, {
     ...minimal, partyB: { name: "供货商" }, amountYuan: 120, notionBill: tagBill, extraClausesText: "提交条款"
   });
+  expect(paymentTermsVersions).toHaveLength(1);
+  expect(paymentTermsStages).toHaveLength(1);
+  expect(contractBills).toHaveLength(1);
+  expect(contractBills[0]).toMatchObject({ numericProtocolVersion: 2, quantityScale: 4, unitPriceScale: 4 });
+  expect(contractBillRows).toHaveLength(1);
+  expect(contractBillRows[0]).toMatchObject({ numericProtocolVersion: 2, precisionPolicy: "four_decimal" });
   await documents.generate(versionId, actor, {});
   await documents.save(versionId, actor, { html: "<p>本轮手工正文</p>" });
   await workbench.upload(versionId, actor, "counterparty_scan", upload(pdf, "盖章.pdf"));
@@ -316,11 +388,12 @@ it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产�
     documentContentRevision: generated.revision, documentContentFingerprint: generated.contentSha256
   });
   const first = await attempt();
-  // Both formal withdrawal and returned review expose the same editable version.
-  for (const status of ["rejected", "withdrawn"]) {
-    version.status = status;
-    const edited = await workbench.save(versionId, actor, { extraClausesText: `重提条款 ${status}` });
-    expect(edited).toMatchObject({ version: { status: "draft" }, readiness: { canSubmitApproval: true } });
+  // Both formal withdrawal and returned parallel review return version.status to "draft".
+  for (const roundStatus of ["rejected", "withdrawn"] as const) {
+    version.status = "draft";
+    tx.approvalInstance.findFirst.mockResolvedValue({ status: roundStatus });
+    const edited = await workbench.save(versionId, actor, { extraClausesText: `重提条款 ${roundStatus}` });
+    expect(edited).toMatchObject({ version: { status: "draft" }, lastApprovalOutcome: roundStatus, readiness: { canSubmitApproval: true } });
     expect(edited.richBody?.html).toBe("<p>本轮手工正文</p>");
     const next = await attempt();
     expect(next.approvalInstanceId).not.toBe(first.approvalInstanceId);
@@ -330,5 +403,74 @@ it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产�
   expect(notifications.afterCommit).toHaveBeenCalledTimes(3);
   const round = tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot;
   expect(round).toMatchObject({ qualificationFiles: [], counterpartySignedFiles: [{ originalName: "盖章.pdf" }] });
-  expect(tx.contractBillRow.createMany).not.toHaveBeenCalled();
+  expect(round.bills).toHaveLength(1);
+  expect(round.rows).toHaveLength(1);
+  expect(round.paymentTerms).toMatchObject({ stages: [expect.objectContaining({ basis: "contract_amount" })] });
+});
+
+it("规范映射通用合同为 generic_contract、支持无票(none)与多税率，拦截非表内关系与非法清单值", async () => {
+  const { workbench, tx, version, contractBillRows } = fixture();
+  await expect(workbench.create(actor, { ...minimal, contractRelationship: "affiliate" }))
+    .rejects.toThrow("极简新签工作台当前仅支持表内我方签约合同");
+  await expect(workbench.create(actor, { ...minimal, contractRelationship: "upward" }))
+    .rejects.toThrow("极简新签工作台当前仅支持表内我方签约合同");
+  await expect(workbench.create(actor, { ...minimal, contractTypeKey: "change_supplement" }))
+    .rejects.toThrow("变更补充协议必须关联有效原合同");
+  await expect(workbench.create(actor, { ...minimal, notionBill: { rows: [{ id: "r1", cells: { taxRate: 120 } }] } }))
+    .rejects.toThrow("0% 到 100%");
+  await expect(workbench.create(actor, { ...minimal, notionBill: { rows: [{ id: "r1", cells: { quantity: -2, unitPriceInclTax: 10 } }] } }))
+    .rejects.toThrow("不能为负数");
+
+  const created = await workbench.create(actor, {
+    ...minimal, contractTypeKey: "generic", invoiceType: "无票", partyB: { name: "供货商" }, amountYuan: 500,
+    notionBill: { rows: [{ id: "r0", cells: { name: "零税率项", quantity: 2, unitPriceInclTax: 1.2345, taxRate: 0 } }] }
+  });
+  expect(created.contract).toMatchObject({ contractTypeKey: "generic_contract" });
+  expect(created.form.contractTypeKey).toBe("generic");
+  expect(version).toMatchObject({
+    invoiceType: "none",
+    taxMode: "single_rate",
+    settlementMode: "direct_payment",
+    settlementModeSource: "rule"
+  });
+  expect((version as Record<string, unknown>).defaultTaxRatePercent?.toString()).toBe("0");
+  expect(contractBillRows[0]).toMatchObject({
+    numericProtocolVersion: 2,
+    pricingFactStatus: "confirmed",
+    precisionPolicy: "four_decimal"
+  });
+  expect((contractBillRows[0].taxRate as Prisma.Decimal).toString()).toBe("0");
+  expect((contractBillRows[0].unitPrice as Prisma.Decimal).toString()).toBe("1.2345");
+
+  // Multi-rate bill sets taxMode = multiple_rate and clears defaultTaxRatePercent
+  await workbench.save(versionId, actor, {
+    notionBill: {
+      rows: [
+        { id: "r1", cells: { name: "材料A", quantity: 1, unitPriceInclTax: 113, taxRate: 13 } },
+        { id: "r2", cells: { name: "材料B", quantity: 1, unitPriceInclTax: 109, taxRate: 9 } }
+      ]
+    }
+  });
+  expect(version).toMatchObject({ taxMode: "multiple_rate", defaultTaxRatePercent: null });
+
+  // Unmatched partyA blocks readiness before step 3 submission
+  tx.projectParticipatingCompany.findFirst.mockResolvedValueOnce(null);
+  const unmatched = await workbench.save(versionId, actor, {
+    form: { partyA: { name: "手填外部公司" }, partyB: { name: "供货商" }, amountYuan: 500 }
+  });
+  expect(unmatched.readiness.companySelectionValid).toBe(false);
+  expect(unmatched.readiness.hasCoreFields).toBe(false);
+  expect(unmatched.readiness.missingForApproval).toContain("甲方单位未命中本项目有效参与公司，请重新选择");
+});
+
+it("导入 Excel 时公式型百分比税率正确乘以 100", async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("清单");
+  sheet.addRow(["名称", "数量", "税率(%)", "含税单价(元)"]);
+  const row = sheet.addRow(["钢筋", 10, { formula: "0.13", result: 0.13 }, 113]);
+  row.getCell(3).numFmt = "0%";
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  const imported = await importSimpleBill(upload(buffer, "formula.xlsx"));
+  expect(imported.rows[0].cells.taxRate).toBe(13);
+  expect(imported.rows[0].cells.amountExclTax).toBe(1000);
 });

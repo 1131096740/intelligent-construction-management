@@ -292,6 +292,9 @@
           :projects="projects"
           :version-id="snapshot?.version.id ?? ''"
           :project-locked="Boolean(takeoverId)"
+          :contract-type-locked="false"
+          :bill-export-disabled="false"
+          :party-a-options="partyAOptions"
           :files="signedScans"
           :pending="pendingScans"
           :disabled="!editable || busy"
@@ -325,14 +328,14 @@
               class="full"
             >
               <div class="opening-fields">
-                <label>接管前历史已结算金额（元）
+                <label>接管前历史已结算金额（元）{{ isGenericContract ? "（通用合同不适用）" : "" }}
                   <t-input-number
-                    :model-value="historicalSettledYuan"
+                    :model-value="isGenericContract ? 0 : historicalSettledYuan"
                     :min="0"
                     :decimal-places="2"
                     theme="normal"
-                    :disabled="(!editable && !canFinanceReview) || busy"
-                    @change="(val: unknown) => historicalSettledYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
+                    :disabled="isGenericContract || (!editable && !canFinanceReview) || busy"
+                    @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
                 </label>
                 <label>接管前历史已付金额（元）
@@ -416,14 +419,14 @@
           :bordered="true"
         >
           <div class="opening-fields">
-            <label>接管前历史已结算金额（元）
+            <label>接管前历史已结算金额（元）{{ isGenericContract ? "（通用合同不适用）" : "" }}
               <t-input-number
-                :model-value="historicalSettledYuan"
+                :model-value="isGenericContract ? 0 : historicalSettledYuan"
                 :min="0"
                 :decimal-places="2"
                 theme="normal"
-                :disabled="busy"
-                @change="(val: unknown) => historicalSettledYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
+                :disabled="isGenericContract || busy"
+                @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
               />
             </label>
             <label>接管前历史已付金额（元）
@@ -634,13 +637,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
-import { canPerform, formatNotionBillMoney, type NotionBillDocument } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  formatNotionBillMoney,
+  hasBillPrice,
+  notionBillTaxRates,
+  type NotionBillDocument
+} from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { fetchProjectOperatingProfile } from "../../api/project-operating-profile.api";
 import {
   listSimpleContractProjects,
   type SimpleContractFile,
@@ -744,8 +754,8 @@ async function exportTakeoverBillWithCapability(id: string, bill: NotionBillDocu
   const latest = await fetchSimpleTakeover(id);
   const sameTakeover = latest.takeover.id === id;
   if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
-  const operationAllowed = latest.readiness.canSaveDraft;
-  if (!operationAllowed) throw new Error("当前历史合同不可从工作台导出清单，请刷新后核对");
+  const operationAllowed = latest.readiness.canExportBill;
+  if (!operationAllowed) throw new Error("当前历史合同不可导出清单，请刷新后核对");
   return exportSimpleTakeoverBill(id, bill, contractName);
 }
 
@@ -810,6 +820,10 @@ const error = ref("");
 const operation = ref<"" | "save" | "upload" | "submit" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "import" | "export">("");
 
 const projects = ref<Array<{ label: string; value: string }>>([]);
+const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
+const projectConstructionEnterprise = ref<{ companyId: string; name: string; creditCode?: string | null } | null>(null);
+let profileLoadSequence = 0;
+let openRecordSequence = 0;
 const filterProjectId = ref("");
 const filterStatus = ref("");
 const records = ref<SimpleTakeoverListItem[]>([]);
@@ -867,13 +881,14 @@ const currentStatus = computed<SimpleTakeoverStatus>(() => snapshot.value?.takeo
 const editable = computed(() => (snapshot.value ? snapshot.value.canEdit : canCreate.value));
 const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview));
 const canReview = computed(() => Boolean(snapshot.value?.canReview));
+const isGenericContract = computed(() => (form.value.contractTypeKey as string) === "generic" || (form.value.contractTypeKey as string) === "generic_contract");
 const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
 const hasCore = computed(() => Boolean(
   projectId.value &&
   form.value.contractName.trim() &&
   form.value.partyA.name.trim() &&
   form.value.partyB.name.trim() &&
-  (form.value.amountYuan ?? 0) > 0
+  Math.round((form.value.amountYuan ?? 0) * 100) > 0
 ));
 const hasScans = computed(() => signedScans.value.length > 0 || pendingScans.value.length > 0);
 const canSubmitReview = computed(() => editable.value && hasCore.value && signedScans.value.length > 0 && pendingScans.value.length === 0);
@@ -898,7 +913,9 @@ function statusText(status: SimpleTakeoverStatus | string) {
     pending_finance: "待财务核对",
     pending_review: "待主管复核",
     returned: "已退回修改",
-    confirmed: "已归档生效"
+    confirmed: "已归档生效",
+    voided: "已作废",
+    abandoned: "已放弃"
   };
   return map[status] ?? status;
 }
@@ -907,6 +924,7 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
   if (status === "confirmed") return "success";
   if (status === "pending_finance" || status === "pending_review") return "primary";
   if (status === "returned") return "warning";
+  if (status === "voided") return "danger";
   return "default";
 }
 
@@ -955,6 +973,65 @@ async function loadList() {
   }
 }
 
+function applyDefaultPartyAFromProfile(relationship: SimpleContractForm["contractRelationship"]) {
+  if (relationship === "affiliate") {
+    const enterprise = projectConstructionEnterprise.value;
+    form.value.partyA = enterprise
+      ? {
+          name: enterprise.name,
+          companyId: enterprise.companyId,
+          ...(enterprise.creditCode ? { unifiedSocialCreditCode: enterprise.creditCode } : {})
+        }
+      : { name: "" };
+    return;
+  }
+  const preferred = partyAOptions.value[0];
+  form.value.partyA = preferred
+    ? {
+        name: preferred.name,
+        companyId: preferred.companyId,
+        ...(preferred.creditCode ? { unifiedSocialCreditCode: preferred.creditCode } : {})
+      }
+    : { name: "" };
+}
+
+async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: boolean) {
+  const sequence = ++profileLoadSequence;
+  if (!targetProjectId) {
+    partyAOptions.value = [];
+    projectConstructionEnterprise.value = null;
+    if (resetPartyA) form.value.partyA = { name: "" };
+    return;
+  }
+  try {
+    const profile = await fetchProjectOperatingProfile(targetProjectId);
+    if (sequence !== profileLoadSequence || projectId.value !== targetProjectId) return;
+    const activeCompanies = profile.participatingCompanies
+      .filter(row => row.status === "active" || row.status === "scheduled_inactive")
+      .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom))
+      .map(row => ({
+        companyId: row.companyEntityId,
+        name: row.companyName,
+        creditCode: row.companyCreditCode
+      }));
+    partyAOptions.value = activeCompanies;
+    projectConstructionEnterprise.value = profile.constructionEnterprise
+      ? {
+          companyId: profile.constructionEnterprise.businessPartyId,
+          name: profile.constructionEnterprise.name,
+          creditCode: profile.constructionEnterprise.creditCode
+        }
+      : null;
+    if (resetPartyA || (editable.value && !form.value.partyA.name.trim())) {
+      applyDefaultPartyAFromProfile(form.value.contractRelationship);
+    }
+  } catch {
+    if (sequence !== profileLoadSequence || projectId.value !== targetProjectId) return;
+    partyAOptions.value = [];
+    projectConstructionEnterprise.value = null;
+  }
+}
+
 function startCreate() {
   error.value = "";
   snapshot.value = null;
@@ -969,34 +1046,78 @@ function startCreate() {
   savedAt.value = "";
   step.value = 1;
   mode.value = "editor";
+  void loadProjectPartyAProfile(projectId.value, true);
 }
 
 async function openRecord(id: string) {
+  const sequence = ++openRecordSequence;
   mode.value = "editor";
   detailLoading.value = true;
   error.value = "";
   try {
     const data = await fetchSimpleTakeover(id);
+    if (sequence !== openRecordSequence) return;
     applySnapshot(data);
     pendingScans.value = [];
     step.value = data.canFinanceReview || data.canReview || data.takeover.takeoverStatus === "confirmed" ? 2 : 1;
+    void loadProjectPartyAProfile(data.takeover.projectId, false);
   } catch (failure) {
+    if (sequence !== openRecordSequence) return;
     error.value = formatUnknownApiError(failure, "读取历史合同接管详情失败");
   } finally {
-    detailLoading.value = false;
+    if (sequence === openRecordSequence) detailLoading.value = false;
   }
 }
 
 async function backToList() {
+  openRecordSequence++;
   mode.value = "list";
   error.value = "";
+  if (route.query.takeoverId) {
+    await router.replace({ path: route.path, query: {} });
+  }
   await loadList();
 }
 
 function handleScopeChange(nextProjectId: string, nextRelationship: SimpleContractForm["contractRelationship"]) {
+  const scopeChanged = nextProjectId !== projectId.value || nextRelationship !== form.value.contractRelationship;
   projectId.value = nextProjectId;
   form.value.contractRelationship = nextRelationship;
+  if (scopeChanged) {
+    form.value.partyA = { name: "" };
+    void loadProjectPartyAProfile(nextProjectId, true);
+  }
 }
+
+watch(notionBill, bill => {
+  if (!editable.value) return;
+  if (bill.rows.some(hasBillPrice)) {
+    form.value.amountYuan = bill.totalAmountInclTaxYuan;
+  }
+  const rates = notionBillTaxRates(bill);
+  if (rates.length === 1) {
+    form.value.taxRatePercent = String(rates[0]);
+  }
+}, { flush: "sync" });
+
+watch(() => form.value.contractTypeKey, nextType => {
+  if (!editable.value) return;
+  if ((nextType as string) === "generic" || (nextType as string) === "generic_contract") {
+    historicalSettledYuan.value = 0;
+  }
+});
+
+watch(() => route.query.takeoverId, rawNext => {
+  const nextId = typeof rawNext === "string" ? rawNext.trim() : "";
+  if (nextId) {
+    if (mode.value !== "editor" || takeoverId.value !== nextId) {
+      void openRecord(nextId);
+    }
+  } else if (mode.value === "editor" && takeoverId.value) {
+    mode.value = "list";
+    void loadList();
+  }
+});
 
 async function ensureSavedDraft(): Promise<string | null> {
   if (!canSave.value) {
@@ -1006,18 +1127,19 @@ async function ensureSavedDraft(): Promise<string | null> {
   error.value = "";
   operation.value = "save";
   try {
+    const settledToSave = isGenericContract.value ? 0 : historicalSettledYuan.value;
     const data = takeoverId.value
       ? await saveTakeoverWithCapability(takeoverId.value, {
           form: form.value,
           notionBill: notionBill.value,
-          historicalSettledYuan: historicalSettledYuan.value,
+          historicalSettledYuan: settledToSave,
           historicalPaidYuan: historicalPaidYuan.value
         })
       : await createTakeoverWithCapability({
           projectId: projectId.value,
           form: form.value,
           notionBill: notionBill.value,
-          historicalSettledYuan: historicalSettledYuan.value,
+          historicalSettledYuan: settledToSave,
           historicalPaidYuan: historicalPaidYuan.value
         });
     applySnapshot(data);
@@ -1030,20 +1152,27 @@ async function ensureSavedDraft(): Promise<string | null> {
   }
 }
 
+const ALLOWED_SCAN_PATTERN = /\.(pdf|jpe?g|png|webp)$/iu;
+const MAX_SCAN_FILE_BYTES = 100 * 1024 * 1024;
+
 async function flushPendingScans(id: string) {
   if (!pendingScans.value.length) return true;
   operation.value = "upload";
+  let allSucceeded = true;
   try {
     const queue = [...pendingScans.value];
     for (const item of queue) {
-      const uploaded = await uploadSignedScanWithCapability(id, item.file);
-      signedScans.value = uploaded.signedScans;
-      pendingScans.value = pendingScans.value.filter(entry => entry.id !== item.id);
+      try {
+        const uploaded = await uploadSignedScanWithCapability(id, item.file);
+        signedScans.value = uploaded.signedScans;
+        pendingScans.value = pendingScans.value.filter(entry => entry.id !== item.id);
+      } catch (failure) {
+        pendingScans.value = pendingScans.value.filter(entry => entry.id !== item.id);
+        error.value = `${item.file.name}：${formatUnknownApiError(failure, "上传已签合同扫描件失败")}`;
+        allSucceeded = false;
+      }
     }
-    return true;
-  } catch (failure) {
-    error.value = formatUnknownApiError(failure, "上传已签合同扫描件失败");
-    return false;
+    return allSucceeded;
   } finally {
     operation.value = "";
   }
@@ -1064,11 +1193,28 @@ async function advanceToStep2() {
 
 async function queueSignedScans(files: File[]) {
   error.value = "";
-  if (signedScans.value.length + pendingScans.value.length + files.length > 20) {
+  const validFiles: File[] = [];
+  const rejectedMessages: string[] = [];
+  for (const file of files) {
+    if (!ALLOWED_SCAN_PATTERN.test(file.name)) {
+      rejectedMessages.push(`${file.name} 格式不支持（仅支持 PDF、JPG、PNG 或 WebP）`);
+      continue;
+    }
+    if (file.size <= 0 || file.size > MAX_SCAN_FILE_BYTES) {
+      rejectedMessages.push(`${file.name} 大小无效或超过 100MB 限制`);
+      continue;
+    }
+    validFiles.push(file);
+  }
+  if (rejectedMessages.length) {
+    error.value = rejectedMessages.join("；");
+  }
+  if (!validFiles.length) return;
+  if (signedScans.value.length + pendingScans.value.length + validFiles.length > 20) {
     error.value = "已签合同扫描件最多可上传 20 份";
     return;
   }
-  const items = files.map(file => ({ id: crypto.randomUUID(), file }));
+  const items = validFiles.map(file => ({ id: crypto.randomUUID(), file }));
   pendingScans.value = [...pendingScans.value, ...items];
   const id = takeoverId.value || (canSave.value ? await ensureSavedDraft() : null);
   if (id) await flushPendingScans(id);
@@ -1170,7 +1316,7 @@ async function handleFinanceConfirm() {
   error.value = "";
   try {
     const updated = await confirmTakeoverFinanceWithCapability(takeoverId.value, {
-      historicalSettledYuan: historicalSettledYuan.value,
+      historicalSettledYuan: isGenericContract.value ? 0 : historicalSettledYuan.value,
       historicalPaidYuan: historicalPaidYuan.value
     });
     applySnapshot(updated);

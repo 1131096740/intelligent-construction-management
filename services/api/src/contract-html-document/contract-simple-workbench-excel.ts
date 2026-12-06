@@ -5,20 +5,25 @@ import { Readable } from "node:stream";
 import type { MemoryUploadedFile } from "../file/uploaded-file";
 import {
   defaultNotionBillDocument, importedNotionBillRow, isNotionBillTotalRow, normalizeNotionBill,
-  notionBillHeaderKey, notionBillTotalFields, type NotionBillDocument
+  notionBillHeaderKey, notionBillTotalFields, validateNotionBillInput, type NotionBillDocument
 } from "@jiangkong/shared-domain";
 
 export const SIMPLE_BILL_UPLOAD_LIMIT = 10 * 1024 * 1024;
 export const SIMPLE_BILL_XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+function formatNumericCell(value: number, cell: ExcelJS.Cell, key: string) {
+  return key === "taxRate" && cell.numFmt?.replace(/"[^"]*"/gu, "").includes("%")
+    ? Number((value * 100).toPrecision(15))
+    : value;
+}
+
 function cellValue(cell: ExcelJS.Cell, key: string): string | number {
   const value = cell.value;
-  if (typeof value === "number") {
-    return key === "taxRate" && cell.numFmt?.replace(/"[^"]*"/gu, "").includes("%") ? Number((value * 100).toPrecision(15)) : value;
-  }
+  if (typeof value === "number") return formatNumericCell(value, cell, key);
   if (value && typeof value === "object" && ("formula" in value || "sharedFormula" in value)) {
     const result = value.result;
-    return typeof result === "number" || typeof result === "string" ? result : "";
+    if (typeof result === "number") return formatNumericCell(result, cell, key);
+    return typeof result === "string" ? result : "";
   }
   return cell.text.trim();
 }
@@ -65,6 +70,8 @@ export async function importSimpleBill(file: MemoryUploadedFile | undefined): Pr
     if (!Object.values(cells).some(value => value !== "") || isNotionBillTotalRow(cells)) return;
     rows.push(importedNotionBillRow({ id: `row-${rowNumber - 1}`, cells }));
   });
+  const billError = validateNotionBillInput({ columns, rows });
+  if (billError) throw new BadRequestException(billError);
   return normalizeNotionBill({ columns, rows });
 }
 

@@ -163,7 +163,7 @@ function uppercaseAmount(cents: bigint, exact?: string) {
 
 function invoiceLabel(code: unknown) {
   if (code === "vat_general" || code === "vat_special") return contractInvoiceTypeLabel(code);
-  return code === "none" ? "不开票" : "";
+  return code === "none" ? "无票" : "";
 }
 
 function normalizedForm(form: ContractHtmlForm) {
@@ -321,16 +321,19 @@ export function renderContractHtmlTemplate(
   const contractTaxRate = readBillTaxRate(simple?.taxRatePercent ?? normalized.taxRate);
   const taxRateText = taxRates.length ? taxRates.map(rate => `${rate}%`).join("、")
     : simple ? contractTaxRate === undefined ? "" : `${contractTaxRate}%` : normalized.taxRate;
-  const invoice = simple?.invoiceType ?? normalized.invoice;
+  const rawInvoice = simple?.invoiceType ?? normalized.invoice;
+  const invoice = rawInvoice === "none" ? "无票" : rawInvoice;
+  const effectiveSimpleTaxRate = contractTaxRate !== undefined ? contractTaxRate : (invoice === "无票" ? 0 : undefined);
+  const effectiveTaxRateText = taxRateText || (simple && effectiveSimpleTaxRate !== undefined ? `${effectiveSimpleTaxRate}%` : "");
   const breakdown = bill?.rows.some(({ cells }) => typeof cells.amountInclTax === "number")
     ? { amountExclTax: bill.totalAmountExclTaxYuan, taxAmount: bill.totalTaxAmountYuan }
-    : simple && simple.amountYuan !== null && contractTaxRate
-      ? notionBillTaxBreakdown(simple.amountYuan, contractTaxRate) : undefined;
+    : simple && simple.amountYuan !== null && effectiveSimpleTaxRate !== undefined
+      ? notionBillTaxBreakdown(simple.amountYuan, effectiveSimpleTaxRate) : undefined;
   const taxTerms = [
     breakdown && paragraph(`不含税金额：¥${formatNotionBillMoney(breakdown.amountExclTax)}元`),
     breakdown && paragraph(`税金：¥${formatNotionBillMoney(breakdown.taxAmount)}元`),
     (invoice || breakdown) && paragraph(`发票类型：${invoice || "—"}`),
-    (taxRateText || breakdown) && paragraph(`适用税率：${taxRateText || "0%"}`)
+    (effectiveTaxRateText || breakdown) && paragraph(`适用税率：${effectiveTaxRateText || "0%"}`)
   ].filter(Boolean).join("");
   const bills = form.simple ? renderNotionBill(form.simple.notionBill) : normalized.bills.map((bill) => `<h3>${e(bill.name)}</h3><table class="bill-table">
     ${header(["序号", "项目名称", "规格型号", "单位", "数量", bill.priceLabel, "含税金额（元）"])}

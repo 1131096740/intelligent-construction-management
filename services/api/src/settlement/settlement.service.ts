@@ -260,6 +260,7 @@ interface SettlementLineClient {
         taxInclusiveAmountCents: true;
         isProvisional: true;
         pricingFactStatus: true;
+        numericProtocolVersion?: true;
       };
     }): Promise<
       Array<{
@@ -273,6 +274,7 @@ interface SettlementLineClient {
         taxInclusiveAmountCents: bigint | null;
         isProvisional: boolean;
         pricingFactStatus: string;
+        numericProtocolVersion?: number | null;
       }>
     >;
   };
@@ -782,12 +784,15 @@ export class SettlementService {
       const blocker = settlementSubmissionBlocker(row, {
         invoiceType: version.invoiceType,
         taxFactStatus: version.taxFactStatus,
+        numericProtocolVersion: version.numericProtocolVersion,
         remedyPath: `/合同工作台/${version.contractId}`
       });
       if (!blocker) {
         return canonicalSettlementLine(
           line,
-          row,
+          version.invoiceType === "none" || version.numericProtocolVersion === 2
+            ? { ...row, numericProtocolVersion: 2 }
+            : row,
           this.sortOrder(line.sortOrder, index)
         );
       }
@@ -830,7 +835,8 @@ export class SettlementService {
   private async normalizeSettlementLines(
     tx: unknown,
     contractVersionId: string,
-    lines: CreateSettlementLineDto[] | undefined
+    lines: CreateSettlementLineDto[] | undefined,
+    allowZeroTaxRate = false
   ): Promise<NormalizedSettlementLine[]> {
     if (!lines?.length) return [];
 
@@ -851,9 +857,12 @@ export class SettlementService {
       const rowId = line.sourceType === "contract_bill_row"
         ? this.requiredText(line.contractBillRowId, "合同清单项")
         : null;
+      const sourceRow = rowId ? contractBillRows.get(rowId) : undefined;
       return canonicalSettlementLine(
         line,
-        rowId ? contractBillRows.get(rowId) : undefined,
+        sourceRow && allowZeroTaxRate
+          ? { ...sourceRow, numericProtocolVersion: 2 }
+          : sourceRow,
         this.sortOrder(line.sortOrder, index)
       );
     });
@@ -886,7 +895,8 @@ export class SettlementService {
         taxRate: true,
         taxInclusiveAmountCents: true,
         isProvisional: true,
-        pricingFactStatus: true
+        pricingFactStatus: true,
+        numericProtocolVersion: true
       }
     });
     const billById = new Map(bills.map((bill) => [bill.id, bill]));
@@ -942,12 +952,18 @@ export class SettlementService {
         remedyPath
       });
     }
-    if (
-      !["frozen", "confirmed"].includes(version.taxFactStatus) ||
-      version.defaultTaxRatePercent === null ||
-      (version.defaultTaxRatePercent !== undefined &&
-        version.defaultTaxRatePercent.lessThanOrEqualTo(0))
-    ) {
+    const allowsZeroTaxRate =
+      version.invoiceType === "none" || version.numericProtocolVersion === 2;
+    const taxFactsConfirmed = ["frozen", "confirmed"].includes(version.taxFactStatus);
+    const multipleRateContract = version.taxMode === "multiple_rate";
+    const defaultRateInvalid =
+      !multipleRateContract &&
+      (version.defaultTaxRatePercent === null ||
+        (version.defaultTaxRatePercent !== undefined &&
+          (allowsZeroTaxRate
+            ? version.defaultTaxRatePercent.lessThan(0)
+            : version.defaultTaxRatePercent.lessThanOrEqualTo(0))));
+    if (!taxFactsConfirmed || defaultRateInvalid) {
       this.throwSubmissionBlocker({
         code: "missing_tax_rate",
         contractBillRowId: null,
@@ -973,6 +989,7 @@ export class SettlementService {
       const blocker = settlementSubmissionBlocker(row, {
         invoiceType: version.invoiceType,
         taxFactStatus: version.taxFactStatus,
+        numericProtocolVersion: version.numericProtocolVersion,
         remedyPath
       });
       if (blocker) {
@@ -1478,7 +1495,8 @@ export class SettlementService {
     const settlementLines = await this.normalizeSettlementLines(
       tx,
       version.id,
-      input.settlementLines
+      input.settlementLines,
+      version.invoiceType === "none" || version.numericProtocolVersion === 2
     );
     await this.assertNegativeAdjustmentSources(tx, version.contractId, settlementLines);
 
@@ -3847,13 +3865,19 @@ function settlementDocumentUnitPrices(
 }
 
 function settlementInvoiceTypeLabel(value: string | null): string {
+  if (value === "none") return "无票";
   return value === "vat_general" || value === "vat_special"
     ? contractInvoiceTypeLabel(value as ContractInvoiceType)
     : "—";
 }
 
 function assertSettlementDocumentTaxFacts(invoiceType: string | null, taxMode: string | null) {
-  if (invoiceType !== null && invoiceType !== "vat_general" && invoiceType !== "vat_special") {
+  if (
+    invoiceType !== null &&
+    invoiceType !== "vat_general" &&
+    invoiceType !== "vat_special" &&
+    invoiceType !== "none"
+  ) {
     throw new BadRequestException("结算单税务事实不完整，不能生成业务制品");
   }
   if (taxMode !== null && taxMode !== "single_rate" && taxMode !== "multiple_rate") {

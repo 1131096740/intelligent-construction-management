@@ -10,6 +10,7 @@ import { assertTakeoverContinuationAllowed } from "../contract-takeover/contract
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan, moneyCentsToApi } from "../money/decimal-money";
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
+  historicalAdvancePaymentBasis,
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "./contract-takeover-balance";
@@ -345,9 +346,12 @@ export async function assertDirectPaymentApplicationCapacity(
     sumProjectProxyPaymentCentsForContract(tx, contractVersion.contractId, []),
     confirmedHistoricalBalanceForContract(tx, contractVersion.contractId)
   ]);
-  const historicalAdvanceUnrecoveredCents = historicalBalance
-    ? (historicalBalance.advancePaidCents ?? 0n) -
-      (historicalBalance.advanceDeductedCents ?? 0n)
+  const historicalAdvanceOutsidePaidCents = historicalBalance
+    ? historicalAdvancePaymentBasis({
+        takeoverLevel: historicalBalance.takeoverLevel,
+        historicalAdvancePaidCents: historicalBalance.advancePaidCents ?? 0n,
+        historicalAdvanceDeductedCents: historicalBalance.advanceDeductedCents ?? 0n
+      }).advanceOutsidePaidTotalCents
     : 0n;
   const historicalRetentionUnreleasedCents = historicalBalance
     ? (historicalBalance.retentionWithheldCents ?? 0n) -
@@ -358,7 +362,7 @@ export async function assertDirectPaymentApplicationCapacity(
       (historicalBalance.approvalPendingPaymentCents ?? 0n) +
       (historicalBalance.approvedPendingPaymentCents ?? 0n) +
       (historicalBalance.proxyPaidCents ?? 0n) +
-      (historicalAdvanceUnrecoveredCents > 0n ? historicalAdvanceUnrecoveredCents : 0n) +
+      historicalAdvanceOutsidePaidCents +
       (historicalRetentionUnreleasedCents > 0n ? historicalRetentionUnreleasedCents : 0n) +
       (historicalBalance.otherConfirmedOccupancyCents ?? 0n)
     : 0n;

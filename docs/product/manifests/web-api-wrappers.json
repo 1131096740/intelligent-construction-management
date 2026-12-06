@@ -1259,7 +1259,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-        "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -19186,6 +19185,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
@@ -21624,7 +21624,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 276,
+          "sourceLine": 284,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/approve-review",
           "normalizedPath": "/contract-takeovers/simple/:param/approve-review",
@@ -21651,7 +21651,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 243,
+          "sourceLine": 251,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-confirm",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-confirm",
@@ -21678,7 +21678,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 134,
+          "sourceLine": 142,
           "method": "POST",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -21705,7 +21705,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 220,
+          "sourceLine": 228,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/export-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/export-xlsx",
@@ -21732,7 +21732,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 145,
+          "sourceLine": 153,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -21759,7 +21759,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 199,
+          "sourceLine": 207,
           "method": "GET",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -21786,7 +21786,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 210,
+          "sourceLine": 218,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/bill/import-xlsx",
           "normalizedPath": "/contract-takeovers/simple/:param/bill/import-xlsx",
@@ -21813,7 +21813,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 121,
+          "sourceLine": 129,
           "method": "GET",
           "path": "/contract-takeovers/simple",
           "normalizedPath": "/contract-takeovers/simple",
@@ -21840,7 +21840,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 254,
+          "sourceLine": 262,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/finance-reject",
           "normalizedPath": "/contract-takeovers/simple/:param/finance-reject",
@@ -21867,7 +21867,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 265,
+          "sourceLine": 273,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/reject-review",
           "normalizedPath": "/contract-takeovers/simple/:param/reject-review",
@@ -21894,7 +21894,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 190,
+          "sourceLine": 198,
           "method": "DELETE",
           "path": "/contract-takeovers/simple/:param/files/:param",
           "normalizedPath": "/contract-takeovers/simple/:param/files/:param",
@@ -21921,7 +21921,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 160,
+          "sourceLine": 168,
           "method": "PUT",
           "path": "/contract-takeovers/simple/:param",
           "normalizedPath": "/contract-takeovers/simple/:param",
@@ -21948,7 +21948,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 231,
+          "sourceLine": 239,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/submit-review",
           "normalizedPath": "/contract-takeovers/simple/:param/submit-review",
@@ -21975,7 +21975,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 177,
+          "sourceLine": 185,
           "method": "POST",
           "path": "/contract-takeovers/simple/:param/files",
           "normalizedPath": "/contract-takeovers/simple/:param/files",
@@ -22002,7 +22002,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 115,
+          "sourceLine": 117,
           "method": "POST",
           "path": "/contract-drafts/simple",
           "normalizedPath": "/contract-drafts/simple",
@@ -22029,7 +22029,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 139,
+          "sourceLine": 141,
           "method": "DELETE",
           "path": "/contract-drafts/:param/simple/files/:param",
           "normalizedPath": "/contract-drafts/:param/simple/files/:param",
@@ -22056,7 +22056,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 162,
+          "sourceLine": 164,
           "method": "POST",
           "path": "/contract-drafts/:param/simple/bill/export-xlsx",
           "normalizedPath": "/contract-drafts/:param/simple/bill/export-xlsx",
@@ -22083,7 +22083,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 146,
+          "sourceLine": 148,
           "method": "GET",
           "path": "/contract-drafts/:param/simple/files/:param?download=1",
           "normalizedPath": "/contract-drafts/:param/simple/files/:param",
@@ -22110,7 +22110,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 120,
+          "sourceLine": 122,
           "method": "GET",
           "path": "/contract-drafts/:param/simple",
           "normalizedPath": "/contract-drafts/:param/simple",
@@ -22137,7 +22137,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 177,
+          "sourceLine": 179,
           "method": "POST",
           "path": "/contract-drafts/:param/rich-body/generate",
           "normalizedPath": "/contract-drafts/:param/rich-body/generate",
@@ -22165,7 +22165,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 189,
+          "sourceLine": 191,
           "method": "POST",
           "path": "/contract-drafts/:param/rich-body/pdf",
           "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
@@ -22192,7 +22192,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 171,
+          "sourceLine": 173,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body",
           "normalizedPath": "/contract-drafts/:param/rich-body",
@@ -22220,7 +22220,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 156,
+          "sourceLine": 158,
           "method": "POST",
           "path": "/contract-drafts/:param/simple/bill/import-xlsx",
           "normalizedPath": "/contract-drafts/:param/simple/bill/import-xlsx",
@@ -22247,7 +22247,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 213,
+          "sourceLine": 215,
           "method": "GET",
           "path": "/projects/contract-create-options",
           "normalizedPath": "/projects/contract-create-options",
@@ -22275,7 +22275,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 195,
+          "sourceLine": 197,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/pdf?download=1",
           "normalizedPath": "/contract-drafts/:param/rich-body/pdf",
@@ -22302,7 +22302,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 183,
+          "sourceLine": 185,
           "method": "PUT",
           "path": "/contract-drafts/:param/rich-body",
           "normalizedPath": "/contract-drafts/:param/rich-body",
@@ -22329,7 +22329,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 126,
+          "sourceLine": 128,
           "method": "PUT",
           "path": "/contract-drafts/:param/simple",
           "normalizedPath": "/contract-drafts/:param/simple",
@@ -22356,7 +22356,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 219,
+          "sourceLine": 221,
           "method": "GET",
           "path": "/business-parties?query=:param",
           "normalizedPath": "/business-parties",
@@ -22383,7 +22383,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 207,
+          "sourceLine": 209,
           "method": "POST",
           "path": "/contract-drafts/:param/submission",
           "normalizedPath": "/contract-drafts/:param/submission",
@@ -22410,7 +22410,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 132,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/contract-drafts/:param/simple/files?purpose=:param",
           "normalizedPath": "/contract-drafts/:param/simple/files",

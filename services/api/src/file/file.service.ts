@@ -205,6 +205,22 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "finance_staff",
   "finance_director"
 ];
+const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
+  "contract_staff",
+  "contract_director",
+  "finance_staff",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "comprehensive_director",
+  "project_manager"
+];
+const CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+]);
 const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director"];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
@@ -1396,8 +1412,8 @@ export class FileService {
         throw new Error("资料文件不存在或已被移除");
       }
 
-      if (accessMode === "preview" && !this.canPreviewPrivateFile(file)) {
-        throw new BadRequestException("仅 PDF 文件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, file))) {
+        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
 
       const access = await this.assertCanDownloadFileObject(
@@ -1642,8 +1658,8 @@ export class FileService {
       if (actor.mustChangePassword) {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
-      if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
-        throw new BadRequestException("仅 PDF 文件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
+        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -1717,7 +1733,7 @@ export class FileService {
     const contract = await tx.contract.findUnique({ where: { id: version.contractId } });
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!contract || actor?.isActive !== true || (!(direct && authorizedReviewHistory)
-      && !await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))) {
+      && !await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES))) {
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
     if (direct) {
@@ -2465,9 +2481,49 @@ export class FileService {
     return buffer;
   }
 
-  private canPreviewPrivateFile(file: FileObject) {
-    return file.mimeType === "application/pdf" ||
-      (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType));
+  private async isConfirmedContractArchiveFile(
+    tx: Prisma.TransactionClient,
+    fileId: string
+  ): Promise<boolean> {
+    const directArchive =
+      typeof tx.contractArchiveFile?.findFirst === "function"
+        ? await tx.contractArchiveFile.findFirst({ where: { fileId } })
+        : null;
+    if (directArchive?.status === "confirmed") {
+      return true;
+    }
+    const evidence =
+      typeof tx.contractArchiveEvidenceFile?.findFirst === "function"
+        ? await tx.contractArchiveEvidenceFile.findFirst({ where: { fileId } })
+        : null;
+    if (!evidence || typeof tx.contractArchiveFile?.findUnique !== "function") {
+      return false;
+    }
+    const parent = await tx.contractArchiveFile.findUnique({
+      where: { id: evidence.archiveFileId }
+    });
+    return Boolean(
+      parent &&
+      parent.archiveProtocolVersion === 2 &&
+      parent.status === "confirmed" &&
+      parent.contractVersionId === evidence.contractVersionId
+    );
+  }
+
+  private async canPreviewPrivateFile(
+    tx: Prisma.TransactionClient,
+    file: FileObject
+  ): Promise<boolean> {
+    if (
+      file.mimeType === "application/pdf" ||
+      (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType))
+    ) {
+      return true;
+    }
+    if (!CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES.has(file.mimeType)) {
+      return false;
+    }
+    return this.isConfirmedContractArchiveFile(tx, file.id);
   }
 
   private async assertSignedSettlementFileAccess(tx: Prisma.TransactionClient, file: FileObject, actorUserId: string) {
@@ -3057,7 +3113,7 @@ export class FileService {
       });
       if (!archive) return;
       const projectId = await this.resolveApprovalProjectId(tx, archive.businessType, archive.businessId);
-      if (projectId && await this.hasProjectRole(tx, actorUserId, projectId, ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
+      if (projectId && await this.hasProjectRole(tx, actorUserId, projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
@@ -3069,7 +3125,7 @@ export class FileService {
       }
       const version = await tx.contractVersion.findUnique({ where: { id: parent.contractVersionId } });
       const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
-      if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
+      if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
@@ -3089,7 +3145,7 @@ export class FileService {
 
       if (
         contract &&
-        (await this.hasProjectRole(tx, actorUserId, contract.projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))
+        (await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES))
       ) {
         return;
       }
@@ -3440,9 +3496,13 @@ export class FileService {
         archiveRecord.businessType,
         archiveRecord.businessId
       );
+      const allowedArchiveRoles =
+        archiveRecord.businessType === "contract_version"
+          ? CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES
+          : ARCHIVE_FILE_DOWNLOAD_ROLES;
       if (
         projectId &&
-        (await this.hasProjectRole(tx, actorUserId, projectId, ARCHIVE_FILE_DOWNLOAD_ROLES))
+        (await this.hasProjectRole(tx, actorUserId, projectId, allowedArchiveRoles))
       ) {
         return;
       }

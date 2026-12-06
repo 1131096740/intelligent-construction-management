@@ -1677,7 +1677,6 @@
             "normalizedKey": "GET /company-entities",
             "productionConsumers": [
               "apps/web-admin/src/pages/clearing/GlobalInvoiceWorkbenchPage.vue",
-              "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
               "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
               "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -2611,10 +2610,10 @@
       "sourceFile": "services/api/src/contract-html-document/contract-html-document.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
-      "guardAuthorization": "project_action",
+      "guardAuthorization": "authenticated_only",
       "isPublic": false,
       "requiredPositions": [],
-      "requiredProjectAction": "contract.create",
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": true,
       "contractCutoverLegacyWrite": false,
@@ -10855,6 +10854,7 @@
             "normalizedKey": "GET /projects/:param/operating-profile",
             "productionConsumers": [
               "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
               "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
               "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
               "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",

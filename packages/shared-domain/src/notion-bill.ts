@@ -43,10 +43,19 @@ function simpleText(value: unknown) {
 }
 
 export const notionBillTaxPresets = [0, 1, 3, 6, 9, 13] as const;
+export const NOTION_BILL_MAX_SAFE_YUAN = 90_000_000_000_000;
+const NON_NEGATIVE_BILL_SYSTEM_KEYS = new Set<NotionBillSystemKey>([
+  "quantity", "taxRate", "unitPriceExclTax", "unitPriceInclTax", "amountExclTax", "taxAmount", "amountInclTax"
+]);
+
+export function isSafeNotionBillAmount(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= NOTION_BILL_MAX_SAFE_YUAN &&
+    Number.isSafeInteger(Math.round(value * 100));
+}
 
 export function readBillTaxRate(value: unknown) {
   const rate = readNotionBillNumber(typeof value === "string" ? value.normalize("NFKC").trim().replace(/%$/u, "") : value);
-  return rate !== undefined && rate >= 0 ? rate : undefined;
+  return rate !== undefined && rate >= 0 && rate <= 100 ? rate : undefined;
 }
 
 export const notionBillTotalFields: Partial<Record<NotionBillSystemKey,
@@ -57,7 +66,7 @@ export const notionBillTotalFields: Partial<Record<NotionBillSystemKey,
 };
 
 export function hasBillPrice({ cells }: Pick<NotionBillRow, "cells">) {
-  return ["quantity", "unitPriceExclTax", "unitPriceInclTax", "amountInclTax"].some(key => typeof cells[key] === "number");
+  return typeof cells.amountInclTax === "number" && isSafeNotionBillAmount(cells.amountInclTax);
 }
 
 export function notionBillTaxRates(bill: NotionBillDocument) {
@@ -76,25 +85,35 @@ export function notionBillTaxBreakdown(amountInclTax: number, rate: number) {
 export function priceNotionBillRow(row: NotionBillRow): NotionBillRow {
   const cells = { ...row.cells };
   const priceInputMode = row.priceInputMode ?? "incl";
-  const rate = readBillTaxRate(cells.taxRate) ?? 0;
+  const parsedRate = readBillTaxRate(cells.taxRate);
+  if (cells.taxRate !== undefined) {
+    if (parsedRate === undefined) delete cells.taxRate;
+    else cells.taxRate = parsedRate;
+  }
+  const rate = parsedRate ?? 0;
   const factor = 1 + rate / 100;
   const incl = priceInputMode === "incl";
   const priceKey = incl ? "unitPriceInclTax" : "unitPriceExclTax";
   const derivedPriceKey = incl ? "unitPriceExclTax" : "unitPriceInclTax";
-  const price = readNotionBillNumber(cells[priceKey]);
-  const quantity = readNotionBillNumber(cells.quantity);
-  const manualAmount = row.amountManual ? readNotionBillNumber(cells.amountInclTax) : undefined;
+  const rawPrice = readNotionBillNumber(cells[priceKey]);
+  const price = rawPrice !== undefined && isSafeNotionBillAmount(rawPrice) ? rawPrice : undefined;
+  if (rawPrice !== undefined && price === undefined) delete cells[priceKey];
+  const rawQuantity = readNotionBillNumber(cells.quantity);
+  const quantity = rawQuantity !== undefined && rawQuantity >= 0 && rawQuantity <= NOTION_BILL_MAX_SAFE_YUAN ? rawQuantity : undefined;
+  if (rawQuantity !== undefined && quantity === undefined) delete cells.quantity;
+  const rawManualAmount = row.amountManual ? readNotionBillNumber(cells.amountInclTax) : undefined;
+  const manualAmount = rawManualAmount !== undefined && isSafeNotionBillAmount(rawManualAmount) ? rawManualAmount : undefined;
   delete cells[derivedPriceKey];
   for (const key of Object.keys(notionBillTotalFields)) delete cells[key];
   if (price !== undefined) {
     const derivedPrice = round4(incl ? price / factor : price * factor);
-    if (Number.isFinite(derivedPrice)) cells[derivedPriceKey] = derivedPrice;
+    if (isSafeNotionBillAmount(derivedPrice)) cells[derivedPriceKey] = derivedPrice;
   }
   const lineAmount = price !== undefined && quantity !== undefined ? round2(quantity * price) : undefined;
   const amount = manualAmount === undefined ? lineAmount : round2(manualAmount);
-  if (amount !== undefined) {
+  if (amount !== undefined && isSafeNotionBillAmount(amount)) {
     const gross = incl || manualAmount !== undefined ? amount : round2(amount * factor);
-    if (Number.isSafeInteger(Math.round(gross * 100))) {
+    if (isSafeNotionBillAmount(gross)) {
       Object.assign(cells, incl || manualAmount !== undefined ? notionBillTaxBreakdown(gross, rate)
         : { amountExclTax: amount, taxAmount: round2(gross - amount), amountInclTax: gross });
     }
@@ -106,14 +125,25 @@ export function priceNotionBill(bill: NotionBillDocument): NotionBillDocument {
   const rows = bill.rows.map(priceNotionBillRow);
   const cents = { amountExclTax: 0n, taxAmount: 0n, amountInclTax: 0n };
   for (const { cells } of rows) {
-    cents.amountExclTax += BigInt(Math.round(Number(cells.amountExclTax ?? 0) * 100));
-    cents.taxAmount += BigInt(Math.round(Number(cells.taxAmount ?? 0) * 100));
-    cents.amountInclTax += BigInt(Math.round(Number(cells.amountInclTax ?? 0) * 100));
+    if (typeof cells.amountExclTax === "number" && isSafeNotionBillAmount(cells.amountExclTax)) {
+      cents.amountExclTax += BigInt(Math.round(cells.amountExclTax * 100));
+    }
+    if (typeof cells.taxAmount === "number" && isSafeNotionBillAmount(cells.taxAmount)) {
+      cents.taxAmount += BigInt(Math.round(cells.taxAmount * 100));
+    }
+    if (typeof cells.amountInclTax === "number" && isSafeNotionBillAmount(cells.amountInclTax)) {
+      cents.amountInclTax += BigInt(Math.round(cells.amountInclTax * 100));
+    }
   }
+  const maxCents = BigInt(NOTION_BILL_MAX_SAFE_YUAN) * 100n;
+  const safeYuan = (value: bigint) => value >= 0n && value <= maxCents ? round2(Number(value) / 100) : 0;
+  const totalAmountInclTaxYuan = safeYuan(cents.amountInclTax);
   return {
-    ...bill, rows, totalAmountExclTaxYuan: round2(Number(cents.amountExclTax) / 100),
-    totalTaxAmountYuan: round2(Number(cents.taxAmount) / 100), totalAmountInclTaxYuan: round2(Number(cents.amountInclTax) / 100),
-    totalAmountYuan: round2(Number(cents.amountInclTax) / 100)
+    ...bill, rows,
+    totalAmountExclTaxYuan: safeYuan(cents.amountExclTax),
+    totalTaxAmountYuan: safeYuan(cents.taxAmount),
+    totalAmountInclTaxYuan,
+    totalAmountYuan: totalAmountInclTaxYuan
   };
 }
 
@@ -199,6 +229,93 @@ function uniqueId(preferred: string, base: string, used: Set<string>) {
   return id;
 }
 
+function normalizeSystemNumber(value: unknown, systemKey: NotionBillSystemKey) {
+  if (systemKey === "taxRate") return readBillTaxRate(value);
+  const parsed = readNotionBillNumber(value);
+  if (parsed === undefined || parsed < 0) return undefined;
+  if (systemKey === "quantity") return parsed <= NOTION_BILL_MAX_SAFE_YUAN ? parsed : undefined;
+  return isSafeNotionBillAmount(parsed) ? parsed : undefined;
+}
+
+export function validateNotionBillInput(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  const raw = recordValue(input);
+  const rawColumns = Array.isArray(raw.columns) ? raw.columns.map(recordValue) : [];
+  const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
+  const keyToIds = new Map<NotionBillSystemKey, string[]>();
+  const legacyKeys: Partial<Record<NotionBillSystemKey, string>> = { unitPriceInclTax: "unitPrice", amountInclTax: "amount" };
+  for (const [key] of systemColumns) {
+    const ids = new Set<string>();
+    const shadowedByCustom = rawColumns.some(column => simpleText(column.id) === key && !column.systemKey && Boolean(simpleText(column.name)));
+    if (!shadowedByCustom) ids.add(key);
+    if (legacyKeys[key]) {
+      const legacyKey = legacyKeys[key]!;
+      const legacyShadowed = rawColumns.some(column => simpleText(column.id) === legacyKey && !column.systemKey && Boolean(simpleText(column.name)));
+      if (!legacyShadowed) ids.add(legacyKey);
+    }
+    for (const column of rawColumns) {
+      const id = simpleText(column.id);
+      if (!id) continue;
+      if (column.systemKey === key || (legacyKeys[key] && column.systemKey === legacyKeys[key])) ids.add(id);
+    }
+    keyToIds.set(key, [...ids]);
+  }
+  let totalInclCents = 0n;
+  const maxCents = BigInt(NOTION_BILL_MAX_SAFE_YUAN) * 100n;
+  for (const value of rawRows) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const row = recordValue(value);
+    const cells = recordValue(row.cells);
+    for (const key of NON_NEGATIVE_BILL_SYSTEM_KEYS) {
+      const ids = keyToIds.get(key) ?? [key];
+      for (const id of ids) {
+        if (!Object.hasOwn(cells, id)) continue;
+        const cell = cells[id];
+        if (cell === undefined || cell === null || (typeof cell === "string" && !cell.trim())) continue;
+        if (key === "taxRate") {
+          const rawRate = readNotionBillNumber(typeof cell === "string" ? cell.normalize("NFKC").trim().replace(/%$/u, "") : cell);
+          if (rawRate === undefined || rawRate < 0 || rawRate > 100) {
+            return "合同清单中的税率必须在 0% 到 100% 之间";
+          }
+          continue;
+        }
+        const parsed = readNotionBillNumber(cell);
+        if (parsed === undefined) continue;
+        if (parsed < 0) return "合同清单中的数量、单价和金额不能为负数";
+        if (key === "quantity" ? parsed > NOTION_BILL_MAX_SAFE_YUAN : !isSafeNotionBillAmount(parsed)) {
+          return "合同清单中的金额超出系统允许的安全上限，请核对后重试";
+        }
+      }
+    }
+    const readFirst = (key: NotionBillSystemKey) => {
+      for (const id of keyToIds.get(key) ?? [key]) {
+        if (!Object.hasOwn(cells, id)) continue;
+        const parsed = readNotionBillNumber(cells[id]);
+        if (parsed !== undefined) return parsed;
+      }
+      return undefined;
+    };
+    const rate = readBillTaxRate((keyToIds.get("taxRate") ?? ["taxRate"]).map(id => cells[id]).find(item => item !== undefined && item !== "")) ?? 0;
+    const qty = readFirst("quantity");
+    const priceMode = row.priceInputMode === "excl" ? "excl" : "incl";
+    const price = priceMode === "excl" ? readFirst("unitPriceExclTax") : readFirst("unitPriceInclTax");
+    const manualAmount = row.amountManual === true ? readFirst("amountInclTax") : undefined;
+    const lineAmount = manualAmount !== undefined ? round2(manualAmount)
+      : qty !== undefined && price !== undefined ? round2(qty * price) : undefined;
+    if (lineAmount !== undefined) {
+      const gross = priceMode === "excl" && manualAmount === undefined ? round2(lineAmount * (1 + rate / 100)) : lineAmount;
+      if (!isSafeNotionBillAmount(lineAmount) || !isSafeNotionBillAmount(gross)) {
+        return "合同清单中的金额超出系统允许的安全上限，请核对后重试";
+      }
+      totalInclCents += BigInt(Math.round(gross * 100));
+      if (totalInclCents > maxCents) {
+        return "合同清单总金额超出系统允许的安全上限，请核对后重试";
+      }
+    }
+  }
+  return null;
+}
+
 export function normalizeNotionBill(input: unknown, contractTaxRate?: string): NotionBillDocument {
   const raw = recordValue(input);
   const rawColumns = Array.isArray(raw.columns) ? raw.columns.map(recordValue) : [];
@@ -245,10 +362,14 @@ export function normalizeNotionBill(input: unknown, contractTaxRate?: string): N
       const id = legacyId && Object.hasOwn(values, legacyId) ? legacyId : sourceId;
       if (!id || !Object.hasOwn(values, id)) continue;
       migrated ||= id === legacyId;
-      const cell = column.systemKey === "taxRate" ? readBillTaxRate(values[id]) : normalizeCell(values[id], column.type);
+      const cell = column.systemKey && NON_NEGATIVE_BILL_SYSTEM_KEYS.has(column.systemKey)
+        ? normalizeSystemNumber(values[id], column.systemKey)
+        : normalizeCell(values[id], column.type);
       if (cell !== undefined) cells[column.id] = cell;
     }
-    if (migrated && cells.taxRate === undefined && hasBillPrice({ cells })) {
+    const legacyPriced = hasBillPrice({ cells }) ||
+      (typeof cells.quantity === "number" && (typeof cells.unitPriceInclTax === "number" || typeof cells.unitPriceExclTax === "number"));
+    if (migrated && cells.taxRate === undefined && legacyPriced) {
       const taxRate = readBillTaxRate(contractTaxRate);
       if (taxRate !== undefined) cells.taxRate = taxRate;
     }

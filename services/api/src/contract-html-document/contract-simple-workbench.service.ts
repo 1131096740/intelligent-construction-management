@@ -1,6 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { Prisma, type Contract, type ContractVersion } from "@prisma/client";
-import { chinaDateOnly, hasBillPrice, notionBillTaxRates } from "@jiangkong/shared-domain";
+import {
+  chinaDateOnly, hasBillPrice, isSafeNotionBillAmount, notionBillTaxRates,
+  readBillTaxRate, readNotionBillNumber, validateNotionBillInput
+} from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractReadService } from "../contract/contract-read.service";
@@ -14,6 +18,7 @@ import {
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
+import { projectOperatingConstraintMessage } from "../project/project-operating-constraint";
 import { readRichBodyDocument, recordValue, RICH_BODY_KEY } from "./contract-html-document.types";
 import {
   canEditSimpleWorkbench, hasSimpleWorkbenchRole, isSimpleWorkbenchEditable, readSimpleWorkbenchData,
@@ -47,20 +52,72 @@ function parseFormInput(input: unknown) {
   };
 }
 
+function persistContractTypeKey(formTypeKey: SimpleContractForm["contractTypeKey"]) {
+  return formTypeKey === "generic" ? "generic_contract" : formTypeKey;
+}
+
+function assertSimpleRelationshipAndType(
+  form: SimpleContractForm,
+  options: { hasOriginalContract: boolean; isDerivedVersion: boolean }
+) {
+  if (form.contractRelationship !== "in_ledger") {
+    throw new BadRequestException("极简新签工作台当前仅支持表内我方签约合同，挂靠或对上合同请使用专用入口");
+  }
+  if (form.contractTypeKey === "change_supplement" && !options.hasOriginalContract && !options.isDerivedVersion) {
+    throw new BadRequestException("变更补充协议必须关联有效原合同，请先从原合同发起补充协议");
+  }
+}
+
+function assertValidSimpleRawInput(rawForm: Record<string, unknown>, rawBill: unknown) {
+  if (Object.hasOwn(rawForm, "taxRatePercent")) {
+    const rawRate = simpleText(rawForm.taxRatePercent);
+    if (rawRate && readBillTaxRate(rawRate) === undefined) {
+      throw new BadRequestException("合同税率必须在 0% 到 100% 之间");
+    }
+  }
+  if (Object.hasOwn(rawForm, "amountYuan") && rawForm.amountYuan !== null && rawForm.amountYuan !== "") {
+    const parsed = readNotionBillNumber(rawForm.amountYuan);
+    if (parsed !== undefined) {
+      if (parsed < 0) throw new BadRequestException("合同金额不能为负数");
+      if (!isSafeNotionBillAmount(parsed)) {
+        throw new BadRequestException("合同金额超出系统允许的安全上限，请核对后重试");
+      }
+    }
+  }
+  const billError = validateNotionBillInput(rawBill);
+  if (billError) throw new BadRequestException(billError);
+}
+
+const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) / 10000;
+
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
   if (bill.rows.some(hasBillPrice)) {
     const amount = bill.totalAmountInclTaxYuan;
-    form.amountYuan = amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
+    form.amountYuan = isSafeNotionBillAmount(amount) ? amount : null;
   }
   const rates = notionBillTaxRates(bill);
   if (rates.length === 1) form.taxRatePercent = String(rates[0]);
 }
 
-function workbenchReadiness(projectId: string, editable: boolean, data: Awaited<ReturnType<typeof readSimpleWorkbenchData>>) {
+function hasValidCompanySelection(value: unknown) {
+  const selection = recordValue(value);
+  return Boolean(simpleText(selection.id) && simpleText(selection.versionId) && simpleText(selection.name));
+}
+
+function workbenchReadiness(
+  projectId: string,
+  editable: boolean,
+  data: Awaited<ReturnType<typeof readSimpleWorkbenchData>>,
+  companySelection?: unknown
+) {
   const { form, richBody, counterpartyScans } = data;
+  const requiresCompanySelection = (form.contractRelationship ?? "in_ledger") === "in_ledger";
+  const companySelectionValid = !requiresCompanySelection || hasValidCompanySelection(companySelection);
   const missingCore = [
     [form.contractName, "请填写合同名称"], [projectId, "请选择所属项目"],
-    [form.partyA.name, "请填写甲方名称"], [form.partyB.name, "请填写乙方名称"],
+    [form.partyA.name, "请填写甲方名称"],
+    ...(form.partyA.name && !companySelectionValid ? [[false, "甲方单位未命中本项目有效参与公司，请重新选择"]] : []),
+    [form.partyB.name, "请填写乙方名称"],
     [Math.round((form.amountYuan ?? 0) * 100) > 0, "请填写大于零的合同金额"]
   ].filter(([present]) => !present).map(([, message]) => String(message));
   const hasCoreFields = missingCore.length === 0;
@@ -68,6 +125,7 @@ function workbenchReadiness(projectId: string, editable: boolean, data: Awaited<
   const hasCounterpartyScan = counterpartyScans.length > 0;
   return {
     canSaveDraft: editable && Boolean(form.contractName.trim()), hasCoreFields, hasRichBody, hasCounterpartyScan,
+    companySelectionValid,
     canSubmitApproval: editable && hasCoreFields && hasRichBody && hasCounterpartyScan,
     missingForApproval: [...missingCore, ...(!hasRichBody ? ["请保存合同正文"] : []),
       ...(!hasCounterpartyScan ? ["请上传乙方盖章回传件"] : [])]
@@ -100,16 +158,19 @@ export class ContractSimpleWorkbenchService {
           const project = await tx.project.findUnique({ where: { id: projectId }, select: { isActive: true } });
           if (!project?.isActive) throw new BadRequestException("项目不存在或已停用，不能新建合同草稿");
           const original = originalContractId ? await this.loadOriginal(tx, projectId, originalContractId, actor) : null;
+          assertValidSimpleRawInput(rawForm, body.notionBill);
           const form = normalizeSimpleForm({
             ...rawForm, contractNo: requestedCode || await this.nextNumber(tx),
             contractTypeKey: rawForm.contractTypeKey ?? (original ? "change_supplement" : undefined)
           }, original?.form);
-          if (!original && rawForm.partyA === undefined) form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
           form.contractRelationship ??= "in_ledger";
+          assertSimpleRelationshipAndType(form, { hasOriginalContract: Boolean(original), isDerivedVersion: false });
+          if (!original && rawForm.partyA === undefined) form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
           const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
           syncBillTerms(form, notionBill);
           await this.assertAvailableCode(tx, form.contractNo);
-          const { contractValues, versionValues, companySelection } = await this.draftValues(tx, projectId, form);
+          const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
+            await this.draftValues(tx, projectId, form, notionBill, actor);
           const contract = await tx.contract.create({ data: { ...contractValues, projectId, ownerUserId: actor } });
           const version = await tx.contractVersion.create({
             data: {
@@ -123,13 +184,17 @@ export class ContractSimpleWorkbenchService {
             }
           });
           await this.syncParties(tx, version.id, form);
+          await this.syncPaymentTerms(tx, contract.id, version.id, dbContractTypeKey, invoiceType, form.paymentTermsText);
+          await this.syncContractBill(tx, version.id, notionBill, resolvedTaxRate);
           await this.audit.record(tx, {
             actorUserId: actor, action: "contract.draft.create", businessType: "contract", businessId: contract.id,
-            metadata: { projectId, contractVersionId: version.id, contractTypeKey: form.contractTypeKey, entry: "simple" }
+            metadata: { projectId, contractVersionId: version.id, contractTypeKey: dbContractTypeKey, entry: "simple" }
           });
           return this.snapshot(tx, { contract, version }, true);
         });
       } catch (error) {
+        const constraint = projectOperatingConstraintMessage(error);
+        if (constraint) throw new BadRequestException(constraint);
         if (!codeCollision(error)) throw error;
         if (requestedCode || attempt === 2) throw duplicateNumber();
       }
@@ -151,18 +216,22 @@ export class ContractSimpleWorkbenchService {
       return await this.prisma.$transaction(async tx => {
         const { contract, version } = await this.lockEditable(tx, id, actor);
         const current = await readSimpleWorkbenchForm(tx, contract, version);
+        assertValidSimpleRawInput(rawForm, body.notionBill);
         const form = normalizeSimpleForm(rawForm, current);
         if (!form.contractName) throw new BadRequestException("请填写合同名称");
         form.contractNo ||= current.contractNo || await this.nextNumber(tx);
         form.contractRelationship ??= "in_ledger";
         const derived = version.changeType !== "original";
-        if (!derived && form.contractNo !== contract.code) await this.assertAvailableCode(tx, form.contractNo, contract.id);
         const draft = recordValue(version.draftData);
+        const hasOriginalContract = Boolean(simpleText(recordValue(draft.simpleOriginalContract).id));
+        assertSimpleRelationshipAndType(form, { hasOriginalContract, isDerivedVersion: derived });
+        if (!derived && form.contractNo !== contract.code) await this.assertAvailableCode(tx, form.contractNo, contract.id);
         const notionBill = body.notionBill === undefined
           ? normalizeNotionBill(draft[NOTION_BILL_KEY], current.taxRatePercent)
           : normalizeNotionBill(body.notionBill, form.taxRatePercent);
         if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
-        const { contractValues, versionValues, companySelection } = await this.draftValues(tx, contract.projectId, form);
+        const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
+          await this.draftValues(tx, contract.projectId, form, notionBill, actor);
         const updatedContract = derived ? contract : await tx.contract.update({ where: { id: contract.id }, data: contractValues });
         const updatedVersion = await tx.contractVersion.update({
           where: { id }, data: {
@@ -171,14 +240,16 @@ export class ContractSimpleWorkbenchService {
           }
         });
         await this.syncParties(tx, id, form);
-        const terms = await tx.paymentTermsVersion.findFirst({
-          where: { contractVersionId: id, status: "draft" }, orderBy: { versionNo: "desc" }, select: { id: true }
-        });
-        if (terms) await tx.paymentTermsVersion.update({ where: { id: terms.id }, data: { originalText: form.paymentTermsText } });
+        await this.syncPaymentTerms(tx, contract.id, id, dbContractTypeKey, invoiceType, form.paymentTermsText);
+        if (body.notionBill !== undefined || notionBill.rows.length > 0) {
+          await this.syncContractBill(tx, id, notionBill, resolvedTaxRate);
+        }
         await this.auditChange(tx, actor, id, "contract.simple.save");
         return this.snapshot(tx, { contract: updatedContract, version: updatedVersion }, true);
       });
     } catch (error) {
+      const constraint = projectOperatingConstraintMessage(error);
+      if (constraint) throw new BadRequestException(constraint);
       if (codeCollision(error)) throw duplicateNumber();
       throw error;
     }
@@ -357,12 +428,16 @@ export class ContractSimpleWorkbenchService {
       where: { projectId, endedAt: null, effectiveFrom: { lte: new Date() } },
       orderBy: [{ effectiveFrom: "desc" }, { id: "asc" }]
     });
-    if (participant) return { name: participant.companyNameSnapshot, companyId: participant.companyEntityId };
-    const companies = await tx.companyEntity.findMany({ where: { isActive: true }, take: 2 });
-    return companies.length === 1 ? { name: companies[0].name, companyId: companies[0].id } : { name: "" };
+    return participant ? { name: participant.companyNameSnapshot, companyId: participant.companyEntityId } : { name: "" };
   }
 
-  private async draftValues(tx: Tx, projectId: string, form: SimpleContractForm) {
+  private async draftValues(
+    tx: Tx,
+    projectId: string,
+    form: SimpleContractForm,
+    notionBill: NotionBillDocument,
+    actor: string
+  ) {
     const member = form.partyA.name && form.contractRelationship !== "affiliate"
       ? await tx.projectParticipatingCompany.findFirst({
         where: { projectId, endedAt: null, effectiveFrom: { lte: new Date() }, companyNameSnapshot: form.partyA.name,
@@ -378,18 +453,38 @@ export class ContractSimpleWorkbenchService {
       name: companyVersion.name, unifiedSocialCreditCode: companyVersion.unifiedSocialCreditCode,
       registeredAddress: companyVersion.registeredAddress
     } : null;
-    const rate = form.taxRatePercent;
+    if (companySelection && !form.partyA.companyId) {
+      form.partyA = { ...form.partyA, companyId: companySelection.id };
+    }
     const invoice = form.invoiceType;
+    const invoiceType = ({ "增值税专用发票": "vat_special", "增值税普通发票": "vat_general", "无票": "none" } as Record<string, string>)[invoice]
+      ?? (["vat_special", "vat_general", "none"].includes(invoice) ? invoice : null);
+    const billRates = notionBillTaxRates(notionBill);
+    const isMultiRate = billRates.length > 1;
+    const parsedSingleRate = billRates.length === 1 ? billRates[0] : readBillTaxRate(form.taxRatePercent);
+    const resolvedTaxRate = isMultiRate ? undefined : (parsedSingleRate ?? (invoiceType === "none" ? 0 : undefined));
+    if (!isMultiRate && invoiceType === "none" && !form.taxRatePercent) {
+      form.taxRatePercent = "0";
+    }
+    const dbContractTypeKey = persistContractTypeKey(form.contractTypeKey);
+    const settlementMode = dbContractTypeKey === "generic_contract" ? "direct_payment" : "settlement_required";
     const cents = form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
-      contractValues: { name: form.contractName, code: form.contractNo, contractTypeKey: form.contractTypeKey,
+      dbContractTypeKey,
+      invoiceType,
+      resolvedTaxRate,
+      contractValues: { name: form.contractName, code: form.contractNo, contractTypeKey: dbContractTypeKey,
         counterparty: form.partyB.name, companyEntityId: companySelection?.id ?? null, companyEntityName: form.partyA.name || null },
       versionValues: {
         numericProtocolVersion: 2, amountCents: BigInt(cents),
         amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
-        defaultTaxRatePercent: /^\d+(?:\.\d{1,4})?$/u.test(rate) && Number(rate) <= 100 ? new Prisma.Decimal(rate) : null,
-        invoiceType: ({ "增值税专用发票": "vat_special", "增值税普通发票": "vat_general", "无票": "none" } as Record<string, string>)[invoice]
-          ?? (["vat_special", "vat_general", "none"].includes(invoice) ? invoice : null),
+        taxMode: isMultiRate ? "multiple_rate" : "single_rate",
+        defaultTaxRatePercent: resolvedTaxRate !== undefined ? new Prisma.Decimal(resolvedTaxRate) : null,
+        invoiceType,
+        settlementMode,
+        settlementModeSource: "rule",
+        settlementModeConfirmedByUserId: actor,
+        settlementModeConfirmedAt: new Date()
       },
       companySelection
     };
@@ -401,10 +496,201 @@ export class ContractSimpleWorkbenchService {
       ...draft, ...files, [SIMPLE_FORM_KEY]: form, [NOTION_BILL_KEY]: bill,
       contractName: form.contractName, companyEntitySelection: companySelection,
       contractBasics: {
-        ...recordValue(draft.contractBasics), businessType: form.contractTypeKey,
+        ...recordValue(draft.contractBasics), businessType: persistContractTypeKey(form.contractTypeKey),
         relationship: form.contractRelationship === "affiliate" ? "outside" : form.contractRelationship === "upward" ? "upward" : "inside"
       }
     } as unknown as Prisma.InputJsonObject;
+  }
+
+  private async syncPaymentTerms(
+    tx: Tx,
+    contractId: string,
+    contractVersionId: string,
+    dbContractTypeKey: string,
+    invoiceType: string | null,
+    paymentTermsText: string
+  ) {
+    if (!tx.paymentTermsVersion) return;
+    const termsText = paymentTermsText.trim() || "按合同约定付款";
+    const isSettlementContract = dbContractTypeKey !== "generic_contract";
+    let terms = await tx.paymentTermsVersion.findFirst({
+      where: { contractVersionId, status: "draft" }, orderBy: { versionNo: "desc" }, select: { id: true }
+    });
+    if (terms && typeof tx.paymentTermsVersion.update === "function") {
+      await tx.paymentTermsVersion.update({ where: { id: terms.id }, data: { originalText: termsText } });
+    } else if (!terms && typeof tx.paymentTermsVersion.create === "function") {
+      const latest = await tx.paymentTermsVersion.findFirst({
+        where: { contractId }, orderBy: { versionNo: "desc" }, select: { versionNo: true }
+      });
+      terms = await tx.paymentTermsVersion.create({
+        data: {
+          contractId,
+          contractVersionId,
+          versionNo: (latest?.versionNo ?? 0) + 1,
+          status: "draft",
+          originalText: termsText
+        },
+        select: { id: true }
+      });
+    }
+    if (!terms || !tx.paymentTermsStage) return;
+    const stageData = {
+      name: isSettlementContract ? "进度结算付款" : "按合同约定付款",
+      stageType: "progress",
+      basis: isSettlementContract ? "current_settlement" : "contract_amount",
+      ratioBps: 10000,
+      fixedAmountCents: null,
+      triggerAnchor: isSettlementContract ? "settlement_effective" : "contract_effective",
+      triggerEvent: isSettlementContract ? "结算生效后按约定付款" : "合同生效后按约定付款",
+      dueDays: 0,
+      requiresInvoice: invoiceType !== "none",
+      allowsEarlyPayment: false,
+      allowsInstallments: true,
+      originalText: termsText
+    };
+    const existingStages = typeof tx.paymentTermsStage.findMany === "function"
+      ? await tx.paymentTermsStage.findMany({
+        where: { paymentTermsVersionId: terms.id },
+        select: { id: true }
+      })
+      : [];
+    if (existingStages.length === 0 && typeof tx.paymentTermsStage.create === "function") {
+      await tx.paymentTermsStage.create({
+        data: { id: randomUUID(), paymentTermsVersionId: terms.id, ...stageData }
+      });
+    } else if (existingStages.length === 1 && typeof tx.paymentTermsStage.update === "function") {
+      await tx.paymentTermsStage.update({
+        where: { id: existingStages[0].id },
+        data: stageData
+      });
+    }
+  }
+
+  private async syncContractBill(
+    tx: Tx,
+    contractVersionId: string,
+    notionBill: NotionBillDocument,
+    defaultTaxRate: number | undefined
+  ) {
+    if (!tx.contractBill || !tx.contractBillRow) return;
+    const oldBills = await tx.contractBill.findMany({ where: { contractVersionId }, select: { id: true } });
+    if (oldBills.length) {
+      if (typeof tx.contractBillRow.deleteMany === "function") {
+        await tx.contractBillRow.deleteMany({ where: { contractBillId: { in: oldBills.map(item => item.id) } } });
+      }
+      if (typeof tx.contractBill.deleteMany === "function") {
+        await tx.contractBill.deleteMany({ where: { id: { in: oldBills.map(item => item.id) } } });
+      }
+    }
+    const colByKey = new Map(notionBill.columns.filter(column => column.systemKey).map(column => [column.systemKey!, column.id]));
+    const meaningfulRows = notionBill.rows.filter(row =>
+      Boolean(simpleText(row.cells[colByKey.get("name") ?? "name"])) || hasBillPrice(row)
+    );
+    if (!meaningfulRows.length || typeof tx.contractBill.create !== "function") return;
+
+    const preparedRows = meaningfulRows.map((row, index) => {
+      const itemName = simpleText(row.cells[colByKey.get("name") ?? "name"]) || `清单项 ${index + 1}`;
+      const specification = simpleText(row.cells[colByKey.get("spec") ?? "spec"]) || null;
+      const unit = simpleText(row.cells[colByKey.get("unit") ?? "unit"]) || "项";
+      const qtyNum = readNotionBillNumber(row.cells[colByKey.get("quantity") ?? "quantity"]);
+      const inclPriceNum = readNotionBillNumber(row.cells[colByKey.get("unitPriceInclTax") ?? "unitPriceInclTax"]);
+      const exclPriceNum = readNotionBillNumber(row.cells[colByKey.get("unitPriceExclTax") ?? "unitPriceExclTax"]);
+      const rowRateNum = readBillTaxRate(row.cells[colByKey.get("taxRate") ?? "taxRate"]);
+      const effectiveRate = rowRateNum ?? defaultTaxRate;
+      const rateFactor = 1 + (effectiveRate ?? 0) / 100;
+      const inclAmountNum = readNotionBillNumber(row.cells[colByKey.get("amountInclTax") ?? "amountInclTax"]);
+      const exclAmountNum = readNotionBillNumber(row.cells[colByKey.get("amountExclTax") ?? "amountExclTax"]);
+
+      const hasPricing = inclAmountNum !== undefined && isSafeNotionBillAmount(inclAmountNum);
+      const taxInclusiveAmountCents = hasPricing ? BigInt(Math.round(inclAmountNum * 100)) : null;
+      const resolvedExclAmount = hasPricing
+        ? (exclAmountNum !== undefined && isSafeNotionBillAmount(exclAmountNum)
+          ? exclAmountNum
+          : Math.round((inclAmountNum / rateFactor) * 100) / 100)
+        : undefined;
+      const taxExclusiveAmountCents = resolvedExclAmount !== undefined ? BigInt(Math.round(resolvedExclAmount * 100)) : null;
+      const taxAmountCents = taxInclusiveAmountCents !== null && taxExclusiveAmountCents !== null
+        ? taxInclusiveAmountCents - taxExclusiveAmountCents
+        : null;
+
+      const resolvedUnitPrice = inclPriceNum !== undefined && isSafeNotionBillAmount(inclPriceNum)
+        ? round4(inclPriceNum)
+        : (exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
+          ? round4(exclPriceNum * rateFactor) : undefined);
+      const resolvedExclPrice = exclPriceNum !== undefined && isSafeNotionBillAmount(exclPriceNum)
+        ? round4(exclPriceNum)
+        : (resolvedUnitPrice !== undefined ? round4(resolvedUnitPrice / rateFactor) : undefined);
+      const confirmedPricing = resolvedUnitPrice !== undefined && effectiveRate !== undefined;
+
+      return {
+        rowKey: row.id || `row-${index + 1}`,
+        sortOrder: index + 1,
+        itemCode: `ITEM-${String(index + 1).padStart(3, "0")}`,
+        itemName,
+        specification,
+        unit,
+        quantity: qtyNum !== undefined && qtyNum >= 0 ? new Prisma.Decimal(round4(qtyNum).toFixed(4)) : null,
+        unitPrice: resolvedUnitPrice !== undefined ? new Prisma.Decimal(resolvedUnitPrice.toFixed(4)) : null,
+        taxExclusiveUnitPrice: resolvedExclPrice !== undefined ? new Prisma.Decimal(resolvedExclPrice.toFixed(4)) : null,
+        taxRate: effectiveRate !== undefined ? new Prisma.Decimal(round4(effectiveRate)) : null,
+        taxRateSource: rowRateNum !== undefined && defaultTaxRate !== undefined && rowRateNum !== defaultTaxRate
+          ? "row_override"
+          : "version_default",
+        pricingFactStatus: confirmedPricing ? "confirmed" : "unconfirmed",
+        precisionPolicy: "four_decimal",
+        numericProtocolVersion: 2,
+        numericSource: "legacy_cents",
+        taxInclusiveAmountYuan: taxInclusiveAmountCents !== null ? new Prisma.Decimal(taxInclusiveAmountCents.toString()).div(100) : null,
+        taxExclusiveAmountYuan: taxExclusiveAmountCents !== null ? new Prisma.Decimal(taxExclusiveAmountCents.toString()).div(100) : null,
+        taxAmountYuan: taxAmountCents !== null ? new Prisma.Decimal(taxAmountCents.toString()).div(100) : null,
+        taxInclusiveAmountCents,
+        taxExclusiveAmountCents,
+        taxAmountCents,
+        isProvisional: false,
+        settlementBasis: null,
+        customData: {
+          simpleWorkbench: true,
+          note: simpleText(row.cells[colByKey.get("remark") ?? "remark"])
+        } as Prisma.InputJsonValue
+      };
+    });
+
+    const totals = preparedRows.reduce(
+      (sum, row) => ({
+        taxInclusiveAmountCents: sum.taxInclusiveAmountCents + (row.taxInclusiveAmountCents ?? 0n),
+        taxExclusiveAmountCents: sum.taxExclusiveAmountCents + (row.taxExclusiveAmountCents ?? 0n),
+        taxAmountCents: sum.taxAmountCents + (row.taxAmountCents ?? 0n)
+      }),
+      { taxInclusiveAmountCents: 0n, taxExclusiveAmountCents: 0n, taxAmountCents: 0n }
+    );
+
+    const bill = await tx.contractBill.create({
+      data: {
+        contractVersionId,
+        billKey: "main",
+        name: "合同清单",
+        amountRole: "included",
+        pricingMode: "tax_inclusive",
+        quantityScale: 4,
+        unitPriceScale: 4,
+        numericProtocolVersion: 2,
+        taxInclusiveAmountYuan: new Prisma.Decimal(totals.taxInclusiveAmountCents.toString()).div(100),
+        taxExclusiveAmountYuan: new Prisma.Decimal(totals.taxExclusiveAmountCents.toString()).div(100),
+        taxAmountYuan: new Prisma.Decimal(totals.taxAmountCents.toString()).div(100),
+        schemaSnapshot: {
+          simpleWorkbench: true,
+          columns: ["itemCode", "itemName", "specification", "unit", "quantity", "unitPrice", "taxRate"]
+        } as Prisma.InputJsonValue,
+        ...totals
+      }
+    });
+
+    await tx.contractBillRow.createMany({
+      data: preparedRows.map(row => ({
+        ...row,
+        contractBillId: bill.id
+      }))
+    });
   }
 
   private async syncParties(tx: Tx, id: string, form: SimpleContractForm) {
@@ -456,6 +742,17 @@ export class ContractSimpleWorkbenchService {
 
   private async snapshot(tx: Tx, { contract, version }: Scope, editable: boolean) {
     const data = await readSimpleWorkbenchData(tx, contract, version);
+    let lastApprovalOutcome: "rejected" | "withdrawn" | null = version.status === "approval_rejected" ? "rejected" : null;
+    if (!lastApprovalOutcome && editable && typeof tx.approvalInstance?.findFirst === "function") {
+      const latestRound = await tx.approvalInstance.findFirst({
+        where: { businessType: "contract_version", businessId: version.id, flowType: "contract.approve" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true }
+      });
+      if (latestRound?.status === "rejected" || latestRound?.status === "withdrawn") {
+        lastApprovalOutcome = latestRound.status;
+      }
+    }
     const publicVersion = {
       id: version.id, contractId: version.contractId, versionNo: version.versionNo, changeType: version.changeType,
       status: version.status, draftRevision: version.draftRevision, documentContentRevision: version.documentContentRevision,
@@ -463,12 +760,14 @@ export class ContractSimpleWorkbenchService {
       amountYuan: version.amountYuan?.toString() ?? null, firstSubmittedAt: version.firstSubmittedAt,
       createdAt: version.createdAt, updatedAt: version.updatedAt
     };
+    const companySelection = recordValue(version.draftData).companyEntitySelection;
     return {
       contract, version: publicVersion,
       ...data,
+      lastApprovalOutcome,
       richBodyStale: Boolean(data.richBody &&
         data.richBody.sourceFormSha256 !== computeSimpleSourceSha256(data.form, data.notionBill, data.qualificationFiles)),
-      readiness: workbenchReadiness(contract.projectId, editable, data)
+      readiness: workbenchReadiness(contract.projectId, editable, data, companySelection)
     };
   }
 }

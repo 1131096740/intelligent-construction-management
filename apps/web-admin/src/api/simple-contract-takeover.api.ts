@@ -2,7 +2,14 @@ import type { NotionBillDocument } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import type { SimpleContractFile, SimpleContractForm } from "./simple-contract-workbench.api";
 
-export type SimpleTakeoverStatus = "draft" | "pending_finance" | "pending_review" | "returned" | "confirmed";
+export type SimpleTakeoverStatus =
+  | "draft"
+  | "pending_finance"
+  | "pending_review"
+  | "returned"
+  | "confirmed"
+  | "voided"
+  | "abandoned";
 
 export interface SimpleTakeoverListItem {
   takeoverId: string;
@@ -75,6 +82,7 @@ export interface SimpleTakeoverSnapshot {
   canReview: boolean;
   readiness: {
     canSaveDraft: boolean;
+    canExportBill: boolean;
     hasCoreFields: boolean;
     hasSignedScans: boolean;
     canSubmitReview: boolean;

@@ -20,6 +20,14 @@ export const PROJECT_OPERATING_CONSTRAINT_MESSAGES = [
   "停止日期当日或之后已有正式经营事实，不能截断参与期间"
 ] as const;
 
+const CONTRACT_CHECK_CONSTRAINT_MESSAGES: ReadonlyArray<readonly [string, string]> = [
+  ["ContractVersion_invoice_type_check", "合同发票类型无效，请重新选择发票类型后重试"],
+  ["Settlement_invoice_type_snapshot_check", "结算单发票类型无效，请核对合同发票类型后重试"],
+  ["ContractVersion_default_tax_rate_check", "合同税率必须在 0% 到 100% 之间，请核对后重试"],
+  ["ContractVersion_confirmed_tax_facts_check", "合同税务信息不完整，请核对发票类型和税率后重试"],
+  ["ContractBillRow_tax_rate_check", "合同清单行税率必须在 0% 到 100% 之间，请核对后重试"]
+];
+
 const POSTGRES_ERROR_LINK_MAX_DEPTH = 8;
 
 export function postgresSqlState(error: unknown): "40001" | "40P01" | undefined {
@@ -56,13 +64,17 @@ export function isPostgresSerializationFailure(error: unknown): boolean {
   return postgresSqlState(error) === "40001";
 }
 
+function contractCheckConstraintMessage(detail: string) {
+  return CONTRACT_CHECK_CONSTRAINT_MESSAGES.find(([constraint]) => detail.includes(constraint))?.[1] ?? null;
+}
+
 export function projectOperatingConstraintMessage(error: unknown) {
   if (error instanceof Prisma.PrismaClientUnknownRequestError) {
     // Prisma 5.22 的模型更新会把 PostgreSQL 触发器约束放入未知错误包装。
     // 只返回精确匹配的既有业务提示，不把任意数据库详情或其他 SQLSTATE 暴露给用户。
     return PROJECT_OPERATING_CONSTRAINT_MESSAGES.find((message) => error.message.includes(
       `PostgresError { code: "23514", message: ${JSON.stringify(message)}, severity:`
-    )) ?? null;
+    )) ?? (error.message.includes(`code: "23514"`) ? contractCheckConstraintMessage(error.message) : null);
   }
   if (
     !(error instanceof Prisma.PrismaClientKnownRequestError) ||
@@ -71,7 +83,8 @@ export function projectOperatingConstraintMessage(error: unknown) {
     return null;
   }
   const detail = JSON.stringify(error);
-  return PROJECT_OPERATING_CONSTRAINT_MESSAGES.find((message) => detail.includes(message)) ?? null;
+  return PROJECT_OPERATING_CONSTRAINT_MESSAGES.find((message) => detail.includes(message))
+    ?? contractCheckConstraintMessage(detail);
 }
 
 export async function translateProjectOperatingSerializationConflict<T>(

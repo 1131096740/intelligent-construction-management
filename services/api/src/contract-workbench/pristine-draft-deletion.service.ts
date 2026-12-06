@@ -14,7 +14,10 @@ import {
   acquireFileBusinessBindingTransactionLock
 } from "../file/file-business-binding";
 import { buildContractFileBindingManifest } from "../file/file-binding-manifest";
-import { reviewReferenceCatalog } from "../file/contract-review-file-retention";
+import {
+  lockContractReviewCleanupCohort,
+  reviewReferenceCatalog
+} from "../file/contract-review-file-retention";
 import {
   CleanupScopeError,
   FileCleanupSeamService,
@@ -216,6 +219,7 @@ export class PristineDraftDeletionService {
 
       this.assertEligibleVersion(locked, expectedRevision);
       await this.assertNoSubmissionOrFormalFacts(tx, locked);
+      await this.assertCleanupPreconditions(tx, contractVersionId);
 
       const now = new Date();
       await tx.contractPristineDraftDeletionReceipt.create({
@@ -407,8 +411,18 @@ export class PristineDraftDeletionService {
       );
       const objectKeys = [...new Set(exclusiveRows.map((row) => row.objectKey))];
       if (objectKeys.length > 0) {
-        // This legacy worker deletes storage before its serializable snapshot commits.
-        if (await reviewReferenceCatalog(tx) !== "legacy") {
+        const catalog = await reviewReferenceCatalog(tx);
+        if (catalog === "ready") {
+          const targets = exclusiveRows.map((row) => ({
+            id: row.fileId,
+            bucket: row.bucket,
+            objectKey: row.objectKey
+          }));
+          const cohort = await lockContractReviewCleanupCohort(tx, targets, catalog);
+          if (!cohort) {
+            throw new CleanupScopeError("当前清理流程无法确认履约复核原件保留，已停止删除文件");
+          }
+        } else if (catalog !== "legacy") {
           throw new CleanupScopeError("当前清理流程无法确认履约复核原件保留，已停止删除文件");
         }
         await this.fileCleanup.deleteExactObjects(objectKeys, this.storage);
@@ -576,6 +590,39 @@ export class PristineDraftDeletionService {
     });
     if (await tx.contractVersion.count({ where: { contractId: locked.contractId } }) === 0) {
       await tx.contract.deleteMany({ where: { id: locked.contractId } });
+    }
+  }
+
+  private async assertCleanupPreconditions(
+    tx: Prisma.TransactionClient,
+    contractVersionId: string
+  ): Promise<void> {
+    await acquireFileBusinessBindingTransactionLock(tx);
+    const manifest = await buildContractFileBindingManifest(
+      tx,
+      { contractVersionIds: [contractVersionId] }
+    );
+    const blockedExclusive = manifest.rows.filter(
+      (row) => row.bindingType === "exclusive" && row.blockedReason
+    );
+    if (blockedExclusive.length > 0) {
+      throw new ConflictException("草稿关联的附件尚未满足清理条件，暂不能删除，请刷新后重试");
+    }
+    const exclusiveRows = manifest.rows.filter((row) => row.bindingType === "exclusive");
+    if (!exclusiveRows.length) return;
+    const catalog = await reviewReferenceCatalog(tx);
+    if (catalog === "ready") {
+      const targets = exclusiveRows.map((row) => ({
+        id: row.fileId,
+        bucket: row.bucket,
+        objectKey: row.objectKey
+      }));
+      const cohort = await lockContractReviewCleanupCohort(tx, targets, catalog);
+      if (!cohort) {
+        throw new ConflictException("草稿附件仍被履约复核保留引用或存在并发占用，暂不能删除");
+      }
+    } else if (catalog !== "legacy") {
+      throw new ConflictException("当前清理流程无法确认履约复核原件保留，暂不能删除草稿");
     }
   }
 

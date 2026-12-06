@@ -30,11 +30,13 @@ export interface SettlementContractSourceRow {
   pricingMode: string;
   isProvisional: boolean;
   pricingFactStatus?: "confirmed" | "unconfirmed";
+  numericProtocolVersion?: number | null;
 }
 
 export interface SettlementSubmissionFactContext {
   invoiceType?: string | null;
   taxFactStatus?: string | null;
+  numericProtocolVersion?: number | null;
   remedyPath?: string;
 }
 
@@ -92,11 +94,16 @@ export function settlementSubmissionBlocker(
     context.taxFactStatus === undefined ||
     context.taxFactStatus === "frozen" ||
     context.taxFactStatus === "confirmed";
-  if (
-    !contractTaxFactsReady ||
+  const allowsZeroTaxRate =
+    context.invoiceType === "none" ||
+    context.numericProtocolVersion === 2 ||
+    row.numericProtocolVersion === 2;
+  const taxRateInvalid =
     row.taxRatePercent === null ||
-    row.taxRatePercent.lessThanOrEqualTo(0)
-  ) {
+    (allowsZeroTaxRate
+      ? row.taxRatePercent.lessThan(0)
+      : row.taxRatePercent.lessThanOrEqualTo(0));
+  if (!contractTaxFactsReady || taxRateInvalid) {
     return {
       code: "missing_tax_rate",
       message:

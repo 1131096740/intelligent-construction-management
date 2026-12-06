@@ -79,4 +79,47 @@ describe("work item action group projection", () => {
       "supplement"
     ]);
   });
+
+  it("routes takeover-only review groups to historical takeover workspace instead of approval center (P2-8)", () => {
+    const singleGroup = groupWorkItems([
+      item({
+        id: "takeover:tk-1",
+        type: "contract_takeover",
+        currentNode: "合同主管复核",
+        nextAction: "复核历史合同",
+        targetPath: "/历史合同接管?takeoverId=tk-1"
+      })
+    ]);
+    expect(singleGroup).toEqual([
+      expect.objectContaining({
+        key: "review",
+        title: "待复核",
+        targetPath: "/历史合同接管?takeoverId=tk-1"
+      })
+    ]);
+
+    const multiGroup = groupWorkItems([
+      item({
+        id: "takeover:tk-1",
+        type: "contract_takeover",
+        currentNode: "财务核对期初",
+        nextAction: "核对期初金额",
+        targetPath: "/历史合同接管?takeoverId=tk-1"
+      }),
+      item({
+        id: "takeover:tk-2",
+        type: "contract_takeover",
+        currentNode: "合同主管复核",
+        nextAction: "复核历史合同",
+        targetPath: "/历史合同接管?takeoverId=tk-2"
+      })
+    ]);
+    expect(multiGroup).toEqual([
+      expect.objectContaining({
+        key: "review",
+        count: 2,
+        targetPath: "/历史合同接管"
+      })
+    ]);
+  });
 });

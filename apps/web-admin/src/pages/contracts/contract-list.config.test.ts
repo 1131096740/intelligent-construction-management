@@ -227,6 +227,23 @@ describe("contract ledger page configuration", () => {
     }))).toBeNull();
   });
 
+  it("recognizes simple historical takeover rows (changeType original) and maps pending_finance/pending_review labels (P0-7)", () => {
+    const row = contractRow({
+      source: "historical_takeover",
+      changeType: "original",
+      projectId: "project-2",
+      takeoverId: "takeover-simple-1",
+      takeoverStatus: "pending_finance"
+    });
+    expect(isHistoricalTakeoverLedgerRow(row)).toBe(true);
+    expect(historicalTakeoverOperationLabel(row)).toBe("财务核对");
+    expect(historicalTakeoverOperationLabel({ takeoverStatus: "pending_review" })).toBe("主管复核");
+    expect(historicalTakeoverRouteForContractLedgerRow(row)).toEqual({
+      path: "/历史合同接管",
+      query: { projectId: "project-2", takeoverId: "takeover-simple-1" }
+    });
+  });
+
   it("builds stable select options from the currently loaded contract ledger", () => {
     const rows = [
       contractRow({
