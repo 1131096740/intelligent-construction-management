@@ -10,21 +10,21 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 933,
-    "exactRouteCount": 933,
-    "normalizedRouteCount": 933,
+    "routeCount": 937,
+    "exactRouteCount": 937,
+    "normalizedRouteCount": 937,
     "classificationOverrideCount": 339,
     "consumerSurfaceOverrideCount": 111,
     "classificationOverrideSha256": "ff9a52497c481ce2ca5e8d041b4d8ad9da54da61a46d09895ad81a4a9dea461d",
     "consumerSurfaceOverrideSha256": "9fcb7c2c2ccb49d7c991ffc066171eefe6e7af799b57d175e6d2d3d444fcf5d5",
-    "derivedProductionPageCount": 594,
-    "pageRouteCount": 613,
+    "derivedProductionPageCount": 598,
+    "pageRouteCount": 617,
     "externalTakeoverCount": 73,
     "exitCandidateCount": 138,
     "internalTaskCount": 109,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 624,
+      "web_api_wrapper": 628,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
@@ -35,7 +35,7 @@
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 624,
+    "productionWrapperRouteCount": 628,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -17411,6 +17411,47 @@
     },
     {
       "method": "POST",
+      "path": "/clearing-cases/events/:eventId/draft-deletion",
+      "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
+      "controller": "ClearingController",
+      "handler": "deleteEventDraft",
+      "sourceFile": "services/api/src/clearing/clearing.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "clearing.prepare",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/clearing.api.ts",
+            "wrapper": "deleteClearingEventDraft",
+            "method": "POST",
+            "normalizedPath": "/clearing-cases/events/:param/draft-deletion",
+            "normalizedKey": "POST /clearing-cases/events/:param/draft-deletion",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/clearing-cases/events/:eventId/reopen",
       "normalizedKey": "POST /clearing-cases/events/:param/reopen",
       "controller": "ClearingController",
@@ -24334,6 +24375,50 @@
     },
     {
       "method": "POST",
+      "path": "/fund-executions/cases/:caseId/draft-deletion",
+      "normalizedKey": "POST /fund-executions/cases/:param/draft-deletion",
+      "controller": "FundExecutionController",
+      "handler": "deleteDraft",
+      "sourceFile": "services/api/src/fund-execution/fund-execution.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/fund-execution.api.ts",
+            "wrapper": "deleteFundExecutionDraft",
+            "method": "POST",
+            "normalizedPath": "/fund-executions/cases/:param/draft-deletion",
+            "normalizedKey": "POST /fund-executions/cases/:param/draft-deletion",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/fund-executions/FundExecutionWorkbenchPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/fund-executions/cases/:caseId/return",
       "normalizedKey": "POST /fund-executions/cases/:param/return",
       "controller": "FundExecutionController",
@@ -25517,6 +25602,47 @@
             "method": "POST",
             "normalizedPath": "/necessary-expense-reserves/drafts",
             "normalizedKey": "POST /necessary-expense-reserves/drafts",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/necessary-expense-reserves/entries/:entryId/draft-deletion",
+      "normalizedKey": "POST /necessary-expense-reserves/entries/:param/draft-deletion",
+      "controller": "NecessaryExpenseReserveController",
+      "handler": "deleteDraft",
+      "sourceFile": "services/api/src/necessary-expense-reserve/necessary-expense-reserve.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/necessary-expense-reserve.api.ts",
+            "wrapper": "deleteNecessaryExpenseReserveDraft",
+            "method": "POST",
+            "normalizedPath": "/necessary-expense-reserves/entries/:param/draft-deletion",
+            "normalizedKey": "POST /necessary-expense-reserves/entries/:param/draft-deletion",
             "productionConsumers": [
               "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
             ]
@@ -27670,6 +27796,47 @@
             "method": "POST",
             "normalizedPath": "/project-fund-disputes/drafts",
             "normalizedKey": "POST /project-fund-disputes/drafts",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/project-fund-disputes/entries/:entryId/draft-deletion",
+      "normalizedKey": "POST /project-fund-disputes/entries/:param/draft-deletion",
+      "controller": "ProjectFundDisputeController",
+      "handler": "deleteDraft",
+      "sourceFile": "services/api/src/project-fund-dispute/project-fund-dispute.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/project-fund-dispute.api.ts",
+            "wrapper": "deleteProjectFundDisputeDraft",
+            "method": "POST",
+            "normalizedPath": "/project-fund-disputes/entries/:param/draft-deletion",
+            "normalizedKey": "POST /project-fund-disputes/entries/:param/draft-deletion",
             "productionConsumers": [
               "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue"
             ]

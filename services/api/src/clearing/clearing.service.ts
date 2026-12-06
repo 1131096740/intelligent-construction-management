@@ -170,7 +170,23 @@ export class ClearingService {
         }
       }
     });
-    return rows.map(jsonSafe);
+    return rows.map((row) =>
+      jsonSafe(
+        Array.isArray(row.events)
+          ? {
+              ...row,
+              events: row.events.map((event) => ({
+                ...event,
+                canDeleteDraft:
+                  event.workflowStatus === "draft" &&
+                  event.currentVersionNo === 1 &&
+                  event.createdByUserId === actorUserId &&
+                  (event.versions?.every((version) => version.workflowStatus === "draft" && !version.attestation) ?? true)
+              }))
+            }
+          : row
+      )
+    );
   }
 
   async detail(actorUserId: string, caseId: string) {
@@ -195,7 +211,28 @@ export class ClearingService {
       }
     });
     if (!row) throw new NotFoundException("清算事项不存在，请刷新后重试");
-    return jsonSafe(row);
+    return jsonSafe(
+      Array.isArray(row.events)
+        ? {
+            ...row,
+            events: row.events.map((event) => ({
+              ...event,
+              canDeleteDraft:
+                event.workflowStatus === "draft" &&
+                event.currentVersionNo === 1 &&
+                event.createdByUserId === actorUserId &&
+                (event.versions?.every(
+                  (version) =>
+                    version.workflowStatus === "draft" &&
+                    !version.attestation &&
+                    !version.confirmation &&
+                    (version.allocations?.length ?? 0) === 0 &&
+                    (version.impactLinks?.length ?? 0) === 0
+                ) ?? true)
+            }))
+          }
+        : row
+    );
   }
 
   async createCase(actorUserId: string, input: CreateClearingCaseDto) {
@@ -1041,6 +1078,27 @@ export class ClearingService {
   async returnEvent(actorUserId: string, eventId: string, input: ReturnClearingEventDto) {
     requiredText(input.reason, "退回原因不能为空");
     return this.workflowCommand(actorUserId, eventId, input, "clearing.return", "returned", "clearing.event.return");
+  }
+
+  async deleteEventDraft(actorUserId: string, eventId: string, expectedRevision: number) {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new BadRequestException("草稿版本必须是正整数");
+    }
+    return this.serializable(async (tx) => {
+      const event = await tx.clearingEvent.findUnique({
+        where: { id: eventId },
+        select: { id: true, clearingCase: { select: { projectId: true } } }
+      });
+      if (!event) throw new NotFoundException("清分事件不存在，请刷新后重试");
+      await this.resolveIdentity(actorUserId, undefined, "clearing.prepare", "clearing_project", event.clearingCase.projectId);
+      const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+        SELECT public.jg_delete_unsubmitted_clearing_event_draft(${eventId}, ${actorUserId}, ${expectedRevision}::integer) AS deleted
+      `);
+      if (!result?.deleted) {
+        throw new ConflictException("只能删除本人尚未提交、无核验确认且版本未变化的草稿事件，请刷新后核对");
+      }
+      return { id: eventId, deleted: true };
+    });
   }
 
   async reopenEvent(actorUserId: string, eventId: string, input: ReopenClearingEventDto) {

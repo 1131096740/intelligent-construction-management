@@ -11,6 +11,7 @@ import {
   confirmFundExecutionCase,
   createFundExecutionCase,
   createFundExecutionReversal,
+  deleteFundExecutionDraft,
   fetchFundExecutionCapabilities,
   fetchFundExecutionCaseActions,
   fetchFundExecutionCaseDetail,
@@ -281,6 +282,31 @@ async function submitCreate() {
     await loadWorkbench();
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "创建资金执行案件失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function deleteFundExecutionDraftWithCapability(row: FundExecutionCaseListItem) {
+  const capability = await fetchFundExecutionCapabilities();
+  const operationAllowed = capability.createCase;
+  if (!operationAllowed) throw new Error("服务端已撤销银行流水认领草稿删除权限");
+  return deleteFundExecutionDraft(row.caseRef, row.revision);
+}
+
+async function handleDeleteDraft(row: FundExecutionCaseListItem) {
+  if (submitting.value) return;
+  submitting.value = true;
+  errorMessage.value = "";
+  try {
+    await deleteFundExecutionDraftWithCapability(row);
+    if (selectedCase.value?.caseRef === row.caseRef) {
+      closeCaseDrawer();
+    }
+    await loadWorkbench();
+    MessagePlugin.success("未提交草稿已删除");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "删除银行流水认领草稿失败");
   } finally {
     submitting.value = false;
   }
@@ -745,6 +771,16 @@ function statusTone(row: FundExecutionCaseListItem) {
                 >
                   查看办理
                 </t-link>
+                <t-popconfirm
+                  v-if="row.canDeleteDraft"
+                  theme="danger"
+                  content="确认删除此未提交草稿？删除后不可恢复。"
+                  @confirm="handleDeleteDraft(row)"
+                >
+                  <t-link theme="danger">
+                    删除草稿
+                  </t-link>
+                </t-popconfirm>
               </t-space>
             </template>
           </t-table>
@@ -1028,6 +1064,20 @@ function statusTone(row: FundExecutionCaseListItem) {
             >
               确认进入正式账
             </t-button>
+            <t-popconfirm
+              v-if="selectedCase.canDeleteDraft"
+              theme="danger"
+              content="确认删除此未提交草稿？删除后不可恢复。"
+              @confirm="handleDeleteDraft(selectedCase)"
+            >
+              <t-button
+                theme="danger"
+                variant="outline"
+                :loading="submitting"
+              >
+                删除草稿
+              </t-button>
+            </t-popconfirm>
           </t-space>
         </t-card>
 

@@ -92,6 +92,7 @@ export interface NecessaryExpenseReserveEntryReadModel {
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
+  canDeleteDraft?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -149,10 +150,29 @@ export class NecessaryExpenseReserveService {
         },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
       });
+      const draftEntryIds = reserves.flatMap((reserve) =>
+        reserve.entries
+          .filter((entry) => entry.status === "draft" && entry.preparedByUserId === actor.userId)
+          .map((entry) => entry.id)
+      );
+      const nonPristineReceipts =
+        draftEntryIds.length > 0 &&
+        typeof tx.projectNecessaryExpenseReserveCommandReceipt?.findMany === "function"
+          ? await tx.projectNecessaryExpenseReserveCommandReceipt.findMany({
+              where: {
+                entryId: { in: draftEntryIds },
+                action: { in: ["submit", "attest", "confirm", "return"] }
+              },
+              select: { entryId: true }
+            })
+          : [];
+      const nonPristineEntryIds = new Set(nonPristineReceipts.map((item) => item.entryId));
       return {
         projectId,
         capabilities: this.capabilities(roles),
-        reserves: reserves.map((reserve) => this.publicReserve(reserve))
+        reserves: reserves.map((reserve) =>
+          this.publicReserve(reserve, actor.userId, nonPristineEntryIds)
+        )
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -258,6 +278,31 @@ export class NecessaryExpenseReserveService {
         result
       });
       return result;
+    });
+  }
+
+  async deleteDraft(
+    entryId: string,
+    expectedRevision: number,
+    actor: NecessaryExpenseReserveActor
+  ): Promise<{ id: string; deleted: boolean }> {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new BadRequestException("草稿版本必须是正整数");
+    }
+    return this.serializable(async (tx) => {
+      const entry = await tx.projectNecessaryExpenseReserveEntry.findUnique({
+        where: { id: entryId },
+        select: { id: true, reserve: { select: { projectId: true } } }
+      });
+      if (!entry) throw new NotFoundException("必要准备草稿不存在");
+      await this.requireAction(tx, actor.userId, entry.reserve.projectId, "necessary_expense_reserve.prepare");
+      const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+        SELECT public.jg_delete_unsubmitted_reserve_entry_draft(${entryId}, ${actor.userId}, ${expectedRevision}::integer) AS deleted
+      `);
+      if (!result?.deleted) {
+        throw new ConflictException("只能删除本人尚未提交审核且版本未变化的预留金草稿，请刷新后核对");
+      }
+      return { id: entryId, deleted: true };
     });
   }
 
@@ -1138,7 +1183,11 @@ export class NecessaryExpenseReserveService {
     ]));
   }
 
-  private publicReserve(reserve: ReserveWithEntries) {
+  private publicReserve(
+    reserve: ReserveWithEntries,
+    actorUserId?: string,
+    nonPristineEntryIds?: ReadonlySet<string>
+  ) {
     return {
       id: reserve.id,
       businessCode: reserve.businessCode,
@@ -1150,7 +1199,9 @@ export class NecessaryExpenseReserveService {
       basisBusinessIdOrEvidenceSha256:
         reserve.basisBusinessIdOrEvidenceSha256,
       basisSummary: reserve.basisSummary,
-      entries: reserve.entries.map((entry) => this.publicEntry(entry))
+      entries: reserve.entries.map((entry) =>
+        this.publicEntry(entry, actorUserId, nonPristineEntryIds)
+      )
     };
   }
 
@@ -1170,7 +1221,20 @@ export class NecessaryExpenseReserveService {
     return value as unknown as NecessaryExpenseReserveEntryReadModel;
   }
 
-  private publicEntry(entry: ReserveEntryPublicData): NecessaryExpenseReserveEntryReadModel {
+  private publicEntry(
+    entry: ReserveEntryPublicData,
+    actorUserId?: string,
+    nonPristineEntryIds?: ReadonlySet<string>
+  ): NecessaryExpenseReserveEntryReadModel {
+    const canDeleteDraft = actorUserId
+      ? entry.status === "draft" &&
+        entry.preparedByUserId === actorUserId &&
+        !entry.submittedAt &&
+        !entry.attestedAt &&
+        !entry.confirmedAt &&
+        !entry.returnedAt &&
+        !nonPristineEntryIds?.has(entry.id)
+      : undefined;
     return {
       id: entry.id,
       reserveId: entry.reserveId,
@@ -1192,6 +1256,7 @@ export class NecessaryExpenseReserveService {
       confirmedByUserId: entry.confirmedByUserId,
       confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       returnReason: entry.returnReason,
+      ...(canDeleteDraft !== undefined ? { canDeleteDraft } : {}),
       replacements: entry.replacements.map((replacement) => ({
         operatingImpactEntryId: replacement.operatingImpactEntryId,
         amountCents: replacement.amountCents.toString()

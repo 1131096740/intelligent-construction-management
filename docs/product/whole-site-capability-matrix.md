@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `f66699fa7c9372b42c2290c2da567f00e344c467588a29f9f01b74934624adba` |
-| webApiWrappers | ready | `2c0431c3fee52ac751f4f4afe65cb40e977d1a38b0ec9bfe3666b3e715fb8d8e` |
-| webPageActions | ready | `ff303199c80a41cc5e44c09de86cfa666b76a13732b9510596045f9aa004b3d7` |
-| routeUsage | ready | `9b0b01601e6c4ed07181ff097511e2c668e7a0dff0ceb710d484e7b5d17b59e4` |
+| nestRoutes | ready | `4f0aa95c4ef53c2f49bb4740fb0efeba3208242e656a8858269cfceee424735a` |
+| webApiWrappers | ready | `58465a2cf7879cb18ac3e840e1815925a3d5fe9003b10135cf7f714b3c9fcde9` |
+| webPageActions | ready | `5b4fbb7aca76c117b0c9cc5cd6398efb44de2f9d54feea025de8c19506c0eb18` |
+| routeUsage | ready | `174ef602ffb97ba33cc7515580be58d782821dd476510a1485331d29d4865831` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 933 |
-| pageRouteCount | 613 |
+| routeCount | 937 |
+| pageRouteCount | 617 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 138 |
 | internalTaskRouteCount | 109 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 856 |
+| mainRequestBindingCount | 860 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 393 |
-| actionBindingCount | 491 |
-| acceptedActionBindingCount | 452 |
+| registeredActionCount | 397 |
+| actionBindingCount | 495 |
+| acceptedActionBindingCount | 456 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 386 |
-| coveredProductionMutationConsumerPairCount | 386 |
+| productionMutationConsumerPairCount | 390 |
+| coveredProductionMutationConsumerPairCount | 390 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -455,6 +455,7 @@
 | POST | /clearing-cases | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#createClearingCase | clearing.case.create | covered | — |
 | POST | /clearing-cases/events/:eventId/attest | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#attestClearingEvent | clearing.event.attest | covered | — |
 | POST | /clearing-cases/events/:eventId/confirm | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#confirmClearingEvent | clearing.event.confirm | covered | — |
+| POST | /clearing-cases/events/:eventId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#deleteClearingEventDraft | clearing.event.delete-draft | covered | — |
 | POST | /clearing-cases/events/:eventId/reopen | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#reopenClearingEvent | clearing.event.reopen | covered | — |
 | POST | /clearing-cases/events/:eventId/return | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#returnClearingEvent | clearing.event.return | covered | — |
 | POST | /clearing-cases/events/:eventId/submit | page | web_api_wrapper | apps/web-admin/src/api/clearing.api.ts#submitClearingEvent | clearing.event.submit | covered | — |
@@ -636,6 +637,7 @@
 | POST | /fund-accounts/registrations/:registrationId/withdraw | page | web_api_wrapper | apps/web-admin/src/api/fund-account.api.ts#withdrawFundCorrection | fund-account.withdrawFundCorrection | covered | — |
 | POST | /fund-executions/cases/:caseId/approval-actions | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#reviewFundExecutionCase | fund-execution.case.review-approve<br>fund-execution.case.review-return | covered | — |
 | POST | /fund-executions/cases/:caseId/confirm | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#confirmFundExecutionCase | fund-execution.case.confirm | covered | — |
+| POST | /fund-executions/cases/:caseId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#deleteFundExecutionDraft | fund-execution.case.delete-draft | covered | — |
 | POST | /fund-executions/cases/:caseId/return | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#returnFundExecutionCase | fund-execution.case.return | covered | — |
 | POST | /fund-executions/cases/:caseId/submit | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#submitFundExecutionCase | fund-execution.case.submit | covered | — |
 | POST | /fund-executions/cases | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#createFundExecutionCase | fund-execution.case.create | covered | — |
@@ -667,6 +669,7 @@
 | POST | /me/signature/canvas | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadCanvasSignature | signature.upload-canvas | covered | — |
 | POST | /me/signature | exit_candidate | none | — | — | not_applicable | — |
 | POST | /necessary-expense-reserves/drafts | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#saveNecessaryExpenseReserveDraft | necessary-expense-reserve.draft.save | covered | — |
+| POST | /necessary-expense-reserves/entries/:entryId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#deleteNecessaryExpenseReserveDraft | necessary-expense-reserve.draft.delete | covered | — |
 | POST | /necessary-expense-reserves/entries/:entryId/transition | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#transitionNecessaryExpenseReserve | necessary-expense-reserve.attest<br>necessary-expense-reserve.confirm<br>necessary-expense-reserve.return<br>necessary-expense-reserve.submit | covered | — |
 | POST | /operating-projections/export | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadOperatingProjectionExport | project-operating-projection.export | covered | — |
 | POST | /operating-takeovers/historical-wage/scopes/activate | internal_task | operator_endpoint | — | — | not_applicable | — |
@@ -723,6 +726,7 @@
 | POST | /payments/:paymentId/revision-submission | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviseAndSubmitPaymentRequest | payment-detail.revise-and-submit | covered | — |
 | POST | /payments | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPaymentRequest | payment-request.create-local-form | covered | — |
 | POST | /project-fund-disputes/drafts | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#saveProjectFundDisputeDraft | project-fund-dispute.draft.save | covered | — |
+| POST | /project-fund-disputes/entries/:entryId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#deleteProjectFundDisputeDraft | project-fund-dispute.draft.delete | covered | — |
 | POST | /project-fund-disputes/entries/:entryId/transition | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#transitionProjectFundDispute | project-fund-dispute.attest<br>project-fund-dispute.confirm<br>project-fund-dispute.return<br>project-fund-dispute.submit | covered | — |
 | POST | /projects/:projectId/affiliate-assignment | external_takeover | none | apps/web-admin/src/api/core-flow-read.api.ts#assignProjectAffiliate | — | not_applicable | — |
 | POST | /projects/:projectId/affiliate-business-facts/:factId/evidence-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadProjectAffiliateBusinessPrivateFile | project.affiliate-fact.supplement-evidence | covered | — |

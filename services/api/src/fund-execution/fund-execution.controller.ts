@@ -151,6 +151,16 @@ export class FundExecutionController {
     return this.executions.reviewApproval(user.id, { caseId, ...input });
   }
 
+  @Post("cases/:caseId/draft-deletion")
+  @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
+  deleteDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("caseId") caseId: string,
+    @Body() input: { expectedRevision: number }
+  ) {
+    return this.executions.deleteDraft(user.id, caseId, input.expectedRevision);
+  }
+
   @Post("reversals")
   @RequirePositions(...FUND_EXECUTION_READ_ROLE_KEYS)
   reverse(

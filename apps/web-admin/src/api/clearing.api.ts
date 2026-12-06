@@ -47,6 +47,7 @@ export interface ClearingEventReadModel {
   revision: number;
   currentVersionNo: number;
   createdAt: string;
+  canDeleteDraft?: boolean;
   versions: ClearingVersionReadModel[];
 }
 
@@ -227,6 +228,14 @@ export function returnClearingEvent(eventId: string, body: Record<string, unknow
 
 export function reopenClearingEvent(eventId: string, body: Record<string, unknown>) {
   return command(eventId, "reopen", body, "重开清分事件失败");
+}
+
+export function deleteClearingEventDraft(eventId: string, expectedRevision: number) {
+  return postJson<{ id: string; deleted: boolean }>(
+    `/clearing-cases/events/${encodeURIComponent(eventId)}/draft-deletion`,
+    { expectedRevision },
+    "删除施工企业扣款对账草稿失败"
+  );
 }
 
 function command(eventId: string, action: string, body: Record<string, unknown>, fallback: string) {

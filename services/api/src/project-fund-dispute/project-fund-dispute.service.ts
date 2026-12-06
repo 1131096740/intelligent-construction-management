@@ -100,6 +100,7 @@ export interface ProjectFundDisputeEntryReadModel {
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   returnReason: string | null;
+  canDeleteDraft?: boolean;
   replacements: Array<{ operatingImpactEntryId: string; amountCents: string }>;
 }
 
@@ -143,10 +144,29 @@ export class ProjectFundDisputeService {
         },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
       });
+      const draftEntryIds = disputes.flatMap((dispute) =>
+        dispute.entries
+          .filter((entry) => entry.status === "draft" && entry.preparedByUserId === actor.userId)
+          .map((entry) => entry.id)
+      );
+      const nonPristineReceipts =
+        draftEntryIds.length > 0 &&
+        typeof tx.projectFundDisputeCommandReceipt?.findMany === "function"
+          ? await tx.projectFundDisputeCommandReceipt.findMany({
+              where: {
+                entryId: { in: draftEntryIds },
+                action: { in: ["submit", "attest", "confirm", "return"] }
+              },
+              select: { entryId: true }
+            })
+          : [];
+      const nonPristineEntryIds = new Set(nonPristineReceipts.map((item) => item.entryId));
       return {
         projectId,
         capabilities: this.capabilities(roles),
-        disputes: disputes.map((dispute) => this.publicDispute(dispute))
+        disputes: disputes.map((dispute) =>
+          this.publicDispute(dispute, actor.userId, nonPristineEntryIds)
+        )
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
@@ -255,6 +275,31 @@ export class ProjectFundDisputeService {
         result
       });
       return result;
+    });
+  }
+
+  async deleteDraft(
+    entryId: string,
+    expectedRevision: number,
+    actor: ProjectFundDisputeActor
+  ): Promise<{ id: string; deleted: boolean }> {
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+      throw new BadRequestException("草稿版本必须是正整数");
+    }
+    return this.serializable(async (tx) => {
+      const entry = await tx.projectFundDisputeEntry.findUnique({
+        where: { id: entryId },
+        select: { id: true, dispute: { select: { projectId: true } } }
+      });
+      if (!entry) throw new NotFoundException("争议资金草稿不存在");
+      await this.requireAction(tx, actor.userId, entry.dispute.projectId, "project_fund_dispute.prepare");
+      const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+        SELECT public.jg_delete_unsubmitted_dispute_entry_draft(${entryId}, ${actor.userId}, ${expectedRevision}::integer) AS deleted
+      `);
+      if (!result?.deleted) {
+        throw new ConflictException("只能删除本人尚未提交审核且版本未变化的争议资金草稿，请刷新后核对");
+      }
+      return { id: entryId, deleted: true };
     });
   }
 
@@ -1228,7 +1273,11 @@ export class ProjectFundDisputeService {
     ]));
   }
 
-  private publicDispute(dispute: DisputeWithEntries) {
+  private publicDispute(
+    dispute: DisputeWithEntries,
+    actorUserId?: string,
+    nonPristineEntryIds?: ReadonlySet<string>
+  ) {
     return {
       id: dispute.id,
       businessCode: dispute.businessCode,
@@ -1242,7 +1291,9 @@ export class ProjectFundDisputeService {
       basisBusinessIdOrEvidenceSha256:
         dispute.basisBusinessIdOrEvidenceSha256,
       referenceCode: dispute.referenceCode,
-      entries: dispute.entries.map((entry) => this.publicEntry(entry))
+      entries: dispute.entries.map((entry) =>
+        this.publicEntry(entry, actorUserId, nonPristineEntryIds)
+      )
     };
   }
 
@@ -1262,7 +1313,20 @@ export class ProjectFundDisputeService {
     return value as unknown as ProjectFundDisputeEntryReadModel;
   }
 
-  private publicEntry(entry: DisputeEntryPublicData): ProjectFundDisputeEntryReadModel {
+  private publicEntry(
+    entry: DisputeEntryPublicData,
+    actorUserId?: string,
+    nonPristineEntryIds?: ReadonlySet<string>
+  ): ProjectFundDisputeEntryReadModel {
+    const canDeleteDraft = actorUserId
+      ? entry.status === "draft" &&
+        entry.preparedByUserId === actorUserId &&
+        !entry.submittedAt &&
+        !entry.attestedAt &&
+        !entry.confirmedAt &&
+        !entry.returnedAt &&
+        !nonPristineEntryIds?.has(entry.id)
+      : undefined;
     return {
       id: entry.id,
       disputeId: entry.disputeId,
@@ -1285,6 +1349,7 @@ export class ProjectFundDisputeService {
       confirmedByUserId: entry.confirmedByUserId,
       confirmedAt: entry.confirmedAt?.toISOString() ?? null,
       returnReason: entry.returnReason,
+      ...(canDeleteDraft !== undefined ? { canDeleteDraft } : {}),
       replacements: entry.replacements.map((replacement) => ({
         operatingImpactEntryId: replacement.operatingImpactEntryId,
         amountCents: replacement.amountCents.toString()

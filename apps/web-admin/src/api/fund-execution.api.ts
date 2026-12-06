@@ -79,6 +79,7 @@ export interface FundExecutionCaseListItem {
   approvalStatusLabel: string | null;
   revision: number;
   updatedAt: string;
+  canDeleteDraft?: boolean;
   actions: FundExecutionCaseAction[];
 }
 
@@ -260,6 +261,14 @@ export function reviewFundExecutionCase(
       ...(input.confirmationPassword ? { confirmationPassword: input.confirmationPassword } : {})
     },
     input.action === "approve" ? "审批资金执行案件失败" : "退回资金执行审批失败"
+  );
+}
+
+export function deleteFundExecutionDraft(caseRef: string, expectedRevision: number) {
+  return post(
+    `/fund-executions/cases/${encodeURIComponent(caseRef)}/draft-deletion`,
+    { expectedRevision },
+    "删除银行流水认领草稿失败"
   );
 }
 

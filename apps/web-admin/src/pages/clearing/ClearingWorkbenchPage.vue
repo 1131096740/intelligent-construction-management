@@ -14,6 +14,7 @@ import {
   confirmClearingEvent,
   createClearingCase,
   createClearingEvent,
+  deleteClearingEventDraft,
   fetchAffiliateClearingAuthorityOptions,
   fetchClearingCapabilities,
   fetchClearingAllocationOptions,
@@ -636,6 +637,28 @@ async function reopenClearingEventWithCapability(
   return reopenClearingEvent(eventId, body);
 }
 
+async function deleteClearingEventDraftWithCapability(event: ClearingEventReadModel) {
+  const capability = await fetchClearingCapabilities();
+  const operationAllowed = capability.availableActions.includes("clearing.prepare");
+  if (!operationAllowed) throw new Error("当前用户不可删除施工企业扣款对账草稿");
+  return deleteClearingEventDraft(event.id, event.revision);
+}
+
+async function handleDeleteEventDraft(event: ClearingEventReadModel) {
+  if (submitting.value) return;
+  submitting.value = true;
+  errorMessage.value = "";
+  try {
+    await deleteClearingEventDraftWithCapability(event);
+    await loadCases();
+    await MessagePlugin.success("未提交草稿已删除");
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "删除施工企业扣款对账草稿失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
 function currentAmount(event: ClearingEventReadModel) {
   const cents = event.versions.find((version) => version.versionNo === event.currentVersionNo)?.amountCents;
   return cents === undefined ? "—" : centsTextToYuanText(cents);
@@ -866,6 +889,16 @@ function formatDate(value: string | null) {
               >
                 {{ action.label }}
               </t-link>
+              <t-popconfirm
+                v-if="row.canDeleteDraft"
+                theme="danger"
+                content="确认删除此未提交草稿？删除后不可恢复。"
+                @confirm="handleDeleteEventDraft(row)"
+              >
+                <t-link theme="danger">
+                  删除草稿
+                </t-link>
+              </t-popconfirm>
             </t-space>
           </template>
         </t-table>
@@ -881,7 +914,7 @@ function formatDate(value: string | null) {
             <div><dt>当前金额（元）</dt><dd>{{ currentAmount(event) }}</dd></div>
             <div><dt>修订</dt><dd>{{ event.revision }}</dd></div>
           </dl>
-          <div v-if="availableEventActions(event).length" class="jg-responsive-actions">
+          <div v-if="availableEventActions(event).length || event.canDeleteDraft" class="jg-responsive-actions">
             <t-button
               v-for="action in availableEventActions(event)"
               :key="action.key"
@@ -891,6 +924,19 @@ function formatDate(value: string | null) {
             >
               {{ action.label }}
             </t-button>
+            <t-popconfirm
+              v-if="event.canDeleteDraft"
+              theme="danger"
+              content="确认删除此未提交草稿？删除后不可恢复。"
+              @confirm="handleDeleteEventDraft(event)"
+            >
+              <t-button
+                theme="danger"
+                variant="outline"
+              >
+                删除草稿
+              </t-button>
+            </t-popconfirm>
           </div>
         </article>
       </section>
