@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [api-1, api-2, web, shared-domain]
+        target: [api-1, api-2, api-3, api-4, web, shared-domain]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +138,7 @@ jobs:
         run: |
           set -euo pipefail
           shard="${API_TEST_TARGET#api-}"
-          pnpm --filter @jiangkong/api run test --runInBand --config jest.runtime.config.cjs --shard="$shard/2"
+          pnpm --filter @jiangkong/api run test --runInBand --config jest.runtime.config.cjs --shard="$shard/4"
 
       - name: Test Web
         if: matrix.target == 'web'
@@ -208,9 +208,13 @@ jobs:
         run: pnpm --filter @jiangkong/web-admin test:e2e:p0
 
   postgresql16-core-gate:
-    name: PostgreSQL 16 core gate
+    name: PostgreSQL 16 core gate (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [contract_template_scenario, payment_execution, issue420_approval_center]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,17 +253,17 @@ jobs:
       - name: Pull PostgreSQL 16 image
         run: docker pull postgres:16
 
-      - name: Run core PostgreSQL 16 contract, payment, and approval gates
+      - name: Run core PostgreSQL 16 gate group
+        env:
+          PG16_GATE_GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           candidate_sha="$(git rev-parse HEAD)"
-          for group in contract_template_scenario payment_execution issue420_approval_center; do
-            node services/api/prisma/run-database-dynamic-gate-local.cjs \
-              --execute \
-              --group "$group" \
-              --candidate-sha "$candidate_sha" \
-              --confirm LOCAL_PG16_DYNAMIC_GATE
-          done
+          node services/api/prisma/run-database-dynamic-gate-local.cjs \
+            --execute \
+            --group "$PG16_GATE_GROUP" \
+            --candidate-sha "$candidate_sha" \
+            --confirm LOCAL_PG16_DYNAMIC_GATE
 
   release-gates:
     name: Release gates

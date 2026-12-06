@@ -48,8 +48,8 @@ test("main CI workflow defines 5 streamlined jobs and preserves all core safety 
   assert.match(quality, /go-live-safety-self-test\.sh/u);
 
   const unit = jobBlock(workflow, "unit-test-gates");
-  assert.match(unit, /target: \[api-1, api-2, web, shared-domain\]/u);
-  assert.match(unit, /--shard="\$shard\/2"/u);
+  assert.match(unit, /target: \[api-1, api-2, api-3, api-4, web, shared-domain\]/u);
+  assert.match(unit, /--shard="\$shard\/4"/u);
 
   const build = jobBlock(workflow, "build-and-smoke");
   assert.match(build, /pnpm --filter @jiangkong\/api build/u);
@@ -59,9 +59,14 @@ test("main CI workflow defines 5 streamlined jobs and preserves all core safety 
   assert.match(build, /test:e2e:p0/u);
 
   const pgCore = jobBlock(workflow, "postgresql16-core-gate");
-  assert.match(pgCore, /contract_template_scenario/u);
-  assert.match(pgCore, /payment_execution/u);
-  assert.match(pgCore, /issue420_approval_center/u);
+  assert.match(pgCore, /fail-fast: false/u);
+  assert.match(
+    pgCore,
+    /group: \[contract_template_scenario, payment_execution, issue420_approval_center\]/u
+  );
+  assert.match(pgCore, /PG16_GATE_GROUP: \$\{\{ matrix\.group \}\}/u);
+  assert.match(pgCore, /--group "\$PG16_GATE_GROUP"/u);
+  assert.doesNotMatch(pgCore, /for group in/u);
 
   const release = jobBlock(workflow, "release-gates");
   assert.match(release, /needs: \[quality-gates, unit-test-gates, build-and-smoke, postgresql16-core-gate\]/u);
