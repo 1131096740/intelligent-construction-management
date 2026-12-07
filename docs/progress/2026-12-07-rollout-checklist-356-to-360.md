@@ -5,7 +5,7 @@
 ## 1. 候选基线与纳入 PR 清单
 
 - **当前线上基线**：`5cb42196bcad932888993471f2bf0ccef8fd9019`（`_prisma_migrations` = **356** 条）
-- **目标候选基线**：`60c3cad7ea288f33bbbffc3935b4789d415354bf`（`_prisma_migrations` = **360** 条）
+- **目标候选基线**：`13039df14`（含 `#491` 360 迁移基线及并发前端 UI PR `#490`/`#492`，合入本清单 PR `#493` 后以最新 `main` 13/13 全绿 SHA 为最终上线候选）
 - **托管 CI 证据**：
   - PR `#491`（含全部 360 条迁移）全量 CI Run `47752577008`：**13/13 全绿**（含 3 组 PostgreSQL 16 实库门禁、全量发布清单自检与 P0 浏览器冒烟）。
   - `main`（`60c3cad7e`）推送 CI Run `47754712867`（终态核验见 PR 说明与最新 `main` CI）。
@@ -29,12 +29,22 @@
 | `#359` | `20261207100000_fund_execution_default_parallel` | 新增 `fund_execution_parallel_approval_valid` / `fund_execution_parallel_approval_transition_valid`，扩展 `guard_fund_execution_approval_instance_freeze_immutable()` 与 `assert_fund_execution_case_contract(text)` | 仅放行结构合法的新三方并签实例，不改写存量在途/已终态资金执行实例；已通过 CI 3 组 PG16 实库全量重放 |
 | `#360` | `20261207120000_contract_version_payment_agreement_text` | 新增可空列 `"ContractVersion"."paymentAgreementText"`；单事务内快照并临时禁用 `ContractVersion` 非内部启用触发器、按最新生效版（或最高版本）`PaymentTermsVersion."originalText"` 幂等回填、再逐一恢复原 `tgenabled` 模式（`O`/`A`/`R`） | 迁移以 DB owner 身份执行；迁移后须复核 `ContractVersion` 0 个被禁用（`tgenabled='D'`）的非内部触发器且 0 条非空 `originalText` 未回填 |
 
-## 3. 上线前只读前置核验（不改生产）
+## 3. 上线前只读前置核验（2026-12-07 13:39:05+08 已在 `jgzg-prod` 完成只读核验，零生产写入）
+
+> **只读核验实测结果（`SET default_transaction_read_only = on; BEGIN TRANSACTION READ ONLY; ... ROLLBACK;`）**：
+> - **服务健康**：`jgzg-prod`（`VM-0-6-ubuntu`）`jiangkong-api` / `nginx` / `postgresql` 均为 `active`，`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`。
+> - **迁移状态**：`appliedMigrations = 356`，`incompleteOrRolledBackMigrations = 0`。
+> - **关键权限发现（`#358` 必做）**：生产 API 运行角色为 **`jiangkong_runtime`**（非 owner），数据库 owner 为 **`jiangkong`**（`publicSchemaOwner = pg_database_owner`）：
+>   - `jiangkong_runtime` 对 `public."ContractVersion"` 持有**表级** `SELECT/INSERT/UPDATE/DELETE`，因此迁移 **`#360`** 新增 `"paymentAgreementText"` 列无需额外授权；
+>   - 迁移 **`#358`** 新增的 4 个 `SECURITY DEFINER` 函数执行了 `REVOKE ALL FROM PUBLIC`，**上线窗口必须由 `jiangkong` 对 `jiangkong_runtime` 执行第 4 节第 3 步的最小 `GRANT EXECUTE`**，否则未提交草稿删除将报 `42501`。
+> - **在途业务与数据量**：`inFlightFundExecutionCases = 0`（`#359`）、`inFlightV1ContractChangeDrafts = 0`（`#459`）、`contractVersionsWithNonBlankTermsText = 9`（`#360` 仅需回填 9 行）；Nginx 访问日志对 10 条已退场写路由命中数为 **`0`**。
+> - **`#457` 阶段 2 实测判定**：`GLOBAL_INVOICE_UNUSED`（全局发票主表 0 行、5 张子表全部 0 行、7 类全局发票审计日志 0 行 → 满足方案 3A 永久只读封存收口条件）。
+> - **`#458` 阶段 0 实测判定**：`PAYMENT_TERMS_STAGE_READY_FOR_STAGE2`（活跃非占位多阶段合同 0 条、近 90 天及在途旧阶段/预付/旧结算单全部 0 条、多 `PaymentTermsVersion` 冲突 0 条 → 满足阶段 2 旧阶段引擎瘦身前置条件）。
 
 1. **备份与回滚基线**：
    - 执行全库备份（复用 `scripts/ops/run-production-db-backup.sh` / `/usr/local/bin/jiangkong-backup`）并核验 dump 校验和与异地上传状态。
-   - 保留本轮回滚运行目录快照（`/srv/jiangkong/apps/.rollback-<日期>-pre-60c3cad7e/`）。
-2. **一键只读盘点（同时覆盖 `#457` 阶段 2、`#458` 阶段 0 与 `356 → 360` 前置）**：
+   - 保留本轮回滚运行目录快照（`/srv/jiangkong/apps/.rollback-<日期>-pre-360/`）。
+2. **一键只读盘点复用命令（供上线窗口前后复核）**：
    - 使用只读数据库连接运行：
      ```bash
      DATABASE_URL="<readonly-url>" node scripts/ops/check-retired-domain-usage.mjs --receipt /tmp/retired-domain-audit.json
