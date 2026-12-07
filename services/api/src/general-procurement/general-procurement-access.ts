@@ -13,6 +13,6 @@ export function canReadGeneralProcurement(
   row: { applicantUserId: string; status: string },
   actor: { id: string; globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] }
 ) {
-  return row.applicantUserId === actor.id || actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director"].includes(role)) || actor.projectRoleKeys.includes("project_manager") ||
+  return row.applicantUserId === actor.id || actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff"].includes(role)) || actor.projectRoleKeys.some((role) => ["project_manager", "comprehensive_staff"].includes(role)) ||
     (row.status === "archived" && (actor.globalRoleKeys.includes("general_manager") || actor.globalRoleKeys.includes("deputy_general_manager") || [...actor.globalRoleKeys, ...actor.projectRoleKeys].some((role) => ["finance_staff", "finance_director"].includes(role))));
 }

@@ -17,6 +17,7 @@ export const ROLE_KEYS = [
   "engineering_foreman",
   "engineering_tech",
   "comprehensive_director",
+  "comprehensive_staff",
   "employee",
   "super_admin"
 ] as const;
@@ -38,7 +39,8 @@ export const GLOBAL_BUSINESS_ROLE_KEYS: readonly RoleKey[] = [
   "contract_staff",
   "budget_director",
   "material_director",
-  "comprehensive_director"
+  "comprehensive_director",
+  "comprehensive_staff"
 ];
 
 export const GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS: readonly RoleKey[] = [
@@ -57,7 +59,11 @@ export const GLOBAL_USER_POSITION_ROLE_KEYS: readonly RoleKey[] = [
 ];
 
 /** Roles that legitimately have both a company-wide and a project assignment. */
-export const DUAL_SCOPE_ROLE_KEYS: readonly RoleKey[] = ["contract_staff", "finance_staff"];
+export const DUAL_SCOPE_ROLE_KEYS: readonly RoleKey[] = [
+  "contract_staff",
+  "finance_staff",
+  "comprehensive_staff"
+];
 
 /**
  * 历史合同接管的读取与导出岗位。
@@ -105,6 +111,7 @@ export const CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS = [
   "finance_director",
   "finance_staff",
   "comprehensive_director",
+  "comprehensive_staff",
   "budget_director",
   "engineering_department_director",
   "super_admin"
@@ -117,6 +124,7 @@ export const CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS = [
  */
 export const CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS = [
   "contract_staff",
+  "comprehensive_staff",
   "material_staff",
   "budget_staff",
   "project_manager",

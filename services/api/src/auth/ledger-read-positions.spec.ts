@@ -17,6 +17,7 @@ describe("ledger read position policy", () => {
       "budget_director",
       "material_director",
       "comprehensive_director",
+      "comprehensive_staff",
       "super_admin",
       "project_manager",
       "budget_staff",

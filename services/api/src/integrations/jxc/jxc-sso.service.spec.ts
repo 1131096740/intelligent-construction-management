@@ -182,10 +182,10 @@ describe("JxcSsoService", () => {
     }
   });
 
-  it("rejects all 12 unauthorized roles with 403 and writes no audit log", async () => {
+  it("rejects all 13 unauthorized roles with 403 and writes no audit log", async () => {
     const allowedSet = new Set<RoleKey>(JXC_INTEGRATION_ALLOWED_ROLE_KEYS);
     const forbiddenRoles = ROLE_KEYS.filter((role) => !allowedSet.has(role));
-    expect(forbiddenRoles).toHaveLength(12);
+    expect(forbiddenRoles).toHaveLength(13);
 
     for (const role of forbiddenRoles) {
       const { prisma, auditCreate } = createMockPrisma({

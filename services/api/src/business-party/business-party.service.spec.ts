@@ -54,10 +54,28 @@ describe("BusinessPartyService", () => {
     };
     const service = new BusinessPartyService(prismaWithTransaction(tx), audit as never, resolver as never);
     await expect(service.createParty("staff-1", { name: "撤权后禁止创建", attachments: [] }))
-      .rejects.toThrow("只有公司级综合部主管和董事长");
+      .rejects.toThrow("只有公司级综合部主管、综合部综合员和董事长");
     expect(tx.businessParty.create).not.toHaveBeenCalled();
     expect(tx.businessPartyVersion.create).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("allows company-wide comprehensive_staff to inspect create capability", async () => {
+    const resolver = {
+      resolveActiveRoleScopes: jest.fn().mockResolvedValue(["comprehensive_staff"])
+    };
+    const assertCanWrite = jest.fn();
+    const service = new BusinessPartyService(
+      {} as never,
+      audit as never,
+      resolver as never,
+      undefined,
+      { assertCanWrite } as never
+    );
+    await expect(service.getCreateCapability("comp-staff-1")).resolves.toEqual({
+      availableActions: ["business_party.create"]
+    });
+    expect(assertCanWrite).toHaveBeenCalledWith("master_data");
   });
 
   it("returns only the completed party id for the current actor and company scope", async () => {

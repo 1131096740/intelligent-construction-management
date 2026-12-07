@@ -25,6 +25,7 @@ export const ORGANIZATION_ROLE_KEYS = [
   "engineering_foreman",
   "engineering_tech",
   "comprehensive_director",
+  "comprehensive_staff",
   "employee",
   "super_admin"
 ] as const satisfies readonly RoleKey[];

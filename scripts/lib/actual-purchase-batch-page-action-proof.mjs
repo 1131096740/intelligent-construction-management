@@ -60,7 +60,7 @@ const FINANCE_ROLES_GUARD = `await this.requireAnyRole(tx, actorUserId, batch.pr
 const REFUND_ROLES_GUARD = `await this.requireAnyRole(tx, actorUserId, batch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以登记实际收到的退款");`;
 const CONFIRM_GUARD = `await this.requireAnyRole(tx, actorUserId, batch.projectId, ["finance_director"], "只有财务主管可以确认实际采购批次更正");`;
 const SPOT_CREATE_GUARD = `await this.requireAnyRole(tx, actorUserId, procurement.projectId, ["material_staff", "material_director"], "只有项目物资员或物资部主管可以记录实际采购批次");`;
-const GENERAL_CREATE_GUARD = `await this.requireAnyRole(tx, actorUserId, null, ["comprehensive_director"], "只有综合部主管可以记录综合采购实际批次");`;
+const GENERAL_CREATE_GUARD = `await this.requireAnyRole(tx, actorUserId, null, ["comprehensive_director", "comprehensive_staff"], "只有综合部主管或综合部综合员可以记录综合采购实际批次");`;
 const SPOT_PAYMENT_GUARD = `await this.requireAnyRole(tx, actorUserId, procurement.projectId, ["material_staff", "material_director"], "只有项目物资员或物资部主管可以发起采购付款");`;
 
 const ACTIONS = {

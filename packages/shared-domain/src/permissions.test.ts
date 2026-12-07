@@ -21,6 +21,7 @@ describe("permission policy table", () => {
     const action = "business_party.create" as BusinessAction;
     const expectedRoles = [
       "comprehensive_director",
+      "comprehensive_staff",
       "chairman"
     ] as const satisfies readonly RoleKey[];
 
@@ -30,6 +31,22 @@ describe("permission policy table", () => {
     for (const role of ROLE_KEYS) {
       expect(canPerform(action, [role])).toBe(allowedRoles.has(role));
     }
+  });
+
+  it("keeps comprehensive_staff to delegated operational work without approvals, seal, or payments", () => {
+    expect(canPerform("business_party.create", ["comprehensive_staff"])).toBe(true);
+    expect(canPerform("expense_claim.create", ["comprehensive_staff"])).toBe(true);
+    expect(canPerform("expense_claim.submit", ["comprehensive_staff"])).toBe(true);
+    expect(canPerform("contract.seal", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("contract.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("settlement.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment.create", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment.execution", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("expense_claim.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("expense_claim.disburse", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("general_procurement.approve", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("project.master_data.manage", ["comprehensive_staff"])).toBe(false);
   });
 
   it("allows only the two master-data maintainers without granting finance maintenance", () => {

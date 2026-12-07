@@ -30,6 +30,7 @@ const ROLE_LABELS: Record<RoleKey, string> = {
   engineering_foreman: "工长",
   engineering_tech: "工程技术部",
   comprehensive_director: "综合部主管",
+  comprehensive_staff: "综合部综合员",
   employee: "员工",
   super_admin: "系统管理员"
 };

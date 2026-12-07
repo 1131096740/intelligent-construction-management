@@ -31,6 +31,7 @@ const ACTION_LABELS: Record<string, string> = {
 
 const ROLE_LABELS: Partial<Record<RoleKey, string>> = {
   comprehensive_director: "综合部主管",
+  comprehensive_staff: "综合部综合员",
   contract_staff: "合同部成员",
   contract_director: "合同部主管",
   finance_staff: "财务人员",

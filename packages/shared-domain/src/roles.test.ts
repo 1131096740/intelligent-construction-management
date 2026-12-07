@@ -29,6 +29,8 @@ describe("role constants", () => {
         "project_manager",
         "engineering_department_member",
         "engineering_department_director",
+        "comprehensive_director",
+        "comprehensive_staff",
         "super_admin"
       ])
     );
@@ -46,7 +48,11 @@ describe("role constants", () => {
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toContain("deputy_general_manager");
     expect(GLOBAL_BUSINESS_ROLE_KEYS).toContain("engineering_department_director");
     expect(GLOBAL_USER_POSITION_ROLE_KEYS).toContain("contract_staff");
-    expect(DUAL_SCOPE_ROLE_KEYS).toEqual(["contract_staff", "finance_staff"]);
+    expect(DUAL_SCOPE_ROLE_KEYS).toEqual([
+      "contract_staff",
+      "finance_staff",
+      "comprehensive_staff"
+    ]);
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toContain("contract_staff");
     expect(GLOBAL_BUSINESS_ROLE_KEYS).not.toContain("engineering_department_member");
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toContain("super_admin");
@@ -126,18 +132,20 @@ describe("role constants", () => {
         "finance_director",
         "finance_staff",
         "comprehensive_director",
+        "comprehensive_staff",
         "budget_director",
         "engineering_department_director",
         "super_admin"
       ])
     );
-    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(12);
+    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(13);
   });
 
   it("covers the spec project full-view positions exactly", () => {
     expect(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS).toEqual(
       expect.arrayContaining([
         "contract_staff",
+        "comprehensive_staff",
         "material_staff",
         "budget_staff",
         "project_manager",
@@ -147,6 +155,6 @@ describe("role constants", () => {
         "engineering_tech"
       ])
     );
-    expect(new Set(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS).size).toBe(8);
+    expect(new Set(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS).size).toBe(9);
   });
 });

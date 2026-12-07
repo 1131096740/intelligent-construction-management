@@ -1,4 +1,7 @@
-import { PROJECT_BASIC_MAINTAINER_ROLES } from "@jiangkong/shared-domain";
+import {
+  ACTION_REQUIRED_ROLES,
+  PROJECT_BASIC_MAINTAINER_ROLES
+} from "@jiangkong/shared-domain";
 import { SETTLEMENT_TEMPLATE_ENTRY_DEFINITION } from "../settlement/settlement-template-entry-definition";
 import {
   createBusinessEntryDefinitionRegistry,
@@ -24,7 +27,7 @@ const projectMaintenanceRoles = MASTER_DATA_MAINTAINER_ROLES;
 const organizationRoles = ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS;
 const companyRoles = MASTER_DATA_MAINTAINER_ROLES;
 const contractTemplateRoles = ["contract_director"] as const;
-const businessPartyCreateRoles = MASTER_DATA_MAINTAINER_ROLES;
+const businessPartyCreateRoles = ACTION_REQUIRED_ROLES["business_party.create"];
 const settlementTemplateRoles = ["contract_director", "super_admin"] as const;
 const authenticatedSelf = ["authenticated_self"] as unknown as readonly RoleKey[];
 const spotProcurementCreateRoles = ["material_staff"] as const;

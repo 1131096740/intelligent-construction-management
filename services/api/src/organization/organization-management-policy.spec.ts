@@ -7,7 +7,9 @@ describe("organization management policy", () => {
     expect(canManageRole(["engineering_department_director"], "engineering_director")).toBe(false);
     expect(canManageRole(["engineering_department_director"], "project_manager")).toBe(false);
     expect(canManageRole(["comprehensive_director"], "employee")).toBe(true);
+    expect(canManageRole(["comprehensive_director"], "comprehensive_staff")).toBe(true);
     expect(canManageRole(["comprehensive_director"], "finance_staff")).toBe(false);
+    expect(canManageRole(["chairman"], "comprehensive_staff")).toBe(true);
     expect(canManageRole(["chairman"], "finance_staff")).toBe(true);
     expect(canManageRole(["super_admin"], "employee")).toBe(false);
     expect(canManageRole(["super_admin"], "super_admin")).toBe(true);

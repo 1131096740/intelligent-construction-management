@@ -911,7 +911,7 @@ export class BusinessPartyService {
       : await this.companyRoles.resolveActiveRoleScopes(actorUserId);
     if (!canPerform("business_party.create", roleKeys)) {
       throw new ForbiddenException(
-        "只有公司级综合部主管和董事长可以维护合作单位档案"
+        "只有公司级综合部主管、综合部综合员和董事长可以维护合作单位档案"
       );
     }
     return roleKeys;

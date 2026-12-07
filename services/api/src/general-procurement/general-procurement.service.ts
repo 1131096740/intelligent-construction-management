@@ -143,10 +143,10 @@ export class GeneralProcurementService {
     normalized: NormalizedLedgerExportQuery
   ): Promise<Prisma.GeneralProcurementWhereInput> {
     const roles = await this.listRoles(actorUserId);
-    const all = roles.some((role) => !role.projectId && ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director"].includes(role.key));
+    const all = roles.some((role) => !role.projectId && ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff"].includes(role.key));
     const financeGlobal = roles.some((role) => !role.projectId && ["general_manager", "deputy_general_manager", "finance_director", "finance_staff"].includes(role.key));
     const managedProjects = roles.filter((role) => role.key === "project_manager" && role.projectId).map((role) => role.projectId!);
-    const comprehensiveProjects = roles.filter(role => role.key === "comprehensive_director" && role.projectId).map(role => role.projectId!);
+    const comprehensiveProjects = roles.filter(role => ["comprehensive_director", "comprehensive_staff"].includes(role.key) && role.projectId).map(role => role.projectId!);
     const financeProjects = roles.filter((role) => ["finance_director", "finance_staff"].includes(role.key) && role.projectId).map((role) => role.projectId!);
     const access: Prisma.GeneralProcurementWhereInput = all ? {} : { OR: [
       { applicantUserId: actorUserId }, { projectId: { in: managedProjects } }, { requestProtocolVersion: 2, projectId: { in: comprehensiveProjects } },
@@ -393,7 +393,7 @@ export class GeneralProcurementService {
     return this.prisma.$transaction(async (tx) => {
       const row = await this.lock(tx, id, input.revision);
       const actor = await generalProcurementActor(tx, this.visibility, actorUserId, row.projectId);
-      if (!actor.globalRoleKeys.includes("comprehensive_director")) throw new ForbiddenException("只有综合部主管可以归档采购申请");
+      if (!actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role))) throw new ForbiddenException("只有综合部主管或综合部综合员可以归档采购申请");
       if (row.status !== "approved_pending_archive") throw new ConflictException("请先完成综合部主管、项目经理、董事长/总经理或签审批");
       const file = await this.files.assertFileHasNoBusinessBinding(tx, input.fileId, undefined, {
         procurementId: row.id, projectId: row.projectId, actorUserId, revision: row.revision
@@ -486,7 +486,7 @@ export class GeneralProcurementService {
         archive: archiveFile ? { fileId: archiveFile.id, fileName: archiveFile.originalName, note: row.archiveNote, archivedAt: row.archivedAt } : null,
         canDeleteDraft: canEdit && row.status === "draft" && !row.approvalInstanceId && instances.length === 0 && Array.isArray(row.submissions) && row.submissions.length === 0,
         canCancelPayment: actor.globalRoleKeys.includes("comprehensive_director") && payments.some((payment) => payment.status === "draft"), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
-        canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.includes("comprehensive_director"),
+        canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)),
         payments: payments.map((payment) => ({ ...payment,
           canOpen: actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || actor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)),
           canCancel: payment.status === "draft" && actor.globalRoleKeys.includes("comprehensive_director"), requestedAmountCents: payment.requestedAmountCents.toString(), fundedAmountCents: payment.fundedAmountCents.toString() })),
