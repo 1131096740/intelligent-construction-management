@@ -15,6 +15,17 @@ import {
   settlementStatusForNetPaid
 } from "./payment-financial-facts";
 import { appendPaymentFinancialFunding, readPaymentExecutionFundingAccount } from "./payment-financial-funding";
+import {
+  assertTextAgreementCapacity,
+  lockContractPaymentCapacityRows,
+  sumContractDueAllocatedCentsForSettlement,
+  sumProjectProxyPaymentCents
+} from "./payment-request-capacity";
+import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
+import {
+  loadSignedSettlementPaymentBasis,
+  paymentRequestOutstandingCents
+} from "./signed-settlement-payment-capacity";
 
 const REQUEST_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
 
@@ -232,12 +243,16 @@ export class PaymentCorrectionService {
       }
       const approvedCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, current.amountCents, correctedAmountCents);
-      if (nextPaid < 0n) throw new BadRequestException("更正后净已付不能为负数");
-      if (nextPaid > approvedCents) {
-        throw new BadRequestException(`更正后实付超过付款申请批复金额，当前最多可更正为 ${this.formatYuan(approvedCents - payment.paidAmountCents + current.amountCents)} 元`);
-      }
-      const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
       const amountDeltaCents = correctionDeltaCents(current.amountCents, correctedAmountCents);
+      await this.assertCorrectionCapacity(tx, {
+        payment,
+        approvedCents,
+        currentAmountCents: current.amountCents,
+        amountDeltaCents,
+        nextPaid,
+        lock: false
+      });
+      const funding = await readPaymentExecutionFundingAccount(tx, execution.id);
       const originalSnapshot = {
         entryKind: "original", executionId: execution.id, paymentRequestId: payment.id, projectId: payment.projectId,
         amountCents: moneyCentsToApi(current.amountCents), paidAt: originalPaidAt,
@@ -345,19 +360,14 @@ export class PaymentCorrectionService {
       const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId } });
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, correction.originalAmountCents, correction.correctedAmountCents);
       const approvedCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
-      if (nextPaid < 0n) throw new BadRequestException("更正后净已付不能为负数");
-      if (nextPaid > approvedCents) throw new BadRequestException("更正后实付超过付款申请批复金额");
-      let settlement: { id: string; payableAmountCents: bigint; paidAmountCents: bigint } | null = null;
-      if (payment.settlementId) {
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Settlement" WHERE "id" = ${payment.settlementId} FOR UPDATE`);
-        const row = await tx.settlement.findUnique({ where: { id: payment.settlementId }, select: { id: true, payableAmountCents: true, paidAmountCents: true } });
-        if (row) settlement = row;
-      }
-      let settlementPaid: bigint | null = null;
-      if (settlement) {
-        settlementPaid = settlement.paidAmountCents + correction.amountDeltaCents;
-        if (settlementPaid < 0n) throw new BadRequestException("更正后结算净已付不能为负数");
-      }
+      const { settlement, settlementPaid } = await this.assertCorrectionCapacity(tx, {
+        payment,
+        approvedCents,
+        currentAmountCents: correction.originalAmountCents,
+        amountDeltaCents: correction.amountDeltaCents,
+        nextPaid,
+        lock: true
+      });
 
       let fundRegistrationId: string | null = null;
       if (correction.amountDeltaCents !== 0n) {
@@ -472,6 +482,121 @@ export class PaymentCorrectionService {
       createdAt: correction.createdAt.toISOString(),
       idempotent
     };
+  }
+
+  private async assertCorrectionCapacity(
+    tx: Prisma.TransactionClient,
+    input: {
+      payment: {
+        id: string;
+        projectId: string;
+        contractId: string;
+        contractVersionId: string;
+        settlementId: string | null;
+        signedSettlementId?: string | null;
+        sourceType?: string;
+        contractDueBasis?: string | null;
+        status: string;
+        requestedAmountCents: bigint;
+        approvedAmountCents: bigint | null;
+        paidAmountCents: bigint;
+        remainingWithdrawnCents?: bigint | null;
+      };
+      approvedCents: bigint;
+      currentAmountCents: bigint;
+      amountDeltaCents: bigint;
+      nextPaid: bigint;
+      lock: boolean;
+    }
+  ): Promise<{
+    settlement: { id: string; payableAmountCents: bigint; paidAmountCents: bigint } | null;
+    settlementPaid: bigint | null;
+  }> {
+    const { payment, approvedCents, currentAmountCents, amountDeltaCents, nextPaid, lock } = input;
+    if (nextPaid < 0n) {
+      throw new BadRequestException("更正后净已付不能为负数");
+    }
+
+    const remainingWithdrawnCents = payment.remainingWithdrawnCents ?? 0n;
+    const effectiveApprovedCents = approvedCents - remainingWithdrawnCents;
+    if (nextPaid > effectiveApprovedCents) {
+      const maxExecution = effectiveApprovedCents - payment.paidAmountCents + currentAmountCents;
+      const safeMax = maxExecution > 0n ? maxExecution : 0n;
+      if (remainingWithdrawnCents > 0n) {
+        throw new BadRequestException(
+          `原付款申请已撤回未付余款，更正后实付不得超过可实付上限，当前最多可更正为 ${this.formatYuan(safeMax)} 元`
+        );
+      }
+      throw new BadRequestException(
+        `更正后实付超过付款申请批复金额，当前最多可更正为 ${this.formatYuan(safeMax)} 元`
+      );
+    }
+
+    if (amountDeltaCents > 0n) {
+      if (payment.sourceType === "signed_settlement" && payment.signedSettlementId) {
+        const signedSettlementClient = (tx as unknown as {
+          signedContractSettlement?: { findMany?: unknown };
+        }).signedContractSettlement;
+        if (typeof signedSettlementClient?.findMany === "function") {
+          if (lock) {
+            await lockContractPaymentCapacityRows(tx, payment.contractId);
+          }
+          const basis = await loadSignedSettlementPaymentBasis(tx, payment.contractId, { lock });
+          if (basis.suspended) {
+            throw new ConflictException(
+              "合同已签结算累计可付金额不足，相关未付申请已暂停；暂不能调高实付金额"
+            );
+          }
+          const currentOutstanding = paymentRequestOutstandingCents(payment);
+          const availableCents = basis.rawRemainingCents + currentOutstanding;
+          if (amountDeltaCents > availableCents) {
+            const maxExecution = currentAmountCents + (availableCents > 0n ? availableCents : 0n);
+            throw new BadRequestException(
+              `更正后超过合同已签结算累计可付金额，当前最多可更正为 ${this.formatYuan(maxExecution)} 元`
+            );
+          }
+        }
+      }
+
+      if (payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS) {
+        await assertTextAgreementCapacity(tx, payment, nextPaid);
+      }
+    }
+
+    let settlement: { id: string; payableAmountCents: bigint; paidAmountCents: bigint } | null = null;
+    if (payment.settlementId) {
+      if (lock) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Settlement" WHERE "id" = ${payment.settlementId} FOR UPDATE`);
+      }
+      const row = await tx.settlement.findUnique({
+        where: { id: payment.settlementId },
+        select: { id: true, payableAmountCents: true, paidAmountCents: true }
+      });
+      if (row) settlement = row;
+    }
+
+    let settlementPaid: bigint | null = null;
+    if (settlement) {
+      settlementPaid = settlement.paidAmountCents + amountDeltaCents;
+      if (settlementPaid < 0n) {
+        throw new BadRequestException("更正后结算净已付不能为负数");
+      }
+      if (amountDeltaCents > 0n) {
+        const proxyPaidCents = await sumProjectProxyPaymentCents(tx, settlement.id);
+        const contractDueAllocatedCents = await sumContractDueAllocatedCentsForSettlement(tx, settlement.id);
+        const maxSettlementPaidCents =
+          settlement.payableAmountCents - proxyPaidCents - contractDueAllocatedCents;
+        if (settlementPaid > maxSettlementPaidCents) {
+          const maxDelta = maxSettlementPaidCents - settlement.paidAmountCents;
+          const maxExecution = currentAmountCents + (maxDelta > 0n ? maxDelta : 0n);
+          throw new BadRequestException(
+            `更正后实付超过结算剩余可付金额，当前最多可更正为 ${this.formatYuan(maxExecution > 0n ? maxExecution : 0n)} 元`
+          );
+        }
+      }
+    }
+
+    return { settlement, settlementPaid };
   }
 
   private formatYuan(cents: bigint) {
