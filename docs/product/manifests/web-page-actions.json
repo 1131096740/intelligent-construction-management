@@ -12,12 +12,12 @@
     "registeredActionCount": 389,
     "pageActionCount": 100,
     "backgroundActionCount": 289,
-    "reachableVueFileCount": 218,
-    "routeRootCount": 82,
-    "totalVueFileCount": 246,
-    "parsedVueFileCount": 246,
-    "reachableProductionModuleCount": 376,
-    "templateEventDirectiveCount": 1294,
+    "reachableVueFileCount": 219,
+    "routeRootCount": 87,
+    "totalVueFileCount": 247,
+    "parsedVueFileCount": 247,
+    "reachableProductionModuleCount": 377,
+    "templateEventDirectiveCount": 1305,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 382,
     "candidateProductionMutationConsumerCount": 382,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 419,
-    "reachableProductionModuleCount": 376,
-    "totalVueFileCount": 246,
-    "parsedVueFileCount": 246
+    "totalProductionModuleCount": 420,
+    "reachableProductionModuleCount": 377,
+    "totalVueFileCount": 247,
+    "parsedVueFileCount": 247
   },
   "actions": [
     {
@@ -755,6 +755,10 @@
         "/审批中心",
         "/结算管理/:settlementId",
         "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体",
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
         "/项目支出/:projectId/:expenseRequestId"
@@ -7988,6 +7992,10 @@
         "/结算管理/:settlementId",
         "/统一资金办理工作台",
         "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体",
         "/资金余额复核/:registrationId",
         "/资金执行案件",
         "/资金账户",
@@ -9478,7 +9486,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9486,7 +9498,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 370,
+        "sourceLine": 380,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9543,7 +9555,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9551,7 +9567,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 434,
+        "sourceLine": 444,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9608,7 +9624,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9616,7 +9636,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 359,
+        "sourceLine": 369,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9673,7 +9693,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9681,7 +9705,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 426,
+        "sourceLine": 436,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9738,7 +9762,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9746,7 +9774,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 381,
+        "sourceLine": 391,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9800,18 +9828,18 @@
       "id": "expense-claim.create",
       "usage": "background",
       "routePaths": [
-        "/费用与报销工作台"
+        "/费用与报销工作台/新建"
       ],
       "ownerRoutePaths": [
-        "/费用与报销工作台"
+        "/费用与报销工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue",
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
       "trigger": {
         "element": "module",
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 381,
+        "sourceLine": 477,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9845,10 +9873,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -9868,7 +9896,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9876,7 +9908,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 450,
+        "sourceLine": 460,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9969,7 +10001,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -9977,7 +10013,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 418,
+        "sourceLine": 428,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10034,7 +10070,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10042,7 +10082,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 396,
+        "sourceLine": 406,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10103,7 +10143,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10111,7 +10155,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 442,
+        "sourceLine": 452,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10168,7 +10212,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10176,7 +10224,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 407,
+        "sourceLine": 417,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10233,7 +10281,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10241,7 +10293,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 313,
+        "sourceLine": 323,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10298,7 +10350,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10306,7 +10362,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 337,
+        "sourceLine": 347,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10363,7 +10419,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10371,7 +10431,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 272,
+        "sourceLine": 282,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10428,7 +10488,11 @@
         "/费用与报销/:claimId"
       ],
       "ownerRoutePaths": [
-        "/费用与报销/:claimId"
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
       ],
       "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
       "trigger": {
@@ -10436,7 +10500,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 289,
+        "sourceLine": 299,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -1,6 +1,6 @@
 import { expenseReminderIntent } from "../approval/approval-reminder-business-intent";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
-import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, projectIncidentalExpenseWhere, pureExpenseReimbursementWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
+import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { expenseClaimFundingDuty } from "./expense-claim-funding-duty";
@@ -91,7 +91,7 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
       // A newly staffed duty enters the same persistent queue as a duty that
       // had an assignee at submission. Migrated frozen candidates are not reseated.
       const claims = await this.prisma.expenseClaim.findMany({
-        where: { OR: [pureExpenseReimbursementWhere, projectIncidentalExpenseWhere],
+        where: { OR: [parallelReimbursementWhere, projectIncidentalExpenseWhere],
           status: "approval_pending", voidedAt: null, approvalInstanceId: { not: null },
           ...(this.approvalCursor ? { id: { gt: this.approvalCursor } } : {}) },
         select: { id: true },

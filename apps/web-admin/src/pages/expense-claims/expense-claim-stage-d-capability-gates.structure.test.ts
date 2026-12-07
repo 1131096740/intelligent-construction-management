@@ -5,7 +5,8 @@ const read = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
 const detailPage = read("./ExpenseClaimDetailPage.vue");
-const createDrawer = read("./components/ExpenseClaimCreateDrawer.vue");
+const createPage = read("./ExpenseClaimCreatePage.vue");
+const workbenchPage = read("./ExpenseClaimWorkbenchPage.vue");
 const expenseClaimApi = read("../../api/expense-claim.api.ts");
 
 describe("expense claim stage D capability gates", () => {
@@ -21,9 +22,24 @@ describe("expense claim stage D capability gates", () => {
   });
 
   it("rechecks create capability immediately before creating a claim", () => {
-    expect(createDrawer).toContain("async function createExpenseClaimWithCapability(");
-    expect(createDrawer).toContain('"create_expense_claim"');
-    expect(createDrawer).toContain("fetchExpenseClaimCreateOptions");
+    expect(createPage).toContain("async function createExpenseClaimWithCapability(");
+    expect(createPage).toContain('"create_expense_claim"');
+    expect(createPage).toContain("fetchExpenseClaimCreateOptions");
+  });
+
+  it("uses dedicated full-screen route pages with zero business drawers and hides fact witness on create", () => {
+    for (const source of [createPage, detailPage, workbenchPage]) {
+      expect(source).not.toMatch(/<t-drawer\b/i);
+      expect(source).not.toMatch(/<Drawer\b/);
+    }
+    expect(createPage).toContain("JgActionPageShell");
+    expect(detailPage).toContain("JgActionPageShell");
+    expect(createPage).not.toContain("factWitnessUserId:");
+    expect(createPage).not.toContain("form.factWitnessUserId");
+    expect(createPage).not.toContain("事实证明人");
+    expect(detailPage).toContain("v-if=\"detail.factWitnessNameSnapshot\"");
+    expect(createPage).toContain("onBeforeRouteLeave");
+    expect(detailPage).toContain("onBeforeRouteLeave");
   });
 
   it.each([

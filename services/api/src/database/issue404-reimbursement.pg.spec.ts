@@ -379,13 +379,14 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         expect.objectContaining({ batchId: batch.id, supplierName: "合成五金供应商", availableAmountCents: "40000", costConfirmed: true })
       ]);
 
-      // 采购批次垫付仍按原串联审批，每次办理当前节点。
-      await claims.submit(advance.id, fixture.employeeUserId);
-      await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve" });
-      await claims.review(advance.id, fixture.managerUserId, { decision: "approve" });
-      await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve" });
-      await claims.review(advance.id, fixture.deputyGeneralManagerUserId, { decision: "approve" });
-      const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve" });
+      // 采购批次垫付统一走并行审批（无须再选事实证明人），各岗位按职责并发签批。
+      const submittedAdvance = await claims.submit(advance.id, fixture.employeeUserId);
+      const approvalInstanceId = submittedAdvance.approvalInstanceId!;
+      await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 0 });
+      await claims.review(advance.id, fixture.managerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 1 });
+      await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 2 });
+      await claims.review(advance.id, fixture.deputyGeneralManagerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 });
+      const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 4 });
       expect(completed.completed).toBe(true);
       // 成本仍只由批次确认一次：垫付报销审批不写第二笔 confirmed_cost。
       const afterClaim = await prisma.actualPurchaseBatch.findUniqueOrThrow({ where: { id: batch.id } });
@@ -536,7 +537,6 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
         claimType: "reimbursement",
         applicantUserId: fixture.employeeUserId,
         companyEntityId: fixture.companyId,
-        factWitnessUserId: fixture.managerUserId,
         reason: "公司日常后勤垫付",
         requestedAmountCents: "5000",
         payeeName: "垫付员工",
@@ -544,6 +544,10 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
       });
       const companyDailyDetail = await claims.getMine(companyDailyAdvance.id, fixture.employeeUserId);
       expect(companyDailyDetail.projectId).toBeNull();
+      expect(companyDailyDetail.factWitnessNameSnapshot).toBeNull();
+      const companyDailySubmit = await claims.submit(companyDailyAdvance.id, fixture.employeeUserId);
+      expect(companyDailySubmit.status).toBe("approval_pending");
+      expect(companyDailySubmit.approvalInstanceId).toBeTruthy();
       expect(companyDailyDetail.sourcePurchase).toMatchObject({
         kind: "general",
         categoryLabel: "后勤费用",

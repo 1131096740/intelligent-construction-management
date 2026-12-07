@@ -73,18 +73,18 @@ test("费用工作台仅保留报销和零星费用，并办理零星费用草�
 
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请" }).click();
-  await expect(page.locator(".expense-claim-create__title")).toBeVisible();
-  const drawer = page.locator(".t-drawer");
-  await expect(drawer.getByText("借款申请", { exact: true })).toHaveCount(0);
-  await expect(drawer.getByText("费用报销", { exact: true })).toBeVisible();
-  await drawer.getByText("零星费用", { exact: true }).click();
-  await drawer.locator(".t-form__item").filter({ hasText: "零星费用分类" }).locator(".t-select").click();
+  await expect(page.getByRole("heading", { name: "新建费用申请" })).toBeVisible();
+  const createPage = page.locator(".jg-action-page");
+  await expect(createPage.getByText("借款申请", { exact: true })).toHaveCount(0);
+  await expect(createPage.getByText("费用报销", { exact: true })).toBeVisible();
+  await createPage.getByText("零星费用", { exact: true }).click();
+  await createPage.locator(".t-form__item").filter({ hasText: "零星费用分类" }).locator(".t-select").click();
   await page.locator(".t-select__dropdown:visible").getByText("非材料临时服务", { exact: true }).click();
   await page.getByRole("button", { name: "下一步" }).click();
   await page.getByPlaceholder("请填写事由").fill("现场零星服务");
   await page.getByPlaceholder("请填写申请金额").fill("1234.56");
   await page.getByRole("button", { name: "下一步" }).click();
-  await drawer.locator('[data-field="payeeName"] input').fill("服务供应商");
+  await createPage.locator('[data-field="payeeName"] input').fill("服务供应商");
   await page.getByRole("button", { name: "下一步" }).click();
   await page.getByRole("button", { name: "保存草稿" }).click();
 
@@ -152,17 +152,17 @@ test("普通报销保留错误输入并按四位原值保存费用明细", async
   await page.getByRole("button", { name: "新建费用申请" }).click();
   await page.getByRole("button", { name: "下一步" }).click();
 
-  const drawer = page.locator(".t-drawer");
-  await drawer.getByPlaceholder("请填写事由").fill("四位费用测试");
-  const requestAmount = drawer.getByPlaceholder("请填写申请金额");
+  const createPage = page.locator(".jg-action-page");
+  await createPage.getByPlaceholder("请填写事由").fill("四位费用测试");
+  const requestAmount = createPage.getByPlaceholder("请填写申请金额");
   await requestAmount.fill("12.34567");
-  await drawer.getByRole("button", { name: "下一步" }).click();
-  await expect(drawer.getByText(/申请金额.*4位小数/)).toBeVisible();
+  await createPage.getByRole("button", { name: "下一步" }).click();
+  await expect(createPage.getByText(/申请金额.*4位小数/)).toBeVisible();
   await expect(requestAmount).toHaveValue("12.34567");
   expect(posted).toHaveLength(0);
 
   await requestAmount.fill("12.3456");
-  const grid = drawer.locator("revo-grid");
+  const grid = createPage.locator("revo-grid");
   for (const [column, value] of [[0, "车辆使用费"], [2, "油费"], [5, "12.3456"]] as const) {
     await grid.locator(`revogr-data [data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
     const editor = grid.locator("revogr-edit input");
@@ -180,8 +180,8 @@ test("普通报销保留错误输入并按四位原值保存费用明细", async
     await quantityCell.dblclick();
     await quantityEditor.fill(input);
     await quantityEditor.press("Enter");
-    await drawer.getByRole("button", { name: "下一步" }).click();
-    await expect(drawer.getByText(error, { exact: true })).toBeVisible();
+    await createPage.getByRole("button", { name: "下一步" }).click();
+    await expect(createPage.getByText(error, { exact: true })).toBeVisible();
     await expect(quantityCell).toHaveText(input);
     expect(posted).toHaveLength(0);
   }
@@ -190,10 +190,10 @@ test("普通报销保留错误输入并按四位原值保存费用明细", async
   await quantityEditor.fill(quantity);
   await quantityEditor.press("Enter");
 
-  await drawer.getByRole("button", { name: "下一步" }).click();
-  await drawer.getByRole("button", { name: "下一步" }).click();
-  await expect(drawer.getByText("1 行；合计 12.3456 元")).toBeVisible();
-  await drawer.getByRole("button", { name: "保存草稿" }).click();
+  await createPage.getByRole("button", { name: "下一步" }).click();
+  await createPage.getByRole("button", { name: "下一步" }).click();
+  await expect(createPage.getByText("1 行；合计 12.3456 元")).toBeVisible();
+  await createPage.getByRole("button", { name: "保存草稿" }).click();
   await expect.poll(() => posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({
     requestedAmountYuan: "12.3456",
@@ -233,7 +233,7 @@ test("旧借款草稿显示历史附件且不再显示草稿操作", async ({ pa
   await expect(page.getByRole("button", { name: "移除", exact: true })).toHaveCount(0);
 });
 
-test("公司日常报销不选择事实证明人也可填写明细", async ({ page }) => {
+test("公司日常报销隐藏事实证明人字段且直接进入填写明细", async ({ page }) => {
   await mockExpenseClaimSession(page, []);
   await page.route("**/api/expense-claims/create-options", route => route.fulfill({
     json: {
@@ -241,8 +241,8 @@ test("公司日常报销不选择事实证明人也可填写明细", async ({ pa
       projects: [],
       selfProjectIds: [],
       selfApplicantUserId: "expense-claim-canary",
-      canProxy: false,
-      applicantUsers: [],
+      canProxy: true,
+      applicantUsers: [{ id: "expense-claim-canary", name: "费用金丝雀" }],
       factWitnessUsers: [],
       entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,
       availableActions: ["create_expense_claim"]
@@ -253,9 +253,93 @@ test("公司日常报销不选择事实证明人也可填写明细", async ({ pa
   await login(page);
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请" }).click();
-  await expect(page.getByText("事实证明人（选填）", { exact: true })).toBeVisible();
+  await expect(page.getByText(/事实证明人/)).toHaveCount(0);
   await page.getByRole("button", { name: "下一步" }).click();
   await expect(page.getByText(/公司常用费用类别/)).toBeVisible();
+});
+
+test("普通经办人可手填无账号报销人且电话选填、关联原采购锁定本人，并具备离开提醒与全屏子页刷新", async ({ page }) => {
+  const posted: Array<Record<string, unknown>> = [];
+  await mockExpenseClaimSession(page, [], posted);
+  await page.route("**/api/expense-claims/create-options", route => route.fulfill({
+    json: {
+      companyEntities: [{ id: "company-1", name: "建工智管有限公司" }],
+      projects: [{ id: "project-1", code: "JGXM-001", name: "科技园项目" }],
+      selfProjectIds: ["project-1"],
+      selfApplicantUserId: "expense-claim-canary",
+      canProxy: true,
+      applicantUsers: [
+        { id: "expense-claim-canary", name: "费用金丝雀" },
+        { id: "colleague-1", name: "现场同事小王" }
+      ],
+      factWitnessUsers: [],
+      entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,
+      availableActions: ["create_expense_claim"]
+    }
+  }));
+  await page.route("**/api/expense-claims/expense-categories?*", route => route.fulfill({ json: { categories: [] } }));
+  await page.route("**/api/expense-claims/selectable-purchase-batches?*", route => route.fulfill({
+    json: {
+      batches: [{
+        batchId: "batch-1",
+        procurementCode: "CG-20260723-001",
+        supplierName: "临时建材商",
+        availableAmountCents: "50000",
+        costConfirmed: true,
+        projectId: "project-1",
+        projectName: "科技园项目"
+      }]
+    }
+  }));
+  await login(page);
+  await page.goto("/费用与报销工作台/新建");
+  await expect(page.locator(".t-drawer")).toHaveCount(0);
+  const createPage = page.locator(".jg-action-page");
+  await expect(createPage.getByText("选择系统同事", { exact: true })).toBeVisible();
+  await expect(createPage.getByText("手填报销人姓名", { exact: true })).toBeVisible();
+
+  await createPage.getByText("手填报销人姓名", { exact: true }).click();
+  await createPage.getByPlaceholder("请直接输入报销人姓名").fill("临时司机老陈");
+
+  // Unsaved leave dialog check
+  await createPage.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(page.getByText("离开新建费用申请", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "继续填写", exact: true }).click();
+  await expect(createPage.getByPlaceholder("请直接输入报销人姓名")).toHaveValue("临时司机老陈");
+
+  // Selecting purchase batch locks applicant back to self
+  const batchField = createPage.locator(".t-form__item").filter({ hasText: "从原采购单垫付报销" });
+  await batchField.locator(".t-select").click();
+  await page.locator(".t-select__dropdown:visible .t-select-option").first().click();
+  await expect(createPage.getByText("关联原采购批次垫付报销仅限垫付人本人发起，以守住采购批次与资金归属一致。")).toBeVisible();
+  // Clear purchase batch and switch back to hand-typed external applicant without phone
+  await batchField.locator(".t-select").hover();
+  await batchField.locator(".t-select__clear, .t-input__clear").click();
+  await createPage.getByText("手填报销人姓名", { exact: true }).click();
+  await createPage.getByPlaceholder("请直接输入报销人姓名").fill("临时司机老陈");
+
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
+  const form = page.getByRole("region", { name: "费用申请单条业务表单" });
+  await form.locator('[data-field="reason"] textarea').fill("代填临时货运费用");
+  await form.locator('[data-field="requestedAmountYuan"] input').fill("200.00");
+  const grid = createPage.locator("revo-grid");
+  for (const [column, value] of [[0, "运费"], [2, "临时货运"], [5, "200.00"]] as const) {
+    await grid.locator(`revogr-data [data-rgrow="0"][data-rgcol="${column}"]`).dblclick();
+    const editor = grid.locator("revogr-edit input");
+    await editor.fill(value);
+    await editor.press("Enter");
+  }
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
+  await expect(createPage).toContainText("临时司机老陈");
+  await expect(createPage).toContainText("费用金丝雀");
+  await createPage.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toMatchObject({
+    applicantName: "临时司机老陈"
+  });
+  expect(posted[0]?.applicantUserId).toBeUndefined();
+  expect(posted[0]?.applicantPhone).toBeUndefined();
 });
 
 test("报销并联审批重新核对所选职责后提交准确轮次和职责", async ({ page }) => {
@@ -466,17 +550,17 @@ test("财务登记带凭证的公司补付，只调用新的受控付款事实�
 
   await page.goto("/费用与报销/expense-claim-1");
   await page.getByRole("button", { name: "登记公司补付" }).click();
-  const paymentDrawer = page.locator(".t-drawer").filter({ hasText: "登记费用报销公司补付" });
-  await paymentDrawer.getByPlaceholder("例如 1250").fill("1000");
-  await paymentDrawer.getByPlaceholder("YYYY-MM-DD").fill("2026-07-24");
-  await paymentDrawer.getByPlaceholder("例如：银行转账").fill("银行转账");
-  await paymentDrawer.locator("input[type=file]").setInputFiles({
+  const paymentPage = page.locator(".jg-action-page").filter({ hasText: "登记费用报销公司补付" });
+  await paymentPage.getByPlaceholder("例如 1250").fill("1000");
+  await paymentPage.getByPlaceholder("YYYY-MM-DD").fill("2026-07-24");
+  await paymentPage.getByPlaceholder("例如：银行转账").fill("银行转账");
+  await paymentPage.locator("input[type=file]").setInputFiles({
     name: "公司补付凭证.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("reimbursement-payment-voucher")
   });
-  await paymentDrawer.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
-  await paymentDrawer.getByRole("button", { name: "确认登记", exact: true }).click();
+  await paymentPage.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
+  await paymentPage.getByRole("button", { name: "确认登记", exact: true }).click();
   await expect(page.getByText("确认登记公司补付", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "确认写入", exact: true }).click();
 
@@ -522,29 +606,29 @@ test("报销实付选定公司与已核来源，丢响应后刷新仍使用原�
   await login(page);
   await page.goto("/费用与报销/expense-claim-1");
   await page.getByRole("button", { name: "登记公司补付" }).click();
-  let drawer = page.locator(".t-drawer:visible").filter({ hasText: /登记费用报销公司补付|核对原实际付款/ });
-  await drawer.getByText("确认使用已登记公司账户和资金来源").click();
-  await drawer.getByPlaceholder("YYYY-MM-DD").fill("2026-07-24");
-  await drawer.getByPlaceholder("请选择实际付款的已登记账户").click();
+  let paymentPage = page.locator(".jg-action-page").filter({ hasText: /登记费用报销公司补付|核对原实际付款/ });
+  await paymentPage.getByText("确认使用已登记公司账户和资金来源").click();
+  await paymentPage.getByPlaceholder("YYYY-MM-DD").fill("2026-07-24");
+  await paymentPage.getByPlaceholder("请选择实际付款的已登记账户").click();
   await page.getByText("核验实际付款乙公司", { exact: true }).click();
-  await expect(drawer.getByText("未核公司来源")).toHaveCount(0);
-  await drawer.getByPlaceholder("例如 1250").fill("20");
-  await drawer.locator("label").filter({ hasText: "已核公司自有" }).locator("input").fill("20");
-  await drawer.locator("input[type=file]").setInputFiles({
+  await expect(paymentPage.getByText("未核公司来源")).toHaveCount(0);
+  await paymentPage.getByPlaceholder("例如 1250").fill("20");
+  await paymentPage.locator("label").filter({ hasText: "已核公司自有" }).locator("input").fill("20");
+  await paymentPage.locator("input[type=file]").setInputFiles({
     name: "实付凭证.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic"),
   });
-  await drawer.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
-  await drawer.getByRole("button", { name: "确认登记", exact: true }).click();
+  await paymentPage.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
+  await paymentPage.getByRole("button", { name: "确认登记", exact: true }).click();
   await page.getByRole("button", { name: "确认写入", exact: true }).click();
   await expect.poll(() => requests.length).toBe(1);
 
   await page.reload();
-  await page.getByRole("button", { name: "核对原实际付款" }).click();
-  drawer = page.locator(".t-drawer:visible").filter({ hasText: /登记费用报销公司补付|核对原实际付款/ });
-  await expect(drawer.locator("input[type=file]")).toHaveCount(0);
-  await expect(drawer.getByPlaceholder("例如 1250")).toBeDisabled();
-  await drawer.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
-  await drawer.getByRole("button", { name: "继续核对原付款" }).click();
+  paymentPage = page.locator(".jg-action-page").filter({ hasText: /登记费用报销公司补付|核对原实际付款/ });
+  await expect(paymentPage.getByRole("heading", { name: "核对原实际付款" })).toBeVisible();
+  await expect(paymentPage.locator("input[type=file]")).toHaveCount(0);
+  await expect(paymentPage.getByPlaceholder("例如 1250")).toBeDisabled();
+  await paymentPage.getByPlaceholder("用于确认本次实际付款").fill("E2e@2026");
+  await paymentPage.getByRole("button", { name: "继续核对原付款" }).click();
   await page.getByRole("button", { name: "确认写入", exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(uploads).toBe(1);
@@ -808,7 +892,7 @@ async function mockExpenseClaimSession(page: Page, requestedViews: string[], pos
       projects: [{ id: "project-1", code: "JGXM-001", name: "科技园项目" }],
       selfProjectIds: ["project-1"],
       selfApplicantUserId: "expense-claim-canary",
-      canProxy: false,
+      canProxy: true,
       applicantUsers: [{ id: "expense-claim-canary", name: "费用金丝雀" }],
       factWitnessUsers: [{ id: "witness-1", name: "事实证明人" }],
       entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,

@@ -27,7 +27,7 @@ import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
-import ExpenseClaimCreateDrawer from "./components/ExpenseClaimCreateDrawer.vue";
+import { formatBeijingDateTime } from "../../lib/date-display";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -51,7 +51,6 @@ let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<ExpenseClaimLedgerRow[]>([]);
-const createVisible = ref(false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
 const currentPage = ref(returnQuery?.page ?? 1);
@@ -207,7 +206,7 @@ function outstandingAmount(row: ExpenseClaimLedgerRow) {
 }
 
 function dateTime(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBeijingDateTime(value, { seconds: true });
 }
 
 function openDetail(claimId: string) {
@@ -224,8 +223,8 @@ function openDetail(claimId: string) {
   void router.push(`/费用与报销/${encodeURIComponent(claimId)}`);
 }
 
-function created(claim: { id: string }) {
-  openDetail(claim.id);
+function openCreate() {
+  void router.push("/费用与报销工作台/新建");
 }
 
 function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
@@ -392,7 +391,7 @@ onMounted(async () => {
       <t-button
         theme="primary"
         size="small"
-        @click="createVisible = true"
+        @click="openCreate"
       >
         新建费用申请
       </t-button>
@@ -651,11 +650,6 @@ onMounted(async () => {
       :visible-column-keys="preferences.visibleColumnKeys"
       :busy="exporting"
       @confirm="confirmExport"
-    />
-
-    <ExpenseClaimCreateDrawer
-      v-model="createVisible"
-      @saved="created"
     />
   </JgWorkbenchShell>
 </template>

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 type BrowserSession = { user: unknown; tokens: { accessToken: string; refreshToken: string } };
 
 async function selectBusinessProject(page: import("@playwright/test").Page) {
-  const field = page.locator(".t-drawer .t-form__item").filter({ has: page.getByText("项目", { exact: true }) });
+  const field = page.locator(".jg-action-page .t-form__item").filter({ has: page.getByText("项目", { exact: true }) });
   await field.locator(".t-select").click();
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: "入口合成项目" }).click();
 }
@@ -51,8 +51,8 @@ test("桌面费用明细从粘贴事件批量录入两行并准确保存", async
   });
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer");
-  await drawer.getByText("费用报销", { exact: true }).click();
+  const createPage = page.locator(".jg-action-page");
+  await createPage.getByText("费用报销", { exact: true }).click();
   await selectBusinessProject(page);
   await page.getByRole("button", { name: "下一步", exact: true }).click();
   const form = page.getByRole("region", { name: "费用申请单条业务表单" });
@@ -100,8 +100,8 @@ test("报销表格或移动卡片保存一分钱明细并经真实接口回读",
   });
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer");
-  await drawer.getByText("费用报销", { exact: true }).click();
+  const createPage = page.locator(".jg-action-page");
+  await createPage.getByText("费用报销", { exact: true }).click();
   await selectBusinessProject(page);
   await page.getByRole("button", { name: "下一步", exact: true }).click();
   const form = page.getByRole("region", { name: "费用申请单条业务表单" });
@@ -164,10 +164,10 @@ test("零星费用先保存草稿及附件，仅明确提交后冻结审批内�
   });
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer");
-  await expect(drawer.getByText("借款申请", { exact: true })).toHaveCount(0);
-  await drawer.getByText("零星费用", { exact: true }).click();
-  await drawer.locator(".t-form__item").filter({ hasText: "零星费用分类" }).locator(".t-select").click();
+  const createPage = page.locator(".jg-action-page");
+  await expect(createPage.getByText("借款申请", { exact: true })).toHaveCount(0);
+  await createPage.getByText("零星费用", { exact: true }).click();
+  await createPage.locator(".t-form__item").filter({ hasText: "零星费用分类" }).locator(".t-select").click();
   await page.locator(".t-select__dropdown:visible").getByText("非材料临时服务", { exact: true }).click();
   await selectBusinessProject(page);
   await page.getByRole("button", { name: "下一步", exact: true }).click();
@@ -241,21 +241,21 @@ test("零星费用选择既有分类后保存并明确提交，桌面和手机�
   });
   await page.goto("/费用与报销工作台");
   await page.getByRole("button", { name: "新建费用申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer");
-  await drawer.getByText("零星费用", { exact: true }).click();
-  const categoryField = drawer.locator(".t-form__item").filter({ hasText: "零星费用分类" });
+  const createPage = page.locator(".jg-action-page");
+  await createPage.getByText("零星费用", { exact: true }).click();
+  const categoryField = createPage.locator(".t-form__item").filter({ hasText: "零星费用分类" });
   await categoryField.locator(".t-select").click();
   await page.locator(".t-select__dropdown:visible").getByText("非材料临时服务", { exact: true }).click();
-  const projectField = drawer.locator(".t-form__item").filter({ hasText: "项目" });
+  const projectField = createPage.locator(".t-form__item").filter({ hasText: "项目" });
   await projectField.locator(".t-select").click();
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: "入口合成项目" }).click();
-  expect(await drawer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await createPage.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
-  await drawer.getByRole("button", { name: "下一步", exact: true }).click();
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
   const form = page.getByRole("region", { name: "费用申请单条业务表单" });
   await form.locator('[data-field="reason"] textarea').fill("真实浏览器零星服务费");
   await form.locator('[data-field="requestedAmountYuan"] input').fill("0.01");
-  await drawer.getByRole("button", { name: "下一步", exact: true }).click();
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
   const payeeForm = page.getByRole("region", { name: "费用收款单条业务表单" });
   const creates: string[] = [];
   page.on("request", request => {
@@ -264,12 +264,13 @@ test("零星费用选择既有分类后保存并明确提交，桌面和手机�
   await expect(payeeForm.locator(".business-entry-field__label").filter({ hasText: "收款对象" })).toContainText("收款对象 *");
   for (const blank of ["", "   "]) {
     await payeeForm.locator('[data-field="payeeName"] input').fill(blank);
-    await drawer.getByRole("button", { name: "下一步", exact: true }).click();
+    await createPage.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(payeeForm).toBeVisible();
     await expect(payeeForm.getByText("零星费用收款对象必填", { exact: true })).toBeVisible();
     expect(creates).toHaveLength(0);
   }
-  await drawer.getByRole("button", { name: "取消", exact: true }).click();
+  await createPage.getByRole("button", { name: "取消", exact: true }).click();
+  await page.getByRole("button", { name: "离开页面", exact: true }).click();
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find(key => key.startsWith("jg:business-form:v1:") && key.endsWith(":expense-create"));
     if (!key) throw new Error("合成本机草稿未保存");
@@ -280,15 +281,15 @@ test("零星费用选择既有分类后保存并明确提交，桌面和手机�
   });
   await page.reload();
   await page.getByRole("button", { name: "新建费用申请", exact: true }).click();
-  await expect(drawer.getByRole("button", { name: "保存草稿", exact: true })).toBeVisible();
-  await drawer.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect(createPage.getByRole("button", { name: "保存草稿", exact: true })).toBeVisible();
+  await createPage.getByRole("button", { name: "保存草稿", exact: true }).click();
   await expect(payeeForm).toBeVisible();
   await expect(payeeForm.getByText("零星费用收款对象必填", { exact: true })).toBeVisible();
   expect(creates).toHaveLength(0);
   await payeeForm.locator('[data-field="payeeName"] input').fill("合成零星服务收款人");
-  await drawer.getByRole("button", { name: "下一步", exact: true }).click();
+  await createPage.getByRole("button", { name: "下一步", exact: true }).click();
   const saved = page.waitForResponse((response) => response.url().endsWith("/expense-claims") && response.request().method() === "POST");
-  await drawer.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await createPage.getByRole("button", { name: "保存草稿", exact: true }).click();
   const saveResponse = await saved;
   expect(saveResponse.status(), await saveResponse.text()).toBe(201);
   expect(creates).toHaveLength(1);

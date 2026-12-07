@@ -538,7 +538,12 @@ describe("web admin routes", () => {
       "零星材料付款/:paymentId",
       "收货确认工作台",
       "费用与报销工作台",
+      "费用与报销工作台/新建",
       "费用与报销/:claimId",
+      "费用与报销/:claimId/修改草稿",
+      "费用与报销/:claimId/办理审批",
+      "费用与报销/:claimId/调整付款主体",
+      "费用与报销/:claimId/登记付款",
       "其他项目付款",
       "资料库",
       "审批中心",
@@ -889,7 +894,9 @@ describe("web admin routes", () => {
   it.each([
     ["合同管理/:contractId", "/合同管理/HT-01"],
     ["结算管理/:settlementId", "/结算管理/JS-01"],
-    ["费用与报销/:claimId", "/费用与报销/claim-01"]
+    ["费用与报销/:claimId", "/费用与报销/claim-01"],
+    ["费用与报销工作台/新建", "/费用与报销工作台/新建"],
+    ["费用与报销/:claimId/办理审批", "/费用与报销/claim-01/办理审批"]
   ])("通知直达 %s 先要求登录，并保留原目标", (route, link) => {
     const record = childRoute(route);
     expect(record?.component).toBeDefined();

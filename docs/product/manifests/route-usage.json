@@ -5382,7 +5382,7 @@
             "normalizedPath": "/expense-claims/create-options",
             "normalizedKey": "GET /expense-claims/create-options",
             "productionConsumers": [
-              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
             ]
           }
         ],
@@ -5423,7 +5423,7 @@
             "normalizedPath": "/expense-claims/expense-categories",
             "normalizedKey": "GET /expense-claims/expense-categories",
             "productionConsumers": [
-              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
             ]
           }
         ],
@@ -5546,7 +5546,7 @@
             "normalizedPath": "/expense-claims/selectable-purchase-batches",
             "normalizedKey": "GET /expense-claims/selectable-purchase-batches",
             "productionConsumers": [
-              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
             ]
           }
         ],
@@ -22674,7 +22674,7 @@
             "normalizedPath": "/expense-claims",
             "normalizedKey": "POST /expense-claims",
             "productionConsumers": [
-              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue",
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
             ]
           }

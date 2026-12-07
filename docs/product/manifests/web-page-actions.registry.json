@@ -1557,9 +1557,9 @@
       "id": "expense-claim.create",
       "usage": "background",
       "routePaths": [
-        "/费用与报销工作台"
+        "/费用与报销工作台/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue",
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
       "trigger": {
         "element": "module",
         "event": "call",
