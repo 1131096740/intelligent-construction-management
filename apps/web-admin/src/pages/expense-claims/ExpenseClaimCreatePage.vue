@@ -1,39 +1,59 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import { normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
-import { useAuthStore } from "../../../auth/auth.store";
-import { formatUnknownApiError } from "../../../api/error-message";
-import { localBusinessForm } from "../../../lib/local-business-form";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { onBeforeRouteLeave, useRouter, type RouteLocationRaw } from "vue-router";
+import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
+import { useAuthStore } from "../../auth/auth.store";
+import { formatUnknownApiError } from "../../api/error-message";
+import { localBusinessForm } from "../../lib/local-business-form";
 import {
   createExpenseClaim,
   fetchExpenseClaimCreateOptions,
   fetchExpenseClaimExpenseCategories,
   fetchExpenseClaimSelectablePurchaseBatches,
-  type CreatedExpenseClaim,
   type CreateExpenseClaimPayload,
   type ExpenseClaimCreateOptions,
   type ExpenseCategoryOption,
   type SelectablePurchaseBatch
-} from "../../../api/expense-claim.api";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
-import { parseExpenseAmountYuan, validateExpenseQuantity } from "../expense-claim-money";
-import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./ExpenseClaimLineEditor.vue";
-import ExpenseClaimApplicationFields from "./ExpenseClaimApplicationFields.vue";
-import ExpenseClaimPayeeFields from "./ExpenseClaimPayeeFields.vue";
-
-const props = defineProps<{ modelValue: boolean }>();
-const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [claim: CreatedExpenseClaim] }>();
+} from "../../api/expense-claim.api";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
+import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
+import ExpenseClaimApplicationFields from "./components/ExpenseClaimApplicationFields.vue";
+import ExpenseClaimPayeeFields from "./components/ExpenseClaimPayeeFields.vue";
 
 type ApplicantMode = "self" | "system_user" | "no_account";
 type ClaimType = CreateExpenseClaimPayload["claimType"];
 type IncidentalExpenseCategory = NonNullable<CreateExpenseClaimPayload["incidentalExpenseCategory"]>;
 
-const visible = computed({ get: () => props.modelValue, set: (value: boolean) => emit("update:modelValue", value) });
+const router = useRouter();
+const auth = useAuthStore();
+const workbenchPath = "/费用与报销工作台";
+
 const options = ref<ExpenseClaimCreateOptions | null>(null);
 const loadingOptions = ref(false);
 const saving = ref(false);
 const error = ref("");
 const step = ref(0);
+const leaveConfirmVisible = ref(false);
+const pendingLeaveTarget = ref<RouteLocationRaw | null>(null);
+let bypassLeaveGuard = false;
+let initialFormDigest = "";
+
+function emptyLine(): ExpenseClaimLineDraft {
+  return {
+    expenseCategory: "",
+    occurredOn: chinaDateOnly(new Date()),
+    purpose: "",
+    quantity: "",
+    receiptCount: "0",
+    amountYuan: "",
+    evidenceType: "invoice",
+    noEvidenceReason: "",
+    remark: ""
+  };
+}
+
 const form = reactive({
   claimType: "reimbursement" as ClaimType,
   actualPurchaseBatchId: "",
@@ -45,7 +65,6 @@ const form = reactive({
   applicantUserId: "",
   applicantName: "",
   applicantPhone: "",
-  factWitnessUserId: "",
   reason: "",
   requestedAmountYuan: "",
   paymentMethod: "bank_transfer",
@@ -57,7 +76,6 @@ const form = reactive({
 });
 
 const stepLabels = ["业务与身份", "费用明细", "收款信息", "复核保存"];
-const auth = useAuthStore();
 const recoveryMessage = ref("");
 const submissionUncertain = ref(false);
 let recovery: ReturnType<typeof localBusinessForm<{ form: typeof form; step: number; submissionUncertain: boolean }>> | undefined;
@@ -65,15 +83,30 @@ let recoveryReady = false;
 let creationRequestStarted = false;
 let recoveryOwner = "";
 let optionsLoadGeneration = 0;
+
+function formDigest() {
+  return JSON.stringify(form);
+}
+
+const hasUnsavedChanges = computed(() => {
+  if (!options.value || !initialFormDigest) return false;
+  return formDigest() !== initialFormDigest;
+});
+
 function persistRecovery() {
   if (!recoveryReady || !recovery) return false;
   try {
     recovery.save({ form: JSON.parse(JSON.stringify(form)), step: step.value, submissionUncertain: submissionUncertain.value });
     recoveryMessage.value = "填写已按当前账号保留在本机，尚未提交审批。";
     return true;
-  } catch { recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储或其他已打开页面。"; return false; }
+  } catch {
+    recoveryMessage.value = "本机暂存未成功，请保留当前页面并检查浏览器存储或其他已打开页面。";
+    return false;
+  }
 }
+
 watch([form, step], persistRecovery, { deep: true, flush: "sync" });
+
 const applicationFields = computed({
   get: () => ({ reason: form.reason, requestedAmountYuan: form.requestedAmountYuan }),
   set: (value: { reason: string; requestedAmountYuan: string }) => {
@@ -81,30 +114,34 @@ const applicationFields = computed({
     form.requestedAmountYuan = value.requestedAmountYuan;
   }
 });
+
 const canSelectBearingCompany = computed(() => Boolean(form.projectId && !form.actualPurchaseBatchId && form.claimType !== "loan"));
 const bearingCompanyOptions = computed(() => [
   { label: "沿用使用单位", value: "organization" },
   { label: "待归属", value: "pending" },
-  ...(options.value?.bearingCompanyOptions ?? []).filter(option => option.projectId === form.projectId)
-    .map(option => ({ label: option.companyNameSnapshot, value: option.companyEntityId }))
+  ...(options.value?.bearingCompanyOptions ?? [])
+    .filter((option) => option.projectId === form.projectId)
+    .map((option) => ({ label: option.companyNameSnapshot, value: option.companyEntityId }))
 ]);
 watch(() => form.projectId, () => { form.costBearingCompany = "organization"; });
+
 const companyOptions = computed(() => options.value?.companyEntities.map((item) => ({ label: item.name, value: item.id })) ?? []);
 const incidentalExpenseCategoryOptions = computed(() => options.value?.entryDefinition.fields.find((field) => field.key === "incidentalExpenseCategory")?.options ?? []);
 
-// 本票：公司可复用费用类别（默认 10 类 + 本公司已用），供填单人快速新增行。
 const expenseCategoryOptions = ref<ExpenseCategoryOption[]>(options.value?.expenseCategories ?? []);
 const categoryLoadGeneration = ref(0);
-// 本票：原采购单垫付报销由填单人手工选择已有批次，不做自动匹配。
 const selectableBatches = ref<SelectablePurchaseBatch[]>([]);
 const selectableBatchLoading = ref(false);
 const selectableBatchMessage = ref("");
 let batchLoadGeneration = 0;
+
 const purchaseBatchOptions = computed(() => selectableBatches.value.map((batch) => ({
   label: `${batch.supplierName} · ${batch.procurementCode ?? "原采购"} · 剩余可付 ${centsTextToYuanText(batch.availableAmountCents)} 元`,
   value: batch.batchId
 })));
 const selectedPurchaseBatch = computed(() => selectableBatches.value.find((batch) => batch.batchId === form.actualPurchaseBatchId) ?? null);
+const lockedToSelfApplicant = computed(() => Boolean(form.claimType === "reimbursement" && form.actualPurchaseBatchId));
+
 const payeeFields = computed({
   get: () => ({ payeeName: form.payeeName, payeeAccountName: form.payeeAccountName, payeeBankName: form.payeeBankName, payeeBankAccount: form.payeeBankAccount }),
   set: (value) => {
@@ -114,27 +151,44 @@ const payeeFields = computed({
     form.payeeBankAccount = value.payeeBankAccount;
   }
 });
+
 const isSelfApplicant = computed(() => form.applicantMode === "self"
   || (form.applicantMode === "system_user" && form.applicantUserId === options.value?.selfApplicantUserId));
 const availableProjects = computed(() => options.value?.projects.filter((project) =>
   !isSelfApplicant.value || options.value?.selfProjectIds.includes(project.id)
 ) ?? []);
-const projectOptions = computed(() => [...(form.claimType === "reimbursement" ? [{ label: "非项目报销", value: "" }] : []), ...availableProjects.value.map((item) => ({ label: `${item.code} · ${item.name}`, value: item.id }))]);
+const projectOptions = computed(() => [
+  ...(form.claimType === "reimbursement" ? [{ label: "非项目报销", value: "" }] : []),
+  ...availableProjects.value.map((item) => ({ label: `${item.code} · ${item.name}`, value: item.id }))
+]);
 const applicantOptions = computed(() => options.value?.applicantUsers.map((item) => ({ label: item.name, value: item.id })) ?? []);
-const witnessOptions = computed(() => options.value?.factWitnessUsers.map((item) => ({ label: item.name, value: item.id })) ?? []);
-const showFactWitness = computed(() => form.claimType === "reimbursement" && !form.projectId);
-const requiresFactWitness = computed(() => showFactWitness.value && Boolean(form.actualPurchaseBatchId));
 const payeeNameError = computed(() => incidentalPayeeError() && error.value === incidentalPayeeError() ? error.value : "");
 const reimbursementDefinition = computed(() => options.value?.reimbursementEntryDefinition ?? options.value?.entryDefinition);
 const lineTotalYuan = computed(() => {
   try {
     return sumBusinessAmounts(form.lines.map((line) => normalizeBusinessAmount(line.amountYuan.trim())));
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 });
 
-function emptyLine(): ExpenseClaimLineDraft {
-  return { expenseCategory: "", occurredOn: new Date().toISOString().slice(0, 10), purpose: "", quantity: "", receiptCount: "0", amountYuan: "", evidenceType: "invoice", noEvidenceReason: "", remark: "" };
-}
+const applicantSummaryText = computed(() => {
+  if (form.applicantMode === "no_account") {
+    const name = form.applicantName.trim() || "未填写";
+    const phone = form.applicantPhone.trim();
+    return phone ? `${name}（${phone}，外部/无账号）` : `${name}（外部/无账号）`;
+  }
+  const matched = options.value?.applicantUsers.find((item) => item.id === form.applicantUserId);
+  if (form.applicantMode === "self") return `${matched?.name ?? auth.user?.name ?? "本人"}（本人）`;
+  return matched ? `${matched.name}（系统同事）` : "未选择";
+});
+
+const selectedCompanyName = computed(() => options.value?.companyEntities.find((item) => item.id === form.companyEntityId)?.name ?? "未选择");
+const selectedProjectLabel = computed(() => {
+  if (!form.projectId) return "非项目报销";
+  const matched = options.value?.projects.find((item) => item.id === form.projectId);
+  return matched ? `${matched.code} · ${matched.name}` : "未选择";
+});
 
 function resetForm() {
   step.value = 0;
@@ -149,7 +203,6 @@ function resetForm() {
   form.applicantUserId = options.value?.selfApplicantUserId ?? "";
   form.applicantName = "";
   form.applicantPhone = "";
-  form.factWitnessUserId = "";
   form.reason = "";
   form.requestedAmountYuan = "";
   form.paymentMethod = "bank_transfer";
@@ -170,7 +223,7 @@ async function loadOptions() {
   error.value = "";
   try {
     const loaded = await fetchExpenseClaimCreateOptions();
-    if (generation !== optionsLoadGeneration || !props.modelValue || auth.user?.id !== owner) return;
+    if (generation !== optionsLoadGeneration || auth.user?.id !== owner) return;
     options.value = loaded;
     expenseCategoryOptions.value = loaded.expenseCategories ?? [];
     resetForm();
@@ -183,18 +236,27 @@ async function loadOptions() {
         if (saved?.form.claimType === "loan") {
           recoveryMessage.value = "员工借款申请已停止办理，旧借款暂存未载入。";
         } else if (saved) {
-          Object.assign(form, saved.form); step.value = saved.step; submissionUncertain.value = saved.submissionUncertain;
+          const restored = saved.form as Record<string, unknown>;
+          delete restored.factWitnessUserId;
+          Object.assign(form, restored);
+          step.value = saved.step;
+          submissionUncertain.value = saved.submissionUncertain;
           recoveryMessage.value = "已恢复本机填写，请核对项目、人员与金额后继续。";
         }
-      } catch { recoveryMessage.value = "无法读取本机暂存，请保留原页面并检查浏览器存储。"; }
+      } catch {
+        recoveryMessage.value = "无法读取本机暂存，请保留原页面并检查浏览器存储。";
+      }
     }
+    initialFormDigest = formDigest();
     recoveryReady = true;
   } catch (requestError) {
     if (generation === optionsLoadGeneration) error.value = formatUnknownApiError(requestError, "读取费用创建选项失败");
-  } finally { if (generation === optionsLoadGeneration) loadingOptions.value = false; }
+  } finally {
+    if (generation === optionsLoadGeneration) loadingOptions.value = false;
+  }
 }
 
-watch(() => props.modelValue, (isVisible) => { if (isVisible) void loadOptions(); else optionsLoadGeneration += 1; });
+watch(() => auth.user?.id, () => { void loadOptions(); });
 watch(() => form.claimType, (claimType) => {
   if (claimType !== "reimbursement") form.actualPurchaseBatchId = "";
   if (claimType !== "reimbursement" && !form.projectId && availableProjects.value.length === 1) form.projectId = availableProjects.value[0].id;
@@ -215,7 +277,6 @@ watch(() => form.actualPurchaseBatchId, (batchId) => {
   form.claimType = "reimbursement";
   form.applicantMode = "self";
   form.applicantUserId = options.value?.selfApplicantUserId ?? "";
-  form.factWitnessUserId = "";
   const category = batch.categoryLabel;
   if (category) form.lines = form.lines.map((line) => ({ ...line, expenseCategory: category }));
   error.value = "";
@@ -224,7 +285,10 @@ watch(() => form.actualPurchaseBatchId, (batchId) => {
 async function loadExpenseCategories() {
   const companyId = form.companyEntityId;
   const generation = ++categoryLoadGeneration.value;
-  if (!companyId) { expenseCategoryOptions.value = options.value?.expenseCategories ?? []; return; }
+  if (!companyId) {
+    expenseCategoryOptions.value = options.value?.expenseCategories ?? [];
+    return;
+  }
   try {
     const loaded = await fetchExpenseClaimExpenseCategories(companyId);
     if (generation === categoryLoadGeneration.value) expenseCategoryOptions.value = loaded.categories;
@@ -262,13 +326,13 @@ async function loadSelectableBatches() {
 function addLineWithCategory(name: string) {
   form.lines = [...form.lines, { ...emptyLine(), expenseCategory: name }];
 }
+
 watch(() => form.applicantMode, (mode) => {
   if (mode === "self") form.applicantUserId = options.value?.selfApplicantUserId ?? "";
 });
 watch(availableProjects, (projects) => {
   if (form.projectId && !projects.some((project) => project.id === form.projectId)) form.projectId = "";
 });
-watch(() => form.projectId, (projectId) => { if (projectId) form.factWitnessUserId = ""; });
 
 function incidentalPayeeError(): string {
   return form.claimType === "incidental_expense" && !form.payeeName.trim() ? "零星费用收款对象必填" : "";
@@ -279,8 +343,8 @@ function validateStep(currentStep: number): string {
     if (!form.companyEntityId) return "请选择使用单位";
     if (form.claimType === "incidental_expense" && !form.projectId) return "零星费用申请必须选择项目";
     if (form.claimType === "incidental_expense" && !form.incidentalExpenseCategory) return "请选择零星费用分类";
-    if (requiresFactWitness.value && !form.factWitnessUserId) return "非项目报销必须选择事实证明人";
-    if (form.applicantMode === "no_account" && (!form.applicantName.trim() || !form.applicantPhone.trim())) return "请填写无账号人员的姓名和电话";
+    if (lockedToSelfApplicant.value && !isSelfApplicant.value) return "原采购批次垫付报销仅限垫付人本人发起";
+    if (form.applicantMode === "no_account" && !form.applicantName.trim()) return "请填写报销人姓名";
     if (form.applicantMode !== "no_account" && !form.applicantUserId) return "请选择报销人或借款人";
   }
   if (currentStep === 1 && form.claimType === "reimbursement") {
@@ -296,20 +360,33 @@ function validateStep(currentStep: number): string {
         if (line.evidenceType === "none" && !line.noEvidenceReason.trim()) return "无凭证费用必须填写原因";
       }
       if (lineTotalYuan.value !== requested) return "费用明细合计必须等于申请金额";
-    } catch (error) { return (error as Error).message; }
+    } catch (validationError) {
+      return (validationError as Error).message;
+    }
   }
   if (currentStep === 2) {
     if (incidentalPayeeError()) return incidentalPayeeError();
     if (!form.reason.trim()) return "请填写事由";
     if (form.claimType !== "reimbursement") {
-      try { if (BigInt(yuanTextToCentsText(form.requestedAmountYuan.trim())) <= 0n) return "申请金额必须大于 0"; } catch { return "金额必须是非负数字，最多保留两位小数"; }
+      try {
+        if (BigInt(yuanTextToCentsText(form.requestedAmountYuan.trim())) <= 0n) return "申请金额必须大于 0";
+      } catch {
+        return "金额必须是非负数字，最多保留两位小数";
+      }
     }
   }
   return "";
 }
 
-function next() { error.value = validateStep(step.value); if (!error.value) step.value += 1; }
-function previous() { error.value = ""; step.value -= 1; }
+function next() {
+  error.value = validateStep(step.value);
+  if (!error.value) step.value += 1;
+}
+
+function previous() {
+  error.value = "";
+  step.value -= 1;
+}
 
 function payload(): CreateExpenseClaimPayload {
   const base: Omit<CreateExpenseClaimPayload, "requestedAmountCents" | "requestedAmountYuan" | "lines"> = {
@@ -318,12 +395,12 @@ function payload(): CreateExpenseClaimPayload {
     incidentalExpenseCategory: form.claimType === "incidental_expense" && form.incidentalExpenseCategory ? form.incidentalExpenseCategory : undefined,
     companyEntityId: form.companyEntityId,
     ...(canSelectBearingCompany.value && form.costBearingCompany !== "organization"
-      ? { costBearingCompanyEntityId: form.costBearingCompany === "pending" ? null : form.costBearingCompany } : {}),
+      ? { costBearingCompanyEntityId: form.costBearingCompany === "pending" ? null : form.costBearingCompany }
+      : {}),
     projectId: form.projectId || undefined,
-    factWitnessUserId: showFactWitness.value ? form.factWitnessUserId || undefined : undefined,
     applicantUserId: form.applicantMode === "no_account" ? undefined : form.applicantMode === "self" ? options.value?.selfApplicantUserId : form.applicantUserId,
     applicantName: form.applicantMode === "no_account" ? form.applicantName.trim() : undefined,
-    applicantPhone: form.applicantMode === "no_account" ? form.applicantPhone.trim() : undefined,
+    applicantPhone: form.applicantMode === "no_account" ? (form.applicantPhone.trim() || undefined) : undefined,
     reason: form.reason.trim(),
     paymentMethod: form.paymentMethod || undefined,
     payeeName: form.payeeName.trim() || undefined,
@@ -338,7 +415,9 @@ function payload(): CreateExpenseClaimPayload {
     ...base,
     requestedAmountYuan: parseExpenseAmountYuan(form.requestedAmountYuan, "申请金额"),
     lines: form.lines.map((line, index) => ({
-      expenseCategory: line.expenseCategory.trim(), occurredOn: line.occurredOn, purpose: line.purpose.trim(),
+      expenseCategory: line.expenseCategory.trim(),
+      occurredOn: line.occurredOn,
+      purpose: line.purpose.trim(),
       quantity: line.quantity.trim() || undefined,
       receiptCount: Number(line.receiptCount),
       amountYuan: parseExpenseAmountYuan(line.amountYuan, `第 ${index + 1} 行费用金额`),
@@ -350,12 +429,17 @@ function payload(): CreateExpenseClaimPayload {
 }
 
 async function save() {
-  if (submissionUncertain.value) { error.value = "上次保存的结果尚未确认，请先关闭本窗口，到“我的草稿”核对，避免重复创建。"; return; }
+  if (submissionUncertain.value) {
+    error.value = "上次保存的结果尚未确认，请先返回“费用与报销工作台”的“我的草稿”核对，避免重复创建。";
+    return;
+  }
   if (saving.value) return;
-  // A recovered form can reopen at review, so validate the editable amount step too.
   const amountStep = form.claimType === "reimbursement" ? 1 : 2;
   error.value = validateStep(amountStep);
-  if (error.value) { step.value = amountStep; return; }
+  if (error.value) {
+    step.value = amountStep;
+    return;
+  }
   saving.value = true;
   creationRequestStarted = false;
   try {
@@ -363,19 +447,31 @@ async function save() {
     if (!current) throw new Error("本机草稿尚未就绪，请保留填写并重新登录后再试。");
     const claim = await current.submit(async () => {
       submissionUncertain.value = true;
-      if (!persistRecovery()) { submissionUncertain.value = false; throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。"); }
+      if (!persistRecovery()) {
+        submissionUncertain.value = false;
+        throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。");
+      }
       const result = await createExpenseClaimWithCapability(payload());
       recoveryReady = false;
-      try { current.complete({ form: JSON.parse(JSON.stringify(form)), step: step.value, submissionUncertain: false }); } catch { /* The server has confirmed the result; do not replay. */ }
+      try {
+        current.complete({ form: JSON.parse(JSON.stringify(form)), step: step.value, submissionUncertain: false });
+      } catch {
+        /* The server has confirmed the result; do not replay. */
+      }
       return result;
     });
-    visible.value = false;
-    emit("saved", claim);
+    bypassLeaveGuard = true;
+    await router.replace(`/费用与报销/${encodeURIComponent(claim.id)}`);
   } catch (requestError) {
     const status = (requestError as { status?: number }).status;
-    if (!creationRequestStarted || (status && status >= 400 && status < 500)) { submissionUncertain.value = false; persistRecovery(); }
+    if (!creationRequestStarted || (status && status >= 400 && status < 500)) {
+      submissionUncertain.value = false;
+      persistRecovery();
+    }
     error.value = formatUnknownApiError(requestError, "创建费用申请失败");
-  } finally { saving.value = false; }
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function createExpenseClaimWithCapability(
@@ -387,7 +483,7 @@ async function createExpenseClaimWithCapability(
   const currentUser = auth.user;
   if (!currentUser) throw new Error("请重新登录后核对填写。");
   const ownerMatches = currentUser.id === recoveryOwner;
-  if (!ownerMatches) throw new Error("登录状态已变化，本次未提交，请重新打开填写窗口。");
+  if (!ownerMatches) throw new Error("登录状态已变化，本次未提交，请重新打开填写页面。");
   creationRequestStarted = true;
   return createExpenseClaim(body);
 }
@@ -396,30 +492,71 @@ function finishRecovery() {
   try {
     recovery?.complete({ form: JSON.parse(JSON.stringify(form)), step: step.value, submissionUncertain: true });
     recoveryReady = false;
-    visible.value = false;
-  } catch { error.value = "本机状态尚未保存，请保留当前页面。"; }
+    bypassLeaveGuard = true;
+    void router.push(workbenchPath);
+  } catch {
+    error.value = "本机状态尚未保存，请保留当前页面。";
+  }
 }
+
+function requestBack() {
+  void router.push(workbenchPath);
+}
+
+function confirmLeavePage() {
+  const target = pendingLeaveTarget.value ?? workbenchPath;
+  leaveConfirmVisible.value = false;
+  pendingLeaveTarget.value = null;
+  bypassLeaveGuard = true;
+  void router.push(target);
+}
+
+function cancelLeavePage() {
+  leaveConfirmVisible.value = false;
+  pendingLeaveTarget.value = null;
+}
+
+onBeforeRouteLeave((to) => {
+  if (bypassLeaveGuard) return true;
+  if (saving.value) return false;
+  if (!hasUnsavedChanges.value) return true;
+  pendingLeaveTarget.value = to.fullPath;
+  leaveConfirmVisible.value = true;
+  return false;
+});
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (!saving.value && !hasUnsavedChanges.value) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+
+onMounted(() => {
+  window.addEventListener("beforeunload", handleBeforeUnload);
+  void loadOptions();
+});
+
+onBeforeUnmount(() => {
+  optionsLoadGeneration += 1;
+  window.removeEventListener("beforeunload", handleBeforeUnload);
+});
 </script>
 
 <template>
-  <t-drawer
-    v-model:visible="visible"
-    placement="right"
-    size="min(880px, 100vw)"
-    :close-on-overlay-click="false"
-    :close-btn="!saving"
-    :close-on-esc-keydown="!saving"
+  <JgActionPageShell
+    title="新建费用申请"
+    subtitle="首次成功保存后分配正式日流水编号；历史项目支出不在此迁移或改写。"
+    back-label="返回费用与报销工作台"
+    :busy="saving"
+    :wide="step === 1"
+    @back="requestBack"
   >
-    <template #header>
-      <div class="expense-claim-create__title">
-        <span>新建费用申请</span><small>首次成功保存后分配正式日流水编号；历史项目支出不在此迁移或改写。</small>
-      </div>
-    </template>
-    <div
-      class="expense-claim-create"
+    <section
+      class="expense-claim-create jg-surface-panel"
       :inert="saving || undefined"
     >
       <p
+        v-if="recoveryMessage"
         class="recovery-message"
         role="status"
       >
@@ -428,7 +565,7 @@ function finishRecovery() {
       <t-alert
         v-if="submissionUncertain && !saving"
         theme="warning"
-        message="上次保存结果待核对。请先关闭窗口，在“我的草稿”查找这次申请，确认前不要重复创建。"
+        message="上次保存结果待核对。请先返回工作台，在“我的草稿”查找这次申请，确认前不要重复创建。"
       />
       <t-popconfirm
         v-if="submissionUncertain && !saving"
@@ -470,11 +607,13 @@ function finishRecovery() {
                 <t-radio-group v-model="form.claimType">
                   <t-radio value="reimbursement">
                     费用报销
-                  </t-radio><t-radio value="incidental_expense">
+                  </t-radio>
+                  <t-radio value="incidental_expense">
                     零星费用
                   </t-radio>
                 </t-radio-group>
               </t-form-item>
+
               <t-form-item
                 v-if="form.claimType === 'reimbursement'"
                 label="从原采购单垫付报销（可选）"
@@ -487,7 +626,7 @@ function finishRecovery() {
                   placeholder="不选＝无采购直接报销；由本人手工选择已有实际采购批次"
                 />
                 <p class="expense-claim-create__hint">
-                  {{ selectableBatchMessage || '系统不自动识别或匹配采购；选中后沿用原采购类别，只能报销本人垫付部分，成本仍由采购批次确认一次。' }}
+                  {{ selectableBatchMessage || "系统不自动识别或匹配采购；选中后沿用原采购类别，仅限垫付人本人发起，成本仍由采购批次确认一次。" }}
                 </p>
                 <t-alert
                   v-if="selectedPurchaseBatch"
@@ -495,6 +634,7 @@ function finishRecovery() {
                   :message="`原采购 ${selectedPurchaseBatch.procurementCode ?? '待核对'} · ${selectedPurchaseBatch.supplierName}；剩余可付 ${centsTextToYuanText(selectedPurchaseBatch.availableAmountCents)} 元；批次成本${selectedPurchaseBatch.costConfirmed ? '已确认' : '待首批付款/报销确认'}`"
                 />
               </t-form-item>
+
               <t-form-item
                 v-if="form.claimType === 'incidental_expense'"
                 label="零星费用分类"
@@ -506,25 +646,29 @@ function finishRecovery() {
                   placeholder="选择零星费用分类"
                 />
               </t-form-item>
-              <t-form-item
-                label="使用单位"
-                required-mark
-              >
-                <t-select
-                  v-model="form.companyEntityId"
-                  :options="companyOptions"
-                  placeholder="选择我方公司主体"
-                />
-              </t-form-item>
-              <t-form-item label="项目">
-                <t-select
-                  :key="`${form.claimType}:${isSelfApplicant}`"
-                  v-model="form.projectId"
-                  :options="projectOptions"
-                  :disabled="form.claimType !== 'reimbursement' && !availableProjects.length"
-                  :placeholder="form.claimType !== 'reimbursement' && !availableProjects.length ? '暂无可申请的所属项目' : '报销项目可选；零星费用必选'"
-                />
-              </t-form-item>
+
+              <div class="jg-form-grid--2">
+                <t-form-item
+                  label="使用单位"
+                  required-mark
+                >
+                  <t-select
+                    v-model="form.companyEntityId"
+                    :options="companyOptions"
+                    placeholder="选择我方公司主体"
+                  />
+                </t-form-item>
+                <t-form-item label="项目">
+                  <t-select
+                    :key="`${form.claimType}:${isSelfApplicant}`"
+                    v-model="form.projectId"
+                    :options="projectOptions"
+                    :disabled="form.claimType !== 'reimbursement' && !availableProjects.length"
+                    :placeholder="form.claimType !== 'reimbursement' && !availableProjects.length ? '暂无可申请的所属项目' : '报销项目可选；零星费用必选'"
+                  />
+                </t-form-item>
+              </div>
+
               <t-form-item
                 v-if="canSelectBearingCompany"
                 label="成本承担公司"
@@ -534,38 +678,38 @@ function finishRecovery() {
                   :options="bearingCompanyOptions"
                 />
               </t-form-item>
-              <t-form-item
-                v-if="showFactWitness"
-                :label="requiresFactWitness ? '事实证明人' : '事实证明人（选填）'"
-                :required-mark="requiresFactWitness"
-              >
-                <t-select
-                  v-model="form.factWitnessUserId"
-                  :clearable="!requiresFactWitness"
-                  :options="witnessOptions"
-                  placeholder="选择系统内事实证明人"
-                />
-              </t-form-item>
+
               <t-form-item
                 label="报销人 / 借款人"
                 required-mark
               >
-                <t-radio-group v-model="form.applicantMode">
+                <t-radio-group
+                  v-model="form.applicantMode"
+                  :disabled="lockedToSelfApplicant"
+                >
                   <t-radio value="self">
                     本人
-                  </t-radio><t-radio
-                    v-if="options.canProxy"
+                  </t-radio>
+                  <t-radio
+                    v-if="options.canProxy !== false"
                     value="system_user"
                   >
-                    代办系统账号
-                  </t-radio><t-radio
-                    v-if="options.canProxy"
+                    选择系统同事
+                  </t-radio>
+                  <t-radio
+                    v-if="options.canProxy !== false"
                     value="no_account"
                   >
-                    代办无账号人员
+                    手填报销人姓名
                   </t-radio>
                 </t-radio-group>
+                <p class="expense-claim-create__hint">
+                  {{ lockedToSelfApplicant
+                    ? "关联原采购批次垫付报销仅限垫付人本人发起，以守住采购批次与资金归属一致。"
+                    : "系统会自动留存当前登录账号为「经办人」，并单独记录实际「报销人」用于审批与资金追溯。" }}
+                </p>
               </t-form-item>
+
               <t-form-item
                 v-if="form.applicantMode !== 'no_account'"
                 label="选择人员"
@@ -574,24 +718,35 @@ function finishRecovery() {
                 <t-select
                   v-model="form.applicantUserId"
                   :options="applicantOptions"
-                  :disabled="form.applicantMode === 'self'"
+                  :disabled="form.applicantMode === 'self' || lockedToSelfApplicant"
+                  filterable
+                  placeholder="请选择报销人"
                 />
               </t-form-item>
-              <template v-else>
+
+              <div
+                v-else
+                class="jg-form-grid--2"
+              >
                 <t-form-item
-                  label="姓名"
+                  label="报销人姓名"
                   required-mark
                 >
-                  <t-input v-model="form.applicantName" />
-                </t-form-item><t-form-item
-                  label="电话"
-                  required-mark
-                >
-                  <t-input v-model="form.applicantPhone" />
+                  <t-input
+                    v-model="form.applicantName"
+                    placeholder="请直接输入报销人姓名"
+                  />
                 </t-form-item>
-              </template>
+                <t-form-item label="联系电话（选填）">
+                  <t-input
+                    v-model="form.applicantPhone"
+                    placeholder="选填，便于财务或综合部核对联系"
+                  />
+                </t-form-item>
+              </div>
             </t-form>
           </section>
+
           <section
             v-else-if="step === 1"
             class="expense-claim-create__section"
@@ -630,6 +785,7 @@ function finishRecovery() {
               message="零星费用不填写报销明细，按所选分类提交审批。"
             />
           </section>
+
           <section
             v-else-if="step === 2"
             class="expense-claim-create__section"
@@ -649,6 +805,7 @@ function finishRecovery() {
               />
             </t-form>
           </section>
+
           <section
             v-else
             class="expense-claim-create__section"
@@ -658,54 +815,76 @@ function finishRecovery() {
               bordered
             >
               <t-descriptions-item label="业务类型">
-                {{ form.claimType === 'incidental_expense' ? '零星费用' : '费用报销' }}
-              </t-descriptions-item><t-descriptions-item label="事由">
-                {{ form.reason || '未填写' }}
-              </t-descriptions-item><t-descriptions-item label="申请金额">
+                {{ form.claimType === "incidental_expense" ? "零星费用" : "费用报销" }}
+              </t-descriptions-item>
+              <t-descriptions-item label="使用单位">
+                {{ selectedCompanyName }}
+              </t-descriptions-item>
+              <t-descriptions-item label="项目">
+                {{ selectedProjectLabel }}
+              </t-descriptions-item>
+              <t-descriptions-item label="报销人 / 借款人">
+                {{ applicantSummaryText }}
+              </t-descriptions-item>
+              <t-descriptions-item label="经办人">
+                {{ auth.user?.name ?? "当前登录账号" }}
+              </t-descriptions-item>
+              <t-descriptions-item label="事由">
+                {{ form.reason || "未填写" }}
+              </t-descriptions-item>
+              <t-descriptions-item label="申请金额">
                 {{ form.requestedAmountYuan ? `¥${form.requestedAmountYuan}` : "金额待填写" }}
-              </t-descriptions-item><t-descriptions-item label="费用明细">
-                {{ form.claimType === 'reimbursement' ? `${form.lines.length} 行；合计 ${lineTotalYuan === null ? '金额待核对' : `${lineTotalYuan} 元`}` : '不适用' }}
-              </t-descriptions-item><t-descriptions-item
+              </t-descriptions-item>
+              <t-descriptions-item label="费用明细">
+                {{ form.claimType === "reimbursement" ? `${form.lines.length} 行；合计 ${lineTotalYuan === null ? "金额待核对" : `${lineTotalYuan} 元`}` : "不适用" }}
+              </t-descriptions-item>
+              <t-descriptions-item
                 v-if="selectedPurchaseBatch"
                 label="原采购批次"
               >
-                {{ selectedPurchaseBatch.procurementCode ?? '待核对' }} · {{ selectedPurchaseBatch.supplierName }} · 剩余可付 {{ centsTextToYuanText(selectedPurchaseBatch.availableAmountCents) }} 元
-              </t-descriptions-item><t-descriptions-item
+                {{ selectedPurchaseBatch.procurementCode ?? "待核对" }} · {{ selectedPurchaseBatch.supplierName }} · 剩余可付 {{ centsTextToYuanText(selectedPurchaseBatch.availableAmountCents) }} 元
+              </t-descriptions-item>
+              <t-descriptions-item
                 v-if="form.claimType === 'incidental_expense'"
                 label="零星费用分类"
               >
-                {{ incidentalExpenseCategoryOptions.find((option) => option.value === form.incidentalExpenseCategory)?.label ?? '未选择' }}
+                {{ incidentalExpenseCategoryOptions.find((option) => option.value === form.incidentalExpenseCategory)?.label ?? "未选择" }}
               </t-descriptions-item>
-            </t-descriptions><t-alert
+            </t-descriptions>
+            <t-alert
               theme="info"
               message="保存只创建新版费用草稿并分配正式编号；不会提交审批、放款、付款或改写任何旧项目支出。"
             />
           </section>
         </template>
       </t-loading>
-    </div>
+    </section>
+
     <template #footer>
       <t-button
         variant="outline"
         :disabled="saving"
-        @click="visible = false"
+        @click="requestBack"
       >
         取消
-      </t-button><t-button
+      </t-button>
+      <t-button
         v-if="step > 0"
         variant="outline"
         :disabled="saving"
         @click="previous"
       >
         上一步
-      </t-button><t-button
+      </t-button>
+      <t-button
         v-if="step < 3"
         theme="primary"
         :disabled="loadingOptions || saving || submissionUncertain"
         @click="next"
       >
         下一步
-      </t-button><t-button
+      </t-button>
+      <t-button
         v-else
         theme="primary"
         :loading="saving"
@@ -715,17 +894,59 @@ function finishRecovery() {
         保存草稿
       </t-button>
     </template>
-  </t-drawer>
+  </JgActionPageShell>
+
+  <t-dialog
+    v-model:visible="leaveConfirmVisible"
+    header="离开新建费用申请"
+    body="当前填写内容尚未保存为正式草稿，系统已自动暂存在本机。确定现在离开吗？"
+    :confirm-btn="{ content: '离开页面', theme: 'primary' }"
+    cancel-btn="继续填写"
+    :close-on-overlay-click="false"
+    @confirm="confirmLeavePage"
+    @cancel="cancelLeavePage"
+    @close="cancelLeavePage"
+  />
 </template>
 
 <style scoped>
-.expense-claim-create__hint { margin: var(--jg-space-xs) 0 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-.expense-claim-create__categories { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
+.expense-claim-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-xl);
+}
 
-.expense-claim-create { display: grid; gap: var(--jg-space-lg); padding-bottom: var(--jg-space-xl); }
-.expense-claim-create__title { display: grid; gap: var(--jg-space-xs); }
-.expense-claim-create__title span { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); }
-.expense-claim-create__title small { color: var(--jg-color-text-tertiary); }
-.expense-claim-create__section { display: grid; gap: var(--jg-space-lg); }
-.recovery-message { margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
+.expense-claim-create__hint {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  align-items: center;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+}
+
+.recovery-message {
+  margin: 0;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+@media (max-width: 720px) {
+  .expense-claim-create {
+    padding: var(--jg-space-lg);
+  }
+}
 </style>

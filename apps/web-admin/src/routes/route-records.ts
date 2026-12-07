@@ -599,9 +599,38 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { title: "费用与报销工作台" }
       },
       {
+        path: "费用与报销工作台/新建",
+        component: () => import("../pages/expense-claims/ExpenseClaimCreatePage.vue"),
+        meta: { title: "新建费用申请", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
         path: "费用与报销/:claimId",
         component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
         meta: { title: "费用与报销详情", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
+        path: "费用与报销/:claimId/修改草稿",
+        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
+        props: { actionPage: "edit-draft" },
+        meta: { title: "修改费用草稿", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
+        path: "费用与报销/:claimId/办理审批",
+        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
+        props: { actionPage: "review" },
+        meta: { title: "办理费用审批", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
+        path: "费用与报销/:claimId/调整付款主体",
+        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
+        props: { actionPage: "adjust-payment-subject" },
+        meta: { title: "调整实际付款主体", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
+        path: "费用与报销/:claimId/登记付款",
+        component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
+        props: { actionPage: "record-payment" },
+        meta: { title: "登记实际付款", activeNavigationPath: "/费用与报销工作台" }
       },
       {
         path: "其他项目付款",

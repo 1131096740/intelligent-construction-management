@@ -335,7 +335,7 @@ describe("ExpenseClaimService", () => {
     tx.companyEntity.findMany.mockResolvedValue([{ id: "company-1", name: "建工智管" }]);
     tx.project.findMany.mockResolvedValue([{ id: "project-1", code: "JGXM-001", name: "科技园项目" }]);
     tx.user.findMany.mockResolvedValue([{ id: "user-a", name: "经办人" }, { id: "user-b", name: "申请人" }]);
-    await expect(service.createOptions("user-a")).resolves.toEqual(expect.objectContaining({ companyEntities: [{ id: "company-1", name: "建工智管" }], projects: [{ id: "project-1", code: "JGXM-001", name: "科技园项目" }], canProxy: false, applicantUsers: [{ id: "user-a", name: "经办人" }], factWitnessUsers: [{ id: "user-a", name: "经办人" }, { id: "user-b", name: "申请人" }], availableActions: ["create_expense_claim"] }));
+    await expect(service.createOptions("user-a")).resolves.toEqual(expect.objectContaining({ companyEntities: [{ id: "company-1", name: "建工智管" }], projects: [{ id: "project-1", code: "JGXM-001", name: "科技园项目" }], canProxy: true, applicantUsers: [{ id: "user-a", name: "经办人" }, { id: "user-b", name: "申请人" }], factWitnessUsers: [{ id: "user-a", name: "经办人" }, { id: "user-b", name: "申请人" }], availableActions: ["create_expense_claim"] }));
     expect(tx.project.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
  id: { in: ["project-1"] }, isActive: true } }));
   });
@@ -1071,22 +1071,204 @@ describe("ExpenseClaimService", () => {
     });
   });
 
-  it("blocks no-account proxy claims from non-comprehensive roles", async () => {
-    const { service, tx } = createHarness();
+  it("allows non-comprehensive roles to create no-account claims with optional phone and system-user proxy claims with dual audit trail", async () => {
+    const { service, tx, numbering } = createHarness();
+    numbering.allocateDaily
+      .mockResolvedValueOnce("BX-20260723-003")
+      .mockResolvedValueOnce("BX-20260723-004");
+    tx.user.findUnique
+      .mockResolvedValueOnce(actor)
+      .mockResolvedValueOnce(actor)
+      .mockResolvedValueOnce({ id: "user-b", name: "同事报销人", phone: "13700000000", isActive: true });
+    tx.companyEntity.findFirst.mockResolvedValue({ id: "company-1", name: "建工公司" });
+    tx.expenseClaim.create
+      .mockResolvedValueOnce({ id: "claim-3", status: "draft" })
+      .mockResolvedValueOnce({ id: "claim-4", status: "draft" });
+
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      companyEntityId: "company-1",
+      applicantName: "外部手填报销人",
+      reason: "非项目无账号报销",
+      requestedAmountCents: "800",
+      lines: [{ expenseCategory: "交通", occurredOn: "2026-07-23", purpose: "业务外出", receiptCount: 1, amountCents: "800", evidenceType: "invoice" }]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({
+        applicantUserId: null,
+        applicantNameSnapshot: "外部手填报销人",
+        applicantPhoneSnapshot: null,
+        handledByUserId: "user-a",
+        handledByNameSnapshot: "经办人",
+        factWitnessUserId: null,
+        proxyReason: "由经办人代办"
+      })
+    });
+
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      companyEntityId: "company-1",
+      applicantUserId: "user-b",
+      reason: "代同事发起报销",
+      requestedAmountCents: "600",
+      lines: [{ expenseCategory: "办公", occurredOn: "2026-07-23", purpose: "文具", receiptCount: 1, amountCents: "600", evidenceType: "invoice" }]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenNthCalledWith(2, {
+      data: expect.objectContaining({
+        applicantUserId: "user-b",
+        applicantNameSnapshot: "同事报销人",
+        applicantPhoneSnapshot: "13700000000",
+        handledByUserId: "user-a",
+        handledByNameSnapshot: "经办人",
+        factWitnessUserId: null,
+        proxyReason: "由经办人代办"
+      })
+    });
+  });
+
+  it("keeps purchase-batch advance reimbursements self-only and moves non-project batch advances to parallel approval without witness", async () => {
+    const { service, tx, numbering } = createHarness();
+    numbering.allocateDaily.mockResolvedValue("BX-20260723-005");
     tx.user.findUnique.mockResolvedValue(actor);
     tx.companyEntity.findFirst.mockResolvedValue({ id: "company-1", name: "建工公司" });
+    (tx as Record<string, unknown>).actualPurchaseBatch = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "batch-1",
+        kind: "general",
+        procurementId: "proc-1",
+        projectId: null,
+        companyEntityId: "company-1",
+        status: "recorded",
+        supplierName: "后勤供应商"
+      })
+    };
+    (tx as Record<string, unknown>).generalProcurement = {
+      findUnique: jest.fn().mockResolvedValue({ category: "logistics" })
+    };
+    tx.expenseClaim.create.mockResolvedValue({ id: "claim-batch", status: "draft" });
+
+    // No-account hand-typed applicant must still be rejected for purchase-batch advance
     await expect(
       service.create("user-a", {
         claimType: "reimbursement",
+        actualPurchaseBatchId: "batch-1",
         companyEntityId: "company-1",
-        factWitnessUserId: "witness-1",
-        applicantName: "无账号报销人",
-        applicantPhone: "13900000000",
-        reason: "非项目交通费",
-        requestedAmountCents: "800",
-        lines: [{ expenseCategory: "交通", occurredOn: "2026-07-23", purpose: "业务外出", receiptCount: 1, amountCents: "800", evidenceType: "invoice" }]
+        applicantName: "外部人员",
+        reason: "无账号垫付应被拒绝",
+        requestedAmountCents: "500",
+        lines: [{ expenseCategory: "后勤费用", occurredOn: "2026-07-23", purpose: "后勤", receiptCount: 1, amountCents: "500", evidenceType: "invoice" }]
       })
-    ).rejects.toThrow(ForbiddenException);
+    ).rejects.toThrow("原采购批次垫付报销只能由垫付人本人发起");
+
+    // Self advance reimbursement on non-project batch succeeds without factWitnessUserId
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      actualPurchaseBatchId: "batch-1",
+      companyEntityId: "company-1",
+      applicantUserId: "user-a",
+      reason: "本人垫付非项目采购",
+      requestedAmountCents: "500",
+      lines: [{ expenseCategory: "后勤费用", occurredOn: "2026-07-23", purpose: "后勤", receiptCount: 1, amountCents: "500", evidenceType: "invoice" }]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actualPurchaseBatchId: "batch-1",
+        applicantUserId: "user-a",
+        handledByUserId: "user-a",
+        factWitnessUserId: null,
+        factWitnessNameSnapshot: null
+      })
+    });
+
+    // Submitting a non-project batch advance reimbursement freezes parallel duties without a witness node
+    const batchClaim = {
+      id: "claim-batch",
+      claimType: "reimbursement",
+      status: "draft",
+      projectId: null,
+      actualPurchaseBatchId: "batch-1",
+      applicantUserId: "user-a",
+      companyEntityId: "company-1",
+      requestedAmountCents: 500n,
+      handledByUserId: "user-a",
+      factWitnessUserId: null
+    };
+    const submitHarness = createHarness({
+      claim: batchClaim,
+      approvalAssignments: [
+        { userId: "comp-1", positionId: "position-comp", role: "comprehensive_director" },
+        { userId: "finance-1", positionId: "position-finance", role: "finance_director" },
+        { userId: "deputy-1", positionId: "position-deputy", role: "deputy_general_manager" },
+        { userId: "leader-1", positionId: "position-leader", role: "general_manager" }
+      ]
+    });
+    submitHarness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-batch" });
+    submitHarness.tx.expenseClaim.update.mockResolvedValue({ id: "claim-batch", status: "approval_pending" });
+    submitHarness.tx.expenseClaim.findUnique
+      .mockResolvedValueOnce({ generalProcurementId: null, costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
+      .mockResolvedValueOnce({ ...batchClaim, generalProcurementId: null, status: "approval_pending", approvalInstanceId: "approval-batch", loanOffsetAmountCents: 0n, companyPayableAmountCents: 500n });
+
+    await submitHarness.service.submit("claim-batch", "user-a");
+    const createdNodes = submitHarness.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
+    expect(createdNodes.map((n: { name: string; executionMode?: string }) => [n.name, n.executionMode])).toEqual([
+      ["综合部主管", "parallel"],
+      ["财务主管", "parallel"],
+      ["副总经理", "parallel"],
+      ["董事长/总经理", "parallel"]
+    ]);
+  });
+
+  it("allows a non-comprehensive handler to submit and delete their own proxy claim while offsetting the applicant's loan account", async () => {
+    const proxyClaim = {
+      id: "claim-proxy",
+      claimType: "reimbursement",
+      status: "draft",
+      projectId: "project-1",
+      actualPurchaseBatchId: null,
+      applicantUserId: "user-b",
+      companyEntityId: "company-1",
+      requestedAmountCents: 1000n,
+      handledByUserId: "user-a",
+      factWitnessUserId: null
+    };
+    const { service, tx } = createHarness({
+      claim: proxyClaim,
+      roles: ["employee"],
+      approvalAssignments: [
+        { userId: "comp-1", positionId: "position-comp", role: "comprehensive_director" },
+        { userId: "pm-1", positionId: "position-pm", role: "project_manager" },
+        { userId: "finance-1", positionId: "position-finance", role: "finance_director" },
+        { userId: "leader-1", positionId: "position-leader", role: "general_manager" }
+      ]
+    });
+    tx.project.findFirst.mockResolvedValue({ id: "project-1" });
+    tx.approvalInstance.create.mockResolvedValue({ id: "approval-proxy" });
+    tx.expenseClaim.update.mockResolvedValue({ id: "claim-proxy", status: "approval_pending" });
+    tx.expenseClaim.findUnique
+      .mockResolvedValueOnce({ generalProcurementId: null, costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
+      .mockResolvedValueOnce({ ...proxyClaim, generalProcurementId: null, status: "approval_pending", approvalInstanceId: "approval-proxy", loanOffsetAmountCents: 400n, companyPayableAmountCents: 600n });
+    tx.$queryRaw
+      .mockResolvedValueOnce([proxyClaim])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "loan-acct-b", balanceAmountCents: 400n, reservedOffsetAmountCents: 0n }]);
+    tx.employeeProjectLoanEntry.findMany.mockResolvedValue([{ id: "loan-entry-b", amountCents: 400n }]);
+    tx.expenseLoanOffsetReservation.findMany.mockResolvedValue([]);
+    tx.expenseLoanOffsetReservation.aggregate.mockResolvedValue({ _max: { sequenceNo: 0 } });
+
+    const submitted = await service.submit("claim-proxy", "user-a");
+    expect(submitted).toEqual({
+      id: "claim-proxy",
+      status: "approval_pending",
+      approvalInstanceId: "approval-proxy",
+      loanOffsetAmountCents: "400",
+      companyPayableAmountCents: "600"
+    });
+    const loanQuerySql = tx.$queryRaw.mock.calls[2][0];
+    expect(loanQuerySql.values).toContain("user-b");
+    expect(loanQuerySql.values).not.toContain("user-a");
   });
 
   it("submits exactly one frozen approval instance from a locked draft", async () => {

@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "4a2e6e73c8deb7a7af8c2de66d51754d58007de9635e63b2cd576aa79c9e4637",
+      "sha256": "a5f83571dcf4b520c5f4f2ca9682be4e6862ffc2651bc0463e20b662dd3bb538",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,18 +42,18 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "8f46a5925de022af5cd5dc23a0626cdc20096aca89de4c3f1454de606e7b2fe2",
+      "sha256": "72a54fbcf974afcd54913703d56c1be90cc317b91ee4d918512aead7578a132a",
       "status": "ready",
       "summary": {
         "registeredActionCount": 389,
         "pageActionCount": 100,
         "backgroundActionCount": 289,
-        "reachableVueFileCount": 218,
-        "routeRootCount": 82,
-        "totalVueFileCount": 246,
-        "parsedVueFileCount": 246,
-        "reachableProductionModuleCount": 376,
-        "templateEventDirectiveCount": 1294,
+        "reachableVueFileCount": 219,
+        "routeRootCount": 87,
+        "totalVueFileCount": 247,
+        "parsedVueFileCount": 247,
+        "reachableProductionModuleCount": 377,
+        "templateEventDirectiveCount": 1305,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 382,
         "candidateProductionMutationConsumerCount": 382,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "6801943acb80e249bb2071120745fab8241694c44ae1abf695c66be142bfc319",
+      "sha256": "7e293787b34f9d03ef126644bb6276b1fc40f22087ecacba9c11202528bcdc24",
       "status": "ready",
       "summary": {
         "routeCount": 939,
@@ -5903,7 +5903,7 @@
           "normalizedKey": "GET /expense-claims/create-options",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/expense-claim.api.test.ts"
@@ -5945,7 +5945,7 @@
           "normalizedKey": "GET /expense-claims/expense-categories",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/expense-claim.api.test.ts"
@@ -6094,7 +6094,7 @@
           "normalizedKey": "GET /expense-claims/selectable-purchase-batches",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/expense-claim.api.test.ts"
@@ -30278,7 +30278,7 @@
           "normalizedKey": "POST /expense-claims",
           "bodyKind": "json",
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue",
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
           ],
           "testConsumers": [
@@ -30294,7 +30294,7 @@
           "identity": "expense-claim.create\u0000apps/web-admin/src/api/expense-claim.api.ts\u0000createExpenseClaim\u0000POST\u0000POST /expense-claims\u00000",
           "usage": "background",
           "semantic": "business_write",
-          "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue",
+          "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
           "capability": {
             "kind": "available_action_string",
             "source": "capability.availableActions",
@@ -30305,10 +30305,10 @@
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "wrapper": "createExpenseClaim",
           "productionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimCreateDrawer.vue"
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
           ],
           "causalVerified": true,
           "accepted": true,

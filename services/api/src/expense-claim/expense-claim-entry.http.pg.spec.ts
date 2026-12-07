@@ -348,23 +348,29 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     expect(await request(`/expense-claims/${created.body.id}`, undefined, session.tokens.accessToken)).toMatchObject({ status: 200, body: { status: "draft", entrySnapshots: [] } });
   });
 
-  (enabled ? it : it.skip)("本人申请：财务岗位可以读取创建表单且只能选择本人", async () => {
+  (enabled ? it : it.skip)("本人申请：财务岗位可以读取创建表单并代选报销人", async () => {
     expect(await request("/expense-claims/create-options", undefined, financeToken)).toMatchObject({
       status: 200,
-      body: { canProxy: false, applicantUsers: [{ id: financeSession.user.id }], availableActions: ["create_expense_claim"] }
+      body: { canProxy: true, applicantUsers: expect.arrayContaining([expect.objectContaining({ id: financeSession.user.id }), expect.objectContaining({ id: applicantUserId })]), availableActions: ["create_expense_claim"] }
     });
   });
 
-  (enabled ? it : it.skip)("本人申请：有效公司财务岗位可选择全部项目，但仍只能为本人申请", async () => {
+  (enabled ? it : it.skip)("本人申请：有效公司财务岗位可选择全部项目并可为同事发起代办报销且保留双字段审计", async () => {
     expect(await request("/expense-claims/create-options", undefined, financeToken)).toMatchObject({
       status: 200, body: { projects: expect.arrayContaining([expect.objectContaining({ id: projectId })]), selfProjectIds: expect.arrayContaining([projectId]), selfApplicantUserId: financeSession.user.id }
     });
     expect(await request("/expense-claims", {
       ...selfInput(financeSession.user.id), reason: "公司财务本人项目申请"
     }, financeToken)).toMatchObject({ status: 201 });
-    expect(await request("/expense-claims", {
-      ...selfInput(applicantUserId), reason: "仍禁止财务代他人申请"
-    }, financeToken)).toMatchObject({ status: 403 });
+    const proxyCreated = await request("/expense-claims", {
+      ...selfInput(applicantUserId), reason: "财务代同事发起项目申请"
+    }, financeToken);
+    expect(proxyCreated).toMatchObject({ status: 201 });
+    expect(await request(`/expense-claims/${proxyCreated.body.id}/submission`, {}, financeToken)).toMatchObject({ status: 201, body: { status: "approval_pending" } });
+    expect(await request(`/expense-claims/${proxyCreated.body.id}`, undefined, financeToken)).toMatchObject({
+      status: 200,
+      body: { applicantUserId, handledByUserId: financeSession.user.id, proxyReason: "由经办人代办", status: "approval_pending" }
+    });
   });
 
   (enabled ? it : it.skip).each([undefined, ...ROLE_KEYS])("本人申请：启用岗位 %s 可以为本人创建并提交报销和零星费用", async (role) => {
@@ -379,14 +385,21 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     }
   });
 
-  (enabled ? it : it.skip)("本人申请：无项目人员可报销非项目费用，不能代办或审批付款", async () => {
+  (enabled ? it : it.skip)("本人申请：无项目人员可报销非项目费用、代选或手填报销人（电话选填），不能审批付款", async () => {
     const session = await selfAccount();
     const accessToken = session.tokens.accessToken;
-    expect(await request("/expense-claims/create-options", undefined, accessToken)).toMatchObject({ status: 200, body: { projects: [], canProxy: false } });
-    const input = { ...selfInput(session.user.id, "reimbursement"), projectId: undefined, factWitnessUserId };
-    expect(await request("/expense-claims", { ...input, applicantUserId }, accessToken)).toMatchObject({ status: 403 });
-    expect(await request("/expense-claims", { ...input, applicantUserId: undefined, applicantName: "无账号合成人员", applicantPhone: "13800000000" }, accessToken)).toMatchObject({ status: 403 });
-    expect((await request("/expense-claims", undefined, accessToken)).body).toEqual([]);
+    expect(await request("/expense-claims/create-options", undefined, accessToken)).toMatchObject({ status: 200, body: { projects: [], canProxy: true } });
+    const input = { ...selfInput(session.user.id, "reimbursement"), projectId: undefined, factWitnessUserId: undefined };
+    const proxyColleague = await request("/expense-claims", { ...input, applicantUserId }, accessToken);
+    expect(proxyColleague).toMatchObject({ status: 201 });
+    expect(await request(`/expense-claims/${proxyColleague.body.id}/submission`, {}, accessToken)).toMatchObject({ status: 201, body: { status: "approval_pending" } });
+    const noAccountNoPhone = await request("/expense-claims", { ...input, applicantUserId: undefined, applicantName: "无账号手填人员" }, accessToken);
+    expect(noAccountNoPhone).toMatchObject({ status: 201 });
+    expect(await request(`/expense-claims/${noAccountNoPhone.body.id}`, undefined, accessToken)).toMatchObject({
+      status: 200,
+      body: { applicantUserId: null, applicantNameSnapshot: "无账号手填人员", applicantPhoneSnapshot: null, handledByUserId: session.user.id, factWitnessNameSnapshot: null, proxyReason: "由经办人代办" }
+    });
+    expect(await request(`/expense-claims/${noAccountNoPhone.body.id}/submission`, {}, accessToken)).toMatchObject({ status: 201, body: { status: "approval_pending" } });
     const created = await request("/expense-claims", input, accessToken);
     expect(created.status).toBe(201);
     const path = `/expense-claims/${created.body.id}`;

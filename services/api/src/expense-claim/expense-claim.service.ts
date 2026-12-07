@@ -1,6 +1,6 @@
 import { migrateLegacyExpenseApprovalRound } from "./expense-claim-approval-cutover";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
-import { EXPENSE_CURRENT_ROLE_SCOPE, isPureExpenseReimbursement, supportsExpenseParallelApproval, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
+import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
@@ -153,12 +153,9 @@ export class ExpenseClaimService {
   async createOptions(actorUserId: string) {
     const currentUser = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!currentUser?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-    const actorRoles = await this.loadRoleKeys(this.prisma, actorUserId);
-    const canProxy = actorRoles.includes(COMPREHENSIVE_ROLE);
+    const canProxy = true;
     const selfProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
-    const visibleProjectIds = canProxy
-      ? await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIds(actorUserId)
-      : selfProjectIds;
+    const visibleProjectIds = selfProjectIds;
     const [companyEntities, projects, activeUsers] = await Promise.all([
       this.prisma.companyEntity.findMany({
         where: { isActive: true, dataStatus: "complete" },
@@ -178,7 +175,6 @@ export class ExpenseClaimService {
         orderBy: { name: "asc" }
       })
     ]);
-    const actor = activeUsers.find((user) => user.id === actorUserId);
     return {
       companyEntities,
       projects,
@@ -189,7 +185,7 @@ export class ExpenseClaimService {
       entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,
       reimbursementEntryDefinition: REIMBURSEMENT_ENTRY_DEFINITION,
       availableActions: ["create_expense_claim"],
-      applicantUsers: canProxy ? activeUsers : actor ? [actor] : [],
+      applicantUsers: activeUsers,
       factWitnessUsers: activeUsers,
       expenseCategories: mergeExpenseCategories([]),
       incidentalExpenseCategories: [
@@ -575,11 +571,11 @@ export class ExpenseClaimService {
         return { id: existing.id, code: existing.code, status: existing.status, requestedAmountCents: moneyCentsToApi(existing.requestedAmountCents) };
       }
       const actorRoles = await this.loadRoleKeys(tx, actorUserId, project?.id);
-      const applicant = procurementPayment ? { userId: actor.id, name: actor.name, phone: actor.phone } : await this.applicantSnapshot(tx, actor, input, actorRoles);
+      const applicant = procurementPayment ? { userId: actor.id, name: actor.name, phone: actor.phone } : await this.applicantSnapshot(tx, actor, input);
       if (project) {
-        const projectIds = applicant.userId === actorUserId && !procurementPayment
-          ? await this.selfApplicationProjectIds(tx, actorUserId)
-          : await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIdsInTransaction(tx, actorUserId);
+        const projectIds = procurementPayment
+          ? await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIdsInTransaction(tx, actorUserId)
+          : await this.selfApplicationProjectIds(tx, actorUserId);
         if (!projectIds.includes(project.id)) throw new ForbiddenException("当前账号无权选择该项目");
       }
       const costBearingCompany = await expenseCostBearingCompanySelection(tx, {
@@ -614,7 +610,7 @@ export class ExpenseClaimService {
           applicantPhoneSnapshot: applicant.phone,
           handledByUserId: actor.id,
           handledByNameSnapshot: actor.name,
-          proxyReason: applicant.userId === actor.id ? null : "由综合部代办",
+          proxyReason: applicant.userId === actor.id ? null : actorRoles.includes(COMPREHENSIVE_ROLE) ? "由综合部代办" : "由经办人代办",
           reason: requiredText(input.reason, "事由不能为空"),
           requestedAmountCents,
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }),
@@ -1241,7 +1237,7 @@ export class ExpenseClaimService {
       if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
-      if (claim.applicantUserId !== actorUserId || claim.generalProcurementId) {
+      if (claim.generalProcurementId) {
         const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
         if (!roles.includes(COMPREHENSIVE_ROLE)) throw new ForbiddenException("只有当前综合部主管可以办理代办草稿");
       }
@@ -1412,16 +1408,15 @@ export class ExpenseClaimService {
       }
       const currentActor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!currentActor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-      if (!source?.generalProcurementId && claim.applicantUserId === actorUserId && claim.projectId) {
+      if (!source?.generalProcurementId && claim.projectId) {
         await lockMasterDataRow(tx, "Project", claim.projectId);
         const project = await tx.project.findFirst({ where: { id: claim.projectId, isActive: true }, select: { id: true } });
         if (!project) throw new ForbiddenException("申请所属项目不存在或已停用");
         const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);
         if (!projectIds.includes(claim.projectId)) throw new ForbiddenException("当前账号已不属于申请项目，不能提交");
       }
-      if (!source?.generalProcurementId && claim.applicantUserId !== actorUserId) {
-        const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
-        if (!roles.includes(COMPREHENSIVE_ROLE)) throw new ForbiddenException("只有综合部主管可以代办提交费用申请");
+      if (claim.actualPurchaseBatchId && !source?.generalProcurementId && claim.applicantUserId !== actorUserId) {
+        throw new ForbiddenException("原采购批次垫付报销只能由垫付人本人提交");
       }
       if (source?.generalProcurementId) {
         const actor = await generalProcurementActor(tx, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId!);
@@ -2205,7 +2200,7 @@ export class ExpenseClaimService {
       actualPurchaseBatchId: batch.id,
       projectId: input.projectId?.trim() || undefined,
       companyEntityId: input.companyEntityId,
-      applicantUserId: input.applicantUserId?.trim() || actorUserId,
+      applicantUserId: input.applicantUserId?.trim(),
       actorUserId
     }, batch, categoryLabel);
     if (this.actualBatches) {
@@ -2220,15 +2215,13 @@ export class ExpenseClaimService {
     return (this.visibility ?? new ProjectVisibilityService(this.prisma)).businessProjectIdsInTransaction(tx, userId);
   }
 
-  private async applicantSnapshot(tx: Prisma.TransactionClient, actor: { id: string; name: string; phone: string | null; isActive: boolean }, input: CreateExpenseClaimDto, actorRoles: RoleKey[]) {
+  private async applicantSnapshot(tx: Prisma.TransactionClient, actor: { id: string; name: string; phone: string | null; isActive: boolean }, input: CreateExpenseClaimDto) {
     const requestedId = input.applicantUserId?.trim();
     if (!requestedId) {
-      if (!actorRoles.includes(COMPREHENSIVE_ROLE)) throw new ForbiddenException("只有综合部主管可以为无账号人员代办");
-      return { userId: null, name: requiredText(input.applicantName, "无账号人员姓名必填"), phone: requiredText(input.applicantPhone, "无账号人员电话必填") };
+      return { userId: null, name: requiredText(input.applicantName, "报销人姓名必填"), phone: optionalText(input.applicantPhone) };
     }
     const applicant = requestedId === actor.id ? actor : await tx.user.findUnique({ where: { id: requestedId }, select: { id: true, name: true, phone: true, isActive: true } });
     if (!applicant?.isActive) throw new NotFoundException("报销人或借款人不存在或已停用");
-    if (applicant.id !== actor.id && !actorRoles.includes(COMPREHENSIVE_ROLE)) throw new ForbiddenException("只有综合部主管可以为其他系统人员代办");
     return { userId: applicant.id, name: applicant.name, phone: applicant.phone };
   }
 
@@ -2236,7 +2229,7 @@ export class ExpenseClaimService {
     if (projectId) return null;
     const witnessId = input.factWitnessUserId?.trim();
     if (!witnessId) {
-      if (isPureExpenseReimbursement(input)) return null;
+      if (supportsExpenseParallelApproval({ ...input, projectId: projectId ?? null })) return null;
       throw new BadRequestException("非项目报销必须选择事实证明人");
     }
     const witness = await tx.user.findUnique({ where: { id: witnessId }, select: { id: true, name: true, isActive: true } });
