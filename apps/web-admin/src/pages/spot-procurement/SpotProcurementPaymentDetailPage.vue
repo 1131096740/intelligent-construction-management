@@ -1580,7 +1580,7 @@ async function restoreExecutionTriggerFocus() {
   }
   const focusAfterClose = () => {
     const openDrawer = [...document.querySelectorAll<HTMLElement>(
-      ".payment-execution-drawer.t-drawer--open"
+      ".payment-execution-drawer.jg-fullscreen-page--open"
     )].some((element) => element.getClientRects().length > 0);
     if (openDrawer) return false;
     if (trigger.isConnected) trigger.focus();

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import { onBeforeUnmount,ref,watch } from "vue";
 import { fetchUpwardAmounts,prepareUpwardAmount,decideUpwardAmount,type UpwardAmountData } from "../api/upward-contract-amount.api";
 import { uploadPrivateFile } from "../api/core-flow-read.api";
@@ -10,7 +12,7 @@ import { yuanTextToCentsText,centsTextToYuanText } from "../lib/money";
 const auth = useAuthStore();
 const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<UpwardAmountData|null>(null),show=ref(false),busy=ref(false),error=ref("");
-const contract=ref(""),nature=ref("fixed"),amount=ref(""),date=ref(new Date().toISOString().slice(0,10)),reason=ref(""),password=ref("");
+const contract=ref(""),nature=ref("fixed"),amount=ref(""),date=ref(chinaDateOnly(new Date())),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:string}|null>(null);
 const amountFileInput = ref<HTMLInputElement>();
 let key=crypto.randomUUID(),generation=0;
@@ -95,82 +97,91 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         :refresh-key="row.status"
       />
     </div>
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="show"
-      header="对上合同金额修订"
-      size="90%"
-      :footer="false"
-      :close-on-overlay-click="false"
+      title="对上合同金额修订"
+      back-label="返回对上合同金额"
+      :busy="busy"
     >
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <t-form label-align="top">
-        <template v-if="!decision">
-          <t-form-item label="原对上合同">
-            <t-select
-              v-model="contract"
-              :options="(data?.contracts??[]).map(c=>({value:c.id,label:c.label}))"
+      <section class="jg-surface-panel upward-amount-action-panel">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <t-form label-align="top">
+          <template v-if="!decision">
+            <t-form-item label="原对上合同">
+              <t-select
+                v-model="contract"
+                :options="(data?.contracts??[]).map(c=>({value:c.id,label:c.label}))"
+              />
+            </t-form-item>
+            <t-form-item label="修订后金额性质">
+              <t-select
+                v-model="nature"
+                :options="[{value:'fixed',label:'确定金额'},{value:'uncapped',label:'未约定总额'}]"
+              />
+            </t-form-item>
+            <t-form-item
+              v-if="nature==='fixed'"
+              label="修订后完整金额（元）"
+            >
+              <t-input v-model="amount" />
+            </t-form-item>
+            <t-form-item label="生效日期">
+              <t-date-picker v-model="date" />
+            </t-form-item>
+            <t-form-item label="金额确认或修订依据">
+              <span class="jg-file-trigger">
+                <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
+                <input
+                  ref="amountFileInput"
+                  aria-label="上传对上金额修订依据"
+                  type="file"
+                  hidden
+                  accept=".pdf,.png,.jpg,.jpeg"
+                  :disabled="busy"
+                  @change="chooseFile"
+                >
+                <t-button
+                  variant="outline"
+                  size="small"
+                  :disabled="busy"
+                  @click="amountFileInput?.click()"
+                >
+                  选择金额修订依据
+                </t-button>
+                <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+              </span>
+            </t-form-item>
+            <t-form-item label="修订原因">
+              <t-textarea v-model="reason" />
+            </t-form-item>
+          </template>
+          <t-form-item label="当前登录密码">
+            <t-input
+              v-model="password"
+              type="password"
+              autocomplete="current-password"
             />
           </t-form-item>
-          <t-form-item label="修订后金额性质">
-            <t-select
-              v-model="nature"
-              :options="[{value:'fixed',label:'确定金额'},{value:'uncapped',label:'未约定总额'}]"
-            />
-          </t-form-item>
-          <t-form-item
-            v-if="nature==='fixed'"
-            label="修订后完整金额（元）"
+          <t-button
+            :loading="busy"
+            @click="save"
           >
-            <t-input v-model="amount" />
-          </t-form-item>
-          <t-form-item label="生效日期">
-            <t-date-picker v-model="date" />
-          </t-form-item>
-          <t-form-item label="金额确认或修订依据">
-            <span class="jg-file-trigger">
-              <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
-              <input
-                ref="amountFileInput"
-                aria-label="上传对上金额修订依据"
-                type="file"
-                hidden
-                accept=".pdf,.png,.jpg,.jpeg"
-                :disabled="busy"
-                @change="chooseFile"
-              >
-              <t-button
-                variant="outline"
-                size="small"
-                :disabled="busy"
-                @click="amountFileInput?.click()"
-              >
-                选择金额修订依据
-              </t-button>
-              <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
-            </span>
-          </t-form-item>
-          <t-form-item label="修订原因">
-            <t-textarea v-model="reason" />
-          </t-form-item>
-        </template>
-        <t-form-item label="当前登录密码">
-          <t-input
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-          />
-        </t-form-item>
-        <t-button
-          :loading="busy"
-          @click="save"
-        >
-          {{ decision?'确认本次处理':'提交合同主管核对' }}
-        </t-button>
-      </t-form>
-    </t-drawer>
+            {{ decision?'确认本次处理':'提交合同主管核对' }}
+          </t-button>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
   </section>
 </template>
+
+<style scoped>
+.upward-amount-action-panel {
+  padding: var(--jg-space-xl);
+  display: grid;
+  gap: var(--jg-space-md);
+}
+</style>

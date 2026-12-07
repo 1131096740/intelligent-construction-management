@@ -27,7 +27,7 @@ async function fillName(page: Page, name: string, commitKey = "Enter") {
 for (const scope of ["company_daily", "project"] as const) test(`${scope}真实表格保存、提交与当前岗位审批`, async ({ page, browser }, info) => {
   await login(page); await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer").filter({ hasText: "新建综合采购申请" });
+  const drawer = page.locator(".jg-fullscreen-page").filter({ hasText: "新建综合采购申请" });
   await expect(drawer).toBeVisible();
   if (scope === "project") {
     await drawer.getByText("项目采购", { exact: true }).click();
@@ -35,7 +35,7 @@ for (const scope of ["company_daily", "project"] as const) test(`${scope}真实�
     await page.getByRole("listitem", { name: "合成办公项目", exact: true }).click();
   }
   const name = `办公软件-${scope}-${info.project.name}`;
-  await fillName(page, name); await assertNoPageOverflow(page, ".t-drawer");
+  await fillName(page, name); await assertNoPageOverflow(page, ".jg-fullscreen-page");
   const savedPromise = page.waitForResponse(response => response.url().endsWith("/general-procurements") && response.request().method() === "POST");
   await drawer.getByRole("button", { name: "保存草稿", exact: true }).click();
   const saved = await savedPromise; expect(saved.status(), await saved.text()).toBe(201); const id = (await saved.json()).id;
@@ -74,7 +74,7 @@ for (const scope of ["company_daily", "project"] as const) test(`${scope}真实�
 test("清单复制生成独立行，撤销后仍保留原填写并真实保存", async ({ page }) => {
   await login(page); await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer--open"); await expect(drawer).toBeVisible();
+  const drawer = page.locator(".jg-fullscreen-page--open"); await expect(drawer).toBeVisible();
   await fillName(page, "中文办公软件");
   const copy = drawer.getByRole("button", { name: "复制末行", exact: true }); await expect(copy).toBeVisible();
   await copy.click(); await expect(drawer.getByRole("gridcell", { name: "中文办公软件", exact: true })).toHaveCount(2);
@@ -93,7 +93,7 @@ test("清单复制生成独立行，撤销后仍保留原填写并真实保存",
 test("断网未发送保存仍可编辑，五位预计金额拒绝后保留输入并可改成四位重试", async ({ page, context }) => {
   await login(page); await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer--open"); await expect(drawer).toBeVisible(); await fillName(page, "可重试软件需求");
+  const drawer = page.locator(".jg-fullscreen-page--open"); await expect(drawer).toBeVisible(); await fillName(page, "可重试软件需求");
   const posts: string[] = []; page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/general-procurements")) posts.push(request.postData() ?? ""); });
   await context.setOffline(true); await drawer.getByRole("button", { name: "保存草稿", exact: true }).click();
   await expect(drawer.getByText(/尚未发送保存请求/)).toBeVisible(); expect(posts).toHaveLength(0);
@@ -119,7 +119,7 @@ test("断网未发送保存仍可编辑，五位预计金额拒绝后保留输�
 test("历史申请仅编辑既有草稿，保留原协议与已知金额", async ({ page }, info) => {
   await login(page); await page.goto("/综合采购申请/11111111-1111-4111-8111-111111111111");
   await page.getByRole("button", { name: "修改申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer--open");
+  const drawer = page.locator(".jg-fullscreen-page--open");
   await expect(drawer.getByText("修改历史综合采购申请", { exact: true })).toBeVisible();
   await drawer.getByPlaceholder("请填写采购内容及用途").fill(`历史用途已核对-${info.project.name}`);
   const saved = page.waitForResponse(response => response.url().endsWith("/11111111-1111-4111-8111-111111111111/draft") && response.request().method() === "POST");
@@ -133,7 +133,7 @@ test("历史申请仅编辑既有草稿，保留原协议与已知金额", async
 test("未确认中文缓冲受真实刷新关闭与放弃保护，空编辑器不算改动", async ({ page }, info) => {
   await login(page); await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer--open"); const text = "尚未确认的中文软件需求";
+  const drawer = page.locator(".jg-fullscreen-page--open"); const text = "尚未确认的中文软件需求";
   const cell = drawer.locator('revo-grid [data-rgrow="0"][data-rgcol="0"]').first();
   await cell.dblclick(); const editor = drawer.locator("revogr-edit input"); await editor.fill(text);
   await expect(editor).toHaveValue(text); await expect(cell).not.toContainText(text);

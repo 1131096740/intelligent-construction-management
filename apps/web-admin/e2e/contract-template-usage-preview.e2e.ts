@@ -141,7 +141,7 @@ test("合同员可预览已发布模板并从原链接前往新建合同", async
 
   const fullTemplateCard = page.locator(".template-card").filter({ hasText: "材料采购标准模板" });
   await fullTemplateCard.getByRole("button", { name: "查看模板内容" }).click();
-  const drawer = page.locator(".t-drawer");
+  const drawer = page.locator(".jg-fullscreen-page");
   await expect(drawer.getByText("业务结构预览（非合同正文/版式 PDF）")).toBeVisible();
   await expect(drawer.getByText("供应商名称", { exact: true })).toBeVisible();
   await expect(drawer.getByText("材料清单", { exact: true })).toBeVisible();

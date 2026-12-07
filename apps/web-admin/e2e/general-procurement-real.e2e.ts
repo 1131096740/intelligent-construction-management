@@ -11,7 +11,7 @@ test("新申请保留元估价和重复保存身份，历史申请按顺序审�
   await login(page, "employee");
   await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const form = page.locator(".t-drawer").filter({ hasText: "新建综合采购申请" });
+  const form = page.locator(".jg-fullscreen-page").filter({ hasText: "新建综合采购申请" });
   const amount = form.getByPlaceholder("整单独立预计金额（元，最多四位小数），未定可留空");
   await amount.fill("123.45");
   await form.getByPlaceholder("用途或补充说明，未定可留空").fill(`浏览器${testInfo.project.name}采购办公用品`);

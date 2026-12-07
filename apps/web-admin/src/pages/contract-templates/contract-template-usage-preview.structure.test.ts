@@ -12,8 +12,9 @@ const drawerSource = fs.readFileSync(
 );
 
 describe("published contract template usage preview structure", () => {
-  it("uses one shared read-only TDesign drawer without layout or file flows", () => {
-    expect(drawerSource).toContain("<t-drawer");
+  it("uses one shared read-only full-screen preview without layout or file flows", () => {
+    expect(drawerSource).toContain("<JgFullscreenActionPage");
+    expect(drawerSource).not.toContain("<t-drawer");
     expect(drawerSource).toContain("业务结构预览（非合同正文/版式 PDF）");
     expect(drawerSource).toContain("前往新建合同");
     expect(drawerSource).not.toContain("previewPdfFileId");

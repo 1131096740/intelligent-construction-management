@@ -1,9 +1,10 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="业务结构预览（非合同正文/版式 PDF）"
-    size="large"
-    :footer="false"
+    title="业务结构预览（非合同正文/版式 PDF）"
+    subtitle="这里展示已发布业务模板的字段、清单、条款和附件要求。"
+    back-label="返回合同模板列表"
+    wide
     @close="emit('close')"
   >
     <div
@@ -207,11 +208,12 @@
         </t-button>
       </div>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import type {
   ContractTemplateUsagePreview,
   PublishedContractTemplateReadModel
