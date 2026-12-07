@@ -198,8 +198,14 @@
           horizontal-scroll-affixed-bottom
           @sort-change="onSortChange"
         >
+          <template #paymentNo="{ row }">
+            <span class="jg-mono-code">{{ row.paymentNo }}</span>
+          </template>
+          <template #requestedAmount="{ row }">
+            <span class="jg-money">{{ row.requestedAmount }}</span>
+          </template>
           <template #paidAmountCents="{ row }">
-            {{ formatPaidAmount(row.paidAmountCents) }}
+            <span class="jg-money">{{ formatPaidAmount(row.paidAmountCents) }}</span>
           </template>
           <template #approvalStatus="{ row }">
             <t-tag

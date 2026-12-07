@@ -96,6 +96,7 @@
               导出当前筛选
             </t-button>
             <t-button
+              class="jg-desktop-record-list"
               variant="text"
               size="small"
               @click="showColumnSettings = !showColumnSettings"
@@ -201,6 +202,7 @@
               导出可见台账
             </t-button>
             <t-button
+              class="jg-desktop-record-list"
               size="small"
               variant="text"
               @click="showColumnSettings = !showColumnSettings"
@@ -291,7 +293,7 @@
             {{ row.initiatorName || "—" }}
           </template>
           <template #amount="{ row }">
-            <strong class="contract-amount">{{ row.amount }}</strong>
+            <strong class="contract-amount jg-money">{{ row.amount }}</strong>
           </template>
           <template #version="{ row }">
             {{ formatContractVersionLabel(row.version) }}

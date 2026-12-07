@@ -138,6 +138,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.jg-table-region .jg-mono-code,
+.jg-table-region .jg-money {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
 .jg-table-region .t-card__body,
 .jg-table-region .t-table {
   min-width: 0;

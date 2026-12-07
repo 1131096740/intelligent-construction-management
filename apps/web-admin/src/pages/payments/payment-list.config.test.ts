@@ -60,6 +60,14 @@ describe("payment ledger page configuration", () => {
       "更新时间",
       "操作"
     ]);
+    const requested = paymentLedgerColumns.find((col) => col.colKey === "requestedAmount");
+    const paid = paymentLedgerColumns.find((col) => col.colKey === "paidAmountCents");
+    const fixedCols = paymentLedgerColumns.filter((col) => col.fixed);
+    expect(Number(requested?.width)).toBeGreaterThanOrEqual(164);
+    expect(Number(paid?.width)).toBeGreaterThanOrEqual(164);
+    expect(requested?.align).toBe("right");
+    expect(paid?.align).toBe("right");
+    expect(fixedCols.map((col) => col.colKey)).toEqual(["operation"]);
   });
 
   it("filters payment rows by server project/status filters and keyword", () => {

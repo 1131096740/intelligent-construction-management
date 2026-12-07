@@ -349,6 +349,12 @@
 .jg-mono-code {
   font-family: var(--jg-font-family-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jg-money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .jg-field-label {

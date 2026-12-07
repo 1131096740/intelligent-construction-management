@@ -96,17 +96,17 @@ const statusOptions = [
 ];
 
 const baseColumns = [
-  { key: "code", title: "报销编号", width: 150, required: true },
-  { key: "projectName", title: "项目或使用单位", width: 200, required: true },
+  { key: "code", title: "报销编号", width: 184, minWidth: 184, required: true },
+  { key: "projectName", title: "项目或使用单位", width: 200, minWidth: 200, required: true },
   { key: "companyName", title: "报销单位", width: 190, required: true },
   { key: "applicantName", title: "报销人 / 借款人", width: 140, required: true },
   { key: "claimTypeLabel", title: "业务类型", width: 120 },
   { key: "categoryLabel", title: "费用类别", width: 130 },
   { key: "reason", title: "事由摘要", minWidth: 220 },
   { key: "payeeName", title: "收款对象", width: 140 },
-  { key: "requestedAmount", title: "申请金额", width: 130, align: "right" as const },
-  { key: "settledAmount", title: "已付款/冲销", width: 150, align: "right" as const },
-  { key: "outstandingAmount", title: "待付金额", width: 130, align: "right" as const },
+  { key: "requestedAmount", title: "申请金额", width: 164, minWidth: 164, align: "right" as const },
+  { key: "settledAmount", title: "已付款/冲销", width: 164, minWidth: 164, align: "right" as const },
+  { key: "outstandingAmount", title: "待付金额", width: 164, minWidth: 164, align: "right" as const },
   { key: "statusLabel", title: "状态", width: 140 },
   { key: "handledByName", title: "经办人", width: 110 },
   { key: "updatedAt", title: "更新时间", width: 160 }

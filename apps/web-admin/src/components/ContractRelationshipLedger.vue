@@ -48,14 +48,14 @@ const sections = computed(() => [
 const classes = [{ label: "全部分类（分别小计）", value: "" }, ...Object.entries(CONTRACT_RELATIONSHIP_LABELS).map(([value, label]) => ({ value, label }))];
 const columns = [
   { colKey: "relationshipLabel", title: "合同分类", width: 180 },
-  { colKey: "projectName", title: "项目", width: 160 },
-  { colKey: "reference", title: "业务编号/期间", width: 180 },
-  { colKey: "signingParty", title: "签约/原债务主体", width: 180 },
-  { colKey: "counterparty", title: "相对方", width: 180 },
-  { colKey: "amountCents", title: "本类金额（元）", width: 150 },
-  { colKey: "actualPayer", title: "实际付款方", width: 180 },
+  { colKey: "projectName", title: "项目", minWidth: 200, ellipsis: true },
+  { colKey: "reference", title: "业务编号/期间", width: 184, minWidth: 184 },
+  { colKey: "signingParty", title: "签约/原债务主体", width: 180, ellipsis: true },
+  { colKey: "counterparty", title: "相对方", width: 180, ellipsis: true },
+  { colKey: "amountCents", title: "本类金额（元）", width: 164, minWidth: 164, align: "right" as const },
+  { colKey: "actualPayer", title: "实际付款方", width: 180, ellipsis: true },
   { colKey: "accountingEffect", title: "经营影响", width: 250 },
-  { colKey: "operation", title: "查看办理", width: 110 }
+  { colKey: "operation", title: "查看办理", width: 112, fixed: "right" as const }
 ];
 function amount(value: string | null) { return value === null ? "未定/待确认金额" : centsTextToYuanText(value); }
 async function load() {
@@ -271,7 +271,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         @page-change="onPageChange"
       >
         <template #amountCents="{ row }">
-          {{ row.amountYuan ?? amount(row.amountCents) }}
+          <span class="jg-money">{{ row.amountYuan ?? amount(row.amountCents) }}</span>
           <small v-if="row.documentAmountCents">（原文书 {{ amount(row.documentAmountCents) }} 元）</small>
         </template>
         <template #actualPayer="{ row }">
