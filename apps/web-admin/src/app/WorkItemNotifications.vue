@@ -67,7 +67,7 @@ function close() {
             name="notification"
             :size="15"
           />
-          <span>消息</span>
+          <span class="work-notices__label">消息</span>
           <span
             v-if="newestCount"
             class="work-notices__dot"
@@ -176,6 +176,16 @@ function close() {
 }
 .work-notices--header { position: relative; inset: auto; padding: 0; }
 .work-notices--header > .t-button { min-height: 40px; padding-inline: var(--jg-space-xs); }
+@media (max-width: 720px) {
+  .work-notices--header > .t-button { min-width: 44px; min-height: 44px; padding: 0; }
+  .work-notices--header .work-notices__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 .work-notices--header .work-notices__list {
   inset: calc(100% + var(--jg-space-xs)) 0 auto auto;
   width: min(22rem, calc(100vw - 2rem));

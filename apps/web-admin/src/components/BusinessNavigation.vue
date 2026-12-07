@@ -1,17 +1,34 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import type { AdminNavigationGroup, AdminNavigationItem } from "../routes/route-records";
 import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
 
-defineProps<{
+const props = defineProps<{
   groups: AdminNavigationGroup[];
   activePath: string;
   counts: Record<string, number>;
   collapsed?: boolean;
+  compactDrawer?: boolean;
 }>();
 const emit = defineEmits<{ navigate: [path: string]; external: [item: AdminNavigationItem] }>();
 
-const collapsedGroups = ref<Record<string, boolean>>({});
+function buildInitialCollapsedGroups(): Record<string, boolean> {
+  return {};
+}
+
+const collapsedGroups = ref<Record<string, boolean>>(buildInitialCollapsedGroups());
+watch(
+  () => [props.compactDrawer, props.activePath, props.groups] as const,
+  () => {
+    if (!props.compactDrawer) return;
+    const activeGroup = props.groups.find((group) =>
+      group.items.some((item) => item.path === props.activePath)
+    );
+    if (activeGroup && collapsedGroups.value[activeGroup.label] !== false) {
+      collapsedGroups.value = { ...collapsedGroups.value, [activeGroup.label]: false };
+    }
+  }
+);
 function toggleGroup(label: string) {
   collapsedGroups.value = { ...collapsedGroups.value, [label]: !collapsedGroups.value[label] };
 }
@@ -52,22 +69,25 @@ function iconForPath(path: string): JgNavIconName {
       :key="group.label"
     >
       <div v-if="!collapsed" class="business-navigation__group-head">
-        <h2>{{ group.label }}</h2>
-        <t-button
-          class="business-navigation__group-toggle"
-          size="small"
-          variant="text"
-          :aria-expanded="!collapsedGroups[group.label]"
-          :aria-label="`${collapsedGroups[group.label] ? '展开' : '收起'}${group.label}`"
-          @click="toggleGroup(group.label)"
-        >
-          <JgNavIcon
-            :class="{ 'is-open': !collapsedGroups[group.label] }"
-            class="business-navigation__chevron"
-            name="chevron-right"
-            :size="13"
-          />
-        </t-button>
+        <h2>
+          <t-button
+            class="business-navigation__group-toggle"
+            variant="text"
+            :aria-expanded="!collapsedGroups[group.label]"
+            :aria-label="`${collapsedGroups[group.label] ? '展开' : '收起'}${group.label}`"
+            @click="toggleGroup(group.label)"
+          >
+            <span class="business-navigation__group-toggle-inner">
+              <span>{{ group.label }}</span>
+              <JgNavIcon
+                :class="{ 'is-open': !collapsedGroups[group.label] }"
+                class="business-navigation__chevron"
+                name="chevron-right"
+                :size="13"
+              />
+            </span>
+          </t-button>
+        </h2>
       </div>
       <div v-show="collapsed || !collapsedGroups[group.label]" class="business-navigation__list">
         <template
@@ -96,6 +116,7 @@ function iconForPath(path: string): JgNavIconName {
             v-else
             :to="item.path"
             :title="collapsed ? item.label : undefined"
+            :aria-label="collapsed ? item.label : undefined"
             :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
             :aria-current="activePath === item.path ? 'page' : undefined"
             @click="emit('navigate', item.path)"
@@ -126,10 +147,7 @@ function iconForPath(path: string): JgNavIconName {
   border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
 }
 .business-navigation__group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--jg-space-xs) 2px var(--jg-space-sm-plus);
+  padding: 0;
 }
 .business-navigation h2 {
   margin: 0;
@@ -139,10 +157,25 @@ function iconForPath(path: string): JgNavIconName {
   font-weight: var(--jg-font-weight-medium);
 }
 .business-navigation__group-toggle {
-  min-width: 24px;
-  height: 24px;
-  padding: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--jg-space-xs) 0 var(--jg-space-sm-plus);
   color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+  justify-content: space-between;
+}
+.business-navigation__group-toggle-inner {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+@media (max-width: 1280px) {
+  .business-navigation__group-toggle {
+    min-height: 44px;
+  }
 }
 .business-navigation__chevron.is-open {
   transform: rotate(90deg);

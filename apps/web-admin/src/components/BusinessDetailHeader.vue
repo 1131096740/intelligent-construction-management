@@ -55,16 +55,6 @@ const visibleFacts = computed(() => [
             size="medium"
           />
         </div>
-        <dl class="business-detail-header__facts">
-          <div
-            v-for="fact in visibleFacts"
-            :key="fact.label"
-            :class="{ 'business-detail-header__fact--amount': fact.isAmount }"
-          >
-            <dt>{{ fact.label }}</dt>
-            <dd>{{ fact.value }}</dd>
-          </div>
-        </dl>
       </div>
       <div class="business-detail-header__actions">
         <t-button
@@ -77,6 +67,19 @@ const visibleFacts = computed(() => [
         </t-button>
         <slot name="actions" />
       </div>
+      <dl
+        v-if="visibleFacts.length"
+        class="business-detail-header__facts"
+      >
+        <div
+          v-for="fact in visibleFacts"
+          :key="fact.label"
+          :class="{ 'business-detail-header__fact--amount': fact.isAmount }"
+        >
+          <dt>{{ fact.label }}</dt>
+          <dd>{{ fact.value }}</dd>
+        </div>
+      </dl>
     </div>
   </header>
 </template>
@@ -84,7 +87,7 @@ const visibleFacts = computed(() => [
 <style scoped>
 .business-detail-header {
   min-width: 0;
-  padding: 20px 24px;
+  padding: 0;
   background: var(--jg-bg-panel);
   border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-panel);
@@ -93,15 +96,15 @@ const visibleFacts = computed(() => [
 }
 
 .business-detail-header__layout {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-xl);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--jg-space-md) var(--jg-space-xl);
+  padding: var(--jg-space-lg-plus) var(--jg-space-xl);
 }
 
 .business-detail-header__main {
   min-width: 0;
-  flex: 1;
 }
 
 .business-detail-header__title-row {
@@ -139,12 +142,13 @@ const visibleFacts = computed(() => [
 }
 
 .business-detail-header__facts {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 14px 28px;
-  margin: 16px 0 0;
-  padding-top: 14px;
+  margin: var(--jg-space-xs) 0 0;
+  padding-top: var(--jg-space-md-plus);
   border-top: var(--jg-border-width-base) solid var(--jg-border);
   font-variant-numeric: tabular-nums;
 }
@@ -190,13 +194,10 @@ const visibleFacts = computed(() => [
 }
 
 @container jg-detail-header (max-width: 760px) {
-  .business-detail-header {
-    padding: 16px;
-  }
-
   .business-detail-header__layout {
-    flex-direction: column;
-    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--jg-space-md-plus);
+    padding: var(--jg-space-lg);
   }
 
   .business-detail-header__facts {

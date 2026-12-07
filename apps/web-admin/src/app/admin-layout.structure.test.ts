@@ -44,6 +44,8 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain('event.key !== "Tab"');
     expect(layout).toContain("controls[next]?.focus()");
     expect(layout).toContain("navigationReturnTarget?.isConnected");
+    expect(layout).toContain("compact-drawer");
+    expect(layout).toContain("headerUserDropdownOptions");
   });
 
   it("keeps mobile scroll and persistent navigation in separate regions", () => {
