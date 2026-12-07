@@ -805,6 +805,13 @@ describe("web admin routes", () => {
     expect(redirectOf("settlements/new")).toBe("/结算工作台/新建");
     expect(redirectOf("付款管理/新建")).toBe("/付款工作台");
     expect(redirectOf("payments/new")).toBe("/付款工作台");
+    const paymentNewRedirect = childRoute("付款工作台/新建")?.redirect;
+    expect(typeof paymentNewRedirect).toBe("function");
+    if (typeof paymentNewRedirect === "function") {
+      expect(
+        paymentNewRedirect({ params: {}, query: { project: "project-1" } } as never, {} as never)
+      ).toEqual({ path: "/付款工作台", query: { project: "project-1" } });
+    }
   });
 
   it("keeps spot procurement detail routes highlighted under their workbenches", () => {
