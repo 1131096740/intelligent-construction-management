@@ -873,8 +873,92 @@ describe("MeService", () => {
     expect(prisma.settlementDraft.findMany).toHaveBeenCalledWith(expect.objectContaining({
       select: { id: true, projectId: true, periodLabel: true, code: true, updatedAt: true }
     }));
-    expect(prisma.settlementDraft.count).toHaveBeenCalled();
-    expect(prisma.contractBusinessTemplateVersion.count).toHaveBeenCalled();
+    expect(prisma.settlementDraft.count).not.toHaveBeenCalled();
+    expect(prisma.contractBusinessTemplateVersion.count).not.toHaveBeenCalled();
+  });
+
+  it("caches active delegator lookups across multiple approval instances in a single work-items read", async () => {
+    const prisma = {
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "inst-1",
+            businessType: "payment_request",
+            businessId: "pay-1",
+            flowType: "payment.approve",
+            status: "in_progress",
+            applicantUserId: "applicant-1",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }],
+            updatedAt: new Date("2026-07-20T08:00:00.000Z")
+          },
+          {
+            id: "inst-2",
+            businessType: "payment_request",
+            businessId: "pay-2",
+            flowType: "payment.approve",
+            status: "in_progress",
+            applicantUserId: "applicant-1",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "财务主管", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }],
+            updatedAt: new Date("2026-07-20T09:00:00.000Z")
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-1", projectId: "project-1", contractId: "c-1", code: "FK-1", requestedAmountCents: 100n },
+          { id: "pay-2", projectId: "project-1", contractId: "c-1", code: "FK-2", requestedAmountCents: 200n }
+        ])
+      },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([{ id: "c-1", projectId: "project-1", code: "HT-1", temporaryCode: null, name: "合同A", counterparty: "乙", voidedAt: null }])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "测试项目" }]) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "applicant-1", name: "申请人", isActive: true },
+          { id: "delegatee", name: "受托人", isActive: true },
+          { id: "delegator-1", name: "委托人", isActive: true }
+        ])
+      },
+      approvalDelegation: {
+        findMany: jest.fn().mockResolvedValue([{ fromUserId: "delegator-1" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ userId: "delegator-1", positionId: "pos-fd", projectId: null }])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fd", key: "finance_director" }]) }
+    };
+    const service = new MeService(prisma as never, {} as never) as unknown as {
+      approvalWorkItems(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        userId: string,
+        mode: "pending",
+        evaluatedAt: Date,
+        scope?: "contract"
+      ): Promise<Array<{ id: string }>>;
+    };
+    // Call internal approvalWorkItems with contract scope avoided? Use general mocks empty.
+    Object.assign(prisma, {
+      generalProcurement: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundTransfer: { findMany: jest.fn().mockResolvedValue([]) },
+      registeredFundAccountPrincipalReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      fundAccountTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+      fundTransfer: { findMany: jest.fn().mockResolvedValue([]) }
+    });
+    const items = await service.approvalWorkItems(
+      [{ projectId: "project-1", roleKeys: ["employee"] }],
+      "delegatee",
+      "pending",
+      new Date("2026-07-20T10:00:00.000Z"),
+      "contract"
+    );
+    expect(items.map((item) => item.id)).toEqual(["approval:inst-1", "approval:inst-2"]);
+    expect(prisma.approvalDelegation.findMany).toHaveBeenCalledTimes(1);
+    // roleKeysForUserProject issues 2 userPosition queries (global + project) once and caches across both instances
+    expect(prisma.userPosition.findMany).toHaveBeenCalledTimes(2);
   });
 
   it("keeps historical settlement progress in started items but removes it from live approval duties", async () => {

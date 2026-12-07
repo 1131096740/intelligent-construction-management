@@ -207,7 +207,7 @@
 
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -297,18 +297,41 @@ const visibleRows = computed(() =>
 );
 
 // 队列、筛选与分组写入 query：办理后浏览器后退回到首页仍保持原筛选（G7）。
+let keywordQuerySyncTimer: number | undefined;
+function syncWorkItemRouteQuery() {
+  const query = homeWorkItemQuery({
+    queue: activeQueue.value,
+    filters: { ...filters },
+    showStaleDrafts: showStaleDrafts.value
+  });
+  if (JSON.stringify(route.query) === JSON.stringify(query)) return;
+  void router.replace({ path: route.path, query });
+}
 watch(
-  [activeQueue, () => ({ ...filters }), showStaleDrafts],
+  [
+    activeQueue,
+    () => filters.project,
+    () => filters.businessType,
+    () => filters.status,
+    () => filters.sort,
+    () => filters.group,
+    showStaleDrafts
+  ],
   () => {
-    const query = homeWorkItemQuery({
-      queue: activeQueue.value,
-      filters: { ...filters },
-      showStaleDrafts: showStaleDrafts.value
-    });
-    if (JSON.stringify(route.query) === JSON.stringify(query)) return;
-    void router.replace({ path: route.path, query });
+    window.clearTimeout(keywordQuerySyncTimer);
+    syncWorkItemRouteQuery();
   }
 );
+watch(
+  () => filters.keyword,
+  () => {
+    window.clearTimeout(keywordQuerySyncTimer);
+    keywordQuerySyncTimer = window.setTimeout(syncWorkItemRouteQuery, 250);
+  }
+);
+onBeforeUnmount(() => {
+  window.clearTimeout(keywordQuerySyncTimer);
+});
 
 async function loadSummary() {
   loading.value = true;

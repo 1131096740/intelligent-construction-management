@@ -818,3 +818,34 @@ it('已办职责保留当时办理人，调岗只改变未办职责', async () =
   expect(progress.nodes[0].participants).toEqual([{id: 'first', name: '综合主管'}]);
   expect(progress.pendingRecipients.map(user => user.id)).toEqual(['later']);
 });
+
+it('列表与催办扫描一次加载用户和岗位目录，避免逐条重复全表查询', async () => {
+  const { service, instance, db } = fixture();
+  const instances = [
+    { ...instance, id: 'flow-1', businessId: 'p1' },
+    { ...instance, id: 'flow-2', businessId: 'p2' },
+    { ...instance, id: 'flow-3', businessId: 'p3' }
+  ];
+  db.approvalInstance.findMany.mockResolvedValue(instances);
+
+  const page = await service.list('owner');
+  expect(page.items.map(item => item.id)).toEqual(['flow-1', 'flow-2', 'flow-3']);
+  expect(db.user.findMany).toHaveBeenCalledTimes(1);
+  expect(db.position.findMany).toHaveBeenCalledTimes(1);
+  expect(db.project.findUnique).toHaveBeenCalledTimes(1);
+  expect(db.approvalInstance.findUnique).not.toHaveBeenCalled();
+
+  db.user.findMany.mockClear();
+  db.position.findMany.mockClear();
+  db.project.findUnique.mockClear();
+
+  const overdue = await service.listActiveOverdueCandidates(
+    db as never,
+    0,
+    new Date(Date.now() + 60_000)
+  );
+  expect(overdue).toHaveLength(3);
+  expect(db.user.findMany).toHaveBeenCalledTimes(1);
+  expect(db.position.findMany).toHaveBeenCalledTimes(1);
+  expect(db.project.findUnique).toHaveBeenCalledTimes(1);
+});

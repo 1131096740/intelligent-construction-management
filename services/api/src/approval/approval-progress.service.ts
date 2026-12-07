@@ -35,6 +35,15 @@ const LABELS: Record<string, string> = {
   contract_work_completion: "履约确认审批"
 };
 type Db = Prisma.TransactionClient;
+type ApprovalDirectoryUser = { id: string; name: string; phone: string | null; isActive: boolean };
+interface ApprovalDirectorySnapshot {
+  users: ApprovalDirectoryUser[];
+  byId: Map<string, ApprovalDirectoryUser>;
+  positionKeys: Map<string, RoleKey>;
+  globalRoleKeysByUser: Map<string, RoleKey[]>;
+  projectRoleKeysByProject: Map<string, Promise<Map<string, RoleKey[]>>>;
+  projectById: Map<string, Promise<{ name: string; isActive: boolean } | null>>;
+}
 const ROUND_BOUNDARY_ACTIONS = new Set(["submit", "resubmit", "reject", "return_to_applicant", "withdraw", "terminate", "void", "payer_changed_reapproval"]);
 /** 审批单与签字只取最近一次提交/驳回/退回之后的当前轮，旧轮签字不得补入新轮。 */
 function currentApprovalRoundApprovals<T extends { action: string }>(logs: readonly T[]): T[] {
@@ -64,6 +73,7 @@ export class ApprovalProgressService {
     const items: Awaited<ReturnType<ApprovalProgressService["detail"]>>[] = [];
     let nextCursor = cursor;
     let scanned = 0;
+    let directory: ApprovalDirectorySnapshot | undefined;
     // Page in database order before authorization; continue scanning so unrelated rows never hide later matches.
     for (;;) {
       const rows = await this.prisma.approvalInstance.findMany({
@@ -71,10 +81,12 @@ export class ApprovalProgressService {
         orderBy: { id: "asc" }, take: 100, ...(nextCursor ? { cursor: { id: nextCursor }, skip: 1 } : {})
       });
       if (!rows.length) return { items, nextCursor: null };
+      directory ??= await this.loadDirectorySnapshot(this.prisma);
+      if (!directory.byId.get(actorId)?.isActive) return { items, nextCursor: null };
       for (const instance of rows) {
         nextCursor = instance.id;
         try {
-          const item = await this.detail(instance.id, actorId, viewableOnly);
+          const item = await this.detail(instance.id, actorId, viewableOnly, instance, directory);
           if (!viewableOnly || item.viewerOnly) items.push(item);
         }
         catch (error) { if (!(error instanceof NotFoundException)) throw error; }
@@ -89,11 +101,13 @@ export class ApprovalProgressService {
     return result.items.length > 0;
   }
 
-  async detail(id: string, actorId: string, allowViewer = false) {
+  async detail(id: string, actorId: string, allowViewer = false, loadedRound?: ApprovalInstance, directory?: ApprovalDirectorySnapshot) {
     if (!allowViewer && id.startsWith("independent:") && this.independent) return this.independent.detail(id, actorId);
-    const evidenceId = !allowViewer && this.independent ? await this.independentEvidenceId(id) : null;
+    const needsEvidenceCheck = !allowViewer && Boolean(this.independent) &&
+      (loadedRound === undefined || loadedRound.flowType === "formal_approval_evidence");
+    const evidenceId = needsEvidenceCheck ? await this.independentEvidenceId(id) : null;
     if (evidenceId) return this.independent!.detail(evidenceId, actorId);
-    const context = await this.context(this.prisma, id, actorId, allowViewer);
+    const context = await this.context(this.prisma, id, actorId, allowViewer, loadedRound, directory);
     return this.project(context, actorId);
   }
 
@@ -284,6 +298,7 @@ export class ApprovalProgressService {
   async listActiveOverdueCandidates(db: Db, minElapsedMs: number, now: Date) {
     const candidates: Array<{ dutyKey: string; enteredAt: Date; recipientIds: string[] }> = [];
     let cursor: string | undefined;
+    let directory: ApprovalDirectorySnapshot | undefined;
     for (;;) {
       const rounds = await db.approvalInstance.findMany({
         where: {
@@ -295,10 +310,11 @@ export class ApprovalProgressService {
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
       });
       if (!rounds.length) break;
+      directory ??= await this.loadDirectorySnapshot(db);
       for (const round of rounds) {
         cursor = round.id;
         try {
-          const ctx = await this.context(db, round.id, null, false, round);
+          const ctx = await this.context(db, round.id, null, false, round, directory);
           if (ctx.retiredReminderReason || (ctx.business.projectId && !ctx.project?.isActive)) continue;
           const activeRecipients = ctx.pending.filter(user => user.isActive).map(user => user.id);
           if (!activeRecipients.length) continue;
@@ -355,7 +371,69 @@ export class ApprovalProgressService {
     }));
   }
 
-  private async context(db: Db, id: string, actorId: string | null, allowViewer = false, loadedRound?: ApprovalInstance) {
+  private async loadDirectorySnapshot(db: Db): Promise<ApprovalDirectorySnapshot> {
+    const [users, positions, globalAssignments] = await Promise.all([
+      db.user.findMany({ select: { id: true, name: true, phone: true, isActive: true } }),
+      db.position.findMany({ select: { id: true, key: true } }),
+      db.userPosition.findMany({ where: { projectId: null } })
+    ]);
+    const byId = new Map(users.map(u => [u.id, u]));
+    const positionKeys = new Map(positions.map(p => [p.id, p.key as RoleKey]));
+    const globalRoleKeysByUser = new Map<string, RoleKey[]>();
+    for (const a of globalAssignments) {
+      if (a.projectId) continue;
+      const roleKey = positionKeys.get(a.positionId);
+      if (!roleKey) continue;
+      const list = globalRoleKeysByUser.get(a.userId);
+      if (list) list.push(roleKey);
+      else globalRoleKeysByUser.set(a.userId, [roleKey]);
+    }
+    return {
+      users,
+      byId,
+      positionKeys,
+      globalRoleKeysByUser,
+      projectRoleKeysByProject: new Map(),
+      projectById: new Map()
+    };
+  }
+
+  private loadProjectRoleKeys(db: Db, directory: ApprovalDirectorySnapshot, projectId: string): Promise<Map<string, RoleKey[]>> {
+    const existing = directory.projectRoleKeysByProject.get(projectId);
+    if (existing) return existing;
+    const loaded = Promise.all([
+      db.userPosition.findMany({ where: { projectId } }),
+      db.projectMember.findMany({ where: { projectId } })
+    ]).then(([projectAssignments, members]) => {
+      const byUser = new Map<string, RoleKey[]>();
+      for (const a of projectAssignments) {
+        if (a.projectId !== projectId) continue;
+        const roleKey = directory.positionKeys.get(a.positionId);
+        if (!roleKey) continue;
+        const list = byUser.get(a.userId);
+        if (list) list.push(roleKey);
+        else byUser.set(a.userId, [roleKey]);
+      }
+      for (const m of members) {
+        const list = byUser.get(m.userId);
+        if (list) list.push(m.positionKey as RoleKey);
+        else byUser.set(m.userId, [m.positionKey as RoleKey]);
+      }
+      return byUser;
+    });
+    directory.projectRoleKeysByProject.set(projectId, loaded);
+    return loaded;
+  }
+
+  private loadProject(db: Db, directory: ApprovalDirectorySnapshot, projectId: string): Promise<{ name: string; isActive: boolean } | null> {
+    const existing = directory.projectById.get(projectId);
+    if (existing) return existing;
+    const loaded = db.project.findUnique({ where: { id: projectId }, select: { name: true, isActive: true } });
+    directory.projectById.set(projectId, loaded);
+    return loaded;
+  }
+
+  private async context(db: Db, id: string, actorId: string | null, allowViewer = false, loadedRound?: ApprovalInstance, directory?: ApprovalDirectorySnapshot) {
     const instance = loadedRound ?? await db.approvalInstance.findUnique({ where: { id } });
     if (!instance) throw new NotFoundException("审批流程不存在或无权查看");
     const business = await this.business(db, instance);
@@ -372,28 +450,72 @@ export class ApprovalProgressService {
       instance.status === "in_progress" && "numericProtocolVersion" in business && business.numericProtocolVersion === 2;
     const contractSnapshot = contractRound ? contractRoundSubmissionSnapshot(instance.frozenNodes) : null;
     const contractDutyIndexes = contractSnapshot ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex) : [];
-    const [users, positions, assignments, members, logs, delegations, project] = await Promise.all([
-      db.user.findMany({ select: { id: true, name: true, phone: true, isActive: true } }),
-      db.position.findMany({ select: { id: true, key: true } }),
-      db.userPosition.findMany({ where: { OR: [{ projectId: null }, ...(projectId ? [{ projectId }] : [])] } }),
-      projectId ? db.projectMember.findMany({ where: { projectId } }) : Promise.resolve([]),
-      db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-      db.approvalDelegation.findMany({ where: { enabled: true, startsAt: { lte: new Date() }, endsAt: { gt: new Date() }, OR: [
-        { actionKey: null, resourceType: null, resourceId: null },
-        ...(instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
-        ...(parallelGeneral ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
-        ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
-        ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : [])
-      ] } }),
-      projectId ? db.project.findUnique({ where: { id: projectId }, select: { name: true, isActive: true } }) : Promise.resolve(null)
-    ]);
-    const byId = new Map(users.map(u => [u.id, u]));
+    const delegationQuery = { where: { enabled: true, startsAt: { lte: new Date() }, endsAt: { gt: new Date() }, OR: [
+      { actionKey: null, resourceType: null, resourceId: null },
+      ...(instance.businessType === "spot_procurement_version" && isParallelApprovalRound(instance.frozenNodes) ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE, resourceId: spotApprovalDutyId(instance.id, index)})) : []),
+      ...(parallelGeneral ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex).map(index => ({ actionKey: "general_procurement.approve", resourceType: GENERAL_REQUEST_DUTY_RESOURCE, resourceId: generalRequestDutyId(instance.id, index) })) : []),
+      ...contractDutyIndexes.map(index => ({ actionKey: "contract.approve", resourceType: CONTRACT_PARALLEL_DUTY_RESOURCE, resourceId: contractParallelDutyId(instance.id, index) })),
+      ...(instance.businessType === "fund_execution_case" ? [{ actionKey: "fund_execution_case.approve", resourceType: "fund_execution_case", resourceId: instance.businessId }] : [])
+    ] } };
+    let users: ApprovalDirectoryUser[];
+    let byId: Map<string, ApprovalDirectoryUser>;
+    let globalRoleKeysByUser: Map<string, RoleKey[]>;
+    let projectRoleKeysByUser: Map<string, RoleKey[]>;
+    let logs: Awaited<ReturnType<Db["approvalActionLog"]["findMany"]>>;
+    let delegations: Awaited<ReturnType<Db["approvalDelegation"]["findMany"]>>;
+    let project: { name: string; isActive: boolean } | null;
+    if (directory) {
+      [projectRoleKeysByUser, logs, delegations, project] = await Promise.all([
+        projectId ? this.loadProjectRoleKeys(db, directory, projectId) : Promise.resolve(new Map<string, RoleKey[]>()),
+        db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+        db.approvalDelegation.findMany(delegationQuery),
+        projectId ? this.loadProject(db, directory, projectId) : Promise.resolve(null)
+      ]);
+      users = directory.users;
+      byId = directory.byId;
+      globalRoleKeysByUser = directory.globalRoleKeysByUser;
+    } else {
+      const [loadedUsers, positions, assignments, members, loadedLogs, loadedDelegations, loadedProject] = await Promise.all([
+        db.user.findMany({ select: { id: true, name: true, phone: true, isActive: true } }),
+        db.position.findMany({ select: { id: true, key: true } }),
+        db.userPosition.findMany({ where: { OR: [{ projectId: null }, ...(projectId ? [{ projectId }] : [])] } }),
+        projectId ? db.projectMember.findMany({ where: { projectId } }) : Promise.resolve([]),
+        db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+        db.approvalDelegation.findMany(delegationQuery),
+        projectId ? db.project.findUnique({ where: { id: projectId }, select: { name: true, isActive: true } }) : Promise.resolve(null)
+      ]);
+      users = loadedUsers;
+      byId = new Map(users.map(u => [u.id, u]));
+      const positionKeys = new Map(positions.map(p => [p.id, p.key as RoleKey]));
+      globalRoleKeysByUser = new Map<string, RoleKey[]>();
+      projectRoleKeysByUser = new Map<string, RoleKey[]>();
+      for (const a of assignments) {
+        const roleKey = positionKeys.get(a.positionId);
+        if (!roleKey) continue;
+        if (!a.projectId) {
+          const list = globalRoleKeysByUser.get(a.userId);
+          if (list) list.push(roleKey);
+          else globalRoleKeysByUser.set(a.userId, [roleKey]);
+        } else if (projectId && a.projectId === projectId) {
+          const list = projectRoleKeysByUser.get(a.userId);
+          if (list) list.push(roleKey);
+          else projectRoleKeysByUser.set(a.userId, [roleKey]);
+        }
+      }
+      for (const m of members) {
+        const list = projectRoleKeysByUser.get(m.userId);
+        if (list) list.push(m.positionKey as RoleKey);
+        else projectRoleKeysByUser.set(m.userId, [m.positionKey as RoleKey]);
+      }
+      logs = loadedLogs;
+      delegations = loadedDelegations;
+      project = loadedProject;
+    }
     if (actorId !== null && !byId.get(actorId)?.isActive) throw new NotFoundException("审批流程不存在或无权查看");
     const roles = new Map<string, ApprovalActorRoleScopes>();
-    const positionKeys = new Map(positions.map(p => [p.id, p.key as RoleKey]));
     for (const user of users) roles.set(user.id, {
-      globalRoleKeys: assignments.filter(a => a.userId === user.id && !a.projectId).flatMap(a => positionKeys.get(a.positionId) ? [positionKeys.get(a.positionId)!] : []),
-      projectRoleKeys: [...assignments.filter(a => a.userId === user.id && a.projectId === projectId && projectId).flatMap(a => positionKeys.get(a.positionId) ? [positionKeys.get(a.positionId)!] : []), ...members.filter(m => m.userId === user.id).map(m => m.positionKey as RoleKey)]
+      globalRoleKeys: globalRoleKeysByUser.get(user.id) ?? [],
+      projectRoleKeys: projectRoleKeysByUser.get(user.id) ?? []
     });
     const allRoles = (userId: string) => ["project_expense_request", "spot_procurement_version", "spot_procurement_payment"].includes(instance.businessType) ? resolveEffectiveRoleKeys(roles.get(userId)?.globalRoleKeys ?? [], roles.get(userId)?.projectRoleKeys ?? []) : [...(roles.get(userId)?.globalRoleKeys ?? []), ...(roles.get(userId)?.projectRoleKeys ?? [])];
     const legacyContractParallel = instance.businessType === "contract_version" && isLegacyContractParallelRound(instance.frozenNodes);

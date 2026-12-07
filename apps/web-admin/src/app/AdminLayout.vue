@@ -352,7 +352,7 @@ watch(() => auth.user?.id, () => {
   noticeIndex = null;
   seenNotices.clear();
 }, { flush: "sync" });
-watch(() => [auth.user?.id, route.fullPath], () => {
+watch(() => [auth.user?.id, route.path], () => {
   closeNavigation();
   refreshVisibleWorkItems();
 }, { immediate: true });

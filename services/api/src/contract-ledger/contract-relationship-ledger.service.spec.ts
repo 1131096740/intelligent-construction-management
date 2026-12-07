@@ -208,4 +208,50 @@ describe("跨页面统一签约关系台账", () => {
     });
   });
 
+  it("skips unrelated contract and affiliate tables when listing the receipts section", async () => {
+    const date = new Date("2026-10-18T00:00:00.000Z");
+    const tx = {
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "p", name: "测试项目" }]) },
+      contract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: { findMany: jest.fn().mockResolvedValue([]) },
+      operatingFact: { findMany: jest.fn().mockResolvedValue([]) },
+      upwardReceiptMatch: { findMany: jest.fn().mockResolvedValue([]) },
+      projectUpstreamFundFact: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "receipt-1",
+            projectId: "p",
+            factType: "owner_payment_to_affiliate",
+            description: "业主回款",
+            affiliateNameSnapshot: "施工企业甲",
+            counterpartyName: "业主方",
+            companyEntityId: null,
+            amountCents: 120000n,
+            effectDirection: "increase",
+            occurredAt: date
+          }
+        ])
+      }
+    };
+    const service = new ContractRelationshipLedgerService(
+      { $transaction: async <T>(run: (client: unknown) => Promise<T>) => run(tx) } as never,
+      {
+        visibleProjectIdsInTransaction: async () => ["p"],
+        effectiveRoleKeysByProjectInTransaction: async () => new Map([["p", ["finance_director"]]])
+      } as never
+    );
+
+    const ledger = await service.list("actor", { section: "receipts", asOf: "2026-10-19" });
+    expect(ledger.rows).toHaveLength(1);
+    expect(ledger.rows[0]?.amountCents).toBe("120000");
+    expect(tx.contract.findMany).not.toHaveBeenCalled();
+    expect(tx.projectAffiliateContractFact.findMany).not.toHaveBeenCalled();
+    expect(tx.projectAffiliateCompanyContract.findMany).not.toHaveBeenCalled();
+    expect(tx.projectAffiliateSettlementFact.findMany).not.toHaveBeenCalled();
+    expect(tx.contractVersion.findMany).not.toHaveBeenCalled();
+  });
+
 });

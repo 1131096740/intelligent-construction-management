@@ -57,21 +57,33 @@ export class ContractRelationshipLedgerService {
       }
       if (!projectIds.length) return {...summarizeRelationshipLedger([], section),asOf:businessDate};
       const scope = { projectId: { in: projectIds } };
-      const [projects, contracts, external, upward, internalLinks] = await Promise.all([
-        tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }),
-        tx.contract.findMany({ where: scope, take: MAX_ROWS + 1 }),
-        tx.projectAffiliateContractFact.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
-        tx.projectAffiliateCompanyContract.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
-        tx.projectAffiliateSettlementFact.findMany({ where: { ...scope, status: "confirmed", affiliateCompanyContractId: { not: null } }, select: { contractLedgerId: true }, take: MAX_ROWS + 1 })
-      ]);
+      const projects = await tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } });
+      const [contracts, external, upward, internalLinks] = section === "receipts"
+        ? [[], [], [], []]
+        : await Promise.all([
+            tx.contract.findMany({ where: scope, take: MAX_ROWS + 1 }),
+            tx.projectAffiliateContractFact.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
+            tx.projectAffiliateCompanyContract.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff } }, take: MAX_ROWS + 1 }),
+            tx.projectAffiliateSettlementFact.findMany({ where: { ...scope, status: "confirmed", affiliateCompanyContractId: { not: null } }, select: { contractLedgerId: true }, take: MAX_ROWS + 1 })
+          ]);
       assertBounded(contracts, external, upward, internalLinks);
-      const versions = await tx.contractVersion.findMany({ where: { contractId: { in: contracts.map((c) => c.id) }, effectiveAt: { not: null, lte: cutoff } }, orderBy: { versionNo: "desc" }, take: MAX_ROWS + 1 });
+      const versions = section === "receipts" || !contracts.length
+        ? []
+        : await tx.contractVersion.findMany({ where: { contractId: { in: contracts.map((c) => c.id) }, effectiveAt: { not: null, lte: cutoff } }, orderBy: { versionNo: "desc" }, take: MAX_ROWS + 1 });
       assertBounded(versions);
       const projectNames = new Map(projects.map((p) => [p.id, p.name]));
       const contractById = new Map(contracts.map((c) => [c.id, c]));
       const versionById = new Map(versions.map((v) => [v.id, v]));
       const upwardById = new Map(upward.map((c) => [c.id, c]));
-      const externalByLedger = new Map(external.filter((c) => c.entryKind === "original").map((c) => [c.ledgerId, c]));
+      const externalById = new Map(external.map((c) => [c.id, c]));
+      const externalByLedger = new Map<string, (typeof external)[number]>();
+      const externalFactsByLedger = new Map<string, typeof external>();
+      for (const c of external) {
+        if (c.entryKind === "original") externalByLedger.set(c.ledgerId, c);
+        const list = externalFactsByLedger.get(c.ledgerId);
+        if (list) list.push(c);
+        else externalFactsByLedger.set(c.ledgerId, [c]);
+      }
       const legacyInternal = new Set(internalLinks.map((s) => s.contractLedgerId));
       const involvedCompanies = new Map<string,string>();
       const base = (projectId: string, id: string, relationship: ContractRelationship): ContractRelationshipLedgerRow => ({
@@ -135,7 +147,7 @@ export class ContractRelationshipLedgerService {
           }
         }
         for (const c of externalByLedger.values()) {
-          const facts = external.filter((f) => f.ledgerId === c.ledgerId);
+          const facts = externalFactsByLedger.get(c.ledgerId) ?? [];
           const classification = legacyInternal.has(c.ledgerId) ? "unclassified" : "outside";
           rows.push({ ...base(c.projectId, c.id, classification), reference: c.externalContractReference, name: c.externalContractReference,
             signingParty: c.affiliateNameSnapshot, counterparty: c.counterpartyName,
@@ -143,7 +155,9 @@ export class ContractRelationshipLedgerService {
             occurredAt: c.signedAt.toISOString(), accountingEffect: classification === "unclassified" ? "存在旧对上关联，待核对；不并入下游合计" : "仅合同承诺；结算后确认成本" });
         }
         const upwardRevisions=await upwardAmountRevisions(tx,upward.map(c=>c.id),cutoff);
-        for (const c of upward) {const revision=upwardRevisions.find(r=>r.contractId===c.id);rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
+        const upwardRevisionByContractId = new Map<string, (typeof upwardRevisions)[number]>();
+        for (const r of upwardRevisions) if (!upwardRevisionByContractId.has(r.contractId)) upwardRevisionByContractId.set(r.contractId, r);
+        for (const c of upward) {const revision=upwardRevisionByContractId.get(c.id);rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
           signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
           amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(), accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });}
         const owners = await tx.projectOwnerContract.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff }, OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }] }, take: MAX_ROWS + 1 }); assertBounded(owners);
@@ -156,10 +170,19 @@ export class ContractRelationshipLedgerService {
           tx.projectUpstreamSettlement.findMany({ where: { ...scope, status: "confirmed", OR:[{voidedAt:null},{voidedAt:{gt:cutoff}}] }, take: MAX_ROWS + 1 }),
           readSignedSettlements(tx, actorUserId, projectIds, cutoff)
         ]); assertBounded(settlements, externalSettlements, ownerSettlements, signedSettlements);
-        const settlementFacts=await tx.operatingFact.findMany({where:{...scope,sourceType:"settlement",status:"confirmed",sourceBusinessId:{in:settlements.map(s=>s.id)}}});
-        const archives=await tx.settlementArchiveFile.findMany({where:{settlementId:{in:settlements.map(s=>s.id)},status:"confirmed"},orderBy:{confirmedAt:"asc"}});
+        const settlementIds = settlements.map(s=>s.id);
+        const [settlementFacts, archives] = settlementIds.length
+          ? await Promise.all([
+              tx.operatingFact.findMany({where:{...scope,sourceType:"settlement",status:"confirmed",sourceBusinessId:{in:settlementIds}}}),
+              tx.settlementArchiveFile.findMany({where:{settlementId:{in:settlementIds},status:"confirmed"},orderBy:{confirmedAt:"asc"}})
+            ])
+          : [[], []];
+        const settlementFactByBusinessId = new Map<string, (typeof settlementFacts)[number]>();
+        for (const f of settlementFacts) if (f.sourceBusinessId && !settlementFactByBusinessId.has(f.sourceBusinessId)) settlementFactByBusinessId.set(f.sourceBusinessId, f);
+        const firstArchiveBySettlementId = new Map<string, (typeof archives)[number]>();
+        for (const a of archives) if (!firstArchiveBySettlementId.has(a.settlementId)) firstArchiveBySettlementId.set(a.settlementId, a);
         for (const s of settlements) { const row = normal(s.contractId, s.contractVersionId, s.id); if (row) rows.push({ ...row,
-          reference: s.code, amountCents: s.amountCents.toString(), occurredAt: (settlementFacts.find(f=>f.sourceBusinessId===s.id)?.occurredAt??s.periodEnd??archives.find(a=>a.settlementId===s.id)?.confirmedAt??s.createdAt).toISOString(),
+          reference: s.code, amountCents: s.amountCents.toString(), occurredAt: (settlementFactByBusinessId.get(s.id)?.occurredAt??s.periodEnd??firstArchiveBySettlementId.get(s.id)?.confirmedAt??s.createdAt).toISOString(),
           accountingEffect: "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
         for (const s of externalSettlements) {
           const upper = s.affiliateCompanyContractId ? upwardById.get(s.affiliateCompanyContractId) : null;
@@ -233,11 +256,22 @@ export class ContractRelationshipLedgerService {
           signingParty: s.affiliateNameSnapshot, counterparty: s.counterpartyName, actualPayer: s.affiliateNameSnapshot,
           amountCents: signed(s.amountCents, s.effectDirection), occurredAt: s.paidAt.toISOString(), accountingEffect: "施工企业实际付款及核销；不再次确认成本" });
       } else {
-        const bankReceipts=await tx.operatingFact.findMany({where:{...scope,sourceType:"fund_execution",direction:"inflow",status:"confirmed",occurredAt:{lte:cutoff},impacts:{some:{impactKind:"company_project_funds_increase",direction:"increase"}}},include:{impacts:true},take:MAX_ROWS+1});assertBounded(bankReceipts);
-        const matches=await tx.upwardReceiptMatch.findMany({where:{...scope,status:"confirmed",occurredAt:{lte:cutoff}}});
+        const [bankReceipts, matches, receipts] = await Promise.all([
+          tx.operatingFact.findMany({where:{...scope,sourceType:"fund_execution",direction:"inflow",status:"confirmed",occurredAt:{lte:cutoff},impacts:{some:{impactKind:"company_project_funds_increase",direction:"increase"}}},include:{impacts:true},take:MAX_ROWS+1}),
+          tx.upwardReceiptMatch.findMany({where:{...scope,status:"confirmed",occurredAt:{lte:cutoff}}}),
+          tx.projectUpstreamFundFact.findMany({ where: { ...scope, status: "confirmed", factType: { in: ["owner_payment_to_affiliate", "affiliate_remittance_to_company"] } }, take: MAX_ROWS + 1 })
+        ]);
+        assertBounded(bankReceipts, receipts);
+        const matchesByReceiptFactId = new Map<string, typeof matches>();
+        for (const m of matches) {
+          const list = matchesByReceiptFactId.get(m.receiptFactId);
+          if (list) list.push(m);
+          else matchesByReceiptFactId.set(m.receiptFactId, [m]);
+        }
         for(const bank of bankReceipts){
-          const matched=matches.filter(m=>m.receiptFactId===bank.id).reduce((sum,m)=>sum+(m.originalId?-m.amountCents:m.amountCents),0n);
-          const frozen=matches.find(m=>m.receiptFactId===bank.id)?.frozenSource as {companyName?:string}|undefined;
+          const bankMatches = matchesByReceiptFactId.get(bank.id) ?? [];
+          const matched=bankMatches.reduce((sum,m)=>sum+(m.originalId?-m.amountCents:m.amountCents),0n);
+          const frozen=bankMatches[0]?.frozenSource as {companyName?:string}|undefined;
           const reversalFacts=await tx.operatingFact.findMany({where:{projectId:bank.projectId,sourceType:"fund_execution",occurredAt:{lte:cutoff},impacts:{some:{impactSnapshot:{path:["originalOperatingImpactEntryId"],equals:bank.impacts.find(i=>i.impactKind==="company_project_funds_increase"&&i.direction==="increase")?.id??""}}}},include:{impacts:true}});
           const reversed=reversalFacts.flatMap(f=>f.impacts).filter(i=>i.direction==="decrease").reduce((sum,i)=>sum+requireLegacyOperatingCents(i),0n);
           const available=requireLegacyOperatingCents(bank)-reversed;
@@ -246,7 +280,6 @@ export class ContractRelationshipLedgerService {
             rows.push({...base(bank.projectId,`${bank.id}:${relationship}`,relationship),reference:"银行实际到账",name:"公司项目到账",signingParty:bank.affiliateNameSnapshot??"待核对拨款方",counterparty:frozen?.companyName??"到账账户所属公司",companyEntityId:bank.payeeSubjectId,actualPayer:bank.affiliateNameSnapshot,amountCents:value.toString(),occurredAt:bank.occurredAt.toISOString(),accountingEffect:relationship==="upward"?"原到账已匹配对上应收；不重复确认现金或收入":"原实际到账待匹配；保留资金，不假定合同或确认收入",detailPath:`/资金执行案件?projectId=${encodeURIComponent(bank.projectId)}`});
           }
         }
-        const receipts = await tx.projectUpstreamFundFact.findMany({ where: { ...scope, status: "confirmed", factType: { in: ["owner_payment_to_affiliate", "affiliate_remittance_to_company"] } }, take: MAX_ROWS + 1 }); assertBounded(receipts);
         for (const r of receipts) rows.push({ ...base(r.projectId, r.id, r.factType === "owner_payment_to_affiliate" ? "owner" : "upward"),
           reference: r.description ?? "收款登记", name: "实际到账", signingParty: r.affiliateNameSnapshot,
           counterparty: r.counterpartyName, companyEntityId: r.companyEntityId, actualPayer: r.factType === "owner_payment_to_affiliate" ? r.counterpartyName : r.affiliateNameSnapshot,
@@ -268,10 +301,10 @@ export class ContractRelationshipLedgerService {
         const reviews = await tx.contractEconomicReview.findMany({ where: { ...scope, status: "confirmed", confirmedAt: { lte: cutoff } } });
         for (const row of rows) {
           const version = versionById.get(row.id);
-          const ext = external.find(c => c.id === row.id);
+          const ext = externalById.get(row.id);
           const ref = version ? `contract:${version.contractId}` : ext ? `affiliate:${ext.ledgerId}` : null;
           if (!ref || (row.amountCents === null && row.amountYuan === undefined)) continue;
-          const externalVersion=ext?`${ext.id}:${ext.documentVersion}:${external.filter(a=>a.ledgerId===ext.ledgerId&&a.id!==ext.id&&a.status==="confirmed"&&a.signedAt<=cutoff).map(a=>a.id).sort().join(",")}`:null;
+          const externalVersion=ext?`${ext.id}:${ext.documentVersion}:${(externalFactsByLedger.get(ext.ledgerId) ?? []).filter(a=>a.id!==ext.id&&a.status==="confirmed"&&a.signedAt<=cutoff).map(a=>a.id).sort().join(",")}`:null;
           const applicable=reviews.filter(r=>reviewAppliesToVersion(r,ref,version?`${version.id}:${version.documentContentRevision}`:externalVersion!));
           const excluded = latestEconomicReviews(applicable).reduce((sum,r)=>sum+excludedAmount(r,ref),0n);
           if(excluded > 0n) {
@@ -297,7 +330,8 @@ export class ContractRelationshipLedgerService {
       const companies = [...new Map(rows.filter((r) => r.companyEntityId).map((r) => [r.companyEntityId!, {
         id: r.companyEntityId!, name: r.relationship === "upward" ? r.counterparty : r.signingParty
       }])).values()];
-      for(const [id,name] of involvedCompanies)if(!companies.some(c=>c.id===id))companies.push({id,name});
+      const companyIds = new Set(companies.map(c => c.id));
+      for(const [id,name] of involvedCompanies)if(!companyIds.has(id)){companyIds.add(id);companies.push({id,name});}
       rows = rows.filter((r) => new Date(r.occurredAt) <= cutoff && (!query.relationship || r.relationship === query.relationship) && (!query.companyEntityId || (r.companyEntityId === query.companyEntityId || r.involvedCompanyIds?.includes(query.companyEntityId))));
       rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
       return { ...summarizeRelationshipLedger(rows, section), asOf: businessDate, companies };
