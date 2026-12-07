@@ -105,6 +105,19 @@ function fixture() {
         const found = paymentTermsStages.find(item => item.id === where.id);
         if (found) Object.assign(found, data);
         return found;
+      }),
+      deleteMany: jest.fn(async ({ where }) => {
+        const before = paymentTermsStages.length;
+        for (let index = paymentTermsStages.length - 1; index >= 0; index -= 1) {
+          const item = paymentTermsStages[index]!;
+          if (
+            (!where.paymentTermsVersionId || item.paymentTermsVersionId === where.paymentTermsVersionId) &&
+            (!where.basis || item.basis === where.basis)
+          ) {
+            paymentTermsStages.splice(index, 1);
+          }
+        }
+        return { count: before - paymentTermsStages.length };
       })
     },
     fileObject: {
@@ -569,4 +582,60 @@ it("变更补充协议支持增项、减项、金额不变，校验减项不超�
   expect(unchangedBody.document.html).toContain("变更方向：金额不变");
   expect(unchangedBody.document.html).toContain("本次补充协议不调整合同总金额");
   expect(unchangedBody.document.html).toContain("变更后合同金额：人民币（小写）¥1,200.00元");
+});
+
+it("Stage 1 (#458): 结算类极简新签合同不合成 dummy PaymentTermsStage，保留付款约定原文，且切型后清理旧直付阶段", async () => {
+  for (const contractTypeKey of [
+    "material_purchase",
+    "equipment_rental",
+    "labor_subcontract"
+  ] as const) {
+    const { workbench, documents, submissions, tx, version, paymentTermsVersions, paymentTermsStages } = fixture();
+    await workbench.create(actor, {
+      ...minimal,
+      contractTypeKey,
+      partyB: { name: "结算类乙方" },
+      amountYuan: 500,
+      paymentTermsText: "按月结算后 30 日内支付 80%"
+    });
+    expect(paymentTermsVersions).toHaveLength(1);
+    expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按月结算后 30 日内支付 80%" });
+    expect(paymentTermsStages).toHaveLength(0);
+    expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
+
+    await documents.generate(versionId, actor, {});
+    await workbench.upload(versionId, actor, "counterparty_scan", upload(pdf, "盖章.pdf"));
+    const generated = await documents.generatePdf(versionId, actor);
+    await submissions.submit(versionId, actor, {
+      richBody: true,
+      submissionProtocolVersion: 2,
+      idempotencyKey: randomUUID(),
+      expectedRevision: version.draftRevision,
+      documentContentRevision: generated.revision,
+      documentContentFingerprint: generated.contentSha256
+    });
+    const round = tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot;
+    expect(round.paymentTerms).toMatchObject({
+      originalText: "按月结算后 30 日内支付 80%",
+      stages: []
+    });
+  }
+
+  // Switching an existing generic draft to a settlement contract cleans up the synthesized contract_amount stage.
+  const switched = fixture();
+  await switched.workbench.create(actor, {
+    ...minimal,
+    contractTypeKey: "generic",
+    partyB: { name: "通用乙方" },
+    amountYuan: 300,
+    paymentTermsText: "按约定直付"
+  });
+  expect(switched.paymentTermsStages).toHaveLength(1);
+  expect(switched.paymentTermsStages[0]).toMatchObject({ basis: "contract_amount" });
+
+  await switched.workbench.save(versionId, actor, {
+    form: { contractTypeKey: "material_purchase", paymentTermsText: "按月结算后付款" }
+  });
+  expect(switched.paymentTermsStages).toHaveLength(0);
+  expect(switched.paymentTermsVersions[0]).toMatchObject({ originalText: "按月结算后付款" });
 });

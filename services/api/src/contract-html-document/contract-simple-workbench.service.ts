@@ -660,14 +660,27 @@ export class ContractSimpleWorkbenchService {
       });
     }
     if (!terms || !tx.paymentTermsStage) return;
+    // Stage 1 (#458): stop synthesizing dummy 100% current_settlement stages for
+    // settlement contracts (and text-agreement "other" contracts). Keep the single
+    // contract_amount stage ONLY for legacy "generic_contract" until DB trigger
+    // jg_guard_payment_text_agreement_v1 (currently restricted to contractTypeKey='other')
+    // or contractTypeKey convergence lets generic_contract use text_agreement_v1 directly.
+    if (isSettlementContract || dbContractTypeKey !== "generic_contract") {
+      if (typeof tx.paymentTermsStage.deleteMany === "function") {
+        await tx.paymentTermsStage.deleteMany({
+          where: { paymentTermsVersionId: terms.id, basis: "contract_amount" }
+        });
+      }
+      return;
+    }
     const stageData = {
-      name: isSettlementContract ? "进度结算付款" : "按合同约定付款",
+      name: "按合同约定付款",
       stageType: "progress",
-      basis: isSettlementContract ? "current_settlement" : "contract_amount",
+      basis: "contract_amount",
       ratioBps: 10000,
       fixedAmountCents: null,
-      triggerAnchor: isSettlementContract ? "settlement_effective" : "contract_effective",
-      triggerEvent: isSettlementContract ? "结算生效后按约定付款" : "合同生效后按约定付款",
+      triggerAnchor: "contract_effective",
+      triggerEvent: "合同生效后按约定付款",
       dueDays: 0,
       requiresInvoice: invoiceType !== "none",
       allowsEarlyPayment: false,

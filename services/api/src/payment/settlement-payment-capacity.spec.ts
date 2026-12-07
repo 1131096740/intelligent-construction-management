@@ -2671,4 +2671,123 @@ describe("simple takeover historical paid capacity combinations (P0-6)", () => {
       remainingCents: 100_000n
     });
   });
+
+  it("falls back to 100% immediate settlement payable when paymentTermsStages is empty", () => {
+    const confirmedAt = new Date("2026-06-15T00:00:00.000Z");
+    const capacity = calculateContractCapacity({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-1",
+          status: "effective",
+          amountCents: 250_000n,
+          paidAmountCents: 50_000n,
+          paymentTermsVersionId: "terms-empty"
+        },
+        {
+          id: "settlement-unconfirmed",
+          status: "effective",
+          amountCents: 100_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-empty"
+        }
+      ],
+      paymentTermsStages: [],
+      settlementArchiveFiles: [
+        { settlementId: "settlement-1", confirmedAt }
+      ],
+      paymentRequests: [
+        {
+          settlementId: "settlement-1",
+          sourceType: "settlement",
+          status: "approval_pending",
+          requestedAmountCents: 40_000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n
+        }
+      ]
+    });
+    expect(capacity).toEqual({
+      duePayableCents: 250_000n,
+      occupiedCents: 90_000n,
+      remainingCents: 160_000n
+    });
+
+    // Future confirmation date is not due yet even under the 100% fallback.
+    const notDueYet = calculateContractCapacity({
+      asOf: new Date("2026-06-10T00:00:00.000Z"),
+      settlements: [
+        {
+          id: "settlement-1",
+          status: "effective",
+          amountCents: 250_000n,
+          paidAmountCents: 0n,
+          paymentTermsVersionId: "terms-empty"
+        }
+      ],
+      paymentTermsStages: [],
+      settlementArchiveFiles: [
+        { settlementId: "settlement-1", confirmedAt }
+      ],
+      paymentRequests: []
+    });
+    expect(notDueYet).toEqual({
+      duePayableCents: 0n,
+      occupiedCents: 0n,
+      remainingCents: 0n
+    });
+
+    const preview = settlementPaymentCapacity.buildContractPaymentApplicationPreview({
+      asOf,
+      settlements: [
+        {
+          id: "settlement-1",
+          code: "JS-EMPTY-001",
+          status: "effective",
+          amountCents: 250_000n,
+          paidAmountCents: 50_000n,
+          paymentTermsVersionId: "terms-empty"
+        }
+      ],
+      paymentTermsStages: [],
+      settlementArchiveFiles: [
+        { settlementId: "settlement-1", confirmedAt }
+      ],
+      paymentRequests: []
+    });
+    expect(preview.capacity).toMatchObject({
+      duePayableCents: "250000",
+      occupiedCents: "50000",
+      maxRequestableCents: "200000"
+    });
+    expect(preview.sections).toHaveLength(1);
+    expect(preview.sections[0]).toMatchObject({
+      type: "progress",
+      rows: [
+        expect.objectContaining({
+          settlementId: "settlement-1",
+          stageId: undefined,
+          ratioBps: 10000,
+          dueDays: 0,
+          isDue: true,
+          includableAmountCents: "250000"
+        })
+      ]
+    });
+
+    const allocations = settlementPaymentCapacity.allocateContractDuePaymentExecution({
+      amountCents: 120_000n,
+      sections: preview.sections
+    });
+    expect(allocations).toEqual([
+      expect.objectContaining({
+        settlementId: "settlement-1",
+        paymentTermsVersionId: "terms-empty",
+        stageType: "progress",
+        stageId: null,
+        ratioBps: 10000,
+        amountCents: 120_000n
+      })
+    ]);
+  });
 });

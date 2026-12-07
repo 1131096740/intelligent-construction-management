@@ -1979,7 +1979,7 @@ describe("SettlementService", () => {
     expect(tx.settlementLine.createMany).not.toHaveBeenCalled();
   });
 
-  it("rejects settlement creation when payment terms have no current settlement stage", async () => {
+  it("falls back to 100% payable when payment terms have no current settlement stage", async () => {
     const tx = {
       contractVersion: {
         findMany: jest.fn().mockResolvedValue(settlementCapacityLineage),
@@ -2007,7 +2007,10 @@ describe("SettlementService", () => {
       settlement: {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
-        create: jest.fn()
+        create: jest.fn().mockImplementation(async ({ data }) => ({
+          id: "settlement-fallback-1",
+          ...data
+        }))
       },
       ...settlementQuotaTables()
     };
@@ -2016,15 +2019,26 @@ describe("SettlementService", () => {
     };
     const settlementService = new SettlementService(prisma as never, audit as never);
 
-    await expect(
-      settlementService.create({
-        contractVersionId: "contract-version-1",
-        code: "JS-2026-023",
-        periodLabel: "2026-06",
-        amountCents: "100000"
+    const created = await settlementService.create({
+      contractVersionId: "contract-version-1",
+      code: "JS-2026-023",
+      periodLabel: "2026-06",
+      amountCents: "100000"
+    });
+    expect(created).toMatchObject({
+      id: "settlement-fallback-1",
+      amountCents: "100000",
+      payableAmountCents: "100000"
+    });
+    expect(tx.settlement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          amountCents: 100_000n,
+          payableAmountCents: 100_000n,
+          paymentTermsVersionId: "terms-version-1"
+        })
       })
-    ).rejects.toThrow("合同付款条款缺少结算款阶段");
-    expect(tx.settlement.create).not.toHaveBeenCalled();
+    );
   });
 
   it("rejects settlement lines when their total differs from the backend settlement amount", async () => {

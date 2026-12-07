@@ -217,4 +217,16 @@ describe("SettlementService.prepareDraftDocumentFacts", () => {
       select: { id: true }
     });
   });
+
+  it("falls back to 100% payable when PaymentTermsStage has no current_settlement row", async () => {
+    const { service, tx, draft } = context();
+    tx.paymentTermsStage.findFirst.mockResolvedValueOnce(null);
+
+    await expect(service.prepareDraftDocumentFacts(tx as never, draft as never))
+      .resolves.toEqual(expect.objectContaining({
+        amountCents: 20_000n,
+        payableAmountCents: 20_000n,
+        currentSettlementStage: { id: null, ratioBps: 10000 }
+      }));
+  });
 });

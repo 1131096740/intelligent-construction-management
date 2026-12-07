@@ -469,7 +469,7 @@ export class SettlementService {
     finalCumulativeAmountCents: bigint | null;
     previousEffectiveSettlementCents: bigint;
     payableAmountCents: bigint;
-    currentSettlementStage: { id: string; ratioBps: number | null };
+    currentSettlementStage: { id: string | null; ratioBps: number | null };
     taxFacts: {
       invoiceType: string | null;
       taxMode: string | null;
@@ -620,9 +620,9 @@ export class SettlementService {
       where: { paymentTermsVersionId: terms.id, basis: "current_settlement" },
       orderBy: { createdAt: "asc" }
     });
-    if (!currentSettlementStage) {
-      throw new BadRequestException("合同付款条款缺少结算款阶段");
-    }
+    const effectiveRatioBps = currentSettlementStage
+      ? currentSettlementStage.ratioBps
+      : 10000;
     const contractBills = await tx.contractBill.findMany({
       where: { contractVersionId: draft.contractVersionId }, select: { id: true }
     });
@@ -644,12 +644,17 @@ export class SettlementService {
         : null,
       previousEffectiveSettlementCents,
       payableAmountCents: amountCents > 0n
-        ? this.calculatePayableAmount(amountCents, currentSettlementStage.ratioBps)
+        ? this.calculatePayableAmount(amountCents, effectiveRatioBps)
         : 0n,
-      currentSettlementStage: {
-        id: currentSettlementStage.id,
-        ratioBps: currentSettlementStage.ratioBps
-      },
+      currentSettlementStage: currentSettlementStage
+        ? {
+            id: currentSettlementStage.id,
+            ratioBps: currentSettlementStage.ratioBps
+          }
+        : {
+            id: null,
+            ratioBps: 10000
+          },
       taxFacts: {
         invoiceType: version.invoiceType,
         taxMode: version.taxMode,
@@ -1589,13 +1594,11 @@ export class SettlementService {
       },
       orderBy: { createdAt: "asc" }
     });
-    if (!currentSettlementStage) {
-      throw new BadRequestException(
-        "合同付款条款缺少结算款阶段，不能创建结算。请先补齐结构化付款条款后再办理。"
-      );
-    }
+    const effectiveRatioBps = currentSettlementStage
+      ? currentSettlementStage.ratioBps
+      : 10000;
     const payableAmountCents = settlementAmountCents > 0n
-      ? this.calculatePayableAmount(settlementAmountCents, currentSettlementStage.ratioBps)
+      ? this.calculatePayableAmount(settlementAmountCents, effectiveRatioBps)
       : 0n;
     const finalCumulativeAmountCents = input.isFinal === true
       ? v2Final

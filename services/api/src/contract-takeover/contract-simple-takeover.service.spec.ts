@@ -678,11 +678,13 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         })
       })
     );
-    expect(tx.paymentTermsStage.create).toHaveBeenCalledWith(
+    expect(tx.paymentTermsVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ requiresInvoice: false })
+        data: expect.objectContaining({ status: "effective" })
       })
     );
+    // Stage 1 (#458): settlement contracts do not synthesize a dummy 100% current_settlement PaymentTermsStage.
+    expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
     expect(tx.contractBill.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -719,6 +721,17 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
     expect(txGenericOk.settlement.create).not.toHaveBeenCalled();
     expect(txGenericOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
+    // generic_contract keeps its single contract_amount stage while PG jg_guard_payment_text_agreement_v1 only admits 'other'.
+    expect(txGenericOk.paymentTermsStage.create).toHaveBeenCalledTimes(1);
+    expect(txGenericOk.paymentTermsStage.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          basis: "contract_amount",
+          triggerAnchor: "contract_effective",
+          ratioBps: 10000
+        })
+      })
+    );
     expect(txGenericOk.contractTakeover.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -760,6 +773,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         })
       })
     );
+    expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
     expect(tx.contractTakeoverBalanceAccount.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -781,6 +795,29 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     );
     expect(snap.takeover.historicalSettledYuan).toBe(20000);
     expect(snap.takeover.historicalPaidYuan).toBe(50000);
+  });
+
+  it.each([
+    "material_purchase",
+    "equipment_rental",
+    "labor_subcontract",
+    "professional_subcontract"
+  ] as const)("Stage 1 (#458): %s simple takeover freezes PaymentTermsVersion without creating dummy PaymentTermsStage", async (contractTypeKey) => {
+    const tx = makeApproveTx({
+      contractTypeKey,
+      amountYuan: 100000,
+      historicalSettledYuan: 0,
+      historicalPaidYuan: 0
+    });
+    const { service } = await buildService(tx);
+    await service.approveReview("takeover-1", "director-1");
+
+    expect(tx.paymentTermsVersion.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "effective" })
+      })
+    );
+    expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
   });
 
   it("P0-8: binds controlled businessPartyVersionId and exclusive ContractTakeoverSettlementEvidence on operating-ledger projects", async () => {
