@@ -2,6 +2,7 @@ import { canPerform, resolveEffectiveRoleKeys } from "@jiangkong/shared-domain";
 import type { Contract, ContractVersion, Prisma } from "@prisma/client";
 import type { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import {
   CONTRACT_COUNTERPARTY_SCAN_SLOT, contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix
 } from "../file/contract-rich-body-file";
@@ -84,7 +85,12 @@ export async function readSimpleWorkbenchForm(tx: Tx, contract: Contract, versio
       where: { contractVersionId: version.id }, orderBy: { versionNo: "desc" }, select: { originalText: true }
     })
   ]);
-  return readSimpleForm({ contract, version, parties, paymentText: terms?.originalText });
+  return readSimpleForm({
+    contract,
+    version,
+    parties,
+    paymentText: resolveContractPaymentAgreementText(version, terms) ?? undefined
+  });
 }
 
 export async function readSimpleWorkbenchData(tx: Tx, contract: Contract, version: ContractVersion) {

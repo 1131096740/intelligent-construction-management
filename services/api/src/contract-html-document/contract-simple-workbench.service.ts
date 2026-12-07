@@ -8,6 +8,7 @@ import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractReadService } from "../contract/contract-read.service";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
+import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -609,7 +610,8 @@ export class ContractSimpleWorkbenchService {
         settlementMode,
         settlementModeSource: "rule",
         settlementModeConfirmedByUserId: actor,
-        settlementModeConfirmedAt: new Date()
+        settlementModeConfirmedAt: new Date(),
+        paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
       },
       companySelection
     };

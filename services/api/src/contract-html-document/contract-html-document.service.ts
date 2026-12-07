@@ -7,6 +7,7 @@ import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { ContractReadService } from "../contract/contract-read.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -404,7 +405,7 @@ export class ContractHtmlDocumentService {
     return {
       ...scope, baseVersion, projectName: project?.name ?? "", parties,
       bills: bills.map((bill) => ({ ...bill, rows: byBill.get(bill.id) ?? [] })),
-      paymentText: terms?.originalText ?? "", paymentStages
+      paymentText: resolveContractPaymentAgreementText(scope.version, terms) ?? "", paymentStages
     };
   }
 

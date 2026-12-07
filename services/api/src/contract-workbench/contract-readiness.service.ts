@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import { assertContractBillDerivedUnitPrices } from "../contract-bill/contract-bill-totals";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 
 export interface ContractReadinessResult {
   blocking: ContractReadinessIssue[];
@@ -627,7 +628,11 @@ export class ContractReadinessService {
           select: { id: true }
         })
       : [];
-    if (!paymentTerms || (!paymentTerms.originalText.trim() && !paymentStages.length)) {
+    const paymentAgreementText = resolveContractPaymentAgreementText(
+      version as { paymentAgreementText?: string | null },
+      paymentTerms
+    );
+    if (!paymentTerms || (!paymentAgreementText && !paymentStages.length)) {
       blocking.push({
         key: "payment_terms.missing",
         section: "payment",
