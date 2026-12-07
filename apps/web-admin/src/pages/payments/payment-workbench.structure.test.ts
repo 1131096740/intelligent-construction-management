@@ -25,8 +25,8 @@ describe("payment workbench structure", () => {
     expect(ledger).not.toContain("createForm");
   });
 
-  it("uses TDesign selections for the project, contract, source and settlement chain", () => {
-    expect(workbench.match(/<t-select/g)).toHaveLength(5);
+  it("uses TDesign selections for the project, contract, source and settlement chain without a legacy stage picker", () => {
+    expect(workbench.match(/<t-select/g)).toHaveLength(4);
     expect(workbench).toContain('v-model="createForm.projectId"');
     expect(workbench).toContain('@change="loadPaymentContracts"');
     expect(workbench).toContain('v-model="createForm.contractOptionValue"');
@@ -34,6 +34,10 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain('v-model="createForm.sourceType"');
     expect(workbench).toContain('v-model="createForm.settlementOptionValue"');
     expect(workbench).not.toContain("<select");
+    expect(workbench).not.toContain('v-model="createForm.paymentTermsStageId"');
+    expect(workbench).not.toContain("冻结付款阶段");
+    expect(workbench).not.toContain("请选择合同已冻结的付款阶段");
+    expect(workbench).not.toContain("contract_advance");
   });
 
   it("makes the contract-specific payment route explicit and only exposes valid sources", () => {
@@ -47,14 +51,11 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain('"unselected" | "generic_direct" | "settlement_required" | "unsupported"');
     expect(workbench).toContain("当前合同类型尚未明确，不能判断合法付款来源");
     expect(workbench).not.toContain("!contract.canCreateSettlement && contract.canCreatePayment");
-    expect(workbench).toContain("availablePaymentStages");
     expect(workbench).toContain("已生效付款条款");
-    expect(workbench).toContain('v-model="createForm.paymentTermsStageId"');
-    expect(workbench).toContain("请选择合同已冻结的付款阶段");
-    expect(workbench).toContain('createForm.paymentTermsStageId = ""');
-    expect(workbench).toContain("selectedPaymentStage.value?.maxRequestableCents");
-    expect(workbench).toContain("selectedPaymentStage.value.requiresInvoice");
-    expect(workbench).toContain("toGenericDirectCapacityItems(preview, selectedPaymentStage.value)");
+    expect(workbench).toContain("resolveDefaultDirectPaymentStage");
+    expect(workbench).toContain("resolvedDirectStage.value?.maxRequestableCents");
+    expect(workbench).toContain("resolvedDirectStage.value.requiresInvoice");
+    expect(workbench).toContain("toGenericDirectCapacityItems(preview, resolvedDirectStage.value)");
   });
 
   it("uses the server-selected latest confirmed signed settlement as a legal payment basis", () => {

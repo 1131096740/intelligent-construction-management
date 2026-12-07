@@ -154,21 +154,6 @@
           </p>
         </div>
 
-        <label
-          v-if="contractPaymentRoute === 'generic_direct' && createForm.sourceType === 'contract_due' &&
-            (!selectedContract?.canApplyContractDirectPayment || visibleContractPaymentPreview?.paymentMode === 'generic_contract_stage')"
-          class="create-field create-field--wide"
-        >
-          <span>冻结付款阶段 <b aria-hidden="true">*</b></span>
-          <t-select
-            v-model="createForm.paymentTermsStageId"
-            placeholder="请选择合同已冻结的付款阶段"
-            :options="availablePaymentStageOptions"
-            :disabled="!visibleContractPaymentPreview || availablePaymentStageOptions.length === 0"
-          />
-          <small>{{ paymentStageHint }}</small>
-        </label>
-
         <h3 id="payment-request-fields" class="create-grid__section-heading">申请信息</h3>
 
         <template v-if="textAgreement">
@@ -237,17 +222,15 @@
       </div>
 
       <div
-        v-if="visibleContractPaymentPreview"
+        v-if="visibleContractPaymentPreview && contractPaymentRoute === 'generic_direct'"
         class="application-preview"
       >
         <section
-          v-if="contractPaymentRoute === 'generic_direct'"
           class="direct-payment-basis"
           aria-label="合同直接付款依据"
         >
           <div>
             <strong>已生效付款条款</strong>
-            <span v-if="!textAgreement">{{ effectivePaymentTermsVersionLabel }}</span>
           </div>
           <template v-if="textAgreement">
             <p>{{ textAgreement.agreementText }}</p>
@@ -255,21 +238,12 @@
               合同总价未确定，无法计算余额。请按实际付款事项填写金额和依据。
             </p>
           </template>
-          <div v-else class="direct-payment-stages">
-            <t-tag
-              v-for="stage in availablePaymentStages"
-              :key="stage.paymentTermsStageId"
-              variant="outline"
-            >
-              {{ stage.name }} · {{ stage.disabledReason || `可申请 ${formatCents(stage.maxRequestableCents)}` }}
-            </t-tag>
-            <span v-if="availablePaymentStages.length === 0">当前条款没有可执行付款阶段</span>
-          </div>
-          <p v-if="!textAgreement">付款阶段来自归档生效的合同条款，申请人不能临时编造或修改。</p>
+          <p v-else>
+            {{ resolvedDirectStage?.disabledReason || "按已生效合同付款约定直接申请，提交时会核对合同可用额度。" }}
+          </p>
         </section>
 
         <div
-          v-if="contractPaymentRoute === 'generic_direct'"
           class="capacity-explanation"
           aria-label="合同直接付款金额关系"
         >
@@ -283,54 +257,6 @@
             <b>{{ item.value }}</b>
           </div>
         </div>
-
-        <div
-          v-else
-          class="advance-deduction-strip"
-        >
-          <span>预付款已付 {{ formatCents(visibleContractPaymentPreview.advanceDeduction.paidAdvanceCents) }}</span>
-          <span>本次应扣回 {{ formatCents(visibleContractPaymentPreview.advanceDeduction.currentDeductionCents) }}</span>
-          <span>剩余待扣回 {{ formatCents(visibleContractPaymentPreview.advanceDeduction.remainingAdvanceToDeductCents) }}</span>
-        </div>
-
-        <div
-          v-if="contractPaymentRoute !== 'generic_direct'"
-          class="capacity-explanation"
-        >
-          <span class="capacity-explanation__title">金额关系</span>
-          <div
-            v-for="item in contractPaymentCapacityExplanation"
-            :key="item.label"
-            class="capacity-explanation-item"
-          >
-            <strong>{{ item.label }}</strong>
-            <b>{{ item.value }}</b>
-          </div>
-        </div>
-
-        <template v-if="contractPaymentRoute !== 'generic_direct'">
-          <section
-            v-for="section in contractPaymentPreviewSections"
-            :key="section.type"
-            class="preview-section"
-          >
-            <div class="preview-section-head">
-              <strong>{{ section.title }}</strong>
-              <span>{{ section.rows.length }} 行</span>
-            </div>
-            <div class="preview-table-wrap">
-              <t-table
-                row-key="id"
-                size="small"
-                table-layout="fixed"
-                :columns="paymentApplicationPreviewColumns"
-                :data="section.rows"
-                :row-class-name="previewRowClassName"
-                empty="暂无可计算明细"
-              />
-            </div>
-          </section>
-        </template>
       </div>
     </section>
 
@@ -408,17 +334,12 @@ import {
   toContractSelectOptions,
   toSettlementSelectOptions
 } from "../contracts/contract-business-options.config";
-import type {
-  PaymentApplicationPreviewRow,
-  PaymentCreateSourceType
-} from "./payment-list.config";
+import type { PaymentCreateSourceType } from "./payment-list.config";
 import {
   canShowContractPaymentApplicationPreview,
-  paymentApplicationPreviewColumns,
-  paymentApplicationPreviewRowClassName,
   paymentCreateSourceOptions,
+  resolveDefaultDirectPaymentStage,
   toGenericDirectCapacityItems,
-  toPaymentApplicationPreviewRows,
   toPaymentCapacityExplanationItems
 } from "./payment-list.config";
 
@@ -496,15 +417,9 @@ const isAffiliatePayment = computed(() => selectedContract.value?.paymentSubject
 const availablePaymentSourceOptions = computed(() => {
   if (["unselected", "unsupported"].includes(contractPaymentRoute.value)) return [];
   const allowed = contractPaymentRoute.value === "generic_direct"
-    ? new Set<PaymentCreateSourceType>(selectedContract.value?.canApplyContractDirectPayment
-      ? ["contract_due"] : ["contract_due", "contract_advance"])
-    : new Set<PaymentCreateSourceType>(["settlement", "signed_settlement", "contract_advance"]);
-  return paymentCreateSourceOptions
-    .filter((option) => allowed.has(option.value) &&
-      (option.value !== "contract_advance" || !isAffiliatePayment.value))
-    .map((option) => option.value === "contract_due"
-      ? { ...option, label: "按冻结付款条款直接付款" }
-      : option);
+    ? new Set<PaymentCreateSourceType>(["contract_due"])
+    : new Set<PaymentCreateSourceType>(["signed_settlement", "settlement"]);
+  return paymentCreateSourceOptions.filter((option) => allowed.has(option.value));
 });
 const paymentSourceSelectOptions = computed(() => {
   if (availablePaymentSourceOptions.value.length > 0) {
@@ -531,7 +446,7 @@ const contractPaymentRouteDescription = computed(() =>
       ? "当前合同类型尚未明确，不能判断合法付款来源。请先由合同部核对合同类型。"
       : isAffiliatePayment.value
         ? "施工企业付款从已生效结算发起。"
-        : "需要结算的合同从已生效结算发起付款；合同预付款仍按已生效条款办理。"
+        : "需要结算的合同从已生效结算发起付款。"
 );
 const paymentSourceHint = computed(() => {
   if (!selectedContract.value) return "请先选择合同，系统将按合同类型限定付款来源。";
@@ -539,10 +454,10 @@ const paymentSourceHint = computed(() => {
     return "请先由合同部明确合同类型，再发起付款申请。";
   }
   return contractPaymentRoute.value === "generic_direct"
-    ? "只能依据已生效合同版本和冻结付款条款办理。"
+    ? "只能依据已生效合同版本和合同付款约定办理。"
     : isAffiliatePayment.value
       ? "请选择已生效结算。"
-      : "普通进度款须选择已生效结算；预付款保留既有合法入口。";
+      : "请选择已签结算或已生效结算。";
 });
 const selectedContractHint = computed(() => {
   const contract = selectedContract.value;
@@ -550,9 +465,7 @@ const selectedContractHint = computed(() => {
   if (contract.paymentUnavailableReason) return contract.paymentUnavailableReason;
   return contractPaymentRoute.value === "generic_direct"
     ? "可按该合同已生效的付款约定申请。"
-    : isAffiliatePayment.value
-      ? "请从该合同已生效的结算发起付款。"
-      : "请选择已生效结算；预付款按合同冻结条款办理。";
+    : "请从该合同已生效的结算发起付款。";
 });
 const selectedSettlementHint = computed(() => {
   const settlement = selectedSettlement.value;
@@ -571,41 +484,8 @@ const visibleContractPaymentPreview = computed(() =>
   showContractPaymentPreview.value ? contractPaymentPreview.value : null
 );
 const textAgreement = computed(() => visibleContractPaymentPreview.value?.textAgreement ?? null);
-const availablePaymentStages = computed(() =>
-  visibleContractPaymentPreview.value?.availableStages ?? []
-);
-const availablePaymentStageOptions = computed(() =>
-  availablePaymentStages.value.map((stage) => ({
-    label: `${stage.name} · 可申请 ${formatCents(stage.maxRequestableCents)}`,
-    value: stage.paymentTermsStageId,
-    disabled: Boolean(stage.disabledReason),
-    hint: stage.disabledReason ?? "来自已生效合同付款条款"
-  }))
-);
-const selectedPaymentStage = computed(() =>
-  availablePaymentStages.value.find(
-    (stage) => stage.paymentTermsStageId === createForm.paymentTermsStageId
-  ) ?? null
-);
-const paymentStageHint = computed(() => {
-  if (!visibleContractPaymentPreview.value) return "请先校验可付款额度，读取合同已冻结阶段。";
-  if (!availablePaymentStages.value.length) return "当前合同没有可执行付款阶段，请先办理合同变更。";
-  return selectedPaymentStage.value
-    ? `已选择：${selectedPaymentStage.value.name}`
-    : "请选择本次付款对应的冻结阶段。";
-});
-const effectivePaymentTermsVersionLabel = computed(() => {
-  if (!visibleContractPaymentPreview.value) return "等待校验合同付款事实";
-  return "来自合同归档时冻结的付款条款";
-});
-const contractPaymentPreviewSections = computed(() =>
-  visibleContractPaymentPreview.value
-    ? visibleContractPaymentPreview.value.sections.map((section) => ({
-        type: section.type,
-        title: section.title,
-        rows: toPaymentApplicationPreviewRows(section)
-      }))
-    : []
+const resolvedDirectStage = computed(() =>
+  resolveDefaultDirectPaymentStage(visibleContractPaymentPreview.value)
 );
 const contractPaymentCapacityExplanation = computed(() =>
   visibleContractPaymentPreview.value
@@ -615,7 +495,7 @@ const contractPaymentCapacityExplanation = computed(() =>
 const genericDirectCapacityItems = computed(() => {
   const preview = visibleContractPaymentPreview.value;
   if (!preview) return [];
-  return toGenericDirectCapacityItems(preview, selectedPaymentStage.value);
+  return toGenericDirectCapacityItems(preview, resolvedDirectStage.value);
 });
 const messageTitle = computed(() => {
   if (messageState.value === "error") return "付款申请暂时无法继续";
@@ -649,7 +529,7 @@ const submitDisabledReason = computed(() => {
   if (!selectedContract.value) return "请选择可付款合同。";
   if (!createForm.code.trim()) return "请填写付款编号。";
   if (contractPaymentRoute.value === "generic_direct" && createForm.sourceType === "settlement") {
-    return "通用合同不办理结算，请按已冻结付款条款直接申请。";
+    return "通用合同不办理结算，请按合同付款约定直接申请。";
   }
   if (contractPaymentRoute.value === "settlement_required" && createForm.sourceType === "contract_due") {
     return "该合同类型必须从已生效结算发起付款。";
@@ -658,15 +538,15 @@ const submitDisabledReason = computed(() => {
     contractPaymentRoute.value === "generic_direct" &&
     createForm.sourceType === "contract_due" &&
     visibleContractPaymentPreview.value &&
-    !textAgreement.value && !selectedPaymentStage.value
+    !textAgreement.value && !resolvedDirectStage.value
   ) {
-    return "请选择合同已冻结的付款阶段。";
+    return "当前合同暂无可用直接付款约定，请先核对合同条款。";
   }
   if (textAgreement.value && (!createForm.paymentMatter.trim() || !createForm.amountCalculationExplanation.trim())) {
     return "请填写付款事项和金额计算说明。";
   }
-  if (selectedPaymentStage.value?.disabledReason) {
-    return selectedPaymentStage.value.disabledReason;
+  if (resolvedDirectStage.value?.disabledReason) {
+    return resolvedDirectStage.value.disabledReason;
   }
   if (createForm.sourceType === "settlement" && !selectedSettlement.value) return "请选择可付款结算单。";
   if (createForm.sourceType === "signed_settlement") {
@@ -691,20 +571,14 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
   const preview = visibleContractPaymentPreview.value;
   const settlement = selectedSettlement.value;
   const sourceText = paymentSourceText();
-  const dueStages = contractPaymentRoute.value === "generic_direct"
-    ? selectedPaymentStage.value?.name ?? ""
-    : preview?.sections
-    .filter((section) => section.rows.some((row) => row.isDue))
-    .map((section) => section.title)
-    .join("、");
   const invoiceRequirements = [...new Set(
     preview?.sections.flatMap((section) => section.rows.map((row) => row.invoiceRequirement).filter(Boolean)) ?? []
   )].join("、");
   const directStageCapacity = contractPaymentRoute.value === "generic_direct"
-    ? selectedPaymentStage.value?.maxRequestableCents
+    ? resolvedDirectStage.value?.maxRequestableCents
     : undefined;
-  const directStageInvoiceRequirement = contractPaymentRoute.value === "generic_direct" && selectedPaymentStage.value
-    ? selectedPaymentStage.value.requiresInvoice ? "需提供发票" : "不要求发票"
+  const directStageInvoiceRequirement = contractPaymentRoute.value === "generic_direct" && resolvedDirectStage.value
+    ? resolvedDirectStage.value.requiresInvoice ? "需提供发票" : "不要求发票"
     : "";
   const signedCapacity = createForm.sourceType === "signed_settlement"
     ? signedSettlementBasis.value?.downstreamCapacity ?? null
@@ -720,7 +594,7 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
       { label: "付款依据", value: textAgreement.value.agreementText },
       { label: "付款事项", value: createForm.paymentMatter },
       { label: "金额计算说明", value: createForm.amountCalculationExplanation }
-    ] : [{ label: "付款阶段", value: dueStages || paymentSourceLabel(createForm.sourceType) }]),
+    ] : [{ label: "付款方式", value: paymentSourceLabel(createForm.sourceType) }]),
     {
       label: "可申请额度",
       value: directStageCapacity
@@ -804,10 +678,6 @@ function paymentSourceText() {
   return `${contract.contractNo} · ${paymentSourceLabel(createForm.sourceType)}`;
 }
 
-function previewRowClassName(params: { row: PaymentApplicationPreviewRow }) {
-  return paymentApplicationPreviewRowClassName(params.row);
-}
-
 async function loadContractPaymentPreview() {
   previewBusy.value = true;
   createForm.paymentTermsStageId = "";
@@ -826,6 +696,12 @@ async function loadContractPaymentPreview() {
     }
     contractPaymentPreview.value = preview;
     previewContractVersionId.value = contractVersionId;
+    // Stage 2 (issue 458): silently resolve the single historical stage for pre-Stage-1B
+    // generic_contract rows without exposing any stage-picker UI.
+    createForm.paymentTermsStageId =
+      preview.paymentMode === "generic_contract_stage"
+        ? (resolveDefaultDirectPaymentStage(preview)?.paymentTermsStageId ?? "")
+        : "";
   } catch (error) {
     contractPaymentPreview.value = null;
     previewContractVersionId.value = "";
@@ -1177,12 +1053,6 @@ onMounted(() => {
   color: var(--jg-color-text-secondary);
 }
 
-.direct-payment-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs);
-}
-
 .preview-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1210,19 +1080,6 @@ onMounted(() => {
 
 .create-panel {
   padding: var(--jg-space-lg);
-}
-
-.advance-deduction-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-xs) var(--jg-space-xl);
-  padding: var(--jg-space-sm) 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.advance-deduction-strip span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
 }
 
 .capacity-explanation {
@@ -1268,45 +1125,6 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.preview-section {
-  min-width: 0;
-  overflow: hidden;
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
-
-.preview-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  min-height: var(--jg-layout-table-row-height);
-  padding: 0 var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  background: var(--jg-color-bg-muted);
-}
-
-.preview-section-head strong,
-.preview-section-head span {
-  font-size: var(--jg-font-size-meta);
-}
-
-.preview-section-head span {
-  color: var(--jg-color-text-tertiary);
-}
-
-.preview-table-wrap {
-  min-width: 0;
-  overflow-x: auto;
-}
-
-.preview-table-wrap :deep(.t-table th),
-.preview-table-wrap :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
 .create-actions {
   display: flex;
   align-items: center;
@@ -1330,11 +1148,6 @@ onMounted(() => {
 .create-actions span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-}
-
-:deep(.preview-row-not-due td) {
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-tertiary);
 }
 
 :deep(.t-button:focus-visible),

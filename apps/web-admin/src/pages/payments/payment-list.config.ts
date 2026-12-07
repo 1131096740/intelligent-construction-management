@@ -137,10 +137,9 @@ export const paymentSummaryItems: PaymentSummaryItem[] = [
 ];
 
 export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
-  { value: "contract_due", label: "合同累计结算付款" },
-  { value: "settlement", label: "单张结算付款" },
+  { value: "contract_due", label: "按合同付款约定直接付款" },
   { value: "signed_settlement", label: "已签结算最近确认一期" },
-  { value: "contract_advance", label: "合同预付款" }
+  { value: "settlement", label: "单张结算付款" }
 ];
 
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
@@ -293,11 +292,23 @@ export function toPaymentCapacityExplanationItems(
   }));
 }
 
+export function resolveDefaultDirectPaymentStage(
+  preview: ContractPaymentApplicationPreviewReadModel | null
+): ContractPaymentStageOptionReadModel | null {
+  if (!preview || preview.paymentMode !== "generic_contract_stage") {
+    return null;
+  }
+  return (
+    preview.availableStages.find((stage) => !stage.disabledReason) ??
+    preview.availableStages[0] ??
+    null
+  );
+}
+
 export function toGenericDirectCapacityItems(
   preview: ContractPaymentApplicationPreviewReadModel,
   stage: ContractPaymentStageOptionReadModel | null
 ): GenericDirectCapacityItem[] {
-  const stageMissing = "请选择付款阶段";
   return [
     {
       label: "合同金额",
@@ -312,16 +323,10 @@ export function toGenericDirectCapacityItems(
       value: formatPaymentCents(preview.genericContractCapacity.contractRemainingCents)
     },
     {
-      label: "阶段约定额度",
-      value: stage ? formatPaymentCents(stage.payableCents) : stageMissing
-    },
-    {
-      label: "本阶段已占用",
-      value: stage ? formatPaymentCents(stage.occupiedCents) : stageMissing
-    },
-    {
       label: "本次最多可申请",
-      value: stage ? formatPaymentCents(stage.maxRequestableCents) : stageMissing
+      value: stage
+        ? formatPaymentCents(stage.maxRequestableCents)
+        : formatPaymentCents(preview.genericContractCapacity.contractRemainingCents)
     }
   ];
 }
