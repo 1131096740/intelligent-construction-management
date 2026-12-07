@@ -34,13 +34,13 @@
           />
         </t-tabs>
         <div
-          v-if="isWorkItemView"
+          v-if="isWorkItemView && hasAnyFilter"
           class="list-heading"
         >
           <h2 class="sr-only">
             审批事项
           </h2>
-          <span class="filter-count">共 {{ filteredItems.length }} 项</span>
+          <span class="filter-count">已筛选 {{ filteredItems.length }} 项</span>
         </div>
       </div>
 
@@ -160,14 +160,22 @@
                   v-if="item.amountText"
                   class="item-amount"
                 >{{ item.amountText }}</strong>
-                <span
+                <t-tag
                   v-if="item.overdue"
-                  class="badge overdue"
-                >逾期</span>
-                <span
+                  size="small"
+                  theme="danger"
+                  variant="light"
+                >
+                  逾期
+                </t-tag>
+                <t-tag
                   v-if="parallelCompletionText(item)"
-                  class="badge parallel"
-                >{{ parallelCompletionText(item) }}</span>
+                  size="small"
+                  theme="primary"
+                  variant="light"
+                >
+                  {{ parallelCompletionText(item) }}
+                </t-tag>
               </div>
               <p>{{ approvalStatusLabel(item.businessStatus) }} · {{ item.currentNode }}</p>
             </div>

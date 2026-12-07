@@ -235,11 +235,13 @@
                 方向
               </t-button>
               <t-button
-                variant="outline"
+                :theme="confirmingClear ? 'danger' : 'default'"
+                :variant="confirmingClear ? 'base' : 'outline'"
+                :aria-label="confirmingClear ? '确认重写签名' : '重写'"
                 :disabled="!hasInk || preparing"
-                @click="clear"
+                @click="requestClear"
               >
-                重写
+                {{ confirmingClear ? '确认重写' : '重写' }}
               </t-button>
               <t-button
                 theme="primary"
@@ -279,9 +281,11 @@ const visible = ref(false);
 const portrait = ref(false);
 const showDirectionGuide = ref(false);
 const hasInk = ref(false);
+const confirmingClear = ref(false);
 const preparing = ref(false);
 const localError = ref("");
 const draftUrl = ref("");
+let clearConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 let draftFile: File | null = null;
 let activePointer: number | null = null;
 let lastPoint: { x: number; y: number } | null = null;
@@ -407,6 +411,7 @@ function point(event: PointerEvent) {
 
 function startStroke(event: PointerEvent) {
   if (!canvasReady || props.busy || preparing.value || activePointer !== null || event.isPrimary === false || event.button > 0) return;
+  cancelClearConfirmation();
   localError.value = "";
   activePointer = event.pointerId;
   try { canvas.value?.setPointerCapture(event.pointerId); } catch { /* 合成指针或旧 WebKit 仍可在画布内书写。 */ }
@@ -435,7 +440,29 @@ function endStroke() {
   lastPoint = null;
 }
 
+function cancelClearConfirmation() {
+  confirmingClear.value = false;
+  if (clearConfirmTimer !== null) {
+    clearTimeout(clearConfirmTimer);
+    clearConfirmTimer = null;
+  }
+}
+
+function requestClear() {
+  if (!hasInk.value || preparing.value) return;
+  if (!confirmingClear.value) {
+    confirmingClear.value = true;
+    clearConfirmTimer = setTimeout(() => {
+      confirmingClear.value = false;
+      clearConfirmTimer = null;
+    }, 4000);
+    return;
+  }
+  clear();
+}
+
 function clear() {
+  cancelClearConfirmation();
   endStroke();
   if (canvas.value) context().clearRect(0, 0, canvas.value.width, canvas.value.height);
   hasInk.value = false;
@@ -497,6 +524,7 @@ function save() {
 
 function close() {
   if (props.busy || preparing.value) return;
+  cancelClearConfirmation();
   visible.value = false;
   endStroke();
   observer?.disconnect();
@@ -522,6 +550,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  cancelClearConfirmation();
   observer?.disconnect();
   orientation?.removeEventListener("change", updateOrientation);
   releasePreview();
@@ -562,7 +591,7 @@ onBeforeUnmount(() => {
 .jg-signature-editor__actions { display: flex; justify-content: flex-end; gap: var(--jg-space-sm); flex-shrink: 0; }
 .jg-signature-editor__actions--writing { flex-direction: column; justify-content: flex-start; align-items: stretch; min-height: 0; }
 .jg-signature-editor__actions--writing > .t-button { width: 100%; min-height: calc(var(--jg-layout-control-height) + var(--jg-space-md)); }
-.jg-signature-editor__actions--writing > .t-button:nth-last-child(2) { margin-top: auto; }
+.jg-signature-editor__actions--writing > .t-button:last-child { margin-top: auto; }
 .jg-signature-editor__error { position: absolute; bottom: var(--jg-space-sm); left: var(--jg-space-sm); right: var(--jg-space-sm); }
 .jg-signature-editor__preview-layout { display: grid; place-items: center; flex: 1; min-height: 0; overflow: auto; }
 .jg-signature-editor__preview-space { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; place-items: center; gap: var(--jg-space-sm); box-sizing: border-box; width: min(100%, 640px); height: min(100%, 200px); min-height: 0; border: var(--jg-border-width-base) dashed var(--jg-color-border); border-radius: var(--jg-radius-md); padding: var(--jg-space-md); }

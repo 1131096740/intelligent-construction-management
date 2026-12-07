@@ -6,12 +6,26 @@ export interface BusinessStatusSummaryItem {
   tone?: BusinessSummaryTone;
 }
 
+const ZERO_SUMMARY_VALUE_PATTERN = /^(?:¥\s*)?0+(?:\.0+)?(?:\s*(?:元|条|项|个|笔|份|次))?$/u;
+
+export function isZeroSummaryValue(value: string): boolean {
+  return ZERO_SUMMARY_VALUE_PATTERN.test(value.trim());
+}
+
 export function normalizeBusinessStatusSummaryItems(
   items: readonly BusinessStatusSummaryItem[]
 ): BusinessStatusSummaryItem[] {
-  return items.map((item) => ({
-    label: item.label.trim(),
-    value: item.value.trim() || "-",
-    tone: item.tone ?? "default"
-  }));
+  return items.map((item) => {
+    const value = item.value.trim() || "-";
+    const rawTone = item.tone ?? "default";
+    const tone: BusinessSummaryTone =
+      isZeroSummaryValue(value) && (rawTone === "warning" || rawTone === "danger" || rawTone === "primary")
+        ? "default"
+        : rawTone;
+    return {
+      label: item.label.trim(),
+      value,
+      tone
+    };
+  });
 }

@@ -5,9 +5,12 @@ import {
   auditLedgerColumns,
   auditRequiredActions,
   auditSummaryItems,
+  emptyAuditLogClientFilters,
   emptyFileDownloadAuditFilters,
   fileDownloadAuditColumns,
+  filterAuditLogRows,
   filterFileDownloadAuditRows,
+  type AuditLogRow,
   type FileDownloadAuditRow
 } from "./audit-log.config";
 
@@ -116,6 +119,45 @@ describe("audit log page configuration", () => {
     expect(pageSource).toContain("splitBeijingDateTime");
     expect(pageSource).toContain("北京时间 (UTC+8)");
     expect(pageSource).toContain("原始 UTC");
+  });
+
+  it("filters recent audit logs on the client by action, business type, and keyword", () => {
+    const rows: AuditLogRow[] = [
+      {
+        id: "r1",
+        occurredAt: "2026-12-06T08:00:00.000Z",
+        actor: "冯会计",
+        action: "登录",
+        actionTone: "primary",
+        businessType: "会话",
+        businessTarget: "13900000001",
+        ipAddress: "10.0.0.1",
+        resultRisk: "正常",
+        riskTone: "success",
+        trace: "密码登录成功"
+      },
+      {
+        id: "r2",
+        occurredAt: "2026-12-06T09:00:00.000Z",
+        actor: "张总监",
+        action: "审批通过",
+        actionTone: "success",
+        businessType: "付款申请",
+        businessTarget: "FK-2026-001",
+        ipAddress: "10.0.0.2",
+        resultRisk: "敏感",
+        riskTone: "warning",
+        trace: "批准付款申请"
+      }
+    ];
+    expect(
+      filterAuditLogRows(rows, {
+        ...emptyAuditLogClientFilters(),
+        action: "审批通过",
+        businessType: "付款申请",
+        keyword: "FK-2026-001"
+      }).map((row) => row.id)
+    ).toEqual(["r2"]);
   });
 });
 
