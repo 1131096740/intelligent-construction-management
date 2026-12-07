@@ -379,8 +379,14 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
 
 .filter-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: var(--jg-space-sm);
+}
+
+.filter-bar :deep(.t-select__wrap),
+.filter-bar :deep(.t-date-picker) {
+  width: 100%;
+  min-width: 0;
 }
 
 .filter-bar label {

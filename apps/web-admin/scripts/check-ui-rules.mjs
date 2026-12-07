@@ -375,6 +375,59 @@ export function findBusinessLanguageViolations(filePath, source) {
   );
 }
 
+const gridOverflowGovernedSelectors = new Map([
+  ["src/pages/settings/SettingsPage.vue", [".settings-pane"]],
+  [
+    "src/pages/projects/ProjectOperatingOverviewPage.vue",
+    [".project-operating-page", ".receipt-panel", ".executive-panel", ".project-entry-panel"]
+  ],
+  [
+    "src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+    [".affiliate-ledger", ".affiliate-ledger__form"]
+  ],
+  ["src/pages/contract-templates/LayoutTemplateEditorPage.vue", [".layout-editor"]],
+  ["src/pages/contracts/ContractTakeoverPage.vue", [".takeover-page"]]
+]);
+
+export function findGridOverflowRuleViolations(
+  filePath,
+  source,
+  selectors = gridOverflowGovernedSelectors.get(relativePath(filePath))
+) {
+  const relative = relativePath(filePath);
+  if (!selectors?.length) return [];
+
+  const style = source.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+  const violations = [];
+  const blockPattern = /([^{}@]+)\{([^{}]+)\}/g;
+  const selectorBodies = new Map();
+  let match;
+
+  while ((match = blockPattern.exec(style)) !== null) {
+    const rawSelectors = match[1]
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const body = match[2];
+    for (const selector of rawSelectors) {
+      selectorBodies.set(selector, `${selectorBodies.get(selector) ?? ""}\n${body}`);
+    }
+  }
+
+  for (const selector of selectors) {
+    const body = selectorBodies.get(selector) ?? "";
+    if (!/display\s*:\s*grid\b/i.test(body)) continue;
+    if (!/grid-template-columns\s*:[^;]*minmax\(\s*0\s*,/i.test(body)) {
+      violations.push({
+        file: relative,
+        message: `宽表/多段 Grid 容器 ${selector} 必须显式声明 grid-template-columns: minmax(0, 1fr) 防止横向撑爆`
+      });
+    }
+  }
+
+  return violations;
+}
+
 const runtimeInjectedDesignTokens = new Set([
   "--jg-visible-top",
   "--jg-visible-height"
@@ -501,6 +554,14 @@ function runSelfTest() {
     "<style>.x { color: var(--jg-color-text-secondary); height: var(--jg-visible-height, 100dvh); }</style>",
     sampleDefinedTokens
   );
+  const gridOverflowBad = findGridOverflowRuleViolations(
+    path.join(ROOT, "src/pages/settings/SettingsPage.vue"),
+    "<style>.settings-pane { display: grid; gap: 16px; }</style>"
+  );
+  const gridOverflowOk = findGridOverflowRuleViolations(
+    path.join(ROOT, "src/pages/settings/SettingsPage.vue"),
+    "<style>.settings-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }</style>"
+  );
 
   if (
     bad.length < 2 ||
@@ -518,7 +579,10 @@ function runSelfTest() {
     !nativeConfirmationBad.some((violation) => violation.message.includes("原生 prompt")) ||
     undefinedTokenBad.length !== 1 ||
     !undefinedTokenBad[0].message.includes("--jg-text-secondary") ||
-    undefinedTokenOk.length !== 0
+    undefinedTokenOk.length !== 0 ||
+    gridOverflowBad.length !== 1 ||
+    !gridOverflowBad[0].message.includes(".settings-pane") ||
+    gridOverflowOk.length !== 0
   ) {
     console.error("UI 和业务语言规则自检失败");
     process.exit(1);
@@ -544,6 +608,9 @@ function main() {
   const uiViolations = styleAndTemplateFiles.flatMap((filePath) =>
     findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
   );
+  const gridOverflowViolations = styleAndTemplateFiles.flatMap((filePath) =>
+    findGridOverflowRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
+  );
   const undefinedTokenViolations = listSourceFiles(sourceDir, /\.(vue|css|ts)$/).flatMap((filePath) =>
     findUndefinedDesignTokenViolations(filePath, fs.readFileSync(filePath, "utf8"), definedTokens)
   );
@@ -555,6 +622,7 @@ function main() {
   );
   const violations = [
     ...uiViolations,
+    ...gridOverflowViolations,
     ...undefinedTokenViolations,
     ...nativeConfirmationViolations,
     ...businessLanguageViolations
