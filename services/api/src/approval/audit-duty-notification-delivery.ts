@@ -1,6 +1,6 @@
 import { ConflictException } from "@nestjs/common";
 import type { ApprovalDutySmsIntent } from "./approval-duty-sms-intent";
-import type { ApprovalSmsRoute } from "./approval-sms-template-routing";
+import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { Prisma, type AuditLog, type PrismaClient } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { ApprovalSmsService } from "./approval-sms.service";
@@ -12,6 +12,25 @@ export function auditDutyNoticeId(kind: string, ...identity: string[]) {
 export type AuditDutySmsMessage = { phone: string; intent: ApprovalDutySmsIntent; smsRoute?: ApprovalSmsRoute };
 export type DutyDispatchMessage = AuditDutySmsMessage | { phone: string; intent?: never; smsRoute?: ApprovalSmsRoute };
 type PrepareNoticeAudit = (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) => Promise<void>;
+
+async function resolveDefaultAuditDutyRoute(
+  tx: Prisma.TransactionClient,
+  kind: string,
+  intent: AuditLog
+): Promise<ApprovalSmsRoute> {
+  const data = intent.metadata as Prisma.JsonObject | null;
+  const templateKind = data?.duty === "correction" || data?.phase === "correction" || data?.stage === "correction"
+    ? ("rejected" as const)
+    : ("duty" as const);
+  if (kind === "approval_transition_duty_notification" && intent.businessId) {
+    const round = await tx.approvalInstance.findUnique({
+      where: { id: intent.businessId },
+      select: { businessType: true }
+    });
+    return { domain: resolveSmsDomainFromBusinessType(round?.businessType), kind: templateKind };
+  }
+  return { domain: resolveSmsDomainFromBusinessType(kind), kind: templateKind };
+}
 
 export async function dispatchAuditDutyNotices(
   prisma: PrismaClient,
@@ -50,7 +69,9 @@ export async function dispatchAuditDutyNotices(
         await record(tx, terminalId, "cancelled");
         return null;
       }
-      return (await record(tx, claimId, "dispatch_claimed")).count === 1 ? current : null;
+      const smsRoute = current.smsRoute ?? (current.intent ? undefined : await resolveDefaultAuditDutyRoute(tx, kind, intent));
+      const claimed = (await record(tx, claimId, "dispatch_claimed")).count === 1;
+      return claimed ? { ...current, ...(smsRoute ? { smsRoute } : {}) } : null;
     });
     if (!message) continue;
     const result = await (

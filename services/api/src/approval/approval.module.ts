@@ -1,5 +1,6 @@
 import { ApprovalTransitionNotificationService } from "./approval-transition-notification.service";
 import { IndependentRejectionNotificationService } from "./independent-rejection-notification.service";
+import { OverdueDutySmsService } from "./overdue-duty-sms.service";
 import { GeneralProcurementRequestNotificationModule } from "../general-procurement/general-procurement-request-notification.module";
 import { ApprovalRuleAssignmentsController } from "./approval-rule-assignments.controller";
 import { ApprovalRuleAssignmentsService } from "./approval-rule-assignments.service";
@@ -24,7 +25,7 @@ import { ApprovalSmsService } from "./approval-sms.service";
 @Module({
   imports: [GeneralProcurementRequestNotificationModule, AuditModule, AuthModule, FileModule, SpotProcurementAccessModule],
   controllers: [ApprovalRuleAssignmentsController, ApprovalDelegationController, ApprovalFormController, ApprovalProgressController],
-  providers: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, ApprovalRuleAssignmentsService, SpotProcurementApprovalNotificationService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ProjectVisibilityService, ApprovalProgressService, ApprovalSmsService, IndependentApprovalProgressService, SpotProcurementPilotService],
-  exports: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, SpotProcurementApprovalNotificationService, ApprovalSmsService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ApprovalProgressService, IndependentApprovalProgressService, SpotProcurementPilotService]
+  providers: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, OverdueDutySmsService, ApprovalRuleAssignmentsService, SpotProcurementApprovalNotificationService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ProjectVisibilityService, ApprovalProgressService, ApprovalSmsService, IndependentApprovalProgressService, SpotProcurementPilotService],
+  exports: [ApprovalTransitionNotificationService, IndependentRejectionNotificationService, OverdueDutySmsService, SpotProcurementApprovalNotificationService, ApprovalSmsService, ApprovalFreezeService, ApprovalDelegationService, ApprovalFormService, ApprovalProgressService, IndependentApprovalProgressService, SpotProcurementPilotService]
 })
 export class ApprovalModule {}
