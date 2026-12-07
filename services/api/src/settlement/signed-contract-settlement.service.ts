@@ -218,7 +218,13 @@ export class SignedContractSettlementService {
         `;
         if (!result?.submitted) throw new ServiceUnavailableException(unavailable);
         if (this.notifications) {
-          const directors = await loadEffectiveProjectApprovalAssignments(tx, projectId, ["contract_director"]);
+          const directors = await loadEffectiveProjectApprovalAssignments(
+            tx,
+            projectId,
+            ["contract_director"],
+            undefined,
+            false
+          );
           await this.notifications.queueDuty(tx, {
             domain: "settlement",
             reviewKind: "signed_settlement",

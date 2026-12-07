@@ -243,8 +243,9 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy {
       }
 
       return { skipped: false, date: clock.date, sentCount, recipientOutcomes };
-    } catch {
-      this.logger.warn("超期待办自动催办短信扫描暂未完成，稍后将在窗口内重新检查");
+    } catch (error) {
+      const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : error instanceof Error ? error.name : "unknown";
+      this.logger.warn(`超期待办自动催办短信扫描暂未完成（${code}），稍后将在窗口内重新检查`);
       return { skipped: false, date: clock.date, sentCount: 0, recipientOutcomes: [] };
     } finally {
       this.running = false;
@@ -275,7 +276,13 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy {
         select: { isActive: true }
       });
       if (!project?.isActive) continue;
-      const directors = await loadEffectiveProjectApprovalAssignments(this.prisma, settlement.projectId, ["contract_director"]);
+      const directors = await loadEffectiveProjectApprovalAssignments(
+        this.prisma,
+        settlement.projectId,
+        ["contract_director"],
+        undefined,
+        false
+      );
       const recipientIds = [...new Set(directors.filter(row => row.userIsActive).map(row => row.userId))];
       if (recipientIds.length) {
         results.push({
