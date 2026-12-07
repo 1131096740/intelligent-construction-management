@@ -1,9 +1,17 @@
 <template>
   <t-button
     v-if="available"
+    class="approval-document-download"
+    theme="primary"
     variant="outline"
     @click="open"
   >
+    <template #icon>
+      <JgNavIcon
+        name="download"
+        :size="15"
+      />
+    </template>
     {{ incomplete ? "下载当前审批单 PDF（审批中）" : "下载审批单 PDF" }}
   </t-button>
   <t-dialog
@@ -38,6 +46,7 @@
 </template>
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import JgNavIcon from "../JgNavIcon.vue";
 import { approvalDocumentCapability } from "../../api/approval-forms.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
 const props = defineProps<{ businessType: string; businessId: string; approvalInstanceId?: string | null; refreshKey?: unknown }>();

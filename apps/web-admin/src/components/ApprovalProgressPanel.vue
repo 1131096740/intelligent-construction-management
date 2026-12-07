@@ -167,35 +167,44 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
     >
       <header class="approval-progress__flow-head">
         <h3>{{ flow.title }} · {{ flow.businessCode }}</h3>
-        <t-popconfirm
-          v-if="!flow.viewerOnly"
-          placement="bottom-right"
-          :confirm-btn="{ content: '发送短信', disabled: !selectedRecipients(flow).length || sending }"
-          @confirm="remind(flow)"
-        >
-          <template #content>
-            <div class="approval-progress__remind-content">
-              <p v-if="selectedRecipients(flow).length">向{{ names(selectedRecipients(flow)) }}发送审批催办短信？</p>
-              <p v-else>请选择催办对象</p>
-              <t-checkbox-group
-                v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
-                :value="selectedRecipients(flow).map(user => user.id)"
-                :options="eligibleRecipients(flow).map(user => ({label: user.name, value: user.id}))"
-                :disabled="sending"
-                aria-label="选择催办对象"
-                @change="selectRecipients(flow, $event)"
-              />
-            </div>
-          </template>
-          <t-button
-            theme="primary"
-            variant="outline"
-            :disabled="!flow.canRemind || !eligibleRecipients(flow).length || sending"
-            :loading="sending"
+        <div class="approval-progress__flow-actions">
+          <ApprovalDocumentDownload
+            v-if="flow.businessType && flow.businessId"
+            :business-type="flow.businessType"
+            :business-id="flow.businessId"
+            :approval-instance-id="flow.businessType === 'expense_claim' ? flow.id : undefined"
+            :refresh-key="`${flow.id}:${flow.status}`"
+          />
+          <t-popconfirm
+            v-if="!flow.viewerOnly"
+            placement="bottom-right"
+            :confirm-btn="{ content: '发送短信', disabled: !selectedRecipients(flow).length || sending }"
+            @confirm="remind(flow)"
           >
-            短信催办
-          </t-button>
-        </t-popconfirm>
+            <template #content>
+              <div class="approval-progress__remind-content">
+                <p v-if="selectedRecipients(flow).length">向{{ names(selectedRecipients(flow)) }}发送审批催办短信？</p>
+                <p v-else>请选择催办对象</p>
+                <t-checkbox-group
+                  v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
+                  :value="selectedRecipients(flow).map(user => user.id)"
+                  :options="eligibleRecipients(flow).map(user => ({label: user.name, value: user.id}))"
+                  :disabled="sending"
+                  aria-label="选择催办对象"
+                  @change="selectRecipients(flow, $event)"
+                />
+              </div>
+            </template>
+            <t-button
+              theme="primary"
+              variant="outline"
+              :disabled="!flow.canRemind || !eligibleRecipients(flow).length || sending"
+              :loading="sending"
+            >
+              短信催办
+            </t-button>
+          </t-popconfirm>
+        </div>
         <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">
           {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}）</span>
         </p>
@@ -316,17 +325,6 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         :business-id="flow.id"
         label="退回修改短信"
       />
-      <div
-        v-if="flow.businessType && flow.businessId"
-        class="approval-progress__document"
-      >
-        <ApprovalDocumentDownload
-          :business-type="flow.businessType"
-          :business-id="flow.businessId"
-          :approval-instance-id="flow.businessType === 'expense_claim' ? flow.id : undefined"
-          :refresh-key="`${flow.id}:${flow.status}`"
-        />
-      </div>
       <details
         v-if="flow.history.length"
         open
@@ -384,6 +382,12 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   margin-block: var(--jg-space-md);
 }
 .approval-progress__flow-head h3 { margin: 0; }
+.approval-progress__flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
 .approval-progress__remind-content { max-inline-size: min(20rem, 70vw); }
 .approval-progress__remind-content p { margin: 0 0 var(--jg-space-sm); }
 .approval-progress__remind-content :deep(.t-checkbox-group) { display: grid; gap: var(--jg-space-xs); }
@@ -427,7 +431,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   background: var(--jg-color-bg-brand-soft);
 }
 .approval-progress__nodes--diagram li > p { color: var(--jg-color-text-secondary); }
-.approval-progress__node-status { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); }
+.approval-progress__node-status { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); white-space: nowrap; }
 [data-status="处理中"] .approval-progress__node-status { color: var(--jg-color-brand); }
 [data-status="已提交"] .approval-progress__node-status,
 [data-status="已通过"] .approval-progress__node-status {
@@ -521,6 +525,26 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;
 }
+.approval-progress__nodes--parallel > li > small,
+.approval-progress__nodes--parallel > li > :deep(.duty-sms-status) {
+  grid-column: 1 / -1;
+}
+.approval-progress__nodes--parallel > li > :deep(.duty-sms-status) {
+  margin-top: var(--jg-space-xs);
+  padding-top: var(--jg-space-xs);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.approval-progress__nodes--parallel > li > :deep(.duty-sms-status strong) {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
+}
+.approval-progress__nodes--parallel > li > :deep(.duty-sms-status .t-button--variant-text) {
+  padding-inline: 0;
+  height: auto;
+}
 .approval-progress__nodes--parallel > li[data-status="已通过"] .approval-progress__node-status { background: var(--jg-color-bg-success-soft); }
 .approval-progress__nodes--parallel > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
 .approval-progress__nodes--parallel > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
@@ -570,7 +594,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   }
   .approval-progress__map--row .approval-progress__nodes--parallel::before { inset-block-start: var(--approval-connector-offset); }
   .approval-progress__map--row .approval-progress__nodes--parallel::after { inset-block-end: var(--approval-connector-offset); }
-  .approval-progress__map--row .approval-progress__nodes--parallel > li { padding: var(--jg-space-md); }
+  .approval-progress__map--row .approval-progress__nodes--parallel > li { padding: var(--jg-space-md); align-content: start; }
   .approval-progress__map--row .approval-progress__nodes--parallel > li::before,
   .approval-progress__map--row .approval-progress__nodes--parallel > li::after {
     position: absolute;
@@ -626,7 +650,6 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   }
 }
 .approval-progress small { color: var(--jg-color-text-secondary); }
-.approval-progress__document { display: grid; gap: var(--jg-space-xs); align-items: start; }
 .approval-progress details { margin-top: var(--jg-space-md); }
 .approval-progress ul { padding-left: var(--jg-space-lg); }
 </style>

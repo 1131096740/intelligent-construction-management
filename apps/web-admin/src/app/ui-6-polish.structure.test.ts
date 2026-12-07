@@ -44,7 +44,8 @@ describe("高 ROI P2 质感抛光、手写签名防误触与审计前端分页�
     expect(audit).toContain("原始 UTC");
 
     const footer = readSrc("components/SiteFilingFooter.vue");
-    expect(footer).toContain(":global(.admin-shell) .site-filing-footer");
+    expect(footer).toContain(":global(.admin-shell .site-filing-footer)");
+    expect(footer).not.toMatch(/:global\(\.admin-shell\)\s+\./);
     expect(footer).toContain("滇ICP备2026013686号-1");
     expect(footer).toContain("滇公网安备53011102001651号");
   });

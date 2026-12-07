@@ -70,16 +70,16 @@
   text-decoration: underline;
 }
 
-:global(.admin-shell) .site-filing-footer {
+:global(.admin-shell .site-filing-footer) {
   padding: var(--jg-space-xs) var(--jg-space-md);
   font-size: var(--jg-font-size-mini);
 }
 
-:global(.admin-shell) .site-filing-links {
+:global(.admin-shell .site-filing-links) {
   gap: var(--jg-space-xs) var(--jg-space-md);
 }
 
-:global(.admin-shell) .site-filing-icon {
+:global(.admin-shell .site-filing-icon) {
   width: 14px;
   height: 16px;
 }
