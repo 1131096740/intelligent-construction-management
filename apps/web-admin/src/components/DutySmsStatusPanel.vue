@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatUnknownApiError } from "../api/error-message";
 import { fetchDutySms, retryDutySms, type DutySmsDomain, type DutySmsStatus } from "../api/duty-sms.api";
 
-const props = defineProps<{ domain: DutySmsDomain; businessId: string; expectedApprovalInstanceId?: string; dutyKey?: string; label?: string }>();
+const props = defineProps<{
+  domain: DutySmsDomain;
+  businessId: string;
+  expectedApprovalInstanceId?: string;
+  dutyKey?: string;
+  label?: string;
+  onlyOnError?: boolean;
+}>();
 const notice = ref<DutySmsStatus | null>(null);
+const revealed = ref(false);
 const busy = ref(false);
 const message = ref("");
 let generation = 0;
@@ -16,10 +24,23 @@ const labels = {
   cancelled: "已取消"
 };
 
+function isAbnormal(status: DutySmsStatus["status"]) {
+  return status === "failed" || status === "unknown";
+}
+
+const visible = computed(() => {
+  if (!notice.value) return false;
+  if (!props.onlyOnError) return true;
+  return revealed.value || isAbnormal(notice.value.status);
+});
+
 async function refresh() {
   const request = ++generation;
   const next = await fetchDutySms(props.domain, props.businessId, props.dutyKey, props.expectedApprovalInstanceId).catch(() => null);
-  if (request === generation) notice.value = next;
+  if (request === generation) {
+    notice.value = next;
+    if (next && isAbnormal(next.status)) revealed.value = true;
+  }
 }
 
 async function retry() {
@@ -29,7 +50,10 @@ async function retry() {
   message.value = "";
   try {
     const next = await retryDutySms(props.domain, props.businessId, notice.value.attemptId, props.expectedApprovalInstanceId, props.dutyKey);
-    if (request === generation) notice.value = next;
+    if (request === generation) {
+      notice.value = next;
+      revealed.value = true;
+    }
   } catch (error) {
     if (request === generation) message.value = formatUnknownApiError(error, "重试申请未能确认，请刷新状态");
   } finally {
@@ -39,6 +63,7 @@ async function retry() {
 
 watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, props.dutyKey], () => {
   notice.value = null;
+  revealed.value = false;
   message.value = "";
   void refresh();
 }, { immediate: true });
@@ -46,7 +71,7 @@ watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, p
 
 <template>
   <section
-    v-if="notice"
+    v-if="visible && notice"
     class="duty-sms-status"
     :aria-label="label ?? '待办短信'"
   >

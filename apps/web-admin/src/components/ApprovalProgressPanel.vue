@@ -295,12 +295,14 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
               :expected-approval-instance-id="flow.id"
               :duty-key="String(index)"
               :label="`${node.name}待办短信`"
+              only-on-error
             />
             <DutySmsStatusPanel
               v-if="transitionSmsTypes.has(flow.businessType) && index === flow.currentNodeIndex && isOwnPendingDuty(flow, node)"
               domain="approval-progress"
               :business-id="flow.id"
               :label="`${node.name}待办短信`"
+              only-on-error
             />
           </li>
         </ol>
@@ -318,12 +320,14 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
         :business-id="flow.businessId"
         :expected-approval-instance-id="flow.id"
         label="退回修改短信"
+        only-on-error
       />
       <DutySmsStatusPanel
         v-if="transitionSmsTypes.has(flow.businessType) && isOwnCorrection(flow)"
         domain="approval-progress"
         :business-id="flow.id"
         label="退回修改短信"
+        only-on-error
       />
       <details
         v-if="flow.history.length"
