@@ -96,7 +96,7 @@ jobs:
           if has_match '^packages/shared-domain/'; then shared=true; fi
           if has_match '^services/api/prisma/'; then prisma=true; fi
           if has_match '^(\.github/|scripts/|docs/product/manifests/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then ci=true; fi
-          if [ "$ci" = true ] || has_match '^services/api/src/(contract-html-document|contract-template|database|approval|approval-form|expense-claim|spot-procurement)/'; then
+          if [ "$ci" = true ] || [ "$shared" = true ] || has_match '^services/api/src/(contract-html-document|contract-template|database|approval|approval-form|expense-claim|spot-procurement)/'; then
             api_needs_browser=true
           fi
 
