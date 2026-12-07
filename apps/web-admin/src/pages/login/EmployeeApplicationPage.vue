@@ -137,7 +137,7 @@ async function changePasswordWithCapability() {
 
 .application-facts dt,
 .application-facts dd span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 

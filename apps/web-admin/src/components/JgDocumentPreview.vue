@@ -117,7 +117,7 @@ function requestPreview() {
 .jg-document-preview__actions, .jg-document-preview__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .jg-document-preview__actions { flex-shrink: 0; }
 .jg-document-preview__versions { min-width: 0; max-width: 100%; overflow-x: auto; white-space: nowrap; }
-.jg-document-preview__meta { padding: var(--jg-space-sm) var(--jg-space-md); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-secondary); }
+.jg-document-preview__meta { padding: var(--jg-space-sm) var(--jg-space-md); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-muted); }
 .jg-document-preview__meta > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .jg-document-preview__meta small { flex-basis: 100%; }
 .jg-document-preview__frame { box-sizing: border-box; width: 100%; min-height: min(640px, 70dvh); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-page); }

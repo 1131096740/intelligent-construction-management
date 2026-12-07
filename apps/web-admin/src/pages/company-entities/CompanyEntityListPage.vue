@@ -294,7 +294,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 
 .company-rules-toggle summary {
   cursor: pointer;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   list-style: none;
   padding: 4px 10px;
   border: 1px solid var(--jg-border);
@@ -313,7 +313,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   border: 1px solid var(--jg-border);
   border-radius: 4px;
   background: var(--jg-bg-panel);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -330,7 +330,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 
 .company-tabs-count {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -352,7 +352,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   margin: 0;
   padding: 24px 16px;
   text-align: center;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .company-cards {
@@ -404,7 +404,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 
 .company-card dt,
 .company-card dd { display: inline; margin: 0; }
-.company-card dt { margin-right: 8px; color: var(--jg-text-secondary); }
+.company-card dt { margin-right: 8px; color: var(--jg-color-text-secondary); }
 
 @media (max-width: 720px) {
   .company-tabs-count { display: none; }

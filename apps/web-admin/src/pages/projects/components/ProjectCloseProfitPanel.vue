@@ -703,9 +703,9 @@ function basisText(value: unknown) {
   display: grid;
   gap: 16px;
   padding: 20px;
-  border: 1px solid var(--jg-border-color);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-lg);
-  background: var(--jg-surface-primary);
+  background: var(--jg-color-bg-surface);
 }
 
 .panel-head,
@@ -729,7 +729,7 @@ function basisText(value: unknown) {
 .stage-title p,
 .stage-note,
 .snapshot-time {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .profit-summary {
@@ -743,11 +743,11 @@ function basisText(value: unknown) {
   gap: 6px;
   padding: 14px;
   border-radius: var(--jg-radius-md);
-  background: var(--jg-surface-secondary);
+  background: var(--jg-color-bg-muted);
 }
 
 .profit-summary span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .basis-field {
@@ -761,11 +761,11 @@ function basisText(value: unknown) {
 .temporary-distribution-editor select {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--jg-border-color);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-sm);
   padding: 10px 12px;
-  background: var(--jg-surface-primary);
-  color: var(--jg-text-primary);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-text-primary);
 }
 
 .stage-list {
@@ -781,7 +781,7 @@ function basisText(value: unknown) {
   grid-template-columns: 36px minmax(0, 1fr);
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--jg-border-color);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
 }
 
@@ -799,7 +799,7 @@ function basisText(value: unknown) {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--jg-surface-secondary);
+  background: var(--jg-color-bg-muted);
   font-weight: 700;
 }
 
@@ -815,7 +815,7 @@ function basisText(value: unknown) {
 
 .projection-drilldown {
   padding: 12px 14px;
-  border: 1px solid var(--jg-border-color);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
 }
 
@@ -840,13 +840,13 @@ function basisText(value: unknown) {
   gap: 4px;
   padding: 10px;
   border-radius: var(--jg-radius-md);
-  background: var(--jg-surface-secondary);
+  background: var(--jg-color-bg-muted);
 }
 
 .projection-drilldown dt,
 .professional-proof-section span,
 .close-history-section span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .projection-drilldown dd,
@@ -876,7 +876,7 @@ function basisText(value: unknown) {
 .history-impact-section li {
   padding: 12px;
   border-radius: var(--jg-radius-md);
-  background: var(--jg-surface-secondary);
+  background: var(--jg-color-bg-muted);
 }
 
 .stage-status {
@@ -892,7 +892,7 @@ function basisText(value: unknown) {
 
 .distribution-section {
   padding-top: 16px;
-  border-top: 1px solid var(--jg-border-color);
+  border-top: 1px solid var(--jg-color-border);
 }
 
 .distribution-editor {
@@ -935,7 +935,7 @@ function basisText(value: unknown) {
 .distribution-table-wrap th,
 .distribution-table-wrap td {
   padding: 10px;
-  border-bottom: 1px solid var(--jg-border-color);
+  border-bottom: 1px solid var(--jg-color-border);
   text-align: left;
   white-space: nowrap;
 }
@@ -943,7 +943,7 @@ function basisText(value: unknown) {
 .loading-state {
   padding: 24px;
   text-align: center;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 @media (max-width: 768px) {
@@ -980,7 +980,7 @@ function basisText(value: unknown) {
   .distribution-table-wrap tr {
     margin-bottom: 10px;
     padding: 10px;
-    border: 1px solid var(--jg-border-color);
+    border: 1px solid var(--jg-color-border);
     border-radius: var(--jg-radius-md);
   }
 }

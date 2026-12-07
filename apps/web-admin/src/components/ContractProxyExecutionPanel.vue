@@ -253,6 +253,6 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
   </section>
 </template>
 <style scoped>
-.proxy-panel { margin-block:var(--jg-space-4,16px); }
-.proxy-panel__row { padding:var(--jg-space-3,12px); border-bottom:1px solid var(--jg-border); overflow-wrap:anywhere; }
+.proxy-panel { margin-block:var(--jg-space-lg,16px); }
+.proxy-panel__row { padding:var(--jg-space-md,12px); border-bottom:1px solid var(--jg-border); overflow-wrap:anywhere; }
 </style>

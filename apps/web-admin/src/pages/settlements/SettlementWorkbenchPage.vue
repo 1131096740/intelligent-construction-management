@@ -3664,7 +3664,7 @@ onBeforeUnmount(() => {
 }
 
 .workflow-steps li.current > span {
-  color: var(--jg-color-white);
+  color: var(--jg-color-text-inverse);
   background: var(--jg-brand);
   border-color: var(--jg-brand);
 }

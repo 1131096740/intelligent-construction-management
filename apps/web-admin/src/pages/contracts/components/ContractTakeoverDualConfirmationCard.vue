@@ -109,7 +109,7 @@ defineEmits<{
 .confirmation-grid section,
 .card-head > div {
   display: grid;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
 }
 
 .card-head {
@@ -118,26 +118,26 @@ defineEmits<{
 
 .card-head span,
 .confirmation-grid section > span {
-  color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .confirmation-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .confirmation-grid section {
-  padding: var(--jg-space-3);
-  border: 1px solid var(--jg-border-color);
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
 }
 
 @media (max-width: 720px) {

@@ -762,31 +762,31 @@ function errorMessage(error: unknown, fallback: string) {
 
 <style scoped>
 .affiliate-company-contract {
-  margin-block-end: var(--jg-space-4);
+  margin-block-end: var(--jg-space-lg);
 }
 
 .affiliate-company-contract__header {
   display: flex;
-  gap: var(--jg-space-4);
+  gap: var(--jg-space-lg);
   align-items: flex-start;
   justify-content: space-between;
-  margin-block-end: var(--jg-space-4);
+  margin-block-end: var(--jg-space-lg);
 }
 
 .affiliate-company-contract__header h2 {
   margin: 0;
-  color: var(--jg-text-primary);
-  font-size: var(--jg-font-title);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .affiliate-company-contract__header p {
-  margin: var(--jg-space-1) 0 0;
-  color: var(--jg-text-secondary);
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
 }
 
 .affiliate-company-contract__form {
   display: grid;
-  gap: var(--jg-space-4);
+  gap: var(--jg-space-lg);
 }
 
 @media (max-width: 720px) {

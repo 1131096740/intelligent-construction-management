@@ -696,11 +696,11 @@ async function submitCorrectionConfirmation() {
   display: grid;
   gap: 6px;
   padding: 12px;
-  background: var(--jg-surface-muted);
+  background: var(--jg-color-bg-muted);
   border-radius: var(--jg-radius-md);
 }
 .construction-deduction-drawer__summary span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 .construction-deduction-drawer__summary strong {
@@ -725,7 +725,7 @@ async function submitCorrectionConfirmation() {
   display: grid;
   gap: 6px;
   font-size: 13px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 .construction-deduction-drawer__actions {
   display: flex;

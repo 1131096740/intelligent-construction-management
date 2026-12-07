@@ -188,5 +188,5 @@ const columns = computed<ColumnRegular[]>(() => [{prop: "__selected", name: "选
 .procurement-line-editor :deep(.spot-grid-number) { text-align: right; }
 .procurement-line-editor :deep(.spot-grid-calculated) { background: var(--jg-color-bg-muted); }
 
-.procurement-line-editor :deep(.spot-grid-error) { outline: var(--jg-border-width-base) solid var(--jg-color-danger); outline-offset: calc(-1 * var(--jg-border-width-base)); background: var(--jg-color-danger-soft); }
+.procurement-line-editor :deep(.spot-grid-error) { outline: var(--jg-border-width-base) solid var(--jg-color-danger); outline-offset: calc(-1 * var(--jg-border-width-base)); background: var(--jg-color-bg-danger-soft); }
 </style>

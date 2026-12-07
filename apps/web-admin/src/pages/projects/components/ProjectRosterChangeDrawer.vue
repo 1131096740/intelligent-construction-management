@@ -304,5 +304,5 @@ async function repreviewPending() {
 
 <style scoped>
 .roster-change, .password-field { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.roster-change p { margin: 0; line-height: 1.6; color: var(--jg-text-secondary); }
+.roster-change p { margin: 0; line-height: 1.6; color: var(--jg-color-text-secondary); }
 </style>

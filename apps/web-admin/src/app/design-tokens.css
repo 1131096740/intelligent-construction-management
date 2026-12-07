@@ -27,8 +27,8 @@
   /* Solid ink text hierarchy */
   --jg-color-text-primary: #1d2129;
   --jg-color-text-secondary: #4e5969;
-  --jg-color-text-tertiary: #86909c;
-  --jg-color-text-muted: #86909c;
+  --jg-color-text-tertiary: #646e7b;
+  --jg-color-text-muted: #646e7b;
   --jg-color-text-disabled: #c9cdd4;
   --jg-color-text-inverse: #ffffff;
 
@@ -39,6 +39,8 @@
   --jg-color-focus-outline: #165dff;
   --jg-color-success: #009a29;
   --jg-color-warning: #d25f00;
+  --jg-status-success-ink: #00701e;
+  --jg-status-warning-ink: #954700;
   --jg-color-required: #6b4ce6;
   --jg-color-danger: #cb2634;
   --jg-color-info: #165dff;
@@ -119,6 +121,9 @@
   --jg-layout-control-height: 32px;
   --jg-layout-page-min-width-fallback: 720px;
   --jg-layout-form-max-width: 1120px;
+  --jg-layout-detail-max-width: 1440px;
+  --jg-layout-content-max-width: 1920px;
+  --jg-table-col-money: 164px;
   --jg-layout-review-pane-min: 380px;
   --jg-layout-review-pane-max: 440px;
   --jg-layout-ledger-table-min-width: 960px;
@@ -185,6 +190,19 @@
   --td-component-border: var(--jg-color-border-strong);
   --td-radius-default: var(--jg-radius-control);
   --td-font-family: var(--jg-font-family-sans);
+}
+
+/* Scoped light-tag ink contrast (WCAG AA >= 4.5:1) without darkening solid semantic fills */
+.t-tag--light.t-tag--success {
+  color: var(--jg-status-success-ink);
+}
+
+.t-tag--light.t-tag--warning {
+  color: var(--jg-status-warning-ink);
+}
+
+.t-tag--light.t-tag--danger {
+  color: var(--jg-color-danger);
 }
 
 @media (max-width: 720px) {

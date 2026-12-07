@@ -1236,7 +1236,7 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 }
 .takeover-section-head h2 {
   margin: 0;
-  font-size: var(--jg-font-size-section);
+  font-size: var(--jg-font-size-section-title);
   font-weight: var(--jg-font-weight-semibold);
 }
 .takeover-form-pane { padding: var(--jg-space-md) var(--jg-space-lg) var(--jg-space-lg); }
@@ -1268,7 +1268,7 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 }
 .detail-head { display: flex; gap: var(--jg-space-sm); align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .detail-head__title, .detail-head__actions { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
-.detail-head__title h2 { margin: 0; font-size: var(--jg-font-size-section); }
+.detail-head__title h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
 .form-actions { display: flex; gap: var(--jg-space-sm); align-items: center; flex-wrap: wrap; }
 .batch-mobile-list { padding: var(--jg-space-sm); }
 .financial-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-sm); }
@@ -1298,7 +1298,7 @@ function professionLabel(profession: OperatingTakeoverProfession) {
   gap: var(--jg-space-sm);
   max-inline-size: min(100%, var(--jg-layout-form-max-width));
 }
-.attachment-panel__title { margin: 0; font-size: var(--jg-font-size-section); }
+.attachment-panel__title { margin: 0; font-size: var(--jg-font-size-section-title); }
 .upload-feedback {
   min-width: 0;
   max-width: 100%;

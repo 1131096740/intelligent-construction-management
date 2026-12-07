@@ -3880,13 +3880,13 @@ onBeforeUnmount(() => {
 
 .contract-parties {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-card-min-width)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--jg-layout-template-card-min-width)), 1fr));
   gap: var(--jg-space-md);
 }
 
 .contract-parties > section {
   padding: var(--jg-space-md);
-  background: var(--jg-color-bg-secondary);
+  background: var(--jg-color-bg-muted);
   border-radius: var(--jg-radius-md);
 }
 
@@ -4032,7 +4032,7 @@ onBeforeUnmount(() => {
 
 .section-heading p {
   margin-top: 4px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 

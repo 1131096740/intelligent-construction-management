@@ -86,7 +86,7 @@ const emit = defineEmits<{ details: []; security: []; add: []; remove: []; reset
 }
 
 .person-actions__muted {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 </style>

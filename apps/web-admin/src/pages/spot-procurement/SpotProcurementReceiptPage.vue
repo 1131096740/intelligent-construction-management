@@ -1112,7 +1112,7 @@ onBeforeUnmount(() => {
 .delegate, .actions, .invoice-upload, .invoice-item { display: flex; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); align-items: center; flex-wrap: wrap; }
 .reviews, .discrepancy-form, .refund-form, .invoice-list { display: grid; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .discrepancy-form label, .refund-form label { display: grid; gap: var(--jg-space-xs); }
-.discrepancy-note, .payment-notice { margin-top: var(--jg-space-md); padding: var(--jg-space-md); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-secondary); color: var(--jg-color-text-secondary); }
+.discrepancy-note, .payment-notice { margin-top: var(--jg-space-md); padding: var(--jg-space-md); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-muted); color: var(--jg-color-text-secondary); }
 .invoice-list { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: center; }
 .invoice-item { margin-top: 0; }
 @media (max-width: 720px) { .people { grid-template-columns: 1fr; } }

@@ -208,6 +208,6 @@ function updateRows(nextRows: JgBusinessGridRow[]) {
 .business-entry-grid :deep(.business-entry-grid__cell--error) {
   outline: var(--jg-border-width-base) solid var(--jg-color-danger);
   outline-offset: calc(-1 * var(--jg-border-width-base));
-  background: var(--jg-color-danger-soft);
+  background: var(--jg-color-bg-danger-soft);
 }
 </style>

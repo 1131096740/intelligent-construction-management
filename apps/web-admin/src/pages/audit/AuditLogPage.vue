@@ -426,7 +426,7 @@ function statusTagTheme(tone: AuditTone) {
   border: 1px solid var(--jg-border);
   border-radius: 4px;
   background: var(--jg-bg-panel);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
   display: grid;
   gap: 6px;
@@ -437,7 +437,7 @@ function statusTagTheme(tone: AuditTone) {
   border: 1px solid var(--jg-border);
   border-radius: 4px;
   background: var(--jg-bg-panel);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 
@@ -461,7 +461,7 @@ function statusTagTheme(tone: AuditTone) {
 }
 
 .audit-kpi-item dt {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 

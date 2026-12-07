@@ -563,7 +563,7 @@ onMounted(load);
 }
 .procurement-panel__description {
   margin: 0 0 14px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 .procurement-facts {

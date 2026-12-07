@@ -1383,7 +1383,7 @@ onBeforeUnmount(() => {
 
 .section-heading p {
   margin-top: 4px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 
@@ -1438,7 +1438,7 @@ onBeforeUnmount(() => {
 
 .entry-history__item > p {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 
@@ -1560,7 +1560,7 @@ onBeforeUnmount(() => {
 
 .calculation-note {
   margin-top: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 

@@ -81,7 +81,7 @@ withDefaults(defineProps<{
   gap: 8px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--jg-border);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 
@@ -108,7 +108,7 @@ withDefaults(defineProps<{
 
 .account-heading p {
   margin: 6px 0 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 
@@ -121,7 +121,7 @@ withDefaults(defineProps<{
 :deep(.account-form p) {
   margin: 0;
   font-size: 13px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   overflow-wrap: anywhere;
 }
 

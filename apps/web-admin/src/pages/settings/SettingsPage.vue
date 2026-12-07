@@ -775,7 +775,7 @@ function submitCanvasSignature(signature: File) {
 
 .account-identity-meta span {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .account-role-tags {
@@ -877,7 +877,7 @@ function submitCanvasSignature(signature: File) {
 .hint {
   margin: 0 0 14px;
   font-size: 13px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .signature-row {
@@ -885,7 +885,7 @@ function submitCanvasSignature(signature: File) {
 }
 
 .signature-handoff-option { margin-top: var(--jg-space-lg); }
-.signature-handoff-option summary { cursor: pointer; color: var(--jg-text-secondary); margin-bottom: var(--jg-space-md); }
+.signature-handoff-option summary { cursor: pointer; color: var(--jg-color-text-secondary); margin-bottom: var(--jg-space-md); }
 
 .signature-preview {
   max-height: 80px;
@@ -901,7 +901,7 @@ function submitCanvasSignature(signature: File) {
 }
 
 .muted {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .msg {
@@ -945,7 +945,7 @@ function submitCanvasSignature(signature: File) {
 
 .approval-flow header span,
 .approval-flow header small {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .approval-flow ol,
@@ -979,13 +979,13 @@ function submitCanvasSignature(signature: File) {
 
 .approval-flow ol p {
   margin: 4px 0 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .guardrail-list {
   padding-top: 8px;
   border-top: 1px solid var(--jg-border);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .dictionary-grid,
@@ -1014,7 +1014,7 @@ function submitCanvasSignature(signature: File) {
 .dictionary-group header span,
 .config-group header span,
 .config-group li span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .dictionary-group dl {
@@ -1040,7 +1040,7 @@ function submitCanvasSignature(signature: File) {
 
 .dictionary-group dd {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .config-group ul {
