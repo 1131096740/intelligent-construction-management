@@ -4271,5 +4271,15 @@ describe("ContractReadService", () => {
         "HT-BASE-001": { amount: "¥50,000.00", amountYuan: "50000.00" }
       });
     });
+
+    it("formats both other and legacy generic_contract as 通用合同 in contractTypePricingLabel", () => {
+      const service = new ContractReadService({} as never);
+      const label = (service as unknown as {
+        contractTypePricingLabel(contractTypeKey: string | null | undefined, pricingNature?: string | null): string;
+      }).contractTypePricingLabel.bind(service);
+      expect(label("other", "fixed_total")).toBe("通用合同 · 固定总价");
+      expect(label("generic_contract", "fixed_total")).toBe("通用合同 · 固定总价");
+      expect(label(null, "fixed_total")).toBe("未明确类型 · 固定总价");
+    });
   });
 });

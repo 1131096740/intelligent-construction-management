@@ -16,8 +16,8 @@
     "routeRootCount": 82,
     "totalVueFileCount": 246,
     "parsedVueFileCount": 246,
-    "reachableProductionModuleCount": 375,
-    "templateEventDirectiveCount": 1291,
+    "reachableProductionModuleCount": 376,
+    "templateEventDirectiveCount": 1292,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 382,
     "candidateProductionMutationConsumerCount": 382,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 418,
-    "reachableProductionModuleCount": 375,
+    "totalProductionModuleCount": 419,
+    "reachableProductionModuleCount": 376,
     "totalVueFileCount": 246,
     "parsedVueFileCount": 246
   },
@@ -18238,7 +18238,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 936,
+        "sourceLine": 948,
         "sourceColumn": 0
       },
       "semantic": "business_write",

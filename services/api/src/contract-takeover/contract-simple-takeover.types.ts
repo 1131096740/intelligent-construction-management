@@ -81,8 +81,8 @@ export function toPersistedTakeoverContractTypeKey(formTypeKey: string): string 
   if (clean === "change_supplement") {
     throw new Error("历史合同接管暂不支持直接录入变更补充协议，请先接管原合同后再发起合同变更");
   }
-  if (clean === "generic" || clean === "generic_contract") {
-    return "generic_contract";
+  if (clean === "generic" || clean === "generic_contract" || clean === "other") {
+    return "other";
   }
   if (
     clean === "material_purchase" ||
@@ -92,7 +92,7 @@ export function toPersistedTakeoverContractTypeKey(formTypeKey: string): string 
   ) {
     return clean;
   }
-  return "generic_contract";
+  return "other";
 }
 
 export function toSimpleFormContractTypeKey(

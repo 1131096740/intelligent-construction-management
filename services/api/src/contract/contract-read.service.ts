@@ -3429,7 +3429,8 @@ export class ContractReadService {
       equipment_rental: "工程机械设备租赁合同",
       labor_subcontract: "劳务分包合同",
       professional_subcontract: "专业分包合同",
-      generic_contract: "通用合同"
+      generic_contract: "通用合同",
+      other: "通用合同"
     }[contractTypeKey ?? ""] ?? "未明确类型";
     const pricing = {
       fixed_total: "固定总价",
