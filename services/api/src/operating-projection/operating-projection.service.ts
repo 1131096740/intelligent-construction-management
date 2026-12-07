@@ -36,7 +36,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { preflightProjectionWork, projectionPaymentDateCutoff } from "./projection-work-budget";
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
-import { buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
+import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
   type OperatingProjectionExportKind
 } from "./dto/operating-projection-export.dto";
@@ -49,6 +49,7 @@ import { hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import { ClearingReconciliationReaderService } from "../clearing/clearing-reconciliation-reader.service";
 import { PrismaService } from "../database/prisma.service";
 import {
+  contractKeyFromSnapshot,
   reduceOperatingProjection,
   ProjectionResourceBudgetExceededError,
   toOperatingProjectionAggregate,
@@ -1180,6 +1181,13 @@ export class OperatingProjectionService {
         maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
         mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId)
       });
+      const expenseClaimRefundSnapshot = await buildExpenseClaimRefundSnapshot(tx, {
+        projectIds, readAt, cutoffAt, filters: scope.filters,
+        memberships: participatingCompanies,
+        maxFacts: MAX_RESTRICTION_INTEGRITY_FACTS,
+        maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
+        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId)
+      });
       const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
         !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && scope.filters?.sourceType !== "payment_execution_correction";
       const accumulator = new OperatingProjectionStreamAccumulator({
@@ -1229,6 +1237,38 @@ export class OperatingProjectionService {
               const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
               return corrected ? [{ ...projected, amountCents: corrected.amountCents, factId: impact.factId }] : [];
             }
+            if (original && projected.numericProtocolVersion !== 2 && projected.impactKind === "inter_subject_balance_increase" && projected.direction === "increase" && projected.amountCents === original.amountCents) {
+              const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
+              return corrected ? [{ ...projected, amountCents: corrected.amountCents, factId: impact.factId }] : [];
+            }
+            if (original && projected.numericProtocolVersion !== 2 && projected.impactKind === "payable_decrease" && projected.direction === "decrease") {
+              const corrected = refundSnapshot.corrected.get(impact.sourceBusinessId);
+              if (!corrected) return [];
+              if (corrected.amountCents === original.amountCents) {
+                return [{ ...projected, factId: impact.factId }];
+              }
+              const payableImpacts = original.impacts.filter(
+                (item) => item.impactKind === "payable_decrease" && item.direction === "decrease"
+              );
+              if (payableImpacts.length === 1 && projected.amountCents === original.amountCents) {
+                return [{ ...projected, amountCents: corrected.amountCents, factId: impact.factId }];
+              }
+              if (payableImpacts.length > 0 && projected.id === payableImpacts[0].id) {
+                const delta = corrected.amountCents - original.amountCents;
+                return [
+                  { ...projected, factId: impact.factId },
+                  {
+                    ...projected,
+                    id: `${projected.id}:correction-delta`,
+                    impactKind: delta > 0n ? "payable_decrease" : "payable_increase",
+                    direction: delta > 0n ? "decrease" : "increase",
+                    amountCents: delta > 0n ? delta : -delta,
+                    factId: impact.factId
+                  }
+                ];
+              }
+              return [{ ...projected, factId: impact.factId }];
+            }
             return [{ ...projected, factId: impact.factId }];
           })
         ),
@@ -1238,17 +1278,47 @@ export class OperatingProjectionService {
         const corrected = refundSnapshot.corrected.get(executionId);
         if (!corrected || Date.parse(original.occurredAt) <= projectionPaymentDateCutoff(cutoffAt).getTime()) continue;
         const cashImpacts = original.impacts.filter((impact) => ["company_project_funds_decrease", "construction_enterprise_funds_decrease", "public_cash_funds_decrease"].includes(impact.impactKind));
-        if (!cashImpacts.length) continue;
-        if (cashImpacts.length !== 1 || cashImpacts[0].amountCents !== original.amountCents || cashImpacts[0].direction !== "decrease") {
+        if (cashImpacts.length > 1 || (cashImpacts.length === 1 && (cashImpacts[0].amountCents !== original.amountCents || cashImpacts[0].direction !== "decrease"))) {
           throw new ConflictException("原付款资金影响无法核对，请核对原付款记录");
         }
+        const payableImpacts = original.impacts.filter((impact) => impact.impactKind === "payable_decrease" && impact.direction === "decrease");
+        const interSubjectImpacts = original.impacts.filter((impact) => impact.impactKind === "inter_subject_balance_increase" && impact.direction === "increase" && impact.amountCents === original.amountCents);
+        const movedImpacts = [
+          ...cashImpacts.map((impact) => ({ ...impact, amountCents: corrected.amountCents, factId: original.id })),
+          ...interSubjectImpacts.map((impact) => ({ ...impact, amountCents: corrected.amountCents, factId: original.id })),
+          ...(payableImpacts.length === 1 && payableImpacts[0].amountCents === original.amountCents
+            ? [{ ...payableImpacts[0], amountCents: corrected.amountCents, factId: original.id }]
+            : payableImpacts.flatMap((impact, index) => {
+                if (index !== 0 || corrected.amountCents === original.amountCents) {
+                  return [{ ...impact, factId: original.id }];
+                }
+                const delta = corrected.amountCents - original.amountCents;
+                return [
+                  { ...impact, factId: original.id },
+                  {
+                    ...impact,
+                    id: `${impact.id}:correction-delta`,
+                    impactKind: delta > 0n ? "payable_decrease" as const : "payable_increase" as const,
+                    direction: delta > 0n ? "decrease" as const : "increase" as const,
+                    amountCents: delta > 0n ? delta : -delta,
+                    factId: original.id
+                  }
+                ];
+              }))
+        ];
+        if (!movedImpacts.length) continue;
         const moved = { ...original, occurredAt: corrected.paidAt.toISOString(), impacts: [] };
         accumulator.startFacts([moved]);
-        accumulator.addImpacts([{ ...cashImpacts[0], amountCents: corrected.amountCents, factId: moved.id }]);
+        accumulator.addImpacts(movedImpacts);
         accumulator.finishFacts();
       }
-      for (const refund of refundSnapshot.refunds) {
-        const original = refund.paymentExecutionId && refundSnapshot.originals.get(refund.paymentExecutionId);
+      const allRefunds = [...refundSnapshot.refunds, ...expenseClaimRefundSnapshot.refunds];
+      const allRefundOriginals = new Map<string, ProjectionFactInput>([
+        ...refundSnapshot.originals,
+        ...expenseClaimRefundSnapshot.originals
+      ]);
+      for (const refund of allRefunds) {
+        const original = refund.paymentExecutionId && allRefundOriginals.get(refund.paymentExecutionId);
         if (!original) throw new ConflictException("退款缺少原付款事实，请核对原付款记录");
         const cashFact = companyRefundCashFact(refund, original);
         if (!cashFact) continue;
@@ -1317,7 +1387,34 @@ export class OperatingProjectionService {
         : 0n;
       // Project-wide external payments are net of refunds linked to an included
       // original payment. Company and subject-filtered attribution is separate.
-      const paymentRefunds = collectRefunds ? refundSnapshot.refunds : [];
+      const paymentRefunds = collectRefunds ? allRefunds : [];
+      const refundPayableRestorations =
+        collectRefunds && scope.filters?.sourceType !== "payment_execution_refund"
+          ? allRefunds.flatMap((refund) => {
+              const original = refund.paymentExecutionId && allRefundOriginals.get(refund.paymentExecutionId);
+              if (
+                !original ||
+                !original.impacts.some(
+                  (item) => item.impactKind === "payable_decrease" && item.direction === "decrease"
+                )
+              ) {
+                return [];
+              }
+              return [
+                {
+                  contractKey:
+                    original.sourceType === "payment_execution"
+                      ? contractKeyFromSnapshot(original.sourceSnapshot)
+                      : null,
+                  relationship: operatingContractRelationship(
+                    original.sourceType,
+                    original.sourceSnapshot
+                  ),
+                  amountCents: refund.amountCents
+                }
+              ];
+            })
+          : [];
       const reserveEntryIds = new Set(
         streamed.integrityFacts
           .filter((fact) => fact.sourceType === "project_necessary_expense_reserve_entry")
@@ -1500,7 +1597,7 @@ export class OperatingProjectionService {
         values.push(impact);
         replacementImpactsByFactId.set(impact.factId, values);
       }
-      const refundSummary = summarizeProjectionRefunds(refundSnapshot.refunds, scope.filters);
+      const refundSummary = summarizeProjectionRefunds(allRefunds, scope.filters);
       const reduction = {
         scope,
         readAt: readAt.toISOString(),
@@ -1513,8 +1610,12 @@ export class OperatingProjectionService {
         aggregateSeed: streamed.aggregateSeed,
         paymentRefunds,
         refundOriginalExecutions: collectRefunds
-          ? [...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: refundSnapshot.effective.get(id)?.amountCents ?? fact.amountCents }])
+          ? [
+              ...[...refundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: refundSnapshot.effective.get(id)?.amountCents ?? fact.amountCents }]),
+              ...[...expenseClaimRefundSnapshot.originals].map(([id, fact]): [string, { projectId: string; amountCents: bigint }] => [id, { projectId: fact.projectId, amountCents: fact.amountCents }])
+            ]
           : undefined,
+        refundPayableRestorations,
         publicCashRefundInflowCents: refundSummary.publicCashInflowCents,
         projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
         integrityFacts: [
