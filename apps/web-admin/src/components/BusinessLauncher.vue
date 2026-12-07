@@ -65,8 +65,9 @@ function taskIcon(path: string): JgNavIconName {
 .business-launcher__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--jg-color-border-subtle);
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-surface);
 }
 .business-launcher__entry {
   height: auto;
@@ -76,7 +77,8 @@ function taskIcon(path: string): JgNavIconName {
   text-align: left;
   white-space: normal;
   background: var(--jg-color-bg-surface);
-  border-radius: 0;
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
 }
 .business-launcher__entry:hover {
   background: var(--jg-color-bg-muted);

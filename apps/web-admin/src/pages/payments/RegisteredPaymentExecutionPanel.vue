@@ -1091,7 +1091,20 @@ onMounted(async () => {
 .registered-payment__draft-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .registered-payment { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-lg); margin-block: var(--jg-space-lg); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-md); background: var(--jg-bg-panel); min-width: 0; }
 .registered-payment__header, .registered-payment__item { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-md); flex-wrap: wrap; }
-.registered-payment__header h2, .registered-payment__form h3 { margin: 0; font-size: var(--jg-font-section-title); color: var(--jg-text-strong); }
+.registered-payment__header h2,
+.registered-payment h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+.registered-payment__form h3,
+.registered-payment h3 {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
 .registered-payment p { color: var(--jg-text-subtle); overflow-wrap: anywhere; }
 .registered-payment__item, .registered-payment__form { padding: var(--jg-space-md); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-sm); }
 @media (max-width: 640px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }

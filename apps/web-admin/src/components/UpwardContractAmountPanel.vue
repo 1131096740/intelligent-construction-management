@@ -12,6 +12,7 @@ const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<UpwardAmountData|null>(null),show=ref(false),busy=ref(false),error=ref("");
 const contract=ref(""),nature=ref("fixed"),amount=ref(""),date=ref(new Date().toISOString().slice(0,10)),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:string}|null>(null);
+const amountFileInput = ref<HTMLInputElement>();
 let key=crypto.randomUUID(),generation=0;
 async function load(){const current=++generation;data.value=null;try{const result=await fetchUpwardAmounts(props.projectId);if(current===generation)data.value=result;}catch(cause){if(current===generation)error.value=formatUnknownApiError(cause,"金额修订读取失败");}}
 function start(){contract.value="";nature.value="fixed";amount.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
@@ -130,13 +131,27 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
             <t-date-picker v-model="date" />
           </t-form-item>
           <t-form-item label="金额确认或修订依据">
-            <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
-            <input
-              aria-label="上传对上金额修订依据"
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
-              @change="chooseFile"
-            >
+            <span class="jg-file-trigger">
+              <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
+              <input
+                ref="amountFileInput"
+                aria-label="上传对上金额修订依据"
+                type="file"
+                hidden
+                accept=".pdf,.png,.jpg,.jpeg"
+                :disabled="busy"
+                @change="chooseFile"
+              >
+              <t-button
+                variant="outline"
+                size="small"
+                :disabled="busy"
+                @click="amountFileInput?.click()"
+              >
+                选择金额修订依据
+              </t-button>
+              <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+            </span>
           </t-form-item>
           <t-form-item label="修订原因">
             <t-textarea v-model="reason" />

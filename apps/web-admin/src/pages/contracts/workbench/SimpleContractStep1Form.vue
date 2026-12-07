@@ -5,7 +5,7 @@
       :bordered="true"
     >
       <div class="fields">
-        <label>所属项目
+        <label><span class="field-label">所属项目<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
             :model-value="projectId"
             :options="projects"
@@ -15,14 +15,14 @@
             @change="(value: unknown) => $emit('scope-change', String(value ?? ''), form.contractRelationship)"
           />
         </label>
-        <label>合同类型
+        <label><span class="field-label">合同类型<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
             v-model="form.contractTypeKey"
             :options="visibleContractTypeOptions"
             :disabled="disabled || Boolean(contractTypeLocked)"
           />
         </label>
-        <label>合同关系
+        <label><span class="field-label">合同关系<span class="required-mark" aria-hidden="true">*</span></span>
           <t-select
             :model-value="form.contractRelationship"
             :options="relationships"
@@ -30,7 +30,7 @@
             @change="(value: unknown) => $emit('scope-change', projectId, value as SimpleContractForm['contractRelationship'])"
           />
         </label>
-        <label>合同名称
+        <label><span class="field-label">合同名称<span class="required-mark" aria-hidden="true">*</span></span>
           <t-input
             v-model="form.contractName"
             :disabled="disabled"
@@ -55,7 +55,7 @@
         <div class="party">
           <h3>甲方</h3>
           <template v-if="usePartyASelect">
-            <label>甲方单位
+            <label><span class="field-label">甲方单位<span class="required-mark" aria-hidden="true">*</span></span>
               <t-select
                 :model-value="selectedPartyAId"
                 :options="partyASelectOptions"
@@ -70,7 +70,7 @@
               class="party-warning"
             >{{ partyAWarning }}</span>
           </template>
-          <label v-else>甲方单位
+          <label v-else><span class="field-label">甲方单位<span class="required-mark" aria-hidden="true">*</span></span>
             <t-input
               :model-value="form.partyA.name"
               :disabled="disabled"
@@ -102,7 +102,7 @@
             @search="searchCompanies"
             @change="chooseCompany"
           />
-          <label>乙方单位
+          <label><span class="field-label">乙方单位<span class="required-mark" aria-hidden="true">*</span></span>
             <t-input
               :model-value="form.partyB.name"
               :disabled="disabled"
@@ -159,7 +159,7 @@
           </label>
         </div>
         <div class="full amount-field">
-          <label>{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}
+          <label><span class="field-label">{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}<span class="required-mark" aria-hidden="true">*</span></span>
             <t-input-number
               :model-value="isUnchangedSupplement ? 0 : (form.amountYuan ?? undefined)"
               :disabled="disabled || isUnchangedSupplement"
@@ -591,7 +591,9 @@ const capitalAmount = computed(() => {
 </script>
 
 <style scoped>
-.form-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
+.form-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--jg-space-md); }
+.field-label { display: inline-flex; align-items: center; gap: 2px; }
+.required-mark { color: var(--jg-color-danger); font-weight: var(--jg-font-weight-semibold); }
 .form-layout :deep(.t-card) { border-color: var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .form-layout :deep(.t-card__header) { padding: var(--jg-space-md) var(--jg-space-lg); border-bottom: 1px solid var(--jg-color-border-subtle); }
 .form-layout :deep(.t-card__title) { font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }

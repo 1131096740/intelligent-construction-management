@@ -6,22 +6,41 @@
       <section v-if="source" aria-label="Word实际原文" class="source-text">
         <p v-for="position in source.positions" :key="position.positionId">{{ position.text }}</p>
       </section>
-      <section v-for="row in rows" :key="row.rowId" :aria-label="`${row.label}填写位置`" class="mapping-row">
-        <h3>{{ row.label }}{{ row.required ? '（必选）' : '（可选）' }}</h3>
-        <t-select v-model="row.positionId" :options="positionOptions" :disabled="!editable || busy" placeholder="选择原文段落" clearable @update:model-value="row.occurrenceStart = null" />
-        <t-input v-model="row.selectedText" :disabled="!editable || busy" placeholder="输入需自动填写的原文" @update:model-value="row.occurrenceStart = null" />
-        <t-select v-if="occurrences(row).length > 1" v-model="row.occurrenceStart" :options="occurrences(row)" :disabled="!editable || busy" placeholder="选择出现位置" clearable />
-        <t-input v-model="sampleValues[row.key]" :disabled="!editable || busy" placeholder="填写预览样例值" />
-        <t-button v-if="!row.required" variant="text" :disabled="!editable || busy" @click="rows = rows.filter(value => value.rowId !== row.rowId)">移除此位置</t-button>
-      </section>
+      <dl
+        v-if="!editable && rows.length"
+        class="mapping-readonly-list"
+        aria-label="已发布版式自动填写映射"
+      >
+        <div
+          v-for="row in rows"
+          :key="row.rowId"
+          class="mapping-readonly-item"
+        >
+          <dt>{{ row.label }}{{ row.required ? '（必选）' : '（可选）' }}</dt>
+          <dd>
+            <strong>{{ row.selectedText || '未映射原文' }}</strong>
+            <span>{{ positionLabel(row.positionId) }}</span>
+          </dd>
+        </div>
+      </dl>
+      <template v-else>
+        <section v-for="row in rows" :key="row.rowId" :aria-label="`${row.label}填写位置`" class="mapping-row">
+          <h3>{{ row.label }}{{ row.required ? '（必选）' : '（可选）' }}</h3>
+          <t-select v-model="row.positionId" :options="positionOptions" :disabled="!editable || busy" placeholder="选择原文段落" clearable @update:model-value="row.occurrenceStart = null" />
+          <t-input v-model="row.selectedText" :disabled="!editable || busy" placeholder="输入需自动填写的原文" @update:model-value="row.occurrenceStart = null" />
+          <t-select v-if="occurrences(row).length > 1" v-model="row.occurrenceStart" :options="occurrences(row)" :disabled="!editable || busy" placeholder="选择出现位置" clearable />
+          <t-input v-model="sampleValues[row.key]" :disabled="!editable || busy" placeholder="填写预览样例值" />
+          <t-button v-if="!row.required" variant="text" :disabled="!editable || busy" @click="rows = rows.filter(value => value.rowId !== row.rowId)">移除此位置</t-button>
+        </section>
+      </template>
     </t-loading>
     <t-space v-if="editable" class="mapping-actions" break-line>
       <t-select v-model="additionalField" :options="fieldOptions" placeholder="选择其他字段或增加重复位置" />
       <t-button :disabled="!additionalField || busy" @click="addPosition">增加填写位置</t-button>
     </t-space>
     <t-space class="mapping-actions" break-line>
-      <t-button :disabled="!editable || !source?.availableActions.some(action => action.key === 'map_source' && action.enabled) || busy" :loading="busy" @click="save">保存填写位置</t-button>
-      <t-button theme="primary" :disabled="!editable || !source?.availableActions.some(action => action.key === 'confirm_source' && action.enabled) || dirty || !source?.mappingFingerprint || !inspectionCurrent || !previewSucceeded || busy" @click="confirm">确认当前原文、位置和真实预览</t-button>
+      <t-button v-if="editable" :disabled="!source?.availableActions.some(action => action.key === 'map_source' && action.enabled) || busy" :loading="busy" @click="save">保存填写位置</t-button>
+      <t-button v-if="editable" theme="primary" :disabled="!source?.availableActions.some(action => action.key === 'confirm_source' && action.enabled) || dirty || !source?.mappingFingerprint || !inspectionCurrent || !previewSucceeded || busy" @click="confirm">确认当前原文、位置和真实预览</t-button>
       <span>{{ confirmed ? '当前修订填写位置已由主管确认' : '尚未确认当前修订，不可提交发布' }}</span>
     </t-space>
   </t-card>
@@ -48,6 +67,9 @@ const fieldOptions = computed(() => source.value?.fields.map(field => ({ label: 
 const serialized = computed(() => JSON.stringify(rows.value.map(row => [row.key, row.positionId, row.selectedText, row.occurrenceStart])));
 const dirty = computed(() => Boolean(baseline.value) && serialized.value !== baseline.value);
 const positionOptions = computed(() => source.value?.positions.map(position => ({ label: `${position.part.includes("header") ? "页眉" : position.part.includes("footer") ? "页脚" : "正文"}第${position.paragraphIndex + 1}段：${position.text}`, value: position.positionId })) ?? []);
+function positionLabel(positionId: string) {
+  return positionOptions.value.find((option) => option.value === positionId)?.label ?? "未指定段落";
+}
 watch(dirty, value => { emit("dirty-change", value); emit("confirmation-state", !value && confirmed.value); });
 watch(confirmed, value => emit("confirmation-state", value && !dirty.value));
 watch(() => [props.versionId, props.revision, props.previewJobId], () => { void load(); }, { immediate: true });
@@ -170,5 +192,12 @@ defineExpose({ previewSampleData });
 .source-text { max-height: min(50vh, 24rem); overflow: auto; border: 1px solid var(--jg-color-border); padding: var(--jg-space-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mapping-row { display: grid; gap: var(--jg-space-sm); margin-block: var(--jg-space-lg); grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .mapping-row h3 { grid-column: 1 / -1; margin: 0; font-size: var(--jg-font-size-body); }
+.mapping-readonly-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-md) 0 0; padding: 0; }
+.mapping-readonly-item { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr); gap: var(--jg-space-xs) var(--jg-space-md); padding: var(--jg-space-sm) var(--jg-space-md); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); background: var(--jg-color-bg-muted); }
+.mapping-readonly-item dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
+.mapping-readonly-item dd { margin: 0; display: grid; gap: 2px; min-width: 0; }
+.mapping-readonly-item dd strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); overflow-wrap: anywhere; }
+.mapping-readonly-item dd span { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .mapping-readonly-item { grid-template-columns: minmax(0, 1fr); } }
 .mapping-actions { margin-top: var(--jg-space-lg); flex-wrap: wrap; }
 </style>

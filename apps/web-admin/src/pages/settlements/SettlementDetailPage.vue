@@ -101,6 +101,13 @@
         class="tab-content"
         aria-label="结算概览"
       >
+        <t-alert
+          v-if="settlementPaymentBlockMessageView"
+          :theme="settlementPaymentBlocked ? 'warning' : 'info'"
+          title="付款前置说明"
+          :message="settlementPaymentBlockMessageView"
+        />
+
         <section class="content-panel content-panel--plain overview-grid">
           <div class="overview-section">
             <header class="section-heading">
@@ -123,8 +130,29 @@
             <header class="section-heading">
               <div>
                 <h2>生效进度</h2>
+                <p>审批状态与归档生效状态独立核验：审批通过须完成归档确认后方生效。</p>
               </div>
             </header>
+            <div
+              v-if="settlementDualStatusSummary.length"
+              class="dual-status-strip"
+              aria-label="审批与归档生效双状态"
+            >
+              <div
+                v-for="item in settlementDualStatusSummary"
+                :key="item.label"
+                class="dual-status-strip__item"
+              >
+                <span>{{ item.label }}</span>
+                <t-tag
+                  size="small"
+                  :theme="tagTheme(item.tone)"
+                  variant="light"
+                >
+                  {{ item.value }}
+                </t-tag>
+              </div>
+            </div>
             <div class="flow-list">
               <div
                 v-for="step in settlementEffectivenessStepsView"
@@ -244,12 +272,6 @@
             {{ settlementPayableCalculationView.note }}
           </p>
         </section>
-
-        <div class="business-boundary">
-          <span aria-hidden="true" />
-          <strong>付款前置说明</strong>
-          <p>{{ settlementPaymentBlockMessageView }}</p>
-        </div>
 
         <section class="rule-section">
           <header class="section-heading">
@@ -773,6 +795,19 @@ const settlementLinesView = computed(() => settlementDetail.value?.settlementLin
 const settlementPaymentBlockMessageView = computed(() =>
   settlementDetail.value?.paymentBlockMessage ?? "详情读取成功后显示付款申请规则。"
 );
+const settlementPaymentBlocked = computed(() =>
+  /尚未|不可|暂不可|未生效|阻塞|限制/.test(settlementPaymentBlockMessageView.value)
+);
+const settlementDualStatusSummary = computed(() => {
+  const steps = settlementEffectivenessStepsView.value;
+  if (!steps.length) return [];
+  const approvalStep = steps.find((step) => step.label.includes("审批")) ?? steps[0];
+  const effectiveStep = steps.find((step) => step.label.includes("生效")) ?? steps[steps.length - 1];
+  return [
+    { label: "审批状态", value: approvalStep.status, tone: approvalStep.tone },
+    { label: "归档生效状态", value: effectiveStep.status, tone: effectiveStep.tone }
+  ];
+});
 const settlementDetailChainLinksView = computed(() => settlementDetail.value?.chainLinks ?? []);
 const settlementArchiveFilesView = computed(() =>
   (settlementDetail.value?.archiveFiles ?? []).map((file) => ({
@@ -1768,6 +1803,25 @@ onBeforeUnmount(() => {
 .detail-loading-skeleton p {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-body);
+}
+
+.dual-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+  margin-bottom: var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.dual-status-strip__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 :deep(.t-button:focus-visible),

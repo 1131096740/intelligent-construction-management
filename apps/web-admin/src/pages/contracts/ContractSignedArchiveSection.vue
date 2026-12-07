@@ -14,11 +14,11 @@
     <t-button v-if="canContinueSeal" :loading="busy" variant="outline" @click="sealContinueDialog = true">按原盖章信息继续</t-button>
     <template v-if="context?.state === 'pending_archive' || archiveIntent">
       <p>上传双方签章原件，由合同员人工核对后直接归档；支持1至20份PDF，并保留文件顺序。</p>
-      <label v-if="canSelectFiles" class="signed-file-picker">
-        选择双方签章PDF
+      <div v-if="canSelectFiles" class="signed-file-picker jg-file-trigger">
         <!-- ui-rules-ignore: native-file-input; private PDF selection only, upload follows explicit archival confirmation. -->
-        <input aria-label="选择双方签章PDF" type="file" accept="application/pdf" multiple @change="onFilesSelected">
-      </label>
+        <input ref="signedPdfInput" aria-label="选择双方签章PDF" type="file" hidden accept="application/pdf" multiple :disabled="busy" @change="onFilesSelected">
+        <t-button variant="outline" size="small" :disabled="busy" @click="signedPdfInput?.click()">选择双方签章 PDF</t-button>
+      </div>
       <ol class="signed-file-list">
         <li v-for="(file, index) in files" :key="file.localId">
           <div class="signed-file-description"><strong>{{ file.name }}</strong><span>{{ file.fileId ? '已上传，待核对归档' : '待上传' }}</span><span v-if="file.error">{{ file.error }}</span></div>
@@ -62,6 +62,7 @@ import { useContractSignedArchive, type ContractSigningCompletion } from "./use-
 const props = defineProps<{ detail: ContractDetailReadModel; actorUserId?: string; routeContractId: string; externalBusy: boolean }>();
 const emit = defineEmits<{ completed: [completion: ContractSigningCompletion]; lock: [value: boolean] }>();
 const sealDialog = ref(false), sealContinueDialog = ref(false), archiveDialog = ref(false), continueDialog = ref(false), matching = ref(false);
+const signedPdfInput = ref<HTMLInputElement>();
 const { context, busy, message, sealIntent, archiveIntent, files, canSeal, canSelectFiles, canArchive, canContinueSeal, canContinueArchive, canClearArchiveIntent, locked,
   confirmSeal, querySeal, continueSeal, selectFiles, removeFile, moveFile, confirmArchive, queryArchive, continueArchive, clearArchiveIntent } = useContractSignedArchive({
   detail: computed(() => props.detail), actor: computed(() => props.actorUserId), routeContractId: computed(() => props.routeContractId),

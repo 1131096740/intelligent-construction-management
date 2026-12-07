@@ -36,7 +36,7 @@
     />
 
     <section
-      class="create-panel"
+      class="create-panel jg-surface-panel"
       aria-labelledby="create-payment-title"
     >
       <header class="section-heading">
@@ -1196,6 +1196,20 @@ onMounted(() => {
   display: grid;
   gap: var(--jg-space-md);
   margin-top: var(--jg-space-lg);
+}
+
+.payment-workbench-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  width: 100%;
+  max-width: var(--jg-layout-form-max-width);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.create-panel {
+  padding: var(--jg-space-lg);
 }
 
 .advance-deduction-strip {

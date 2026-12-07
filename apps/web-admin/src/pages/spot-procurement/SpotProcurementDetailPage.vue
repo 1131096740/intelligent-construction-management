@@ -393,6 +393,19 @@ const materialColumns = computed(() => [
   ...materialFields.value.map((field) => ({ ...field }))
 ]);
 
+const spotProcurementHeaderTitle = computed(() => {
+  const current = detail.value;
+  if (!current) return "";
+  const reason = current.currentVersion.reason?.trim();
+  if (reason) return reason;
+  const materials = current.lines
+    .map((line) => line.materialName?.trim())
+    .filter((name): name is string => Boolean(name))
+    .slice(0, 2)
+    .join("、");
+  return materials || current.procurement.project.name;
+});
+
 function statusTone(status: string): BusinessSummaryTone {
   if (status === "closed") return "success";
   if (["voided", "abandoned", "abnormally_terminated"].includes(status)) return "danger";
@@ -1874,15 +1887,9 @@ onBeforeUnmount(() => {
     />
 
     <template v-if="detail">
-      <MultiDutySmsStatusPanel
-        v-if="auth.user?.id && detail.procurement.id === procurementId && detail.currentVersion.requestProtocolVersion === 2 && (actionEnabled('review_approval') || detail.purchaseTask?.canHandle || (detail.procurement.status === 'draft' && detail.currentVersion.versionNo > 1 && actionEnabled('edit_draft')))"
-        :key="`${auth.user.id}:${detail.procurement.id}:${detail.currentVersion.id}:${detail.procurement.status}`"
-        domain="spot-procurements"
-        :business-id="detail.procurement.id"
-      />
       <BusinessDetailHeader
         :business-code="detail.procurement.code"
-        :title="detail.procurement.project.name"
+        :title="spotProcurementHeaderTitle"
         :status="detail.procurement.statusLabel"
         :status-tone="statusTone(detail.procurement.status)"
         :owner="detail.currentVersion.purchaserName ?? detail.procurement.handler.name"
@@ -1893,6 +1900,12 @@ onBeforeUnmount(() => {
         :primary-action-label="primaryAction?.label ?? ''"
         :primary-action-disabled="actionBusy"
         @primary-action="runPrimaryAction"
+      />
+      <MultiDutySmsStatusPanel
+        v-if="auth.user?.id && detail.procurement.id === procurementId && detail.currentVersion.requestProtocolVersion === 2 && (actionEnabled('review_approval') || detail.purchaseTask?.canHandle || (detail.procurement.status === 'draft' && detail.currentVersion.versionNo > 1 && actionEnabled('edit_draft')))"
+        :key="`${auth.user.id}:${detail.procurement.id}:${detail.currentVersion.id}:${detail.procurement.status}`"
+        domain="spot-procurements"
+        :business-id="detail.procurement.id"
       />
 
       <BusinessFeedback

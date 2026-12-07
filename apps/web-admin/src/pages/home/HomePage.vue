@@ -164,11 +164,13 @@
               <h3>{{ row.title }}</h3>
               <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
             </header>
-            <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
+            <div class="home-item-summary">
+              <strong v-if="row.amountText" class="home-item-amount jg-money">{{ row.amountText }}</strong>
+              <p class="home-item-meta">{{ row.businessCode }} · {{ row.businessTypeLabel }}</p>
+            </div>
             <dl class="home-item-facts">
               <div><dt>项目</dt><dd>{{ row.projectName || "—" }}</dd></div>
               <div><dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd></div>
-              <div><dt>金额/数量</dt><dd>{{ row.amountText || "—" }}</dd></div>
               <div><dt>停留时间</dt><dd>{{ row.stayedText || "—" }}</dd></div>
             </dl>
             <footer>
@@ -417,6 +419,19 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 .home-item-card h3 { margin: 0; font-size: var(--jg-font-size-body); color: var(--jg-color-text-primary); }
+.home-item-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+}
+.home-item-amount {
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
 .home-item-meta { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-family: var(--jg-font-family-mono); }
 .home-item-facts {
   display: grid;
@@ -426,7 +441,7 @@ onMounted(() => {
 }
 .home-item-facts dt { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
 .home-item-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.home-item-card footer { margin-top: auto; min-height: 64px; border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
+.home-item-card footer { margin-top: auto; min-height: 52px; padding-top: var(--jg-space-xs); border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle); }
 .home-item-card footer > div { min-width: 0; padding-block: var(--jg-space-xs); }
 .card-current-label { margin: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
 .home-item-card footer :deep(.t-button) { min-height: 44px; }
@@ -454,6 +469,9 @@ onMounted(() => {
   outline-offset: 2px;
 }
 @container jg-content (width < 680px) {
+  .home-page { gap: var(--jg-space-md); }
+  .home-item-cards { padding: var(--jg-space-sm-plus); }
+  .home-item-card { padding: var(--jg-space-sm-plus) var(--jg-space-md); }
   .work-items-filter :deep(.t-input), .work-items-filter :deep(.t-button) { min-height: 44px; }
   .work-items-panel__meta { display: none; }
 }

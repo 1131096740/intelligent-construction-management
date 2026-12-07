@@ -28,27 +28,30 @@ const theme = computed(() => {
       :theme="theme"
       :title="title"
       :message="description"
-    />
-    <t-button
-      v-if="actionLabel"
-      class="business-feedback__action"
-      size="small"
-      variant="outline"
-      @click="emit('action')"
     >
-      {{ actionLabel }}
-    </t-button>
+      <template
+        v-if="actionLabel"
+        #operation
+      >
+        <t-button
+          class="business-feedback__action"
+          size="small"
+          variant="outline"
+          @click="emit('action')"
+        >
+          {{ actionLabel }}
+        </t-button>
+      </template>
+    </t-alert>
   </div>
 </template>
 
 <style scoped>
 .business-feedback {
-  position: relative;
+  min-width: 0;
 }
 
 .business-feedback__action {
-  position: absolute;
-  top: var(--jg-space-sm);
-  right: var(--jg-space-sm);
+  flex: 0 0 auto;
 }
 </style>

@@ -395,6 +395,25 @@
       </div>
     </section>
 
+    <footer
+      v-if="!draftSubmissionBlockingReason"
+      class="workbench-footer"
+    >
+      <div class="footer-metric">
+        <span>本期明细</span>
+        <strong>{{ selectedRowIds.length + adjustments.length + visaChanges.length }}</strong>
+      </div>
+      <div class="footer-metric">
+        <span>异常</span>
+        <strong :class="{ danger: anomalyItems.length > 0 }">{{ anomalyItems.length }}</strong>
+      </div>
+      <div class="footer-metric total-metric">
+        <span>后端本期合计</span>
+        <strong>{{ canonicalTotal }}</strong>
+      </div>
+      <span class="footer-note">页面不提交自算总额；创建时后端会再次核算并锁内复核。</span>
+    </footer>
+
     <section
       v-if="!draftSubmissionBlockingReason"
       class="workbench-toolbar"
@@ -714,25 +733,6 @@
           : ''"
       @updated="onLineAttachmentUpdated"
     />
-
-    <footer
-      v-if="!draftSubmissionBlockingReason"
-      class="workbench-footer"
-    >
-      <div class="footer-metric">
-        <span>本期明细</span>
-        <strong>{{ selectedRowIds.length + adjustments.length + visaChanges.length }}</strong>
-      </div>
-      <div class="footer-metric">
-        <span>异常</span>
-        <strong :class="{ danger: anomalyItems.length > 0 }">{{ anomalyItems.length }}</strong>
-      </div>
-      <div class="footer-metric total-metric">
-        <span>后端本期合计</span>
-        <strong>{{ canonicalTotal }}</strong>
-      </div>
-      <span class="footer-note">页面不提交自算总额；创建时后端会再次核算并锁内复核。</span>
-    </footer>
 
     <section
       v-if="!draftSubmissionBlockingReason"

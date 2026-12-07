@@ -466,7 +466,7 @@ test("renders A4 application, A5 payment and historical receipt without legacy b
   const mobileProcurement = page.getByRole("article").filter({ hasText: "LXCG-E2E-001" });
   await expect(mobileProcurement.getByRole("button", { name: "填写付款申请" })).toBeVisible();
   await mobileProcurement.getByRole("link", { name: "查看采购详情" }).click();
-  await expect(page.getByRole("heading", { name: "一号项目", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "现场砌筑临时补料", exact: true })).toBeVisible();
   await page.locator(".t-tabs").getByText("材料与附件", { exact: true }).click();
   const material = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "免烧砖", exact: true }) });
   await expect(material.getByText("数量", { exact: true })).toBeVisible();

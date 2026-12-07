@@ -11,6 +11,7 @@ const auth = useAuthStore();
 const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const page=ref(1),status=ref("pending_confirm");
 const data=ref<BankVerificationData|null>(null),busy=ref(false),error=ref(""),show=ref(false),password=ref(""),file=ref<File|null>(null),fileId=ref<string>(),decision=ref<{id:string;decision:"confirm"|"return"}|null>(null);
+const bankFileInput = ref<HTMLInputElement>();
 const form=reactive({companyEntityId:"",accountNumber:"",bankReference:"",direction:"outflow",amountYuan:"",occurredAt:new Date().toISOString().slice(0,10),reason:""});let generation=0,key=crypto.randomUUID();
 async function load(){const g=++generation;data.value=null;try{const r=await fetchBankVerifications(props.projectId,page.value,status.value);if(g===generation)data.value=r;}catch(c){if(g===generation)error.value=formatUnknownApiError(c,"银行核验读取失败");}}
 function start(d:typeof decision.value=null){decision.value=d;password.value="";file.value=null;fileId.value=undefined;form.accountNumber="";key=crypto.randomUUID();show.value=true;}
@@ -177,13 +178,27 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           v-if="decision?.decision!=='return'"
           :label="decision?'本人核对的开户名称和账号证明（与原回单核对一致）':'银行交易回单'"
         >
-          <!-- ui-rules-ignore: native-file-input; private bank evidence picker. -->
-          <input
-            type="file"
-            accept=".pdf,.png,.jpg,.jpeg"
-            aria-label="上传银行核验依据"
-            @change="choose"
-          >
+          <span class="jg-file-trigger">
+            <!-- ui-rules-ignore: native-file-input; private bank evidence picker. -->
+            <input
+              ref="bankFileInput"
+              type="file"
+              hidden
+              accept=".pdf,.png,.jpg,.jpeg"
+              aria-label="上传银行核验依据"
+              :disabled="busy"
+              @change="choose"
+            >
+            <t-button
+              variant="outline"
+              size="small"
+              :disabled="busy"
+              @click="bankFileInput?.click()"
+            >
+              选择银行核验依据
+            </t-button>
+            <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+          </span>
         </t-form-item>
         <t-form-item label="当前登录密码">
           <t-input

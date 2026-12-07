@@ -16,6 +16,7 @@ const source=ref(""),payer=ref(""),kind=ref("payment"),original=ref<ProxyEntry|n
 const bankObservation=ref(""),receivingBankObservation=ref("");
 const amount=ref(""),date=ref(new Date().toISOString().slice(0,10)),bank=ref(""),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:"confirm"|"return"}|null>(null);
+const proxyFileInput = ref<HTMLInputElement>();
 const allocations=ref<Array<{sourceRef:string;amountYuan:string}>>([]),requestId=ref("");
 const requestOptions=computed(()=>(data.value?.requests??[]).filter(r=>r.sourceRef===source.value).map(r=>({value:r.id,label:`${r.label} · 未执行 ${centsTextToYuanText(r.remainingCents)} 元`})));
 let sequence=0,key=crypto.randomUUID();
@@ -223,13 +224,27 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
             <t-input v-model="bank" />
           </t-form-item>
           <t-form-item label="本次收付凭证">
-            <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
-            <input
-              aria-label="上传代付凭证"
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png"
-              @change="selectFile"
-            >
+            <span class="jg-file-trigger">
+              <!-- ui-rules-ignore: native-file-input; private evidence file selection. -->
+              <input
+                ref="proxyFileInput"
+                aria-label="上传代付凭证"
+                type="file"
+                hidden
+                accept=".pdf,.jpg,.jpeg,.png"
+                :disabled="busy"
+                @change="selectFile"
+              >
+              <t-button
+                variant="outline"
+                size="small"
+                :disabled="busy"
+                @click="proxyFileInput?.click()"
+              >
+                选择代付凭证
+              </t-button>
+              <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+            </span>
           </t-form-item>
           <t-form-item label="实际收付依据及事后登记原因">
             <t-textarea v-model="reason" />

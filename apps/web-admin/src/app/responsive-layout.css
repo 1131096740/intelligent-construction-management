@@ -82,15 +82,22 @@ body {
 .jg-responsive-detail {
   box-sizing: border-box;
   width: 100%;
-  max-width: 100%;
+  max-width: min(100%, var(--jg-layout-content-max-width));
+  margin-inline: auto;
   min-width: 0;
   container-name: jg-page;
   container-type: inline-size;
 }
 
+.jg-responsive-detail,
+.jg-responsive-flow {
+  max-width: min(100%, var(--jg-layout-detail-max-width));
+}
+
 .jg-responsive-flow__content {
   width: 100%;
-  max-width: var(--jg-layout-form-max-width);
+  max-width: min(100%, var(--jg-layout-form-max-width));
+  margin-inline: auto;
   min-width: 0;
 }
 
