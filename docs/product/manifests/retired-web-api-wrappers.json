@@ -223,9 +223,16 @@
       "classification": "unreachable_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
       "wrappers": [
-        "fetchSettlementFinalPreparation",
         "fetchSettlementProjectCapability",
         "uploadSettlementDraftPrivateFile"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
+      "classification": "unreferenced",
+      "reason": "Issue #522 removes the unreachable SettlementWorkbenchPage.vue; fetchSettlementFinalPreparation now has no frontend consumer.",
+      "wrappers": [
+        "fetchSettlementFinalPreparation"
       ]
     },
     {
@@ -349,19 +356,12 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "classification": "unreachable_only",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
+      "classification": "unreferenced",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow and #522 unreachable panel removal.",
       "wrappers": [
         "fetchContractTakeoverProjectCapability",
+        "returnContractTakeoverForFinanceSupplement",
         "uploadContractTakeoverPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "classification": "unreferenced",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow.",
-      "wrappers": [
-        "returnContractTakeoverForFinanceSupplement"
       ]
     }
   ]

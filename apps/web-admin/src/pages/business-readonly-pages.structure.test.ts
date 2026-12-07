@@ -31,16 +31,4 @@ describe("business read-only page boundaries", () => {
     expect(source).toContain('v-else-if="canReview"');
     expect(source).toContain("canSubmitReview");
   });
-
-  it("does not reopen a historical tax draft after the user loses supplement permission", () => {
-    const source = read(
-      "./contracts/components/ContractTaxFactReviewPanel.vue"
-    );
-
-    expect(source).toContain("state.value.canEdit");
-    expect(source).toContain(
-      'v-if="editing && (state.canEdit || state.canCreate)"'
-    );
-    expect(source).toContain("当前岗位不能保存税务事实修订");
-  });
 });

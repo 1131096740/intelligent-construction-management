@@ -20,7 +20,6 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
 
   it("removes all business <t-drawer> usages across P1 settlement, funds, procurement, and contract panels", () => {
     const p1Files = [
-      "pages/settlements/SettlementWorkbenchPage.vue",
       "pages/fund-executions/FundExecutionWorkbenchPage.vue",
       "pages/fund-movements/CompanyTransferPage.vue",
       "pages/fund-movements/CompanyTransferOriginalDebtCorrections.vue",
@@ -32,8 +31,7 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
       "components/UpwardContractAmountPanel.vue",
       "components/ContractProxyExecutionPanel.vue",
       "components/ContractEconomicReviewPanel.vue",
-      "components/ContractBankVerificationPanel.vue",
-      "components/ContractTemplateUsagePreviewDrawer.vue"
+      "components/ContractBankVerificationPanel.vue"
     ];
     const p2Files = [
       "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -47,7 +45,6 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
       "pages/organization/components/PersonnelDetailsDrawer.vue",
       "pages/organization/components/EmployeeApplicationsCard.vue",
       "pages/organization/components/OrganizationUserCreationDrawer.vue",
-      "pages/organization/components/OrganizationBatchRoleRemovalDrawer.vue",
       "pages/organization/components/OrganizationDetailsDrawer.vue",
       "pages/organization/components/OrganizationRoleRemovalDrawer.vue",
       "pages/organization/components/OrganizationRoleAdditionDrawer.vue"

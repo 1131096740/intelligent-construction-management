@@ -22,7 +22,7 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 422,
+    "productionModuleCount": 385,
     "reachableProductionModuleCount": 379
   },
   "wrappers": [
@@ -2634,10 +2634,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-scenario.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "createContractScenarioMapping",
@@ -2665,10 +2663,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-scenario.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "listAvailableContractBusinessScenarios",
@@ -2723,12 +2719,10 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-scenario.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue"
-      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue"
-      ]
+      ],
+      "unreachableConsumers": []
     },
     {
       "name": "recommendContractScenarioTemplates",
@@ -2784,10 +2778,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-scenario.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "updateContractScenarioMapping",
@@ -2815,10 +2807,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-scenario.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "abandonContractTaxFactRevision",
@@ -2845,10 +2835,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "confirmContractTaxFactRevision",
@@ -2875,10 +2863,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "createContractTaxFactRevision",
@@ -2905,10 +2891,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchContractTaxFactRevisions",
@@ -2935,10 +2919,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "reviewContractTaxFactRevisionByFinance",
@@ -2965,10 +2947,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "submitContractTaxFactRevisionForFinanceReview",
@@ -2995,10 +2975,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "updateContractTaxFactRevision",
@@ -3025,10 +3003,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-tax-facts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "confirmLayoutSourceMapping",
@@ -3367,10 +3343,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "cloneLayoutTemplateVersion",
@@ -3485,10 +3459,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractNumberRulePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "createContractTemplate",
@@ -3515,10 +3487,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateListPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "createDraftCheckpoint",
@@ -3603,10 +3573,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "createWorkbenchDraft",
@@ -3719,10 +3687,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "discardLayoutTemplateVersion",
@@ -3777,10 +3743,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "downloadBillExcelTemplate",
@@ -4204,9 +4168,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "getBusinessPartyCreateCapability",
@@ -4319,12 +4281,10 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue"
-      ]
+      ],
+      "unreachableConsumers": []
     },
     {
       "name": "getLatestLayoutTemplatePreview",
@@ -4473,9 +4433,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/HistoricalPartyVersionField.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "listContractDocuments",
@@ -4558,12 +4516,10 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractNumberRulePage.vue"
-      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue"
-      ]
+      ],
+      "unreachableConsumers": []
     },
     {
       "name": "listContractRichTemplates",
@@ -4618,13 +4574,10 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractScenarioGovernancePage.vue",
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateListPage.vue"
-      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/ContractScenarioReadonlyPage.vue"
-      ]
+      ],
+      "unreachableConsumers": []
     },
     {
       "name": "listPublishedLayoutTemplates",
@@ -4679,12 +4632,10 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/StandardClauseReadonlyPage.vue"
-      ]
+      ],
+      "unreachableConsumers": []
     },
     {
       "name": "listStandardClauseHistory",
@@ -4711,10 +4662,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "previewContractDraftBillExcelImport",
@@ -4852,10 +4801,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "publishLayoutTemplateVersion",
@@ -4912,10 +4859,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "queueContractDocument",
@@ -5308,10 +5253,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractNumberRulePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "stopContractTemplateVersion",
@@ -5338,10 +5281,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "stopLayoutTemplateVersion",
@@ -5398,10 +5339,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "submitLayoutTemplateVersion",
@@ -5458,10 +5397,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/StandardClauseLibraryPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "takeOverContractDraftEditLease",
@@ -5600,10 +5537,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractNumberRulePage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "updateContractTemplateVersion",
@@ -5630,10 +5565,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contract-templates/ContractTemplateEditorPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "updateLayoutTemplateVersion",
@@ -6725,9 +6658,7 @@
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "createProject",
@@ -8149,12 +8080,9 @@
           ]
         }
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue",
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
       "productionConsumers": [],
-      "testConsumers": []
+      "testConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchContractTaxRevisions",
@@ -9124,9 +9052,7 @@
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementActionCapability",
@@ -9182,10 +9108,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementDetail",
@@ -9773,10 +9697,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "getPrivateFileDownloadTicketCapability",
@@ -9812,9 +9734,7 @@
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "getSignatureTicket",
@@ -11571,10 +11491,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTakeoverHandoverPanel.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "saveWorkCompletionDraft",
@@ -12010,11 +11928,9 @@
           ]
         }
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/contracts/components/ContractTaxFactReviewPanel.vue"
-      ],
       "productionConsumers": [],
-      "testConsumers": []
+      "testConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "uploadMutuallySignedContract",
@@ -17799,10 +17715,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/organization.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/organization/components/OrganizationBatchRoleRemovalDrawer.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "previewPersonnelChange",
@@ -19696,10 +19610,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "executeSettlementDraftLifecycleAction",
@@ -19745,10 +19657,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementDraftRecord",
@@ -19779,7 +19689,6 @@
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue"
       ],
       "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue",
         "apps/web-admin/src/pages/settlements/components/SettlementLineAttachmentPanel.vue"
       ]
     },
@@ -19805,11 +19714,9 @@
           ]
         }
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
       "productionConsumers": [],
-      "testConsumers": []
+      "testConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementProjectCapability",
@@ -19834,7 +19741,6 @@
         }
       ],
       "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue",
         "apps/web-admin/src/pages/settlements/components/SettlementLineAttachmentPanel.vue"
       ],
       "productionConsumers": [],
@@ -19865,10 +19771,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "invalidateSettlementDraftLineAttachment",
@@ -19925,10 +19829,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "listSettlementDraftLineAttachments",
@@ -19990,9 +19892,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ]
+      "unreachableConsumers": []
     },
     {
       "name": "submitSettlementDraftRecord",
@@ -20019,10 +19919,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "updateSettlementDraftRecord",
@@ -20049,10 +19947,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-drafts.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "uploadSettlementDraftPrivateFile",
@@ -20077,7 +19973,6 @@
         }
       ],
       "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue",
         "apps/web-admin/src/pages/settlements/components/SettlementLineAttachmentPanel.vue"
       ],
       "productionConsumers": [],
@@ -20752,10 +20647,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-template.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "generateSettlementTemplatePreview",
@@ -21001,10 +20894,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "downloadSettlementImportErrors",
@@ -21031,10 +20922,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "downloadSettlementImportResult",
@@ -21061,10 +20950,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "downloadSettlementImportTemplate",
@@ -21091,10 +20978,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementParticipantOptions",
@@ -21120,10 +21005,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSettlementSourceLines",
@@ -21149,10 +21032,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "isSettlementFieldReviewerRoleAllowed",
@@ -21190,10 +21071,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "previewSettlementLines",
@@ -21219,10 +21098,8 @@
       "testConsumers": [
         "apps/web-admin/src/api/settlement-workbench.api.test.ts"
       ],
-      "unreachableConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"
-      ],
-      "productionConsumers": []
+      "productionConsumers": [],
+      "unreachableConsumers": []
     },
     {
       "name": "fetchSignedSettlementContracts",
@@ -24618,12 +24495,6 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
-      "wrapper": "fetchSettlementFinalPreparation",
-      "classification": "unreachable_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
       "wrapper": "fetchSettlementProjectCapability",
       "classification": "unreachable_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer."
@@ -24633,6 +24504,12 @@
       "wrapper": "uploadSettlementDraftPrivateFile",
       "classification": "unreachable_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer."
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
+      "wrapper": "fetchSettlementFinalPreparation",
+      "classification": "unreferenced",
+      "reason": "Issue #522 removes the unreachable SettlementWorkbenchPage.vue; fetchSettlementFinalPreparation now has no frontend consumer."
     },
     {
       "apiFile": "apps/web-admin/src/api/settlement-template.api.ts",
@@ -25099,20 +24976,20 @@
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "fetchContractTakeoverProjectCapability",
-      "classification": "unreachable_only",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "uploadContractTakeoverPrivateFile",
-      "classification": "unreachable_only",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow."
+      "classification": "unreferenced",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow and #522 unreachable panel removal."
     },
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "returnContractTakeoverForFinanceSupplement",
       "classification": "unreferenced",
-      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow."
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow and #522 unreachable panel removal."
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "wrapper": "uploadContractTakeoverPrivateFile",
+      "classification": "unreferenced",
+      "reason": "Legacy historical takeover and tax-fact wrappers retained for compatibility and tests after ContractTakeoverPage cutover to two-step simple takeover workflow and #522 unreachable panel removal."
     }
   ],
   "authTransportExceptions": [
