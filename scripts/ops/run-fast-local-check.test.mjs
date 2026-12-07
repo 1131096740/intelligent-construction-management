@@ -263,7 +263,7 @@ test("fast check falls back to the full Web suite when a test file was deleted",
   }
 });
 
-test("fast check runs API type, lint, business-error, and related tests in band", async () => {
+test("fast check runs API type, lint, business-error, and related tests with swc runtime config", async () => {
   const testRoot = await mkdtemp(join(tmpdir(), "jiangkong-fast-check-test-"));
   try {
     const fakeGit = await writeFakeGit(testRoot, {
@@ -285,7 +285,7 @@ test("fast check runs API type, lint, business-error, and related tests in band"
     assert.match(calls, /exec jest --listTests --findRelatedTests .*contract\.service\.ts/u);
     assert.match(
       calls,
-      /--filter @jiangkong\/api test -- --runInBand --runTestsByPath .*contract\.service\.spec\.ts/u
+      /--filter @jiangkong\/api test -- --config jest\.runtime\.config\.cjs --runTestsByPath .*contract\.service\.spec\.ts/u
     );
   } finally {
     await rm(testRoot, { recursive: true, force: true });
@@ -354,7 +354,7 @@ test("fast check falls back to the full API suite when no related test is found"
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /fallback: full api test/u);
     const calls = await readFile(pnpmLog, "utf8");
-    assert.match(calls, /--filter @jiangkong\/api test -- --runInBand\n/u);
+    assert.match(calls, /--filter @jiangkong\/api test -- --config jest\.runtime\.config\.cjs\n/u);
   } finally {
     await rm(testRoot, { recursive: true, force: true });
   }
@@ -373,7 +373,7 @@ test("fast check falls back to the full API suite when a test file was deleted",
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /deleted test fallback: full api test/u);
     const calls = await readFile(pnpmLog, "utf8");
-    assert.match(calls, /--filter @jiangkong\/api test -- --runInBand\n/u);
+    assert.match(calls, /--filter @jiangkong\/api test -- --config jest\.runtime\.config\.cjs\n/u);
     assert.doesNotMatch(calls, /deleted-helper\.spec\.ts/u);
   } finally {
     await rm(testRoot, { recursive: true, force: true });

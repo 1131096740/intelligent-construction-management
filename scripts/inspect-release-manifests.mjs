@@ -98,9 +98,13 @@ function runCommand(command, args) {
 }
 
 export function runReleaseManifestChecks({
-  runCommand: executeCommand = runCommand
+  runCommand: executeCommand = runCommand,
+  skipBuild = false
 } = {}) {
-  for (const { command, args } of RELEASE_MANIFEST_COMMANDS) {
+  const commands = skipBuild
+    ? RELEASE_MANIFEST_COMMANDS.slice(1)
+    : RELEASE_MANIFEST_COMMANDS;
+  for (const { command, args } of commands) {
     const status = executeCommand(command, args);
     if (status !== 0) return status;
   }
@@ -108,5 +112,6 @@ export function runReleaseManifestChecks({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exit(runReleaseManifestChecks());
+  const skipBuild = process.argv.slice(2).includes("--skip-build");
+  process.exit(runReleaseManifestChecks({ skipBuild }));
 }

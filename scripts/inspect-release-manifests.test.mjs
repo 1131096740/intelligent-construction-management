@@ -94,3 +94,21 @@ test("release manifest orchestration stops and returns the first failed command"
   assert.equal(status, 17);
   assert.equal(calls.length, 3);
 });
+
+test("release manifest orchestration skips redundant API build when skipBuild is enabled", () => {
+  const calls = [];
+  const status = runReleaseManifestChecks({
+    skipBuild: true,
+    runCommand(command, args) {
+      calls.push({ command, args });
+      return 0;
+    }
+  });
+
+  assert.equal(status, 0);
+  assert.deepEqual(calls, RELEASE_MANIFEST_COMMANDS.slice(1));
+  assert.equal(
+    calls.filter(({ args }) => args.includes("@jiangkong/api") && args.includes("build")).length,
+    0
+  );
+});

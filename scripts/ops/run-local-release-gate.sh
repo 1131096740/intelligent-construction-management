@@ -185,7 +185,7 @@ run_check business-errors-and-operations-safety run_business_and_operations_safe
 run_check workspace-test run_workspace_tests
 run_check api-and-web-production-build run_production_builds
 run_check web-ui-governance "$PNPM_BIN" --filter @jiangkong/web-admin check:ui
-run_check release-manifests "$PNPM_BIN" inspect:release-manifests
+run_check release-manifests "$PNPM_BIN" inspect:release-manifests --skip-build
 run_check exact-sha-postgresql-16 "$NODE_BIN" services/api/prisma/run-database-dynamic-gate-local.cjs \
   --execute --automatic-only --candidate-sha "$CANDIDATE_SHA" --confirm LOCAL_PG16_DYNAMIC_GATE
 run_check pol22-readonly-preflight run_pol22_readonly_preflight

@@ -281,7 +281,8 @@ function runApiTestFiles(testPaths, label) {
     "@jiangkong/api",
     "test",
     "--",
-    "--runInBand",
+    "--config",
+    "jest.runtime.config.cjs",
     "--runTestsByPath",
     ...testPaths
   ]);
@@ -304,7 +305,8 @@ function runApiChecks(paths) {
       "@jiangkong/api",
       "test",
       "--",
-      "--runInBand"
+      "--config",
+      "jest.runtime.config.cjs"
     ]);
     return;
   }
@@ -339,7 +341,8 @@ function runApiChecks(paths) {
         "@jiangkong/api",
         "test",
         "--",
-        "--runInBand"
+        "--config",
+        "jest.runtime.config.cjs"
       ]);
       return;
     }
@@ -357,7 +360,8 @@ function runApiChecks(paths) {
     "@jiangkong/api",
     "test",
     "--",
-    "--runInBand"
+    "--config",
+    "jest.runtime.config.cjs"
   ]);
 }
 

@@ -284,6 +284,15 @@ jobs:
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
 
+      - name: Cache Playwright browsers
+        if: startsWith(matrix.target, 'api-') && (github.event_name != 'pull_request' || needs.changes.outputs.api_needs_browser == 'true')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-api-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-api-${{ runner.os }}-
+
       - name: Prepare API browser test runtime
         if: startsWith(matrix.target, 'api-') && (github.event_name != 'pull_request' || needs.changes.outputs.api_needs_browser == 'true')
         run: |
@@ -406,7 +415,16 @@ jobs:
         if: github.event_name != 'pull_request' || needs.changes.outputs.prisma == 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm inspect:release-manifests
+        run: pnpm inspect:release-manifests --skip-build
+
+      - name: Cache Playwright browsers
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-web-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-web-${{ runner.os }}-
 
       - name: Install browser runtime
         if: github.event_name != 'pull_request'
