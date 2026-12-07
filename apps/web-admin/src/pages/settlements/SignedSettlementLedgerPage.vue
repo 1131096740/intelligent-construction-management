@@ -335,7 +335,7 @@ onMounted(async () => {
   padding: 12px 16px;
 }
 .signed-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
-.signed-ledger-head__count { font-size: 12px; color: var(--jg-text-secondary); font-variant-numeric: tabular-nums; }
+.signed-ledger-head__count { font-size: 12px; color: var(--jg-color-text-secondary); font-variant-numeric: tabular-nums; }
 .signed-mobile-list { padding: 12px; }
 .signed-ledger-pagination {
   padding: 12px 16px;
@@ -380,7 +380,7 @@ onMounted(async () => {
 
 .ledger-filters label > span {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .ledger-compact :deep(table) {

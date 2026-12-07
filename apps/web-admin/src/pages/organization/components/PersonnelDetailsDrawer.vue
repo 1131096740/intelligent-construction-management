@@ -545,5 +545,5 @@ async function repreviewPending() {
 .actions { display: flex; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .arrangement { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); }
 h2, h3, p { margin: 0; overflow-wrap: anywhere; }
-p { color: var(--jg-text-secondary); line-height: 1.6; }
+p { color: var(--jg-color-text-secondary); line-height: 1.6; }
 </style>

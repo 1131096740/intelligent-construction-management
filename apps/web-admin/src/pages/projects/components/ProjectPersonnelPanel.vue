@@ -60,7 +60,7 @@ watch(() => props.projectId, async (projectId) => {
 </template>
 
 <style scoped>
-p, li { color: var(--jg-text-secondary); line-height: 1.6; }
+p, li { color: var(--jg-color-text-secondary); line-height: 1.6; }
 ul { padding-inline-start: var(--jg-space-lg); }
-strong { color: var(--jg-text-primary); }
+strong { color: var(--jg-color-text-primary); }
 </style>

@@ -264,7 +264,7 @@ onMounted(() => void loadWorkbench());
 <style scoped>
 .wage-statement-workbench__section-title {
   margin: var(--jg-space-section) 0 var(--jg-space-md);
-  color: var(--jg-text-primary);
+  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-section-title);
 }
 

@@ -97,6 +97,6 @@ function submit() {
 .photo-form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--jg-space-md)}
 .photo-grid article{display:grid;gap:var(--jg-space-xs);padding:var(--jg-space-md);border:1px solid var(--jg-color-border);border-radius:var(--jg-radius-md)}
-.photo-placeholder{min-height:96px;padding:var(--jg-space-sm);background:var(--jg-color-bg-secondary);overflow-wrap:anywhere}
+.photo-placeholder{min-height:96px;padding:var(--jg-space-sm);background:var(--jg-color-bg-muted);overflow-wrap:anywhere}
 @media(max-width:720px){.photo-form{grid-template-columns:1fr}}
 </style>

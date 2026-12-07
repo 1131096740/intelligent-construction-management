@@ -291,5 +291,5 @@ async function reviewWithCapability(id: string, input: EmployeeReview) {
 .applications-content { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .application-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .role-row { padding: var(--jg-space-sm); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); }
-h2 { font-size: var(--jg-font-size-title, 18px); overflow-wrap: anywhere; }
+h2 { font-size: var(--jg-font-size-section-title, 18px); overflow-wrap: anywhere; }
 </style>

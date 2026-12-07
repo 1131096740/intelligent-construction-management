@@ -2836,7 +2836,7 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 
 .section-heading p {
   margin-top: 4px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 

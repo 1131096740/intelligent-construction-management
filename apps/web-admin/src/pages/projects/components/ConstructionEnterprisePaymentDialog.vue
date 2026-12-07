@@ -582,7 +582,7 @@ async function submit() {
   gap: 16px;
 }
 .construction-payment-dialog__hint {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 .construction-payment-dialog__form {
@@ -594,7 +594,7 @@ async function submit() {
   display: grid;
   gap: 6px;
   font-size: 13px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 @media (max-width: 720px) {
   .construction-payment-dialog__form {

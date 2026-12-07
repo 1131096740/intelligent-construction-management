@@ -221,7 +221,7 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
   padding: 12px 16px;
 }
 .template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
-.template-ledger-head__count { font-size: 12px; color: var(--jg-text-secondary); font-variant-numeric: tabular-nums; }
+.template-ledger-head__count { font-size: 12px; color: var(--jg-color-text-secondary); font-variant-numeric: tabular-nums; }
 
 .name-cell span {
   color: var(--jg-color-text-tertiary);

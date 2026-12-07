@@ -4206,7 +4206,7 @@ button:not(.t-button):not(.project-entry):disabled {
   align-items: center;
   justify-content: center;
   border-radius: var(--jg-radius-control);
-  background: var(--jg-color-brand-light);
+  background: var(--jg-color-bg-brand-soft);
   color: var(--jg-color-brand);
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;

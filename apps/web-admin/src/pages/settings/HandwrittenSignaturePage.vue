@@ -102,7 +102,7 @@ function complete(file: File) {
 
 .handwritten-signature-content > p {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .handwritten-signature-content :deep(.jg-signature-panel__hint:first-child) {

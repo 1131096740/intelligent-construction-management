@@ -286,7 +286,7 @@ async function downloadHistoryFile(file: HistoryFile) {
 
 .history-empty {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 

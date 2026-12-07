@@ -1337,7 +1337,7 @@ function statusTheme(status: ProjectFinancingQuotaStatus, isExpired: boolean) {
 .status-cell,
 .amount-breakdown {
   display: grid;
-  gap: var(--jg-space-2xs);
+  gap: var(--jg-space-xs);
 }
 
 .termination-reason {
