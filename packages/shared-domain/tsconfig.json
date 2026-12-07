@@ -6,7 +6,7 @@
     "moduleResolution": "Node",
     "declaration": true,
     "incremental": true,
-    "tsBuildInfoFile": "./tsconfig.tsbuildinfo",
+    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "outDir": "dist",
     "strict": true,
     "types": ["node", "vitest/globals"],

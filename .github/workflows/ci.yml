@@ -377,11 +377,11 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            services/api/tsconfig.tsbuildinfo
-            packages/shared-domain/tsconfig.tsbuildinfo
-          key: tsbuildinfo-build-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-${{ github.sha }}
+            services/api/dist
+            packages/shared-domain/dist
+          key: tsbuildinfo-build-v2-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: |
-            tsbuildinfo-build-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-
+            tsbuildinfo-build-v2-${{ runner.os }}-${{ hashFiles('**/tsconfig*.json', 'pnpm-lock.yaml') }}-
 
       - name: Install frozen dependencies
         run: CI=true pnpm install --frozen-lockfile
