@@ -2741,6 +2741,187 @@ name: "签批人甲",
     await expect(service.create(input)).rejects.toThrow("请选择合同已冻结的付款阶段");
   });
 
+  it("enforces approved ContractSignedChange effective cap on non-other direct-pay generic contracts while ignoring unverified changes and preserving unlimited contracts", async () => {
+    const buildHarness = ({
+      amountLimitType = "capped",
+      amountCents = 100_000n,
+      amountYuan = new Prisma.Decimal("1000.0000"),
+      effectiveAmountRow
+    }: {
+      amountLimitType?: string;
+      amountCents?: bigint;
+      amountYuan?: Prisma.Decimal | null;
+      effectiveAmountRow?: { effectiveAmountYuan: Prisma.Decimal | null } | null;
+    }) => {
+      const version = {
+        id: "v-generic-1",
+        contractId: "c-generic-1",
+        status: "effective",
+        numericProtocolVersion: 2,
+        amountCents,
+        amountYuan,
+        amountLimitType,
+        effectiveAt: new Date("2026-06-01T00:00:00.000Z"),
+        settlementMode: "direct_payment",
+        settlementModeConfirmedAt: new Date("2026-06-01T00:00:00.000Z"),
+        settlementModeConfirmedByUserId: "director-1",
+        signingSubjectType: "our_company"
+      };
+      const tx = {
+        contractVersion: { findUnique: jest.fn().mockResolvedValue(version) },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "project-1",
+            contractTypeKey: "generic_contract",
+            voidedAt: null
+          })
+        },
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "terms-generic-1",
+            contractVersionId: "v-generic-1",
+            status: "effective",
+            originalText: "按阶段付款"
+          })
+        },
+        paymentTermsStage: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "stage-generic-1",
+            paymentTermsVersionId: "terms-generic-1",
+            stageType: "progress",
+            basis: "contract_amount",
+            ratioBps: 10000,
+            fixedAmountCents: null,
+            triggerAnchor: "contract_effective",
+            dueDays: 0,
+            allowsEarlyPayment: true,
+            allowsInstallments: true
+          })
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn(({ data }) => ({ id: "pay-generic-1", ...data }))
+        },
+        projectProxyPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        $queryRaw: jest.fn(async (query: TemplateStringsArray) => {
+          if (
+            Array.isArray(query) &&
+            query.join("").includes("jg_read_effective_contract_change_amount_v1")
+          ) {
+            return effectiveAmountRow ? [effectiveAmountRow] : [];
+          }
+          return [{ id: "c-generic-1" }];
+        })
+      };
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      return {
+        tx,
+        service: new PaymentRequestService(new PaymentAmountService(), prisma as never)
+      };
+    };
+
+    const baseInput = {
+      sourceType: "contract_due" as const,
+      contractVersionId: "v-generic-1",
+      paymentTermsVersionId: "terms-generic-1",
+      paymentTermsStageId: "stage-generic-1",
+      code: "FK-GEN-SIGNED-CHANGE"
+    };
+
+    // Positive approved signed change: 1,000 -> 1,500 yuan allows 1,500 and blocks 1,500.01
+    const increased = buildHarness({
+      effectiveAmountRow: { effectiveAmountYuan: new Prisma.Decimal("1500.0000") }
+    });
+    await expect(
+      increased.service.create({ ...baseInput, requestedAmountCents: "150000" })
+    ).resolves.toMatchObject({ requestedAmountCents: "150000" });
+    await expect(
+      increased.service.create({ ...baseInput, requestedAmountCents: "150001" })
+    ).rejects.toThrow("当前最多可申请 1,500.00 元");
+
+    // Negative approved signed change: 1,000 -> 600 yuan blocks 700 and allows 600
+    const decreased = buildHarness({
+      effectiveAmountRow: { effectiveAmountYuan: new Prisma.Decimal("600.0000") }
+    });
+    await expect(
+      decreased.service.create({ ...baseInput, requestedAmountCents: "70000" })
+    ).rejects.toThrow("当前最多可申请 600.00 元");
+    await expect(
+      decreased.service.create({ ...baseInput, requestedAmountCents: "60000" })
+    ).resolves.toMatchObject({ requestedAmountCents: "60000" });
+
+    // Unverified/pending/rejected signed changes (reader returns empty): cap stays at 1,000 yuan
+    const unverified = buildHarness({ effectiveAmountRow: null });
+    await expect(
+      unverified.service.create({ ...baseInput, requestedAmountCents: "100001" })
+    ).rejects.toThrow("当前最多可申请 1,000.00 元");
+    await expect(
+      unverified.service.create({ ...baseInput, requestedAmountCents: "100000" })
+    ).resolves.toMatchObject({ requestedAmountCents: "100000" });
+
+    // Unlimited direct-pay contract preserves unlimited behavior (no cap enforced)
+    const unlimited = buildHarness({
+      amountLimitType: "unlimited",
+      amountCents: 0n,
+      amountYuan: null,
+      effectiveAmountRow: null
+    });
+    await expect(
+      unlimited.service.create({
+        ...baseInput,
+        requestedAmountCents: "99999900",
+        paymentMatter: "按实计价服务费",
+        amountCalculationExplanation: "按月度工单据实核算"
+      })
+    ).resolves.toMatchObject({ requestedAmountCents: "99999900" });
+
+    // 42883 (undefined_function in db-push schema) degrades cleanly to contractSignedChange.findMany
+    const missingFn = buildHarness({ effectiveAmountRow: null });
+    (missingFn.tx as Record<string, unknown>).contractSignedChange = {
+      findMany: jest.fn().mockResolvedValue([{ effectiveAmountYuan: new Prisma.Decimal("1250.0000") }])
+    };
+    missingFn.tx.$queryRaw.mockImplementation((query: TemplateStringsArray) => {
+      if (Array.isArray(query) && query.join("").includes("jg_read_effective_contract_change_amount_v1")) {
+        return Promise.reject(
+          new Prisma.PrismaClientKnownRequestError("function does not exist", {
+            code: "P2010",
+            clientVersion: "5.22.0",
+            meta: { code: "42883" }
+          })
+        );
+      }
+      return Promise.resolve([{ id: "c-generic-1" }]);
+    });
+    await expect(
+      missingFn.service.create({ ...baseInput, requestedAmountCents: "125000" })
+    ).resolves.toMatchObject({ requestedAmountCents: "125000" });
+    await expect(
+      missingFn.service.create({ ...baseInput, requestedAmountCents: "125001" })
+    ).rejects.toThrow("当前最多可申请 1,250.00 元");
+
+    // 42501 (permission denied) MUST fail closed and never swallow the error
+    const denied = buildHarness({ effectiveAmountRow: null });
+    denied.tx.$queryRaw.mockImplementation((query: TemplateStringsArray) => {
+      if (Array.isArray(query) && query.join("").includes("jg_read_effective_contract_change_amount_v1")) {
+        return Promise.reject(
+          new Prisma.PrismaClientKnownRequestError("permission denied", {
+            code: "P2010",
+            clientVersion: "5.22.0",
+            meta: { code: "42501" }
+          })
+        );
+      }
+      return Promise.resolve([{ id: "c-generic-1" }]);
+    });
+    await expect(
+      denied.service.create({ ...baseInput, requestedAmountCents: "50000" })
+    ).rejects.toThrow("permission denied");
+  });
+
   it("requires payment matter and calculation explanation for an unlimited direct-payment contract", async () => {
     const tx = {
       contractVersion: {

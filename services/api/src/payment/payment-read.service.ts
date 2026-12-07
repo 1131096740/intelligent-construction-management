@@ -1,4 +1,4 @@
-import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
+import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import type { Prisma } from "@prisma/client";
 import { ApprovalFormService } from "../approval/approval-form.service";
@@ -1871,9 +1871,11 @@ export class PaymentReadService {
           contractVersionId, paymentTermsVersionId, contractId: contract.id, projectId: contract.projectId
         })
       : null;
-    const textContractLimit = textAgreement
-      ? await readTextAgreementContractLimit(this.prisma, contractVersion, contract.projectId)
-      : null;
+    const directContractLimit = await readDirectPaymentContractLimit(
+      this.prisma,
+      contractVersion,
+      contract.projectId
+    );
     const historicalBalance = await this.confirmedHistoricalBalanceForContract(contract.id);
     const paymentTermsVersionIds = [
       ...new Set([
@@ -2041,7 +2043,8 @@ export class PaymentReadService {
       }
     );
     const directContractAmountCents = textAgreement
-      ? textContractLimit ?? 0n : dbMoneyToBigInt(contractVersion.amountCents, "合同金额");
+      ? directContractLimit ?? 0n
+      : directContractLimit ?? dbMoneyToBigInt(contractVersion.amountCents, "合同金额");
     const genericStageCapacity = this.genericContractStageCapacity({
       asOf,
       contractEffectiveAt: contractVersion.effectiveAt,
@@ -2097,7 +2100,7 @@ export class PaymentReadService {
         : {})
     };
     const contractDirectPaymentSummary = directPaymentSummary(
-      textAgreement && textContractLimit === null ? "unlimited" : contractVersion.amountLimitType,
+      textAgreement && directContractLimit === null ? "unlimited" : contractVersion.amountLimitType,
       paymentRequests
     );
     const unlimitedDirectPayment =

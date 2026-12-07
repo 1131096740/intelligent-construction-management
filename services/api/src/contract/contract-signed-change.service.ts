@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { businessAmountFromLegacyCents, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { Prisma, type ContractSignedChange, type ContractVersion } from "@prisma/client";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
@@ -8,6 +8,8 @@ import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-accou
 import { assessContractBalance, formatContractBalanceYuan, readContractBalancePosition } from "./contract-balance-warning";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 import { ContractFormalFileService } from "./contract-formal-file.service";
+import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract-signed-change-operating-source.adapter";
+import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import type { ReviewSignedContractChangeDto, SubmitSignedContractChangeDto } from "./dto/signed-contract-change.dto";
 
 type SignedChangeListRow = Pick<ContractSignedChange,
@@ -21,7 +23,8 @@ export class ContractSignedChangeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly formalFiles: ContractFormalFileService,
-    private readonly auth: AuthService
+    private readonly auth: AuthService,
+    @Optional() private readonly operatingSources?: OperatingSourceReplayService
   ) {}
 
   list(versionId: string, actorUserId: string) {
@@ -169,6 +172,17 @@ export class ContractSignedChangeService {
             ${fileSize}::integer,${pdf?.pageCount ?? null}::integer,${binding.expires}::text,${proof}::text
           )
         `;
+        if (input.decision === "approve" && result?.status === "approved" && !result.amountDeltaYuan.equals(0)) {
+          await this.operatingSources?.appendConfirmedSourceIfEnabledInTransaction(
+            tx,
+            {
+              projectId: contract.projectId,
+              sourceType: CONTRACT_SIGNED_CHANGE_SOURCE_TYPE,
+              sourceBusinessId: result.id
+            },
+            actorUserId
+          );
+        }
         return this.readRow(result);
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") throw error;

@@ -65,6 +65,10 @@ import {
 } from "../settlement/signed-settlement-operating-source.adapter";
 import { AuthModule } from "../auth/auth.module";
 import { AuditModule } from "../audit/audit.module";
+import {
+  CONTRACT_SIGNED_CHANGE_SOURCE_TYPE,
+  ContractSignedChangeOperatingSourceAdapter
+} from "./contract-signed-change-operating-source.adapter";
 import { OperatingCostAttributionController } from "./operating-cost-attribution.controller";
 import { OperatingCostAttributionService } from "./operating-cost-attribution.service";
 import { OperatingLedgerService } from "./operating-ledger.service";
@@ -88,6 +92,7 @@ import {
 
 export const OPERATING_SOURCE_TYPES = Object.freeze([
   "contract_version",
+  CONTRACT_SIGNED_CHANGE_SOURCE_TYPE,
   "contract_economic_review",
   CONTRACT_WORK_COMPLETION_SOURCE,
   "contract_proxy_execution",
@@ -124,6 +129,7 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
   return new OperatingSourceAdapterRegistry(
     [
       new ContractOperatingSourceAdapter(),
+      new ContractSignedChangeOperatingSourceAdapter(),
       new ContractEconomicReviewOperatingSourceAdapter(),
       new ContractWorkCompletionOperatingSourceAdapter(),
   new ContractProxyOperatingSourceAdapter(),

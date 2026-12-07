@@ -1,3 +1,4 @@
+import { CONTRACT_SIGNED_CHANGE_SOURCE_TYPE } from "../operating-ledger/contract-signed-change-operating-source.adapter";
 import { EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE } from "../expense-claim/expense-claim-operating-source.adapter";
 import { CONTRACT_WORK_COMPLETION_SOURCE } from "../contract/contract-work-completion-operating-source.adapter";
 import { SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE as SIGNED_SETTLEMENT_SOURCE } from "../settlement/signed-settlement-operating-source.adapter";
@@ -215,7 +216,7 @@ interface DecimalOwnerSettlementTotals {
 }
 
 export interface ProjectionDecimalSeed {
-  sourceGroups: Partial<Record<"contract_version" | "contract_economic_review" | typeof CONTRACT_WORK_COMPLETION_SOURCE | typeof EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE | typeof SIGNED_SETTLEMENT_SOURCE, ProjectionYuanSummary & { count: number; impactCount?: number }>>;
+  sourceGroups: Partial<Record<"contract_version" | typeof CONTRACT_SIGNED_CHANGE_SOURCE_TYPE | "contract_economic_review" | typeof CONTRACT_WORK_COMPLETION_SOURCE | typeof EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE | typeof SIGNED_SETTLEMENT_SOURCE, ProjectionYuanSummary & { count: number; impactCount?: number }>>;
   count: number; retroactiveFactCount: number; commitment: ProjectionYuanSummary;
   ownerSettlement?: DecimalOwnerSettlementTotals;
   signedSettlement?: SignedSettlementTotals;
@@ -755,6 +756,7 @@ export function toOperatingProjectionPublicDetail(
     const amountYuan = normalizeBusinessAmount([EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE, SIGNED_SETTLEMENT_SOURCE].includes(fact.sourceType)
       ? impact.projectedCostYuan ?? impact.amountYuan : fact.amountYuan);
     if (fact.sourceType === "contract_economic_review" && (amountYuan === null || amountYuan === "0.0000")) throw new Error("履约复核调整必须保留已确认非零金额");
+    if (fact.sourceType === CONTRACT_SIGNED_CHANGE_SOURCE_TYPE && (amountYuan === null || amountYuan === "0.0000")) throw new Error("合同补充协议调整必须保留已确认非零金额");
     if (fact.sourceType === OWNER_SETTLEMENT_SOURCE) {
       signedOwnerSettlementImpact(fact, impact);
     } else if (fact.sourceType === CONTRACT_WORK_COMPLETION_SOURCE) {
@@ -763,7 +765,7 @@ export function toOperatingProjectionPublicDetail(
       exactReimbursementImpact(fact, impact);
     } else if (fact.sourceType === SIGNED_SETTLEMENT_SOURCE) {
       validateSignedSettlementImpact(fact, impact, signedSettlementSource(fact));
-    } else if (!["contract_version", "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || impact.amountCents !== null || impact.amountYuan !== amountYuan || impact.impactKind !== "contract_commitment_reference" || (amountYuan === null ? impact.direction !== "notice" : !["increase", "decrease"].includes(impact.direction))) {
+    } else if (!["contract_version", CONTRACT_SIGNED_CHANGE_SOURCE_TYPE, "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || impact.amountCents !== null || impact.amountYuan !== amountYuan || impact.impactKind !== "contract_commitment_reference" || (amountYuan === null ? impact.direction !== "notice" : !["increase", "decrease"].includes(impact.direction))) {
       throw new Error("新版合同参考明细金额与状态不一致");
     }
     return { numericProtocolVersion: 2 as const, projectCode: fact.projectCode, projectName: fact.projectName, sourceTypeLabel: sourceTypeLabel(fact.sourceType), sourceBusinessCode: fact.sourceBusinessCode, factKindLabel: factKindLabel(fact.factKind), contractRelationshipLabel: CONTRACT_RELATIONSHIP_LABELS[operatingContractRelationship(fact.sourceType, fact.sourceSnapshot)], evidenceLevel: fact.evidenceLevel, occurredAt: fact.occurredAt, confirmedAt: fact.confirmedAt, confirmedAfterAsOf: fact.confirmedAt > cutoffAt, impactKindLabel: impactKindLabel(impact.impactKind), directionLabel: directionLabel(impact.direction), signedImpactCents: null, amountYuan, signedImpactYuan: amountYuan === null ? null : impact.direction === "decrease" && amountYuan !== "0.0000" ? `-${amountYuan}` : amountYuan, amountState: amountYuan === null ? "unknown" as const : "known" as const, costCategoryCode: impact.costCategoryCode ?? null, fundPurpose: null };
@@ -851,6 +853,7 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   project_affiliate_payment_fact: "施工企业—我方付款事实",
   project_proxy_payment: "项目代付",
   contract_version: "下游合同",
+  [CONTRACT_SIGNED_CHANGE_SOURCE_TYPE]: "合同补充协议",
   contract_proxy_execution: "受控代付及往来归还",
   company_transfer_event: "公司互转资金",
   company_transfer_debt_correction: "公司代付款归还原债更正",
@@ -1698,7 +1701,8 @@ export class OperatingProjectionStreamAccumulator {
     }
     const amount = normalizeBusinessAmount(fact.amountYuan);
     if (fact.sourceType === "contract_economic_review" && (amount === null || amount === "0.0000")) throw new Error("履约复核调整必须保留已确认非零金额");
-    if (!["contract_version", "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || impact.numericProtocolVersion !== 2 || impact.amountCents !== null || impact.amountYuan !== amount || impact.impactKind !== "contract_commitment_reference" || !EVIDENCE_LEVEL_SET.has(fact.evidenceLevel) || (amount === null ? impact.direction !== "notice" : !["increase", "decrease"].includes(impact.direction))) throw new Error("分页经营读取遇到不一致的新版合同承诺");
+    if (fact.sourceType === CONTRACT_SIGNED_CHANGE_SOURCE_TYPE && (amount === null || amount === "0.0000")) throw new Error("合同补充协议调整必须保留已确认非零金额");
+    if (!["contract_version", CONTRACT_SIGNED_CHANGE_SOURCE_TYPE, "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || impact.numericProtocolVersion !== 2 || impact.amountCents !== null || impact.amountYuan !== amount || impact.impactKind !== "contract_commitment_reference" || !EVIDENCE_LEVEL_SET.has(fact.evidenceLevel) || (amount === null ? impact.direction !== "notice" : !["increase", "decrease"].includes(impact.direction))) throw new Error("分页经营读取遇到不一致的新版合同承诺");
     const state = this.decimalFacts.get(fact.id)!;
     state.impactCount += 1;
     if (state.impactCount !== 1) throw new Error("新版合同承诺存在重复影响");
@@ -1707,7 +1711,11 @@ export class OperatingProjectionStreamAccumulator {
     const signed = amount === null ? null : impact.direction === "decrease" && amount !== "0.0000" ? `-${amount}` : amount;
     const add = (target: ProjectionYuanSummary, value: string | null) => { if (value === null) target.unknownCount += 1; else target.knownSubtotalYuan = sumProjectionYuan([target.knownSubtotalYuan, value])!; target.amountYuan = target.unknownCount ? null : target.knownSubtotalYuan; };
     add(this.decimalSeed.commitment, signed);
-    const sourceType = fact.sourceType === "contract_economic_review" ? "contract_economic_review" : "contract_version";
+    const sourceType = fact.sourceType === "contract_economic_review"
+      ? "contract_economic_review"
+      : fact.sourceType === CONTRACT_SIGNED_CHANGE_SOURCE_TYPE
+        ? CONTRACT_SIGNED_CHANGE_SOURCE_TYPE
+        : "contract_version";
     const group = this.decimalSeed.sourceGroups[sourceType] ?? { count: 0, amountYuan: "0.0000", knownSubtotalYuan: "0.0000", unknownCount: 0 };
     group.count += 1;
     add(group, signed);
@@ -2637,7 +2645,7 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
   const evidence: OperatingProjectionV2ReadModel["evidence"] = { A: evidenceRow("A"), B: evidenceRow("B"), C: evidenceRow("C"), gapFactCount: result.evidence.gapFactCount, gapAmountCents: result.evidence.gapAmountCents };
   const details: OperatingProjectionV2ReadModel["details"] = result.details.map(row => ({ ...row, signedImpactYuan: businessAmountFromLegacyCents(row.signedImpactCents), amountState: row.signedImpactCents === null ? "unknown" : "known" }));
   const sourceDrilldown: OperatingProjectionV2ReadModel["sourceDrilldown"] = result.sourceDrilldown.map(row => ({ ...row, ...summary(projectionYuanFromCents(row.signedImpactCents)!) }));
-  let selectedDecimalCount = (decimalSeed?.sourceGroups.contract_version?.count ?? 0) + (decimalSeed?.sourceGroups.contract_economic_review?.count ?? 0);
+  let selectedDecimalCount = (decimalSeed?.sourceGroups.contract_version?.count ?? 0) + (decimalSeed?.sourceGroups[CONTRACT_SIGNED_CHANGE_SOURCE_TYPE]?.count ?? 0) + (decimalSeed?.sourceGroups.contract_economic_review?.count ?? 0);
   let confirmedCostYuan = decimalSeed?.confirmedCostYuan;
   let reimbursementPayableCents = decimalSeed?.reimbursementPayableCents ?? 0n;
   const reimbursementAttribution = decimalSeed?.reimbursementAttribution ?? newExactCostAttribution();
@@ -2661,7 +2669,7 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
       row.value.amountYuan = row.value.unknownCount ? null : row.value.knownSubtotalYuan;
       row.hasDecimal = true;
     }
-    for (const sourceType of ["contract_version", "contract_economic_review", CONTRACT_WORK_COMPLETION_SOURCE, EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE, SIGNED_SETTLEMENT_SOURCE] as const) {
+    for (const sourceType of ["contract_version", CONTRACT_SIGNED_CHANGE_SOURCE_TYPE, "contract_economic_review", CONTRACT_WORK_COMPLETION_SOURCE, EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE, SIGNED_SETTLEMENT_SOURCE] as const) {
       const group = decimalSeed.sourceGroups[sourceType];
       if (group?.count) sourceDrilldown.push({ projectId: input.scope.projectIds[0] ?? "", sourceType, sourceTypeLabel: sourceTypeLabel(sourceType), sourceBusinessId: "", sourceBusinessCode: "", factCount: group.count, impactCount: group.impactCount ?? group.count, signedImpactCents: null, amountYuan: group.amountYuan, knownSubtotalYuan: group.knownSubtotalYuan, unknownCount: group.unknownCount });
     }
@@ -2758,10 +2766,11 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
         signedImpactCents: null, ...summary(amount) });
       continue;
     }
-    if (!["contract_version", "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || fact.impacts.length !== 1 || !EVIDENCE_LEVEL_SET.has(fact.evidenceLevel)) throw new Error("新版经营读取仅支持合法合同承诺事实");
+    if (!["contract_version", CONTRACT_SIGNED_CHANGE_SOURCE_TYPE, "contract_economic_review"].includes(fact.sourceType) || fact.factKind !== "downstream_contract" || fact.amountCents !== null || fact.impacts.length !== 1 || !EVIDENCE_LEVEL_SET.has(fact.evidenceLevel)) throw new Error("新版经营读取仅支持合法合同承诺事实");
     const impact = fact.impacts[0];
     const amountYuan = normalizeBusinessAmount(fact.amountYuan);
     if (fact.sourceType === "contract_economic_review" && (amountYuan === null || amountYuan === "0.0000")) throw new Error("履约复核调整必须保留已确认非零金额");
+    if (fact.sourceType === CONTRACT_SIGNED_CHANGE_SOURCE_TYPE && (amountYuan === null || amountYuan === "0.0000")) throw new Error("合同补充协议调整必须保留已确认非零金额");
     if (impact.numericProtocolVersion !== 2 || impact.amountCents !== null || impact.amountYuan !== amountYuan || impact.impactKind !== "contract_commitment_reference" || (amountYuan === null ? impact.direction !== "notice" : !["increase", "decrease"].includes(impact.direction))) throw new Error("合同承诺影响与事实金额或待确定状态不一致");
     if (!matchesFilters(fact, impact, input.scope.filters, input.constructionEnterpriseSubjectIds, input.companyEntityVersionIds)) continue;
     selectedDecimalCount += 1;

@@ -50,7 +50,7 @@ export function operatingContractRelationship(sourceType: string, snapshot: unkn
     if (source.relationship === "inside") return "inside";
   }
   const affiliate = source.affiliate && typeof source.affiliate === "object" ? source.affiliate as Record<string, unknown> : {};
-  if (["contract_version", "settlement", "payment_execution", "contract_takeover_historical_payment", "project_proxy_payment"].includes(sourceType)) {
+  if (["contract_version", "contract_signed_change", "settlement", "payment_execution", "contract_takeover_historical_payment", "project_proxy_payment"].includes(sourceType)) {
     return downstreamContractRelationship({
       signingSubjectType: typeof source.signingSubjectType === "string" ? source.signingSubjectType : null,
       companyEntityVersionId: typeof source.companyEntityVersionId === "string" ? source.companyEntityVersionId : null,
