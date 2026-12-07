@@ -63,6 +63,62 @@ export class IndependentApprovalProgressService {
     return { items, nextCursor: continuation() };
   }
 
+  async listActiveOverdueCandidates(db: Db, minElapsedMs: number, now: Date) {
+    const candidates: Array<{ dutyKey: string; enteredAt: Date; recipientIds: string[] }> = [];
+    const directory = await this.directory(db);
+    for (const source of SOURCES) {
+      let after: string | undefined;
+      for (;;) {
+        const ids = await source.listIds(db, after, 100);
+        if (!ids.length) break;
+        for (const rawId of ids) {
+          after = rawId;
+          const subject = await source.load(db, rawId);
+          if (!subject || subject.status !== 'in_progress') continue;
+          const enteredAt = subject.history.at(-1)?.createdAt ?? subject.updatedAt ?? subject.createdAt;
+          if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;
+          const project = subject.projectId
+            ? await db.project.findUnique({ where: { id: subject.projectId }, select: { isActive: true } })
+            : null;
+          const projectBlocked = Boolean(subject.requiresActiveProject && subject.projectId && !project?.isActive);
+          const pilotBlocked = ['receipt_review', 'no_invoice', 'invoice_exception', 'abnormal_termination'].includes(subject.kind)
+            && !this.pilot?.isEnabled(subject.projectId);
+          if (projectBlocked || pilotBlocked) continue;
+          const node = subject.nodes[subject.currentNodeIndex];
+          if (!node || node.status !== '处理中') continue;
+          const roleMatches = (userId: string) => {
+            const roles = directory.rolesByUser.get(userId);
+            const projectRoles = subject.projectId ? roles?.projects.get(subject.projectId) : undefined;
+            const effectiveRoles = resolveEffectiveRoleKeys([...(roles?.global ?? [])] as RoleKey[], [...(projectRoles ?? [])] as RoleKey[]);
+            return node.roleKeys.some(role => node.scope === 'global' ? roles?.global.has(role)
+              : node.scope === 'project' ? projectRoles?.has(role) : effectiveRoles.includes(role));
+          };
+          const nodeUserIds = unique(
+            node.selectedUserIds !== undefined
+              ? node.selectedUserIds
+              : directory.users
+                  .filter(user => user.isActive && roleMatches(user.id) && !node.excludeUserIds?.includes(user.id))
+                  .map(user => user.id)
+          );
+          const pendingIds = nodeUserIds.filter(
+            userId =>
+              directory.byId.get(userId)?.isActive &&
+              !node.excludeUserIds?.includes(userId) &&
+              (node.roleKeys.length ? roleMatches(userId) : node.selectedUserIds !== undefined)
+          );
+          if (!pendingIds.length) continue;
+          candidates.push({
+            dutyKey: `independent:${source.kind}:${subject.id}:node:${subject.currentNodeIndex}`,
+            enteredAt,
+            recipientIds: pendingIds
+          });
+        }
+        if (ids.length < 100) break;
+      }
+    }
+    return candidates;
+  }
+
   async detail(id: string, actorId: string) { return this.project(await this.context(this.prisma, id, actorId)); }
 
   async recentPendingReminders(actorId: string, evaluatedAt: Date) {

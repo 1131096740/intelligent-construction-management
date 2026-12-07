@@ -1,4 +1,5 @@
 import { EconomicFinanceNotificationService } from "./economic-finance-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { assertNotDirectPendingSource } from "../contract/contract-direct-pending-policy";
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
 import { recordIndependentApproval, invalidateIndependentApproval } from "../approval/independent-approval-evidence";
@@ -33,7 +34,8 @@ export interface PrepareEconomicReview {
 @Injectable()
 export class ContractEconomicReviewService {
  constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService, private readonly auth: AuthService, private readonly audit: AuditService, private readonly operatingSources: OperatingSourceReplayService,
-  @Optional() private readonly financeNotifications?: EconomicFinanceNotificationService) {}
+  @Optional() private readonly financeNotifications?: EconomicFinanceNotificationService,
+ @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) {}
  private async authorize(tx: Prisma.TransactionClient, actor: string, projectId: string, allowed: readonly RoleKey[]) {
    return requireEconomicReviewRoles(tx,this.visibility,actor,projectId,allowed);
  }
@@ -207,6 +209,14 @@ export class ContractEconomicReviewService {
        const returned=await tx.contractEconomicReview.update({where:{id},data:{status:"returned",returnedAt:new Date(),returnReason:input.reason.trim(),revision:{increment:1}}});
        await invalidateIndependentApproval(tx, { businessType: "contract_economic_review", businessId: id, actorUserId: actor, reason: input.reason.trim(), invalidatedAt: new Date() });
        await this.audit.record(tx,{actorUserId:actor,action:"contract.economic_review.return",businessType:"contract_economic_review",businessId:id,metadata:{projectId:row.projectId,reason:input.reason.trim()}});
+       await this.rejectionNotifications?.queueRejection(tx, {
+         domain: "contract",
+         reviewKind: "contract_economic_review",
+         businessId: id,
+         recipientUserId: row.preparedByUserId,
+         actorUserId: actor,
+         eventKey: `return:${returned.revision}`
+       });
        if (qualification) await assertDirectReviewContinuity(tx,qualification);
        return { review: presentReview(returned), direct: Boolean(qualification) };
      }
@@ -298,6 +308,7 @@ export class ContractEconomicReviewService {
      return { review: presentReview(updated), direct: Boolean(qualification) };
    });
    if (outcome.review.status==="pending_finance") void this.financeNotifications?.afterCommit();
+   if (outcome.review.status==="returned") void this.rejectionNotifications?.afterCommit();
    if (!outcome.direct) return outcome.review;
    return this.prisma.$transaction(async tx=>{
      const persisted=await tx.contractEconomicReview.findUnique({where:{id}});

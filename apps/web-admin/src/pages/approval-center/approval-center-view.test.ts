@@ -5,6 +5,8 @@ import {
   readApprovalCenterQuery,
   approvalItemSummary,
   filterApprovalItems,
+  isRejectedWorkItem,
+  overdueBadgeText,
   parallelCompletionText,
   emptyApprovalCenterFilters
 } from "./approval-center-view";
@@ -74,5 +76,17 @@ describe("审批中心四视图与筛选", () => {
       });
     expect(readApprovalCenterQuery({ view: "unknown" }).view).toBe("pendingApproval");
     expect(readApprovalCenterQuery({}).filters).toEqual(emptyApprovalCenterFilters);
+  });
+
+  it("被退回与已逾期事项自动置顶排序并生成醒目标签文案", () => {
+    const normal = item({ id: "normal-1", overdue: false, businessStatus: "in_progress" });
+    const overdue = item({ id: "overdue-1", overdue: true, stayedText: "已停留 2 天", businessStatus: "in_progress" });
+    const returned = item({ id: "returned-1", overdue: false, businessStatus: "returned_to_applicant" });
+    const ordered = filterApprovalItems([normal, overdue, returned], emptyApprovalCenterFilters);
+    expect(ordered.map(entry => entry.id)).toEqual(["returned-1", "overdue-1", "normal-1"]);
+    expect(isRejectedWorkItem(returned)).toBe(true);
+    expect(isRejectedWorkItem(normal)).toBe(false);
+    expect(overdueBadgeText(overdue)).toBe("已逾期 · 已停留 2 天");
+    expect(overdueBadgeText(normal)).toBe("");
   });
 });

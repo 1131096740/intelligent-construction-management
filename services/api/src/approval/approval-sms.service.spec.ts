@@ -1,5 +1,12 @@
 import { approvalDutyAbsoluteTarget, companyTransferDutyTarget } from "./approval-duty-sms-intent";
 import { ApprovalSmsService } from "./approval-sms.service";
+import {
+  inferSmsRouteFromDutyIntent,
+  inferSmsRouteFromLegacyLabel,
+  resolveSmsDomainFromBusinessType,
+  resolveTencentSmsTemplateId,
+  type ApprovalSmsDomain
+} from "./approval-sms-template-routing";
 
 describe("短信服务边界（不连接真实短信服务）", () => {
   const original = { ...process.env };
@@ -85,6 +92,122 @@ describe("短信服务边界（不连接真实短信服务）", () => {
     const send = jest.spyOn(global, "fetch").mockRejectedValue(new Error("network interrupted"));
     expect((await service.send("13800000000", "合同审批", "项目经理")).status).toBe("unknown");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("配置细分纯文字模板后按业务大类、退回与超期精确路由且仍不传模板参数", async () => {
+    const service = enabled();
+    Object.assign(process.env, {
+      APPROVAL_SMS_TEMPLATE_CONTRACT_DUTY_ID: "tpl-contract-duty",
+      APPROVAL_SMS_TEMPLATE_SETTLEMENT_DUTY_ID: "tpl-settlement-duty",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_DUTY_ID: "tpl-payment-duty",
+      APPROVAL_SMS_TEMPLATE_PROCUREMENT_DUTY_ID: "tpl-procurement-duty",
+      APPROVAL_SMS_TEMPLATE_EXPENSE_DUTY_ID: "tpl-expense-duty",
+      APPROVAL_SMS_TEMPLATE_FUND_LEDGER_DUTY_ID: "tpl-fund-duty",
+      APPROVAL_SMS_TEMPLATE_CONTRACT_REJECTED_ID: "tpl-contract-rej",
+      APPROVAL_SMS_TEMPLATE_SETTLEMENT_REJECTED_ID: "tpl-settlement-rej",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_REJECTED_ID: "tpl-payment-rej",
+      APPROVAL_SMS_TEMPLATE_PROCUREMENT_REJECTED_ID: "tpl-procurement-rej",
+      APPROVAL_SMS_TEMPLATE_EXPENSE_REJECTED_ID: "tpl-expense-rej",
+      APPROVAL_SMS_TEMPLATE_FUND_LEDGER_REJECTED_ID: "tpl-fund-rej",
+      APPROVAL_SMS_TEMPLATE_GENERIC_REJECTED_ID: "tpl-generic-rej",
+      APPROVAL_SMS_TEMPLATE_OVERDUE_ID: "tpl-overdue"
+    });
+    const fetchMock = jest.spyOn(global, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ Response: { SendStatusSet: [{ Code: "Ok", PhoneNumber: "+8613800000000", SerialNo: "ok-1" }] } }))
+    );
+
+    await service.send("13800000000", "合同审批", "项目经理");
+    await service.send("13800000000", "结算审批", "合同部主管");
+    await service.send("13800000000", "付款审批", "财务主管");
+    await service.send("13800000000", "零采申请审批", "物资主管");
+    await service.send("13800000000", "费用审批", "财务主管");
+    await service.send("13800000000", "公司互转审批", "董事长");
+    await service.send("13800000000", "员工入职审核", "综合部主管");
+    await service.sendDutyIntent("13800000000", { ...detailed, businessLabel: "合同退回修改", dutyName: "修改合同", targetPath: "/合同管理/HT-1" });
+    await service.sendForRoute("13800000000", { domain: "settlement", kind: "rejected" });
+    await service.sendForRoute("13800000000", { domain: "payment", kind: "rejected" });
+    await service.sendForRoute("13800000000", { domain: "procurement", kind: "rejected" });
+    await service.sendForRoute("13800000000", { domain: "expense", kind: "rejected" });
+    await service.sendForRoute("13800000000", { domain: "fund_ledger", kind: "rejected" });
+    await service.sendForRoute("13800000000", { domain: "generic", kind: "rejected" });
+    await service.sendOverdue("13800000000");
+
+    const sentTemplates = fetchMock.mock.calls.map(([, init]) => {
+      const parsed = JSON.parse(String(init?.body)) as { TemplateId: string; TemplateParamSet: unknown[] };
+      expect(parsed.TemplateParamSet).toEqual([]);
+      return parsed.TemplateId;
+    });
+    expect(sentTemplates).toEqual([
+      "tpl-contract-duty",
+      "tpl-settlement-duty",
+      "tpl-payment-duty",
+      "tpl-procurement-duty",
+      "tpl-expense-duty",
+      "tpl-fund-duty",
+      "generic-test-template",
+      "tpl-contract-rej",
+      "tpl-settlement-rej",
+      "tpl-payment-rej",
+      "tpl-procurement-rej",
+      "tpl-expense-rej",
+      "tpl-fund-rej",
+      "tpl-generic-rej",
+      "tpl-overdue"
+    ]);
+  });
+
+  it("细分模板缺失或复用旧带参模板时按级平滑回退", () => {
+    const baseEnv: NodeJS.ProcessEnv = {
+      APPROVAL_SMS_GENERIC_TEMPLATE_ID: "generic-id",
+      APPROVAL_SMS_TEMPLATE_ID: "legacy-3-param",
+      APPROVAL_SMS_RICH_TEMPLATE_ID: "legacy-5-param",
+      APPROVAL_SMS_TEMPLATE_CONTRACT_DUTY_ID: "legacy-3-param",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_REJECTED_ID: "legacy-5-param",
+      APPROVAL_SMS_TEMPLATE_GENERIC_REJECTED_ID: "generic-rej-id"
+    };
+    // 细分待办复用旧模板 -> 回退通用待办
+    expect(resolveTencentSmsTemplateId({ domain: "contract", kind: "duty" }, baseEnv)).toBe("generic-id");
+    // 细分退回复用旧模板 -> 先回退通用退回
+    expect(resolveTencentSmsTemplateId({ domain: "payment", kind: "rejected" }, baseEnv)).toBe("generic-rej-id");
+    // 通用退回也缺失 -> 回退通用待办
+    expect(
+      resolveTencentSmsTemplateId({ domain: "payment", kind: "rejected" }, {
+        ...baseEnv,
+        APPROVAL_SMS_TEMPLATE_GENERIC_REJECTED_ID: ""
+      })
+    ).toBe("generic-id");
+    // 超期未配 -> 回退通用待办
+    expect(resolveTencentSmsTemplateId({ domain: "generic", kind: "overdue" }, baseEnv)).toBe("generic-id");
+  });
+
+  it("业务类型与标签映射到对应业务大类", () => {
+    const cases: Array<[string, ApprovalSmsDomain]> = [
+      ["contract_version", "contract"],
+      ["contract_work_completion", "contract"],
+      ["contract_economic_review", "contract"],
+      ["settlement", "settlement"],
+      ["signed_settlement", "settlement"],
+      ["project_settlement_exception_quota", "settlement"],
+      ["payment_request", "payment"],
+      ["spot_procurement_payment", "payment"],
+      ["spot_procurement_version", "procurement"],
+      ["general_procurement", "procurement"],
+      ["receipt_review", "procurement"],
+      ["expense_claim", "expense"],
+      ["project_expense_request", "expense"],
+      ["fund_execution_case", "fund_ledger"],
+      ["company_transfer", "fund_ledger"],
+      ["project_financing_quota", "fund_ledger"],
+      ["contract_bank_verification", "fund_ledger"],
+      ["takeover_review", "fund_ledger"],
+      ["employee_registration", "generic"]
+    ];
+    for (const [businessType, expected] of cases) {
+      expect(resolveSmsDomainFromBusinessType(businessType)).toBe(expected);
+    }
+    expect(inferSmsRouteFromLegacyLabel("零采付款审批", "财务主管")).toEqual({ domain: "payment", kind: "duty" });
+    expect(inferSmsRouteFromLegacyLabel("零采申请退回修改", "重新提交")).toEqual({ domain: "procurement", kind: "rejected" });
+    expect(inferSmsRouteFromDutyIntent({ ...detailed, dutyName: "修改退回的申请" })).toEqual({ domain: "expense", kind: "rejected" });
   });
 });
 

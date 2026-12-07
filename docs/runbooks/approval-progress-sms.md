@@ -32,11 +32,17 @@
 | `APPROVAL_SMS_SECRET_ID` / `APPROVAL_SMS_SECRET_KEY` | 供应商调用身份 |
 | `APPROVAL_SMS_APP_ID` | 短信应用 ID |
 | `APPROVAL_SMS_SIGN_NAME` | 已审核的短信签名 |
-| `APPROVAL_SMS_GENERIC_TEMPLATE_ID` | 已审核的国内纯文字通用待办模板，无链接、无参数 |
+| `APPROVAL_SMS_GENERIC_TEMPLATE_ID` | 已审核的国内纯文字通用待办模板，无链接、无参数（同时作为兜底模板） |
+| `APPROVAL_SMS_TEMPLATE_*_DUTY_ID` | 可选：6 大业务域纯文字待办模板（`CONTRACT` / `SETTLEMENT` / `PAYMENT` / `PROCUREMENT` / `EXPENSE` / `FUND_LEDGER`） |
+| `APPROVAL_SMS_TEMPLATE_*_REJECTED_ID` | 可选：6 大业务域 + `GENERIC` 纯文字退回通知模板；未配置时逐级回退至通用退回模板或 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_OVERDUE_ID` | 可选：超期待办纯文字汇总催办模板；未配置时回退至 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_OVERDUE_ENABLED` | 超期自动催办开关，默认 `true`（仅在 `APPROVAL_SMS_ENABLED=true` 时生效） |
+| `APPROVAL_SMS_OVERDUE_SEND_HOUR_MINUTE` | 超期催办北京时间窗口，默认 `09:30`（含周末，按人每日合并最多 1 条） |
+| `APPROVAL_SMS_OVERDUE_THRESHOLDS_HOURS` | 超期催办阶梯小时数，默认 `24,72,144`（封顶 3 次；仅催当前待办人，不催被退回发起人） |
 | `APPROVAL_SMS_REGION` | 供应商支持的地域 |
 | `APPROVAL_SMS_SESSION_TOKEN` | 使用临时凭证时的可选令牌 |
 
-2026-11-19 用户确认采用已生效的纯文字通用模板。此口径取代原发布规格中要求短信内含链接的条款。 自动待办与人工催办使用同一模板，正文只提示登录建工智管查看待办。用户从系统入口登录后查看本人待办，站内链接仍直达有权访问的单据。具体权限由原接口在打开链接时复核。
+2026-11-19 用户确认采用已生效的纯文字通用模板；2026-12-07（#494）在不引入变量和链接的前提下扩展为按业务大类与退回/超期拆分的 15 条纯文字模板，并补齐全链路退回、已签结算通知与定时超期催办。详见 [2026-12-07 短信规格](../specs/2026-12-07-sms-domain-templates-rejection-coverage-overdue-reminder.md)。正文始终无链接、无参数，用户登录后在站内按权限查看待办及退回原因。
 
 通用模板缺失或复用旧三参、五参模板标识时停止发送。现有业务内部意图和旧参数调用继续服务原待办流程，供应商边界只接受通用模板。账号验证码由独立服务发送。业务复验使用模拟供应商。真实非生产验收仅引用已授权的单条测试记录，无需为补回执重发。单独记录供应商受理与手机送达。只有接收端确认才能记为已送达。缺失的结果按实际记录为未核实。
 

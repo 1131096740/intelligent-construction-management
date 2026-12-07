@@ -5,9 +5,11 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -91,7 +93,9 @@ export class ContractTakeoverCorrectionService {
     private readonly balances: ContractTakeoverBalanceService,
     @Inject(OperatingLedgerService)
     private readonly operatingLedger: OperatingLedgerService =
-      missingOperatingLedgerService()
+      missingOperatingLedgerService(),
+    @Optional()
+    private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   async submit(
@@ -249,7 +253,7 @@ export class ContractTakeoverCorrectionService {
     );
 
     try {
-      return await this.prisma.$transaction(
+      const result = await this.prisma.$transaction(
         async (tx) => {
           const correction = await this.lockCorrection(
             tx,
@@ -326,6 +330,14 @@ export class ContractTakeoverCorrectionService {
                 reviewComment
               }
             });
+            await this.rejectionNotifications?.queueRejection(tx, {
+              domain: "fund_ledger",
+              reviewKind: "takeover_correction",
+              businessId: correction.id,
+              recipientUserId: correction.submittedByUserId ?? correction.createdByUserId,
+              actorUserId,
+              eventKey: "reject"
+            });
             return {
               id: correction.id,
               status: "rejected",
@@ -396,6 +408,10 @@ export class ContractTakeoverCorrectionService {
             Prisma.TransactionIsolationLevel.Serializable
         }
       );
+      if (result.status === "rejected" && !result.repeated) {
+        void this.rejectionNotifications?.afterCommit();
+      }
+      return result;
     } catch (error) {
       this.rethrowTransactionError(error);
     }

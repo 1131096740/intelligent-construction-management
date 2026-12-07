@@ -161,12 +161,20 @@
                   class="item-amount"
                 >{{ item.amountText }}</strong>
                 <t-tag
+                  v-if="isRejectedWorkItem(item)"
+                  size="small"
+                  theme="danger"
+                  variant="light"
+                >
+                  {{ approvalStatusLabel(item.businessStatus) }}
+                </t-tag>
+                <t-tag
                   v-if="item.overdue"
                   size="small"
                   theme="danger"
                   variant="light"
                 >
-                  逾期
+                  {{ overdueBadgeText(item) }}
                 </t-tag>
                 <t-tag
                   v-if="parallelCompletionText(item)"
@@ -178,6 +186,12 @@
                 </t-tag>
               </div>
               <p>{{ approvalStatusLabel(item.businessStatus) }} · {{ item.currentNode }}</p>
+              <p
+                v-if="isRejectedWorkItem(item) && item.nextAction"
+                class="item-meta"
+              >
+                {{ item.nextAction }}
+              </p>
             </div>
             <t-link
               class="item-action"
@@ -236,6 +250,8 @@ import {
   approvalItemSummary,
   approvalStatusLabel,
   filterApprovalItems,
+  isRejectedWorkItem,
+  overdueBadgeText,
   parallelCompletionText,
   type ApprovalCenterFilters,
   type ApprovalCenterTabKey

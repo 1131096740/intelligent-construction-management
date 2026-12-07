@@ -1,4 +1,5 @@
 import { SpotProcurementReceiptReviewNotificationService } from "./spot-procurement-receipt-review-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { invalidateIndependentApproval, recordIndependentApproval } from "../approval/independent-approval-evidence";
 import {
   BadRequestException,
@@ -332,7 +333,8 @@ export class SpotProcurementReceiptService {
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
-    @Optional() private readonly receiptReviewNotifications?: SpotProcurementReceiptReviewNotificationService
+    @Optional() private readonly receiptReviewNotifications?: SpotProcurementReceiptReviewNotificationService,
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   async getReceipt(procurementId: string, actorUserId: string) {
@@ -2140,6 +2142,16 @@ export class SpotProcurementReceiptService {
           `receipt.review.${input.decision}`,
           actorUserId
         );
+        if (input.decision === "returned") {
+          await this.rejectionNotifications?.queueRejection(tx, {
+            domain: "procurement",
+            reviewKind: "receipt_review",
+            businessId: context.receipt.id,
+            recipientUserId: context.receipt.submittedByUserId ?? context.receipt.handlerUserId,
+            actorUserId,
+            eventKey: `return:${review.id}`
+          });
+        }
         return {
           receiptId: context.receipt.id,
           procurementId,
@@ -2169,6 +2181,9 @@ export class SpotProcurementReceiptService {
           reviewId: result.reviewId
         }
       );
+      if (result.decision === "returned") {
+        void this.rejectionNotifications?.afterCommit();
+      }
       if (result.decision === "approved") {
         await this.tryArchiveProcurementPayments(
           procurementId,

@@ -281,6 +281,45 @@ export class ApprovalProgressService {
     }
   }
 
+  async listActiveOverdueCandidates(db: Db, minElapsedMs: number, now: Date) {
+    const candidates: Array<{ dutyKey: string; enteredAt: Date; recipientIds: string[] }> = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const rounds = await db.approvalInstance.findMany({
+        where: {
+          status: { in: [...ACTIVE] },
+          flowType: { not: "formal_approval_evidence" }
+        },
+        orderBy: { id: "asc" },
+        take: 100,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
+      });
+      if (!rounds.length) break;
+      for (const round of rounds) {
+        cursor = round.id;
+        try {
+          const ctx = await this.context(db, round.id, null, false, round);
+          if (ctx.retiredReminderReason || (ctx.business.projectId && !ctx.project?.isActive)) continue;
+          const activeRecipients = ctx.pending.filter(user => user.isActive).map(user => user.id);
+          if (!activeRecipients.length) continue;
+          const transitionActions = new Set(["submit", "resubmit", "approve", "payer_changed_reapproval"]);
+          const lastTransition = [...ctx.logs].reverse().find(log => transitionActions.has(log.action));
+          const enteredAt = lastTransition?.createdAt ?? round.createdAt;
+          if (now.getTime() - enteredAt.getTime() < minElapsedMs) continue;
+          candidates.push({
+            dutyKey: `approval:${round.id}:node:${round.currentNodeIndex}`,
+            enteredAt,
+            recipientIds: activeRecipients
+          });
+        } catch (error) {
+          if (!(error instanceof NotFoundException)) throw error;
+        }
+      }
+      if (rounds.length < 100) break;
+    }
+    return candidates;
+  }
+
   async transitionSmsDuties(db: Db, id: string, correction: boolean) {
     const round = await db.approvalInstance.findUnique({ where: { id } });
     const flowTypes: Record<string, string> = {

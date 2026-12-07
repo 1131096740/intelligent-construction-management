@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { ApprovalModule } from "../approval/approval.module";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { DatabaseModule } from "../database/database.module";
@@ -18,7 +19,8 @@ import { VatRateOptionService } from "./vat-rate-option.service";
     AuthModule,
     FileModule,
     OperatingLedgerModule,
-    SpotProcurementClosureModule
+    SpotProcurementClosureModule,
+    ApprovalModule
   ],
   controllers: [VatRateOptionController, InvoiceLedgerController],
   providers: [

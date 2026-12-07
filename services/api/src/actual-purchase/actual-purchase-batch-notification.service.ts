@@ -90,8 +90,10 @@ export class ActualPurchaseBatchNotificationService {
         return { phone: user.phone ?? "", data };
       });
       if (!reservation) continue;
-      const outcome = await this.sms.send(reservation.phone)
-        .catch(() => ({ status: "unknown" as const, message: "短信发送结果待确认，请勿重复发送" }));
+      const outcome = await (typeof this.sms.sendForRoute === "function"
+        ? this.sms.sendForRoute(reservation.phone, { domain: "procurement", kind: "duty" })
+        : this.sms.send(reservation.phone, "实际采购批次", "复核更正")
+      ).catch(() => ({ status: "unknown" as const, message: "短信发送结果待确认，请勿重复发送" }));
       await this.appendEvent(this.prisma, intent, outcome.status, reservation.data as Prisma.InputJsonObject, outcome.message);
     }
   }

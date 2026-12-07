@@ -58,24 +58,51 @@ export const approvalStatusLabels: Record<string, string> = {
   approved: "已通过",
   rejected: "已驳回",
   returned: "已退回",
+  returned_to_applicant: "已退回",
+  approval_rejected: "已退回",
   withdrawn: "已撤回"
 };
+
+const REJECTED_STATUSES = new Set(["rejected", "returned", "returned_to_applicant", "approval_rejected"]);
+
+export function isRejectedWorkItem(item: WorkItemReadModel): boolean {
+  return Boolean(item.businessStatus && REJECTED_STATUSES.has(item.businessStatus));
+}
+
+export function overdueBadgeText(item: WorkItemReadModel): string {
+  if (item.overdue !== true) return "";
+  const stayed = item.stayedText?.trim();
+  return stayed ? `已逾期 · ${stayed}` : "已逾期";
+}
 
 export function approvalStatusLabel(status?: string): string {
   return status ? approvalStatusLabels[status] ?? "流程中" : "流程中";
 }
 
+function workItemAttentionPriority(item: WorkItemReadModel): number {
+  if (isRejectedWorkItem(item)) return 0;
+  if (item.overdue === true) return 1;
+  return 2;
+}
+
 export function filterApprovalItems(items: WorkItemReadModel[], filters: ApprovalCenterFilters): WorkItemReadModel[] {
   const keyword = filters.keyword.trim().toLowerCase();
-  return items.filter(item => {
-    if (filters.overdueOnly && item.overdue !== true) return false;
-    if (filters.projectName && item.projectName !== filters.projectName) return false;
-    if (filters.applicantName && item.applicantName !== filters.applicantName) return false;
-    if (filters.status && item.businessStatus !== filters.status) return false;
-    if (!keyword) return true;
-    return [item.title, item.businessCode, item.projectName, item.applicantName, item.amountText,
-      approvalStatusLabel(item.businessStatus)].some(value => (value ?? "").toLowerCase().includes(keyword));
-  });
+  return items
+    .filter(item => {
+      if (filters.overdueOnly && item.overdue !== true) return false;
+      if (filters.projectName && item.projectName !== filters.projectName) return false;
+      if (filters.applicantName && item.applicantName !== filters.applicantName) return false;
+      if (filters.status && item.businessStatus !== filters.status) return false;
+      if (!keyword) return true;
+      return [item.title, item.businessCode, item.projectName, item.applicantName, item.amountText,
+        approvalStatusLabel(item.businessStatus)].some(value => (value ?? "").toLowerCase().includes(keyword));
+    })
+    .map((item, index) => ({ item, index }))
+    .sort((left, right) => {
+      const priorityDiff = workItemAttentionPriority(left.item) - workItemAttentionPriority(right.item);
+      return priorityDiff !== 0 ? priorityDiff : left.index - right.index;
+    })
+    .map(entry => entry.item);
 }
 
 export function approvalFilterOptions(items: WorkItemReadModel[]) {

@@ -1,0 +1,171 @@
+import type { AuditLog } from "@prisma/client";
+import type { PrismaService } from "../database/prisma.service";
+import type { ApprovalSmsService, SmsOutcome } from "./approval-sms.service";
+import type { ApprovalSmsRoute } from "./approval-sms-template-routing";
+import {
+  INDEPENDENT_REJECTION_NOTIFICATION_KIND,
+  IndependentRejectionNotificationService
+} from "./independent-rejection-notification.service";
+
+function createSyntheticStore(options?: {
+  users?: Record<string, { isActive: boolean; phone: string }>;
+  signedSettlements?: Record<string, { state: string }>;
+}) {
+  const auditLogs: AuditLog[] = [];
+  const users = options?.users ?? {
+    "user-applicant": { isActive: true, phone: "13800000001" },
+    "user-director-1": { isActive: true, phone: "13800000002" },
+    "user-director-2": { isActive: true, phone: "13800000003" },
+    "user-inactive": { isActive: false, phone: "13800000004" }
+  };
+  const signedSettlements = options?.signedSettlements ?? {
+    "ss-1": { state: "pending_review" },
+    "ss-done": { state: "confirmed" }
+  };
+
+  const client: Record<string, unknown> = {
+    $executeRaw: jest.fn(async () => 0),
+    $queryRaw: jest.fn(async () =>
+      auditLogs.filter(
+        row =>
+          row.businessType === INDEPENDENT_REJECTION_NOTIFICATION_KIND &&
+          row.action === "queued" &&
+          !auditLogs.some(
+            outcome =>
+              outcome.businessType === INDEPENDENT_REJECTION_NOTIFICATION_KIND &&
+              (outcome.metadata as Record<string, unknown> | null)?.intentId === row.id
+          )
+      )
+    ),
+    $transaction: jest.fn(async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(client)),
+    auditLog: {
+      createMany: jest.fn(async ({ data, skipDuplicates }: { data: Array<Record<string, unknown>>; skipDuplicates?: boolean }) => {
+        let count = 0;
+        for (const item of data) {
+          const exists = auditLogs.some(row => row.id === item.id);
+          if (exists && skipDuplicates) continue;
+          auditLogs.push({
+            id: String(item.id),
+            action: String(item.action),
+            businessType: String(item.businessType),
+            businessId: item.businessId ? String(item.businessId) : null,
+            actorUserId: item.actorUserId ? String(item.actorUserId) : null,
+            ipAddress: null,
+            userAgent: null,
+            metadata: (item.metadata ?? null) as AuditLog["metadata"],
+            createdAt: new Date()
+          });
+          count++;
+        }
+        return { count };
+      }),
+      findFirst: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        auditLogs.find(row => where.id.in.includes(row.id)) ?? null
+      ),
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        auditLogs.filter(row => where.id.in.includes(row.id))
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        auditLogs.find(row => row.id === where.id) ?? null
+      )
+    },
+    user: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users[where.id] ?? null)
+    },
+    signedContractSettlement: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => signedSettlements[where.id] ?? null)
+    }
+  };
+
+  return { client, auditLogs, users, signedSettlements };
+}
+
+describe("IndependentRejectionNotificationService（独立审核退回与已签结算通知）", () => {
+  it("退回通知按确定性键去重、跳过自我退回，并按业务大类路由到对应退回模板", async () => {
+    const store = createSyntheticStore();
+    const sent: Array<{ phone: string; route: ApprovalSmsRoute }> = [];
+    const sms = {
+      available: () => true,
+      sendForRoute: jest.fn(async (phone: string, route: ApprovalSmsRoute): Promise<SmsOutcome> => {
+        sent.push({ phone, route });
+        return { status: "accepted", message: "ok", receipt: "serial-1" };
+      })
+    } as unknown as ApprovalSmsService;
+    const service = new IndependentRejectionNotificationService(store.client as unknown as PrismaService, sms);
+
+    // 自我退回不入队
+    expect(
+      await service.queueRejection(store.client as never, {
+        domain: "payment",
+        reviewKind: "spot_procurement_payment",
+        businessId: "sp-1",
+        recipientUserId: "actor-1",
+        actorUserId: "actor-1",
+        eventKey: "round-1:reject"
+      })
+    ).toBe(false);
+
+    // 正常入队 + 同键重复调用幂等
+    expect(
+      await service.queueRejection(store.client as never, {
+        domain: "payment",
+        reviewKind: "spot_procurement_payment",
+        businessId: "sp-1",
+        recipientUserId: "user-applicant",
+        actorUserId: "actor-1",
+        eventKey: "round-1:reject"
+      })
+    ).toBe(true);
+    expect(
+      await service.queueRejection(store.client as never, {
+        domain: "payment",
+        reviewKind: "spot_procurement_payment",
+        businessId: "sp-1",
+        recipientUserId: "user-applicant",
+        actorUserId: "actor-1",
+        eventKey: "round-1:reject"
+      })
+    ).toBe(false);
+
+    await service.afterCommit();
+    expect(sent).toEqual([{ phone: "13800000001", route: { domain: "payment", kind: "rejected" } }]);
+    // 再次派发不会重复发送
+    await service.afterCommit();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("已签结算提交待复核按人去重走结算待办模板；已办结或停用账号自动取消不外发", async () => {
+    const store = createSyntheticStore();
+    const sent: Array<{ phone: string; route: ApprovalSmsRoute }> = [];
+    const sms = {
+      available: () => true,
+      sendForRoute: jest.fn(async (phone: string, route: ApprovalSmsRoute): Promise<SmsOutcome> => {
+        sent.push({ phone, route });
+        return { status: "accepted", message: "ok", receipt: "serial-2" };
+      })
+    } as unknown as ApprovalSmsService;
+    const service = new IndependentRejectionNotificationService(store.client as unknown as PrismaService, sms);
+
+    await service.queueDuty(store.client as never, {
+      domain: "settlement",
+      reviewKind: "signed_settlement",
+      businessId: "ss-1",
+      recipientUserIds: ["user-director-1", "user-director-1", "user-inactive"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:1"
+    });
+    await service.queueDuty(store.client as never, {
+      domain: "settlement",
+      reviewKind: "signed_settlement",
+      businessId: "ss-done",
+      recipientUserIds: ["user-director-2"],
+      actorUserId: "user-applicant",
+      eventKey: "submit:1"
+    });
+
+    await service.afterCommit();
+    expect(sent).toEqual([{ phone: "13800000002", route: { domain: "settlement", kind: "duty" } }]);
+    const cancelled = store.auditLogs.filter(row => row.action === "cancelled");
+    expect(cancelled).toHaveLength(2);
+  });
+});
