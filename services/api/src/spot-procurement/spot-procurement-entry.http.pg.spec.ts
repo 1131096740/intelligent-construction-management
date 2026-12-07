@@ -376,7 +376,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expectHttpStatus(`${label}付款提交`, await json(`/spot-procurement-payments/${paymentId}/submission`, applicant, "POST", {}), 201);
     const executor = sessions.get("finance_staff")!;
     expectHttpStatus(`${label}付款主体`, await json(`/spot-procurement-payments/${paymentId}/payer`, executor, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"]) {
+    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
       expectHttpStatus(`${label}付款审批${role}`, await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${label}${role}通过` }), 201);
     }
     const paymentView = expectHttpStatus(`${label}付款读取`, await json(`/spot-procurement-payments/${paymentId}`, executor), 200).body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> };
@@ -791,13 +791,13 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(payerCandidates.status).toBe(200);
     expect((payerCandidates.body as unknown as Array<{ id: string }>).map((candidate) => candidate.id)).toContain(payerCompanyEntityId);
     expectHttpStatus("付款主体补全", await json(`/spot-procurement-payments/${paymentId}/payer`, finance, "PATCH", { companyEntityId: payerCompanyEntityId, paymentMethods: ["bank_transfer"] }), 200);
-    for (const role of ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"]) {
+    for (const role of ["material_director", "project_manager", "finance_director", "chairman"]) {
       const approvalResult = await json(`/spot-procurement-payments/${paymentId}/approval`, sessions.get(role)!, "POST", { decision: "approve", comment: `${role}合成通过` });
       if (approvalResult.status !== 201) throw new Error(`付款审批 ${role} 失败: ${approvalResult.status} ${safeResponseBody(approvalResult.body)}`);
     }
     await verifyApprovedPdf({ db: prisma, baseUrl, token: director.tokens.accessToken, password: accountPassword,
       businessType: "spot_procurement_payment", businessId: paymentId,
-      roles: ["material_director", "project_manager", "finance_director", "deputy_general_manager", "chairman"], label: "零星材料付款" });
+      roles: ["material_director", "project_manager", "finance_director", "chairman"], label: "零星材料付款" });
     const approvedPayment = expectHttpStatus("付款审批结果读取", await json(`/spot-procurement-payments/${paymentId}`, finance), 200);
     const paymentChannels = (approvedPayment.body as unknown as { paymentChannels: Array<{ id: string; channelType: string }> }).paymentChannels;
     expect(paymentChannels).toEqual(expect.arrayContaining([expect.objectContaining({ id: expect.any(String), channelType: "bank_transfer" })]));

@@ -51,7 +51,12 @@ function createHarness(options?: { roles?: string[]; claim?: Record<string, unkn
   Object.assign(prisma, { expenseClaimEntrySnapshot: tx.expenseClaimEntrySnapshot, projectRosterMember: tx.projectRosterMember, paymentExecutionRefund: tx.paymentExecutionRefund });
   const numbering = { allocateDaily: jest.fn().mockResolvedValue("BX-20260723-001") };
   const audit = { record: jest.fn().mockResolvedValue({}) };
-  const visibility = { businessProjectIdsInTransaction: jest.fn().mockResolvedValue(["project-1"]), visibleProjectIds: jest.fn().mockResolvedValue(["project-1"]), visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(["project-1"]) };
+  const visibility = {
+    businessProjectIdsInTransaction: jest.fn().mockResolvedValue(["project-1"]),
+    visibleProjectIds: jest.fn().mockResolvedValue(["project-1"]),
+    visibleProjectIdsInTransaction: jest.fn().mockResolvedValue(["project-1"]),
+    effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({ globalRoleKeys: ["comprehensive_director"], projectRoleKeys: [] })
+  };
   const service = new ExpenseClaimService(prisma as never, numbering as never, audit as never, options?.auth as never, visibility as never, options?.files as never, options?.approvalForms as never, options?.projectFunding as never, options?.operatingSources as never, undefined, options?.fundingNotifications as never);
   return { service, tx, prisma, numbering, audit, visibility };
 }
@@ -1216,8 +1221,51 @@ describe("ExpenseClaimService", () => {
     expect(createdNodes.map((n: { name: string; executionMode?: string }) => [n.name, n.executionMode])).toEqual([
       ["综合部主管", "parallel"],
       ["财务主管", "parallel"],
-      ["副总经理", "parallel"],
       ["董事长/总经理", "parallel"]
+    ]);
+  });
+
+  it("retains deputy_general_manager on general procurement payment claims while omitting it from ordinary reimbursements", async () => {
+    const procurementClaim = {
+      id: "claim-gp-1",
+      claimType: "reimbursement",
+      status: "draft",
+      projectId: "project-1",
+      actualPurchaseBatchId: null,
+      generalProcurementId: "gp-1",
+      applicantUserId: "comp-1",
+      companyEntityId: "company-1",
+      requestedAmountCents: 1200n,
+      handledByUserId: "comp-1",
+      factWitnessUserId: null
+    };
+    const submitHarness = createHarness({
+      claim: procurementClaim,
+      approvalAssignments: [
+        { userId: "comp-1", positionId: "position-comp", role: "comprehensive_director" },
+        { userId: "pm-1", positionId: "position-pm", role: "project_manager" },
+        { userId: "finance-1", positionId: "position-finance", role: "finance_director" },
+        { userId: "deputy-1", positionId: "position-deputy", role: "deputy_general_manager" },
+        { userId: "leader-1", positionId: "position-leader", role: "general_manager" }
+      ]
+    });
+    submitHarness.tx.$queryRaw
+      .mockResolvedValueOnce([procurementClaim])
+      .mockResolvedValueOnce([]);
+    submitHarness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-gp" });
+    submitHarness.tx.expenseClaim.update.mockResolvedValue({ id: "claim-gp-1", status: "approval_pending" });
+    submitHarness.tx.expenseClaim.findUnique
+      .mockResolvedValueOnce({ generalProcurementId: "gp-1", costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
+      .mockResolvedValueOnce({ ...procurementClaim, status: "approval_pending", approvalInstanceId: "approval-gp", loanOffsetAmountCents: 0n, companyPayableAmountCents: 1200n });
+
+    await submitHarness.service.submit("claim-gp-1", "comp-1");
+    const createdNodes = submitHarness.tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes;
+    expect(createdNodes.map((n: { roleKeys: string[] }) => n.roleKeys)).toEqual([
+      ["comprehensive_director"],
+      ["project_manager"],
+      ["finance_director"],
+      ["deputy_general_manager"],
+      ["chairman", "general_manager"]
     ]);
   });
 

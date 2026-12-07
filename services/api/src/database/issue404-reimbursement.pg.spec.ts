@@ -188,8 +188,7 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
       const { approvalInstanceId } = await claims.submit(direct.id, fixture.employeeUserId);
       const reviewers = [
         { userId: fixture.financeDirectorUserId, index: 2 },
-        { userId: fixture.deputyGeneralManagerUserId, index: 3 },
-        { userId: fixture.chairmanUserId, index: 4 },
+        { userId: fixture.chairmanUserId, index: 3 },
         { userId: fixture.managerUserId, index: 1 },
         { userId: fixture.comprehensiveDirectorUserId, index: 0 }
       ];
@@ -385,8 +384,7 @@ describe("issue 404 multi-category reimbursement and purchase advance PostgreSQL
       await claims.review(advance.id, fixture.comprehensiveDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 0 });
       await claims.review(advance.id, fixture.managerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 1 });
       await claims.review(advance.id, fixture.financeDirectorUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 2 });
-      await claims.review(advance.id, fixture.deputyGeneralManagerUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 });
-      const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 4 });
+      const completed = await claims.review(advance.id, fixture.chairmanUserId, { decision: "approve", approvalInstanceId, approvalDutyIndex: 3 });
       expect(completed.completed).toBe(true);
       // 成本仍只由批次确认一次：垫付报销审批不写第二笔 confirmed_cost。
       const afterClaim = await prisma.actualPurchaseBatch.findUniqueOrThrow({ where: { id: batch.id } });

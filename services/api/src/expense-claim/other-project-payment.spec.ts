@@ -27,14 +27,12 @@ describe("other project payment entry", () => {
       "comprehensive_director",
       "project_manager",
       "finance_director",
-      "deputy_general_manager",
       "managing_director"
     ]);
     expect(OTHER_PROJECT_PAYMENT_ENTRY.approvalDutyLabels).toEqual([
       "综合部主管",
       "项目经理",
       "财务主管",
-      "副总经理",
       "董事长/总经理"
     ]);
   });

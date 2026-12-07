@@ -116,7 +116,7 @@ describe("apply legacy spot payment approval cutover", () => {
 
     await expect(service.migrateLegacyApprovalRound("payment-1", "operator-1")).resolves.toMatchObject({
       status: "mapped",
-      pendingNodeIndexes: [1, 2, 3, 4]
+      pendingNodeIndexes: [1, 2, 3]
     });
     expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
@@ -151,7 +151,7 @@ describe("apply legacy spot payment approval cutover", () => {
           approvalInstanceId: "approval-1",
           previousNodeIndex: 1,
           completedActionIds: ["approval-action-1"],
-          pendingNodeIndexes: [1, 2, 3, 4]
+          pendingNodeIndexes: [1, 2, 3]
         }
       })
     });

@@ -1430,8 +1430,9 @@ export class ExpenseClaimService {
         });
       }
       const offset = await this.reserveLoanOffsets(tx, claim, actorUserId);
-      const parallel = supportsExpenseParallelApproval({ ...claim, generalProcurementId: source?.generalProcurementId ?? null });
-      const nodes = await this.freezeApprovalNodes(tx, claim, parallel);
+      const claimWithSource = { ...claim, generalProcurementId: source?.generalProcurementId ?? null };
+      const parallel = supportsExpenseParallelApproval(claimWithSource);
+      const nodes = await this.freezeApprovalNodes(tx, claimWithSource, parallel);
       const instance = await tx.approvalInstance.create({
         data: {
           flowType: "expense_claim.approve",
@@ -2239,7 +2240,7 @@ export class ExpenseClaimService {
 
   private async freezeApprovalNodes(
     tx: Prisma.TransactionClient,
-    claim: { claimType: string; projectId: string | null; factWitnessUserId: string | null; handledByUserId: string },
+    claim: { claimType: string; projectId: string | null; factWitnessUserId: string | null; handledByUserId: string; generalProcurementId?: string | null },
     parallel: boolean
   ): Promise<ExpenseClaimApprovalNode[]> {
     if (
@@ -2286,12 +2287,13 @@ export class ExpenseClaimService {
       if (!parallel && !candidateUserIds.length) throw new BadRequestException(`${name}缺少当前有效审批人，请先完成组织配置`);
       return { name, mode: "any", roleKeys, candidateUserIds, candidateUserIdsByRole, ...(selectedUserId ? { selectedUserId } : {}) };
     };
+    const includeDeputyGm = Boolean(claim.generalProcurementId);
     if (parallel) {
       const nodes = [
         node("综合部主管", [COMPREHENSIVE_ROLE]),
         ...(claim.projectId ? [node("项目经理", ["project_manager"])] : []),
         node("财务主管", ["finance_director"]),
-        node("副总经理", ["deputy_general_manager"]),
+        ...(includeDeputyGm ? [node("副总经理", ["deputy_general_manager"])] : []),
         node("董事长/总经理", FINAL_ROLES)
       ];
       return nodes.map(frozen => ({
@@ -2312,7 +2314,7 @@ export class ExpenseClaimService {
       node("综合部主管", [COMPREHENSIVE_ROLE]),
       witnessNode,
       node("财务主管", ["finance_director"]),
-      node("副总经理", ["deputy_general_manager"]),
+      ...(includeDeputyGm ? [node("副总经理", ["deputy_general_manager"])] : []),
       node("董事长/总经理", FINAL_ROLES)
     ];
   }
