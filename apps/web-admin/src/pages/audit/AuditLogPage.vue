@@ -57,6 +57,44 @@
             <dd>{{ item.value }}</dd>
           </div>
         </dl>
+        <div
+          class="jg-ledger-card__toolbar recent-filter-bar"
+          role="group"
+          aria-label="近期审计筛选"
+        >
+          <t-select
+            v-model="recentFilters.action"
+            size="small"
+            clearable
+            aria-label="动作类型"
+            placeholder="全部动作类型"
+            :options="recentActionOptions"
+          />
+          <t-select
+            v-model="recentFilters.businessType"
+            size="small"
+            clearable
+            aria-label="业务类型"
+            placeholder="全部业务类型"
+            :options="recentBusinessTypeOptions"
+          />
+          <t-input
+            v-model="recentFilters.keyword"
+            size="small"
+            clearable
+            aria-label="搜索审计日志"
+            placeholder="搜索操作人 / 业务对象 / IP / 追溯信息"
+          />
+          <div class="filter-actions">
+            <t-button
+              variant="outline"
+              size="small"
+              @click="resetRecentFilters"
+            >
+              重置
+            </t-button>
+          </div>
+        </div>
         <div class="audit-cards">
           <p
             v-if="loading"
@@ -65,14 +103,14 @@
             正在读取审计日志…
           </p>
           <t-empty
-            v-else-if="!auditRows.length"
+            v-else-if="!pagedAuditRows.length"
             title="暂无审计日志"
           />
           <BusinessRecordCard
-            v-for="row in auditRows"
+            v-for="row in pagedAuditRows"
             :key="row.id"
-            :title="row.action"
-            :context="[row.actor, row.businessType, row.businessTarget, formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
+            :title="row.action || '—'"
+            :context="[row.actor || '—', row.businessType || '—', row.businessTarget || '—', formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
           >
             <template #status>
               <t-tag
@@ -80,14 +118,14 @@
                 :theme="statusTagTheme(row.riskTone)"
                 variant="light"
               >
-                {{ row.resultRisk }}
+                {{ row.resultRisk || '—' }}
               </t-tag>
             </template>
             <template #details>
               <dl>
-                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt }}</dd>
-                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
-                <dt>追溯信息</dt><dd>{{ row.trace }}</dd>
+                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
+                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
+                <dt>追溯信息</dt><dd>{{ row.trace || '—' }}</dd>
               </dl>
             </template>
           </BusinessRecordCard>
@@ -98,8 +136,9 @@
             size="small"
             hover
             :columns="auditLedgerColumns"
-            :data="auditRows"
+            :data="pagedAuditRows"
             empty="暂无审计日志"
+            empty-cell-text="—"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
           >
@@ -142,6 +181,20 @@
               </t-link>
             </template>
           </t-table>
+        </div>
+        <div
+          v-if="filteredAuditRows.length"
+          class="jg-ledger-card__footer audit-pagination"
+        >
+          <span class="audit-pagination__summary">共 {{ filteredAuditRows.length }} 条</span>
+          <t-pagination
+            v-model:current="recentPage"
+            v-model:page-size="recentPageSize"
+            size="small"
+            :total="filteredAuditRows.length"
+            :page-size-options="[20, 50, 100]"
+            show-page-size
+          />
         </div>
       </section>
 
@@ -218,14 +271,14 @@
             正在读取文件下载审计…
           </p>
           <t-empty
-            v-else-if="!filteredFileDownloadRows.length"
+            v-else-if="!pagedFileDownloadRows.length"
             title="暂无文件下载审计"
           />
           <BusinessRecordCard
-            v-for="row in filteredFileDownloadRows"
+            v-for="row in pagedFileDownloadRows"
             :key="row.id"
-            :title="row.fileName"
-            :context="[row.actor, row.downloadReason, formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
+            :title="row.fileName || '—'"
+            :context="[row.actor || '—', row.downloadReason || '—', formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
           >
             <template #status>
               <t-tag
@@ -233,15 +286,15 @@
                 :theme="row.actionKind === 'download' ? 'warning' : 'primary'"
                 variant="light"
               >
-                {{ row.action }}
+                {{ row.action || '—' }}
               </t-tag>
             </template>
             <template #details>
               <dl>
-                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt }}</dd>
-                <dt>业务对象</dt><dd>{{ row.businessTarget }}</dd>
-                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
-                <dt>审计说明</dt><dd>{{ row.auditNote }}</dd>
+                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
+                <dt>业务对象</dt><dd>{{ row.businessTarget || '—' }}</dd>
+                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
+                <dt>审计说明</dt><dd>{{ row.auditNote || '—' }}</dd>
               </dl>
             </template>
           </BusinessRecordCard>
@@ -252,8 +305,9 @@
             size="small"
             hover
             :columns="fileDownloadAuditColumns"
-            :data="filteredFileDownloadRows"
+            :data="pagedFileDownloadRows"
             empty="暂无文件下载审计"
+            empty-cell-text="—"
             :loading="fileDownloadLoading"
             :horizontal-scroll-affixed-bottom="true"
           >
@@ -280,19 +334,34 @@
             </template>
           </t-table>
         </div>
+        <div
+          v-if="filteredFileDownloadRows.length"
+          class="jg-ledger-card__footer audit-pagination"
+        >
+          <span class="audit-pagination__summary">共 {{ filteredFileDownloadRows.length }} 条</span>
+          <t-pagination
+            v-model:current="downloadPage"
+            v-model:page-size="downloadPageSize"
+            size="small"
+            :total="filteredFileDownloadRows.length"
+            :page-size-options="[20, 50, 100]"
+            show-page-size
+          />
+        </div>
       </section>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
 import type {
+  AuditLogClientFilters,
   AuditLogRow,
   AuditTone,
   FileDownloadAuditFilters,
@@ -302,8 +371,10 @@ import {
   auditLedgerColumns,
   auditRequiredActions,
   auditSummaryItems,
+  emptyAuditLogClientFilters,
   emptyFileDownloadAuditFilters,
   fileDownloadAuditColumns,
+  filterAuditLogRows,
   filterFileDownloadAuditRows
 } from "./audit-log.config";
 
@@ -313,7 +384,12 @@ const loading = ref(false);
 const fileDownloadLoading = ref(false);
 const auditRows = ref<AuditLogRow[]>([]);
 const fileDownloadRows = ref<FileDownloadAuditRow[]>([]);
+const recentFilters = reactive<AuditLogClientFilters>(emptyAuditLogClientFilters());
+const recentPage = ref(1);
+const recentPageSize = ref(20);
 const fileDownloadFilters = reactive<FileDownloadAuditFilters>(emptyFileDownloadAuditFilters());
+const downloadPage = ref(1);
+const downloadPageSize = ref(20);
 const summary = ref({
   total: 0,
   login: 0,
@@ -346,9 +422,58 @@ const summaryValues = computed(() => {
   return auditSummaryItems.map((item, index) => ({ ...item, value: String(values[index] ?? 0) }));
 });
 
+const recentActionOptions = computed(() =>
+  Array.from(new Set(auditRows.value.map((row) => row.action).filter(Boolean)))
+    .map((value) => ({ label: value, value }))
+);
+
+const recentBusinessTypeOptions = computed(() =>
+  Array.from(new Set(auditRows.value.map((row) => row.businessType).filter(Boolean)))
+    .map((value) => ({ label: value, value }))
+);
+
+const filteredAuditRows = computed(() =>
+  filterAuditLogRows(auditRows.value, recentFilters)
+);
+
+const pagedAuditRows = computed(() => {
+  const start = (recentPage.value - 1) * recentPageSize.value;
+  return filteredAuditRows.value.slice(start, start + recentPageSize.value);
+});
+
 const filteredFileDownloadRows = computed(() =>
   filterFileDownloadAuditRows(fileDownloadRows.value, fileDownloadFilters)
 );
+
+const pagedFileDownloadRows = computed(() => {
+  const start = (downloadPage.value - 1) * downloadPageSize.value;
+  return filteredFileDownloadRows.value.slice(start, start + downloadPageSize.value);
+});
+
+watch(
+  () => [recentFilters.action, recentFilters.businessType, recentFilters.keyword, recentPageSize.value],
+  () => {
+    recentPage.value = 1;
+  }
+);
+
+watch(
+  () => [
+    fileDownloadFilters.actor,
+    fileDownloadFilters.fileName,
+    fileDownloadFilters.downloadReason,
+    fileDownloadFilters.keyword,
+    downloadPageSize.value
+  ],
+  () => {
+    downloadPage.value = 1;
+  }
+);
+
+function resetRecentFilters() {
+  Object.assign(recentFilters, emptyAuditLogClientFilters());
+  recentPage.value = 1;
+}
 
 onMounted(() => {
   void Promise.all([loadAuditLogs(), loadFileDownloadAudits()]);
@@ -429,8 +554,36 @@ function statusTagTheme(tone: AuditTone) {
 <style scoped>
 .audit-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   min-width: 0;
+}
+
+.recent-filter-bar {
+  display: grid;
+  grid-template-columns: minmax(150px, 200px) minmax(150px, 200px) minmax(200px, 1fr) auto;
+  gap: var(--jg-space-sm);
+  align-items: center;
+}
+
+.audit-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.audit-pagination__summary {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+@container jg-page (max-width: 820px) {
+  .recent-filter-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sr-only {

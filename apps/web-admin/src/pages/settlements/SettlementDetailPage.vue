@@ -1561,20 +1561,28 @@ onBeforeUnmount(() => {
 
 .payable-item {
   display: grid;
-  gap: 6px;
+  gap: var(--jg-space-xs);
   min-width: 0;
-  padding: 16px 18px;
-  border-right: var(--jg-border-width-base) solid var(--jg-border);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+.payable-item span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .payable-item:last-child {
   border-right: 0;
+  border-inline-start: var(--jg-border-width-accent) solid var(--jg-color-brand);
+  background: var(--jg-color-bg-surface);
 }
 
 .payable-item strong {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-bold);
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .tone-primary {
