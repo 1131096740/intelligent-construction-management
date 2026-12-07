@@ -221,14 +221,13 @@ describe("streamlined contract detail", () => {
     expect(html).toContain("人民币壹元整");
   });
 
-  it.each(["in_approval", "approved", "effective"])("downloads the approval PDF through credential and capability checks for %s", async status => {
+  it.each(["in_approval", "approved", "effective"])("downloads the approval PDF directly via capability check without password dialog for %s", async status => {
     const { buttons, bindings } = await renderDetail(detail(status));
     buttons.get("下载合同审批单 PDF")!();
-    expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "approvalFormDownload" });
-    expect(runtime.approvalPdf).not.toHaveBeenCalled();
-    await bindings.confirmContractApprovalFormDownload({ reason: "归档核对", password: "test-password" });
-    expect(runtime.approvalPdf).toHaveBeenCalledWith("contract_version", versionId,
-      { downloadReason: "归档核对", confirmationPassword: "test-password" });
+    await vi.waitFor(() => {
+      expect(runtime.approvalPdf).toHaveBeenCalledWith("contract_version", versionId, {});
+    });
+    expect(bindings.sensitiveAction.visible).toBe(false);
   });
 
   it("downloads the contract body and packages the effective contract using its exact ledger ID", async () => {

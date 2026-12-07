@@ -2084,21 +2084,14 @@ async function cancelPaymentApprovalReview() {
   if (trigger?.isConnected) trigger.focus();
 }
 
-function requestApprovalFormDownload() {
+async function requestApprovalFormDownload() {
   try {
     currentPaymentId();
   } catch (error) {
     setActionError(error, "无法下载审批单，请刷新后重试。");
     return;
   }
-  openSensitiveAction("approvalFormDownload", {
-    title: "确认下载付款审批单？",
-    description: "系统将校验当前密码，并记录下载人、单据、原因和下载时间。",
-    confirmText: "确认下载",
-    requireReason: true,
-    requirePassword: true,
-    reasonLabel: "下载原因"
-  });
+  await performApprovalFormDownload({});
 }
 
 function requestExecution() {
@@ -2502,7 +2495,7 @@ async function delegatePaymentApprovalWithCapability(
 
 async function downloadPaymentApprovalFormWithCapability(
   paymentId: string,
-  body: { confirmationPassword: string; downloadReason: string }
+  body: { confirmationPassword?: string; downloadReason?: string } = {}
 ) {
   const capability = await fetchPaymentActionCapability(paymentId);
   const matchesRequestedPayment = capability.paymentId === paymentId;
@@ -2585,12 +2578,14 @@ async function downloadPaymentPrivateFileWithCapability(
   return createPrivateFileDownloadTicket(fileId, body);
 }
 
-function performApprovalFormDownload(values: { reason: string; password: string }) {
+function performApprovalFormDownload(values: { reason?: string; password?: string } = {}) {
   return runPaymentAction("approvalForm", () =>
-    downloadPaymentApprovalFormWithCapability(currentPaymentId(), {
-      confirmationPassword: values.password,
-      downloadReason: values.reason
-    })
+    downloadPaymentApprovalFormWithCapability(
+      currentPaymentId(),
+      values.password || values.reason
+        ? { confirmationPassword: values.password, downloadReason: values.reason }
+        : {}
+    )
   );
 }
 

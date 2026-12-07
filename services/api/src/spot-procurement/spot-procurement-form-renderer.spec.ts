@@ -24,7 +24,7 @@ function imageDrawCount(document: PDFDocument): number {
       .filter((stream): stream is PDFRawStream => stream instanceof PDFRawStream)
       .map((stream) => Buffer.from(decodePDFRawStream(stream).decode()).toString())
       .join("\n");
-    return count + (content.match(/\/I\d+\s+Do/g)?.length ?? 0);
+    return count + (content.match(/\/(?:I|X)\d+\s+Do/g)?.length ?? 0);
   }, 0);
 }
 
@@ -39,7 +39,7 @@ function embeddedImageCount(document: PDFDocument): number {
 }
 
 describe("spot procurement approval form renderer", () => {
-  it("renders the original A4 portrait procurement application without payment facts", async () => {
+  it("renders the original A5 landscape procurement application inside one A5 page without payment facts", async () => {
     const buffer = await renderSpotProcurementApprovalForm({
       kind: "application",
       approvals: ["物资部主管", "项目经理"].map(position => ({ position, name: "签批人", signedAt: "2026-07-18 09:00", comment: "已核对，同意", relationship: "", signature: PNG_1X1 })),
@@ -80,11 +80,11 @@ describe("spot procurement approval form renderer", () => {
       "spot_procurement_approval_original_v1"
     );
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(document.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(document.getPageCount()).toBe(1);
     expect(firstPage.getWidth()).toBeCloseTo(595.28, 1);
-    expect(firstPage.getHeight()).toBeCloseTo(841.89, 1);
+    expect(firstPage.getHeight()).toBeCloseTo(419.53, 1);
     expect(imageDrawCount(document)).toBe(2);
-    expect(embeddedImageCount(document)).toBeGreaterThanOrEqual(2);
+    expect(embeddedImageCount(document)).toBeGreaterThanOrEqual(1);
   });
 
   it("renders the original A5 landscape payment application inside one A5 page", async () => {
@@ -133,7 +133,7 @@ describe("spot procurement approval form renderer", () => {
     expect(firstPage.getWidth()).toBeCloseTo(595.28, 1);
     expect(firstPage.getHeight()).toBeCloseTo(419.53, 1);
     expect(imageDrawCount(document)).toBe(4);
-    expect(embeddedImageCount(document)).toBeGreaterThanOrEqual(4);
+    expect(embeddedImageCount(document)).toBeGreaterThanOrEqual(1);
   });
 
   it("fails closed instead of emitting a formal A5 when a frozen signature image cannot be decoded", async () => {

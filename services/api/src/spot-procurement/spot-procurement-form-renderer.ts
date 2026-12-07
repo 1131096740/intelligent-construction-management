@@ -1,14 +1,16 @@
-import { resolve } from "node:path";
-import PDFDocument = require("pdfkit");
 import { BadRequestException } from "@nestjs/common";
-import { drawApprovalTable } from "../approval/approval-pdf-table";
-import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { approvalDate as formatDate } from "../approval/approval-date";
+import {
+  buildSpotMaterialSummaryTable,
+  renderApprovalFormV3Pdf,
+  type ApprovalPdfInfoField,
+  type ApprovalPdfSignatureRow
+} from "../approval/approval-pdf-html-renderer";
+import { approvalPdfRoleLabel } from "../approval/approval-pdf-labels";
+import { formatChineseUppercaseMoney } from "../contract-document/contract-docx-renderer";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 
-export const SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY =
-  "spot_procurement_approval_original_v1";
-
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
+export { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "./spot-procurement-form.constants";
 
 export type ApprovalSignature = {
   name: string | null;
@@ -16,11 +18,18 @@ export type ApprovalSignature = {
   signature: Buffer | null;
 };
 
-export interface SpotApprovalRow { name: string; position: string; signedAt: string; comment: string; relationship: string; signature: Buffer | null; }
+export interface SpotApprovalRow {
+  name: string;
+  position: string;
+  signedAt: string;
+  comment: string;
+  relationship: string;
+  signature: Buffer | null;
+}
 
 export type SpotProcurementApplicationFormInput = {
   approvalPending?: boolean;
-  frozenDutySlots?: Array<{position: string; approval: SpotApprovalRow | null}>;
+  frozenDutySlots?: Array<{ position: string; approval: SpotApprovalRow | null }>;
   approvals: SpotApprovalRow[];
   kind: "application";
   projectName: string;
@@ -49,11 +58,15 @@ export type SpotProcurementPaymentFormInput = {
   approvals: SpotApprovalRow[];
   kind: "payment";
   projectName: string;
+  procurementCode?: string | null;
   paymentCode: string;
   submittedAt: Date;
   payerCompanyName: string;
+  payeeName?: string | null;
   reason: string;
   amountCents: bigint;
+  supplierBalanceAmountCents?: bigint | null;
+  companyPaymentAmountCents?: bigint | null;
   paymentTypeLabel: string;
   paymentMethodLabel: string;
   primaryPaymentChannel: string;
@@ -74,60 +87,131 @@ export type SpotProcurementApprovalFormInput =
   | SpotProcurementApplicationFormInput
   | SpotProcurementPaymentFormInput;
 
-export async function renderSpotProcurementApprovalForm(input: SpotProcurementApprovalFormInput): Promise<Buffer> {
+/**
+ * 零星材料采购申请单 & 零星材料付款审批单均采用 V3.1 正式凭证级 A5 横向单页版式：
+ * - 采购申请单超过 5 项材料自动汇总（兜底 A），严格 1 页 A5；
+ * - 付款审批单首行完整展示付款方与收款方，并附金额大写与供应商余额抵扣（如有）。
+ */
+export async function renderSpotProcurementApprovalForm(
+  input: SpotProcurementApprovalFormInput
+): Promise<Buffer> {
   const preview = input.kind === "application" && input.approvalPending === true;
-  if ((!preview && !input.approvals.length) || input.approvals.some(row => !row.name || !row.position || !row.signedAt || !row.signature)) {
+  if (
+    (!preview && !input.approvals.length) ||
+    input.approvals.some((row) => !row.name || !row.position || !row.signedAt || !row.signature)
+  ) {
     throw new BadRequestException("实际签批记录及签名不完整，不能生成正式审批单");
   }
-  const margin = 24;
-  const doc = new PDFDocument({ size: input.kind === "application" ? "A4" : "A5", layout: input.kind === "application" ? "portrait" : "landscape", margin, bufferPages: true });
-  doc.registerFont("cn", FONT_PATH).font("cn");
-  const chunks: Buffer[] = [];
-  const done = new Promise<Buffer>((resolve, reject) => { doc.on("data", chunk => chunks.push(chunk)); doc.on("end", () => resolve(Buffer.concat(chunks))); doc.on("error", reject); });
-  const width = doc.page.width - 2 * margin;
-  doc.fontSize(16).text(input.kind === "application" ? "零星材料采购申请单" : "零星材料付款审批单", margin, margin, { width, align: "center" });
-  const frozenSlots = input.kind === "application" ? input.frozenDutySlots : undefined;
-  if (frozenSlots) doc.fontSize(11).text(preview ? "审批未完成 · 仅供查看办理进度，空白职责仍待办理" : "审批已完成 · 本轮全部必需职责已同意", { align: "center" });
-  else if (preview) doc.fontSize(11).text("审批未完成 · 仅供查看办理进度，空白职责仍待办理", { align: "center" });
-  const summary = input.kind === "application" ? [
-    ["单号", input.procurementCode], ["所属项目", input.projectName],
-    ["申请人 / 部门", `${input.applicationName} / ${input.applicationDepartment}`],
-    ["采购人 / 部门", `${input.purchaserName} / ${input.purchaserDepartment}`],
-    ["要求到货日期", input.requestedArrivalAt?.toISOString().slice(0, 10) ?? "待确定"], ["采购原因", input.reason]
-  ] : [
-    ["单号 / 项目", `${input.paymentCode} / ${input.projectName}`],
-    ["付款公司 / 经办人", `${input.payerCompanyName} / ${input.handlerName}`],
-    ["付款金额 / 方式", `${formatMoneyCentsAsYuan(input.amountCents)} 元 / ${input.paymentTypeLabel} / ${input.paymentMethodLabel}`],
-    ["收款信息", input.primaryPaymentChannel], ["付款事由", input.reason]
-  ];
-  let y = drawApprovalTable(doc, margin, doc.y + 8, [{ header: "事项", width: 100 }, { header: "内容", width: width - 100 }], summary, { headerRow: false });
+
   if (input.kind === "application") {
-    y = drawApprovalTable(doc, margin, y + 10,
-      [{ header: "材料名称", width: 130 }, { header: "规格", width: 100 }, { header: "单位", width: 40 }, { header: "数量", width: 55 }, { header: "备注", width: width - 325 }],
-      input.lines.map(line => [line.materialName, line.specification ?? "", line.unit ?? "待确定", line.quantity, line.note ?? ""]));
+    const frozenSlots = input.frozenDutySlots;
+    const approvals: ApprovalPdfSignatureRow[] = frozenSlots
+      ? frozenSlots.map((slot) =>
+          slot.approval
+            ? {
+                role: approvalPdfRoleLabel(slot.position),
+                name: slot.approval.name,
+                signedAt: slot.approval.signedAt,
+                comment: slot.approval.comment,
+                relationship: slot.approval.relationship,
+                signature: slot.approval.signature,
+                pending: false
+              }
+            : {
+                role: approvalPdfRoleLabel(slot.position),
+                name: "",
+                signedAt: "",
+                comment: "",
+                relationship: "",
+                signature: null,
+                pending: true
+              }
+        )
+      : input.approvals.map((row) => ({
+          role: approvalPdfRoleLabel(row.position),
+          name: row.name,
+          signedAt: row.signedAt,
+          comment: row.comment,
+          relationship: row.relationship,
+          signature: row.signature,
+          pending: false
+        }));
+
+    return renderApprovalFormV3Pdf({
+      paper: "A5_LANDSCAPE",
+      title: "零星材料采购申请单",
+      code: input.procurementCode,
+      codeLabel: "采购单号",
+      metaItems: [],
+      incomplete: preview,
+      infoFields: [
+        { label: "所属项目", value: input.projectName, emphasis: "strong" },
+        {
+          label: "要求到货日期",
+          value: input.requestedArrivalAt ? formatDate(input.requestedArrivalAt) : "待确定"
+        },
+        { label: "申请人 / 部门", value: `${input.applicationName}（${input.applicationDepartment}）` },
+        { label: "采购人 / 部门", value: `${input.purchaserName}（${input.purchaserDepartment}）` },
+        { label: "采购原因", value: input.reason || "—", spanFull: true }
+      ],
+      summaryTable: buildSpotMaterialSummaryTable(input.lines),
+      approvals,
+      watermarkLines: input.watermark
+    });
   }
-  const signatureRows = frozenSlots
-    ? frozenSlots.map(slot => [slot.position, slot.approval?.name ?? "", slot.approval?.signedAt ?? "", slot.approval && (slot.approval.comment || slot.approval.relationship) ? "见下方审批意见" : slot.approval ? "" : "待办理", ""])
-    : input.approvals.map(row => [row.position, row.name, row.signedAt, [row.relationship, row.comment].filter(Boolean).join("\n"), ""]);
-  const signatureBottom = drawApprovalTable(doc, margin, y + 10,
-    [{ header: "实际岗位", width: 75 }, { header: "审批人", width: 65 }, { header: "签批时间", width: 88 }, { header: "意见 / 代批关系", width: width - 300 }, { header: "签名", width: 72 }],
-    signatureRows,
-    { minRowHeight: 32, ...(frozenSlots ? {fixedRowHeight: 64} : {}), imageColumn: 4,
-      rowImages: frozenSlots ? frozenSlots.map(slot => slot.approval?.signature ?? null) : input.approvals.map(row => row.signature) });
-  if (frozenSlots) {
-    const opinions = frozenSlots.flatMap(slot => slot.approval && (slot.approval.comment || slot.approval.relationship)
-      ? [[slot.position, [slot.approval.relationship, slot.approval.comment].filter(Boolean).join("\n")]] : []);
-    if (opinions.length) drawApprovalTable(doc, margin, signatureBottom + 10,
-      [{header: "审批职责", width: 100}, {header: "审批意见 / 代批关系", width: width - 100}], opinions);
+
+  const infoFields: ApprovalPdfInfoField[] = [
+    { label: "所属项目", value: input.projectName },
+    {
+      label: "关联采购 / 经办",
+      value: input.procurementCode
+        ? `${input.procurementCode}（经办：${input.handlerName}）`
+        : input.handlerName
+    },
+    { label: "付款类型 / 方式", value: `${input.paymentTypeLabel} · ${input.paymentMethodLabel}` },
+    { label: "收款渠道", value: input.primaryPaymentChannel || "—" },
+    { label: "申请付款金额", value: `¥ ${formatMoneyCentsAsYuan(input.amountCents)}`, emphasis: "money" },
+    { label: "金额大写", value: formatChineseUppercaseMoney(input.amountCents), emphasis: "strong" }
+  ];
+
+  if (input.supplierBalanceAmountCents && input.supplierBalanceAmountCents > 0n) {
+    infoFields.push(
+      { label: "余额抵扣", value: `¥ ${formatMoneyCentsAsYuan(input.supplierBalanceAmountCents)}` },
+      {
+        label: "公司实际应付",
+        value: `¥ ${formatMoneyCentsAsYuan(input.companyPaymentAmountCents ?? input.amountCents - input.supplierBalanceAmountCents)}`,
+        emphasis: "strong"
+      }
+    );
   }
-  const range = doc.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i++) {
-    doc.switchToPage(i);
-    const bottom = doc.page.margins.bottom; doc.page.margins.bottom = 0;
-    doc.fontSize(7).text(`第 ${i + 1} / ${range.count} 页`, margin, doc.page.height - 16, { width, align: "right", lineBreak: false });
-    doc.page.margins.bottom = bottom;
-  }
-  doc.end();
-  const buffer = await done;
-  return input.watermark?.length ? watermarkApprovalPdf(buffer, input.watermark) : buffer;
+
+  infoFields.push({ label: "付款说明", value: input.reason || "—", spanFull: true });
+
+  const approvals: ApprovalPdfSignatureRow[] = input.approvals.map((row) => ({
+    role: approvalPdfRoleLabel(row.position),
+    name: row.name,
+    signedAt: row.signedAt,
+    comment: row.comment,
+    relationship: row.relationship,
+    signature: row.signature,
+    pending: false
+  }));
+
+  return renderApprovalFormV3Pdf({
+    paper: "A5_LANDSCAPE",
+    title: "零星材料付款审批单",
+    code: input.paymentCode,
+    codeLabel: "单据编号",
+    metaItems: [{ label: "申请日期", value: formatDate(input.submittedAt) }],
+    incomplete: false,
+    primaryParties: {
+      leftLabel: "付款方",
+      leftValue: input.payerCompanyName || "待明确付款主体",
+      rightLabel: "收款方",
+      rightValue: input.payeeName?.trim() || input.primaryPaymentChannel || "—"
+    },
+    infoFields,
+    approvals,
+    watermarkLines: input.watermark
+  });
 }

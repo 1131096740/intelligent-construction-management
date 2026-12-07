@@ -8,7 +8,16 @@ import { contractPendingApprovalSnapshot, contractRoundSubmissionSnapshot } from
 import { hasVersionedApprovalNodes, isParallelApprovalRound } from "./parallel-approval-protocol";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { approvalDate as formatDate, approvalDateTime as formatDateTime } from "./approval-date";
-import { drawApprovalTable as drawTable } from "./approval-pdf-table";
+import { closeApprovalPdfBrowser, renderApprovalFormV3Pdf } from "./approval-pdf-html-renderer";
+import {
+  APPROVAL_PDF_ROLE_LABELS,
+  approvalPdfActionLabel,
+  approvalPdfContractTypeLabel,
+  approvalPdfPaymentMethodLabel,
+  approvalPdfRoleLabel,
+  approvalPdfSpotPaymentTypeLabel
+} from "./approval-pdf-labels";
+import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
 import { retainedApprovalSummary, type RetainedApprovalSummary } from "./retained-approval-summary";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -21,16 +30,16 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  type OnModuleDestroy,
   Optional
 } from "@nestjs/common";
 import { Prisma, type ApprovalInstance } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { PDFDocument as PdfLibDocument } from "pdf-lib";
 import {
   canUseCurrentContractApprovalForm,
   type RoleKey
 } from "@jiangkong/shared-domain";
-import PDFDocument = require("pdfkit");
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
@@ -58,7 +67,6 @@ const SPOT_PROCUREMENT_APPROVAL_TYPES = new Set([
   "spot_procurement_version",
   "spot_procurement_payment"
 ]);
-const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const APPROVAL_ROUND_ACTIVE_STATUSES = new Set(["in_progress", "approval_pending"]);
 const GENERATION_CLAIM_STALE_MS = 120_000;
 const GENERATION_WAIT_ATTEMPTS = 30;
@@ -134,41 +142,7 @@ interface FrozenApprovalRelationship {
   fromRoleKey: string;
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  chairman: "董事长",
-  general_manager: "总经理",
-  deputy_general_manager: "副总经理",
-  project_manager: "项目经理",
-  contract_director: "合同部主管",
-  contract_staff: "合同员",
-  budget_director: "预算部主管",
-  budget_staff: "预算员",
-  finance_director: "财务主管",
-  finance_staff: "财务员",
-  material_director: "物资部主管",
-  material_staff: "物资员",
-  engineering_director: "项目总工",
-  engineering_foreman: "工长",
-  engineering_tech: "施工员",
-  comprehensive_director: "综合部主管",
-  comprehensive_staff: "综合部综合员",
-  employee: "员工",
-  super_admin: "系统管理员"
-};
-
-const ACTION_LABELS: Record<string, string> = {
-  submit: "提交",
-  approve: "通过",
-  reject: "驳回",
-  reject_previous: "退回上一节点",
-  return_to_applicant: "退回申请人",
-  withdraw: "撤回",
-  void: "作废",
-  transfer: "转交",
-  delegate: "委托",
-  remind: "催办",
-  node_skipped: "自动跳过"
-};
+const ROLE_LABELS = APPROVAL_PDF_ROLE_LABELS;
 
 function approvalFormEvidence<T extends ApprovalEvidenceAction>(
   instance: { id: string; businessId: string; businessType: string; flowType?: string; frozenNodes: unknown }, status: string, logs: readonly T[]
@@ -188,8 +162,8 @@ const BUSINESS_TYPE_LABELS: Record<string, string> = {
   expense_claim: "费用申请审批单"
 };
 
-const roleLabel = (key: string) => ROLE_LABELS[key] ?? key;
-const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
+const roleLabel = (key: string) => approvalPdfRoleLabel(key);
+const actionLabel = (action: string) => approvalPdfActionLabel(action);
 
 function frozenApprovalRelationship(
   action: string,
@@ -361,9 +335,7 @@ function decimalText(value: unknown): string {
 }
 
 function paymentMethodLabel(value?: string | null): string {
-  if (value === "bank_transfer") return "银行转账";
-  if (value === "cash") return "现金";
-  return value?.trim() || "未读取";
+  return approvalPdfPaymentMethodLabel(value);
 }
 
 function spotPaymentBusinessStatusLabel(value?: string | null): string {
@@ -477,18 +449,28 @@ function pendingContractFormFacts(snapshot: Record<string, unknown>) {
   const identity = approvalEvidenceMetadata(snapshot.signingIdentity);
   const { relationship } = identity;
   const parties = Array.isArray(snapshot.parties) ? snapshot.parties.map(approvalEvidenceMetadata) : [];
+  const partyASnapshot = approvalEvidenceMetadata(parties.find(party => party.roleKey === "party_a")?.snapshot).name;
+  const partyBSnapshot = approvalEvidenceMetadata(parties.find(party => party.roleKey === "party_b")?.snapshot).name;
   const counterpartyId = approvalEvidenceMetadata(relationship === "outside" ? identity.downstream : identity.enterprise).partySnapshotId;
   const counterparty = parties.find(party => typeof counterpartyId === "string"
     ? party.id === counterpartyId : relationship === "inside" && party.roleKey === "party_b");
   const counterpartyName = approvalEvidenceMetadata(counterparty?.snapshot).name;
   const companyName = typeof version.companyEntityNameSnapshot === "string" ? version.companyEntityNameSnapshot : "";
   const signingParty = relationship === "outside" ? version.affiliateNameSnapshot : companyName;
+  const partyAName = typeof partyASnapshot === "string" && partyASnapshot.trim()
+    ? partyASnapshot.trim()
+    : (typeof signingParty === "string" && signingParty.trim() ? signingParty.trim() : "待核对");
+  const partyBName = typeof partyBSnapshot === "string" && partyBSnapshot.trim()
+    ? partyBSnapshot.trim()
+    : (typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName.trim() : "待核对");
   return {
     code: snapshot.formalCode,
     contractName,
     companyName,
     summary: [
       { label: "合同名称", value: contractName || "待核对" },
+      { label: "甲方", value: partyAName },
+      { label: "乙方", value: partyBName },
       { label: "对方单位", value: typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对" },
       { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[isContractRelationship(relationship) ? relationship : "unclassified"] },
       { label: "签约主体", value: typeof signingParty === "string" && signingParty ? signingParty : "待核对" },
@@ -556,20 +538,11 @@ function currentSpotPaymentApprovalRoundLogs(
 }
 
 function spotPaymentTypeLabel(value: string | null): string {
-  if (value === "company_direct") return "公司直付";
-  if (value === "handler_reimbursement") return "经办人垫付报回";
-  return "未选择";
+  return approvalPdfSpotPaymentTypeLabel(value);
 }
 
 function spotPaymentMethodLabel(value: string | null): string {
-  const labels: Record<string, string> = {
-    cash: "现金",
-    wechat: "微信",
-    alipay: "支付宝",
-    bank_transfer: "网银转账",
-    other: "其他"
-  };
-  return value ? labels[value] ?? "付款方式未读取" : "未选择";
+  return value ? approvalPdfPaymentMethodLabel(value) : "未选择";
 }
 
 function spotPaymentChannelText(channel: {
@@ -587,34 +560,8 @@ function spotPaymentChannelText(channel: {
   return parts.join("；");
 }
 
-function pairRows(rows: ApprovalFormRow[]): string[][] {
-  const paired: string[][] = [];
-  for (let index = 0; index < rows.length; index += 2) {
-    const left = rows[index];
-    const right = rows[index + 1];
-    paired.push([left.label, left.value, right?.label ?? "", right?.value ?? ""]);
-  }
-  return paired;
-}
-
-// 平铺对角水印（浅灰半透明），盖在内容之上。用于下载件按下载人留痕。
-function stampWatermark(doc: PDFKit.PDFDocument, lines: string[]): void {
-  const text = lines.filter(Boolean).join("  ·  ");
-  if (!text) return;
-  doc.save();
-  doc.rotate(-30, { origin: [doc.page.width / 2, doc.page.height / 2] });
-  doc.font("cn").fontSize(11).fillColor("#000000").fillOpacity(0.08);
-  for (let x = -120; x < doc.page.width + 240; x += 250) {
-    for (let y = 0; y < doc.page.height + 240; y += 92) {
-      doc.text(text, x, y, { lineBreak: false });
-    }
-  }
-  doc.restore();
-  doc.fillOpacity(1).fillColor("#000000");
-}
-
 @Injectable()
-export class ApprovalFormService {
+export class ApprovalFormService implements OnModuleDestroy {
   constructor(
     @Optional()
     private readonly prisma?: PrismaService,
@@ -631,6 +578,10 @@ export class ApprovalFormService {
     @Optional()
     private readonly projectVisibility?: ProjectVisibilityService
   ) {}
+
+  async onModuleDestroy() {
+    await closeApprovalPdfBrowser();
+  }
 
   async downloadAvailability(businessType: string, businessId: string, actorUserId: string, expectedApprovalInstanceId?: string) {
     if (!this.prisma || !this.files || !BUSINESS_TYPE_LABELS[businessType]) return { available: false };
@@ -751,7 +702,7 @@ export class ApprovalFormService {
     }
     const result = await this.readRetainedOriginal(prisma, this.files, instance);
     const buffer = disposition === "attachment"
-      ? await watermarkApprovalPdf(result.buffer, ["建工智管", `下载人：${actor.name}`, formatDateTime(new Date())])
+      ? await watermarkApprovalPdf(result.buffer, [`下载人：${actor.name}`, formatDateTime(new Date())])
       : result.buffer;
 
     const latest = await findLatest();
@@ -772,6 +723,54 @@ export class ApprovalFormService {
       metadata: { approvalInstanceId: instance.id, originalName: result.fileName, deliveryMode: "retained_form" }
     });
     return { buffer, fileName: result.fileName };
+  }
+
+  /**
+   * 批量合并已审批通过的留存审批单（财务装订/连续打印）：
+   * 逐份执行权限校验并叠加下载人水印，合并为一份 PDF，记录单条批量下载审计。
+   */
+  async mergeRetainedForms(
+    items: ReadonlyArray<{ businessType: string; businessId: string; expectedApprovalInstanceId: string }>,
+    actorUserId: string
+  ): Promise<{ buffer: Buffer; fileName: string }> {
+    const prisma = this.prisma;
+    if (!prisma || !this.files) {
+      throw new BadRequestException("审批单服务暂不可用");
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException("请至少选择一份审批单");
+    }
+    if (items.length > 50) {
+      throw new BadRequestException("单次最多批量合并 50 份审批单");
+    }
+    const merged = await PdfLibDocument.create();
+    const mergedIds: string[] = [];
+    for (const item of items) {
+      const { buffer } = await this.readRetainedForm(
+        item.businessType,
+        item.businessId,
+        actorUserId,
+        "attachment",
+        item.expectedApprovalInstanceId
+      );
+      const source = await PdfLibDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
+      const copied = await merged.copyPages(source, source.getPageIndices());
+      for (const page of copied) {
+        merged.addPage(page);
+      }
+      mergedIds.push(item.expectedApprovalInstanceId);
+    }
+    await this.audit.record(prisma, {
+      actorUserId,
+      action: "approval.form.batch_download",
+      businessType: "approval_form_batch",
+      businessId: mergedIds[0] ?? randomUUID(),
+      metadata: { count: mergedIds.length, approvalInstanceIds: mergedIds }
+    });
+    return {
+      buffer: Buffer.from(await merged.save()),
+      fileName: `审批单批量合并-${formatDate(new Date())}.pdf`
+    };
   }
 
   private async readRetainedOriginal(prisma: PrismaService, files: FileService, instance: ApprovalInstance) {
@@ -1315,29 +1314,29 @@ export class ApprovalFormService {
     return associationResult.pdfDocument;
   }
 
-  // 下载时按下载人动态生成带水印审批单（谁下的+时间+公司名，可追溯防泄露）。
+  // 下载或在线预览审批单：基于登录态与业务权限校验；下载件动态叠加下载人水印并记录审计，不再强制二次输密码。
   async renderForDownload(
     businessType: string,
     businessId: string,
     downloaderUserId: string,
     confirmationPassword: string | undefined,
     downloadReason: string | undefined,
-    expectedApprovalInstanceId?: string
+    expectedApprovalInstanceId?: string,
+    disposition: "inline" | "attachment" = "attachment"
   ) {
     if (!this.prisma || !this.files) {
       throw new Error("Prisma and file services are required to download approval form");
     }
-    if (!confirmationPassword?.trim()) {
-      throw new BadRequestException("审批单下载密码必填");
+    if (confirmationPassword?.trim()) {
+      if (!this.auth) {
+        throw new Error("Auth service is required to confirm approval form download");
+      }
+      await this.auth.confirmPassword(downloaderUserId, confirmationPassword);
     }
-    if (!downloadReason?.trim()) {
-      throw new BadRequestException("审批单下载原因必填");
-    }
-    if (!this.auth) {
-      throw new Error("Auth service is required to confirm approval form download");
-    }
-
-    await this.auth.confirmPassword(downloaderUserId, confirmationPassword);
+    const resolvedReason =
+      downloadReason?.trim() || (disposition === "inline" ? "在线预览" : "业务留存下载");
+    const isPreview = disposition === "inline";
+    const auditAction = isPreview ? "approval.form.preview" : "approval.form.download";
     const currentInstance = await this.prisma.approvalInstance.findFirst({
       where: { businessType, businessId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     });
@@ -1377,12 +1376,12 @@ export class ApprovalFormService {
     if (businessType === "contract_version") {
       const instance = currentInstance;
       if (instance?.status === "in_progress") {
-        return this.renderPendingContractApproval(this.prisma, this.files, instance, downloaderUserId, downloadReason);
+        return this.renderPendingContractApproval(this.prisma, this.files, instance, downloaderUserId, resolvedReason, disposition);
       }
     }
 
     if (pendingParallelRound && currentInstance) {
-      return this.renderPendingParallelApproval(this.prisma, currentInstance, downloaderUserId, downloadReason);
+      return this.renderPendingParallelApproval(this.prisma, currentInstance, downloaderUserId, resolvedReason, disposition);
     }
 
     const parallel = await this.currentParallelApplication(businessType, businessId);
@@ -1390,7 +1389,9 @@ export class ApprovalFormService {
       const token = await this.loadApprovalFormFreezeToken(this.prisma, parallel);
       const downloader = await this.prisma.user.findUnique({ where: { id: downloaderUserId } });
       const incomplete = parallel.status !== "approved";
-      const watermark = ["建工智管", ...(incomplete ? ["审批未完成 · 仅供查看办理进度"] : []), `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
+      const watermark = isPreview
+        ? undefined
+        : [...(incomplete ? ["审批未完成 · 仅供查看办理进度"] : []), `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
       const input = await this.buildSpotProcurementApprovalFormInput(parallel, watermark);
       let buffer = await renderSpotProcurementApprovalForm(input);
       if (!incomplete) buffer = await markFormalApprovalPdf(buffer);
@@ -1398,8 +1399,8 @@ export class ApprovalFormService {
       if (!current || current.status !== parallel.status || !this.sameApprovalFormFreezeToken(token, await this.loadApprovalFormFreezeToken(this.prisma, current))) {
         throw new ConflictException("审批轮或签名记录已变化，请刷新后重新下载");
       }
-      await this.audit.record(this.prisma, { actorUserId: downloaderUserId, action: "approval.form.download", businessType, businessId,
-        metadata: { approvalInstanceId: parallel.id, downloadReason, incomplete } });
+      await this.audit.record(this.prisma, { actorUserId: downloaderUserId, action: auditAction, businessType, businessId,
+        metadata: { approvalInstanceId: parallel.id, downloadReason: resolvedReason, incomplete } });
       return { buffer, fileName: `${incomplete ? "审批未完成-" : ""}${spotProcurementApprovalFileName(input)}` };
     }
 
@@ -1456,7 +1457,6 @@ export class ApprovalFormService {
     const downloadToken = await this.loadApprovalFormFreezeToken(this.prisma, instance);
     const downloader = await this.prisma.user.findUnique({ where: { id: downloaderUserId } });
     const watermark = [
-      "建工智管",
       `下载人：${downloader?.name ?? "下载人未读取"}`,
       formatDateTime(new Date())
     ];
@@ -1471,7 +1471,7 @@ export class ApprovalFormService {
         : await this.renderPdf(input);
       original = await markFormalApprovalPdf(original);
     }
-    const buffer = await watermarkApprovalPdf(original, watermark);
+    const buffer = isPreview ? original : await watermarkApprovalPdf(original, watermark);
 
     if (contractRenderToken) {
       const currentToken = await this.loadContractApprovalFormRenderToken(
@@ -1493,10 +1493,10 @@ export class ApprovalFormService {
 
     await this.audit.record(this.prisma, {
       actorUserId: downloaderUserId,
-      action: "approval.form.download",
+      action: auditAction,
       businessType,
       businessId,
-      metadata: { fileId: pdfDocument.fileId, businessCode, downloadReason }
+      metadata: { fileId: pdfDocument.fileId, businessCode, downloadReason: resolvedReason }
     });
 
     return { buffer, fileName };
@@ -1507,7 +1507,8 @@ export class ApprovalFormService {
     files: FileService,
     instance: ApprovalInstance,
     downloaderUserId: string,
-    downloadReason: string
+    downloadReason: string,
+    disposition: "inline" | "attachment" = "attachment"
   ) {
     const { businessType, businessId } = instance;
     const snapshot = await this.pendingContractRound(businessId, instance);
@@ -1515,10 +1516,11 @@ export class ApprovalFormService {
     const token = await this.loadApprovalFormFreezeToken(prisma, instance);
     const downloader = await prisma.user.findUnique({ where: { id: downloaderUserId } });
     const input = await this.buildRenderInput(instance, undefined, snapshot);
+    const isPreview = disposition === "inline";
     const buffer = await this.renderPdf({
       ...input,
       title: `${input.title}（审批未完成）`,
-      watermark: ["建工智管", "审批未完成 · 仅供查看办理进度", `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())]
+      ...(isPreview ? {} : { watermark: ["审批未完成 · 仅供查看办理进度", `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())] })
     });
     try {
       await files.assertCanDownloadContractApprovalForm(businessId, downloaderUserId);
@@ -1534,7 +1536,7 @@ export class ApprovalFormService {
         !this.sameApprovalFormFreezeToken(token, await this.loadApprovalFormFreezeToken(prisma, current))) {
       throw new ConflictException("合同审批状态或签名记录已变化，请刷新后重新下载");
     }
-    await this.audit.record(prisma, { actorUserId: downloaderUserId, action: "approval.form.download", businessType, businessId,
+    await this.audit.record(prisma, { actorUserId: downloaderUserId, action: isPreview ? "approval.form.preview" : "approval.form.download", businessType, businessId,
       metadata: { approvalInstanceId: instance.id, businessCode: input.businessCode, downloadReason, incomplete: true } });
     return { buffer, fileName: approvalFileName(input) };
   }
@@ -1563,14 +1565,17 @@ export class ApprovalFormService {
     prisma: PrismaService,
     instance: ApprovalInstance,
     downloaderUserId: string,
-    downloadReason: string
+    downloadReason: string,
+    disposition: "inline" | "attachment" = "attachment"
   ) {
     const { businessType, businessId } = instance;
     const token = await this.loadApprovalFormFreezeToken(prisma, instance);
     const downloader = await prisma.user.findUnique({ where: { id: downloaderUserId } });
     const input = await this.buildRenderInput(instance, undefined, undefined, "approval_pending");
-    const watermark = ["建工智管", "审批未完成 · 仅供查看办理进度",
-      `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
+    const isPreview = disposition === "inline";
+    const watermark = isPreview
+      ? undefined
+      : ["审批未完成 · 仅供查看办理进度", `下载人：${downloader?.name ?? "下载人未读取"}`, formatDateTime(new Date())];
     const buffer = await this.renderPdf({ ...input, title: `${input.title}（审批未完成）`, incompleteRound: true, watermark });
     const current = await prisma.approvalInstance.findFirst({
       where: { businessType, businessId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }]
@@ -1579,7 +1584,7 @@ export class ApprovalFormService {
         !this.sameApprovalFormFreezeToken(token, await this.loadApprovalFormFreezeToken(prisma, current))) {
       throw new ConflictException("审批轮或签名记录已变化，请刷新后重新下载");
     }
-    await this.audit.record(prisma, { actorUserId: downloaderUserId, action: "approval.form.download", businessType, businessId,
+    await this.audit.record(prisma, { actorUserId: downloaderUserId, action: isPreview ? "approval.form.preview" : "approval.form.download", businessType, businessId,
       metadata: { approvalInstanceId: instance.id, businessCode: input.businessCode, downloadReason, incomplete: true } });
     return { buffer, fileName: `审批未完成-${approvalFileName(input)}` };
   }
@@ -1605,10 +1610,14 @@ export class ApprovalFormService {
         relationship === "outside" ? parties.party_a : undefined;
       const companyName = version.companyEntityNameSnapshot ?? "";
       const signingParty = version.signingSubjectType === "affiliate" ? version.affiliateNameSnapshot : companyName;
+      const partyA = typeof parties.party_a === "string" && parties.party_a.trim() ? parties.party_a.trim() : (signingParty || "待核对");
+      const partyB = typeof parties.party_b === "string" && parties.party_b.trim() ? parties.party_b.trim() : (typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对");
       const facts: ReturnType<typeof pendingContractFormFacts> = {
         code: contract.code, companyName, contractName: simpleText(draft.contractName),
         summary: [
           { label: "合同名称", value: typeof draft.contractName === "string" && draft.contractName.trim() ? draft.contractName : "待核对" },
+          { label: "甲方", value: partyA },
+          { label: "乙方", value: partyB },
           { label: "对方单位", value: typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对" },
           { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[relationship] },
           { label: "签约主体", value: signingParty || "待核对" },
@@ -1871,7 +1880,10 @@ export class ApprovalFormService {
       if (!payment) {
         throw new Error("零星采购付款申请不存在");
       }
-      const [version, project, channels, methods] = await Promise.all([
+      const [procurement, version, project, channels, methods] = await Promise.all([
+        typeof prisma.spotProcurement?.findUnique === "function"
+          ? prisma.spotProcurement.findUnique({ where: { id: payment.procurementId } })
+          : Promise.resolve(null),
         prisma.spotProcurementVersion.findUnique({
           where: { id: payment.procurementVersionId }
         }),
@@ -1898,11 +1910,21 @@ export class ApprovalFormService {
         finalApproverLabel: signatureLogs.some((log) => log.approvedRoleKey === "general_manager")
           ? "总经理" : "董事长",
         projectName: project?.name ?? "项目名称未读取",
+        procurementCode: procurement?.code ?? null,
         paymentCode: payment.code,
         submittedAt: payment.submittedAt ?? payment.createdAt,
         payerCompanyName: payment.payerCompanyNameSnapshot ?? "未确认",
+        payeeName: payment.payeeNameSnapshot || procurement?.supplierNameSnapshot || primary?.accountNameSnapshot || null,
         reason: payment.paymentNote ?? version?.reason ?? "零星材料采购付款",
         amountCents: dbMoneyToBigInt(payment.approvalAmountCents, "零星采购审批金额"),
+        supplierBalanceAmountCents:
+          payment.supplierBalanceAmountCents !== undefined && payment.supplierBalanceAmountCents !== null
+            ? dbMoneyToBigInt(payment.supplierBalanceAmountCents, "零星采购余额抵扣金额")
+            : null,
+        companyPaymentAmountCents:
+          payment.companyPaymentAmountCents !== undefined && payment.companyPaymentAmountCents !== null
+            ? dbMoneyToBigInt(payment.companyPaymentAmountCents, "零星采购公司付款金额")
+            : null,
         paymentTypeLabel: spotPaymentTypeLabel(payment.paymentType),
         paymentMethodLabel:
           paymentMethodLabels || spotPaymentMethodLabel(payment.paymentMethod),
@@ -2215,116 +2237,8 @@ export class ApprovalFormService {
         watermark: input.watermark
       });
     }
-    const margin = 48;
-    const doc = new PDFDocument({ size: "A4", margin, bufferPages: true });
-    const chunks: Buffer[] = [];
-    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-    const done = new Promise<Buffer>((resolvePromise) => {
-      doc.on("end", () => resolvePromise(Buffer.concat(chunks)));
-    });
 
-    doc.registerFont("cn", FONT_PATH);
-    doc.font("cn");
-
-    const left = margin;
-    const contentWidth = doc.page.width - margin * 2;
-
-    // 抬头：我方公司主体名（合同签订时快照）。
-    if (input.companyName) {
-      doc.fontSize(12).text(input.companyName, left, doc.y, {
-        width: contentWidth,
-        align: "center"
-      });
-      doc.moveDown(0.3);
-    }
-    doc.fontSize(20).text(input.title, left, doc.y, { width: contentWidth, align: "center" });
-    let y = doc.y + 14;
-
-    if (input.title === "项目付款审批表") {
-      y =
-        drawTable(
-          doc,
-          left,
-          y,
-          [
-            { header: "项目", width: 88 },
-            { header: "内容", width: 178 },
-            { header: "项目", width: 88 },
-            { header: "内容", width: contentWidth - 88 - 178 - 88 }
-          ],
-          pairRows([{ label: "付款申请单号", value: input.businessCode }, ...input.summary]),
-          { headerRow: false, minRowHeight: 28 }
-        ) + 16;
-    } else {
-      // 业务信息栏（label | value 两列），含单号/申请人/生成时间 + 业务摘要。
-      const infoRows: string[][] = [
-        ["单号", input.businessCode],
-        ["申请人", input.applicantName],
-        ...input.summary.map((item): string[] => [item.label, item.value]),
-        ["生成时间", formatDateTime(new Date())]
-      ];
-      y =
-        drawTable(
-          doc,
-          left,
-          y,
-          [
-            { header: "项目", width: 100 },
-            { header: "内容", width: contentWidth - 100 }
-          ],
-          infoRows,
-          { headerRow: false }
-        ) + 16;
-    }
-
-    // 签批记录（含签名图列）
-    doc.fontSize(12).text("签批记录", left, y);
-    y = doc.y + 4;
-    const sigCols = [
-      { header: "序号", width: 24 },
-      { header: "审批人", width: 60 },
-      { header: "职位", width: 74 },
-      { header: "签批时间", width: 80 },
-      { header: "审批意见 / 委托关系", width: contentWidth - 24 - 60 - 74 - 80 - 90 },
-      { header: "签名", width: 90 }
-    ];
-    type Slot = { duty: string; log: RenderInput["logs"][number] | undefined };
-    const slots: Slot[] = input.incompleteContract
-      ? input.nodes.map(node => ({ duty: node.name, log: input.logs.find(log => node.roleKeys.some(role => role === log.approvedRoleKey)) }))
-      : input.incompleteRound
-        ? input.nodes.flatMap<Slot>(node => {
-            const signed = input.logs.filter(log => node.roleKeys.some(role => role === log.approvedRoleKey));
-            return signed.length ? signed.map(log => ({ duty: log.position, log })) : [{ duty: node.name, log: undefined }];
-          })
-        : input.logs.map(log => ({ duty: log.position, log }));
-    const sigRows = slots.length
-      ? slots.map(({ duty, log }, index) => [
-          String(index + 1),
-          log?.name ?? "",
-          duty,
-          log?.signedAt ?? "",
-          [log?.relationship, log?.comment].filter(Boolean).join("\n"),
-          ""
-        ])
-      : [["", "（无签批记录）", "", "", "", "", ""]];
-    drawTable(doc, left, y, sigCols, sigRows, {
-      minRowHeight: 44,
-      imageColumn: 5,
-      rowImages: slots.length ? slots.map(({ log }) => log?.signature ?? null) : [null]
-    });
-
-    // 下载水印：按下载人动态平铺，可追溯防泄露。
-    if (input.watermark?.length) {
-      const range = doc.bufferedPageRange();
-      for (let i = range.start; i < range.start + range.count; i += 1) {
-        doc.switchToPage(i);
-        stampWatermark(doc, input.watermark);
-      }
-      doc.flushPages();
-    }
-
-    doc.end();
-    return done;
+    return renderApprovalFormV3Pdf(buildV3DocumentFromRenderInput(input));
   }
 
   private async resolveBusinessCode(
@@ -2443,9 +2357,12 @@ export class ApprovalFormService {
     ) {
       return null;
     }
-    const [project, lines] = await Promise.all([
+    const [project, generalProcurement, lines] = await Promise.all([
       claim.projectId
         ? prisma.project.findUnique({ where: { id: claim.projectId }, select: { name: true } })
+        : Promise.resolve(null),
+      claim.generalProcurementId && typeof (prisma as { generalProcurement?: { findUnique?: unknown } }).generalProcurement?.findUnique === "function"
+        ? prisma.generalProcurement.findUnique({ where: { id: claim.generalProcurementId }, select: { code: true } })
         : Promise.resolve(null),
       claim.claimType === "reimbursement"
         ? prisma.expenseClaimLine.findMany({
@@ -2470,6 +2387,7 @@ export class ApprovalFormService {
       projectName: project?.name ?? "",
       handlerName: claim.handledByNameSnapshot,
       generalProcurementId: claim.generalProcurementId,
+      generalProcurementCode: generalProcurement?.code ?? null,
       submittedAt: claim.submittedAt,
       reason: claim.reason,
       requestedAmountCents: dbMoneyToBigInt(claim.requestedAmountCents, "费用申请金额"),
@@ -2866,14 +2784,42 @@ export class ApprovalFormService {
       const version = await prisma.contractVersion.findUnique({ where: { id: businessId } });
       if (!version) return [];
       const contract = await prisma.contract.findUnique({ where: { id: version.contractId } });
+      const project =
+        contract?.projectId && typeof prisma.project?.findUnique === "function"
+          ? await prisma.project.findUnique({ where: { id: contract.projectId }, select: { name: true } })
+          : null;
+      const signingParty =
+        version.signingSubjectType === "affiliate"
+          ? version.affiliateNameSnapshot ?? "待核对"
+          : version.companyEntityNameSnapshot ?? contract?.companyEntityName ?? "待核对";
+      const draft = approvalEvidenceMetadata(version.draftData);
+      const partyValues = approvalEvidenceMetadata(draft.partyValues);
+      const partyA =
+        typeof partyValues.party_a === "string" && partyValues.party_a.trim()
+          ? partyValues.party_a.trim()
+          : signingParty;
+      const partyB =
+        typeof partyValues.party_b === "string" && partyValues.party_b.trim()
+          ? partyValues.party_b.trim()
+          : contract?.counterparty ?? "待核对";
       const rows: Array<{ label: string; value: string }> = [];
       if (contract) {
         rows.push({ label: "合同名称", value: contract.name });
+      }
+      rows.push({ label: "甲方", value: partyA });
+      rows.push({ label: "乙方", value: partyB });
+      if (project?.name) {
+        rows.push({ label: "所属项目", value: project.name });
+      }
+      if (contract?.contractTypeKey) {
+        rows.push({ label: "合同类型", value: approvalPdfContractTypeLabel(contract.contractTypeKey) });
+      }
+      if (contract) {
         rows.push({ label: "对方单位", value: contract.counterparty });
       }
-      rows.push({ label:"合同分类",value:CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version)] });
-      rows.push({ label:"签约主体",value:version.signingSubjectType==="affiliate"?version.affiliateNameSnapshot??"待核对":version.companyEntityNameSnapshot??"待核对" });
-      rows.push({ label: "合同金额", value: version.amountLimitType==="uncapped"?"未约定总额":formatYuan(version.amountCents) });
+      rows.push({ label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version)] });
+      rows.push({ label: "签约主体", value: signingParty });
+      rows.push({ label: "合同金额", value: version.amountLimitType === "uncapped" ? "未约定总额" : formatYuan(version.amountCents) });
       rows.push({ label: "版本号", value: `第 ${version.versionNo} 版` });
       return rows;
     }

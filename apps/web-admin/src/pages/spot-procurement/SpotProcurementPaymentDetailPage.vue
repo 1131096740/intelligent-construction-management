@@ -1155,6 +1155,27 @@ function confirmLegacyPaymentReturn(values: {
 }
 
 function openConfirmation(kind: ConfirmationKind) {
+  if (kind === "download") {
+    const current = detail.value;
+    if (!current || actionBusy.value) return;
+    void (async () => {
+      actionBusy.value = true;
+      try {
+        await downloadSpotProcurementPaymentApprovalFormWithCapability(
+          current.payment.id,
+          current.paymentPdf.businessType,
+          current.paymentPdf.businessId,
+          {}
+        );
+        showSuccess("付款审批单已开始下载。");
+      } catch (error) {
+        showError(error, "付款审批单下载失败，请稍后重试");
+      } finally {
+        actionBusy.value = false;
+      }
+    })();
+    return;
+  }
   if (
     (kind === "review_approve" || kind === "review_return") &&
     (isRealPayment.value ||
@@ -1511,7 +1532,7 @@ async function downloadSpotProcurementPaymentApprovalFormWithCapability(
   paymentIdCoordinate: string,
   businessType: string,
   businessId: string,
-  body: { confirmationPassword: string; downloadReason: string }
+  body: { confirmationPassword?: string; downloadReason?: string } = {}
 ) {
   const capability = await fetchSpotProcurementPaymentDetail(paymentIdCoordinate);
   const matchesRequestedPayment = capability.payment.id === paymentIdCoordinate;

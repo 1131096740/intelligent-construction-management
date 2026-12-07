@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 787,
-    "transportWrapperCount": 768,
+    "exportedFunctionCount": 788,
+    "transportWrapperCount": 769,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 852,
+    "mainRequestBindingCount": 853,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 795,
-    "productionConsumerCount": 588,
+    "requestEdgeCount": 796,
+    "productionConsumerCount": 589,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 421,
-    "reachableProductionModuleCount": 378
+    "productionModuleCount": 422,
+    "reachableProductionModuleCount": 379
   },
   "wrappers": [
     {
@@ -254,7 +254,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 76,
           "method": "GET",
           "path": "/approval-forms/:param/:param/capability",
           "normalizedPath": "/approval-forms/:param/:param/capability",
@@ -275,6 +275,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "batchMergeApprovalDocuments",
+      "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 53,
+          "method": "POST",
+          "path": "/approval-forms/batch-merge",
+          "normalizedPath": "/approval-forms/batch-merge",
+          "normalizedKey": "POST /approval-forms/batch-merge",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "batchMergeApprovalDocuments"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "downloadRetainedApprovalDocument",
       "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
       "kind": "transport",
@@ -282,7 +311,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 33,
+          "sourceLine": 45,
           "method": "POST",
           "path": "/approval-forms/:param/:param/retained-download?:param",
           "normalizedPath": "/approval-forms/:param/:param/retained-download",
@@ -311,7 +340,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 41,
+          "sourceLine": 69,
           "method": "GET",
           "path": "/approval-forms",
           "normalizedPath": "/approval-forms",
@@ -338,7 +367,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 25,
+          "sourceLine": 37,
           "method": "GET",
           "path": "/approval-forms/:param/:param/preview?:param",
           "normalizedPath": "/approval-forms/:param/:param/preview",
@@ -6894,11 +6923,11 @@
       "name": "downloadApprovalForm",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
-      "returnProvenance": "none",
+      "returnProvenance": "unverified",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7171,
+          "sourceLine": 7175,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -6918,7 +6947,9 @@
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
       ],
-      "testConsumers": [],
+      "testConsumers": [
+        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -7224,7 +7255,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7198,
+          "sourceLine": 7207,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -7253,7 +7284,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7185,
+          "sourceLine": 7194,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -7282,7 +7313,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7213,
+          "sourceLine": 7222,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",

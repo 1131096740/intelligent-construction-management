@@ -19,6 +19,18 @@ export interface ApprovalDocumentItem {
   };
 }
 
+export interface ApprovalDocumentBatchItem {
+  businessType: string;
+  businessId: string;
+  expectedApprovalInstanceId: string;
+}
+
+function parsePdfFileName(response: Response, fallback: string): string {
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const fileName = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+  return fileName ? decodeURIComponent(fileName) : fallback;
+}
+
 export async function previewApprovalDocument(item: ApprovalDocumentItem, signal: AbortSignal): Promise<Blob> {
   const path = `/approval-forms/${encodeURIComponent(item.businessType)}/${encodeURIComponent(item.businessId)}/preview`;
   const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
@@ -32,9 +44,25 @@ export async function downloadRetainedApprovalDocument(item: ApprovalDocumentIte
   const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
   const response = await apiFetch(`${path}?${query}`, { method: "POST", cache: "no-store" });
   if (!response.ok) throw new Error(formatApiErrorMessage("审批单下载失败", response.status, "审批单下载失败"));
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const fileName = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
-  return { blob: await response.blob(), fileName: fileName ? decodeURIComponent(fileName) : `审批单-${item.code}.pdf` };
+  return { blob: await response.blob(), fileName: parsePdfFileName(response, `审批单-${item.code}.pdf`) };
+}
+
+export async function batchMergeApprovalDocuments(
+  items: ApprovalDocumentBatchItem[]
+): Promise<{ blob: Blob; fileName: string }> {
+  const response = await apiFetch("/approval-forms/batch-merge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+    cache: "no-store"
+  });
+  if (!response.ok) {
+    throw new Error(formatApiErrorMessage("批量合并审批单失败，请重试", response.status, "批量合并审批单失败"));
+  }
+  return {
+    blob: await response.blob(),
+    fileName: parsePdfFileName(response, `批量审批单-${items.length}份.pdf`)
+  };
 }
 
 export async function listApprovalDocuments(cursor?: string): Promise<{ items: ApprovalDocumentItem[]; nextCursor: string | null }> {

@@ -315,8 +315,8 @@ it("审批及盖章阶段可读取当前状态，归档生效后开放电子归�
       expect(bindings.contractDetailVersionStatus.value).toBe(status);
       expect(bindings.isEffectiveContract.value).toBe(status === "effective");
       if (status === "in_approval") {
-        bindings.requestContractApprovalFormDownload();
-        expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "approvalFormDownload" });
+        void bindings.requestContractApprovalFormDownload();
+        expect(bindings.sensitiveAction.visible).toBe(false);
       }
     }
   } finally { scope.stop(); }
