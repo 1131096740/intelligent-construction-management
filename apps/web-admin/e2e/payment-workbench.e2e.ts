@@ -809,7 +809,8 @@ test("separates the payment ledger from the contract-linked creation workbench",
   const signedBasis = page.getByLabel("已签结算付款依据", { exact: true });
   await expect(signedBasis).toContainText(paymentAgreementText);
   await expect(signedBasis).toContainText("最近确认：JS-NEG-001 · 本期 -5.0000 元");
-  await expect(signedBasis).toContainText("可付 500 分");
+  await expect(signedBasis).toContainText("可付 ¥5.00");
+  await expect(signedBasis).not.toContainText("500 分");
   await selects.nth(2).click();
   await page.getByText("单张结算付款", { exact: true }).last().click();
   await selects.nth(3).click();

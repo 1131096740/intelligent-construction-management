@@ -82,7 +82,8 @@
           <span>付款来源 <b aria-hidden="true">*</b></span>
           <t-select
             v-model="createForm.sourceType"
-            :options="availablePaymentSourceOptions"
+            placeholder="请先选择合同"
+            :options="paymentSourceSelectOptions"
             :disabled="!selectedContract || availablePaymentSourceOptions.length === 0"
             @change="clearSourceState"
           />
@@ -125,7 +126,7 @@
               <template v-if="signedSettlementBasis.downstreamCapacity">
                 · 已登记付款及代付 {{ signedSettlementBasis.downstreamCapacity.recordedPaidYuan }} 元
                 · 未结占用 {{ signedSettlementBasis.downstreamCapacity.outstandingYuan }} 元
-                · 可付 {{ signedSettlementBasis.downstreamCapacity.wholeCentLimit }} 分
+                · 可付 {{ formatCents(signedSettlementBasis.downstreamCapacity.wholeCentLimit) }}
                 <template v-if="Number(signedSettlementBasis.downstreamCapacity.unsettledAdvanceYuan) > 0">
                   · 尚未结算预付款 {{ signedSettlementBasis.downstreamCapacity.unsettledAdvanceYuan }} 元
                 </template>
@@ -398,7 +399,7 @@ import {
   type ConfirmedPaymentSettlement
 } from "../../api/signed-contract-settlement.api";
 import type { PaymentConfirmationSummaryItem } from "../../components/payment-confirmation-summary.config";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   buildPaymentCreatePayload,
@@ -504,6 +505,17 @@ const availablePaymentSourceOptions = computed(() => {
     .map((option) => option.value === "contract_due"
       ? { ...option, label: "按冻结付款条款直接付款" }
       : option);
+});
+const paymentSourceSelectOptions = computed(() => {
+  if (availablePaymentSourceOptions.value.length > 0) {
+    return availablePaymentSourceOptions.value;
+  }
+  const placeholderLabel = !selectedContract.value
+    ? "请先选择合同"
+    : contractPaymentRoute.value === "unsupported"
+      ? "合同类型待确认，暂不可选"
+      : "暂无可选付款来源";
+  return [{ value: createForm.sourceType, label: placeholderLabel }];
 });
 const contractPaymentRouteTitle = computed(() =>
   contractPaymentRoute.value === "generic_direct"
@@ -760,7 +772,7 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
 });
 
 function formatCents(amountCents: string | null) {
-  return amountCents === null ? "无法计算余额" : `¥${centsTextToYuanText(amountCents)}`;
+  return formatCentsDisplay(amountCents, { emptyText: "无法计算余额" });
 }
 
 function formatInputAmount(value: string) {

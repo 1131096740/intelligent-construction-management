@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   auditFilterFields,
@@ -33,7 +34,7 @@ describe("audit log page configuration", () => {
 
   it("shows actor, action, business relation, network, and trace columns", () => {
     expect(auditLedgerColumns.map((column) => column.title)).toEqual([
-      "发生时间",
+      "发生时间（北京时间 UTC+8）",
       "操作人",
       "动作类型",
       "业务类型",
@@ -56,7 +57,7 @@ describe("audit log page configuration", () => {
 
   it("shows file download audit columns with reason and safe audit notes", () => {
     expect(fileDownloadAuditColumns.map((column) => column.title)).toEqual([
-      "发生时间",
+      "发生时间（北京时间 UTC+8）",
       "操作人",
       "动作",
       "文件名",
@@ -108,6 +109,13 @@ describe("audit log page configuration", () => {
         keyword: "审批单下载"
       }).map((row) => row.id)
     ).toEqual(["audit-3"]);
+  });
+
+  it("formats audit timestamps in Beijing time while preserving raw UTC ISO strings for legal traceability", () => {
+    const pageSource = readFileSync(new URL("./AuditLogPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("splitBeijingDateTime");
+    expect(pageSource).toContain("北京时间 (UTC+8)");
+    expect(pageSource).toContain("原始 UTC");
   });
 });
 

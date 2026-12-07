@@ -54,6 +54,14 @@
         >
           保存新密码
         </t-button>
+        <t-button
+          variant="outline"
+          type="button"
+          :disabled="submitting"
+          @click="switchAccount"
+        >
+          退出并切换账号
+        </t-button>
       </div>
     </form>
   </AuthPageShell>
@@ -87,6 +95,12 @@ function clearPasswordFields() {
   form.oldPassword = "";
   form.newPassword = "";
   form.confirmPassword = "";
+}
+
+async function switchAccount() {
+  clearPasswordFields();
+  await auth.logout();
+  await router.replace("/login");
 }
 
 async function submitChangePassword() {

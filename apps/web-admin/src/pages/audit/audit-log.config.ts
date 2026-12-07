@@ -92,7 +92,7 @@ export const auditSummaryItems: AuditSummaryItem[] = [
 ];
 
 export const auditLedgerColumns: PrimaryTableCol<AuditLogRow>[] = [
-  { colKey: "occurredAt", title: "发生时间", width: 156 },
+  { colKey: "occurredAt", title: "发生时间（北京时间 UTC+8）", width: 176 },
   { colKey: "actor", title: "操作人", width: 132 },
   { colKey: "action", title: "动作类型", width: 124 },
   { colKey: "businessType", title: "业务类型", width: 120 },
@@ -104,7 +104,7 @@ export const auditLedgerColumns: PrimaryTableCol<AuditLogRow>[] = [
 ];
 
 export const fileDownloadAuditColumns: PrimaryTableCol<FileDownloadAuditRow>[] = [
-  { colKey: "occurredAt", title: "发生时间", width: 150 },
+  { colKey: "occurredAt", title: "发生时间（北京时间 UTC+8）", width: 176 },
   { colKey: "actor", title: "操作人", width: 100 },
   { colKey: "action", title: "动作", width: 108 },
   { colKey: "fileName", title: "文件名", minWidth: 180 },
