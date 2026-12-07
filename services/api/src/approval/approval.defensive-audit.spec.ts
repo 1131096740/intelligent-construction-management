@@ -54,7 +54,7 @@ describe("Approval defensive boundaries", () => {
     });
     const controller = new ApprovalFormController({ renderForDownload } as never);
     await controller.download("settlement", "settlement-one", { id: "actor-one" } as never, undefined, response);
-    expect(renderForDownload).toHaveBeenCalledWith("settlement", "settlement-one", "actor-one", undefined, undefined, undefined);
+    expect(renderForDownload).toHaveBeenCalledWith("settlement", "settlement-one", "actor-one", undefined, undefined, undefined, "attachment");
     expect(response.set).toHaveBeenCalledWith(expect.objectContaining({
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "attachment; filename*=UTF-8''%E5%AE%A1%E6%89%B9%28%E4%B8%80%29.pdf"

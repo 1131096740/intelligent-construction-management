@@ -7219,6 +7219,30 @@
       ]
     },
     {
+      "id": "approval-documents.batch-merge",
+      "usage": "background",
+      "routePaths": [
+        "/审批单留存"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "batchMergeRetainedApprovalFormsWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.available"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "name": "batchMergeApprovalDocuments"
+        }
+      ]
+    },
+    {
       "id": "personnel.change.preview",
       "usage": "background",
       "routePaths": [

@@ -849,6 +849,26 @@ async function recreatePaymentDraft() {
 function openConfirmation(kind: ActionKind) {
   const current = detail.value;
   if (!current) return;
+  if (kind === "download") {
+    void (async () => {
+      if (actionBusy.value) return;
+      actionBusy.value = true;
+      try {
+        await downloadSpotProcurementApprovalFormWithCapability(
+          current.procurement.id,
+          current.applicationPdf.businessType,
+          current.applicationPdf.businessId,
+          {}
+        );
+        showSuccess("零星采购审批单已开始下载。");
+      } catch (error) {
+        showError(error, "零星采购审批单下载失败，请稍后重试");
+      } finally {
+        actionBusy.value = false;
+      }
+    })();
+    return;
+  }
   if (reviewKind(kind)) {
     invalidateWithdrawalDialog(false);
     const coordinates =
@@ -1539,7 +1559,7 @@ async function downloadSpotProcurementApprovalFormWithCapability(
   procurementId: string,
   businessType: string,
   businessId: string,
-  body: { confirmationPassword: string; downloadReason: string }
+  body: { confirmationPassword?: string; downloadReason?: string } = {}
 ) {
   const capability = await fetchSpotProcurementDetail(procurementId);
   const matchesRequestedProcurement = capability.procurement.id === procurementId;

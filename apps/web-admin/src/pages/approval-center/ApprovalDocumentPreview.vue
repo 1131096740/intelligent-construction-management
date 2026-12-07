@@ -27,13 +27,31 @@
           </h2>
           <p>{{ item.code }}</p>
         </div>
-        <t-button
-          theme="default"
-          variant="outline"
-          @click="$emit('close')"
-        >
-          关闭预览
-        </t-button>
+        <div class="preview-bar__actions">
+          <t-button
+            theme="primary"
+            variant="base"
+            :disabled="!pdfBlob || loading"
+            @click="printDocument"
+          >
+            打印
+          </t-button>
+          <t-button
+            theme="primary"
+            variant="outline"
+            :loading="downloading"
+            @click="$emit('download', item)"
+          >
+            下载 PDF
+          </t-button>
+          <t-button
+            theme="default"
+            variant="outline"
+            @click="$emit('close')"
+          >
+            关闭预览
+          </t-button>
+        </div>
       </header>
       <div
         class="preview-content"
@@ -78,12 +96,16 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { previewApprovalDocument, type ApprovalDocumentItem } from "../../api/approval-forms.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import LayoutPdfPreview from "../../components/files/LayoutPdfPreview.vue";
+import { printPdfBlob } from "../../lib/pdf-print";
 
-const props = defineProps<{ item: ApprovalDocumentItem }>();
-defineEmits<{ close: [] }>();
+const props = withDefaults(defineProps<{ item: ApprovalDocumentItem; downloading?: boolean }>(), {
+  downloading: false
+});
+defineEmits<{ close: []; download: [item: ApprovalDocumentItem] }>();
 const viewer = ref<HTMLElement | null>(null);
 const visible = ref(false);
 const url = ref("");
+const pdfBlob = ref<Blob | null>(null);
 const loading = ref(true);
 const error = ref("");
 const request = new AbortController();
@@ -93,12 +115,20 @@ async function load() {
   error.value = "";
   try {
     const blob = await previewApprovalDocument(props.item, request.signal);
-    if (!request.signal.aborted) url.value = URL.createObjectURL(blob);
+    if (!request.signal.aborted) {
+      pdfBlob.value = blob;
+      url.value = URL.createObjectURL(blob);
+    }
   } catch (cause) {
     if (!request.signal.aborted) error.value = formatUnknownApiError(cause, "审批单预览读取失败");
   } finally {
     loading.value = false;
   }
+}
+
+function printDocument() {
+  if (!pdfBlob.value) return;
+  printPdfBlob(pdfBlob.value);
 }
 
 function focusViewer() {
@@ -156,10 +186,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--jg-space-md);
   padding: var(--jg-space-md) clamp(16px, 3vw, 40px);
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   background: var(--jg-color-bg-surface);
+}
+.preview-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
 }
 .preview-bar h2, .preview-bar p { margin: 0; }
 .preview-bar h2 { font-size: var(--jg-font-size-section-title); }

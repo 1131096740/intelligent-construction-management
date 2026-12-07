@@ -33,7 +33,7 @@
         <span class="document-meta">共 {{ visibleItems.length }} 份</span>
       </div>
       <div class="jg-ledger-card__toolbar document-records__toolbar">
-        <label class="document-filter">
+        <label class="document-filter document-filter--search">
           <span class="filter-label">搜索审批单</span>
           <t-input
             v-model="search"
@@ -41,14 +41,79 @@
             placeholder="搜索业务、项目、单号或往来单位"
           />
         </label>
+        <div class="document-filter document-filter--select">
+          <t-select
+            v-model="selectedDocType"
+            clearable
+            placeholder="全部单据类型"
+            :options="docTypeOptions"
+          />
+        </div>
+        <div class="document-filter document-filter--select">
+          <t-select
+            v-model="selectedProject"
+            clearable
+            filterable
+            placeholder="全部所属项目"
+            :options="projectOptions"
+          />
+        </div>
+        <div class="document-filter document-filter--date">
+          <t-date-range-picker
+            v-model="dateRange"
+            clearable
+            value-type="YYYY-MM-DD"
+            :placeholder="['开始日期', '结束日期']"
+          />
+        </div>
         <t-button
-          v-if="search.trim()"
+          v-if="hasActiveFilters"
           variant="text"
           size="small"
-          @click="search = ''"
+          @click="resetFilters"
         >
           重置
         </t-button>
+      </div>
+      <div
+        v-if="selectedItems.length"
+        class="document-batch-bar"
+        role="region"
+        aria-label="批量审批单操作"
+      >
+        <span class="document-batch-bar__count">
+          已选 <strong>{{ selectedItems.length }}</strong> 份审批单（单次最多合并 50 份）
+        </span>
+        <div class="document-batch-bar__actions">
+          <t-button
+            theme="primary"
+            variant="base"
+            size="small"
+            :loading="batchBusy === 'print'"
+            :disabled="batchBusy !== null"
+            @click="batchExport('print')"
+          >
+            批量合并打印
+          </t-button>
+          <t-button
+            theme="primary"
+            variant="outline"
+            size="small"
+            :loading="batchBusy === 'download'"
+            :disabled="batchBusy !== null"
+            @click="batchExport('download')"
+          >
+            批量合并下载 PDF
+          </t-button>
+          <t-button
+            variant="text"
+            size="small"
+            :disabled="batchBusy !== null"
+            @click="selectedIds = []"
+          >
+            清空已选
+          </t-button>
+        </div>
       </div>
       <p
         v-if="loading && !visibleItems.length"
@@ -62,7 +127,7 @@
         class="document-empty"
       >
         <t-empty
-          :title="search.trim() ? '没有匹配的审批单' : '暂无可留存的审批单'"
+          :title="hasActiveFilters ? '没有匹配的审批单' : '暂无可留存的审批单'"
         />
       </div>
       <t-table
@@ -72,7 +137,9 @@
         size="small"
         :columns="columns"
         :data="visibleItems"
+        :selected-row-keys="selectedIds"
         table-layout="fixed"
+        @select-change="handleSelectChange"
       >
         <template #subject="{ row }">
           <t-button
@@ -152,19 +219,27 @@
           class="document-card"
         >
           <div class="card-heading">
-            <h3>
-              <t-button
+            <div class="card-heading__lead">
+              <t-checkbox
                 v-if="item.available"
-                class="preview-link"
-                theme="primary"
-                variant="text"
-                aria-haspopup="dialog"
-                @click="openPreview(item, $event)"
-              >
-                {{ item.summary?.subject || item.title }}
-              </t-button>
-              <span v-else>{{ item.summary?.subject || item.title }}</span>
-            </h3>
+                :checked="selectedIdSet.has(item.id)"
+                :aria-label="`勾选 ${item.code}`"
+                @change="(checked: boolean) => toggleCardSelection(item.id, checked)"
+              />
+              <h3>
+                <t-button
+                  v-if="item.available"
+                  class="preview-link"
+                  theme="primary"
+                  variant="text"
+                  aria-haspopup="dialog"
+                  @click="openPreview(item, $event)"
+                >
+                  {{ item.summary?.subject || item.title }}
+                </t-button>
+                <span v-else>{{ item.summary?.subject || item.title }}</span>
+              </h3>
+            </div>
             <t-tag
               size="small"
               theme="success"
@@ -227,7 +302,9 @@
     <ApprovalDocumentPreview
       v-if="previewItem"
       :item="previewItem"
+      :downloading="downloadingId === previewItem.id"
       @close="closePreview"
+      @download="download"
     />
   </section>
 </template>
@@ -235,10 +312,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { approvalDocumentCapability, downloadRetainedApprovalDocument, listApprovalDocuments, type ApprovalDocumentItem } from "../../api/approval-forms.api";
+import {
+  approvalDocumentCapability,
+  batchMergeApprovalDocuments,
+  downloadRetainedApprovalDocument,
+  listApprovalDocuments,
+  type ApprovalDocumentBatchItem,
+  type ApprovalDocumentItem
+} from "../../api/approval-forms.api";
 import { saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import { printPdfBlob } from "../../lib/pdf-print";
 import { contractTypeLabel } from "../contracts/contract-labels";
 import ApprovalDocumentPreview from "./ApprovalDocumentPreview.vue";
 
@@ -247,20 +332,103 @@ const nextCursor = ref<string | null>(null);
 const loading = ref(false);
 const error = ref("");
 const search = ref("");
+const selectedDocType = ref<string>("");
+const selectedProject = ref<string>("");
+const dateRange = ref<string[]>([]);
+const selectedIds = ref<Array<string | number>>([]);
+const batchBusy = ref<"print" | "download" | null>(null);
+
+const docTypeOptions = computed(() => {
+  const unique = [...new Set(items.value.map((item) => item.title).filter(Boolean))];
+  return unique.map((title) => ({ label: title, value: title }));
+});
+
+const projectOptions = computed(() => {
+  const unique = [...new Set(items.value.map((item) => item.summary?.projectName).filter((v): v is string => Boolean(v)))];
+  return unique.map((name) => ({ label: name, value: name }));
+});
+
+const hasActiveFilters = computed(() =>
+  Boolean(
+    search.value.trim() ||
+    selectedDocType.value ||
+    selectedProject.value ||
+    (dateRange.value.length === 2 && (dateRange.value[0] || dateRange.value[1]))
+  )
+);
+
+function resetFilters() {
+  search.value = "";
+  selectedDocType.value = "";
+  selectedProject.value = "";
+  dateRange.value = [];
+}
+
+function toLocalDateKey(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 const visibleItems = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
-  return items.value.filter(({ title, code, summary }) => [title, code, summary?.subject, summary?.projectName,
-    summary?.contractTypeKey ? contractTypeLabel(summary.contractTypeKey) : undefined,
-    ...(summary?.details?.map(field => field.value) ?? [])]
-    .some(value => value?.toLocaleLowerCase().includes(query)));
+  const [startDate, endDate] = dateRange.value.length === 2 ? dateRange.value : ["", ""];
+  return items.value.filter((item) => {
+    if (selectedDocType.value && item.title !== selectedDocType.value) return false;
+    if (selectedProject.value && item.summary?.projectName !== selectedProject.value) return false;
+    if (startDate || endDate) {
+      const dateKey = toLocalDateKey(item.approvedAt);
+      if (startDate && (!dateKey || dateKey < startDate)) return false;
+      if (endDate && (!dateKey || dateKey > endDate)) return false;
+    }
+    if (!query) return true;
+    const { title, code, summary } = item;
+    return [
+      title,
+      code,
+      summary?.subject,
+      summary?.projectName,
+      summary?.contractTypeKey ? contractTypeLabel(summary.contractTypeKey) : undefined,
+      ...(summary?.details?.map((field) => field.value) ?? [])
+    ].some((value) => value?.toLocaleLowerCase().includes(query));
+  });
 });
+
+const selectedIdSet = computed(() => new Set(selectedIds.value.map(String)));
+const selectedItems = computed(() =>
+  visibleItems.value.filter((item) => item.available && selectedIdSet.value.has(item.id))
+);
+
+function handleSelectChange(keys: Array<string | number>) {
+  selectedIds.value = keys;
+}
+
+function toggleCardSelection(id: string, checked: boolean) {
+  const next = new Set(selectedIds.value.map(String));
+  if (checked) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  selectedIds.value = [...next];
+}
+
 const previewItem = ref<ApprovalDocumentItem | null>(null);
 const columns: PrimaryTableCol<ApprovalDocumentItem>[] = [
-  { colKey: "subject", title: "审批事项", width: "21%" },
+  {
+    colKey: "row-select",
+    type: "multiple",
+    width: 44,
+    checkProps: ({ row }) => ({ disabled: !row.available })
+  },
+  { colKey: "subject", title: "审批事项", width: "20%" },
   { colKey: "project", title: "项目", width: "11%" },
   { colKey: "document", title: "单据类型与单号", width: "14%" },
   { colKey: "amount", title: "金额", width: "11%", align: "right" },
-  { colKey: "details", title: "业务明细", width: "24%" },
+  { colKey: "details", title: "业务明细", width: "22%" },
   { colKey: "approvedAt", title: "完成时间与状态", width: "12%" },
   { colKey: "operation", title: "操作", width: "7%", align: "right" }
 ];
@@ -288,7 +456,7 @@ async function load(more: boolean) {
   try {
     const result = await listApprovalDocuments(more ? nextCursor.value ?? undefined : undefined);
     const merged = more ? [...items.value, ...result.items] : result.items;
-    items.value = [...new Map(merged.map(row => [row.id, row])).values()];
+    items.value = [...new Map(merged.map((row) => [row.id, row])).values()];
     nextCursor.value = result.nextCursor;
   } catch (cause) { error.value = formatUnknownApiError(cause, "审批单读取失败，请重试"); }
   finally { loading.value = false; }
@@ -312,6 +480,51 @@ async function download(item: ApprovalDocumentItem) {
     downloadingId.value = null;
   }
 }
+async function batchMergeRetainedApprovalFormsWithCapability(
+  first: ApprovalDocumentItem,
+  payload: ApprovalDocumentBatchItem[]
+) {
+  const capability = await approvalDocumentCapability(first.businessType, first.businessId, first.id);
+  const operationAllowed = capability.available;
+  if (!operationAllowed) throw new Error("部分所选审批单当前不可下载，请刷新审批单留存页后重试");
+  return batchMergeApprovalDocuments(payload);
+}
+async function batchExport(mode: "print" | "download") {
+  if (batchBusy.value || !selectedItems.value.length) return;
+  if (selectedItems.value.length > 50) {
+    downloadError.value = "单次最多合并 50 份审批单，请减少勾选数量后重试";
+    return;
+  }
+  const [first, ...rest] = selectedItems.value;
+  if (!first) return;
+  batchBusy.value = mode;
+  downloadError.value = "";
+  try {
+    if (rest.length) {
+      const restCapabilities = await Promise.all(
+        rest.map((item) => approvalDocumentCapability(item.businessType, item.businessId, item.id))
+      );
+      if (restCapabilities.some((item) => !item.available)) {
+        throw new Error("部分所选审批单当前不可下载，请刷新审批单留存页后重试");
+      }
+    }
+    const payload = selectedItems.value.map((item) => ({
+      businessType: item.businessType,
+      businessId: item.businessId,
+      expectedApprovalInstanceId: item.id
+    }));
+    const { blob, fileName } = await batchMergeRetainedApprovalFormsWithCapability(first, payload);
+    if (mode === "print") {
+      printPdfBlob(blob);
+    } else {
+      saveBlob(blob, fileName);
+    }
+  } catch (cause) {
+    downloadError.value = formatUnknownApiError(cause, "批量合并审批单失败，请重试");
+  } finally {
+    batchBusy.value = null;
+  }
+}
 onMounted(() => load(false));
 </script>
 
@@ -326,9 +539,34 @@ onMounted(() => load(false));
 .document-records__head { min-height: 44px; }
 .document-records h2 { margin: 0; font-size: var(--jg-font-size-section-title); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-primary); }
 .document-records__toolbar { display: flex; align-items: center; gap: var(--jg-space-sm); flex-wrap: wrap; }
-.document-filter { flex: 1; min-width: 240px; max-inline-size: 26rem; }
+.document-filter--search { flex: 1 1 220px; max-inline-size: 22rem; }
+.document-filter--select { flex: 0 1 180px; min-width: 150px; }
+.document-filter--date { flex: 0 1 240px; min-width: 220px; }
 .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .document-filter :deep(.t-input--default) { border-color: var(--jg-color-border); }
+.document-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  background: var(--jg-color-bg-muted);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+.document-batch-bar__count {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+.document-batch-bar__count strong {
+  color: var(--jg-color-text-primary);
+}
+.document-batch-bar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
 .document-error { display: flex; align-items: start; gap: var(--jg-space-sm); }
 .document-error > :first-child { flex: 1; min-width: 0; }
 .document-status { margin: 0; padding: var(--jg-space-lg); text-align: center; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
@@ -380,6 +618,7 @@ onMounted(() => load(false));
   overflow-wrap: anywhere;
 }
 .card-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); }
+.card-heading__lead { display: flex; align-items: center; gap: var(--jg-space-xs); min-width: 0; }
 .card-heading h3 { min-width: 0; margin: 0; font-size: inherit; font-weight: var(--jg-font-weight-semibold); }
 .card-heading > :last-child { flex-shrink: 0; }
 .card-identity { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs) var(--jg-space-sm); }
@@ -397,7 +636,7 @@ onMounted(() => load(false));
   .document-cards { display: none; }
 }
 @container jg-page (width < 620px) {
-  .document-filter { max-inline-size: none; min-width: 0; }
+  .document-filter--search, .document-filter--select, .document-filter--date { max-inline-size: none; min-width: 0; flex: 1 1 100%; }
   .document-cards { padding: var(--jg-space-sm); }
   .card-heading .preview-link, .card-operation .t-button, .document-filter :deep(.t-input) {
     min-height: 44px;

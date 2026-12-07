@@ -2713,21 +2713,16 @@ function requestContractReview(decision: ContractApprovalReviewActionDecision) {
   });
 }
 
-function requestContractApprovalFormDownload() {
+async function requestContractApprovalFormDownload() {
+  let targetContractVersionId: string;
   try {
-    currentContractVersionId();
+    targetContractVersionId = currentContractVersionId();
   } catch (error) {
     setActionError(error, "无法下载审批单，请刷新后重试。");
     return;
   }
-  openSensitiveAction("approvalFormDownload", {
-    title: "确认下载合同审批单？",
-    description: "系统将校验当前密码，并记录下载人、审批单、下载原因和下载时间。",
-    confirmText: "确认下载",
-    requireReason: true,
-    requirePassword: true,
-    reasonLabel: "下载原因"
-  });
+  sensitiveAction.targetContractVersionId = targetContractVersionId;
+  await confirmContractApprovalFormDownload({});
 }
 
 function requireConfirmations(selected: readonly string[], required: readonly string[], message: string) {
@@ -3069,15 +3064,17 @@ function finishSensitiveContractAction(succeeded: boolean) {
   return true;
 }
 
-async function confirmContractApprovalFormDownload(values: { reason: string; password: string }) {
+async function confirmContractApprovalFormDownload(values: { reason?: string; password?: string } = {}) {
   const key = "approvalForm";
   beginContractLifecycleAction(key);
   try {
     await downloadContractApprovalFormWithCapability(
       routeContractId(),
       contractDetail.value?.id,
-      sensitiveAction.targetContractVersionId,
-      { confirmationPassword: values.password, downloadReason: values.reason }
+      sensitiveAction.targetContractVersionId || currentContractVersionId(),
+      values.password || values.reason
+        ? { confirmationPassword: values.password, downloadReason: values.reason }
+        : {}
     );
     return finishSensitiveContractAction(await completeContractLifecycleAction());
   } catch (error) {

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadRetainedApprovalDocument, previewApprovalDocument, type ApprovalDocumentItem } from "../../api/approval-forms.api";
+import {
+  batchMergeApprovalDocuments,
+  downloadRetainedApprovalDocument,
+  previewApprovalDocument,
+  type ApprovalDocumentItem
+} from "../../api/approval-forms.api";
+import { downloadApprovalForm } from "../../api/core-flow-read.api";
 
 const runtime = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("../../api/api-fetch", () => ({ apiFetch: runtime.fetch }));
@@ -37,5 +43,47 @@ describe("retained approval PDF delivery", () => {
   it("does not save a response denied by the server", async () => {
     runtime.fetch.mockResolvedValue(new Response(null, { status: 403 }));
     await expect(downloadRetainedApprovalDocument(item)).rejects.toThrow("审批单下载失败");
+  });
+
+  it("previews business approval document inline without requiring a password or triggering save", async () => {
+    runtime.fetch.mockResolvedValue(new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } }));
+    const signal = new AbortController().signal;
+    const { blob } = await downloadApprovalForm(
+      "payment_request",
+      "pay-1",
+      { disposition: "inline", expectedApprovalInstanceId: "round-2" },
+      { save: false, signal }
+    );
+    expect(await blob.text()).toBe("%PDF-1.7");
+    expect(runtime.fetch).toHaveBeenCalledWith(
+      "/approval-forms/payment_request/pay-1/download",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disposition: "inline", expectedApprovalInstanceId: "round-2" }),
+        signal,
+        cache: "no-store"
+      })
+    );
+  });
+
+  it("batch-merges selected retained approval documents into one printable PDF", async () => {
+    runtime.fetch.mockResolvedValue(new Response("%PDF-1.7-merged", {
+      headers: { "Content-Disposition": "attachment; filename*=UTF-8''batch-2.pdf" }
+    }));
+    const result = await batchMergeApprovalDocuments([
+      { businessType: "expense_claim", businessId: "ec-1", expectedApprovalInstanceId: "inst-1" },
+      { businessType: "payment_request", businessId: "pay-1", expectedApprovalInstanceId: "inst-2" }
+    ]);
+    expect(runtime.fetch).toHaveBeenCalledWith(
+      "/approval-forms/batch-merge",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store"
+      })
+    );
+    expect(result.fileName).toBe("batch-2.pdf");
+    expect(await result.blob.text()).toBe("%PDF-1.7-merged");
   });
 });

@@ -7161,24 +7161,33 @@ async function downloadWorkbook(
   saveBlob(blob, fileName);
 }
 
-// 审批单文件下载：审批通过后后端按下载人动态生成带水印文件，直接以 blob 触发浏览器下载。
+// 审批单文件查看与下载：已登录用户在权限范围内直接获取带下载人水印 PDF（不再要求重复输入密码）。
 // businessType：合同 contract_version + contractVersionId、结算 settlement + settlementId、付款 payment_request + paymentId。
 export async function downloadApprovalForm(
   businessType: string,
   businessId: string,
-  body: CreatePrivateFileDownloadTicketPayload & { expectedApprovalInstanceId?: string }
-): Promise<void> {
+  body: Partial<CreatePrivateFileDownloadTicketPayload> & {
+    expectedApprovalInstanceId?: string;
+    disposition?: "inline" | "attachment";
+  } = {},
+  options?: { save?: boolean; signal?: AbortSignal }
+): Promise<{ blob: Blob; fileName: string }> {
   const response = await apiFetch(`/approval-forms/${businessType}/${businessId}/download`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: options?.signal,
+    cache: "no-store"
   });
-  await ensureOk(response, "下载审批单失败");
+  await ensureOk(response, body.disposition === "inline" ? "审批单预览读取失败" : "下载审批单失败");
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
   const fileName = match ? decodeURIComponent(match[1]) : `审批单-${businessId}.pdf`;
-  saveBlob(blob, fileName);
+  if (options?.save !== false) {
+    saveBlob(blob, fileName);
+  }
+  return { blob, fileName };
 }
 
 export async function downloadSettlementDraftExcel(settlementId: string): Promise<void> {
