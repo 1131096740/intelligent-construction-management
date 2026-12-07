@@ -8,9 +8,18 @@ interface DownloadApprovalFormDto {
   confirmationPassword?: string;
   downloadReason?: string;
   expectedApprovalInstanceId?: string;
+  disposition?: "inline" | "attachment";
 }
 
-// 审批单下载：登录用户直取带水印 PDF（按下载人动态生成），权限在服务层二次校验。
+interface BatchMergeApprovalFormsDto {
+  items?: Array<{
+    businessType: string;
+    businessId: string;
+    expectedApprovalInstanceId: string;
+  }>;
+}
+
+// 审批单查看与下载：登录用户按权限直取 PDF（下载件动态叠加下载人水印并记审计），不再反复弹窗输密码。
 @Controller("approval-forms")
 export class ApprovalFormController {
   constructor(private readonly approvalForms: ApprovalFormService) {}
@@ -40,23 +49,39 @@ export class ApprovalFormController {
     @Body() body: DownloadApprovalFormDto | undefined,
     @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
   ) {
+    const disposition = body?.disposition === "inline" ? "inline" : "attachment";
     const result = await this.approvalForms.renderForDownload(
       businessType,
       businessId,
       user.id,
       body?.confirmationPassword,
       body?.downloadReason,
-      body?.expectedApprovalInstanceId
+      body?.expectedApprovalInstanceId,
+      disposition
     );
 
     response.set({
       "Content-Type": "application/pdf",
       "Content-Length": String(result.buffer.length),
-      "Content-Disposition": fileContentDisposition(result.fileName),
+      "Content-Disposition":
+        disposition === "inline"
+          ? `inline; filename*=UTF-8''${encodeURIComponent(result.fileName)}`
+          : fileContentDisposition(result.fileName),
       "X-Content-Type-Options": "nosniff"
     });
 
     return new StreamableFile(result.buffer);
+  }
+
+  @Post("batch-merge")
+  @Header("Cache-Control", "no-store")
+  async batchMerge(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: BatchMergeApprovalFormsDto | undefined,
+    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
+  ) {
+    const result = await this.approvalForms.mergeRetainedForms(body?.items ?? [], user.id);
+    return this.streamRetainedPdf(response, result, "attachment");
   }
 
   @Get(":businessType/:businessId/preview")
