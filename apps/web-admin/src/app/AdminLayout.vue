@@ -274,7 +274,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const compactNavigationQuery = window.matchMedia("(max-width: 1279px)");
+const compactNavigationQuery = window.matchMedia("(max-width: 1280px)");
 const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
@@ -685,10 +685,10 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .navigation-dialog__user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .content { width: 100%; max-width: 100%; min-width: 0; min-height: 0; flex: 1; padding: var(--jg-layout-content-padding); overflow-x: clip; background: var(--jg-color-bg-surface); container-name: jg-content; container-type: inline-size; }
 .mobile-bottom { display: none; }
-@media (max-width: 1279px) {
+@media (max-width: 1280px) {
   .content { padding-inline: var(--jg-layout-content-padding-compact); }
 }
-@media (721px <= width <= 1279px) {
+@media (721px <= width <= 1280px) {
   .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
   .header-user__text { max-width: 200px; }
   .mobile-bottom {

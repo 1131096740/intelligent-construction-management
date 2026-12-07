@@ -13,16 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{ navigate: [path: string]; external: [item: AdminNavigationItem] }>();
 
 function buildInitialCollapsedGroups(): Record<string, boolean> {
-  if (!props.compactDrawer) return {};
-  const activeGroup = props.groups.find((group) =>
-    group.items.some((item) => item.path === props.activePath)
-  );
-  return Object.fromEntries(
-    props.groups.map((group) => [
-      group.label,
-      activeGroup ? group.label !== activeGroup.label : group !== props.groups[0]
-    ])
-  );
+  return {};
 }
 
 const collapsedGroups = ref<Record<string, boolean>>(buildInitialCollapsedGroups());
@@ -181,7 +172,7 @@ function iconForPath(path: string): JgNavIconName {
   justify-content: space-between;
   gap: var(--jg-space-sm);
 }
-@media (max-width: 1279px) {
+@media (max-width: 1280px) {
   .business-navigation__group-toggle {
     min-height: 44px;
   }

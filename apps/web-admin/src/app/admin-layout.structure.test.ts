@@ -35,7 +35,7 @@ describe("admin navigation accessibility and responsive boundary", () => {
   });
 
   it("keeps compact navigation focus inside its dialog and returns it to the opener", () => {
-    expect(layout).toContain('window.matchMedia("(max-width: 1279px)")');
+    expect(layout).toContain('window.matchMedia("(max-width: 1280px)")');
     expect(layout).toContain('role="dialog"');
     expect(layout).toContain(':inert="navigationOpen ? undefined : true"');
     expect(layout).toContain(':inert="navigationOpen ? true : undefined"');
