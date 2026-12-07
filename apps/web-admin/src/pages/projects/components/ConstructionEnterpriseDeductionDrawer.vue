@@ -16,6 +16,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 
 const props = defineProps<{
@@ -382,13 +383,13 @@ async function submitCorrectionConfirmation() {
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="visible"
-    header="施工企业扣费"
-    size="900px"
-    :footer="false"
+    title="施工企业扣费"
+    back-label="返回项目经营概览"
+    wide
   >
-    <div class="construction-deduction-drawer">
+    <div class="construction-deduction-drawer jg-surface-panel">
       <t-alert
         theme="info"
         message="扣费按费用名称 + 实际金额简单登记，已有依据可附。确认后只减少施工企业账上项目资金；不计入施工企业已付，也不自动形成收入或利润。"
@@ -679,13 +680,14 @@ async function submitCorrectionConfirmation() {
         />
       </div>
     </t-dialog>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
 .construction-deduction-drawer {
   display: grid;
-  gap: 16px;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-xl);
 }
 .construction-deduction-drawer__summary {
   display: grid;

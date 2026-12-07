@@ -169,7 +169,7 @@ test("岗位撤销先展示阻断，放行后原样提交影响版本校验码�
   await passwordInput.scrollIntoViewIfNeeded();
   await passwordInput.fill("  current password  ");
   await page.getByRole("button", { name: "确认撤销该岗位" }).click();
-  await expect(page.locator(".t-drawer__header:visible")).toHaveCount(0);
+  await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
 
   expect(previewBodies).toEqual([
     { operation: "remove", userId: "user-1", scope: "global", roleKey: "contract_director" },

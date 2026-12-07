@@ -9,6 +9,7 @@ import {
   type WageStatementSummaryReadModel,
   type WageStatementWorkbenchItem
 } from "../../api/wage-statement.api";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -193,71 +194,74 @@ onMounted(() => void loadWorkbench());
       />
     </JgResultState>
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="drawerVisible"
-      header="月度汇总详情"
-      :size="mobile ? '100%' : '560px'"
-      :footer="false"
+      title="月度汇总详情"
+      :subtitle="summary ? `${summary.employmentCompanyName} · ${summary.wageMonth}` : ''"
+      back-label="返回工资月度台账"
+      wide
       @close="closeDetail"
     >
-      <JgResultState
-        :loading="detailLoading"
-        :has-results="Boolean(summary && importPreview)"
-        :error="detailError"
-        empty-title="暂无可展示的汇总"
-        empty-description="请返回工作台刷新后重试。"
-        @retry="selected && openDetail(selected)"
-      >
-        <template v-if="summary && importPreview">
-          <t-descriptions bordered :column="1">
-            <t-descriptions-item label="承担公司">{{ summary.employmentCompanyName }}</t-descriptions-item>
-            <t-descriptions-item label="工资月份">{{ summary.wageMonth }}</t-descriptions-item>
-            <t-descriptions-item label="当前状态">{{ summary.statusLabel }}</t-descriptions-item>
-            <t-descriptions-item label="当前修订">第 {{ summary.revision }} 版</t-descriptions-item>
-            <t-descriptions-item label="来源版本">{{ summary.sourceLabel }}</t-descriptions-item>
-            <t-descriptions-item label="人员记录数">{{ summary.personLineCount }}</t-descriptions-item>
-            <t-descriptions-item label="岗位类别数">{{ summary.positionCategoryCount }}</t-descriptions-item>
-            <t-descriptions-item label="项目分配记录数">{{ summary.projectAllocationCount }}</t-descriptions-item>
-          </t-descriptions>
-          <t-alert
-            v-if="summary.latestReviewReturn"
-            class="wage-statement-workbench__notice"
-            theme="warning"
-            :message="`第 ${summary.latestReviewReturn.revision} 版已退回。`"
-          />
-
-          <h3 class="wage-statement-workbench__section-title">岗位汇总</h3>
-          <div v-if="mobile" class="wage-statement-workbench__categories">
-            <t-descriptions
-              v-for="category in summary.categories"
-              :key="category.positionCategoryLabel"
-              bordered
-              :column="1"
-            >
-              <t-descriptions-item label="岗位类别">{{ category.positionCategoryLabel }}</t-descriptions-item>
-              <t-descriptions-item label="人员记录数">{{ category.personLineCount }}</t-descriptions-item>
-              <t-descriptions-item label="项目分配记录数">{{ category.projectAllocationCount }}</t-descriptions-item>
+      <section class="jg-surface-panel wage-statement-detail-panel">
+        <JgResultState
+          :loading="detailLoading"
+          :has-results="Boolean(summary && importPreview)"
+          :error="detailError"
+          empty-title="暂无可展示的汇总"
+          empty-description="请返回工作台刷新后重试。"
+          @retry="selected && openDetail(selected)"
+        >
+          <template v-if="summary && importPreview">
+            <t-descriptions bordered :column="1">
+              <t-descriptions-item label="承担公司">{{ summary.employmentCompanyName }}</t-descriptions-item>
+              <t-descriptions-item label="工资月份">{{ summary.wageMonth }}</t-descriptions-item>
+              <t-descriptions-item label="当前状态">{{ summary.statusLabel }}</t-descriptions-item>
+              <t-descriptions-item label="当前修订">第 {{ summary.revision }} 版</t-descriptions-item>
+              <t-descriptions-item label="来源版本">{{ summary.sourceLabel }}</t-descriptions-item>
+              <t-descriptions-item label="人员记录数">{{ summary.personLineCount }}</t-descriptions-item>
+              <t-descriptions-item label="岗位类别数">{{ summary.positionCategoryCount }}</t-descriptions-item>
+              <t-descriptions-item label="项目分配记录数">{{ summary.projectAllocationCount }}</t-descriptions-item>
             </t-descriptions>
-          </div>
-          <t-table
-            v-else
-            row-key="positionCategoryLabel"
-            size="small"
-            :columns="categoryColumns"
-            :data="summary.categories"
-          />
+            <t-alert
+              v-if="summary.latestReviewReturn"
+              class="wage-statement-workbench__notice"
+              theme="warning"
+              :message="`第 ${summary.latestReviewReturn.revision} 版已退回。`"
+            />
 
-          <h3 class="wage-statement-workbench__section-title">来源导入预览</h3>
-          <t-descriptions bordered :column="1">
-            <t-descriptions-item label="来源版本">{{ importPreview.sourceLabel }}</t-descriptions-item>
-            <t-descriptions-item label="导入状态">{{ importPreview.sourceStatusLabel }}</t-descriptions-item>
-            <t-descriptions-item label="人员记录数">{{ importPreview.personLineCount }}</t-descriptions-item>
-            <t-descriptions-item label="岗位类别数">{{ importPreview.positionCategoryCount }}</t-descriptions-item>
-            <t-descriptions-item label="项目分配记录数">{{ importPreview.projectAllocationCount }}</t-descriptions-item>
-          </t-descriptions>
-        </template>
-      </JgResultState>
-    </t-drawer>
+            <h3 class="wage-statement-workbench__section-title">岗位汇总</h3>
+            <div v-if="mobile" class="wage-statement-workbench__categories">
+              <t-descriptions
+                v-for="category in summary.categories"
+                :key="category.positionCategoryLabel"
+                bordered
+                :column="1"
+              >
+                <t-descriptions-item label="岗位类别">{{ category.positionCategoryLabel }}</t-descriptions-item>
+                <t-descriptions-item label="人员记录数">{{ category.personLineCount }}</t-descriptions-item>
+                <t-descriptions-item label="项目分配记录数">{{ category.projectAllocationCount }}</t-descriptions-item>
+              </t-descriptions>
+            </div>
+            <t-table
+              v-else
+              row-key="positionCategoryLabel"
+              size="small"
+              :columns="categoryColumns"
+              :data="summary.categories"
+            />
+
+            <h3 class="wage-statement-workbench__section-title">来源导入预览</h3>
+            <t-descriptions bordered :column="1">
+              <t-descriptions-item label="来源版本">{{ importPreview.sourceLabel }}</t-descriptions-item>
+              <t-descriptions-item label="导入状态">{{ importPreview.sourceStatusLabel }}</t-descriptions-item>
+              <t-descriptions-item label="人员记录数">{{ importPreview.personLineCount }}</t-descriptions-item>
+              <t-descriptions-item label="岗位类别数">{{ importPreview.positionCategoryCount }}</t-descriptions-item>
+              <t-descriptions-item label="项目分配记录数">{{ importPreview.projectAllocationCount }}</t-descriptions-item>
+            </t-descriptions>
+          </template>
+        </JgResultState>
+      </section>
+    </JgFullscreenActionPage>
   </JgWorkbenchShell>
 </template>
 

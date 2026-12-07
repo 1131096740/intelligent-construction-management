@@ -1,15 +1,14 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="岗位管理"
-    size="large"
-    :footer="false"
-    :close-btn="!busy"
-    :close-on-esc-keydown="false"
-    :close-on-overlay-click="false"
+    title="岗位管理"
+    back-label="返回组织与人员管理"
+    :busy="busy"
+    :close-on-esc="false"
+    wide
     @close="requestClose"
   >
-    <div class="role-drawer">
+    <div class="role-drawer jg-surface-panel">
       <t-alert
         theme="info"
         :title="user ? `当前人员：${user.name}。先预览撤销的影响，确认后移除岗位。` : '未读取待管理人员。'"
@@ -187,11 +186,12 @@
         </template>
       </section>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleRemoval,

@@ -428,6 +428,35 @@ export function findGridOverflowRuleViolations(
   return violations;
 }
 
+const businessDrawerAllowlistedFiles = new Set([
+  "src/app/AdminLayout.vue",
+  // main.ts registers TDesign Drawer solely for AdminLayout.vue's mobile navigation-drawer.
+  "src/main.ts"
+]);
+
+export function findBusinessDrawerViolations(filePath, source) {
+  const relative = relativePath(filePath);
+  if (businessDrawerAllowlistedFiles.has(relative) || /\.test\.[cm]?[jt]s$/.test(relative)) {
+    return [];
+  }
+
+  const violations = [];
+  const template = source.match(/<template[^>]*>([\s\S]*)<\/template>/i)?.[1] ?? "";
+  if (/<t-drawer\b/i.test(template) || /<Drawer\b/.test(template)) {
+    violations.push({
+      file: relative,
+      message: "业务页面禁止使用右侧抽屉 <t-drawer>/<Drawer>，请改用独立全屏路由或 JgFullscreenActionPage（仅 AdminLayout.vue 移动端导航抽屉例外）"
+    });
+  }
+  if (/import\s*\{[^}]*\bDrawer\b[^}]*\}\s*from\s*["']tdesign-vue-next["']/s.test(source)) {
+    violations.push({
+      file: relative,
+      message: "业务代码禁止导入 tdesign-vue-next 的 Drawer 组件，请改用独立全屏页面或 JgFullscreenActionPage"
+    });
+  }
+  return violations;
+}
+
 const runtimeInjectedDesignTokens = new Set([
   "--jg-visible-top",
   "--jg-visible-height"
@@ -562,6 +591,18 @@ function runSelfTest() {
     path.join(ROOT, "src/pages/settings/SettingsPage.vue"),
     "<style>.settings-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }</style>"
   );
+  const businessDrawerBad = findBusinessDrawerViolations(
+    path.join(ROOT, "src/pages/contracts/DrawerBad.vue"),
+    "<template><t-drawer :visible=\"true\" /></template>"
+  );
+  const businessNamedDrawerBad = findBusinessDrawerViolations(
+    path.join(ROOT, "src/pages/contracts/NamedDrawerBad.vue"),
+    "<script setup lang=\"ts\">import { Drawer } from 'tdesign-vue-next';</script><template><Drawer :visible=\"true\" /></template>"
+  );
+  const navDrawerOk = findBusinessDrawerViolations(
+    path.join(ROOT, "src/app/AdminLayout.vue"),
+    "<template><t-drawer class=\"navigation-drawer\" :visible=\"true\" /></template>"
+  );
 
   if (
     bad.length < 2 ||
@@ -582,7 +623,10 @@ function runSelfTest() {
     undefinedTokenOk.length !== 0 ||
     gridOverflowBad.length !== 1 ||
     !gridOverflowBad[0].message.includes(".settings-pane") ||
-    gridOverflowOk.length !== 0
+    gridOverflowOk.length !== 0 ||
+    businessDrawerBad.length !== 1 ||
+    businessNamedDrawerBad.length !== 2 ||
+    navDrawerOk.length !== 0
   ) {
     console.error("UI 和业务语言规则自检失败");
     process.exit(1);
@@ -620,12 +664,16 @@ function main() {
   const businessLanguageViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
     findBusinessLanguageViolations(filePath, fs.readFileSync(filePath, "utf8"))
   );
+  const businessDrawerViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
+    findBusinessDrawerViolations(filePath, fs.readFileSync(filePath, "utf8"))
+  );
   const violations = [
     ...uiViolations,
     ...gridOverflowViolations,
     ...undefinedTokenViolations,
     ...nativeConfirmationViolations,
-    ...businessLanguageViolations
+    ...businessLanguageViolations,
+    ...businessDrawerViolations
   ];
 
   if (violations.length > 0) {

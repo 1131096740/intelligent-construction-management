@@ -11,6 +11,7 @@ import {
   type RequestConstructionPaymentCorrectionPayload
 } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 
 const props = defineProps<{
@@ -226,13 +227,13 @@ async function submitCorrectionConfirmation() {
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="visible"
-    header="施工企业已付金额"
-    size="900px"
-    :footer="false"
+    title="施工企业已付金额"
+    back-label="返回项目经营概览"
+    wide
   >
-    <div class="construction-paid-drawer">
+    <div class="construction-paid-drawer jg-surface-panel">
       <t-alert
         theme="info"
         message="施工企业已付 = 施工企业直接付下游 + 施工企业转我方。它与「项目对外支付」成对定义、口径不同，不可相加；我方收到后再付下游不计入本口径。"
@@ -407,13 +408,14 @@ async function submitCorrectionConfirmation() {
         />
       </div>
     </t-dialog>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
 .construction-paid-drawer {
   display: grid;
-  gap: 16px;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-xl);
 }
 .construction-paid-drawer__summary {
   display: grid;

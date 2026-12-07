@@ -213,10 +213,10 @@ describe("affiliate-company offline contract panel", () => {
     expect(source).toContain("<t-table");
     expect(source).toContain("<t-upload");
     expect(source).toContain("<SensitiveActionDialog");
+    expect(source).toContain("<JgFullscreenActionPage");
+    expect(source).not.toContain("<t-drawer");
     expect(source).toContain(':visible="recordVisible"');
-    expect(source).toContain(':close-btn="!recordBusy"');
-    expect(source).toContain(':close-on-esc-keydown="!recordBusy"');
-    expect(source).toContain(':close-on-overlay-click="false"');
+    expect(source).toContain(':busy="recordBusy"');
     expect(source).toContain(
       '@update:visible="handleRecordVisibleChange"'
     );

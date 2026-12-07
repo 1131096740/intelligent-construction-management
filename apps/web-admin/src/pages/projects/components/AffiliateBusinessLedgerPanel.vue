@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
@@ -1196,13 +1197,13 @@ function errorMessage(error: unknown, fallback: string) {
       </t-tabs>
     </t-loading>
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="recordVisible"
-      :header="drawerTitle"
-      size="min(720px, 100vw)"
-      :close-on-overlay-click="false"
+      :title="drawerTitle"
+      back-label="返回外部业务台账"
+      :busy="recordBusy"
     >
-      <div class="affiliate-ledger__form">
+      <div class="affiliate-ledger__form jg-surface-panel">
         <t-alert
           v-if="recordMode !== 'original'"
           theme="warning"
@@ -1437,7 +1438,7 @@ function errorMessage(error: unknown, fallback: string) {
           追加到台账
         </t-button>
       </template>
-    </t-drawer>
+    </JgFullscreenActionPage>
 
     <SensitiveActionDialog
       v-model="confirmVisible"
@@ -1451,13 +1452,14 @@ function errorMessage(error: unknown, fallback: string) {
       @cancel="confirmTarget = null"
     />
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="supplementVisible"
-      header="补充外部依据"
-      size="min(560px, 100vw)"
-      :close-on-overlay-click="false"
+      title="补充外部依据"
+      subtitle="补充文件将作为独占的新证据版本追加，不修改已确认事实。"
+      back-label="返回外部业务台账"
+      :busy="supplementBusy"
     >
-      <div class="affiliate-ledger__form">
+      <div class="affiliate-ledger__form jg-surface-panel">
         <t-alert
           theme="info"
           message="补充文件将作为独占的新证据版本追加，不修改已确认事实。"
@@ -1495,7 +1497,7 @@ function errorMessage(error: unknown, fallback: string) {
           追加依据
         </t-button>
       </template>
-    </t-drawer>
+    </JgFullscreenActionPage>
   </t-card>
 </template>
 

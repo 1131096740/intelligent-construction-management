@@ -120,7 +120,7 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
   await expect(page.getByRole("heading", { name: "员工目录与办理" })).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole("button", { name: "新增人员和账号" }).click();
-  const userDialog = page.locator(".t-drawer__header:visible").filter({ hasText: /^新增人员和账号$/u }).locator("..");
+  const userDialog = page.locator(".jg-fullscreen-page:visible").filter({ has: page.getByRole("heading", { name: "新增人员和账号", exact: true }) });
   await userDialog.getByPlaceholder("请选择或填写手机号").fill("13800000001");
   await userDialog.getByPlaceholder("请选择或填写所属部门").click();
   await page.locator(".t-select__dropdown:visible").getByText("合同部", { exact: true }).click();
@@ -140,7 +140,7 @@ test("全局管理员安全创建待本人确认人员并在成功后清空确�
   await userDialog.getByPlaceholder("请验证管理员当前密码").fill(" current-password ");
   await page.getByRole("button", { name: "创建人员和账号", exact: true }).click();
 
-  await expect(page.locator(".t-drawer__header:visible")).toHaveCount(0);
+  await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
   expect(directoryReads).toBeGreaterThanOrEqual(2);
   expect(roleApplyCalls).toBe(0);
   expect(createBodies).toEqual([

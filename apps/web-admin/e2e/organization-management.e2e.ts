@@ -41,7 +41,7 @@ test("董事长新增部门、调整人员部门、停用并重新启用原账�
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.getByText("员工管理", { exact: true }).click();
   await page.getByRole("button", { name: "新增部门", exact: true }).click();
-  let drawer = page.locator(".t-drawer:visible");
+  let drawer = page.locator(".jg-fullscreen-page:visible");
   await drawer.getByPlaceholder("请选择或填写部门名称").fill("项目服务部");
   await drawer.locator('input[type="password"]').fill("current-password");
   await drawer.getByRole("button", { name: "保存调整" }).click();
@@ -49,7 +49,7 @@ test("董事长新增部门、调整人员部门、停用并重新启用原账�
   expect(departmentWrites[0]).toEqual({ name: "项目服务部", parentId: null, confirmationPassword: "current-password" });
   await expect(page.getByText("项目服务部", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "部门 / 停用" }).click();
-  drawer = page.locator(".t-drawer:visible");
+  drawer = page.locator(".jg-fullscreen-page:visible");
   await drawer.getByPlaceholder("请选择或填写所属部门").click();
   await page.locator(".t-select__dropdown:visible").getByText("财务部", { exact: true }).click();
   await drawer.getByPlaceholder("请选择是或否").click();
@@ -59,7 +59,7 @@ test("董事长新增部门、调整人员部门、停用并重新启用原账�
   await expect(page.getByRole("button", { name: "重新启用" })).toBeVisible();
   expect(userWrites[0]).toEqual({ departmentId: "d2", isActive: false, confirmationPassword: "current-password" });
   await page.getByRole("button", { name: "重新启用" }).click();
-  drawer = page.locator(".t-drawer:visible");
+  drawer = page.locator(".jg-fullscreen-page:visible");
   await expect(drawer.locator('input[type="password"]')).toHaveValue("");
   await drawer.getByPlaceholder("请选择是或否").click();
   await page.locator(".t-select__dropdown:visible").getByText("是", { exact: true }).click();

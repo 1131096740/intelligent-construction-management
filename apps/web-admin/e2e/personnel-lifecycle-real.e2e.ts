@@ -16,7 +16,7 @@ test("员工详情通过真实页面核实入职、离职及返聘，沿用原�
   await page.getByPlaceholder("姓名、电话、部门或岗位关键词").fill(employee.phone);
   const row = (testInfo.project.name === "mobile" ? page.locator("article.employee-card") : page.getByRole("row"))
     .filter({ hasText: employee.phone });
-  const drawer = page.locator(".t-drawer__content-wrapper");
+  const drawer = page.locator(".jg-fullscreen-page");
   const applies: Array<{ userId: string; action: string; commandKey: string }> = [];
 
   async function openDetails() {
