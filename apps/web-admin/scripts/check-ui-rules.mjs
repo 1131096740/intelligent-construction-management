@@ -375,6 +375,48 @@ export function findBusinessLanguageViolations(filePath, source) {
   );
 }
 
+const runtimeInjectedDesignTokens = new Set([
+  "--jg-visible-top",
+  "--jg-visible-height"
+]);
+
+export function collectDefinedDesignTokensFromSources(sources) {
+  const tokens = new Set(runtimeInjectedDesignTokens);
+  const definitionPattern = /(--jg-[a-z0-9-]+)\s*:/g;
+
+  for (const source of sources) {
+    let match;
+    while ((match = definitionPattern.exec(source)) !== null) {
+      tokens.add(match[1]);
+    }
+  }
+
+  return tokens;
+}
+
+export function findUndefinedDesignTokenViolations(filePath, source, definedTokens) {
+  const relative = relativePath(filePath);
+  if (/\.test\.[cm]?[jt]s$/.test(relative)) return [];
+
+  const seen = new Set();
+  const violations = [];
+  const referencePattern = /var\(\s*(--jg-[a-z0-9-]+)(?=\s*[,)])/g;
+  let match;
+
+  while ((match = referencePattern.exec(source)) !== null) {
+    const token = match[1];
+    if (!definedTokens.has(token) && !seen.has(token)) {
+      seen.add(token);
+      violations.push({
+        file: relative,
+        message: `引用了未定义的设计 Token: ${token}`
+      });
+    }
+  }
+
+  return violations;
+}
+
 function listSourceFiles(dir, pattern = /\.(vue|css)$/) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = path.join(dir, entry.name);
@@ -446,6 +488,19 @@ function runSelfTest() {
     path.join(ROOT, "src/pages/contracts/NativeConfirmationBad.ts"),
     "window.confirm('确认删除'); window.prompt('请输入原因');"
   );
+  const sampleDefinedTokens = collectDefinedDesignTokensFromSources([
+    ":root { --jg-color-text-secondary: #4e5969; }"
+  ]);
+  const undefinedTokenBad = findUndefinedDesignTokenViolations(
+    path.join(ROOT, "src/pages/contracts/UndefinedTokenBad.vue"),
+    "<style>.x { color: var(--jg-text-secondary); top: var(--jg-visible-top, 0px); }</style>",
+    sampleDefinedTokens
+  );
+  const undefinedTokenOk = findUndefinedDesignTokenViolations(
+    path.join(ROOT, "src/pages/contracts/UndefinedTokenOk.vue"),
+    "<style>.x { color: var(--jg-color-text-secondary); height: var(--jg-visible-height, 100dvh); }</style>",
+    sampleDefinedTokens
+  );
 
   if (
     bad.length < 2 ||
@@ -460,7 +515,10 @@ function runSelfTest() {
     responsiveGood.length !== 0 ||
     responsiveBad.length !== 5 ||
     !nativeConfirmationBad.some((violation) => violation.message.includes("原生 confirm")) ||
-    !nativeConfirmationBad.some((violation) => violation.message.includes("原生 prompt"))
+    !nativeConfirmationBad.some((violation) => violation.message.includes("原生 prompt")) ||
+    undefinedTokenBad.length !== 1 ||
+    !undefinedTokenBad[0].message.includes("--jg-text-secondary") ||
+    undefinedTokenOk.length !== 0
   ) {
     console.error("UI 和业务语言规则自检失败");
     process.exit(1);
@@ -479,8 +537,15 @@ function main() {
 
   const rootArgIndex = process.argv.indexOf("--root");
   const sourceDir = rootArgIndex >= 0 ? path.resolve(process.argv[rootArgIndex + 1]) : DEFAULT_SOURCE_DIR;
-  const uiViolations = listSourceFiles(sourceDir).flatMap((filePath) =>
+  const styleAndTemplateFiles = listSourceFiles(sourceDir);
+  const definedTokens = collectDefinedDesignTokensFromSources(
+    styleAndTemplateFiles.map((filePath) => fs.readFileSync(filePath, "utf8"))
+  );
+  const uiViolations = styleAndTemplateFiles.flatMap((filePath) =>
     findUiRuleViolations(filePath, fs.readFileSync(filePath, "utf8"))
+  );
+  const undefinedTokenViolations = listSourceFiles(sourceDir, /\.(vue|css|ts)$/).flatMap((filePath) =>
+    findUndefinedDesignTokenViolations(filePath, fs.readFileSync(filePath, "utf8"), definedTokens)
   );
   const nativeConfirmationViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
     findNativeConfirmationViolations(filePath, fs.readFileSync(filePath, "utf8"))
@@ -490,6 +555,7 @@ function main() {
   );
   const violations = [
     ...uiViolations,
+    ...undefinedTokenViolations,
     ...nativeConfirmationViolations,
     ...businessLanguageViolations
   ];

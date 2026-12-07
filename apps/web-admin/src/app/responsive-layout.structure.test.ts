@@ -23,6 +23,20 @@ describe("responsive layout foundation", () => {
     expect(tokens).toContain("--jg-layout-ledger-table-min-width: 960px");
     expect(tokens).toContain("--jg-layout-workspace-min-width-standard: 1040px");
     expect(tokens).toContain("--jg-layout-workspace-min-width-wide: 1680px");
+    expect(tokens).toContain("--jg-layout-detail-max-width: 1440px");
+    expect(tokens).toContain("--jg-layout-content-max-width: 1920px");
+    expect(tokens).toContain("--jg-table-col-money: 164px");
+  });
+
+  it("enforces WCAG AA light-tag ink tokens, dialog top spacing, and Dropdown registration", () => {
+    const businessLayout = source("./business-layout.css");
+    expect(tokens).toContain("--jg-color-text-tertiary: #646e7b");
+    expect(tokens).toContain("--jg-status-success-ink: #00701e");
+    expect(tokens).toContain("--jg-status-warning-ink: #954700");
+    expect(tokens).toContain(".t-tag--light.t-tag--success");
+    expect(tokens).toContain(".t-tag--light.t-tag--warning");
+    expect(businessLayout).not.toContain(".t-dialog--top { padding-top: 0; }");
+    expect(main).toContain("Dropdown,");
   });
 
   it("assigns horizontal scrolling to explicit table or workspace regions", () => {
