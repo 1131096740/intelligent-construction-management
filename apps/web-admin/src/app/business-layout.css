@@ -5,8 +5,8 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
 .content .t-table th { background: var(--jg-color-bg-muted); }
 .content .t-table td { vertical-align: top; }
 .t-dialog__ctx .t-dialog__wrap { display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.t-dialog__ctx .t-dialog__wrap .t-dialog__position.t-dialog--top { padding-top: 0; }
-.t-dialog__ctx .t-dialog__position { padding: 0; margin: 0; max-width: 100%; max-height: 100dvh; }
+.t-dialog__ctx .t-dialog__position { padding: var(--jg-space-lg); margin: 0; max-width: 100%; max-height: 100dvh; }
+.t-dialog__ctx .t-dialog__wrap .t-dialog__position.t-dialog--top { padding-top: min(12vh, var(--jg-space-xxl)); }
 .t-dialog { display: flex; flex-direction: column; max-height: calc(100dvh - 64px); margin: 0; border-radius: var(--jg-radius-overlay); }
 .t-dialog__header, .t-dialog__footer { flex-shrink: 0; }
 .t-dialog__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
