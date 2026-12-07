@@ -807,3 +807,199 @@ export function projectionCorrectionDetail(
       factAmountCents: amount.toString(), subjectLabels: [subjectLabel] } } : {})
   };
 }
+
+/**
+ * Load refunds recorded against other-project-payment (`expense_claim_payment_execution`) rows.
+ * Skips cleanly on minimal unit-test stubs that do not expose `expenseClaimPaymentExecution`.
+ */
+export async function buildExpenseClaimRefundSnapshot(
+  tx: Partial<Pick<Prisma.TransactionClient, "operatingFact" | "operatingImpactEntry" | "paymentExecutionRefund" | "registeredFundAccount" | "expenseClaimPaymentExecution" | "expenseClaim">>,
+  input: {
+    projectIds: string[];
+    readAt: Date;
+    cutoffAt: Date;
+    filters?: ProjectionFilters;
+    memberships: readonly ProjectionRefundMembership[];
+    maxFacts: number;
+    maxImpacts: number;
+    mapFact: (row: Prisma.OperatingFactGetPayload<Record<string, never>>, impacts: Prisma.OperatingImpactEntryGetPayload<Record<string, never>>[]) => ProjectionFactInput;
+  }
+): Promise<{ originals: Map<string, ProjectionFactInput>; refunds: OwnedProjectionRefund[] }> {
+  if (!input.projectIds.length) return { originals: new Map(), refunds: [] };
+  if (
+    input.filters?.sourceType &&
+    !["expense_claim_payment_execution", "payment_execution_refund"].includes(input.filters.sourceType)
+  ) {
+    return { originals: new Map(), refunds: [] };
+  }
+  const execClient = tx.expenseClaimPaymentExecution;
+  const refundClient = tx.paymentExecutionRefund;
+  if (typeof execClient?.findMany !== "function" || typeof refundClient?.findMany !== "function") {
+    return { originals: new Map(), refunds: [] };
+  }
+  const cutoffDate = new Date(`${chinaDateOnly(input.cutoffAt)}T00:00:00.000Z`);
+  const rawRefunds = await refundClient.findMany({
+    where: {
+      executionType: "expense_claim_payment_execution",
+      projectId: { in: input.projectIds },
+      expenseClaimPaymentExecutionId: { not: null },
+      receivedAt: { lte: cutoffDate },
+      createdAt: { lte: input.readAt }
+    },
+    select: {
+      id: true,
+      projectId: true,
+      expenseClaimPaymentExecutionId: true,
+      accountId: true,
+      amountCents: true,
+      receivedAt: true,
+      createdAt: true
+    },
+    orderBy: { id: "asc" },
+    take: input.maxFacts + 1
+  });
+  if (rawRefunds.length > input.maxFacts) {
+    throw new PayloadTooLargeException("退款数量过多，请缩小项目范围后重试");
+  }
+  if (!rawRefunds.length) return { originals: new Map(), refunds: [] };
+
+  const executionIds = [
+    ...new Set(
+      rawRefunds.flatMap((row) =>
+        row.expenseClaimPaymentExecutionId ? [row.expenseClaimPaymentExecutionId] : []
+      )
+    )
+  ];
+  const [executions, rawFacts] = await Promise.all([
+    execClient.findMany({
+      where: { id: { in: executionIds }, createdAt: { lte: input.readAt } },
+      select: {
+        id: true,
+        expenseClaimId: true,
+        amountCents: true,
+        paidAt: true,
+        createdAt: true
+      }
+    }),
+    tx.operatingFact?.findMany({
+      where: {
+        projectId: { in: input.projectIds },
+        sourceType: "expense_claim_payment_execution",
+        factKind: "downstream_payment",
+        entryKind: "original",
+        status: "confirmed",
+        confirmedAt: { lte: input.readAt },
+        createdAt: { lte: input.readAt },
+        sourceBusinessId: { in: executionIds }
+      },
+      orderBy: { id: "asc" },
+      take: input.maxFacts + 1
+    }) ?? Promise.resolve([])
+  ]);
+  if (rawFacts.length > input.maxFacts) {
+    throw new PayloadTooLargeException("退款关联范围过大，请缩小项目范围后重试");
+  }
+  const factIds = rawFacts.map((row) => row.id);
+  const rawImpacts =
+    factIds.length && tx.operatingImpactEntry?.findMany
+      ? await tx.operatingImpactEntry.findMany({
+          where: { factId: { in: factIds }, createdAt: { lte: input.readAt } },
+          orderBy: { id: "asc" },
+          take: input.maxImpacts + 1
+        })
+      : [];
+  if (rawImpacts.length > input.maxImpacts) {
+    throw new PayloadTooLargeException("退款关联分录过多，请缩小项目范围后重试");
+  }
+  const impactsByFact = new Map<string, typeof rawImpacts>();
+  for (const impact of rawImpacts) {
+    const list = impactsByFact.get(impact.factId) ?? [];
+    list.push(impact);
+    impactsByFact.set(impact.factId, list);
+  }
+  const originals = new Map<string, ProjectionFactInput>();
+  for (const row of rawFacts) {
+    const mapped = input.mapFact(row, impactsByFact.get(row.id) ?? []);
+    if (originals.has(mapped.sourceBusinessId)) {
+      throw new ConflictException("原费用付款经营事实重复，请核对原付款记录");
+    }
+    originals.set(mapped.sourceBusinessId, mapped);
+  }
+  if (executionIds.some((id) => !originals.has(id))) {
+    throw new ConflictException("其他项目付款退款缺少原付款经营事实，请先核对历史记录");
+  }
+
+  const claimIds = [...new Set(executions.map((row) => row.expenseClaimId))];
+  const claims =
+    claimIds.length && tx.expenseClaim?.findMany
+      ? await tx.expenseClaim.findMany({
+          where: { id: { in: claimIds } },
+          select: { id: true, projectId: true }
+        })
+      : [];
+  const claimProjects = new Map(claims.map((row) => [row.id, row.projectId]));
+
+  const immutable = new Map<string, { projectId: string; amountCents: bigint; paidAt: Date; createdAt: Date }>();
+  for (const execution of executions) {
+    const projectId = claimProjects.get(execution.expenseClaimId);
+    const original = originals.get(execution.id);
+    if (
+      !original ||
+      !projectId ||
+      original.projectId !== projectId ||
+      original.amountCents !== execution.amountCents ||
+      Date.parse(original.occurredAt) !== execution.paidAt.getTime()
+    ) {
+      throw new ConflictException("其他项目付款来源事实与原付款不一致，请核对原付款记录");
+    }
+    immutable.set(execution.id, {
+      projectId,
+      amountCents: execution.amountCents,
+      paidAt: execution.paidAt,
+      createdAt: execution.createdAt
+    });
+  }
+  if (immutable.size !== originals.size) {
+    throw new ConflictException("其他项目付款退款缺少原付款，请核对原付款记录");
+  }
+
+  const normalizedRefunds: ProjectionRefundFact[] = rawRefunds.map((row) => ({
+    id: row.id,
+    projectId: row.projectId,
+    paymentExecutionId: row.expenseClaimPaymentExecutionId,
+    accountId: row.accountId,
+    amountCents: row.amountCents,
+    receivedAt: row.receivedAt,
+    createdAt: row.createdAt
+  }));
+  validateProjectionRefundFacts(normalizedRefunds, immutable, input.cutoffAt, input.readAt);
+
+  const accountIds = [...new Set(normalizedRefunds.flatMap((row) => (row.accountId ? [row.accountId] : [])))];
+  const accounts =
+    accountIds.length && tx.registeredFundAccount?.findMany
+      ? await tx.registeredFundAccount.findMany({
+          where: { id: { in: accountIds } },
+          select: { id: true, kind: true, companyEntityId: true, createdAt: true }
+        })
+      : [];
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+
+  const owned: OwnedProjectionRefund[] = [];
+  for (const refund of normalizedRefunds) {
+    const owner = resolveProjectionRefundAccount(
+      refund,
+      refund.accountId ? accountById.get(refund.accountId) : undefined,
+      input.memberships,
+      input.readAt
+    );
+    if (input.filters?.constructionEnterpriseId) continue;
+    if (
+      input.filters?.companyEntityId &&
+      (owner.kind !== "company" || owner.companyEntityId !== input.filters.companyEntityId)
+    ) {
+      continue;
+    }
+    owned.push({ ...refund, owner });
+  }
+  return { originals, refunds: owned };
+}

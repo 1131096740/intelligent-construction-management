@@ -198,6 +198,8 @@ export interface ReduceOperatingProjectionInput {
   /** Refund rows are checked against the selected payment and read timestamps. */
   paymentRefunds?: Array<{ id: string; projectId: string | null; paymentExecutionId: string | null; amountCents: bigint; receivedAt: Date; createdAt: Date }>;
   refundOriginalExecutions?: Array<[string, { projectId: string; amountCents: bigint }]>;
+  /** Restores payable / contract paid balance when a downstream payment execution is refunded. */
+  refundPayableRestorations?: ReadonlyArray<{ contractKey: string | null; relationship?: ContractRelationship; amountCents: bigint }>;
   publicCashRefundInflowCents?: bigint;
   projectExternalPaymentBasisAdjustmentCents?: bigint;
   integrityFacts?: ProjectionFactInput[];
@@ -1306,7 +1308,7 @@ function jsonRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function contractKeyFromSnapshot(snapshot: unknown): string | null {
+export function contractKeyFromSnapshot(snapshot: unknown): string | null {
   const source = jsonRecord(snapshot);
   return (
     jsonText(source.contractId) ??
@@ -3099,8 +3101,25 @@ function reduceLegacyOperatingProjection(
   const confirmedCost = total("confirmed_cost");
   const internalReceivable = (relationshipTotals.get("upward:receivable_increase") ?? 0n) + (relationshipTotals.get("upward:receivable_decrease") ?? 0n);
   const receivable = sumKinds("receivable_increase", "receivable_decrease") - (input.scope.kind === "company" || input.scope.filters?.companyEntityId ? 0n : internalReceivable);
-  // Include the whole-cent settlement delta before clamping the available cash.
-  const payable = sumKinds("payable_increase", "payable_decrease") + signedPayableCents;
+  // Include the whole-cent settlement delta and refund-restored payables before clamping available cash.
+  const refundRestoredPayableCents = (input.refundPayableRestorations ?? []).reduce(
+    (sum, item) => sum + item.amountCents,
+    0n
+  );
+  const refundPaidOffsetsByContract = new Map<string, bigint>();
+  for (const item of input.refundPayableRestorations ?? []) {
+    if (item.contractKey) {
+      refundPaidOffsetsByContract.set(
+        item.contractKey,
+        (refundPaidOffsetsByContract.get(item.contractKey) ?? 0n) + item.amountCents
+      );
+    }
+    if (item.relationship) {
+      const key = `${item.relationship}:payable_increase`;
+      relationshipTotals.set(key, (relationshipTotals.get(key) ?? 0n) + item.amountCents);
+    }
+  }
+  const payable = sumKinds("payable_increase", "payable_decrease") + signedPayableCents + refundRestoredPayableCents;
   const constructionEnterpriseFunds = sumKinds(
     "construction_enterprise_funds_increase",
     "construction_enterprise_funds_decrease"
@@ -3394,14 +3413,17 @@ function reduceLegacyOperatingProjection(
         ...row
       }))
     )
-      .map((row) => ({
-        contractKey: row.contractKey,
-        settledCents: contractSettlements.has(row.contractKey) ? null : apiMoney(row.settledCents),
-        paidCents: apiMoney(row.paidCents),
-        unpaidCents: contractSettlements.has(row.contractKey) ? null : apiMoney(
-          nonNegative(row.settledCents - row.paidCents)
-        )
-      }))
+      .map((row) => {
+        const paidCents = row.paidCents - (refundPaidOffsetsByContract.get(row.contractKey) ?? 0n);
+        return {
+          contractKey: row.contractKey,
+          settledCents: contractSettlements.has(row.contractKey) ? null : apiMoney(row.settledCents),
+          paidCents: apiMoney(paidCents),
+          unpaidCents: contractSettlements.has(row.contractKey) ? null : apiMoney(
+            nonNegative(row.settledCents - paidCents)
+          )
+        };
+      })
       .sort((left, right) => left.contractKey.localeCompare(right.contractKey)),
     costAttribution: {
       byBearingCompany: (
