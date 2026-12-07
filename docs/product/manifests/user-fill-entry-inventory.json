@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 380,
+    "activeBusinessActionCount": 381,
     "technicalActionCount": 6,
-    "activeBindingCount": 477,
+    "activeBindingCount": 478,
     "retiredWriteEntryCount": 135,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -163,6 +163,22 @@
       "capabilityKind": "server_boolean",
       "bindingKeys": [
         "DELETE /approval-delegations/:param"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "approval-documents.batch-merge",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/审批单留存"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /approval-forms/batch-merge"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
