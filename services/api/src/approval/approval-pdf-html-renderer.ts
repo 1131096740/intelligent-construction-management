@@ -678,7 +678,7 @@ async function getSharedBrowser(): Promise<Browser> {
   }
   sharedBrowser = await chromium.launch({
     executablePath,
-    timeout: 15_000,
+    timeout: 30_000,
     args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"]
   });
   if (!exitHookRegistered) {
@@ -713,7 +713,7 @@ async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
     context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", offline: true });
     const page = await context.newPage();
     await page.route("**/*", (route) => route.abort());
-    await page.setContent(html, { waitUntil: "load", timeout: 15_000 });
+    await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
 
     const renderWithScale = async (scale: number) => {
       const bytes = await Promise.race([
