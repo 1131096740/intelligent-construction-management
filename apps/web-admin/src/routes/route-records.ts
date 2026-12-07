@@ -526,6 +526,10 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { title: "付款工作台" }
       },
       {
+        path: "付款工作台/新建",
+        redirect: (to) => ({ path: "/付款工作台", query: to.query })
+      },
+      {
         path: "更正中心",
         component: () => import("../pages/corrections/FinancialCorrectionEntryPage.vue"),
         meta: { requiredRoleKeys: ["finance_staff", "finance_director", "comprehensive_director", "contract_staff", "contract_director"], title: "统一更正" }
