@@ -6146,7 +6146,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         fromUserId: "general-manager-1",
         toUserId: "agent-user-1",
         startsAt: expect.any(Date),
-        endsAt: expect.any(Date)
+        endsAt: expect.any(Date),
+        actionKey: "payment.approve",
+        resourceType: "payment_request",
+        resourceId: "payment-1"
       }
     });
     expect(tx.approvalActionLog.create).toHaveBeenCalledWith({

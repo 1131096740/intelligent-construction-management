@@ -5991,7 +5991,10 @@ name: "签批人甲",
         fromUserId: "general-manager-1",
         toUserId: "agent-user-1",
         startsAt: expect.any(Date),
-        endsAt: expect.any(Date)
+        endsAt: expect.any(Date),
+        actionKey: "contract.approve",
+        resourceType: "contract_version",
+        resourceId: "contract-version-1"
       }
     });
     expect(tx.approvalActionLog.create).toHaveBeenCalledWith({

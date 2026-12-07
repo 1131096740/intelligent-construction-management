@@ -2181,6 +2181,11 @@ export class SettlementService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "Settlement" WHERE "id" = ${settlementId} FOR UPDATE
+        `);
+      }
       const settlement = await tx.settlement.findUnique({
         where: { id: settlementId }
       });
@@ -2981,6 +2986,10 @@ export class SettlementService {
         throw new Error("该结算归档文件已处理，不能重复确认");
       }
 
+      if (archiveFile.uploadedByUserId === actorUserId) {
+        throw new ForbiddenException("结算归档上传人不能自行确认归档，请由合同部主管确认");
+      }
+
       const confirmedAt = new Date();
       await tx.settlementArchiveFile.update({
         where: { id: archiveFile.id },
@@ -3753,19 +3762,17 @@ export class SettlementService {
       }
 
       const actorRoleKeys = await this.loadActorRoleKeys(tx, actorUserId, settlement.projectId);
-      let identity = resolveApprovalReviewIdentity({ node: currentNode, actorUserId, actorRoleKeys });
-      if (!identity) {
-        const delegatorIds = this.delegations
-          ? await this.delegations.activeDelegatorIds(tx, actorUserId)
-          : await activeApprovalDelegatorIds(tx, actorUserId);
-        const activeDelegators = await Promise.all(delegatorIds.map(async (userId) => ({
-          userId,
-          roleKeys: await this.loadActorRoleKeys(tx, userId, settlement.projectId)
-        })));
-        identity = resolveApprovalReviewIdentity({ node: currentNode, actorUserId, actorRoleKeys, activeDelegators });
-      }
-      if (!identity) {
+      // 禁止受转交人/受托人二次转交或转委托，仅当前节点直接审批人可发起转交或委托。
+      const identity = resolveApprovalReviewIdentity({
+        node: { ...currentNode, assignments: [] },
+        actorUserId,
+        actorRoleKeys
+      });
+      if (!identity || identity.viaAssignment || identity.representedUserId !== actorUserId) {
         throw new Error(`当前账号不能转交或委托“${currentNode.name}”节点，请确认是否为该节点审批人`);
+      }
+      if (instance.applicantUserId === input.toUserId) {
+        throw new ForbiddenException("不能将审批委托或转交给单据申请人本人");
       }
       const fromRoleKey = identity.approvedRoleKey;
       await assertActiveApprovalRecipient(tx, input.toUserId);
@@ -3812,8 +3819,10 @@ export class SettlementService {
             fromUserId: identity.representedUserId,
             toUserId: input.toUserId,
             startsAt,
-            // ponytail: 临时台账窗口；全局委托管理上线后由其维护 endsAt。
-            endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+            endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+            actionKey: "settlement.approve",
+            resourceType: "settlement",
+            resourceId: settlement.id
           }
         });
       }

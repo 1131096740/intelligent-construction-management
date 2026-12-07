@@ -25,6 +25,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { pendingRoleKeysForFrozenApprovalNode } from "../approval/approval-node-access";
 import { ApprovalFormService } from "../approval/approval-form.service";
+import { isSuperAdminUser } from "../approval/approval-review-identity";
 import { assertOrdinaryApplicantCannotReview, confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
@@ -586,18 +587,24 @@ export class SpotProcurementApplicationService {
         const actorRoles = parallel
           ? (await loadEffectiveProjectApprovalAssignments(tx, procurement.projectId, pendingRoles, actorUserId)).filter(row => row.userIsActive && row.userId === actorUserId && row.projectId === procurement.projectId).map(row => row.roleKey as RoleKey)
           : await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
+        if (actorRoles.includes("super_admin") || await isSuperAdminUser(tx, actorUserId)) {
+          throw new ForbiddenException("技术管理员不能处理业务审批");
+        }
         const delegation = parallel && !pendingRoles.some(role => actorRoles.includes(role))
           ? await delegatedSpotApprovalIdentity(tx, {instanceId: approval.id, nodeIndex: reviewNodeIndex, actorUserId, projectId: procurement.projectId, pendingRoleKeys: pendingRoles}) : null;
         const approvedRoleKey = pendingRoles.find((roleKey) => actorRoles.includes(roleKey)) ?? delegation?.approvedRoleKey;
-        const reviewRoleKeys = delegation && approvedRoleKey ? [...actorRoles, approvedRoleKey] : actorRoles;
         if (!approvedRoleKey) {
           throw new ForbiddenException("当前用户不是本审批节点处理人");
         }
+        const representedUserId = delegation?.representedUserId ?? actorUserId;
+        const viaAssignment = Boolean(delegation);
         assertOrdinaryApplicantCannotReview({
           applicantUserId: approval.applicantUserId,
           actorUserId,
-          actorRoleKeys: reviewRoleKeys,
-          approvedRoleKey
+          actorRoleKeys: actorRoles,
+          approvedRoleKey,
+          representedUserId,
+          viaAssignment
         });
         if (
           approval.applicantUserId !== procurement.applicantUserId
@@ -618,8 +625,14 @@ export class SpotProcurementApplicationService {
           throw new BadRequestException("驳回或退回采购申请时必须填写审批意见");
         }
         const selfReview = await confirmApprovalSelfReview({
-          applicantUserId: approval.applicantUserId, actorUserId, actorRoleKeys: reviewRoleKeys, approvedRoleKey,
-          selfReviewReason: input.selfReviewReason, confirmationPassword: input.confirmationPassword,
+          applicantUserId: approval.applicantUserId,
+          actorUserId,
+          actorRoleKeys: actorRoles,
+          approvedRoleKey,
+          representedUserId,
+          viaAssignment,
+          selfReviewReason: input.selfReviewReason,
+          confirmationPassword: input.confirmationPassword,
           ...(this.auth ? {confirmPassword: (password: string) => this.auth!.confirmPassword(actorUserId, password, tx)} : {})
         });
         const revisionFacts =

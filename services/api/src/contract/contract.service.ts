@@ -1860,6 +1860,11 @@ export class ContractService {
       throw new BadRequestException("新合同请上传双方最终签署 PDF，不能使用旧归档入口");
     }
     return this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "ContractVersion" WHERE "id" = ${contractVersionId} FOR UPDATE
+        `);
+      }
       const version = await tx.contractVersion.findUnique({
         where: { id: contractVersionId }
       });
@@ -3660,6 +3665,10 @@ export class ContractService {
         throw new ConflictException("该合同归档文件已处理，不能重复确认");
       }
 
+      if (archiveFile.uploadedByUserId === actorUserId) {
+        throw new ForbiddenException("归档文件上传人不能自行确认归档，请由合同部主管确认");
+      }
+
       await this.assertStructuredSettlementPaymentStage(
         tx,
         version.id,
@@ -4129,36 +4138,19 @@ export class ContractService {
 
       const actorRoles = await this.loadActorRoleKeys(tx, actorUserId, version.contractId);
       const actorRoleKeys = actorRoles.roleKeys;
-      let identity = resolveApprovalReviewIdentity({
-        node: currentNode,
+      // 禁止受转交人/受托人二次转交或转委托，仅当前节点直接审批人可发起转交或委托。
+      const identity = resolveApprovalReviewIdentity({
+        node: { ...currentNode, assignments: [] },
         actorUserId,
         actorRoleKeys,
         actorRoleScopes: actorRoles.roleScopes,
         legacyContractRoute: true
       });
-      if (!identity) {
-        const delegatorIds = this.delegations
-          ? await this.delegations.activeDelegatorIds(tx, actorUserId)
-          : await activeApprovalDelegatorIds(tx, actorUserId);
-        const activeDelegators = await Promise.all(delegatorIds.map(async (userId) => {
-          const delegatorRoles = await this.loadActorRoleKeys(tx, userId, version.contractId);
-          return {
-            userId,
-            roleKeys: delegatorRoles.roleKeys,
-            roleScopes: delegatorRoles.roleScopes
-          };
-        }));
-        identity = resolveApprovalReviewIdentity({
-          node: currentNode,
-          actorUserId,
-          actorRoleKeys,
-          actorRoleScopes: actorRoles.roleScopes,
-          activeDelegators,
-          legacyContractRoute: true
-        });
-      }
-      if (!identity) {
+      if (!identity || identity.viaAssignment || identity.representedUserId !== actorUserId) {
         throw new Error("当前账号无权转交或委托该合同审批节点");
+      }
+      if (instance.applicantUserId === input.toUserId) {
+        throw new ForbiddenException("不能将审批委托或转交给单据申请人本人");
       }
       const fromRoleKey = identity.approvedRoleKey;
       await assertActiveApprovalRecipient(tx, input.toUserId);
@@ -4205,8 +4197,10 @@ export class ContractService {
             fromUserId: identity.representedUserId,
             toUserId: input.toUserId,
             startsAt,
-            // ponytail: 临时台账窗口；全局委托管理上线后由其维护 endsAt。
-            endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+            endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+            actionKey: "contract.approve",
+            resourceType: "contract_version",
+            resourceId: version.id
           }
         });
       }

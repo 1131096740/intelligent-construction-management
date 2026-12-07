@@ -1128,24 +1128,22 @@ async function assignApproval(
     const actorRoleKeys = actorRoleScopes
       ? resolveEffectiveRoleKeys(actorRoleScopes.globalRoleKeys, actorRoleScopes.projectRoleKeys)
       : await loadActorRoleKeys(tx, actorUserId, payment.projectId);
-    let identity = parallel
+    // 禁止受转交人/受托人二次转交或转委托，仅当前节点直接审批人可发起转交或委托。
+    const identity = parallel
       ? resolveOrdinaryPaymentDuty(instance.frozenNodes, nodeIndex, { actorUserId, actorRoleKeys, actorRoleScopes }, true)
-      : resolveApprovalReviewIdentity({ node: currentNode, actorUserId, actorRoleKeys });
-    if (!identity && !parallel) {
-      const delegatorIds = deps.delegations
-        ? await deps.delegations.activeDelegatorIds(tx, actorUserId)
-        : await activeApprovalDelegatorIds(tx, actorUserId);
-      const activeDelegators = await Promise.all(delegatorIds.map(async (userId) => ({
-        userId,
-        roleKeys: await loadActorRoleKeys(tx, userId, payment.projectId)
-      })));
-      identity = resolveApprovalReviewIdentity({ node: currentNode, actorUserId, actorRoleKeys, activeDelegators });
-    }
+      : resolveApprovalReviewIdentity({
+          node: { ...currentNode, assignments: [] },
+          actorUserId,
+          actorRoleKeys
+        });
     if (parallel && (!identity || instance.applicantUserId === actorUserId || instance.applicantUserId === input.toUserId)) {
       throw new ForbiddenException("仅当前岗位审批人可以委托，申请人不能参与委托");
     }
-    if (!identity) {
+    if (!identity || identity.viaAssignment || identity.representedUserId !== actorUserId) {
       throw new Error(`当前账号不能转交或委托“${currentNode.name}”付款审批节点`);
+    }
+    if (instance.applicantUserId === input.toUserId) {
+      throw new ForbiddenException("不能将审批委托或转交给单据申请人本人");
     }
     const fromRoleKey = identity.approvedRoleKey;
     await assertActiveApprovalRecipient(tx, input.toUserId);
@@ -1223,8 +1221,10 @@ async function assignApproval(
           fromUserId: identity.representedUserId,
           toUserId: input.toUserId,
           startsAt,
-          // ponytail: 临时台账窗口；全局委托管理上线后由其维护 endsAt。
-          endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000)
+          endsAt: new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000),
+          actionKey: "payment.approve",
+          resourceType: "payment_request",
+          resourceId: payment.id
         }
       });
     }

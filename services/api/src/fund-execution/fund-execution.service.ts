@@ -1050,6 +1050,9 @@ export class FundExecutionService {
         throw new ConflictException("当前审批节点不存在");
       }
       const actorRoles = await this.globalRoleKeys(tx, actorUserId);
+      if (actorRoles.includes("super_admin")) {
+        throw new ForbiddenException("技术管理员不能处理业务审批");
+      }
       const delegations = await this.activeDelegationsTo(
         tx,
         actorUserId,
@@ -1074,10 +1077,16 @@ export class FundExecutionService {
         throw new GoneException(WAGE_OUTFLOW_RETIRED);
       }
       const selfReview = await confirmApprovalSelfReview({
-        applicantUserId: instance.applicantUserId, originatorUserIds: [submitted.createdByUserId, submitted.submittedByUserId].filter((id): id is string => Boolean(id)),
-        actorUserId, actorRoleKeys: [...actorRoles, identity.approvedRoleKey], approvedRoleKey: identity.approvedRoleKey,
-        selfReviewReason: input.selfReviewReason, confirmationPassword: input.confirmationPassword,
-        ...(this.auth ? {confirmPassword: (password: string) => this.auth!.confirmPassword(actorUserId, password, tx)} : {})
+        applicantUserId: instance.applicantUserId,
+        originatorUserIds: [submitted.createdByUserId, submitted.submittedByUserId].filter((id): id is string => Boolean(id)),
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        approvedRoleKey: identity.approvedRoleKey,
+        representedUserId: identity.representedUserId,
+        viaAssignment: identity.viaAssignment,
+        selfReviewReason: input.selfReviewReason,
+        confirmationPassword: input.confirmationPassword,
+        ...(this.auth ? { confirmPassword: (password: string) => this.auth!.confirmPassword(actorUserId, password, tx) } : {})
       });
       if (input.action === "return_to_applicant") {
         const comment = requiredText(input.comment, "退回审批必须填写原因");

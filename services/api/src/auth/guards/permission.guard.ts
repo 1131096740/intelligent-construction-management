@@ -143,23 +143,29 @@ export class PermissionGuard implements CanActivate {
         throw new ForbiddenException("当前账号不是该审批节点冻结的处理人");
       }
       if (!canPerform(requiredAction, actionRoleKeys)) {
-        const scopedClearingAllowed = requiredAction.startsWith("clearing.")
-          ? await this.hasScopedClearingAction(
-              request,
-              request.user.id,
-              requiredAction,
-              projectId
-            )
-          : false;
+        const isSuperAdminActor = roleScopes.globalRoleKeys.includes("super_admin");
+        const scopedClearingAllowed =
+          !isSuperAdminActor && requiredAction.startsWith("clearing.")
+            ? await this.hasScopedClearingAction(
+                request,
+                request.user.id,
+                requiredAction,
+                projectId
+              )
+            : false;
         const delegatedApprovalAllowed =
-          scopedClearingAllowed ||
-          (requiredAction === FUND_REVIEW_ACTION && await this.scopedFundDutyAccess(request, request.user.id)) ||
-          (requiredAction === "spot_procurement.approve" && projectId && await this.scopedSpotDutyAccess(request, request.user.id, projectId)) ||
-          governedApprovalAccess === true ||
-          (requiredAction !== "project_expense.approve" &&
-            projectId &&
-            this.isDelegatedApprovalAction(requiredAction) &&
-            (await this.hasDelegatedProjectActionRole(request.user.id, projectId, requiredAction)));
+          !isSuperAdminActor &&
+          (scopedClearingAllowed ||
+            (requiredAction === FUND_REVIEW_ACTION &&
+              (await this.scopedFundDutyAccess(request, request.user.id))) ||
+            (requiredAction === "spot_procurement.approve" &&
+              projectId &&
+              (await this.scopedSpotDutyAccess(request, request.user.id, projectId))) ||
+            governedApprovalAccess === true ||
+            (requiredAction !== "project_expense.approve" &&
+              projectId &&
+              this.isDelegatedApprovalAction(requiredAction) &&
+              (await this.hasDelegatedProjectActionRole(request.user.id, projectId, requiredAction))));
         if (!delegatedApprovalAllowed) {
           throw new ForbiddenException("当前账号缺少执行该项目操作所需的岗位权限");
         }
@@ -340,6 +346,9 @@ export class PermissionGuard implements CanActivate {
     requiredAction?: BusinessAction,
     directOrdinaryPaymentDelegation = false
   ): Promise<boolean | null> {
+    if (roleScopes?.globalRoleKeys.includes("super_admin")) {
+      return false;
+    }
     const target: {
       businessType: string;
       businessId: string;
