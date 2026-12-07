@@ -4,7 +4,7 @@ import {
   ForbiddenException,
   NotFoundException
 } from "@nestjs/common";
-import { PDFDocument } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { ApprovalFormService } from "./approval-form.service";
 import { retainedApprovalSummary } from "./retained-approval-summary";
 
@@ -164,5 +164,76 @@ describe("ApprovalFormService.readRetainedForm & retainedApprovalSummary", () =>
       projectName: "厦门地铁三期工程",
       amount: { label: "申请金额", value: "1,234.50 元" }
     });
+  });
+
+  it("batch-merges retained forms in order, stamps every page once, and preserves audit records", async () => {
+    const makeSizedPdf = async (w: number, h: number) => {
+      const doc = await PDFDocument.create();
+      doc.addPage([w, h]);
+      return Buffer.from(await doc.save());
+    };
+    const pdfsByFileId: Record<string, { file: { originalName: string }; buffer: Buffer }> = {
+      "file-1": { file: { originalName: "审批单-1.pdf" }, buffer: await makeSizedPdf(595, 842) },
+      "file-2": { file: { originalName: "审批单-2.pdf" }, buffer: await makeSizedPdf(595, 420) },
+      "file-3": { file: { originalName: "审批单-3.pdf" }, buffer: await makeSizedPdf(595, 842) }
+    };
+    const instancesByBiz: Record<string, Record<string, unknown>> = {
+      "exp-1": { id: "inst-1", businessType: "expense_claim", businessId: "exp-1", status: "approved", applicantUserId: "u1", updatedAt: new Date("2026-12-06T00:00:00Z"), frozenNodes: [] },
+      "exp-2": { id: "inst-2", businessType: "expense_claim", businessId: "exp-2", status: "approved", applicantUserId: "u1", updatedAt: new Date("2026-12-06T00:00:00Z"), frozenNodes: [] },
+      "exp-3": { id: "inst-3", businessType: "expense_claim", businessId: "exp-3", status: "approved", applicantUserId: "u1", updatedAt: new Date("2026-12-06T00:00:00Z"), frozenNodes: [] }
+    };
+    const docsByInst: Record<string, { id: string; fileId: string; approvalInstanceId: string }> = {
+      "inst-1": { id: "pdf-1", fileId: "file-1", approvalInstanceId: "inst-1" },
+      "inst-2": { id: "pdf-2", fileId: "file-2", approvalInstanceId: "inst-2" },
+      "inst-3": { id: "pdf-3", fileId: "file-3", approvalInstanceId: "inst-3" }
+    };
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true, name: "财务甲" }) },
+      approvalInstance: {
+        findFirst: jest.fn(({ where }: { where: { businessId: string } }) =>
+          Promise.resolve(instancesByBiz[where.businessId] ?? null)
+        )
+      },
+      approvalActionLog: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      pdfDocument: {
+        findFirst: jest.fn(({ where }: { where: { approvalInstanceId: string } }) =>
+          Promise.resolve(docsByInst[where.approvalInstanceId] ?? null)
+        )
+      }
+    };
+    const files = {
+      assertApprovalFormArchiveAnchor: jest.fn().mockResolvedValue(undefined),
+      getFileBuffer: jest.fn((fileId: string) => Promise.resolve(pdfsByFileId[fileId]))
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new ApprovalFormService(prisma as never, files as never, audit as never);
+    jest.spyOn(service, "downloadAvailability").mockResolvedValue({ available: true });
+
+    const merged = await service.mergeRetainedForms([
+      { businessType: "expense_claim", businessId: "exp-1", expectedApprovalInstanceId: "inst-1" },
+      { businessType: "expense_claim", businessId: "exp-2", expectedApprovalInstanceId: "inst-2" },
+      { businessType: "expense_claim", businessId: "exp-3", expectedApprovalInstanceId: "inst-3" }
+    ], "actor-finance");
+
+    const loaded = await PDFDocument.load(merged.buffer);
+    expect(loaded.getPageCount()).toBe(3);
+    expect(loaded.getPages().map((p) => [p.getWidth(), p.getHeight()])).toEqual([
+      [595, 842],
+      [595, 420],
+      [595, 842]
+    ]);
+    for (const page of loaded.getPages()) {
+      const xObjects = page.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
+      expect(xObjects.keys()).toHaveLength(1);
+    }
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(prisma, expect.objectContaining({
+      actorUserId: "actor-finance",
+      action: "approval.form.batch_download",
+      metadata: { count: 3, approvalInstanceIds: ["inst-1", "inst-2", "inst-3"] }
+    }));
   });
 });

@@ -21,7 +21,7 @@ import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
 import { retainedApprovalSummary, type RetainedApprovalSummary } from "./retained-approval-summary";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf } from "./approval-pdf-watermark";
+import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf, watermarkApprovalPdfDocument } from "./approval-pdf-watermark";
 import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
 import {
   BadRequestException,
@@ -630,6 +630,21 @@ export class ApprovalFormService implements OnModuleDestroy {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
     });
+    const candidateIds = candidates.map((candidate) => candidate.id);
+    const allCandidateLogs = candidateIds.length
+      ? await this.prisma.approvalActionLog.findMany({
+          where: { approvalInstanceId: { in: candidateIds } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+        })
+      : [];
+    const logsByInstanceId = new Map<string, typeof allCandidateLogs>();
+    for (const log of allCandidateLogs) {
+      const key = log.approvalInstanceId ?? (candidateIds.length === 1 ? candidateIds[0] : undefined);
+      if (!key) continue;
+      const list = logsByInstanceId.get(key);
+      if (list) list.push(log);
+      else logsByInstanceId.set(key, [log]);
+    }
     const items: Array<{ id: string; businessType: string; businessId: string; title: string; code: string; approvedAt: Date; available: boolean; unavailableReason: string | null; summary?: RetainedApprovalSummary }> = [];
     for (const instance of candidates) {
       const latest = await this.prisma.approvalInstance.findFirst({
@@ -645,7 +660,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         if (error instanceof ForbiddenException || error instanceof BadRequestException) continue;
         throw error;
       }
-      const logs = await this.prisma.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+      const logs = logsByInstanceId.get(instance.id) ?? [];
       let available = true;
       let code = BUSINESS_TYPE_LABELS[instance.businessType];
       let facts: ApprovalBusinessFacts | null = null;
@@ -669,20 +684,19 @@ export class ApprovalFormService implements OnModuleDestroy {
     return { items, nextCursor: candidates.length === 50 ? candidates.at(-1)!.id : null };
   }
 
-  async readRetainedForm(
+  private async readRetainedFormAuthorizedOriginal(
+    prisma: PrismaService,
+    files: FileService,
     businessType: string,
     businessId: string,
     actorUserId: string,
-    disposition: "inline" | "attachment",
-    expectedApprovalInstanceId?: string
-  ) {
-    const prisma = this.prisma;
-    if (!prisma || !this.files || !Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
+    expectedApprovalInstanceId: string | undefined,
+    auditAction: "approval.form.download" | "approval.form.preview"
+  ): Promise<{ buffer: Buffer; fileName: string; approvalInstanceId: string }> {
+    if (!Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
         typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
       throw new BadRequestException("请选择审批单");
     }
-    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
-    if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
     const findLatest = () => prisma.approvalInstance.findFirst({
       where: { businessType, businessId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }]
@@ -700,10 +714,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (businessType === "contract_version" && contractToken?.approvalInstanceId !== instance.id) {
       throw new ConflictException("合同审批单已更新，请重新进入审批单留存");
     }
-    const result = await this.readRetainedOriginal(prisma, this.files, instance);
-    const buffer = disposition === "attachment"
-      ? await watermarkApprovalPdf(result.buffer, [`下载人：${actor.name}`, formatDateTime(new Date())])
-      : result.buffer;
+    const result = await this.readRetainedOriginal(prisma, files, instance);
 
     const latest = await findLatest();
     if (latest?.id !== instance.id || latest.status !== "approved" ||
@@ -717,24 +728,54 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
     await this.audit.record(prisma, {
       actorUserId,
-      action: disposition === "attachment" ? "approval.form.download" : "approval.form.preview",
+      action: auditAction,
       businessType,
       businessId,
       metadata: { approvalInstanceId: instance.id, originalName: result.fileName, deliveryMode: "retained_form" }
     });
+    return { buffer: result.buffer, fileName: result.fileName, approvalInstanceId: instance.id };
+  }
+
+  async readRetainedForm(
+    businessType: string,
+    businessId: string,
+    actorUserId: string,
+    disposition: "inline" | "attachment",
+    expectedApprovalInstanceId?: string
+  ) {
+    const prisma = this.prisma;
+    if (!prisma || !this.files || !Object.hasOwn(BUSINESS_TYPE_LABELS, businessType) ||
+        typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
+      throw new BadRequestException("请选择审批单");
+    }
+    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
+    if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
+    const result = await this.readRetainedFormAuthorizedOriginal(
+      prisma,
+      this.files,
+      businessType,
+      businessId,
+      actorUserId,
+      expectedApprovalInstanceId,
+      disposition === "attachment" ? "approval.form.download" : "approval.form.preview"
+    );
+    const buffer = disposition === "attachment"
+      ? await watermarkApprovalPdf(result.buffer, [`下载人：${actor.name}`, formatDateTime(new Date())])
+      : result.buffer;
     return { buffer, fileName: result.fileName };
   }
 
   /**
    * 批量合并已审批通过的留存审批单（财务装订/连续打印）：
-   * 逐份执行权限校验并叠加下载人水印，合并为一份 PDF，记录单条批量下载审计。
+   * 逐份执行权限校验与留存原件有限并发读取，先合并为单本 PDF 再统一叠加下载人水印，并记录批量下载审计。
    */
   async mergeRetainedForms(
     items: ReadonlyArray<{ businessType: string; businessId: string; expectedApprovalInstanceId: string }>,
     actorUserId: string
   ): Promise<{ buffer: Buffer; fileName: string }> {
     const prisma = this.prisma;
-    if (!prisma || !this.files) {
+    const files = this.files;
+    if (!prisma || !files) {
       throw new BadRequestException("审批单服务暂不可用");
     }
     if (!Array.isArray(items) || items.length === 0) {
@@ -743,23 +784,46 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (items.length > 50) {
       throw new BadRequestException("单次最多批量合并 50 份审批单");
     }
+    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
+    if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
+
+    // 有限并发（上限 6）校验并读取无水印留存原件，同时保持原勾选顺序。
+    const fetched = new Array<{ buffer: Buffer; approvalInstanceId: string }>(items.length);
+    const concurrency = Math.min(6, items.length);
+    let nextIndex = 0;
+    const worker = async () => {
+      for (;;) {
+        const index = nextIndex++;
+        if (index >= items.length) return;
+        const item = items[index];
+        const original = await this.readRetainedFormAuthorizedOriginal(
+          prisma,
+          files,
+          item.businessType,
+          item.businessId,
+          actorUserId,
+          item.expectedApprovalInstanceId,
+          "approval.form.download"
+        );
+        fetched[index] = { buffer: original.buffer, approvalInstanceId: original.approvalInstanceId };
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
     const merged = await PdfLibDocument.create();
     const mergedIds: string[] = [];
-    for (const item of items) {
-      const { buffer } = await this.readRetainedForm(
-        item.businessType,
-        item.businessId,
-        actorUserId,
-        "attachment",
-        item.expectedApprovalInstanceId
-      );
-      const source = await PdfLibDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
+    for (const entry of fetched) {
+      const source = await PdfLibDocument.load(entry.buffer, { ignoreEncryption: true, updateMetadata: false });
       const copied = await merged.copyPages(source, source.getPageIndices());
       for (const page of copied) {
         merged.addPage(page);
       }
-      mergedIds.push(item.expectedApprovalInstanceId);
+      mergedIds.push(entry.approvalInstanceId);
     }
+    const watermarkedBuffer = await watermarkApprovalPdfDocument(merged, [
+      `下载人：${actor.name}`,
+      formatDateTime(new Date())
+    ]);
     await this.audit.record(prisma, {
       actorUserId,
       action: "approval.form.batch_download",
@@ -768,7 +832,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       metadata: { count: mergedIds.length, approvalInstanceIds: mergedIds }
     });
     return {
-      buffer: Buffer.from(await merged.save()),
+      buffer: watermarkedBuffer,
       fileName: `审批单批量合并-${formatDate(new Date())}.pdf`
     };
   }
@@ -1460,16 +1524,38 @@ export class ApprovalFormService implements OnModuleDestroy {
       `下载人：${downloader?.name ?? "下载人未读取"}`,
       formatDateTime(new Date())
     ];
-    const input = await this.buildRenderInput(instance);
-    const businessCode = input.businessCode;
-    const fileName = approvalFileName(input);
     const archived = await this.files.getFileBuffer(pdfDocument.fileId);
-    let original = businessType === "settlement" ? await this.renderPdf(input) : archived.buffer;
-    if (!await isFormalApprovalV6(original)) {
-      original = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)
-        ? await renderSpotProcurementApprovalForm(await this.buildSpotProcurementApprovalFormInput(instance))
-        : await this.renderPdf(input);
-      original = await markFormalApprovalPdf(original);
+    const canReuseArchivedV6 = businessType !== "settlement" && await isFormalApprovalV6(archived.buffer);
+    let businessCode: string;
+    let fileName: string;
+    let original: Buffer;
+    if (canReuseArchivedV6) {
+      original = archived.buffer;
+      if (archived.file?.originalName) {
+        fileName = archived.file.originalName;
+        businessCode = archived.file.originalName.replace(/\.pdf$/iu, "");
+      } else if (businessType !== "contract_version" && !SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)) {
+        businessCode = await this.resolveBusinessCode(this.prisma, businessType, businessId);
+        fileName = approvalFileName({
+          title: BUSINESS_TYPE_LABELS[businessType] ?? "业务审批单",
+          businessCode
+        });
+      } else {
+        const input = await this.buildRenderInput(instance);
+        businessCode = input.businessCode;
+        fileName = approvalFileName(input);
+      }
+    } else {
+      const input = await this.buildRenderInput(instance);
+      businessCode = input.businessCode;
+      fileName = approvalFileName(input);
+      original = businessType === "settlement" ? await this.renderPdf(input) : archived.buffer;
+      if (!await isFormalApprovalV6(original)) {
+        original = SPOT_PROCUREMENT_APPROVAL_TYPES.has(businessType)
+          ? await renderSpotProcurementApprovalForm(await this.buildSpotProcurementApprovalFormInput(instance))
+          : await this.renderPdf(input);
+        original = await markFormalApprovalPdf(original);
+      }
     }
     const buffer = isPreview ? original : await watermarkApprovalPdf(original, watermark);
 
@@ -1698,11 +1784,11 @@ export class ApprovalFormService implements OnModuleDestroy {
     const users = await prisma.user.findMany({ where: { id: { in: actorIds } } });
     const nameById = new Map(users.map((user) => [user.id, user.name]));
     const signatureBufferByLogId = new Map<string, Buffer | null>();
-    for (const log of logs) {
+    const signatureFilePromiseById = new Map<string, Promise<Buffer>>();
+    const signatureEntries = await Promise.all(logs.map(async (log): Promise<[string, Buffer | null]> => {
       const fileId = log.signatureFileIdSnapshot;
       if (!fileId) {
-        signatureBufferByLogId.set(log.id, null);
-        continue;
+        return [log.id, null];
       }
       if (!this.files) {
         throw new BadRequestException("审批签名文件服务不可用，请稍后重试");
@@ -1710,14 +1796,21 @@ export class ApprovalFormService implements OnModuleDestroy {
       if (pendingContract?.legacyVersionUpdatedAt !== undefined) {
         const evidence = await readLegacyContractSignature(prisma, this.files, log);
         if (typeof evidence === "string") throw new BadRequestException("原合同签名证据暂不可核验，不能下载审批单");
-        signatureBufferByLogId.set(log.id, evidence);
-        continue;
+        return [log.id, evidence];
       }
-      const { buffer } = await this.files.getFileBuffer(fileId);
-      signatureBufferByLogId.set(
+      let bufferPromise = signatureFilePromiseById.get(fileId);
+      if (!bufferPromise) {
+        bufferPromise = this.files.getFileBuffer(fileId).then((res) => res.buffer);
+        signatureFilePromiseById.set(fileId, bufferPromise);
+      }
+      const buffer = await bufferPromise;
+      return [
         log.id,
         verifyApprovalSignatureSnapshot(buffer, log.signatureSha256Snapshot)
-      );
+      ];
+    }));
+    for (const [logId, signatureBuffer] of signatureEntries) {
+      signatureBufferByLogId.set(logId, signatureBuffer);
     }
 
     const applicantName = facts?.applicantName ?? nameById.get(instance.applicantUserId) ?? "申请人未读取";
