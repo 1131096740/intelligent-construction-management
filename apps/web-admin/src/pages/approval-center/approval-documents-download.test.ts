@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   batchMergeApprovalDocuments,
@@ -85,5 +87,15 @@ describe("retained approval PDF delivery", () => {
     );
     expect(result.fileName).toBe("batch-2.pdf");
     expect(await result.blob.text()).toBe("%PDF-1.7-merged");
+  });
+
+  it("lazy-loads ApprovalDocumentPreview and avoids N-way capability fanout on batch merge", () => {
+    const pageSource = readFileSync(
+      fileURLToPath(new URL("./ApprovalDocumentsPage.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(pageSource).toContain('defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"))');
+    expect(pageSource).not.toContain('import ApprovalDocumentPreview from "./ApprovalDocumentPreview.vue"');
+    expect(pageSource).not.toContain("rest.map(");
   });
 });

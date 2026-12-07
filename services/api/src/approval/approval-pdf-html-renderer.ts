@@ -729,13 +729,31 @@ async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
     let buffer = await renderWithScale(1);
     let pdf = await PDFDocument.load(buffer, { updateMetadata: false });
 
-    // A5 横向恒定 1 页：若内容偏多触发第 2 页，自动微调缩放比例直到严丝合缝落入 1 页 A5。
+    // A5 横向恒定 1 页：若内容偏多触发第 2 页，按单调页数二分查找可落入 1 页 A5 的最大缩放比例（最多 3 次打印）。
     if (doc.paper === "A5_LANDSCAPE" && pdf.getPageCount() > 1) {
-      for (const scale of [0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.54]) {
-        buffer = await renderWithScale(scale);
-        pdf = await PDFDocument.load(buffer, { updateMetadata: false });
-        if (pdf.getPageCount() === 1) break;
+      const scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.54] as const;
+      let lo = 0;
+      let hi = scales.length - 1;
+      let bestBuffer: typeof buffer | null = null;
+      let bestPdf: PDFDocument | null = null;
+      let lastBuffer = buffer;
+      let lastPdf = pdf;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const candidateBuffer = await renderWithScale(scales[mid]);
+        const candidatePdf = await PDFDocument.load(candidateBuffer, { updateMetadata: false });
+        lastBuffer = candidateBuffer;
+        lastPdf = candidatePdf;
+        if (candidatePdf.getPageCount() === 1) {
+          bestBuffer = candidateBuffer;
+          bestPdf = candidatePdf;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
       }
+      buffer = bestBuffer ?? lastBuffer;
+      pdf = bestPdf ?? lastPdf;
     }
 
     // 精确校准 ISO 216 物理纸张尺寸（消除 Chromium CSS 像素取整带来的 0.32pt 微差）

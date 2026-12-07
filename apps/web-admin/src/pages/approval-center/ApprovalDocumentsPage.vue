@@ -310,7 +310,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, ref } from "vue";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
   approvalDocumentCapability,
@@ -325,7 +325,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { printPdfBlob } from "../../lib/pdf-print";
 import { contractTypeLabel } from "../contracts/contract-labels";
-import ApprovalDocumentPreview from "./ApprovalDocumentPreview.vue";
+const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
@@ -495,19 +495,11 @@ async function batchExport(mode: "print" | "download") {
     downloadError.value = "单次最多合并 50 份审批单，请减少勾选数量后重试";
     return;
   }
-  const [first, ...rest] = selectedItems.value;
+  const [first] = selectedItems.value;
   if (!first) return;
   batchBusy.value = mode;
   downloadError.value = "";
   try {
-    if (rest.length) {
-      const restCapabilities = await Promise.all(
-        rest.map((item) => approvalDocumentCapability(item.businessType, item.businessId, item.id))
-      );
-      if (restCapabilities.some((item) => !item.available)) {
-        throw new Error("部分所选审批单当前不可下载，请刷新审批单留存页后重试");
-      }
-    }
     const payload = selectedItems.value.map((item) => ({
       businessType: item.businessType,
       businessId: item.businessId,
