@@ -9,7 +9,7 @@ export interface FrozenDraftCalculatedFacts {
   amountCents: bigint;
   previousEffectiveSettlementCents: bigint;
   finalCumulativeAmountCents: bigint | null;
-  currentSettlementStage: { id: string; ratioBps: number | null };
+  currentSettlementStage: { id: string | null; ratioBps: number | null };
   payableAmountCents: bigint;
 }
 

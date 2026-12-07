@@ -547,6 +547,16 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(approved.body.version.effectiveAt).toBeTruthy();
     expect(approved.body.version.taxFactsFrozenAt).toBeTruthy();
 
+    // Stage 1 (#458): settlement contract simple takeover freezes PaymentTermsVersion without synthesizing dummy PaymentTermsStage rows.
+    const frozenTerms = await prisma.paymentTermsVersion.findFirstOrThrow({
+      where: { contractVersionId, status: "effective" },
+      select: { id: true, originalText: true }
+    });
+    expect(frozenTerms.originalText).toContain("按月对账结算后30日内支付85%");
+    expect(
+      await prisma.paymentTermsStage.count({ where: { paymentTermsVersionId: frozenTerms.id } })
+    ).toBe(0);
+
     // 6. 验证立刻进入「合同台账」并可预览/下载已签合同扫描件
     const ledger = await api<{
       rows: Array<{ id: string; contractId: string; contractNo: string; name: string; status?: string; source?: string }>;

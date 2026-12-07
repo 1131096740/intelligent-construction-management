@@ -385,7 +385,10 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
       dbMoneyToBigInt(settlement.amountCents, "结算金额")
     );
 
-    const stages = currentSettlementStagesByTerms.get(settlement.paymentTermsVersionId) ?? [];
+    const configuredStages = currentSettlementStagesByTerms.get(settlement.paymentTermsVersionId) ?? [];
+    const stages = configuredStages.length > 0
+      ? configuredStages
+      : [defaultCurrentSettlementStage(settlement.paymentTermsVersionId)];
     let hasDueStage = false;
     const settlementDueCents = stages.reduce<bigint>((stageTotal, stage) => {
       if (!isStageApplicableToSettlement(stage, settlement)) return stageTotal;
@@ -515,11 +518,14 @@ export function buildContractPaymentApplicationPreview(input: {
       );
     }
 
-    const currentSettlementStages = input.paymentTermsStages.filter(
+    const configuredCurrentSettlementStages = input.paymentTermsStages.filter(
       (stage) =>
         stage.paymentTermsVersionId === settlement.paymentTermsVersionId &&
         stage.basis === "current_settlement"
     );
+    const currentSettlementStages = configuredCurrentSettlementStages.length > 0
+      ? configuredCurrentSettlementStages
+      : [defaultCurrentSettlementStage(settlement.paymentTermsVersionId)];
     const hasDueStage = currentSettlementStages.some(
       (stage) =>
         confirmedAt &&
@@ -1050,6 +1056,21 @@ function historicalAdvanceDeductedCentsByTerms(
   }
 
   return totals;
+}
+
+function defaultCurrentSettlementStage(
+  paymentTermsVersionId: string
+): ContractDuePaymentTermsStage & { id?: string; name?: string } {
+  return {
+    paymentTermsVersionId,
+    name: "按合同约定付款",
+    stageType: "progress",
+    basis: "current_settlement",
+    ratioBps: 10000,
+    fixedAmountCents: null,
+    triggerAnchor: "settlement_effective",
+    dueDays: 0
+  };
 }
 
 function isStageApplicableToSettlement(
