@@ -8,12 +8,9 @@
       <header class="takeover-header">
         <div class="takeover-title">
           <h1>历史合同接管</h1>
-          <t-tag
-            variant="light"
-            theme="primary"
-          >
+          <p class="takeover-subtitle">
             极简两步录入 · 财务核对期初 · 主管复核归档
-          </t-tag>
+          </p>
         </div>
         <div class="takeover-actions">
           <t-select
@@ -1394,14 +1391,19 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.takeover-page { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
+.takeover-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
 .takeover-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .takeover-header--sticky { position: sticky; top: 0; z-index: 4; }
 .takeover-title, .takeover-actions, .row-actions, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
-.takeover-title { flex: 1; min-width: 0; }
+.takeover-title { flex: 1 1 280px; min-width: 0; }
+.takeover-subtitle { margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); overflow-wrap: anywhere; }
 .takeover-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
+@container jg-page (max-width: 960px) {
+  .takeover-header { flex-direction: column; align-items: stretch; }
+  .takeover-actions { width: 100%; }
+}
 .filter-select { width: var(--jg-layout-form-field-min-width-wide); }
 .save-time { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
 .takeover-panel { padding: var(--jg-space-md); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); min-width: 0; }

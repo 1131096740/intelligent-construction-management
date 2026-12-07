@@ -309,16 +309,19 @@
               ]"
               appearance="metrics"
             />
-            <t-table
+            <div
               v-if="retentionPreview"
               class="jg-table-region"
-              row-key="key"
-              size="small"
-              hover
-              :horizontal-scroll-affixed-bottom="true"
-              :columns="retentionColumns"
-              :data="retentionPreview.categories"
-            />
+            >
+              <t-table
+                row-key="key"
+                size="small"
+                hover
+                :horizontal-scroll-affixed-bottom="true"
+                :columns="retentionColumns"
+                :data="retentionPreview.categories"
+              />
+            </div>
             <p v-if="retentionPreview?.notice" class="muted retention-notice">
               {{ retentionPreview.notice }}
             </p>
@@ -719,14 +722,20 @@ function submitCanvasSignature(signature: File) {
 
 .settings-pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
   max-width: 920px;
 }
 
+.settings-pane > * {
+  min-width: 0;
+}
+
 .settings-pane--stack { gap: 16px; max-width: 1120px; }
+.settings-inner-card { min-inline-size: 0; max-inline-size: 100%; }
 .settings-inner-card :deep(.t-card__header) { padding: 0 0 14px; border-bottom: 1px solid var(--jg-border); }
-.settings-inner-card :deep(.t-card__body) { padding: 18px 0 0; }
+.settings-inner-card :deep(.t-card__body) { padding: 18px 0 0; min-inline-size: 0; max-inline-size: 100%; }
 .retention-notice { margin: 12px 0 0; font-size: 12px; }
 
 .account-identity-bar {

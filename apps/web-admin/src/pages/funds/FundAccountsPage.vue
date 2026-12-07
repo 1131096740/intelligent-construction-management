@@ -232,6 +232,7 @@ onMounted(load);
       <div class="jg-ledger-card__tabs fund-accounts-ledger__head">
         <t-tabs
           v-model="activeView"
+          scroll-position="center"
           class="fund-accounts__tabs"
         >
           <t-tab-panel
@@ -259,12 +260,12 @@ onMounted(load);
             label="流水与核对记录"
           />
         </t-tabs>
-        <details class="fund-accounts__rules-toggle">
-          <summary>核对说明</summary>
-          <p>{{ data.notice || "余额、来源和项目归属分别核对。公共现金不属于任何公司。未知余额请留空，不填零；已知余额但来源或项目未明可分别标为待核对。" }}</p>
-        </details>
       </div>
       <div class="fund-accounts-ledger__body">
+        <details class="fund-accounts__rules-toggle">
+          <summary>核对说明（未知余额请留空，不填零）</summary>
+          <p>{{ data.notice || "余额、来源和项目归属分别核对。公共现金不属于任何公司。未知余额请留空，不填零；已知余额但来源或项目未明可分别标为待核对。" }}</p>
+        </details>
         <FundAccountTransfers
           v-if="activeView === 'transfers'"
           :accounts="data.accounts"
@@ -894,6 +895,8 @@ onMounted(load);
 }
 
 .fund-accounts__tabs {
+  flex: 0 0 100%;
+  width: 100%;
   min-width: 0;
 }
 

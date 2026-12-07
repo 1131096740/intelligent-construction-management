@@ -145,6 +145,7 @@
     <t-tabs
       v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense) && selectedProjectId)"
       v-model="activeTab"
+      scroll-position="center"
       class="project-operating-tabs"
       @change="handleOperatingTabChange"
     >
@@ -714,23 +715,28 @@
                 title="施工企业资金事实字段读取失败"
                 :message="receiptEntryDefinitionError || '请刷新后重试'"
               />
-              <t-alert
-                v-if="pendingReceiptAttempt"
-                theme="warning"
-                title="正在核对上次到账登记"
-                message="重试会提交上次登记的原日期、金额及依据。"
-              />
-              <label v-if="directUpstreamReceipt || pendingReceiptAttempt">
-                本人当前登录密码
-                <t-input
-                  v-model="upstreamReceiptPassword"
-                  type="password"
-                  aria-label="本人当前登录密码"
-                  autocomplete="current-password"
-                  :disabled="receiptSubmitting"
+              <div
+                v-if="directUpstreamReceipt || pendingReceiptAttempt"
+                class="receipt-form__confirm"
+              >
+                <t-alert
+                  v-if="pendingReceiptAttempt"
+                  theme="warning"
+                  title="正在核对上次到账登记"
+                  message="重试会提交上次登记的原日期、金额及依据。"
                 />
-              </label>
-              <label>
+                <label class="receipt-form__password">
+                  <span>本人当前登录密码</span>
+                  <t-input
+                    v-model="upstreamReceiptPassword"
+                    type="password"
+                    aria-label="本人当前登录密码"
+                    autocomplete="current-password"
+                    :disabled="receiptSubmitting"
+                  />
+                </label>
+              </div>
+              <label class="receipt-form__voucher">
                 <CompanyBankEventSelect
                   v-if="receiptForm.factType==='affiliate_remittance_to_company'"
                   v-model="receiptForm.bankObservationReference"
@@ -3710,9 +3716,14 @@ function formatDateTime(value: string): string {
 <style scoped>
 .project-operating-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   gap: var(--jg-space-md);
+}
+
+.project-operating-page > * {
+  min-width: 0;
 }
 
 .cockpit-header {
@@ -4002,6 +4013,7 @@ dt,
 }
 
 .project-operating-tabs {
+  width: 100%;
   min-width: 0;
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -4126,11 +4138,15 @@ button:not(.t-button):not(.project-entry):disabled {
 
 .receipt-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 12px;
 }
 
 .executive-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 12px;
 }
 
@@ -4145,6 +4161,8 @@ button:not(.t-button):not(.project-entry):disabled {
 
 .project-entry-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 12px;
 }
 
@@ -4219,13 +4237,39 @@ button:not(.t-button):not(.project-entry):disabled {
 
 .receipt-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--jg-space-md);
+}
+
+.receipt-form :deep(.t-select__wrap),
+.receipt-form :deep(.t-date-picker),
+.receipt-form :deep(.t-input__wrap) {
+  width: 100%;
+  min-width: 0;
 }
 
 .receipt-form label {
   display: grid;
+  min-width: 0;
   gap: 6px;
+}
+
+.receipt-form__confirm {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.receipt-form__password {
+  max-width: 360px;
+}
+
+.receipt-form__voucher {
+  min-width: 0;
 }
 
 .receipt-form span {
@@ -4472,7 +4516,7 @@ dd {
   }
 
   .receipt-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .overview-grid:not(.overview-metrics) {
