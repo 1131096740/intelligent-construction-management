@@ -18,6 +18,7 @@ import {
   activeApprovalDelegatorIds,
   type ActiveApprovalDelegationClient
 } from "./active-approval-delegations";
+import { isSuperAdminUser } from "./approval-review-identity";
 import { CreateApprovalDelegationDto } from "./dto/create-approval-delegation.dto";
 
 @Injectable()
@@ -63,6 +64,9 @@ export class ApprovalDelegationService {
     });
     if (!targetUser) {
       throw new Error("委托接收人不存在或已停用，请重新选择");
+    }
+    if (await isSuperAdminUser(this.prisma, input.toUserId)) {
+      throw new ForbiddenException("技术管理员不能作为业务审批接收人，请重新选择");
     }
 
     const startsAt = new Date(input.startsAt);
@@ -132,6 +136,12 @@ export class ApprovalDelegationService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${input.toUserId} FOR SHARE`);
       const target = await tx.user.findUnique({ where: { id: input.toUserId }, select: { isActive: true } });
       if (!target?.isActive) throw new BadRequestException("委托接收人不存在或已停用，请重新选择");
+      if (duty.round.applicantUserId === input.toUserId) {
+        throw new ForbiddenException("不能将审批委托给单据申请人本人");
+      }
+      if (await isSuperAdminUser(tx, input.toUserId)) {
+        throw new ForbiddenException("技术管理员不能作为业务审批接收人，请重新选择");
+      }
       const delegation = await tx.approvalDelegation.create({ data: { fromUserId, toUserId: input.toUserId, startsAt, endsAt, ...scope } });
       await this.generalNotifications?.queueInTransaction(tx, duty.row, duty.round);
       await this.audit.record(tx, { actorUserId: fromUserId, action: "approval.delegation.create", businessType: "approval_delegation", businessId: delegation.id,
@@ -170,6 +180,12 @@ export class ApprovalDelegationService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${input.toUserId} FOR SHARE`);
       const target = await tx.user.findUnique({where: {id: input.toUserId}, select: {isActive: true}});
       if (!target?.isActive) throw new BadRequestException("委托接收人不存在或已停用，请重新选择");
+      if (duty.round.applicantUserId === input.toUserId || duty.application.applicantUserId === input.toUserId) {
+        throw new ForbiddenException("不能将审批委托给单据申请人本人");
+      }
+      if (await isSuperAdminUser(tx, input.toUserId)) {
+        throw new ForbiddenException("技术管理员不能作为业务审批接收人，请重新选择");
+      }
       const delegation = await tx.approvalDelegation.create({data: {fromUserId, toUserId: input.toUserId, startsAt, endsAt, ...scope}});
       await this.notifications?.queueInTransaction(tx, duty.round, duty.application.projectId, duty.application.code);
       await this.audit.record(tx, {actorUserId: fromUserId, action: "approval.delegation.create", businessType: "approval_delegation", businessId: delegation.id,

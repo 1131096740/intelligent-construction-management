@@ -4652,7 +4652,10 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
         fromUserId: "project-manager-1",
         toUserId: "agent-user-1",
         startsAt: expect.any(Date),
-        endsAt: expect.any(Date)
+        endsAt: expect.any(Date),
+        actionKey: "settlement.approve",
+        resourceType: "settlement",
+        resourceId: "settlement-1"
       }
     });
   });

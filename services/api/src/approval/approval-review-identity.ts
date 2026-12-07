@@ -1,3 +1,4 @@
+import { ForbiddenException } from "@nestjs/common";
 import type { RoleKey } from "@jiangkong/shared-domain";
 
 export interface FrozenApprovalAssignment {
@@ -55,6 +56,12 @@ export function resolveApprovalReviewIdentity(input: {
 }): ApprovalReviewIdentity | null {
   const pendingRoles = pendingRoleKeys(input.node);
   if (!pendingRoles.length) return null;
+  if (
+    input.actorRoleKeys.includes("super_admin") ||
+    Boolean(input.actorRoleScopes?.globalRoleKeys.includes("super_admin"))
+  ) {
+    return null;
+  }
 
   const directRole = directFrozenRole(
     input.node,
@@ -124,15 +131,53 @@ export function frozenCandidateUserIds(node: FrozenApprovalNode): string[] {
   return Array.from(new Set([...selected, ...union, ...Object.values(byRole).flat()]));
 }
 
+export async function isSuperAdminUser(tx: unknown, userId: string): Promise<boolean> {
+  const client = tx as {
+    userPosition?: {
+      findMany?: (input: unknown) => Promise<Array<{ positionId?: unknown }>>;
+    };
+    position?: {
+      findMany?: (input: unknown) => Promise<Array<{ id?: unknown; key?: unknown }>>;
+    };
+  };
+  if (
+    typeof client.userPosition?.findMany !== "function" ||
+    typeof client.position?.findMany !== "function"
+  ) {
+    return false;
+  }
+  const assignments = await client.userPosition.findMany({
+    where: { userId, projectId: null },
+    select: { positionId: true }
+  });
+  const positionIds = Array.from(
+    new Set(
+      (assignments ?? [])
+        .map((row) => row?.positionId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    )
+  );
+  if (!positionIds.length) return false;
+  const positions = await client.position.findMany({
+    where: { id: { in: positionIds } },
+    select: { id: true, key: true }
+  });
+  return (positions ?? []).some((position) => position?.key === "super_admin");
+}
+
 export async function assertActiveApprovalRecipient(
   tx: unknown,
   userId: string
 ): Promise<void> {
   const userClient = (tx as { user?: { findUnique(input: unknown): Promise<{ isActive: boolean } | null> } }).user;
-  if (!userClient) return;
-  const recipient = await userClient.findUnique({ where: { id: userId }, select: { isActive: true } });
-  if (!recipient?.isActive) {
-    throw new Error("审批接收人不存在或已停用，请重新选择");
+  if (userClient) {
+    const recipient = await userClient.findUnique({ where: { id: userId }, select: { isActive: true } });
+    if (!recipient?.isActive) {
+      throw new Error("审批接收人不存在或已停用，请重新选择");
+    }
+  }
+  if (await isSuperAdminUser(tx, userId)) {
+    throw new ForbiddenException("技术管理员不能作为业务审批接收人，请重新选择");
   }
 }
 

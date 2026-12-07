@@ -34,8 +34,9 @@ export async function loadPrincipalReturnDelegationDuty(tx: Tx, actorId: string,
   if (!review || (direct && review.identity.viaAssignment) || (!direct && application.createdByUserId === actorId && review.identity.viaAssignment)) {
     throw new ForbiddenException("当前账号无权办理此本金归还职责");
   }
-  return {
+    return {
     applicationId: application.id,
+    createdByUserId: application.createdByUserId,
     label: `${application.contributorName} · ${typeof node.name === "string" ? node.name : "本金归还审批"}`,
     actionKey: PRINCIPAL_RETURN_REVIEW_ACTION,
     resourceType: PRINCIPAL_RETURN_BUSINESS_TYPE,
@@ -80,8 +81,9 @@ export async function createPrincipalReturnDelegation(prisma: PrismaService, aud
     if (!duty) throw new ForbiddenException("归还审批职责不存在");
     const target = await tx.user.findUnique({ where: { id: toUserId }, select: { isActive: true } });
     if (!target?.isActive) throw new BadRequestException("委托接收人不存在或已停用");
+    if (duty.createdByUserId === toUserId) throw new ForbiddenException("不能将审批委托给单据申请人本人");
     const targetRoles = await currentFundCompanyRoles(tx, toUserId);
-    if (targetRoles.length === 1 && targetRoles[0] === "super_admin") throw new BadRequestException("技术管理员不能办理业务审批");
+    if (targetRoles.includes("super_admin")) throw new BadRequestException("技术管理员不能办理业务审批");
     const row = await tx.approvalDelegation.create({ data: {
       fromUserId: actorId, toUserId, startsAt, endsAt,
       actionKey: duty.actionKey, resourceType: duty.resourceType, resourceId,

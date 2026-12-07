@@ -1,6 +1,7 @@
 import {activeApprovalNodeIndexes, isParallelApprovalRound} from "./parallel-approval-protocol";
 import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
+import { isSuperAdminUser } from "./approval-review-identity";
 import { loadEffectiveProjectApprovalAssignments } from "./project-approval-assignments";
 
 export const SPOT_APPROVAL_DUTY_RESOURCE = "spot_procurement_approval_duty";
@@ -10,6 +11,7 @@ export const spotApprovalDutyId = (instanceId: string, nodeIndex: number) => `${
 export async function delegatedSpotApprovalIdentity(tx: Prisma.TransactionClient, input: {
   instanceId: string; nodeIndex: number; actorUserId: string; projectId: string; pendingRoleKeys: RoleKey[];
 }) {
+  if (await isSuperAdminUser(tx, input.actorUserId)) return null;
   const mandates = await activeSpotDutyMandates(tx, input.instanceId, input.nodeIndex, input.actorUserId);
   for (const mandate of mandates ?? []) {
     const roles = await loadEffectiveProjectApprovalAssignments(tx, input.projectId, input.pendingRoleKeys, mandate.fromUserId);
@@ -29,6 +31,11 @@ export async function activeSpotDutyMandates(tx: Prisma.TransactionClient, insta
       AND d."startsAt" <= ${now} AND d."endsAt" > ${now}
       AND d."actionKey" = 'spot_procurement.approve' AND d."resourceType" = ${SPOT_APPROVAL_DUTY_RESOURCE}
       AND d."resourceId" = ${spotApprovalDutyId(instanceId, nodeIndex)}
+      AND NOT EXISTS (
+        SELECT 1 FROM "UserPosition" up
+        INNER JOIN "Position" p ON p."id" = up."positionId"
+        WHERE up."userId" = d."toUserId" AND up."projectId" IS NULL AND p."key" = 'super_admin'
+      )
     ORDER BY d."createdAt", d."id" FOR SHARE OF d, original, actual
   `);
 }
