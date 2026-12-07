@@ -28,6 +28,7 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
   let baseUrl: string;
   let token: string;
   let reviewerToken: string;
+  let deputyGeneralManagerToken: string;
   let generalManagerToken: string;
   let accountPassword: string;
   let browserSession: unknown;
@@ -88,13 +89,19 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
     expect(reviewerLogin.status).toBe(201);
     const reviewerSession = await reviewerLogin.json();
     reviewerToken = (reviewerSession as { tokens: { accessToken: string } }).tokens.accessToken;
+    const deputyGeneralManager = await db.user.create({ data: { name: "资金验收副总经理", phone: `dgm-${suffix}`, passwordHash: await hash(password, 4), mustChangePassword: false } });
+    const dgmRole = await db.position.upsert({ where: { key: "deputy_general_manager" }, create: { key: "deputy_general_manager", name: "副总经理" }, update: {} });
+    await db.userPosition.create({ data: { userId: deputyGeneralManager.id, positionId: dgmRole.id } });
+    const dgmLogin = await fetch(`${baseUrl}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: deputyGeneralManager.phone, password }) });
+    expect(dgmLogin.status).toBe(201);
+    deputyGeneralManagerToken = ((await dgmLogin.json()) as { tokens: { accessToken: string } }).tokens.accessToken;
     const generalManager = await db.user.create({ data: { name: "资金验收总经理", phone: `gm-${suffix}`, passwordHash: await hash(password, 4), mustChangePassword: false } });
     const gmRole = await db.position.upsert({ where: { key: "general_manager" }, create: { key: "general_manager", name: "总经理" }, update: {} });
     await db.userPosition.create({ data: { userId: generalManager.id, positionId: gmRole.id } });
     const gmLogin = await fetch(`${baseUrl}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: generalManager.phone, password }) });
     expect(gmLogin.status).toBe(201);
     generalManagerToken = ((await gmLogin.json()) as { tokens: { accessToken: string } }).tokens.accessToken;
-    for (const accessToken of [reviewerToken, generalManagerToken]) {
+    for (const accessToken of [reviewerToken, deputyGeneralManagerToken, generalManagerToken]) {
       const form = new FormData();
       form.append("file", new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")], { type: "image/png" }), "synthetic-signature.png");
       expect((await fetch(`${baseUrl}/me/signature/canvas`, { method: "POST", headers: { authorization: `Bearer ${accessToken}` }, body: form })).status).toBe(201);
@@ -221,9 +228,10 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       approvedRoleKey: "finance_director",
       metadata: { selfReview: true, selfReviewReason }
     });
+    await request(reviewPath, "POST", approve, deputyGeneralManagerToken);
     await request(reviewPath, "POST", approve, generalManagerToken);
     await verifyApprovedPdf({ db, baseUrl, token: reviewerToken, password: accountPassword,
-      businessType: "fund_execution_case", businessId: created.caseId, roles: ["finance_director", "general_manager"], label: "资金执行-退回重提总经理或签" });
+      businessType: "fund_execution_case", businessId: created.caseId, roles: ["finance_director", "deputy_general_manager", "general_manager"], label: "资金执行-退回重提三方并签" });
   }, 60_000);
 
   (enabled && process.env.RUN_POL115_BROWSER === "1" ? it : it.skip)("桌面和手机从真实详情回读冻结提交记录", async () => {

@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { resolveApprovalReviewIdentity } from "../approval/approval-review-identity";
+import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
@@ -187,12 +188,18 @@ const FUND_EXECUTION_APPROVAL_NODES = [
     approvedRoleKeys: []
   },
   {
+    name: "副总经理",
+    mode: "any",
+    roleKeys: ["deputy_general_manager"],
+    approvedRoleKeys: []
+  },
+  {
     name: "董事长/总经理",
     mode: "any",
     roleKeys: ["chairman", "general_manager"],
     approvedRoleKeys: []
   }
-] as const;
+].map((node) => ({ ...node, protocolVersion: 1, executionMode: "parallel" }));
 
 @Injectable()
 export class FundExecutionService {
@@ -429,28 +436,18 @@ export class FundExecutionService {
         )
         .slice(0, 100)
         .map((row) => {
-          const nodes = Array.isArray(row.approvalFrozenNodes)
-            ? row.approvalFrozenNodes
-            : [];
-          const node =
-            row.approvalCurrentNodeIndex === null
-              ? null
-              : nodes[row.approvalCurrentNodeIndex];
           const reviewIdentity =
             row.status === "submitted" &&
             row.approvalStatus === "in_progress" &&
-            node &&
-            typeof node === "object" &&
-            !Array.isArray(node)
-              ? resolveApprovalReviewIdentity({
-                  node: node as Record<string, unknown>,
+            row.approvalCurrentNodeIndex !== null
+              ? resolveFundExecutionDuty(row.approvalFrozenNodes, row.approvalCurrentNodeIndex, {
                   actorUserId,
                   actorRoleKeys: actorRoles,
                   activeDelegators: activeDelegators.filter(
                     ({ resourceId }) =>
                       resourceId === null || resourceId === row.caseId
                   )
-                })
+                })?.identity ?? null
               : null;
           const isReversal = row.executionKind === "reversal";
           const returnedDraft =
@@ -571,25 +568,15 @@ export class FundExecutionService {
         where: { fundExecutionCaseId: row.internalCaseId },
         orderBy: [{ allocationLineNo: "asc" }, { axis: "asc" }]
       });
-      const nodes = Array.isArray(row.approvalFrozenNodes)
-        ? row.approvalFrozenNodes
-        : [];
-      const node =
-        row.approvalCurrentNodeIndex === null
-          ? null
-          : nodes[row.approvalCurrentNodeIndex];
       const reviewIdentity =
         row.status === "submitted" &&
         row.approvalStatus === "in_progress" &&
-        node &&
-        typeof node === "object" &&
-        !Array.isArray(node)
-          ? resolveApprovalReviewIdentity({
-              node: node as Record<string, unknown>,
+        row.approvalCurrentNodeIndex !== null
+          ? resolveFundExecutionDuty(row.approvalFrozenNodes, row.approvalCurrentNodeIndex, {
               actorUserId,
               actorRoleKeys: actorRoles,
               activeDelegators
-            })
+            })?.identity ?? null
           : null;
       const isReversal = row.executionKind === "reversal";
       return {
@@ -1064,8 +1051,10 @@ export class FundExecutionService {
         throw new ConflictException("审批状态已变化，请刷新后重试");
       }
       const nodes = jsonArray(instance.frozenNodes).map((node) => jsonObject(node));
-      const node = nodes[instance.currentNodeIndex];
-      if (!node) throw new ConflictException("当前审批节点不存在");
+      const parallel = isParallelApprovalRound(nodes);
+      if (!parallel && !nodes[instance.currentNodeIndex]) {
+        throw new ConflictException("当前审批节点不存在");
+      }
       const actorRoles = await this.globalRoleKeys(tx, actorUserId);
       const delegations = await this.activeDelegationsTo(
         tx,
@@ -1078,15 +1067,15 @@ export class FundExecutionService {
           roleKeys: await this.globalRoleKeys(tx, fromUserId)
         }))
       );
-      const identity = resolveApprovalReviewIdentity({
-        node,
+      const duty = resolveFundExecutionDuty(nodes, instance.currentNodeIndex, {
         actorUserId,
         actorRoleKeys: actorRoles,
         activeDelegators: delegatorRoles
       });
-      if (!identity) {
+      if (!duty) {
         throw new ForbiddenException("当前用户不能处理该资金执行审批节点");
       }
+      const { index, identity } = duty;
       if (input.action === "approve" && isRetiredWageOutflow(submitted)) {
         throw new GoneException(WAGE_OUTFLOW_RETIRED);
       }
@@ -1107,7 +1096,7 @@ export class FundExecutionService {
             representedUserId: identity.representedUserId,
             approvedRoleKey: identity.approvedRoleKey,
             metadata: {
-              fundExecutionApprovalStep: instance.currentNodeIndex + 1, ...selfReview.metadata
+              fundExecutionApprovalStep: index + 1, ...selfReview.metadata
             },
             comment
           }
@@ -1119,7 +1108,13 @@ export class FundExecutionService {
         noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId, true) ?? false;
         return { caseId, status: "returned_to_applicant" };
       }
-      const finalNode = instance.currentNodeIndex === nodes.length - 1;
+      if (parallel) {
+        nodes[index] = { ...nodes[index], approvedRoleKeys: [identity.approvedRoleKey] };
+      }
+      const nextNodeIndex = parallel
+        ? (activeApprovalNodeIndexes(nodes, index)[0] ?? nodes.length)
+        : index + 1;
+      const finalNode = nextNodeIndex === nodes.length;
       const signature = await snapshotApprovalSignature(tx, actorUserId, {
         required: true
       });
@@ -1132,7 +1127,7 @@ export class FundExecutionService {
           representedUserId: identity.representedUserId,
           approvedRoleKey: identity.approvedRoleKey,
           metadata: {
-            fundExecutionApprovalStep: instance.currentNodeIndex + 1, ...selfReview.metadata
+            fundExecutionApprovalStep: index + 1, ...selfReview.metadata
           },
           comment: input.comment?.trim() || null,
           signatureFileIdSnapshot: signature.fileId,
@@ -1144,12 +1139,11 @@ export class FundExecutionService {
         where: { id: instance.id },
         data: {
           status: finalNode ? "approved" : "in_progress",
-          currentNodeIndex: finalNode
-            ? instance.currentNodeIndex
-            : instance.currentNodeIndex + 1
+          currentNodeIndex: !parallel && finalNode ? index : nextNodeIndex,
+          ...(parallel ? { frozenNodes: nodes as Prisma.InputJsonValue } : {})
         }
       });
-      if (!finalNode) noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId) ?? false;
+      if (!parallel && !finalNode) noticeQueued = await this.approvalNotifications?.queue(tx, instance.id, actorUserId) ?? false;
       return { caseId, status: finalNode ? "approved" : "in_progress" };
     });
     if (noticeQueued) void this.approvalNotifications?.afterCommit();
@@ -1274,7 +1268,10 @@ export class FundExecutionService {
                   }
                 }),
                 tx.approvalActionLog.findMany({
-                  where: { approvalInstanceId: predecessor.approvalInstanceId! },
+                  where: {
+                    approvalInstanceId: predecessor.approvalInstanceId!,
+                    action: "approve"
+                  },
                   select: { actorUserId: true, representedUserId: true }
                 })
               ]);
@@ -2428,6 +2425,21 @@ function assertRevision(value: number) {
 
 function oppositeDirection(direction: "inflow" | "outflow") {
   return direction === "inflow" ? ("outflow" as const) : ("inflow" as const);
+}
+
+function resolveFundExecutionDuty(
+  nodes: unknown,
+  currentNodeIndex: number,
+  actor: Omit<Parameters<typeof resolveApprovalReviewIdentity>[0], "node">
+) {
+  if (!Array.isArray(nodes)) return null;
+  for (const index of activeApprovalNodeIndexes(nodes, currentNodeIndex)) {
+    const node = nodes[index];
+    if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+    const identity = resolveApprovalReviewIdentity({ ...actor, node });
+    if (identity) return { index, identity };
+  }
+  return null;
 }
 
 function jsonArray(value: Prisma.JsonValue): Prisma.JsonValue[] {
