@@ -95,18 +95,17 @@
         </t-table>
       </div>
     </div>
-    <t-drawer
-      v-if="selected"
-      :visible="true"
-      header="审核入职申请"
-      size="min(680px, 100vw)"
-      :footer="false"
-      :close-on-overlay-click="false"
-      :close-on-esc-keydown="!busy"
-      :close-btn="!busy"
+    <JgFullscreenActionPage
+      :visible="Boolean(selected)"
+      title="审核入职申请"
+      back-label="返回入职申请列表"
+      :busy="busy"
       @close="close"
     >
-      <div class="applications-content">
+      <div
+        v-if="selected"
+        class="applications-content jg-surface-panel"
+      >
         <h2>{{ selected.name }} · {{ selected.phone }}</h2>
         <t-alert
           v-if="selected.mustChangePassword"
@@ -203,7 +202,7 @@
           </t-button>
         </div>
       </div>
-    </t-drawer>
+    </JgFullscreenActionPage>
     <AccountCredentialDialog
       v-if="resetTarget"
       :id="resetTarget.id"
@@ -219,6 +218,7 @@ import ApprovalDocumentDownload from "../../../components/approval/ApprovalDocum
 import { computed, onMounted, ref, watch } from "vue";
 import { ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { DUAL_SCOPE_ORGANIZATION_ROLE_KEYS, GLOBAL_ORGANIZATION_ROLE_KEYS, fetchOrganizationManagementCapabilities, type OrganizationDirectory, type OrganizationManagementCapabilities } from "../../../api/organization.api";
 import { fetchEmployeeApplications, reviewEmployeeApplication, type EmployeeApplication, type EmployeeReview } from "../../../api/employee-onboarding.api";
 import { formatUnknownApiError } from "../../../api/error-message";

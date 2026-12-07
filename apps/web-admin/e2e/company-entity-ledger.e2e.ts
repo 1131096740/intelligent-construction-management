@@ -208,7 +208,7 @@ test("连续触发保存只创建一次主体", async ({ page }) => {
   await page.getByRole("button", { name: "新增我方公司", exact: true }).click();
   await page.getByPlaceholder("请填写公司名称", { exact: true }).fill(entityA.name);
   await page.getByPlaceholder("请填写统一社会信用代码", { exact: true }).fill(entityA.unifiedSocialCreditCode);
-  const save = page.locator(".t-drawer__footer").getByRole("button", { name: "保存" });
+  const save = page.locator(".jg-action-page__footer").getByRole("button", { name: "保存" });
   await save.evaluate((element: HTMLElement) => {
     element.click();
     element.click();

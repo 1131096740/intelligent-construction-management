@@ -1,15 +1,13 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="新增人员和账号"
-    size="medium"
-    :footer="false"
-    :close-btn="!submitting"
-    :close-on-esc-keydown="false"
-    :close-on-overlay-click="false"
+    title="新增人员和账号"
+    back-label="返回组织与人员管理"
+    :busy="submitting"
+    :close-on-esc="false"
     @close="requestClose"
   >
-    <div class="user-creation-drawer">
+    <div class="user-creation-drawer jg-surface-panel">
       <t-alert
         theme="info"
         title="人员创建后姓名固定为“待本人确认”，并获得所选初始岗位；首次登录时由本人填写真实姓名并强制改密。"
@@ -70,13 +68,14 @@
         </t-button>
       </div>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import { ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, reactive, ref, watch } from "vue";
 import {
   createOrganizationUser,

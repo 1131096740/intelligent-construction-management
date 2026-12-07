@@ -38,7 +38,7 @@ async function rosterFixture(page: Page) {
   await page.getByPlaceholder("全部可见项目").click();
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: project.name }).click();
   await page.getByRole("button", { name: "调入人员", exact: true }).click();
-  const drawer = page.locator(".t-drawer__content-wrapper");
+  const drawer = page.locator(".jg-fullscreen-page");
   await drawer.locator('[data-field="userId"]').click();
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: person.phone }).click();
   await drawer.locator('[data-field="reason"] input').fill("合成人员安排");
@@ -69,7 +69,7 @@ test("停用无部门人员只提交启停变更，保留未分配部门事实",
   });
   await page.goto("/组织权限");
   await page.getByRole("button", { name: "部门 / 停用", exact: true }).click();
-  const drawer = page.locator(".t-drawer__content-wrapper");
+  const drawer = page.locator(".jg-fullscreen-page");
   await drawer.locator('[data-field="isActive"]').click();
   await page.locator(".t-select__dropdown:visible .t-select-option").getByText("否", { exact: true }).click();
   await drawer.locator('input[type="password"]').fill("Synthetic-Current-Only-01");
@@ -224,7 +224,7 @@ test("入职审核明确选择项目财务岗位，不提交全公司财务授�
   });
   await page.goto("/组织权限");
   await page.getByRole("button", { name: "审核申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer__content-wrapper");
+  const drawer = page.locator(".jg-fullscreen-page");
   for (const [field, label] of [["departmentId", "合成综合部"], ["initialRoleKey", "财务经办"],
     ["initialRoleScope", "指定项目岗位"], ["projectId", "合成人事项目"]]) {
     await drawer.locator(`[data-field="${field}"]`).click();
@@ -293,7 +293,7 @@ async function personnelFixture(page: Page, periods: Array<Record<string, unknow
   });
   await page.goto("/员工管理");
   await page.locator("tr, article.employee-card, article.application-card, article.roster-card").filter({ hasText: person.phone }).getByRole("button", { name: "员工详情", exact: true }).click();
-  return { drawer: page.locator(".t-drawer__content-wrapper"), state };
+  return { drawer: page.locator(".jg-fullscreen-page"), state };
 }
 
 test("员工详情保留未知任职，编辑预览内容后必须重新预览", async ({ page }) => {

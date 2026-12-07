@@ -7,7 +7,9 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../../ap
 import { clearPendingPersonnel, loadPendingPersonnel, savePendingPersonnel } from "../personnel-pending";
 import { previewPersonnelWithCapability, applyPersonnelWithCapability } from "../personnel-authorized-actions";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { formatBeijingDate } from "../../../lib/date-display";
 import { OrganizationApiError, fetchEmploymentHistory,
   fetchPersonnelResult, type EmploymentHistory, type OrganizationDirectory,
   type OrganizationDirectoryUser, type OrganizationManagementCapabilities, type PersonnelCommand, type PersonnelPreview } from "../../../api/organization.api";
@@ -240,18 +242,15 @@ async function repreviewPending() {
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="员工详情"
-    size="min(760px, 100vw)"
-    :footer="false"
-    destroy-on-close
-    :close-btn="phase !== 'submitting'"
-    :close-on-esc-keydown="phase !== 'submitting'"
-    :close-on-overlay-click="false"
+    title="员工详情"
+    back-label="返回组织与人员管理"
+    :busy="phase === 'submitting'"
+    wide
     @close="close"
   >
-    <div class="personnel-details">
+    <div class="personnel-details jg-surface-panel">
       <h2>{{ user.name }} · {{ user.phone }}</h2>
       <t-alert
         theme="info"
@@ -526,7 +525,7 @@ async function repreviewPending() {
           v-for="change in history.changes"
           :key="change.id"
         >
-          {{ actionLabels[change.action] || '人员调整' }} · {{ change.createdAt.slice(0, 10) }} · {{ change.reason }}
+          {{ actionLabels[change.action] || '人员调整' }} · {{ formatBeijingDate(change.createdAt) }} · {{ change.reason }}
         </p>
       </section>
       <t-button
@@ -537,11 +536,12 @@ async function repreviewPending() {
         {{ uncertain ? '关闭并保留待核实办理' : '关闭' }}
       </t-button>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
 .personnel-details, .personnel-details label, .arrangement, .history { display: grid; min-width: 0; gap: var(--jg-space-md); }
+.personnel-details { padding: var(--jg-space-xl); }
 .actions { display: flex; gap: var(--jg-space-sm); flex-wrap: wrap; }
 .arrangement { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); }
 h2, h3, p { margin: 0; overflow-wrap: anywhere; }

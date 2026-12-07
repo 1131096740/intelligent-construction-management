@@ -21,6 +21,7 @@ import {
   fetchActiveCompanyEntities,
   type CompanyEntityModel
 } from "../../../api/company-entity.api";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 
@@ -655,16 +656,15 @@ function errorMessage(error: unknown, fallback: string) {
       </t-table>
     </t-loading>
 
-    <t-drawer
+    <JgFullscreenActionPage
       :visible="recordVisible"
-      header="登记施工企业与我方已签线下合同"
-      size="min(680px, 100vw)"
-      :close-btn="!recordBusy"
-      :close-on-esc-keydown="!recordBusy"
-      :close-on-overlay-click="false"
+      title="登记施工企业与我方已签线下合同"
+      subtitle="这里只登记双方已经线下签完的正式文件，不发起我方审批、用章、结算或付款。"
+      back-label="返回线下合同"
+      :busy="recordBusy"
       @update:visible="handleRecordVisibleChange"
     >
-      <div class="affiliate-company-contract__form">
+      <div class="affiliate-company-contract__form jg-surface-panel">
         <t-alert
           theme="warning"
           message="这里只登记双方已经线下签完的正式文件，不发起我方审批、用章、结算或付款。"
@@ -743,7 +743,7 @@ function errorMessage(error: unknown, fallback: string) {
           登记并冻结文件
         </t-button>
       </template>
-    </t-drawer>
+    </JgFullscreenActionPage>
 
     <SensitiveActionDialog
       v-if="confirmArmed && selectedConfirmActionEnabled('confirm')"

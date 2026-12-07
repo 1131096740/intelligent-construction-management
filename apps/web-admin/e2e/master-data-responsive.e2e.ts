@@ -139,7 +139,7 @@ async function login(page: Page) {
 }
 
 async function expectDrawerSettled(page: Page) {
-  const drawer = page.locator(".t-drawer__content-wrapper:visible").last();
+  const drawer = page.locator(".jg-fullscreen-page:visible").last();
   await expect(drawer).toBeVisible();
   await expect.poll(async () => drawer.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -187,7 +187,7 @@ test("主数据台账和员工目录在六档桌面窗口中保持局部滚动",
   await expectNoDocumentHorizontalOverflow(page);
   await expectNoNestedHorizontalScrollers(page);
   await page.screenshot({ path: path.join(screenshotDir, "organization-user-drawer-900x768.png"), fullPage: true });
-  await page.locator(".t-drawer__close-btn:visible").click();
+  await page.locator(".jg-fullscreen-page:visible").getByRole("button", { name: /返回组织与人员管理/ }).click();
   await expect(initialPasswordPolicyAlert).toBeHidden();
 
   await expect(page.getByText("固定岗位字典（只读）", { exact: true })).toBeVisible();

@@ -11,7 +11,7 @@ test("综合部从我方公司台账新增修改启停，桌面手机保留历�
   const code = testInfo.project.name === "desktop" ? "91530100MA6K000013" : "91530100MA6K000026";
   await page.goto("/我方公司主体");
   await page.getByRole("button", { name: "新增我方公司", exact: true }).click();
-  const drawer = page.locator(".t-drawer:visible");
+  const drawer = page.locator(".jg-fullscreen-page:visible");
   await drawer.getByPlaceholder("请填写公司名称", { exact: true }).fill(name);
   await drawer.getByPlaceholder("请填写统一社会信用代码", { exact: true }).fill(code);
   await drawer.getByPlaceholder("请填写注册地址", { exact: true }).fill("本机合成地址");
@@ -38,7 +38,7 @@ test("综合部从我方公司台账新增修改启停，桌面手机保留历�
   await page.reload();
   await expect(row).toContainText(`${name}更名`);
   await row.getByRole("button", { name: "查看历史", exact: true }).click();
-  await expect(page.locator(".t-drawer:visible").getByText("主体历史", { exact: true })).toBeVisible();
+  await expect(page.locator(".jg-fullscreen-page:visible").getByText("主体历史", { exact: true })).toBeVisible();
   const result = await request.get(`${api}/company-entities/${id}/history`, { headers: { authorization: `Bearer ${session.tokens.accessToken}` } });
   expect(result.status()).toBe(200);
   expect((await result.json()).versions).toEqual([

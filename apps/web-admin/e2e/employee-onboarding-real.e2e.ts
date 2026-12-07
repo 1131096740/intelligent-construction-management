@@ -26,7 +26,7 @@ test("真实注册、董事长批准、本人登录与管理员重置密码", as
     await manager.goto("http://127.0.0.1:5199/组织权限");
     const row = manager.locator("tr, article.employee-card, article.application-card, article.roster-card").filter({ hasText: phone });
     await row.getByRole("button", { name: "审核申请", exact: true }).click();
-    const drawer = manager.locator(".t-drawer__content-wrapper");
+    const drawer = manager.locator(".jg-fullscreen-page");
     await drawer.locator('[data-field="departmentId"]').click();
     const departmentOption = manager.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: "入职浏览器验收部门" });
     await expect(departmentOption).toHaveCount(1);

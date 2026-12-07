@@ -1,15 +1,14 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="批量预览撤岗"
-    size="large"
-    :footer="false"
-    :close-btn="!previewing"
-    :close-on-esc-keydown="false"
-    :close-on-overlay-click="false"
+    title="批量预览撤岗"
+    back-label="返回组织与人员管理"
+    :busy="previewing"
+    :close-on-esc="false"
+    wide
     @close="requestClose"
   >
-    <div class="batch-drawer">
+    <div class="batch-drawer jg-surface-panel">
       <t-alert
         theme="info"
         title="这里只累计模拟 2 至 20 个正常岗位的撤销影响，不会执行任何岗位变更。"
@@ -151,11 +150,13 @@
         </section>
       </template>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { formatUnknownApiError } from "../../../api/error-message";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import {
   previewOrganizationRoleRemovalBatch,
   type OrganizationDirectory,
@@ -249,8 +250,10 @@ async function previewBatch() {
     preview.value = normalizeOrganizationRoleRemovalBatchPreview(result, targets);
   } catch (error) {
     if (requestId !== previewRequestId) return;
-    previewMessage.value =
-      error instanceof Error ? error.message : "读取批量岗位撤销影响失败，请稍后重试。";
+    previewMessage.value = formatUnknownApiError(
+      error,
+      "读取批量岗位撤销影响失败，请稍后重试。"
+    );
   } finally {
     if (requestId === previewRequestId) previewing.value = false;
   }

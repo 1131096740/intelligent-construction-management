@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ORGANIZATION_DEPARTMENT_ENTRY_DEFINITION, ORGANIZATION_USER_ENTRY_DEFINITION, type BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, reactive, ref } from "vue";
 import {
   createOrganizationDepartment, updateOrganizationDepartment, updateOrganizationUser,
@@ -118,17 +119,15 @@ async function updateOrganizationUserWithCapability(id: string, body: Parameters
 </script>
 
 <template>
-  <t-drawer
-    visible
-    :header="user ? `调整人员：${user.name}` : department ? '调整部门' : '新增部门'"
-    size="medium"
-    :footer="false"
-    :close-btn="!saving"
-    :close-on-esc-keydown="false"
-    :close-on-overlay-click="false"
+  <JgFullscreenActionPage
+    :visible="true"
+    :title="user ? `调整人员：${user.name}` : department ? '调整部门' : '新增部门'"
+    back-label="返回组织与人员管理"
+    :busy="saving"
+    :close-on-esc="false"
     @close="!saving && emit('close')"
   >
-    <div class="organization-details">
+    <div class="organization-details jg-surface-panel">
       <t-alert
         v-if="message"
         theme="error"
@@ -174,7 +173,7 @@ async function updateOrganizationUserWithCapability(id: string, body: Parameters
         </t-button>
       </div>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>

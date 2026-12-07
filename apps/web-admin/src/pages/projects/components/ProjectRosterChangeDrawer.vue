@@ -5,6 +5,7 @@ import { useAuthStore } from "../../../auth/auth.store";
 import { clearPendingPersonnel, loadPendingRoster, savePendingRoster, type PendingRosterChange } from "../../organization/personnel-pending";
 import { previewRosterWithCapability, applyRosterWithCapability } from "../../organization/personnel-authorized-actions";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { OrganizationApiError, fetchPersonnelResult,
   type ProjectRosterChange, type ProjectRosterChangePreview,
@@ -181,18 +182,14 @@ async function repreviewPending() {
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    :header="actionLabel"
-    size="min(760px, 100vw)"
-    :footer="false"
-    destroy-on-close
-    :close-btn="phase !== 'submitting'"
-    :close-on-overlay-click="false"
-    :close-on-esc-keydown="phase !== 'submitting'"
+    :title="actionLabel"
+    back-label="返回项目名册"
+    :busy="phase === 'submitting'"
     @close="requestClose"
   >
-    <div class="roster-change">
+    <div class="roster-change jg-surface-panel">
       <t-alert
         theme="info"
         :title="`当前项目：${uncertainChange?.projectName ?? projectName}`"
@@ -299,10 +296,11 @@ async function repreviewPending() {
         取消
       </t-button>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
 .roster-change, .password-field { display: grid; gap: var(--jg-space-md); min-width: 0; }
+.roster-change { padding: var(--jg-space-xl); }
 .roster-change p { margin: 0; line-height: 1.6; color: var(--jg-color-text-secondary); }
 </style>

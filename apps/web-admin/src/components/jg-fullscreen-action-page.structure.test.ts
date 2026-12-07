@@ -35,8 +35,25 @@ describe("Issue #487 P1 full-screen action pages replace core business drawers",
       "components/ContractBankVerificationPanel.vue",
       "components/ContractTemplateUsagePreviewDrawer.vue"
     ];
+    const p2Files = [
+      "pages/projects/components/AffiliateBusinessLedgerPanel.vue",
+      "pages/projects/components/AffiliateCompanyContractPanel.vue",
+      "pages/projects/components/ConstructionEnterprisePaidDrawer.vue",
+      "pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue",
+      "pages/projects/components/ProjectRosterChangeDrawer.vue",
+      "pages/wage/WageStatementWorkbenchPage.vue",
+      "pages/company-entities/components/CompanyEntityFormDrawer.vue",
+      "pages/company-entities/components/CompanyEntityHistoryDrawer.vue",
+      "pages/organization/components/PersonnelDetailsDrawer.vue",
+      "pages/organization/components/EmployeeApplicationsCard.vue",
+      "pages/organization/components/OrganizationUserCreationDrawer.vue",
+      "pages/organization/components/OrganizationBatchRoleRemovalDrawer.vue",
+      "pages/organization/components/OrganizationDetailsDrawer.vue",
+      "pages/organization/components/OrganizationRoleRemovalDrawer.vue",
+      "pages/organization/components/OrganizationRoleAdditionDrawer.vue"
+    ];
 
-    for (const file of p1Files) {
+    for (const file of [...p1Files, ...p2Files]) {
       const source = readSource(file);
       expect(source, file).not.toMatch(/<t-drawer\b/i);
       expect(source, file).not.toMatch(/<Drawer\b/);

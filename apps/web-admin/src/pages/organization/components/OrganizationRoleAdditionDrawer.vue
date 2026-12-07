@@ -1,15 +1,14 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="新增岗位"
-    size="large"
-    :footer="false"
-    :close-btn="!busy"
-    :close-on-esc-keydown="false"
-    :close-on-overlay-click="false"
+    title="新增岗位"
+    back-label="返回组织与人员管理"
+    :busy="busy"
+    :close-on-esc="false"
+    wide
     @close="requestClose"
   >
-    <div class="addition-drawer">
+    <div class="addition-drawer jg-surface-panel">
       <t-alert
         theme="info"
         :title="user ? `当前人员：${user.name}。当前仅支持逐条新增。` : '未读取待新增岗位人员。'"
@@ -165,13 +164,14 @@
         />
       </section>
     </div>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
 import { ORGANIZATION_ROLE_ENTRY_DEFINITION, type BusinessEntryDraftPayload, type RoleKey } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, ref, watch } from "vue";
 import {
   applyOrganizationRoleAddition,

@@ -171,7 +171,7 @@ test("岗位新增手动预览后原样提交快照与密码并双刷新", async
   const passwordInput = page.locator('input[placeholder="请输入当前登录密码"]:visible');
   await passwordInput.fill("  current password  ");
   await page.getByRole("button", { name: "确认新增该岗位" }).click();
-  await expect(page.locator(".t-drawer__header:visible")).toHaveCount(0);
+  await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
 
   expect(previewBodies).toEqual([
     {

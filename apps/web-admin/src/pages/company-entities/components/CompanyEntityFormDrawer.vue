@@ -1,13 +1,12 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="visible"
-    :header="entity ? '修改我方公司主体' : '新增我方公司主体'"
-    size="medium"
-    :close-on-overlay-click="false"
-    :close-on-esc-keydown="false"
-    :close-btn="!saving"
+    :title="entity ? '修改我方公司主体' : '新增我方公司主体'"
+    back-label="返回我方公司主体"
+    :busy="saving"
+    :close-on-esc="false"
   >
-    <div class="entity-form">
+    <div class="entity-form jg-surface-panel">
       <BusinessEntryForm
         v-if="definition"
         v-model="draft"
@@ -25,7 +24,7 @@
       <t-button variant="outline" :disabled="saving" @click="visible = false">取消</t-button>
       <t-button theme="primary" :loading="saving" :disabled="!definition" @click="save">保存</t-button>
     </template>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
@@ -41,6 +40,7 @@ import {
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 
 const props = defineProps<{ modelValue: boolean; entity: CompanyEntityModel | null }>();
 const emit = defineEmits<{ "update:modelValue": [value: boolean]; saved: [warning: string | null] }>();
@@ -112,5 +112,5 @@ async function saveCompanyUpdate(id: string, body: CompanyEntityFactsPayload & {
 </script>
 
 <style scoped>
-.entity-form { display: grid; gap: var(--jg-space-md); font-size: var(--jg-font-size-body); }
+.entity-form { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-xl); font-size: var(--jg-font-size-body); }
 </style>

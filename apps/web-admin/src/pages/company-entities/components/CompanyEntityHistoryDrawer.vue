@@ -1,64 +1,67 @@
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="visible"
-    header="主体历史"
-    size="680px"
+    title="主体历史"
+    subtitle="不可覆盖的主体版本记录。"
+    back-label="返回我方公司主体"
   >
-    <BusinessFeedback
-      v-if="loading"
-      state="loading"
-      title="正在加载历史"
-      description="正在读取不可覆盖的主体版本。"
-    />
-    <BusinessFeedback
-      v-else-if="errorMessage"
-      state="error"
-      title="历史加载失败"
-      :description="errorMessage"
-      action-label="重试"
-      @action="load"
-    />
-    <div
-      v-else-if="historyItems.length > 0"
-      class="history-list"
-    >
-      <article
-        v-for="item in historyItems"
-        :key="item.id"
-        class="history-item"
+    <section class="jg-surface-panel company-entity-history-panel">
+      <BusinessFeedback
+        v-if="loading"
+        state="loading"
+        title="正在加载历史"
+        description="正在读取不可覆盖的主体版本。"
+      />
+      <BusinessFeedback
+        v-else-if="errorMessage"
+        state="error"
+        title="历史加载失败"
+        :description="errorMessage"
+        action-label="重试"
+        @action="load"
+      />
+      <div
+        v-else-if="historyItems.length > 0"
+        class="history-list"
       >
-        <header>
-          <div>
-            <strong>v{{ item.versionNo }} · {{ item.actionLabel }}</strong>
-            <span>{{ item.createdAtLabel }}</span>
-          </div>
-          <t-tag :theme="item.isActive ? 'success' : 'default'">
-            {{ item.isActive ? "启用" : "停用" }}
-          </t-tag>
-        </header>
-        <p>{{ item.actorName }} · {{ item.roleLabel }}</p>
-        <dl>
-          <template
-            v-for="change in item.changes"
-            :key="change.label"
-          >
-            <dt>{{ change.label }}</dt>
-            <dd>{{ change.before }} → {{ change.after }}</dd>
-          </template>
-        </dl>
-        <span
-          v-if="item.changes.length === 0"
-          class="no-change"
-        >本版本为历史起点</span>
-      </article>
-    </div>
-    <BusinessFeedback
-      v-else
-      state="info"
-      title="暂无历史版本"
-      description="当前主体尚未形成可展示的历史记录。"
-    />
-  </t-drawer>
+        <article
+          v-for="item in historyItems"
+          :key="item.id"
+          class="history-item"
+        >
+          <header>
+            <div>
+              <strong>v{{ item.versionNo }} · {{ item.actionLabel }}</strong>
+              <span>{{ item.createdAtLabel }}</span>
+            </div>
+            <t-tag :theme="item.isActive ? 'success' : 'default'">
+              {{ item.isActive ? "启用" : "停用" }}
+            </t-tag>
+          </header>
+          <p>{{ item.actorName }} · {{ item.roleLabel }}</p>
+          <dl>
+            <template
+              v-for="change in item.changes"
+              :key="change.label"
+            >
+              <dt>{{ change.label }}</dt>
+              <dd>{{ change.before }} → {{ change.after }}</dd>
+            </template>
+          </dl>
+          <span
+            v-if="item.changes.length === 0"
+            class="no-change"
+          >本版本为历史起点</span>
+        </article>
+      </div>
+      <BusinessFeedback
+        v-else
+        state="info"
+        title="暂无历史版本"
+        description="当前主体尚未形成可展示的历史记录。"
+      />
+    </section>
+  </JgFullscreenActionPage>
 </template>
 
 <script setup lang="ts">
@@ -67,7 +70,10 @@ import {
   fetchCompanyEntityHistory,
   type CompanyEntityVersionModel
 } from "../../../api/company-entity.api";
+import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import { formatBeijingDateTime } from "../../../lib/date-display";
 import {
   companyEntityActionLabel,
   companyEntityFieldChanges,
@@ -121,7 +127,7 @@ async function load() {
     versions.value = [...result.versions].sort((a, b) => b.versionNo - a.versionNo);
   } catch (error) {
     if (!requestGate.isCurrent(token, props.modelValue ? props.entityId ?? "" : "")) return;
-    errorMessage.value = error instanceof Error ? error.message : "加载主体历史失败";
+    errorMessage.value = formatUnknownApiError(error, "加载主体历史失败");
   } finally {
     if (requestGate.isCurrent(token, props.modelValue ? props.entityId ?? "" : "")) {
       loading.value = false;
@@ -130,12 +136,15 @@ async function load() {
 }
 
 function formatDateTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "时间已留痕" : date.toLocaleString("zh-CN", { hour12: false });
+  return formatBeijingDateTime(value, { seconds: true, emptyText: "时间已留痕" });
 }
 </script>
 
 <style scoped>
+.company-entity-history-panel {
+  padding: var(--jg-space-xl);
+}
+
 .history-list,
 .history-item {
   display: grid;

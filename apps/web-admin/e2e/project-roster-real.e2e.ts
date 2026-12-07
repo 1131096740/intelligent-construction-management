@@ -13,7 +13,7 @@ test("按项目调入和调出普通员工", async ({ page }) => {
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: process.env.ROSTER_PROJECT_NAME! }).click();
   await expect(page.getByText("暂无可查看的项目人员", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "调入人员", exact: true }).click();
-  const drawer = page.locator(".t-drawer__content-wrapper");
+  const drawer = page.locator(".jg-fullscreen-page");
   await drawer.locator('[data-field="userId"]').click();
   await page.locator(".t-select__dropdown:visible .t-select-option").filter({ hasText: process.env.ROSTER_EMPLOYEE_PHONE! }).click();
   await drawer.locator('[data-field="reason"] input').fill("安排至该项目工作");
