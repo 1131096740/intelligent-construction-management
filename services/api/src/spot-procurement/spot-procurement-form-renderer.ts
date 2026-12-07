@@ -10,8 +10,7 @@ import { approvalPdfRoleLabel } from "../approval/approval-pdf-labels";
 import { formatChineseUppercaseMoney } from "../contract-document/contract-docx-renderer";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 
-export const SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY =
-  "spot_procurement_approval_original_v1";
+export { SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY } from "./spot-procurement-form.constants";
 
 export type ApprovalSignature = {
   name: string | null;
