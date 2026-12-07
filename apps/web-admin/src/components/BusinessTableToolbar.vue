@@ -65,7 +65,7 @@ withDefaults(defineProps<{
 
 .business-table-toolbar__embedded-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--jg-space-sm) var(--jg-space-md);
@@ -75,7 +75,7 @@ withDefaults(defineProps<{
   flex: 1 1 520px;
   margin-top: 0;
   gap: var(--jg-space-sm);
-  align-items: center;
+  align-items: flex-end;
 }
 
 .business-table-toolbar__header {

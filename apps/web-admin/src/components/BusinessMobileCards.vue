@@ -51,6 +51,10 @@ const emit = defineEmits<{ open: [id: string] }>();
           {{ item.status }}
         </t-tag>
       </div>
+      <strong
+        v-if="item.amount"
+        class="business-mobile-card__amount"
+      >{{ item.amount }}</strong>
       <p
         v-if="item.code"
         class="business-mobile-card__code"
@@ -69,10 +73,6 @@ const emit = defineEmits<{ open: [id: string] }>();
         </div>
       </dl>
       <footer>
-        <strong
-          v-if="item.amount"
-          class="business-mobile-card__amount"
-        >{{ item.amount }}</strong>
         <slot
           name="actions"
           :item="item"
@@ -104,7 +104,7 @@ const emit = defineEmits<{ open: [id: string] }>();
   dd { margin: 0; overflow-wrap: anywhere; }
   footer { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
   .business-mobile-card__code { font-family: var(--jg-font-family-mono); font-variant-numeric: tabular-nums; }
-  .business-mobile-card__amount { margin-right: auto; font-size: var(--jg-font-size-section-title); color: var(--jg-color-text-primary); font-variant-numeric: tabular-nums; }
+  .business-mobile-card__amount { display: block; margin-top: var(--jg-space-sm); font-size: var(--jg-font-size-summary-value); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-brand); font-variant-numeric: tabular-nums; line-height: var(--jg-line-height-tight); }
   .business-mobile-card__action { min-height: 44px; }
 }
 </style>
