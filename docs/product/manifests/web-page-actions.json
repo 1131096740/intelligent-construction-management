@@ -12,12 +12,12 @@
     "registeredActionCount": 389,
     "pageActionCount": 100,
     "backgroundActionCount": 289,
-    "reachableVueFileCount": 217,
+    "reachableVueFileCount": 218,
     "routeRootCount": 82,
-    "totalVueFileCount": 245,
-    "parsedVueFileCount": 245,
-    "reachableProductionModuleCount": 374,
-    "templateEventDirectiveCount": 1282,
+    "totalVueFileCount": 246,
+    "parsedVueFileCount": 246,
+    "reachableProductionModuleCount": 375,
+    "templateEventDirectiveCount": 1289,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 382,
     "candidateProductionMutationConsumerCount": 382,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 417,
-    "reachableProductionModuleCount": 374,
-    "totalVueFileCount": 245,
-    "parsedVueFileCount": 245
+    "totalProductionModuleCount": 418,
+    "reachableProductionModuleCount": 375,
+    "totalVueFileCount": 246,
+    "parsedVueFileCount": 246
   },
   "actions": [
     {
@@ -687,7 +687,7 @@
         "event": "call",
         "handler": "downloadRetainedApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 159,
+        "sourceLine": 296,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -699,18 +699,18 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "downloadApprovalForm",
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "wrapper": "downloadRetainedApprovalDocument",
           "method": "POST",
-          "path": "/approval-forms/:param/:param/download",
-          "normalizedKey": "POST /approval-forms/:param/:param/download",
-          "bodyKind": "json",
+          "path": "/approval-forms/:param/:param/retained-download?:param",
+          "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+          "bodyKind": "none",
           "nestRoute": {
             "method": "POST",
-            "path": "/approval-forms/:businessType/:businessId/download",
-            "normalizedKey": "POST /approval-forms/:param/:param/download",
+            "path": "/approval-forms/:businessType/:businessId/retained-download",
+            "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
             "controller": "ApprovalFormController",
-            "handler": "download",
+            "handler": "retainedDownload",
             "sourceFile": "services/api/src/approval/approval-form.controller.ts",
             "authorizationScope": "guard_metadata_only",
             "authentication": "authenticated",
@@ -729,7 +729,7 @@
           "causalProof": {
             "localCallChain": [
               "downloadRetainedApprovalFormWithCapability",
-              "downloadApprovalForm"
+              "downloadRetainedApprovalDocument"
             ]
           },
           "ticketFollowups": []

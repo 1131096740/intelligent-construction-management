@@ -6,22 +6,22 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `4f0aa95c4ef53c2f49bb4740fb0efeba3208242e656a8858269cfceee424735a` |
-| webApiWrappers | ready | `664b37fcae2c0fa8d102b93fdd2d062bba4911a8605a49cf670a16a46908df0d` |
-| webPageActions | ready | `d4e9bee09c5a7916c9e3e99fb612122add23e16fe74db142420602e04ce9f66d` |
-| routeUsage | ready | `f439c2de46f08baced0e810c277fc4f1d527b3617bf9001f610e454bf4cde24c` |
+| nestRoutes | ready | `290c48df05ce4a436f5a4f2925df1a60fa3db37eeb4d87d9b02d20cfcdc2a459` |
+| webApiWrappers | ready | `7b28ba2568d06ea4ff329cf9c4711ddc4d53953197db57268773bcdb719724e6` |
+| webPageActions | ready | `018d7e2642914e65e8361a78deae72ad87e46cf5adbdc138ee9d86cd4f236947` |
+| routeUsage | ready | `6801943acb80e249bb2071120745fab8241694c44ae1abf695c66be142bfc319` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 937 |
-| pageRouteCount | 610 |
+| routeCount | 939 |
+| pageRouteCount | 612 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 148 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 850 |
+| mainRequestBindingCount | 852 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
@@ -60,6 +60,7 @@
 | GET | /approval-delegations/duty-options | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchApprovalDelegationDutyOptions | — | not_applicable | — |
 | GET | /approval-delegations/user-options | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchApprovalDelegationUserOptions | — | not_applicable | — |
 | GET | /approval-forms/:businessType/:businessId/capability | page | web_api_wrapper | apps/web-admin/src/api/approval-forms.api.ts#approvalDocumentCapability | — | not_applicable | — |
+| GET | /approval-forms/:businessType/:businessId/preview | page | web_api_wrapper | apps/web-admin/src/api/approval-forms.api.ts#previewApprovalDocument | — | not_applicable | — |
 | GET | /approval-forms | page | web_api_wrapper | apps/web-admin/src/api/approval-forms.api.ts#listApprovalDocuments | — | not_applicable | — |
 | GET | /approval-progress/:instanceId | page | web_api_wrapper | apps/web-admin/src/api/approval-progress.api.ts#fetchApprovalProgress | — | not_applicable | — |
 | GET | /approval-progress/:instanceId/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
@@ -430,7 +431,8 @@
 | POST | /affiliate-clearing-authorities/:authorityId/submit | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /affiliate-clearing-authorities | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /approval-delegations | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createApprovalDelegation | approval-delegation.create | covered | — |
-| POST | /approval-forms/:businessType/:businessId/download | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadApprovalForm | approval-documents.download-form<br>contract-approval.download-form<br>payment-detail.approval-pdf<br>spot-procurement-payment.pdf.download<br>spot-procurement.application-pdf.download | covered | — |
+| POST | /approval-forms/:businessType/:businessId/download | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadApprovalForm | contract-approval.download-form<br>payment-detail.approval-pdf<br>spot-procurement-payment.pdf.download<br>spot-procurement.application-pdf.download | covered | — |
+| POST | /approval-forms/:businessType/:businessId/retained-download | page | web_api_wrapper | apps/web-admin/src/api/approval-forms.api.ts#downloadRetainedApprovalDocument | approval-documents.download-form | covered | — |
 | POST | /approval-progress/:instanceId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /approval-progress/:instanceId/remind | page | web_api_wrapper | apps/web-admin/src/api/approval-progress.api.ts#remindApprovalBySms | approval-progress.remind-by-sms | covered | — |
 | POST | /archives/contracts/:contractId/bundle/download | page | web_api_wrapper | apps/web-admin/src/api/archive-bundle.api.ts#downloadContractArchiveBundle | archive.download-contract-bundle<br>contract-detail.download-archive-bundle | covered | — |

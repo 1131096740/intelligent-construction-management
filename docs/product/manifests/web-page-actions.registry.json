@@ -7213,8 +7213,8 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "name": "downloadApprovalForm"
+          "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+          "name": "downloadRetainedApprovalDocument"
         }
       ]
     },

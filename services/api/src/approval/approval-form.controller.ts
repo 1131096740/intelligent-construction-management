@@ -58,4 +58,44 @@ export class ApprovalFormController {
 
     return new StreamableFile(result.buffer);
   }
+
+  @Get(":businessType/:businessId/preview")
+  @Header("Cache-Control", "no-store")
+  async retainedPreview(
+    @Param("businessType") businessType: string,
+    @Param("businessId") businessId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void },
+    @Query("expectedApprovalInstanceId") expectedApprovalInstanceId?: string
+  ) {
+    const result = await this.approvalForms.readRetainedForm(businessType, businessId, user.id, "inline", expectedApprovalInstanceId);
+    return this.streamRetainedPdf(response, result, "inline");
+  }
+
+  @Post(":businessType/:businessId/retained-download")
+  @Header("Cache-Control", "no-store")
+  async retainedDownload(
+    @Param("businessType") businessType: string,
+    @Param("businessId") businessId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void },
+    @Query("expectedApprovalInstanceId") expectedApprovalInstanceId?: string
+  ) {
+    const result = await this.approvalForms.readRetainedForm(businessType, businessId, user.id, "attachment", expectedApprovalInstanceId);
+    return this.streamRetainedPdf(response, result, "attachment");
+  }
+
+  private streamRetainedPdf(
+    response: { set: (headers: Record<string, string>) => void },
+    result: { buffer: Buffer; fileName: string },
+    disposition: "inline" | "attachment"
+  ) {
+    response.set({
+      "Content-Type": "application/pdf",
+      "Content-Length": String(result.buffer.length),
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(result.fileName)}`,
+      "X-Content-Type-Options": "nosniff"
+    });
+    return new StreamableFile(result.buffer);
+  }
 }

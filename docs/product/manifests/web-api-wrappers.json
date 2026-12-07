@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 785,
-    "transportWrapperCount": 766,
+    "exportedFunctionCount": 787,
+    "transportWrapperCount": 768,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 850,
+    "mainRequestBindingCount": 852,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 793,
-    "productionConsumerCount": 586,
+    "requestEdgeCount": 795,
+    "productionConsumerCount": 588,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 417,
-    "reachableProductionModuleCount": 374
+    "productionModuleCount": 418,
+    "reachableProductionModuleCount": 375
   },
   "wrappers": [
     {
@@ -254,7 +254,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 23,
+          "sourceLine": 48,
           "method": "GET",
           "path": "/approval-forms/:param/:param/capability",
           "normalizedPath": "/approval-forms/:param/:param/capability",
@@ -275,6 +275,35 @@
       "unreachableConsumers": []
     },
     {
+      "name": "downloadRetainedApprovalDocument",
+      "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 33,
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/retained-download?:param",
+          "normalizedPath": "/approval-forms/:param/:param/retained-download",
+          "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadRetainedApprovalDocument"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "listApprovalDocuments",
       "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
       "kind": "transport",
@@ -282,7 +311,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 16,
+          "sourceLine": 41,
           "method": "GET",
           "path": "/approval-forms",
           "normalizedPath": "/approval-forms",
@@ -299,6 +328,35 @@
         "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
       ],
       "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "previewApprovalDocument",
+      "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 25,
+          "method": "GET",
+          "path": "/approval-forms/:param/:param/preview?:param",
+          "normalizedPath": "/approval-forms/:param/:param/preview",
+          "normalizedKey": "GET /approval-forms/:param/:param/preview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "previewApprovalDocument"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentPreview.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -6855,7 +6913,6 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
-        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
@@ -11390,6 +11447,7 @@
       "returnProvenance": "none",
       "requests": [],
       "productionConsumers": [
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",

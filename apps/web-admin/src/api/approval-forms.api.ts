@@ -10,6 +10,31 @@ export interface ApprovalDocumentItem {
   approvedAt: string;
   available: boolean;
   unavailableReason: string | null;
+  summary?: {
+    subject?: string;
+    projectName?: string;
+    contractTypeKey?: string;
+    amount?: { label: string; value: string };
+    details?: Array<{ label: string; value: string }>;
+  };
+}
+
+export async function previewApprovalDocument(item: ApprovalDocumentItem, signal: AbortSignal): Promise<Blob> {
+  const path = `/approval-forms/${encodeURIComponent(item.businessType)}/${encodeURIComponent(item.businessId)}/preview`;
+  const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
+  const response = await apiFetch(`${path}?${query}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error(formatApiErrorMessage("审批单预览读取失败", response.status, "审批单预览读取失败"));
+  return response.blob();
+}
+
+export async function downloadRetainedApprovalDocument(item: ApprovalDocumentItem): Promise<{ blob: Blob; fileName: string }> {
+  const path = `/approval-forms/${encodeURIComponent(item.businessType)}/${encodeURIComponent(item.businessId)}/retained-download`;
+  const query = new URLSearchParams({ expectedApprovalInstanceId: item.id });
+  const response = await apiFetch(`${path}?${query}`, { method: "POST", cache: "no-store" });
+  if (!response.ok) throw new Error(formatApiErrorMessage("审批单下载失败", response.status, "审批单下载失败"));
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const fileName = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+  return { blob: await response.blob(), fileName: fileName ? decodeURIComponent(fileName) : `审批单-${item.code}.pdf` };
 }
 
 export async function listApprovalDocuments(cursor?: string): Promise<{ items: ApprovalDocumentItem[]; nextCursor: string | null }> {

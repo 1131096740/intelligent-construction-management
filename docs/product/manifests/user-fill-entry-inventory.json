@@ -178,7 +178,7 @@
       "sourceFile": "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
       "capabilityKind": "server_boolean",
       "bindingKeys": [
-        "POST /approval-forms/:param/:param/download"
+        "POST /approval-forms/:param/:param/retained-download"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

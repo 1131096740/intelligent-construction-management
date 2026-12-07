@@ -10,21 +10,21 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 937,
-    "exactRouteCount": 937,
-    "normalizedRouteCount": 937,
+    "routeCount": 939,
+    "exactRouteCount": 939,
+    "normalizedRouteCount": 939,
     "classificationOverrideCount": 346,
     "consumerSurfaceOverrideCount": 108,
     "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
     "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
-    "derivedProductionPageCount": 591,
-    "pageRouteCount": 610,
+    "derivedProductionPageCount": 593,
+    "pageRouteCount": 612,
     "externalTakeoverCount": 73,
     "exitCandidateCount": 148,
     "internalTaskCount": 106,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 621,
+      "web_api_wrapper": 623,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
@@ -35,7 +35,7 @@
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 621,
+    "productionWrapperRouteCount": 623,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -873,6 +873,47 @@
             "productionConsumers": [
               "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
               "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "GET",
+      "path": "/approval-forms/:businessType/:businessId/preview",
+      "normalizedKey": "GET /approval-forms/:param/:param/preview",
+      "controller": "ApprovalFormController",
+      "handler": "retainedPreview",
+      "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+            "wrapper": "previewApprovalDocument",
+            "method": "GET",
+            "normalizedPath": "/approval-forms/:param/:param/preview",
+            "normalizedKey": "GET /approval-forms/:param/:param/preview",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/approval-center/ApprovalDocumentPreview.vue"
             ]
           }
         ],
@@ -16441,11 +16482,51 @@
             "normalizedKey": "POST /approval-forms/:param/:param/download",
             "productionConsumers": [
               "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
-              "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
               "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/approval-forms/:businessType/:businessId/retained-download",
+      "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+      "controller": "ApprovalFormController",
+      "handler": "retainedDownload",
+      "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/approval-forms.api.ts",
+            "wrapper": "downloadRetainedApprovalDocument",
+            "method": "POST",
+            "normalizedPath": "/approval-forms/:param/:param/retained-download",
+            "normalizedKey": "POST /approval-forms/:param/:param/retained-download",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue"
             ]
           }
         ],
