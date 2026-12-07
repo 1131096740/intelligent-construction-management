@@ -20,6 +20,8 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain("fetchWorkItems");
     expect(layout).toContain("navigationWorkItemBadgeCounts");
     expect(layout).toContain("requestId === workItemBadgeRequestId");
+    expect(layout).toContain("[auth.user?.id, route.path]");
+    expect(layout).not.toContain("[auth.user?.id, route.fullPath]");
     expect(navigation).toContain(':max-count="99"');
   });
 

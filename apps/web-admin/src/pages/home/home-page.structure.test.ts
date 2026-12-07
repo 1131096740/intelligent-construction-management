@@ -65,6 +65,8 @@ describe("home page information architecture (UI-01/UI-02/UI-03)", () => {
     expect(source).toContain("homeWorkItemQuery({");
     expect(source).toContain("router.replace({ path: route.path, query })");
     expect(source).toContain("filters.group");
+    expect(source).toContain("keywordQuerySyncTimer");
+    expect(source).toContain("onBeforeUnmount");
   });
 
   it("keeps desktop table and mobile cards on the same data", () => {

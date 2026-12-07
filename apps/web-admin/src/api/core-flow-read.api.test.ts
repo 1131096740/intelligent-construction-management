@@ -1114,6 +1114,11 @@ describe("core flow read API client", () => {
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/me/work-items"]);
     expect(result.queues.drafts).toEqual([{ id: "takeover:draft-1" }]);
+
+    fetchMock.mockClear();
+    const [first, second] = await Promise.all([fetchWorkItems(), fetchWorkItems()]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(second);
   });
 
   it("requests project operating overview endpoints", async () => {

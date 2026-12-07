@@ -248,6 +248,11 @@ interface ProjectRoleScope {
   roleKeys: RoleKey[];
 }
 
+interface DelegatorTodoCache {
+  delegatorIdsPromise?: Promise<string[]>;
+  roleKeysByKey: Map<string, Promise<RoleKey[]>>;
+}
+
 interface ApprovalNode extends FrozenApprovalNode {
   name?: unknown;
   roleKeys?: unknown;
@@ -699,18 +704,31 @@ export class MeService {
       "contract.create",
       "contract.submit"
     ]);
-    const contractLifecycleItems = await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
-    const pending = await this.collectCurrentPending(userId, scopes, projectNameById, evaluatedAt, contractLifecycleItems.pending);
-
-    const draftResult = await this.myDraftWorkItems(
-      userId,
-      contractDraftProjectIds,
-      projectIds,
-      projectNameById
-    );
-
-    const blocked = [
-      ...(await this.contractTakeoverWorkItems(
+    const contractLifecyclePromise = this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
+    const [
+      contractLifecycleItems,
+      pending,
+      draftResult,
+      blockedTakeovers,
+      startedApprovals,
+      startedTakeovers,
+      handledByMe
+    ] = await Promise.all([
+      contractLifecyclePromise,
+      this.collectCurrentPending(
+        userId,
+        scopes,
+        projectNameById,
+        evaluatedAt,
+        contractLifecyclePromise.then((result) => result.pending)
+      ),
+      this.myDraftWorkItems(
+        userId,
+        contractDraftProjectIds,
+        projectIds,
+        projectNameById
+      ),
+      this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.create", "contract.archive.confirm", "payment.create"]),
         ["confirmed"],
         projectNameById,
@@ -720,15 +738,21 @@ export class MeService {
         {
           historicalBalanceConfirmedAt: null
         }
-      )),
+      ),
+      this.approvalWorkItems(scopes, userId, "started", evaluatedAt),
+      this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById),
+      this.handledApprovalWorkItems(scopes, userId)
+    ]);
+
+    const blocked = [
+      ...blockedTakeovers,
       ...contractLifecycleItems.blocked
     ];
 
     const started = [
-      ...(await this.approvalWorkItems(scopes, userId, "started", evaluatedAt)),
-      ...(await this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById))
+      ...startedApprovals,
+      ...startedTakeovers
     ];
-    const handledByMe = await this.handledApprovalWorkItems(scopes, userId);
 
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
@@ -793,10 +817,18 @@ export class MeService {
     const scopes = await this.loadProjectRoleScopes(userId);
     const projectIds = scopes.map(scope => scope.projectId);
     const projectNameById = await this.projectNames(projectIds);
-    const lifecycle = await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
-    const pending = await this.collectCurrentPending(userId, scopes, projectNameById, evaluatedAt, lifecycle.pending);
-    const independent = await this.attachIndependentApprovalReminders(userId, pending, evaluatedAt);
-    await this.attachActiveApprovalReminders(userId, pending, evaluatedAt);
+    const lifecyclePromise = this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
+    const pending = await this.collectCurrentPending(
+      userId,
+      scopes,
+      projectNameById,
+      evaluatedAt,
+      lifecyclePromise.then(result => result.pending)
+    );
+    const [independent] = await Promise.all([
+      this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
+      this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
+    ]);
     return { evaluatedAt, scopes, pending, noticeItems: [...pending, ...independent] };
   }
 
@@ -818,16 +850,17 @@ export class MeService {
   }
 
   private async collectCurrentPending(userId: string, scopes: ProjectRoleScope[], projectNameById: Map<string, string>,
-    evaluatedAt: Date, contractLifecyclePending: WorkItem[]): Promise<WorkItem[]> {
+    evaluatedAt: Date, contractLifecyclePending: Promise<WorkItem[]> | WorkItem[]): Promise<WorkItem[]> {
     const projectIds = scopes.map(scope => scope.projectId);
     const contractDraftProjectIds = this.projectIdsFor(scopes, ["contract.create", "contract.submit"]);
-    return [
-      ...(await spotPurchaseWorkItems(this.prisma as Prisma.TransactionClient, userId, this.projectIdsFor(scopes, ["spot_procurement.create"]))),
-      ...(await generalRequestWorkItems(this.prisma as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), userId, "procurement")),
-      ...(await contractHandlingWorkItems(this.prisma as Prisma.TransactionClient,userId,scopes,projectNameById)),
-      ...(await companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, new ProjectVisibilityService(this.prisma))),
-      ...(await fundTransferWorkItems(this.prisma, userId)),
-      ...(await this.contractTakeoverWorkItems(
+    const visibility = new ProjectVisibilityService(this.prisma);
+    const parts = await Promise.all([
+      spotPurchaseWorkItems(this.prisma as Prisma.TransactionClient, userId, this.projectIdsFor(scopes, ["spot_procurement.create"])),
+      generalRequestWorkItems(this.prisma as Prisma.TransactionClient, visibility, userId, "procurement"),
+      contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
+      companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
+      fundTransferWorkItems(this.prisma, userId),
+      this.contractTakeoverWorkItems(
         contractDraftProjectIds,
         ["needs_supplement"],
         projectNameById,
@@ -836,8 +869,8 @@ export class MeService {
         "primary",
         {},
         { ownerUserIdForSimpleTakeover: userId }
-      )),
-      ...(await this.contractTakeoverWorkItems(
+      ),
+      this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.takeover.payment_evidence.upload"]),
         ["needs_supplement"],
         projectNameById,
@@ -850,53 +883,53 @@ export class MeService {
           requiresMissingHistoricalPaymentVoucher: true,
           excludeSimpleTakeover: true
         }
-      )),
-      ...(await this.contractTakeoverWorkItems(
+      ),
+      this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
         ["pending_finance"],
         projectNameById,
         "财务核对期初",
         "核对期初金额",
         "primary"
-      )),
-      ...(await this.contractTakeoverWorkItems(
+      ),
+      this.contractTakeoverWorkItems(
         this.projectIdsFor(scopes, ["contract.archive.confirm"]),
         ["pending_review"],
         projectNameById,
         "合同主管复核",
         "复核历史合同",
         "warning"
-      )),
-      ...(await this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById)),
-      ...(await this.paymentExecutionWorkItems(
+      ),
+      this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById),
+      this.paymentExecutionWorkItems(
         userId,
         projectNameById
-      )),
-      ...(await this.expenseFundingWorkItems(scopes, projectNameById)),
-      ...(await this.spotPaymentExecutionWorkItems(
+      ),
+      this.expenseFundingWorkItems(scopes, projectNameById),
+      this.spotPaymentExecutionWorkItems(
         userId,
         this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
         projectNameById
-      )),
-      ...contractLifecyclePending,
-      ...(await this.contractSealFinalUploadWorkItems(
+      ),
+      Promise.resolve(contractLifecyclePending),
+      this.contractSealFinalUploadWorkItems(
         userId,
         projectNameById
-      )),
-      ...(await this.contractFinalUploadSubstituteWorkItems(
+      ),
+      this.contractFinalUploadSubstituteWorkItems(
         userId,
         projectIds,
         projectNameById
-      )),
-      ...(await this.contractArchiveWorkItems(
+      ),
+      this.contractArchiveWorkItems(
         this.projectIdsFor(scopes, ["contract.archive.upload"]),
         ["seal_approved_pending_archive"],
         projectNameById,
         "上传盖章合同",
         "上传后等待合同部主管确认归档",
         "primary"
-      )),
-      ...(await this.contractArchiveWorkItems(
+      ),
+      this.contractArchiveWorkItems(
         this.projectIdsFor(scopes, ["contract.archive.confirm"]),
         ["pending_archive_confirm"],
         projectNameById,
@@ -904,8 +937,8 @@ export class MeService {
         "确认后合同版本生效",
         "warning",
         userId
-      )),
-      ...(await this.settlementArchiveWorkItems(
+      ),
+      this.settlementArchiveWorkItems(
         this.projectIdsFor(scopes, ["settlement.archive.upload"]),
         ["approved_pending_archive"],
         projectNameById,
@@ -913,8 +946,8 @@ export class MeService {
         "上传后等待合同部主管确认归档",
         "primary",
         "legacy"
-      )),
-      ...(await this.settlementArchiveWorkItems(
+      ),
+      this.settlementArchiveWorkItems(
         this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
         ["archive_pending", "pending_archive_confirm"],
         projectNameById,
@@ -922,8 +955,8 @@ export class MeService {
         "确认后结算生效，可申请付款",
         "warning",
         "legacy"
-      )),
-      ...(await this.settlementArchiveWorkItems(
+      ),
+      this.settlementArchiveWorkItems(
         this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
         ["pending_archive_confirm"],
         projectNameById,
@@ -931,13 +964,14 @@ export class MeService {
         "确认后结算生效，可申请付款",
         "warning",
         "governed"
-      )),
-      ...(await this.failedSettlementGenerationWorkItems(
+      ),
+      this.failedSettlementGenerationWorkItems(
         this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
         projectNameById
-      )),
-      ...(await this.approvalWorkItems(scopes, userId, "pending", evaluatedAt))
-    ];
+      ),
+      this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
+    ]);
+    return parts.flat();
   }
 
   async getFundsPendingWorkItems(userId: string): Promise<WorkItem[]> {
@@ -945,23 +979,24 @@ export class MeService {
     const scopes = await this.loadProjectRoleScopes(userId);
     const projectIds = scopes.map((scope) => scope.projectId);
     const projectNameById = await this.projectNames(projectIds);
-    const pending = [
-      ...(await contractHandlingWorkItems(this.prisma as Prisma.TransactionClient,userId,scopes,projectNameById)),
-      ...(await companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, new ProjectVisibilityService(this.prisma))),
-      ...(await fundTransferWorkItems(this.prisma, userId)),
-      ...(await this.paymentExecutionWorkItems(
+    const visibility = new ProjectVisibilityService(this.prisma);
+    const pending = (await Promise.all([
+      contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
+      companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
+      fundTransferWorkItems(this.prisma, userId),
+      this.paymentExecutionWorkItems(
         userId,
         projectNameById,
         undefined
-      )),
-      ...(await this.spotPaymentExecutionWorkItems(
+      ),
+      this.spotPaymentExecutionWorkItems(
         userId,
         this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
         projectNameById,
         undefined
-      )),
-      ...(await this.approvalWorkItems(scopes, userId, "pending", evaluatedAt))
-    ];
+      ),
+      this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
+    ])).flat();
     await addContractRelationshipSummaries(this.prisma,pending);
     return pending.filter((item) =>
       ["registered_fund_transfer","company_transfer","contract_bank_verification","upward_receipt_match","contract_proxy_execution"].includes(item.businessType??"") ||
@@ -1338,59 +1373,25 @@ export class MeService {
         : Promise.resolve([])
     ]);
 
-    const [settlementTotal, takeoverTotal, procurementTotal, paymentTotal] = await Promise.all([
-      visibleProjectIds.length
-        ? this.prisma.settlementDraft.count({
-            where: { projectId: { in: visibleProjectIds }, ownerUserId: userId, status: "draft" }
-          })
-        : Promise.resolve(0),
-      contractProjectIds.length
-        ? this.prisma.contractTakeover.count({
-            where: {
-              projectId: { in: contractProjectIds },
-              takeoverStatus: "draft",
-              OR: [{ responsibleUserId: userId }, { createdByUserId: userId }]
-            }
-          })
-        : Promise.resolve(0),
-      visibleProjectIds.length
-        ? this.prisma.spotProcurement.count({
-            where: {
-              projectId: { in: visibleProjectIds },
-              status: "draft",
-              OR: [{ applicantUserId: userId }, { handlerUserId: userId }]
-            }
-          })
-        : Promise.resolve(0),
-      visibleProjectIds.length
-        ? this.prisma.spotProcurementPayment.count({
-            where: {
-              projectId: { in: visibleProjectIds },
-              status: "draft",
-              OR: [{ createdByUserId: userId }, { handlerUserId: userId }]
-            }
-          })
-        : Promise.resolve(0)
-    ]);
+    // 上述 findMany 均无 take 截断，数组长度即为精确总数，无需再发 5 次等价 COUNT(*)。
+    const settlementTotal = settlementDrafts.length;
+    const takeoverTotal = takeovers.length;
+    const procurementTotal = procurements.length;
+    const paymentTotal = payments.length;
 
     const contractIds = contracts.map((contract) => contract.id);
-    const contractVersions = contractIds.length
-      ? await this.prisma.contractVersion.findMany({
-          where: { contractId: { in: contractIds }, status: "draft" },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, changeType: true, draftData: true, updatedAt: true }
-        })
-      : [];
-    const contractTotal = contractIds.length
-      ? await this.prisma.contractVersion.count({
-          where: { contractId: { in: contractIds }, status: "draft" }
-        })
-      : 0;
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
 
     const takeoverContractIds = [...new Set(takeovers.map((row) => row.contractId))];
     const takeoverVersionIds = [...new Set(takeovers.map((row) => row.contractVersionId))];
-    const [takeoverContracts, takeoverVersions, templateDrafts] = await Promise.all([
+    const [contractVersions, takeoverContracts, takeoverVersions, templateDrafts] = await Promise.all([
+      contractIds.length
+        ? this.prisma.contractVersion.findMany({
+            where: { contractId: { in: contractIds }, status: "draft" },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            select: { id: true, contractId: true, amountCents: true, amountYuan: true, numericProtocolVersion: true, changeType: true, draftData: true, updatedAt: true }
+          })
+        : Promise.resolve([]),
       takeoverContractIds.length
         ? this.prisma.contract.findMany({
             where: { id: { in: takeoverContractIds } },
@@ -1405,6 +1406,7 @@ export class MeService {
         : Promise.resolve([]),
       this.myTemplateDraftWorkItems(userId)
     ]);
+    const contractTotal = contractVersions.length;
     const takeoverContractById = new Map(takeoverContracts.map((row) => [row.id, row]));
     const takeoverVersionById = new Map(takeoverVersions.map((row) => [row.id, row]));
 
@@ -1597,28 +1599,11 @@ export class MeService {
           })
         : Promise.resolve([])
     ]);
-    const [businessTotal, layoutTotal, clauseTotal, settlementTotal] = await Promise.all([
-      businessRoots.length
-        ? this.prisma.contractBusinessTemplateVersion.count({
-            where: { templateId: { in: businessRoots.map((row) => row.id) }, status: "draft" }
-          })
-        : Promise.resolve(0),
-      layoutRoots.length
-        ? this.prisma.contractLayoutTemplateVersion.count({
-            where: { layoutTemplateId: { in: layoutRoots.map((row) => row.id) }, status: "draft" }
-          })
-        : Promise.resolve(0),
-      clauseRoots.length
-        ? this.prisma.standardClauseVersion.count({
-            where: { clauseId: { in: clauseRoots.map((row) => row.id) }, status: "draft" }
-          })
-        : Promise.resolve(0),
-      settlementRoots.length
-        ? this.prisma.settlementTemplateVersion.count({
-            where: { settlementTemplateId: { in: settlementRoots.map((row) => row.id) }, status: "draft" }
-          })
-        : Promise.resolve(0)
-    ]);
+    // 上述 4 组模板草稿 findMany 均无 take 截断，数组长度即为精确总数，省略 4 次重复 COUNT(*)。
+    const businessTotal = businessVersions.length;
+    const layoutTotal = layoutVersions.length;
+    const clauseTotal = clauseVersions.length;
+    const settlementTotal = settlementVersions.length;
 
     const item = (
       id: string,
@@ -2818,6 +2803,7 @@ export class MeService {
     const applicantNames = await this.applicantNamesById(instances.map(instance => instance.applicantUserId));
     const items: WorkItem[] = [];
     const expenseActors = new Map<string | null, Promise<ApprovalActorRoleScopes | null>>();
+    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map() };
 
     for (const instance of instances) {
       const detail = details.get(`${instance.businessType}:${instance.businessId}`);
@@ -2835,7 +2821,7 @@ export class MeService {
       const currentContractNode = currentContractDuty ? await this.currentContractApprovalTodo(instance, detail, userId) : null;
       if (currentContractDuty && !currentContractNode) continue;
       const scopedDelegateNode = detail ? await this.scopedSpotDelegateNode(instance, detail.projectId ?? undefined, userId) : null;
-      const scopedContractNode = detail ? await this.scopedContractDutyNode(instance, detail.projectId ?? undefined, userId) : null;
+      const scopedContractNode = detail ? await this.scopedContractDutyNode(instance, detail.projectId ?? undefined, userId, evaluatedAt, delegatorCache) : null;
       const delegatedNode = scopedDelegateNode ?? scopedContractNode;
       const node = currentContractNode ?? (expenseDuties && Array.isArray(instance.frozenNodes)
         ? instance.frozenNodes[expenseDuties[0]] as ApprovalNode
@@ -2854,7 +2840,7 @@ export class MeService {
       const hasDelegatedTodo = Boolean(delegatedNode) || (
         mode === "started" || !supportsIndirect || hasDirectTodo
           ? false
-          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt));
+          : await this.hasDelegatedApprovalTodo(userId, detail.projectId ?? "", node, evaluatedAt, delegatorCache));
       if (mode === "pending" && !hasDirectTodo && !hasDelegatedTodo) {
         continue;
       }
@@ -2893,9 +2879,12 @@ export class MeService {
     }
 
     if (scope !== "contract") {
-      items.push(...await generalRequestWorkItems(this.prisma as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), userId, mode));
-      items.push(...await fundReviewWorkItems(this.prisma, userId, mode));
-      items.push(...await principalReturnWorkItems(this.prisma, userId, mode));
+      const [generalItems, fundReviewItems, principalReturnItems] = await Promise.all([
+        generalRequestWorkItems(this.prisma as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma), userId, mode),
+        fundReviewWorkItems(this.prisma, userId, mode),
+        principalReturnWorkItems(this.prisma, userId, mode)
+      ]);
+      items.push(...generalItems, ...fundReviewItems, ...principalReturnItems);
     }
     return items;
   }
@@ -3311,6 +3300,8 @@ export class MeService {
       total: 0
     };
 
+    const delegatorCache: DelegatorTodoCache = { roleKeysByKey: new Map() };
+
     for (const instance of instances) {
       if (isLegacySettlementApproval(instance)) continue;
       const expense = expenseDetails.get(`${instance.businessType}:${instance.businessId}`);
@@ -3330,7 +3321,7 @@ export class MeService {
       const roleKeys = roleKeysByProject.get(projectId) ?? [];
 
       const scopedDelegateNode = await this.scopedSpotDelegateNode(instance, projectId, userId)
-        ?? await this.scopedContractDutyNode(instance, projectId, userId);
+        ?? await this.scopedContractDutyNode(instance, projectId, userId, evaluatedAt, delegatorCache);
       const currentNode = this.currentApprovalNode(
         instance.frozenNodes,
         instance.currentNodeIndex,
@@ -3352,7 +3343,8 @@ export class MeService {
               userId,
               projectId,
               currentNode,
-              evaluatedAt
+              evaluatedAt,
+              delegatorCache
             )
           : false);
       if (!hasDirectTodo && !hasDelegatedTodo) {
@@ -3512,11 +3504,11 @@ export class MeService {
 
   /** 并联合同履约职责：被委托人可能不持有冻结岗位，按全局委托解析其当前可办节点。 */
   private async scopedContractDutyNode(instance: {businessType: string; status: string; frozenNodes: unknown; currentNodeIndex: number},
-    projectId: string | undefined, userId: string): Promise<ApprovalNode | null> {
+    projectId: string | undefined, userId: string, evaluatedAt = new Date(), delegatorCache?: DelegatorTodoCache): Promise<ApprovalNode | null> {
     if (instance.businessType !== "contract_work_completion" || !projectId || !isParallelApprovalRound(instance.frozenNodes)) return null;
     for (const index of activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)) {
       const node = instance.frozenNodes[index] as ApprovalNode;
-      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, new Date())) return node;
+      if (await this.hasDelegatedApprovalTodo(userId, projectId, node, evaluatedAt, delegatorCache)) return node;
     }
     return null;
   }
@@ -3651,17 +3643,34 @@ export class MeService {
     userId: string,
     projectId: string,
     node: ApprovalNode,
-    evaluatedAt: Date
+    evaluatedAt: Date,
+    cache?: DelegatorTodoCache
   ): Promise<boolean> {
-    const delegatorIds = await activeApprovalDelegatorIds(
-      this.prisma,
-      userId,
-      evaluatedAt
+    const delegatorIds = await (
+      cache
+        ? (cache.delegatorIdsPromise ??= activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt))
+        : activeApprovalDelegatorIds(this.prisma, userId, evaluatedAt)
     );
-    const activeDelegators = await Promise.all(delegatorIds.map(async (delegatorId) => ({
-      userId: delegatorId,
-      roleKeys: await this.roleKeysForUserProject(delegatorId, projectId)
-    })));
+    if (!delegatorIds.length) return false;
+    const activeDelegators = await Promise.all(delegatorIds.map(async (delegatorId) => {
+      let roleKeysPromise: Promise<RoleKey[]>;
+      if (cache) {
+        const key = `${delegatorId}\u0000${projectId}`;
+        const cached = cache.roleKeysByKey.get(key);
+        if (cached) {
+          roleKeysPromise = cached;
+        } else {
+          roleKeysPromise = this.roleKeysForUserProject(delegatorId, projectId);
+          cache.roleKeysByKey.set(key, roleKeysPromise);
+        }
+      } else {
+        roleKeysPromise = this.roleKeysForUserProject(delegatorId, projectId);
+      }
+      return {
+        userId: delegatorId,
+        roleKeys: await roleKeysPromise
+      };
+    }));
     return Boolean(resolveApprovalReviewIdentity({
       node,
       actorUserId: userId,

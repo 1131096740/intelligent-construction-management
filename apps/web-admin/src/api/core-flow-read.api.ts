@@ -2775,8 +2775,20 @@ export function fetchWorkbenchSummary() {
   return readJson<WorkbenchSummaryReadModel>("/me/workbench-summary");
 }
 
+const inFlightWorkItems = new Map<string, Promise<WorkItemsReadModel>>();
+
 export function fetchWorkItems(noticeOffset?: number) {
-  return readJson<WorkItemsReadModel>("/me/work-items", noticeOffset === undefined ? undefined : { "x-work-item-notices": String(noticeOffset) });
+  const key = noticeOffset === undefined ? "full" : `notice:${noticeOffset}`;
+  const existing = inFlightWorkItems.get(key);
+  if (existing) return existing;
+  const request = readJson<WorkItemsReadModel>(
+    "/me/work-items",
+    noticeOffset === undefined ? undefined : { "x-work-item-notices": String(noticeOffset) }
+  ).finally(() => {
+    if (inFlightWorkItems.get(key) === request) inFlightWorkItems.delete(key);
+  });
+  inFlightWorkItems.set(key, request);
+  return request;
 }
 
 export function fetchWorkItemNoticeKeys(version: string, after?: string) {
