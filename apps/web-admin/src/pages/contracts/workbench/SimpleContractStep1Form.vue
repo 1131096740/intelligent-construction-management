@@ -141,30 +141,70 @@
       :bordered="true"
     >
       <div class="fields">
-        <div class="full amount-field">
-          <label>合同总金额（含税）
-            <t-input-number
-              :model-value="form.amountYuan ?? undefined"
+        <div
+          v-if="isChangeSupplement"
+          class="full supplement-direction-field"
+        >
+          <label>变更方向
+            <t-radio-group
+              :model-value="effectiveChangeDirection"
+              variant="default-filled"
               :disabled="disabled"
-              :readonly="billPriced"
+              @change="onChangeDirectionSelect"
+            >
+              <t-radio-button value="increase">增项</t-radio-button>
+              <t-radio-button value="decrease">减项</t-radio-button>
+              <t-radio-button value="unchanged">金额不变</t-radio-button>
+            </t-radio-group>
+          </label>
+        </div>
+        <div class="full amount-field">
+          <label>{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}
+            <t-input-number
+              :model-value="isUnchangedSupplement ? 0 : (form.amountYuan ?? undefined)"
+              :disabled="disabled || isUnchangedSupplement"
+              :readonly="billPriced && !isUnchangedSupplement"
               :min="0"
               :decimal-places="2"
               theme="normal"
-              placeholder="填写合同总金额"
-              @change="(value: unknown) => !billPriced && (form.amountYuan = typeof value === 'number' && Number.isFinite(value) ? value : null)"
+              :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额'"
+              @change="onAmountChange"
             />
           </label>
           <span
-            v-if="form.amountYuan !== null"
+            v-if="!isUnchangedSupplement && form.amountYuan !== null"
             class="supporting"
           >人民币大写 {{ capitalAmount }}</span>
           <t-tag
-            v-if="billPriced"
+            v-if="billPriced && !isUnchangedSupplement"
             size="small"
             theme="primary"
             variant="light"
           >已随清单自动汇总</t-tag>
         </div>
+        <dl
+          v-if="isChangeSupplement"
+          class="bill-tax-totals full"
+        >
+          <div v-if="originalContract">
+            <dt>原合同当前有效金额</dt>
+            <dd>{{ originalAmountDisplay }}</dd>
+          </div>
+          <div>
+            <dt>本次变更净额</dt>
+            <dd>{{ signedDeltaDisplay }}</dd>
+          </div>
+          <div v-if="postChangeAmountDisplay">
+            <dt>变更后预计金额</dt>
+            <dd>{{ postChangeAmountDisplay }}</dd>
+          </div>
+        </dl>
+        <t-alert
+          v-if="decreaseExceedsOriginal"
+          class="full"
+          theme="error"
+          :message="`减项金额不能超过原合同当前有效金额（${originalAmountDisplay}），请核对后修改。`"
+        />
         <dl
           v-if="billPriced"
           class="bill-tax-totals full"
@@ -313,7 +353,14 @@
 import { computed, onBeforeUnmount, ref } from "vue";
 import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
 import { MessagePlugin } from "tdesign-vue-next";
-import { searchSimpleContractCompanies, type NotionBillDocument, type SimpleContractFile, type SimpleContractForm } from "../../../api/simple-contract-workbench.api";
+import {
+  searchSimpleContractCompanies,
+  type NotionBillDocument,
+  type SimpleContractChangeDirection,
+  type SimpleContractFile,
+  type SimpleContractForm,
+  type SimpleOriginalContractSummary
+} from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
@@ -330,6 +377,7 @@ const props = defineProps<{
   contractTypeLocked?: boolean;
   billExportDisabled?: boolean;
   partyAOptions?: Array<{ companyId: string; name: string; creditCode?: string | null }>;
+  originalContract?: SimpleOriginalContractSummary | null;
   mode?: "new_contract" | "takeover";
 }>();
 defineEmits<{
@@ -384,6 +432,61 @@ const partyAWarning = computed(() => {
   return "";
 });
 const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
+const isChangeSupplement = computed(() => form.value.contractTypeKey === "change_supplement");
+const effectiveChangeDirection = computed<SimpleContractChangeDirection>(() => {
+  if (form.value.changeDirection === "increase" || form.value.changeDirection === "decrease" || form.value.changeDirection === "unchanged") {
+    return form.value.changeDirection;
+  }
+  return form.value.amountYuan && Math.round(form.value.amountYuan * 100) > 0 ? "increase" : "unchanged";
+});
+const isUnchangedSupplement = computed(() => isChangeSupplement.value && effectiveChangeDirection.value === "unchanged");
+const originalAmountNum = computed(() => {
+  const orig = props.originalContract;
+  if (!orig || orig.isUnlimited || orig.currentEffectiveAmountYuan === null) return null;
+  const parsed = Number(orig.currentEffectiveAmountYuan);
+  return Number.isFinite(parsed) ? parsed : null;
+});
+const originalAmountDisplay = computed(() => {
+  if (!props.originalContract) return "—";
+  if (props.originalContract.isUnlimited) return "开口合同（不设上限）";
+  return originalAmountNum.value !== null ? `¥ ${formatNotionBillMoney(originalAmountNum.value)}` : "待核对";
+});
+const signedDeltaDisplay = computed(() => {
+  if (isUnchangedSupplement.value) return "¥ 0.00（金额不变）";
+  if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "待填写";
+  const sign = effectiveChangeDirection.value === "decrease" ? "-" : "+";
+  return `${sign} ¥ ${formatNotionBillMoney(form.value.amountYuan)}`;
+});
+const decreaseExceedsOriginal = computed(() => {
+  if (!isChangeSupplement.value || effectiveChangeDirection.value !== "decrease") return false;
+  if (originalAmountNum.value === null || form.value.amountYuan === null) return false;
+  return Math.round((originalAmountNum.value - form.value.amountYuan) * 100) < 0;
+});
+const postChangeAmountDisplay = computed(() => {
+  if (originalAmountNum.value === null) return "";
+  if (isUnchangedSupplement.value) return `¥ ${formatNotionBillMoney(originalAmountNum.value)}`;
+  if (form.value.amountYuan === null || !Number.isFinite(form.value.amountYuan)) return "";
+  const delta = effectiveChangeDirection.value === "decrease" ? -form.value.amountYuan : form.value.amountYuan;
+  const next = originalAmountNum.value + delta;
+  if (Math.round(next * 100) < 0) return "低于 ¥ 0.00（超出上限）";
+  return `¥ ${formatNotionBillMoney(next)}`;
+});
+
+function onChangeDirectionSelect(value: unknown) {
+  if (props.disabled) return;
+  if (value !== "increase" && value !== "decrease" && value !== "unchanged") return;
+  form.value.changeDirection = value;
+  if (value === "unchanged") {
+    form.value.amountYuan = 0;
+  } else if (form.value.amountYuan === 0) {
+    form.value.amountYuan = null;
+  }
+}
+
+function onAmountChange(value: unknown) {
+  if (isUnchangedSupplement.value || billPriced.value) return;
+  form.value.amountYuan = typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 const billRates = computed(() => notionBillTaxRates(bill.value));
 const taxRates = computed(() => {
   const current = readBillTaxRate(form.value.taxRatePercent);
@@ -506,6 +609,7 @@ label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
 .party-warning { color: var(--jg-color-danger); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-medium); }
 .amount-field { display: grid; justify-items: start; gap: var(--jg-space-xs); }
 .amount-field label { width: 100%; }
+.supplement-direction-field { display: grid; gap: var(--jg-space-xs); }
 .bill-tax-totals { display: flex; flex-wrap: wrap; gap: var(--jg-space-lg); width: 100%; margin: 0;
   padding: var(--jg-space-sm) var(--jg-space-md); background: var(--jg-color-bg-muted);
   border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-control); }

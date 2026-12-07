@@ -1,3 +1,4 @@
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { signedReadWitnessKey } from "../settlement/signed-settlement-read-key";
 import { readSignedSettlementContractSource } from "../settlement/signed-settlement-contract-source";
@@ -94,8 +95,10 @@ export class ContractRelationshipLedgerService {
         const seen = new Set<string>();
         const selectedVersions: typeof versions = [];
         for (const v of versions) {
-          if (seen.has(v.contractId) || (contractById.get(v.contractId)?.voidedAt && contractById.get(v.contractId)!.voidedAt! <= cutoff)) continue;
+          const c = contractById.get(v.contractId);
+          if (seen.has(v.contractId) || (c?.voidedAt && c.voidedAt <= cutoff)) continue;
           seen.add(v.contractId);
+          if (c && isBridgedChangeSupplementCarrier(c, v)) continue;
           selectedVersions.push(v);
         }
         const signedChangeDeltaByVersion = await readSignedChangeNetDeltaUnitsByVersion(

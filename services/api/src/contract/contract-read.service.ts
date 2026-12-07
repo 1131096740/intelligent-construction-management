@@ -7,6 +7,7 @@ import { directPendingNumbers, directPendingNumberLabel } from "./contract-direc
 import { hasDirectSigningInput } from "./contract-direct-pending-source";
 import { readContractV2LifecycleContext } from "./contract-v2-lifecycle-context";
 import { readQualifiedGeneratedUpwardReference } from "./contract-generated-upward-operating";
+import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
@@ -443,6 +444,7 @@ export class ContractReadService {
     const rows = contracts.flatMap<Record<string, unknown>>((contract) => {
       const version = versionByContractId.get(contract.id);
       if (!version) return [];
+      if (isBridgedChangeSupplementCarrier(contract, version)) return [];
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
       const visibility = this.resolveLedgerVisibility(projectRoleKeys, contract, internalOptions?.actorUserId, participantIds);
       if (visibility === "none") return [];
@@ -838,6 +840,7 @@ export class ContractReadService {
       );
       const rowVersion = lifecycle.versionByView[view];
       if (!lifecycle.matches[view] || !rowVersion) return [];
+      if (view === "formal_ledger" && isBridgedChangeSupplementCarrier(contract, rowVersion)) return [];
       const draftLifecycle = lifecycleByVersion.get(rowVersion.id);
       if (!draftLifecycle) return [];
       if (visibility === "summary") {
@@ -1010,6 +1013,7 @@ export class ContractReadService {
         pendingVersionIds
       );
       if (!version) return [];
+      if (isBridgedChangeSupplementCarrier(contract, version)) return [];
       const draftLifecycle = lifecycleByVersion.get(version.id);
       if (!draftLifecycle) return [];
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
@@ -4035,6 +4039,10 @@ export class ContractReadService {
         projectRoleKeys
       );
       if (!views.matches[view]) return false;
+      const matchedVersion = views.versionByView[view];
+      if (view === "formal_ledger" && matchedVersion && isBridgedChangeSupplementCarrier(contract, matchedVersion)) {
+        return false;
+      }
       if (visibility === "summary") {
         const rowVersion = views.versionByView[view];
         return Boolean(

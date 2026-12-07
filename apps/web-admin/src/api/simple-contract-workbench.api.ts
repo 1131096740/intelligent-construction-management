@@ -17,11 +17,15 @@ export interface SimpleContractParty {
   bankAccountName?: string;
   bankAccountNo?: string;
 }
+export type SimpleContractChangeDirection = "increase" | "decrease" | "unchanged";
+
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
   contractTypeKey: ContractHtmlTemplateKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
+  changeDirection?: SimpleContractChangeDirection;
+  changeAmountDeltaYuan?: string | null;
   partyA: SimpleContractParty;
   partyB: SimpleContractParty;
   amountYuan: number | null;
@@ -36,6 +40,15 @@ export interface SimpleContractForm {
   settlementMethod: string;
   paymentTermsText: string;
   extraClausesText: string;
+}
+
+export interface SimpleOriginalContractSummary {
+  id: string;
+  versionId: string;
+  name: string;
+  code: string;
+  isUnlimited: boolean;
+  currentEffectiveAmountYuan: string | null;
 }
 export type SimpleContractFilePurpose = "qualification" | "counterparty_scan";
 export interface SimpleContractFile {
@@ -71,6 +84,7 @@ export interface SimpleContractWorkbench extends SimpleContractFiles {
     updatedAt: string;
   };
   form: SimpleContractForm;
+  originalContract?: SimpleOriginalContractSummary | null;
   notionBill: NotionBillDocument;
   richBody: ContractRichBodyDocument | null;
   richBodyStale: boolean;

@@ -1,3 +1,7 @@
+import {
+  isBridgedChangeSupplementCarrier,
+  isPendingChangeSupplementConvergence
+} from "./contract-supplement-convergence";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { readGeneratedArchiveWriteInstallation } from "./contract-generated-archive-write-authority";
 import { assertNotDirectPendingVersion } from "./contract-direct-pending-policy";
@@ -220,7 +224,7 @@ export class ContractVersionActivationService {
       where: { contractVersionId: version.id },
       data: { status: "effective" }
     });
-    const contract = await tx.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true } });
+    const contract = await tx.contract.findUnique({ where: { id: version.contractId }, select: { projectId: true, contractTypeKey: true } });
     if (contract && predecessor) {
       const project = await tx.project.findUnique({ where: { id: contract.projectId }, select: { operatingLedgerEffectiveDate: true } });
       if (project?.operatingLedgerEffectiveDate) {
@@ -230,9 +234,15 @@ export class ContractVersionActivationService {
         if (!previousCommitment) throw new ConflictException("前版合同承诺尚未完成经营来源核对，不能只登记本次差额；请先核对该合同的历史承诺基线");
       }
     }
-    if (contract) await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(tx, {
-      projectId: contract.projectId, sourceType: "contract_version", sourceBusinessId: version.id
-    }, input.actorUserId);
+    if (
+      contract &&
+      !isPendingChangeSupplementConvergence(contract, effectiveVersion) &&
+      !isBridgedChangeSupplementCarrier(contract, effectiveVersion)
+    ) {
+      await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(tx, {
+        projectId: contract.projectId, sourceType: "contract_version", sourceBusinessId: version.id
+      }, input.actorUserId);
+    }
     return { effectiveVersion, supersededVersionId: predecessor?.id ?? null };
   }
 
@@ -272,6 +282,12 @@ export class ContractVersionActivationService {
       if (!upward || policy?.mode !== "upward_internal_reference"
         || policy.reference.operatingLedgerEffectiveDateSnapshot !== currentLedgerDay) throw generatedOperatingUnavailable();
       await assertGeneratedUpwardHasNoOperatingFact(tx, version.id);
+      return;
+    }
+    if (
+      isPendingChangeSupplementConvergence(contract, effective) ||
+      isBridgedChangeSupplementCarrier(contract, effective)
+    ) {
       return;
     }
     await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(tx, {

@@ -6,7 +6,8 @@ import {
   createSimpleContractDraft, deleteSimpleContractFile, exportSimpleBillXlsx, fetchSimpleContractWorkbench, generateRichBody,
   getRichBody, importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
   submitRichContractForApproval, uploadSimpleContractFile,
-  type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave, type SimpleContractWorkbench
+  type SimpleContractFile, type SimpleContractFilePurpose, type SimpleContractForm, type SimpleContractSave,
+  type SimpleContractWorkbench, type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { fetchContractDetail, saveBlob } from "../../../api/core-flow-read.api";
 import { fetchProjectOperatingProfile } from "../../../api/project-operating-profile.api";
@@ -118,12 +119,26 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 function newForm(typeKey: string, change: boolean): SimpleContractForm {
   const selected = contractTypeOptions.find(option => option.value === typeKey);
+  const contractTypeKey = change ? "change_supplement" : selected?.value ?? "generic";
   return {
-    contractName: "", contractNo: "", contractTypeKey: change ? "change_supplement" : selected?.value ?? "generic",
-    contractRelationship: "in_ledger", partyA: { name: "" }, partyB: { name: "" }, amountYuan: null,
+    contractName: "", contractNo: "", contractTypeKey,
+    contractRelationship: "in_ledger",
+    ...(contractTypeKey === "change_supplement" ? { changeDirection: "increase" as const, changeAmountDeltaYuan: null } : {}),
+    partyA: { name: "" }, partyB: { name: "" }, amountYuan: null,
     taxRatePercent: "", invoiceType: "", pricingMode: "", signDate: "", startDate: "", endDate: "",
     deliveryLocation: "", qualityRequirement: "", settlementMethod: "", paymentTermsText: "", extraClausesText: ""
   };
+}
+
+function computeSignedDeltaYuan(form: SimpleContractForm): string | null {
+  if (form.contractTypeKey !== "change_supplement") return null;
+  const direction = form.changeDirection ?? (form.amountYuan && Math.round(form.amountYuan * 100) > 0 ? "increase" : "unchanged");
+  if (direction === "unchanged") return "0.0000";
+  if (form.amountYuan == null || !Number.isFinite(form.amountYuan) || form.amountYuan < 0) return null;
+  const cents = Math.round(form.amountYuan * 100);
+  const whole = Math.floor(cents / 100);
+  const frac = String(cents % 100).padStart(2, "0");
+  return `${direction === "decrease" && cents > 0 ? "-" : ""}${whole}.${frac}00`;
 }
 
 export function useSimpleContractWorkbench() {
@@ -134,6 +149,7 @@ export function useSimpleContractWorkbench() {
   const form = ref(newForm("", false));
   const notionBill = ref(emptyNotionBill());
   const snapshot = shallowRef<SimpleContractWorkbench>();
+  const originalContractInfo = shallowRef<SimpleOriginalContractSummary | null>(null);
   const projects = ref<Array<{ label: string; value: string }>>([]);
   const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
   const partyAOptionsProjectId = ref("");
@@ -165,8 +181,25 @@ export function useSimpleContractWorkbench() {
     }
     return snapshot.value?.readiness.companySelectionValid ?? Boolean(form.value.partyA.companyId);
   });
+  const supplementDecreaseExceeded = computed(() => {
+    if (form.value.contractTypeKey !== "change_supplement" || form.value.changeDirection !== "decrease") return false;
+    const orig = originalContractInfo.value;
+    if (!orig || orig.isUnlimited || orig.currentEffectiveAmountYuan === null) return false;
+    const origAmount = Number(orig.currentEffectiveAmountYuan);
+    const amount = form.value.amountYuan;
+    if (!Number.isFinite(origAmount) || amount === null || !Number.isFinite(amount)) return false;
+    return Math.round((origAmount - amount) * 100) < 0;
+  });
+  const hasCoreAmount = computed(() => {
+    if (form.value.contractTypeKey === "change_supplement") {
+      const direction = form.value.changeDirection ?? (form.value.amountYuan && Math.round(form.value.amountYuan * 100) > 0 ? "increase" : "unchanged");
+      if (direction === "unchanged") return true;
+      return Math.round((form.value.amountYuan ?? 0) * 100) > 0 && !supplementDecreaseExceeded.value;
+    }
+    return Math.round((form.value.amountYuan ?? 0) * 100) > 0;
+  });
   const hasCore = computed(() => Boolean(projectId.value && form.value.contractName.trim() && hasValidPartyA.value &&
-    form.value.partyB.name.trim() && Math.round((form.value.amountYuan ?? 0) * 100) > 0));
+    form.value.partyB.name.trim() && hasCoreAmount.value));
   const hasSavedBody = computed(() => Boolean(richBody.value?.html.trim() && !wordDirty.value));
   const status = computed(() => snapshot.value?.version.status ?? "draft");
   const signature = computed(() => JSON.stringify([projectId.value, form.value, notionBill.value]));
@@ -183,9 +216,19 @@ export function useSimpleContractWorkbench() {
 
   watch(notionBill, bill => {
     if (!editable.value) return;
-    if (bill.rows.some(hasBillPrice)) form.value.amountYuan = bill.totalAmountInclTaxYuan;
+    if (bill.rows.some(hasBillPrice) && !(form.value.contractTypeKey === "change_supplement" && form.value.changeDirection === "unchanged")) {
+      form.value.amountYuan = bill.totalAmountInclTaxYuan;
+    }
     const rates = notionBillTaxRates(bill);
     if (rates.length === 1) form.value.taxRatePercent = String(rates[0]);
+  }, { flush: "sync" });
+
+  watch(() => [form.value.contractTypeKey, form.value.changeDirection, form.value.amountYuan] as const, ([typeKey, direction]) => {
+    if (!editable.value || typeKey !== "change_supplement") return;
+    if (direction === "unchanged" && form.value.amountYuan !== 0) {
+      form.value.amountYuan = 0;
+    }
+    form.value.changeAmountDeltaYuan = computeSignedDeltaYuan(form.value);
   }, { flush: "sync" });
 
   function applyFiles(value: Pick<SimpleContractWorkbench, "qualificationFiles" | "counterpartyScans">) {
@@ -195,6 +238,7 @@ export function useSimpleContractWorkbench() {
 
   function applySnapshot(value: SimpleContractWorkbench) {
     snapshot.value = value;
+    originalContractInfo.value = value.originalContract ?? null;
     projectId.value = value.contract.projectId;
     form.value = { ...value.form, partyA: { ...value.form.partyA }, partyB: { ...value.form.partyB } };
     const bill = normalizeNotionBill(value.notionBill, value.form.taxRatePercent);
@@ -229,6 +273,7 @@ export function useSimpleContractWorkbench() {
     step.value = 1;
     error.value = "";
     snapshot.value = undefined;
+    originalContractInfo.value = null;
     wordDirty.value = false;
     previousStatus.value = "";
     pendingFiles.value = [];
@@ -272,6 +317,32 @@ export function useSimpleContractWorkbench() {
           form.value.contractRelationship = parent.form.contractRelationship;
           form.value.partyA = { ...parent.form.partyA };
           form.value.partyB = { ...parent.form.partyB };
+          const detailRecord = detail as unknown as {
+            amountCents?: string | number | null;
+            amountYuan?: string | number | null;
+            effectiveAmountYuan?: string | number | null;
+            amountLimitType?: string | null;
+          };
+          const isUnlimited = detailRecord.amountLimitType === "unlimited" || detailRecord.amountLimitType === "uncapped";
+          const effectiveRaw = detailRecord.effectiveAmountYuan ?? detailRecord.amountYuan;
+          let currentEffectiveAmountYuan: string | null = null;
+          if (!isUnlimited) {
+            if (effectiveRaw !== undefined && effectiveRaw !== null && Number.isFinite(Number(effectiveRaw))) {
+              currentEffectiveAmountYuan = Number(effectiveRaw).toFixed(4);
+            } else if (detailRecord.amountCents !== undefined && detailRecord.amountCents !== null && Number.isFinite(Number(detailRecord.amountCents))) {
+              currentEffectiveAmountYuan = (Number(detailRecord.amountCents) / 100).toFixed(4);
+            } else if (parent.form.amountYuan !== null && Number.isFinite(parent.form.amountYuan)) {
+              currentEffectiveAmountYuan = parent.form.amountYuan.toFixed(4);
+            }
+          }
+          originalContractInfo.value = {
+            id: original,
+            versionId: detail.contractVersionId,
+            name: parent.form.contractName || parent.contract.name,
+            code: parent.form.contractNo || parent.contract.code || parent.contract.temporaryCode || "",
+            isUnlimited,
+            currentEffectiveAmountYuan
+          };
         }
       }
     } catch (failure) {
@@ -473,7 +544,7 @@ export function useSimpleContractWorkbench() {
   }
 
   return {
-    step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, richBody, wordDirty, savedAt, previousStatus, loading,
+    step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, richBody, wordDirty, savedAt, previousStatus, loading,
     error, projectError, operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
     status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
     queueFiles, removeFile, importBill, exportBill, submit

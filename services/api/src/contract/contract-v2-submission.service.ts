@@ -2,7 +2,17 @@ import { assertRichSubmissionFiles, readRichSubmissionFiles } from "./contract-r
 import { ModuleRef } from "@nestjs/core";
 import { ContractHtmlDocumentService } from "../contract-html-document/contract-html-document.service";
 import { readSimpleWorkbenchForm } from "../contract-html-document/contract-simple-workbench-read";
-import { SIMPLE_EDITABLE_STATUSES, SIMPLE_FORM_KEY, SIMPLE_SCAN_FILES_KEY, simpleFileIds } from "../contract-html-document/contract-simple-workbench.types";
+import {
+  readOriginalContractEffectiveAmount,
+  readSimpleOriginalContractLink
+} from "./contract-supplement-convergence";
+import {
+  resolveSimpleChangeDirection,
+  SIMPLE_EDITABLE_STATUSES,
+  SIMPLE_FORM_KEY,
+  SIMPLE_SCAN_FILES_KEY,
+  simpleFileIds
+} from "../contract-html-document/contract-simple-workbench.types";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import { CONTRACT_COUNTERPARTY_SCAN_SLOT } from "../file/contract-rich-body-file";
 import { ContractDutyNotificationService } from "./contract-duty-notification.service";
@@ -275,8 +285,28 @@ export class ContractV2SubmissionService {
       if (rich) {
         if (simple) {
           const form = await readSimpleWorkbenchForm(tx, contract, version);
-          if (!form.contractName || !contract.projectId || !form.partyA.name || !form.partyB.name || version.amountCents <= 0n) {
-            conflict("请填写合同名称、所属项目、甲乙方名称及大于零的合同金额");
+          const isUnchangedSupplement =
+            form.contractTypeKey === "change_supplement" &&
+            resolveSimpleChangeDirection(form) === "unchanged";
+          if (!form.contractName || !contract.projectId || !form.partyA.name || !form.partyB.name || (!isUnchangedSupplement && version.amountCents <= 0n)) {
+            conflict(
+              form.contractTypeKey === "change_supplement"
+                ? "请填写补充协议名称、所属项目、甲乙方名称及有效变更金额（或选择「金额不变」）"
+                : "请填写合同名称、所属项目、甲乙方名称及大于零的合同金额"
+            );
+          }
+          if (form.contractTypeKey === "change_supplement" && resolveSimpleChangeDirection(form) === "decrease") {
+            const originalLink = readSimpleOriginalContractLink(draft);
+            if (originalLink) {
+              const originalEffective = await readOriginalContractEffectiveAmount(tx, originalLink.id, contract.projectId);
+              if (originalEffective && !originalEffective.isUnlimited && originalEffective.currentEffectiveAmountYuan !== null) {
+                const currentEffective = new Prisma.Decimal(originalEffective.currentEffectiveAmountYuan);
+                const decrease = version.amountYuan ?? new Prisma.Decimal(version.amountCents.toString()).div(100);
+                if (currentEffective.minus(decrease).lt(0)) {
+                  conflict(`减项金额不能超过原合同当前有效金额（¥${currentEffective.toFixed(2)}元），请核对后重试`);
+                }
+              }
+            }
           }
           if (!readRichBodyDocument(draft)?.html.trim()) conflict("请先保存合同正文");
         }
