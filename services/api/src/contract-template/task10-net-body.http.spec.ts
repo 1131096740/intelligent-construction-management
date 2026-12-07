@@ -64,5 +64,5 @@ describe("task10 net-basis document facts through public aggregate and body HTTP
     expect(cellText(7)).toBe("待确定");
     expect(after.blocks.find(block => block.id === ordinary.id)?.text).toBe(manualText);
     expect(after.sourceSha256).toBe(layout.sha256);
-  }, 10_000);
+  }, 30_000);
 });

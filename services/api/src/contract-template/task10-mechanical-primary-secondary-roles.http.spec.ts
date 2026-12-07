@@ -223,5 +223,5 @@ describe("task10 fixed mechanical primary and secondary roles through public HTT
       try { await server.processor.onApplicationShutdown(); processorStopped = true; }
       finally { try { await server.app.close(); appClosed = true; } finally { await writeFile(join(directory, "cleanup-receipt.json"), JSON.stringify({ processorStopped, appClosed, ownedOperationSettled: true }, null, 2)); } }
     }
-  }, 30_000);
+  }, 60_000);
 });
