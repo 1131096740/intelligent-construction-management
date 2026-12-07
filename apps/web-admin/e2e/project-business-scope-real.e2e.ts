@@ -34,7 +34,7 @@ test("普通项目员工的综合采购仅能选择所属项目", async ({ page 
   await login(page, "employee");
   await page.goto("/综合采购申请");
   await page.getByRole("button", { name: "新建综合采购申请", exact: true }).click();
-  const drawer = page.locator(".t-drawer").filter({ hasText: "新建综合采购申请" });
+  const drawer = page.locator(".jg-fullscreen-page").filter({ hasText: "新建综合采购申请" });
   await drawer.getByText("项目采购", { exact: true }).click();
   const field = drawer.getByPlaceholder("请选择所属项目", { exact: true });
   await expect(field).toHaveValue("");

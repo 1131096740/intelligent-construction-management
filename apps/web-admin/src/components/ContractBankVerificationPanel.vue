@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import {onBeforeUnmount,reactive,ref,watch} from "vue";
 import {fetchBankVerifications,prepareBankVerification,decideBankVerification,type BankVerificationData} from "../api/contract-bank-verification.api";
 import {uploadPrivateFile,downloadPrivateFileByTicket} from "../api/core-flow-read.api";
@@ -12,7 +14,7 @@ const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const page=ref(1),status=ref("pending_confirm");
 const data=ref<BankVerificationData|null>(null),busy=ref(false),error=ref(""),show=ref(false),password=ref(""),file=ref<File|null>(null),fileId=ref<string>(),decision=ref<{id:string;decision:"confirm"|"return"}|null>(null);
 const bankFileInput = ref<HTMLInputElement>();
-const form=reactive({companyEntityId:"",accountNumber:"",bankReference:"",direction:"outflow",amountYuan:"",occurredAt:new Date().toISOString().slice(0,10),reason:""});let generation=0,key=crypto.randomUUID();
+const form=reactive({companyEntityId:"",accountNumber:"",bankReference:"",direction:"outflow",amountYuan:"",occurredAt:chinaDateOnly(new Date()),reason:""});let generation=0,key=crypto.randomUUID();
 async function load(){const g=++generation;data.value=null;try{const r=await fetchBankVerifications(props.projectId,page.value,status.value);if(g===generation)data.value=r;}catch(c){if(g===generation)error.value=formatUnknownApiError(c,"银行核验读取失败");}}
 function start(d:typeof decision.value=null){decision.value=d;password.value="";file.value=null;fileId.value=undefined;form.accountNumber="";key=crypto.randomUUID();show.value=true;}
 function choose(e:Event){file.value=(e.target as HTMLInputElement).files?.[0]??null;fileId.value=undefined;}
@@ -120,19 +122,19 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         :refresh-key="r.status"
       />
     </article>
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="show"
-      header="银行账户与交易核验"
-      size="90%"
-      :footer="false"
-      :close-on-overlay-click="false"
+      title="银行账户与交易核验"
+      back-label="返回银行核验"
+      :busy="busy"
     >
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <t-form label-align="top">
+      <section class="jg-surface-panel bank-verification-action-panel">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <t-form label-align="top">
         <template v-if="!decision">
           <t-form-item label="真实开户公司">
             <t-select
@@ -213,7 +215,16 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         >
           {{ decision?'提交核验决定':'提交独立核验' }}
         </t-button>
-      </t-form>
-    </t-drawer>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
   </section>
 </template>
+
+<style scoped>
+.bank-verification-action-panel {
+  padding: var(--jg-space-xl);
+  display: grid;
+  gap: var(--jg-space-md);
+}
+</style>

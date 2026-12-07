@@ -1675,16 +1675,10 @@ test("opens one responsive A5 approval drawer, confirms facts, and posts the fro
   const drawer = page.locator(".payment-approval-drawer");
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "办理项目零星付款审批", exact: true })).toBeFocused();
-  const drawerContent = drawer.locator(".t-drawer__content-wrapper");
   const desktopViewportWidth = page.viewportSize()?.width ?? 1280;
-  await expect.poll(async () => {
-    const box = await drawerContent.boundingBox();
-    return Math.round((box?.x ?? 0) + (box?.width ?? 0));
-  }).toBe(desktopViewportWidth);
-  const desktopBox = await drawerContent.boundingBox();
-  expect(desktopBox?.width).toBeGreaterThanOrEqual(540);
-  expect(desktopBox?.width).toBeLessThanOrEqual(570);
-  expect(Math.round((desktopBox?.x ?? 0) + (desktopBox?.width ?? 0))).toBe(desktopViewportWidth);
+  const desktopBox = await drawer.boundingBox();
+  expect(Math.round(desktopBox?.x ?? -1)).toBe(0);
+  expect(Math.round(desktopBox?.width ?? 0)).toBe(desktopViewportWidth);
   await page.screenshot({
     path: path.join(testInfo.outputDir, "spot-payment-approval-drawer-1280x720.png"),
     fullPage: true
@@ -1697,18 +1691,14 @@ test("opens one responsive A5 approval drawer, confirms facts, and posts the fro
   await drawer.getByRole("button", { name: "继续确认", exact: true }).click();
   await expect(drawer.getByText("退回原因不能为空", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(drawer).not.toHaveClass(/t-drawer--open/u);
+  await expect(drawer).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await trigger.click();
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("heading", { name: "办理项目零星付款审批", exact: true })).toBeFocused();
-  await expect.poll(async () => {
-    const box = await drawerContent.boundingBox();
-    return Math.round(box?.x ?? -1);
-  }).toBe(0);
-  const mobileBox = await drawerContent.boundingBox();
+  const mobileBox = await drawer.boundingBox();
   expect(Math.round(mobileBox?.width ?? 0)).toBe(390);
   expect(Math.round(mobileBox?.x ?? -1)).toBe(0);
   await page.screenshot({
@@ -1832,7 +1822,7 @@ test("closes payer and approval editors on an SPA payment switch without writing
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await expect(page.getByText("LXFK-B", { exact: true })).toBeVisible();
-  await expect(page.locator(".payment-approval-drawer")).not.toHaveClass(/t-drawer--open/u);
+  await expect(page.locator(".payment-approval-drawer")).toHaveCount(0);
   expect(payerWrites).toBe(0);
   expect(approvalWrites).toBe(0);
 });

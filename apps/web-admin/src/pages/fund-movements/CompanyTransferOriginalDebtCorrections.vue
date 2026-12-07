@@ -9,6 +9,8 @@ import {
   type TransferOriginalDebtCorrections,
 } from "../../api/company-transfer.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import { formatBeijingDate, formatBeijingDateTime } from "../../lib/date-display";
 import { centsTextToYuanText } from "../../lib/money";
 
 const props = defineProps<{
@@ -173,104 +175,113 @@ watch(storageKey, async (key) => {
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="true"
-    header="归还原债更正"
-    size="min(560px, 100vw)"
-    :footer="false"
-    :close-btn="!saving"
-    :close-on-overlay-click="false"
+    title="归还原债更正"
+    subtitle="更正只调整归还对应的原债，沿用本笔已核银行流水。"
+    back-label="返回公司互转台账"
+    :busy="saving"
     @close="emit('close')"
   >
-    <t-alert
-      v-if="error"
-      theme="error"
-      :message="error"
-    />
-    <p>归还金额 ¥{{ centsTextToYuanText(amountCents) }} · 流水日期 {{ new Date(occurredAt).toLocaleDateString('zh-CN') }}</p>
-    <p>登记时归还的原债 {{ data?.originalReference || originalReference || '原代付往来' }}</p>
-    <p>更正只调整归还对应的原债。沿用本笔已核银行流水。</p>
-    <t-loading :loading="loading">
-      <section v-if="data">
-        <h3>更正记录</h3>
-        <p v-if="!data.corrections.length">
-          暂无更正记录。
-        </p>
-        <div
-          v-for="correction in data.corrections"
-          :key="correction.id"
-        >
-          <p>{{ correctionStatus(correction.status) }} · {{ correction.targetReference || '更正后的原债' }}</p>
-          <p>{{ correction.reason }}</p>
-          <p>
-            申请 {{ new Date(correction.requestedAt).toLocaleString('zh-CN') }}<template v-if="correction.confirmedAt">
-              · 复核 {{ new Date(correction.confirmedAt).toLocaleString('zh-CN') }}
-            </template>
+    <section class="jg-surface-panel original-debt-correction-panel">
+      <t-alert
+        v-if="error"
+        theme="error"
+        :message="error"
+      />
+      <p>归还金额 ¥{{ centsTextToYuanText(amountCents) }} · 流水日期 {{ formatBeijingDate(occurredAt) }}</p>
+      <p>登记时归还的原债 {{ data?.originalReference || originalReference || '原代付往来' }}</p>
+      <p>更正只调整归还对应的原债。沿用本笔已核银行流水。</p>
+      <t-loading :loading="loading">
+        <section v-if="data">
+          <h3>更正记录</h3>
+          <p v-if="!data.corrections.length">
+            暂无更正记录。
           </p>
-        </div>
-        <t-form
-          v-if="(data.canConfirm && currentCorrection) || pending?.kind === 'confirm'"
-          label-align="top"
+          <div
+            v-for="correction in data.corrections"
+            :key="correction.id"
+          >
+            <p>{{ correctionStatus(correction.status) }} · {{ correction.targetReference || '更正后的原债' }}</p>
+            <p>{{ correction.reason }}</p>
+            <p>
+              申请 {{ formatBeijingDateTime(correction.requestedAt, { seconds: true }) }}<template v-if="correction.confirmedAt">
+                · 复核 {{ formatBeijingDateTime(correction.confirmedAt, { seconds: true }) }}
+              </template>
+            </p>
+          </div>
+          <t-form
+            v-if="(data.canConfirm && currentCorrection) || pending?.kind === 'confirm'"
+            label-align="top"
+          >
+            <t-form-item label="当前登录密码">
+              <t-input
+                v-model="confirmationPassword"
+                type="password"
+                autocomplete="current-password"
+              />
+            </t-form-item>
+            <t-form-item
+              v-if="currentCorrection?.requiresSelfReview && !pending"
+              label="本人复核原因"
+            >
+              <t-textarea v-model="selfReviewReason" />
+            </t-form-item>
+            <t-button
+              v-if="data.canConfirm && currentCorrection && !pending"
+              :loading="saving"
+              @click="confirmCorrection(currentCorrection)"
+            >
+              确认更正
+            </t-button>
+          </t-form>
+          <t-form
+            v-if="data.canRequest && !pending"
+            label-align="top"
+          >
+            <t-form-item label="正确的原债">
+              <t-select
+                v-model="target"
+                :options="data.candidates.map(candidate => ({ value: candidate.originalSource, label: `${candidate.reference} · 可用 ¥${centsTextToYuanText(candidate.availableCents)}` }))"
+              />
+            </t-form-item>
+            <t-form-item label="更正原因">
+              <t-textarea v-model="reason" />
+            </t-form-item>
+            <t-button
+              :loading="saving"
+              @click="requestCorrection"
+            >
+              提交原债更正申请
+            </t-button>
+          </t-form>
+          <template v-if="pending">
+            <p>原办理结果待核对。继续操作会使用原有记录。</p>
+            <t-button
+              :loading="saving"
+              :disabled="pending.kind === 'confirm' && !confirmationPassword"
+              @click="submit(pending)"
+            >
+              继续核对原办理
+            </t-button>
+          </template>
+        </section>
+        <t-button
+          v-else-if="error"
+          variant="outline"
+          @click="load"
         >
-          <t-form-item label="当前登录密码">
-            <t-input
-              v-model="confirmationPassword"
-              type="password"
-              autocomplete="current-password"
-            />
-          </t-form-item>
-          <t-form-item
-            v-if="currentCorrection?.requiresSelfReview && !pending"
-            label="本人复核原因"
-          >
-            <t-textarea v-model="selfReviewReason" />
-          </t-form-item>
-          <t-button
-            v-if="data.canConfirm && currentCorrection && !pending"
-            :loading="saving"
-            @click="confirmCorrection(currentCorrection)"
-          >
-            确认更正
-          </t-button>
-        </t-form>
-        <t-form
-          v-if="data.canRequest && !pending"
-          label-align="top"
-        >
-          <t-form-item label="正确的原债">
-            <t-select
-              v-model="target"
-              :options="data.candidates.map(candidate => ({ value: candidate.originalSource, label: `${candidate.reference} · 可用 ¥${centsTextToYuanText(candidate.availableCents)}` }))"
-            />
-          </t-form-item>
-          <t-form-item label="更正原因">
-            <t-textarea v-model="reason" />
-          </t-form-item>
-          <t-button
-            :loading="saving"
-            @click="requestCorrection"
-          >
-            提交原债更正申请
-          </t-button>
-        </t-form>
-        <template v-if="pending">
-          <p>原办理结果待核对。继续操作会使用原有记录。</p>
-          <t-button
-            :loading="saving"
-            :disabled="pending.kind === 'confirm' && !confirmationPassword"
-            @click="submit(pending)"
-          >
-            继续核对原办理
-          </t-button>
-        </template>
-      </section>
-      <t-button
-        v-else-if="error"
-        variant="outline"
-        @click="load"
-      >
-        重新读取
-      </t-button>
-    </t-loading>
-  </t-drawer>
+          重新读取
+        </t-button>
+      </t-loading>
+    </section>
+  </JgFullscreenActionPage>
 </template>
+
+<style scoped>
+.original-debt-correction-panel {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-xl);
+}
+</style>

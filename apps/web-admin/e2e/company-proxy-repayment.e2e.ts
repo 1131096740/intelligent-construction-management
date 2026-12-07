@@ -64,14 +64,14 @@ test("按原代付往来申请且逐项目职责提交，拒绝不存在或冲�
   const route = "/公司互转台账?projectId=project";
   await page.goto(`${route}&originalInterEntityRelationshipId=missing`);
   await expect(page.getByText("原往来不存在或当前账号无权查看")).toBeVisible();
-  await expect(page.locator(".t-drawer:visible")).toHaveCount(0);
+  await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
   await page.goto(`${route}&originalInterEntityRelationshipId=relationship&originalInterEntityRelationshipId=missing`);
   await expect(page.getByText("原往来不存在或当前账号无权查看")).toBeVisible();
-  await expect(page.locator(".t-drawer:visible")).toHaveCount(0);
+  await expect(page.locator(".jg-fullscreen-page:visible")).toHaveCount(0);
   expect(requests).toEqual([]);
 
   await page.goto(`${route}&originalInterEntityRelationshipId=relationship`);
-  const drawer = page.locator(".t-drawer:visible");
+  const drawer = page.locator(".jg-fullscreen-page:visible");
   const field = (label: string) => drawer.locator(".t-form__item").filter({ has: page.getByText(label, { exact: true }) });
   await expect(field("原借款或代付往来").locator("input")).toBeDisabled();
   await expect(field("转出公司（实际出款）").locator("input")).toHaveValue(debtor.name);
@@ -202,7 +202,7 @@ test("原债更正沿用出款流水，恢复原申请后由财务主管复核",
   canReadCorrections = true;
   await page.reload();
   await expect(open).toHaveCount(1);
-  const drawer = page.locator(".t-drawer:visible");
+  const drawer = page.locator(".jg-fullscreen-page:visible");
   const field = (label: string) => drawer.locator(".t-form__item").filter({ has: page.getByText(label, { exact: true }) });
   await expect(drawer.getByText("登记时归还的原债 原债甲")).toBeVisible();
   await expect(drawer.getByText("归还金额 ¥4.00", { exact: false })).toBeVisible();

@@ -103,12 +103,13 @@ describe("settlement creation workbench structure", () => {
     expect(page).not.toContain('v-model="form.contractName"');
   });
 
-  it("uses a full-width TDesign table, backend preview, paste, batch remark, anomaly drawer and sticky totals", () => {
+  it("uses a full-width TDesign table, backend preview, paste, batch remark, full-screen anomaly view and sticky totals", () => {
     expect(page).toContain("<t-table");
     expect(page).toContain("previewSettlementLines");
     expect(page).toContain("applyTsvPaste");
     expect(page).toContain("applySelectedRemark");
-    expect(page).toContain("<t-drawer");
+    expect(page).toContain("<JgFullscreenActionPage");
+    expect(page).not.toContain("<t-drawer");
     expect(page).toContain("workbench-footer");
     expect(page).toContain("后端本期合计");
   });

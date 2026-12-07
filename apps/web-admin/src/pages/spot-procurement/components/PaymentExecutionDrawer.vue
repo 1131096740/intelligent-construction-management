@@ -7,6 +7,7 @@ import type {
   SpotProcurementPaymentMethod
 } from "../../../api/spot-procurement.api";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText } from "../../../lib/money";
 import {
   defaultSpotPaymentExecutionDraft,
@@ -201,22 +202,15 @@ function setInnerInputLabel(
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="drawerVisible"
-    placement="right"
-    size="min(600px, 100vw)"
-    :close-on-overlay-click="false"
-    :close-btn="!busy"
-    drawer-class-name="payment-execution-drawer"
+    title="实际付款与凭证"
+    subtitle="每笔实付独立冻结金额、时间、方式、渠道和凭证"
+    back-label="返回零星付款详情"
+    :busy="busy"
+    page-class="payment-execution-drawer"
   >
-    <template #header>
-      <div class="payment-execution-drawer__title">
-        <span>实际付款与凭证</span>
-        <small>每笔实付独立冻结金额、时间、方式、渠道和凭证</small>
-      </div>
-    </template>
-
-    <div class="payment-execution-drawer__body">
+    <div class="payment-execution-drawer__body jg-surface-panel">
       <t-alert
         v-if="lockedAttempt"
         theme="warning"
@@ -328,9 +322,9 @@ function setInnerInputLabel(
         {{ locked && !confirming ? "重试登记" : confirming ? "确认登记" : "继续核对" }}
       </t-button>
     </template>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
-.payment-execution-drawer__title,.payment-execution-drawer__body,.payment-execution-drawer__body label,.payment-execution-drawer__history{display:grid;gap:var(--jg-space-sm)}.payment-execution-drawer__title>span{font-size:var(--jg-font-size-section-title);font-weight:var(--jg-font-weight-semibold)}.payment-execution-drawer__title small,.payment-execution-drawer__body label>span,.payment-execution-drawer__facts dt,.payment-execution-drawer__history p{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.payment-execution-drawer__body{gap:var(--jg-space-lg)}.payment-execution-drawer__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--jg-space-md);margin:0}.payment-execution-drawer__facts>div,.payment-execution-drawer__history{padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}.payment-execution-drawer__facts dt,.payment-execution-drawer__facts dd,.payment-execution-drawer__history h3,.payment-execution-drawer__history p{margin:0}.payment-execution-drawer__facts dd{margin-top:var(--jg-space-xs);font-weight:var(--jg-font-weight-medium)}.payment-execution-drawer__history>div{display:flex;justify-content:space-between;gap:var(--jg-space-md)}@media(max-width:480px){.payment-execution-drawer__facts{grid-template-columns:1fr}}
+.payment-execution-drawer__title,.payment-execution-drawer__body,.payment-execution-drawer__body label,.payment-execution-drawer__history{display:grid;gap:var(--jg-space-sm)}.payment-execution-drawer__title>span{font-size:var(--jg-font-size-section-title);font-weight:var(--jg-font-weight-semibold)}.payment-execution-drawer__title small,.payment-execution-drawer__body label>span,.payment-execution-drawer__facts dt,.payment-execution-drawer__history p{color:var(--jg-color-text-tertiary);font-size:var(--jg-font-size-meta)}.payment-execution-drawer__body{padding:var(--jg-space-xl);gap:var(--jg-space-lg)}.payment-execution-drawer__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--jg-space-md);margin:0}.payment-execution-drawer__facts>div,.payment-execution-drawer__history{padding:var(--jg-space-md);border:var(--jg-border-width-base) solid var(--jg-color-border);border-radius:var(--jg-radius-panel);background:var(--jg-color-bg-surface)}.payment-execution-drawer__facts dt,.payment-execution-drawer__facts dd,.payment-execution-drawer__history h3,.payment-execution-drawer__history p{margin:0}.payment-execution-drawer__facts dd{margin-top:var(--jg-space-xs);font-weight:var(--jg-font-weight-medium)}.payment-execution-drawer__history>div{display:flex;justify-content:space-between;gap:var(--jg-space-md)}@media(max-width:480px){.payment-execution-drawer__facts{grid-template-columns:1fr}}
 </style>

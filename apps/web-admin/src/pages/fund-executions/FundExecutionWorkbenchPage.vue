@@ -32,6 +32,7 @@ import {
   type FundExecutionReversalOption
 } from "../../api/fund-execution.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -800,18 +801,18 @@ function statusTone(row: FundExecutionCaseListItem) {
 
     <ContractRelationshipLedger initial-section="payments" />
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="createDrawerVisible"
-      header="新建流水认领单"
-      size="min(640px, 94vw)"
-      :footer="false"
-      :close-on-overlay-click="!submitting"
+      title="新建流水认领单"
+      subtitle="按银行流水候选创建待分类案件或沿用原分类的反向执行案件。"
+      back-label="返回资金执行工作台"
+      :busy="submitting"
     >
       <section
         ref="createPurpose"
         tabindex="-1"
         aria-label="新建流水认领单"
-        class="fund-execution-workbench__create"
+        class="fund-execution-workbench__create jg-surface-panel"
       >
         <t-form label-align="top">
           <div class="fund-execution-workbench__form-grid">
@@ -888,14 +889,16 @@ function statusTone(row: FundExecutionCaseListItem) {
           </div>
         </t-form>
       </section>
-    </t-drawer>
+    </JgFullscreenActionPage>
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="caseDrawerVisible"
-      header="流水认领与归类办理"
-      size="large"
-      :footer="false"
-      :close-on-overlay-click="!submitting"
+      title="流水认领与归类办理"
+      :business-code="selectedCase?.caseLabel ?? ''"
+      :status-label="selectedCase?.statusLabel ?? ''"
+      back-label="返回资金执行工作台"
+      :busy="submitting"
+      wide
       @close="closeCaseDrawer"
     >
       <div
@@ -1083,7 +1086,7 @@ function statusTone(row: FundExecutionCaseListItem) {
 
         <FundExecutionSubmissionHistory :snapshots="selectedEntrySnapshots" />
       </div>
-    </t-drawer>
+    </JgFullscreenActionPage>
 
     <SensitiveActionDialog
       v-model="actionDialogVisible"

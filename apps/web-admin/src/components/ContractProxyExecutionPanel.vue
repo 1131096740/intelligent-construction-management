@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import {useRouter} from "vue-router";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
 import { fetchContractProxyExecutions,prepareContractProxyExecution,decideContractProxyExecution,type ProxyData,type ProxyEntry } from "../api/contract-proxy-execution.api";
@@ -14,7 +16,7 @@ const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<ProxyData|null>(null),busy=ref(false),error=ref(""),show=ref(false);
 const source=ref(""),payer=ref(""),kind=ref("payment"),original=ref<ProxyEntry|null>(null);
 const bankObservation=ref(""),receivingBankObservation=ref("");
-const amount=ref(""),date=ref(new Date().toISOString().slice(0,10)),bank=ref(""),reason=ref(""),password=ref("");
+const amount=ref(""),date=ref(chinaDateOnly(new Date())),bank=ref(""),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:"confirm"|"return"}|null>(null);
 const proxyFileInput = ref<HTMLInputElement>();
 const allocations=ref<Array<{sourceRef:string;amountYuan:string}>>([]),requestId=ref("");
@@ -121,19 +123,19 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         :refresh-key="entry.status"
       />
     </article>
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="show"
-      :header="decision?'财务复核':kinds[kind]"
-      size="90%"
-      :footer="false"
-      :close-on-overlay-click="false"
+      :title="decision?'财务复核':kinds[kind]"
+      back-label="返回代付往来"
+      :busy="busy"
     >
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <t-form label-align="top">
+      <section class="jg-surface-panel proxy-panel__action">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <t-form label-align="top">
         <template v-if="!decision">
           <template v-if="kind==='payment'">
             <t-form-item label="原下游结算">
@@ -263,11 +265,13 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
         >
           {{ decision?'确认本次处理':'提交财务复核' }}
         </t-button>
-      </t-form>
-    </t-drawer>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
   </section>
 </template>
 <style scoped>
 .proxy-panel { margin-block:var(--jg-space-lg,16px); }
 .proxy-panel__row { padding:var(--jg-space-md,12px); border-bottom:1px solid var(--jg-border); overflow-wrap:anywhere; }
+.proxy-panel__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
 </style>

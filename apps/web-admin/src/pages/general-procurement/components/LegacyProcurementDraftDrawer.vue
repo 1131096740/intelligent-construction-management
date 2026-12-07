@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useAuthStore } from "../../../auth/auth.store";
 import type { BusinessEntryDraftPayload, GeneralProcurementCategory } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../../components/BusinessEntryForm.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { fetchProcurementOptions, fetchProcurementDetail, updateProcurement, type ProcurementDetail, type ProcurementOptions } from "../../../api/general-procurement.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
@@ -49,27 +50,28 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
 }
 </script>
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     :visible="visible"
-    header="修改历史综合采购申请"
-    size="min(100vw, 720px)"
-    :close-on-overlay-click="false"
-    :show-overlay="true"
-    @update:visible="!busy && emit('update:visible', $event)"
+    title="修改历史综合采购申请"
+    back-label="返回综合采购"
+    :busy="busy"
+    @close="!busy && emit('update:visible', false)"
   >
-    <t-alert
-      v-if="error"
-      theme="error"
-      :message="error"
-    />
-    <t-loading v-if="loading" />
-    <BusinessEntryForm
-      v-if="!loading && options"
-      v-model="draft"
-      :definition="options.entryDefinition"
-      :options-by-field="choices"
-      :readonly="busy"
-    />
+    <section class="jg-surface-panel legacy-procurement-panel">
+      <t-alert
+        v-if="error"
+        theme="error"
+        :message="error"
+      />
+      <t-loading v-if="loading" />
+      <BusinessEntryForm
+        v-if="!loading && options"
+        v-model="draft"
+        :definition="options.entryDefinition"
+        :options-by-field="choices"
+        :readonly="busy"
+      />
+    </section>
     <template #footer>
       <t-space>
         <t-button
@@ -87,5 +89,13 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         </t-button>
       </t-space>
     </template>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
+
+<style scoped>
+.legacy-procurement-panel {
+  padding: var(--jg-space-xl);
+  display: grid;
+  gap: var(--jg-space-md);
+}
+</style>

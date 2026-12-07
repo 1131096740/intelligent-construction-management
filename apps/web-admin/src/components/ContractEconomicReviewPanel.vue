@@ -2,6 +2,7 @@
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import { computed,onBeforeUnmount,ref,watch } from "vue";
 import { fetchEconomicReviews,prepareEconomicSettlement,prepareEconomicReview,decideEconomicReview,type EconomicReviewData } from "../api/contract-economic-review.api";
 import { formatUnknownApiError } from "../api/error-message";
@@ -152,56 +153,60 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         核对本次结算范围
       </t-button>
     </article>
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="scopeVisible"
-      header="本次结算履约分项"
-      size="90%"
-      :footer="false"
+      title="本次结算履约分项"
+      subtitle="金额单位：元。只分配归属于本合同的分项；合计须等于本次结算金额。保存后仍须按原结算流程正式确认。"
+      back-label="返回履约复核"
+      :busy="busy"
     >
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <p>金额单位：元。只分配归属于本合同的分项；合计须等于本次结算金额。保存后仍须按原结算流程正式确认。</p>
-      <t-form label-align="top">
-        <t-form-item
-          v-for="scope in scopeSettlement?.scopes.filter(s=>s.capacityCents!=='0') ?? []"
-          :key="scope.key"
-          :label="scope.label+'（分项总额度 '+centsTextToYuanText(scope.capacityCents)+' 元）'"
-        >
-          <t-input v-model="scopeAmounts[scope.key]" />
-        </t-form-item>
-        <t-form-item label="当前登录密码">
-          <t-input
-            v-model="password"
-            type="password"
-          />
-        </t-form-item>
-        <t-button
-          :loading="busy"
-          @click="saveScope"
-        >
-          保存本次结算范围
-        </t-button>
-      </t-form>
-    </t-drawer>
-    <t-drawer
+      <section class="jg-surface-panel economic-review__action">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <p>金额单位：元。只分配归属于本合同的分项；合计须等于本次结算金额。保存后仍须按原结算流程正式确认。</p>
+        <t-form label-align="top">
+          <t-form-item
+            v-for="scope in scopeSettlement?.scopes.filter(s=>s.capacityCents!=='0') ?? []"
+            :key="scope.key"
+            :label="scope.label+'（分项总额度 '+centsTextToYuanText(scope.capacityCents)+' 元）'"
+          >
+            <t-input v-model="scopeAmounts[scope.key]" />
+          </t-form-item>
+          <t-form-item label="当前登录密码">
+            <t-input
+              v-model="password"
+              type="password"
+            />
+          </t-form-item>
+          <t-button
+            :loading="busy"
+            @click="saveScope"
+          >
+            保存本次结算范围
+          </t-button>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
+    <JgFullscreenActionPage
       v-model:visible="show"
-      header="履约范围与统计归属复核"
-      size="90%"
-      :footer="false"
-      :close-on-overlay-click="false"
+      title="履约范围与统计归属复核"
+      back-label="返回履约复核"
+      :busy="busy"
+      wide
     >
-      <t-alert
-        v-if="error"
-        theme="error"
-        :message="error"
-      />
-      <t-form
-        label-align="top"
-        @submit.prevent="save"
-      >
+      <section class="jg-surface-panel economic-review__action">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <t-form
+          label-align="top"
+          @submit.prevent="save"
+        >
         <template v-if="!decision">
           <t-form-item label="左方文书">
             <t-select
@@ -286,11 +291,13 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
         >
           {{ decision?'确认本次处理':'提交专业复核' }}
         </t-button>
-      </t-form>
-    </t-drawer>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
   </section>
 </template>
 <style scoped>
 .economic-review { margin-block:var(--jg-space-lg); }
 .economic-review__row { padding:var(--jg-space-md); margin-block:var(--jg-space-md); border:1px solid var(--jg-border); border-radius:var(--jg-radius-md); overflow-wrap:anywhere; }
+.economic-review__action { padding:var(--jg-space-xl); display:grid; gap:var(--jg-space-md); }
 </style>

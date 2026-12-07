@@ -7,6 +7,7 @@ import { fetchContractClassificationPreflight,fetchContractRelationshipLedger, e
 import { fetchProjects } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
+import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "./ContractBankVerificationPanel.vue";
 import UpwardReceiptMatchPanel from "./UpwardReceiptMatchPanel.vue";
 import UpwardContractAmountPanel from "./UpwardContractAmountPanel.vue";
@@ -322,11 +323,11 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         当前授权范围及筛选条件下没有已确认记录；不代表全部历史资料已接管。
       </p>
     </template>
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="showHandling"
-      :header="`${handling === 'outside' ? '表外' : '对上'}${route.query.entryMode === 'takeover' ? '合同历史接管' : '业务办理'}`"
-      size="90%"
-      :footer="false"
+      :title="`${handling === 'outside' ? '表外' : '对上'}${route.query.entryMode === 'takeover' ? '合同历史接管' : '业务办理'}`"
+      back-label="返回合同关系台账"
+      wide
     >
       <AffiliateCompanyContractPanel
         v-if="showHandling && handling === 'upward'"
@@ -337,7 +338,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
         :project-id="selectedProject"
         :start-with-upward-settlement="handling === 'upward_settlement'"
       />
-    </t-drawer>
+    </JgFullscreenActionPage>
   </section>
 </template>
 

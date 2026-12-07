@@ -64,7 +64,9 @@ const emit = defineEmits<{
               :tone="statusTone"
             />
           </div>
-          <h1>{{ title }}</h1>
+          <h1 tabindex="-1">
+            {{ title }}
+          </h1>
           <p
             v-if="subtitle"
             class="jg-action-page__subtitle"

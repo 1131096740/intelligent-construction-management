@@ -7,11 +7,13 @@ import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vu
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
 import {fetchCompanyTransferCapabilities,exportCompanyTransfers,fetchCompanyTransfer,fetchCompanyTransfers,createCompanyTransfer,decideCompanyTransfer,executeCompanyTransfer,fetchCompanyTransferBanks,type TransferData,type TransferRow,type TransferApprovalDuty,type TransferEvent} from "../../api/company-transfer.api";
 import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow-read.api";
 import {formatUnknownApiError} from "../../api/error-message";
+import {formatBeijingDate} from "../../lib/date-display";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 const auth = useAuthStore();
@@ -513,54 +515,62 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         />
       </div>
     </section>
-    <t-drawer v-if="!!mode" :visible="true" header="公司互转办理" size="90%" :footer="false" :close-on-overlay-click="false" @close="mode='';password=''">
-      <t-alert v-if="error" theme="error" :message="error" />
-      <t-form label-align="top">
-        <template v-if="mode==='create'">
-          <t-form-item label="办理类别"><t-select :popup-props="transferSelectPopupProps" v-model="form.kind" :disabled="fixedOriginal" :options="[{value:'storage',label:'资金转存'},{value:'loan',label:'临时借款调剂'},{value:'repayment',label:'归还已有往来'}]" /></t-form-item>
-          <t-form-item v-if="form.kind==='repayment'" label="原借款或代付往来"><t-select :popup-props="transferSelectPopupProps" v-model="form.original" :disabled="fixedOriginal" :options="originals" @change="originalChanged" /></t-form-item>
-          <t-form-item v-if="form.kind==='repayment'" label="代还债务人（原债务公司）"><t-select :popup-props="transferSelectPopupProps" v-model="form.repaymentDebtorCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
-          <p v-if="form.kind==='repayment'" class="transfer-hint">转出公司须是实际出款公司；若它与代还债务人不同，即为第三家公司代还：原债务公司欠款结清，转而欠实际出款公司，不新增项目成本或第二笔付款。</p>
-          <t-form-item label="转出公司（实际出款）"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceCompanyId" :disabled="fixedOriginal" :options="form.kind==='repayment'?payerCompanyOptions:companyOptions" /></t-form-item>
-          <t-form-item label="转出资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
-          <t-form-item label="转入公司"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
-          <t-form-item label="转入资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
-          <t-form-item label="转出银行完整账号"><t-input v-model="form.sourceAccount" autocomplete="off" /></t-form-item>
-          <t-form-item label="转入银行完整账号"><t-input v-model="form.destinationAccount" autocomplete="off" /></t-form-item>
-          <t-form-item label="申请金额（元）"><t-input v-model="form.amountYuan" /></t-form-item>
-          <t-form-item label="用途和依据"><t-textarea v-model="form.reason" /></t-form-item>
-          <t-form-item label="申请依据附件">
-            <span class="jg-file-trigger">
-              <!-- ui-rules-ignore: native-file-input; private transfer evidence picker. -->
-              <input ref="transferFileInput" type="file" hidden aria-label="上传互转申请依据" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" @change="choose">
-              <t-button variant="outline" size="small" :disabled="busy" @click="transferFileInput?.click()">选择互转申请依据</t-button>
-              <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
-            </span>
-          </t-form-item>
-        </template>
-        <template v-else-if="['approve','reject','withdraw','evidence'].includes(mode)">
-          <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents??'0') }} 元</p>
-          <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'"><t-textarea v-model="comment" /></t-form-item>
-          <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>
-          <p>{{ selected?.sourceScope }}（尾号 {{ selected?.sourceAccountLast4 }}） → {{ selected?.destinationScope }}（尾号 {{ selected?.destinationAccountLast4 }}）</p>
-          <p>{{ selected?.reason }}</p>
-          <p v-if="selected?.originalReference">归还原往来：{{ selected.originalReference }}</p>
-          <t-button v-if="selected?.evidenceFileId" variant="outline" @click="evidence(selected)">查看申请依据</t-button>
-        </template>
-        <template v-else>
-          <template v-if="mode==='settled_return'">
-            <t-form-item label="原代还到账">
-              <t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canRefund&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${new Date(e.occurredAt).toLocaleDateString('zh-CN')} · 尚可退回 ${money(e.remainingCents)} 元`}))" />
+    <JgFullscreenActionPage
+      :visible="!!mode"
+      title="公司互转办理"
+      back-label="返回公司互转台账"
+      :busy="busy"
+      @close="mode='';password=''"
+    >
+      <section class="jg-surface-panel company-transfer-action-panel">
+        <t-alert v-if="error" theme="error" :message="error" />
+        <t-form label-align="top">
+          <template v-if="mode==='create'">
+            <t-form-item label="办理类别"><t-select :popup-props="transferSelectPopupProps" v-model="form.kind" :disabled="fixedOriginal" :options="[{value:'storage',label:'资金转存'},{value:'loan',label:'临时借款调剂'},{value:'repayment',label:'归还已有往来'}]" /></t-form-item>
+            <t-form-item v-if="form.kind==='repayment'" label="原借款或代付往来"><t-select :popup-props="transferSelectPopupProps" v-model="form.original" :disabled="fixedOriginal" :options="originals" @change="originalChanged" /></t-form-item>
+            <t-form-item v-if="form.kind==='repayment'" label="代还债务人（原债务公司）"><t-select :popup-props="transferSelectPopupProps" v-model="form.repaymentDebtorCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
+            <p v-if="form.kind==='repayment'" class="transfer-hint">转出公司须是实际出款公司；若它与代还债务人不同，即为第三家公司代还：原债务公司欠款结清，转而欠实际出款公司，不新增项目成本或第二笔付款。</p>
+            <t-form-item label="转出公司（实际出款）"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceCompanyId" :disabled="fixedOriginal" :options="form.kind==='repayment'?payerCompanyOptions:companyOptions" /></t-form-item>
+            <t-form-item label="转出资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.sourceProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
+            <t-form-item label="转入公司"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationCompanyId" :disabled="fixedOriginal" :options="companyOptions" /></t-form-item>
+            <t-form-item label="转入资金归属"><t-select :popup-props="transferSelectPopupProps" v-model="form.destinationProjectId" :disabled="fixedOriginal" :options="projectOptions" /></t-form-item>
+            <t-form-item label="转出银行完整账号"><t-input v-model="form.sourceAccount" autocomplete="off" /></t-form-item>
+            <t-form-item label="转入银行完整账号"><t-input v-model="form.destinationAccount" autocomplete="off" /></t-form-item>
+            <t-form-item label="申请金额（元）"><t-input v-model="form.amountYuan" /></t-form-item>
+            <t-form-item label="用途和依据"><t-textarea v-model="form.reason" /></t-form-item>
+            <t-form-item label="申请依据附件">
+              <span class="jg-file-trigger">
+                <!-- ui-rules-ignore: native-file-input; private transfer evidence picker. -->
+                <input ref="transferFileInput" type="file" hidden aria-label="上传互转申请依据" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" @change="choose">
+                <t-button variant="outline" size="small" :disabled="busy" @click="transferFileInput?.click()">选择互转申请依据</t-button>
+                <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+              </span>
             </t-form-item>
-            <t-form-item label="退款或银行退回原因"><t-textarea v-model="comment" /></t-form-item>
           </template>
-          <t-form-item v-else-if="mode!=='outgoing'" label="对应出款（须由另一位财务确认）"><t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canReconcile&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${new Date(e.occurredAt).toLocaleDateString('zh-CN')} · 尚待核对 ${money(e.remainingCents)} 元`}))" /></t-form-item>
-          <t-form-item label="已核验且未认领的实际银行流水"><t-select :popup-props="transferSelectPopupProps" v-model="bank" :options="banks" /></t-form-item>
-        </template>
-        <t-form-item label="当前登录密码"><t-input v-model="password" type="password" autocomplete="current-password" /></t-form-item>
-        <t-button :loading="busy" @click="save">{{ mode==='create'?(projectRepayment?'提交项目审批':'提交领导终审'):mode==='approve'?(approvalDuty?'同意本次审批':'签署并终审通过'):mode==='evidence'?'核验并下载依据':'确认办理' }}</t-button>
-      </t-form>
-    </t-drawer>
+          <template v-else-if="['approve','reject','withdraw','evidence'].includes(mode)">
+            <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents??'0') }} 元</p>
+            <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'"><t-textarea v-model="comment" /></t-form-item>
+            <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>
+            <p>{{ selected?.sourceScope }}（尾号 {{ selected?.sourceAccountLast4 }}） → {{ selected?.destinationScope }}（尾号 {{ selected?.destinationAccountLast4 }}）</p>
+            <p>{{ selected?.reason }}</p>
+            <p v-if="selected?.originalReference">归还原往来：{{ selected.originalReference }}</p>
+            <t-button v-if="selected?.evidenceFileId" variant="outline" @click="evidence(selected)">查看申请依据</t-button>
+          </template>
+          <template v-else>
+            <template v-if="mode==='settled_return'">
+              <t-form-item label="原代还到账">
+                <t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canRefund&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${formatBeijingDate(e.occurredAt)} · 尚可退回 ${money(e.remainingCents)} 元`}))" />
+              </t-form-item>
+              <t-form-item label="退款或银行退回原因"><t-textarea v-model="comment" /></t-form-item>
+            </template>
+            <t-form-item v-else-if="mode!=='outgoing'" label="对应出款（须由另一位财务确认）"><t-select :popup-props="transferSelectPopupProps" v-model="outgoing" :options="(selected?.events??[]).filter(e=>e.canReconcile&&BigInt(e.remainingCents)>0n).map(e=>({value:e.id,label:`${formatBeijingDate(e.occurredAt)} · 尚待核对 ${money(e.remainingCents)} 元`}))" /></t-form-item>
+            <t-form-item label="已核验且未认领的实际银行流水"><t-select :popup-props="transferSelectPopupProps" v-model="bank" :options="banks" /></t-form-item>
+          </template>
+          <t-form-item label="当前登录密码"><t-input v-model="password" type="password" autocomplete="current-password" /></t-form-item>
+          <t-button :loading="busy" @click="save">{{ mode==='create'?(projectRepayment?'提交项目审批':'提交领导终审'):mode==='approve'?(approvalDuty?'同意本次审批':'签署并终审通过'):mode==='evidence'?'核验并下载依据':'确认办理' }}</t-button>
+        </t-form>
+      </section>
+    </JgFullscreenActionPage>
     <CompanyTransferOriginalDebtCorrections
       v-if="correctionSelection"
       :key="correctionSelection.event.id"
@@ -597,6 +607,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-row-heading, .transfer-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm); }
 .transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
 .transfer-row-actions { margin-top: var(--jg-space-md); }
+.company-transfer-action-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); }
 @media (max-width: 720px) {
   .transfer-filters label,
   .transfer-bank-card__select { width: 100%; }

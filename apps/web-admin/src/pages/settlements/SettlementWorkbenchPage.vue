@@ -811,29 +811,32 @@
       </template>
     </t-dialog>
 
-    <t-drawer
+    <JgFullscreenActionPage
       v-model:visible="anomalyDrawerVisible"
-      header="结算异常与待处理项"
-      size="520px"
+      title="结算异常与待处理项"
+      subtitle="请核对以下异常与待处理提示后再提交结算草稿。"
+      back-label="返回结算工作台"
     >
-      <div
-        v-if="anomalyItems.length"
-        class="anomaly-list"
-      >
+      <section class="jg-surface-panel settlement-anomaly-panel">
         <div
-          v-for="item in anomalyItems"
-          :key="item.key"
-          class="anomaly-item"
+          v-if="anomalyItems.length"
+          class="anomaly-list"
         >
-          <strong>{{ item.title }}</strong>
-          <span>{{ item.message }}</span>
+          <div
+            v-for="item in anomalyItems"
+            :key="item.key"
+            class="anomaly-item"
+          >
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.message }}</span>
+          </div>
         </div>
-      </div>
-      <t-empty
-        v-else
-        description="当前没有异常"
-      />
-    </t-drawer>
+        <t-empty
+          v-else
+          description="当前没有异常"
+        />
+      </section>
+    </JgFullscreenActionPage>
 
     <SensitiveActionDialog
       v-model="leaveDialogVisible"
@@ -1011,6 +1014,7 @@ import {
 } from "../../api/settlement-workbench.api";
 import { fetchSettlementTemplateRecommendations } from "../../api/settlement-template.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import {
   findContractOption,

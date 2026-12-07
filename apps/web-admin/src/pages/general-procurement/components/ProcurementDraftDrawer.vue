@@ -7,6 +7,7 @@ import { createProcurement, ProcurementHttpError, ProcurementPreflightError, fet
 import { formatUnknownApiError } from "../../../api/error-message";
 import GeneralProcurementRequestGrid from "./GeneralProcurementRequestGrid.vue";
 import LegacyProcurementDraftDrawer from "./LegacyProcurementDraftDrawer.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 const props = defineProps<{ visible: boolean; detail?: ProcurementDetail }>();
 const emit = defineEmits<{ "update:visible": [value: boolean]; saved: [id: string] }>();
 const categoryOptions = computed(() => options.value?.requestEntryDefinition?.fields.find(field => field.key === "category")?.options?.map(item => ({ value: item.value, label: item.label })) ?? []);
@@ -109,35 +110,37 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
     @update:visible="emit('update:visible', $event)"
     @saved="emit('saved', $event)"
   />
-  <t-drawer
+  <JgFullscreenActionPage
     v-else
     :visible="visible"
-    :header="detail ? '修改综合采购申请' : '新建综合采购申请'"
-    size="min(100vw, 1100px)"
-    :close-on-overlay-click="false"
-    :footer="false"
-    @update:visible="!$event && close()"
+    :title="detail ? '修改综合采购申请' : '新建综合采购申请'"
+    subtitle="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
+    back-label="返回综合采购"
+    :busy="busy"
+    wide
+    @close="close"
   >
-    <t-loading v-if="loading" />
-    <t-alert
-      v-if="error"
-      theme="error"
-      :message="error"
-    />
-    <t-alert
-      theme="info"
-      message="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
-    />
-    <t-alert
-      v-if="pendingPayload"
-      theme="warning"
-      message="上次保存结果待核对，再次保存将使用同一份内容和提交标识，避免重复生成。"
-    />
-    <div
-      class="request-form"
-      :aria-busy="busy || loading"
-      @keydown="keydown"
-    >
+    <section class="jg-surface-panel procurement-draft-panel">
+      <t-loading v-if="loading" />
+      <t-alert
+        v-if="error"
+        theme="error"
+        :message="error"
+      />
+      <t-alert
+        theme="info"
+        message="先明确需要什么；规格、数量、单价、预计总价、到位日期及说明未定可留空。保存只是草稿，提交后才进入审批。"
+      />
+      <t-alert
+        v-if="pendingPayload"
+        theme="warning"
+        message="上次保存结果待核对，再次保存将使用同一份内容和提交标识，避免重复生成。"
+      />
+      <div
+        class="request-form"
+        :aria-busy="busy || loading"
+        @keydown="keydown"
+      >
       <t-radio-group
         v-model="scope"
         :disabled="busy || !!pendingPayload"
@@ -237,8 +240,9 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
           取消
         </t-button>
       </t-space>
-    </div>
-  </t-drawer>
+      </div>
+    </section>
+  </JgFullscreenActionPage>
   <t-dialog
     v-model:visible="closeConfirm"
     header="保留当前填写"
@@ -250,6 +254,7 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
   />
 </template>
 <style scoped>
+.procurement-draft-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); min-width: 0; }
 .request-form { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: var(--jg-space-md); margin-top: var(--jg-space-md); }
 .request-form > * { min-width: 0; max-width: 100%; }
 </style>

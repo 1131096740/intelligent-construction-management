@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import ApprovalSelfReviewFields from "../../../components/ApprovalSelfReviewFields.vue";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 
 export type A5ApprovalResult = "approve" | "return_to_applicant";
 
@@ -31,7 +32,6 @@ const emit = defineEmits<{
 const result = ref<A5ApprovalResult>("approve");
 const confirming = ref(false);
 const validationError = ref("");
-const titleElement = ref<HTMLElement | null>(null);
 let titleFocusObserver: MutationObserver | null = null;
 let titleFocusTimeout: number | null = null;
 const form = reactive({
@@ -106,12 +106,9 @@ function clearTitleFocusAttempt() {
 }
 
 function focusVisibleTitle() {
-  const referencedTitle = titleElement.value;
-  const title = referencedTitle?.getClientRects().length
-    ? referencedTitle
-    : [...document.querySelectorAll<HTMLElement>(
-        ".payment-approval-drawer__title"
-      )].find((element) => element.getClientRects().length > 0);
+  const title = [...document.querySelectorAll<HTMLElement>(
+    ".payment-approval-drawer h1"
+  )].find((element) => element.getClientRects().length > 0);
   if (!title) return false;
   title.focus();
   if (document.activeElement !== title) return false;
@@ -144,25 +141,15 @@ onBeforeUnmount(clearTitleFocusAttempt);
 </script>
 
 <template>
-  <t-drawer
+  <JgFullscreenActionPage
     v-model:visible="drawerVisible"
-    placement="right"
-    size="min(560px, 100vw)"
-    :close-on-overlay-click="false"
-    :close-btn="!busy"
-    :class="['payment-approval-drawer', { 'payment-approval-drawer--confirming': confirming }]"
-    :on-before-open="focusTitle"
+    title="办理项目零星付款审批"
+    back-label="返回零星付款详情"
+    :busy="busy"
+    :page-class="confirming ? 'payment-approval-drawer payment-approval-drawer--confirming' : 'payment-approval-drawer'"
+    @open="focusTitle"
   >
-    <template #header>
-      <h2
-        ref="titleElement"
-        class="payment-approval-drawer__title"
-        tabindex="-1"
-      >
-        办理项目零星付款审批
-      </h2>
-    </template>
-    <div class="payment-approval-drawer__body">
+    <div class="payment-approval-drawer__body jg-surface-panel">
       <template v-if="!confirming">
         <section>
           <h3>审批结果</h3>
@@ -233,10 +220,14 @@ onBeforeUnmount(clearTitleFocusAttempt);
         {{ confirming ? "确认提交" : "继续确认" }}
       </t-button>
     </template>
-  </t-drawer>
+  </JgFullscreenActionPage>
 </template>
 
 <style scoped>
+.payment-approval-drawer__body {
+  padding: var(--jg-space-xl);
+}
+
 .payment-approval-drawer__body,
 .payment-approval-drawer__body section,
 .payment-approval-drawer__field {

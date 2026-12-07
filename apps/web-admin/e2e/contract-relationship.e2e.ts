@@ -62,7 +62,7 @@ test("项目办理入口、经济复核提交、财务余额、待匹配到账�
  await expect(page.getByRole("heading",{name:"经济重复与履约复核"})).toBeVisible();
  await expect(page.getByRole("heading",{name:"项目应收应付与内部往来"})).toBeVisible();
  await page.getByRole("button",{name:"核对两份文书",exact:true}).click();
- const drawer=page.locator(".t-drawer").filter({hasText:"履约范围与统计归属复核"});
+ const drawer=page.locator(".jg-fullscreen-page").filter({hasText:"履约范围与统计归属复核"});
  await drawer.locator("textarea").fill("核对供货范围，两笔独立事项");
  await drawer.locator('input[type="password"]').fill("synthetic-password");
  await drawer.getByRole("button",{name:"提交专业复核",exact:true}).click();
@@ -88,7 +88,7 @@ test("银行流水从无候选可进入独立核验，不依靠测试后台预�
  const writes:Array<{path:string;body:Record<string,unknown>}>=[];await login(page,writes);
  await page.goto("/资金执行案件?projectId=p");
  await page.getByRole("button",{name:"提交银行流水核验",exact:true}).click();
- const drawer=page.locator(".t-drawer").filter({hasText:"银行账户与交易核验"});
+ const drawer=page.locator(".jg-fullscreen-page").filter({hasText:"银行账户与交易核验"});
  await drawer.locator(".t-form__item").filter({hasText:"真实开户公司"}).locator("input").click();
  await page.locator(".t-select-option").filter({hasText:"我方建设公司"}).last().click();
  await drawer.locator(".t-form__item").filter({hasText:"完整银行账号"}).locator("input").fill("6222000012345678");
@@ -112,7 +112,7 @@ test("独立财务可翻阅待核验事项并重新输入完整账号确认",asy
  await panel.locator('.t-pagination__number').filter({hasText:/^2$/}).click();
  await expect.poll(()=>reads.some(url=>new URL(url).searchParams.get("page")==="2")).toBe(true);
  await panel.getByRole("button",{name:"核验账户及流水",exact:true}).click();
- const drawer=page.locator(".t-drawer").filter({hasText:"银行账户与交易核验"});
+ const drawer=page.locator(".jg-fullscreen-page").filter({hasText:"银行账户与交易核验"});
  await drawer.locator(".t-form__item").filter({hasText:"重新输入完整银行账号"}).locator("input").fill("6222-0000 12345678");
  await drawer.getByLabel("上传银行核验依据").setInputFiles({name:"holder.pdf",mimeType:"application/pdf",buffer:Buffer.from("independent-holder-proof")});
  await drawer.locator('input[type="password"]').fill("synthetic-password");

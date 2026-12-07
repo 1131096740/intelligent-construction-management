@@ -554,7 +554,7 @@ test("合同岗位新办与历史接管选择三类关系并进入同一项目�
     await expect(page).toHaveURL(new RegExp(`contractHandling=${relationship}`));
     await expect(page).toHaveURL(new RegExp(`projectId=${projectId}`));
     await expect(page).toHaveURL(/entryMode=takeover/);
-    await expect(page.locator(".t-drawer:visible").getByText(`${heading}合同历史接管`, { exact: true })).toBeVisible();
+    await expect(page.locator(".jg-fullscreen-page:visible").getByText(`${heading}合同历史接管`, { exact: true })).toBeVisible();
   }
 
   await page.goto("/合同工作台/新建?projectId=unavailable-project");

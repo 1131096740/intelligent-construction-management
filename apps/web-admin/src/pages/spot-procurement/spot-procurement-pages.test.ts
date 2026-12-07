@@ -584,11 +584,11 @@ describe("spot procurement web pages", () => {
     expect(drawer).toContain("退回原因不能为空");
     expect(drawer).toContain("<ApprovalSelfReviewFields");
     expect(drawer).not.toMatch(/reviewSpotProcurement|fetch\(|apiFetch|useRoute|useRouter/u);
-    expect(drawer).toContain('size="min(560px, 100vw)"');
+    expect(drawer).toContain("<JgFullscreenActionPage");
+    expect(drawer).not.toContain("<t-drawer");
     expect(drawer).toContain("focusTitle()");
-    expect(drawer).toContain(':on-before-open="focusTitle"');
+    expect(drawer).toContain('@open="focusTitle"');
     expect(drawer).toContain("nextTick");
-    expect(drawer).toContain('tabindex="-1"');
     expect(drawer).toContain("MutationObserver");
 
     expect(registrations).toHaveLength(4);
@@ -690,7 +690,8 @@ describe("spot procurement web pages", () => {
       submitSource.indexOf('emit("submit"')
     );
     expect(detail).toContain("executionFocusObserver = new MutationObserver");
-    expect(detail).toContain(".payment-execution-drawer.t-drawer--open");
+    expect(detail).toContain(".payment-execution-drawer.jg-fullscreen-page--open");
+    expect(drawer).not.toContain("<t-drawer");
     expect(drawer).not.toMatch(/recordSpotProcurement|uploadPrivateFile|fetch\(|apiFetch|useRoute|useRouter/u);
   });
 
