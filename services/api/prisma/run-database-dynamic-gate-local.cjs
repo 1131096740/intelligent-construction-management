@@ -44,7 +44,9 @@ const exactGates = new Map([
   [356, { commandFor: gate353.commandFor356, unadmittedGroups: gate353.unadmittedGroups356,
     matchesBaseline: gate353.matchesBaseline356, issue418Tests: gate353.issue418Tests353 }],
   [358, { commandFor: gate353.commandFor358, unadmittedGroups: gate353.unadmittedGroups358,
-    matchesBaseline: gate353.matchesBaseline358, issue418Tests: gate353.issue418Tests353 }]
+    matchesBaseline: gate353.matchesBaseline358, issue418Tests: gate353.issue418Tests353 }],
+  [359, { commandFor: gate353.commandFor359, unadmittedGroups: gate353.unadmittedGroups359,
+    matchesBaseline: gate353.matchesBaseline359, issue418Tests: gate353.issue418Tests353 }]
 ]);
 
 const root = path.resolve(__dirname, "../../..");
@@ -158,8 +160,8 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
     fail(`coveredGroups.${groupId}.runner.kind 不受支持`);
   }
   const exactGate = exactGates.get(migrationCount);
-  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358) && groupId === "issue418_operating_dedup") {
-    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
+  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359) && groupId === "issue418_operating_dedup") {
+    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
     if (runner.kind !== "exactLedgerShell" || runner.path !== expected ||
         Object.keys(runner).sort().join(",") !== "kind,path" ||
         !statSync(resolveRepositoryPath(expected, `${migrationCount} PostgreSQL 隔离入口`), { throwIfNoEntry: false })?.isFile()) {

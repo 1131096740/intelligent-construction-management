@@ -300,6 +300,23 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       "事实证明人为选定的有效用户，不限定其必须具有员工岗位",
       "综合部主管节点保留，董事长/总经理为或签终审"
     ]
+  },
+  {
+    id: "fund_execution_case",
+    title: "资金执行案件审批",
+    businessType: "资金执行",
+    status: "readonly",
+    mechanismLabel: "并签审批",
+    nodes: [
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+    ],
+    guardrails: [
+      "财务主管、副总经理、董事长/总经理三方独立并签，不限签批顺序，全部通过后方可确认入账",
+      "副总经理为独立岗位并签节点，不并入董事长/总经理或签节点",
+      "董事长/总经理为或签节点，任一人签批即可完成该职责"
+    ]
   }
 ];
 

@@ -17,7 +17,8 @@ describe("approval flow readonly configuration", () => {
       "spot_procurement",
       "spot_procurement_payment",
       "expense_claim_project",
-      "expense_claim_no_project"
+      "expense_claim_no_project",
+      "fund_execution_case"
     ]);
   });
 
@@ -153,6 +154,11 @@ describe("approval flow readonly configuration", () => {
     ]);
     expect(roles("expense_claim_no_project")).toEqual([
       ["comprehensive_director"], ["employee"], ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
+    ]);
+    const fundExecution = approvalFlowRules.find((rule) => rule.id === "fund_execution_case");
+    expect(fundExecution?.mechanismLabel).toBe("并签审批");
+    expect(fundExecution?.nodes.map((node) => node.roleKeys)).toEqual([
+      ["finance_director"], ["deputy_general_manager"], ["chairman", "general_manager"]
     ]);
   });
 
