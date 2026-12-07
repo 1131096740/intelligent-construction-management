@@ -1001,7 +1001,7 @@ onMounted(load);
   font-variant-numeric: tabular-nums;
 }
 
-.fund-account-metric__balance {
+.fund-account-metric .fund-account-metric__balance {
   font-size: 22px;
   color: var(--jg-color-brand);
 }
@@ -1075,6 +1075,10 @@ onMounted(load);
 .fund-accounts__source-row strong {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
+  margin-inline-start: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .fund-accounts__review {

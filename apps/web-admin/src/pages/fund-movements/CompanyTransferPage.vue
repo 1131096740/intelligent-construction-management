@@ -28,6 +28,7 @@ const isTransferDetail = computed(() => transferLink.value !== undefined);
 const detail = ref<TransferRow | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
+const transferFileInput = ref<HTMLInputElement>();
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
 const ledgerLink = computed(() => {
   const query = { ...route.query };
@@ -529,8 +530,12 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           <t-form-item label="申请金额（元）"><t-input v-model="form.amountYuan" /></t-form-item>
           <t-form-item label="用途和依据"><t-textarea v-model="form.reason" /></t-form-item>
           <t-form-item label="申请依据附件">
-            <!-- ui-rules-ignore: native-file-input; private transfer evidence picker. -->
-            <input type="file" aria-label="上传互转申请依据" accept=".pdf,.png,.jpg,.jpeg" @change="choose">
+            <span class="jg-file-trigger">
+              <!-- ui-rules-ignore: native-file-input; private transfer evidence picker. -->
+              <input ref="transferFileInput" type="file" hidden aria-label="上传互转申请依据" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" @change="choose">
+              <t-button variant="outline" size="small" :disabled="busy" @click="transferFileInput?.click()">选择互转申请依据</t-button>
+              <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
+            </span>
           </t-form-item>
         </template>
         <template v-else-if="['approve','reject','withdraw','evidence'].includes(mode)">

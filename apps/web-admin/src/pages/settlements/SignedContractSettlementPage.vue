@@ -1,5 +1,5 @@
 <template>
-  <section class="signed-settlements">
+  <section class="signed-settlements jg-responsive-flow">
     <BusinessPageHeader title="已签结算登记" />
     <t-alert
       v-if="error"
@@ -11,6 +11,7 @@
       theme="info"
       :message="notice"
     />
+    <div class="signed-settlements__surface jg-surface-panel">
     <nav class="signed-settlements__nav" aria-label="已签结算分区">
       <a href="#signed-settlement-basis">关联单据</a>
       <a href="#signed-settlement-files">双方已签附件</a>
@@ -59,16 +60,30 @@
         <h2 id="signed-settlement-files">签署文件</h2>
         <t-form-item label="双方已签附件">
           <div class="signed-settlements__files">
-            <!-- ui-rules-ignore: native-file-input - 本地 PDF 与照片的多选上传。 -->
-            <input
+            <span
               v-if="overview?.canRegister"
-              aria-label="选择已签 PDF 或照片"
-              type="file"
-              multiple
-              accept="application/pdf,image/*"
-              :disabled="!projectId || busy || readOnly"
-              @change="addFiles"
+              class="jg-file-trigger"
             >
+              <!-- ui-rules-ignore: native-file-input - 本地 PDF 与照片的多选上传。 -->
+              <input
+                ref="signedFileInput"
+                aria-label="选择已签 PDF 或照片"
+                type="file"
+                hidden
+                multiple
+                accept="application/pdf,image/*"
+                :disabled="!projectId || busy || readOnly"
+                @change="addFiles"
+              >
+              <t-button
+                variant="outline"
+                size="small"
+                :disabled="!projectId || busy || readOnly"
+                @click="signedFileInput?.click()"
+              >
+                选择已签 PDF 或照片
+              </t-button>
+            </span>
             <ul v-if="attachments.length">
               <li
                 v-for="file in attachments"
@@ -199,6 +214,7 @@
         暂无结算单
       </p>
     </section>
+    </div>
     <SensitiveActionDialog
       v-model="fileAccessOpen"
       :title="fileAccessMode === 'preview' ? '预览已签结算附件' : '下载已签结算附件'"
@@ -246,6 +262,7 @@ import {
 
 const LayoutPdfPreview = defineAsyncComponent(() => import("../../components/files/LayoutPdfPreview.vue"));
 const fileAccessOpen = ref(false);
+const signedFileInput = ref<HTMLInputElement>();
 const fileAccessMode = ref<"preview" | "download">("preview");
 const fileAccessTarget = ref<SignedSettlementFile>();
 const attachmentPreviewOpen = ref(false);
@@ -465,6 +482,24 @@ function review(decision: "confirm" | "return") {
 
 .signed-settlements {
   container-type: inline-size;
+}
+
+.signed-settlements {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  width: 100%;
+  max-width: var(--jg-layout-form-max-width);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.signed-settlements__surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
+  min-width: 0;
 }
 
 .signed-settlements__nav {

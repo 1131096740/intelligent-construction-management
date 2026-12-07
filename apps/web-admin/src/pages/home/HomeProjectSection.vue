@@ -88,15 +88,18 @@ const emit = defineEmits<{ open: [projectId: string] }>();
 .home-projects__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: 1px;
+  gap: var(--jg-space-sm);
   margin: 0;
-  padding: 0;
+  padding: var(--jg-space-md);
   list-style: none;
-  background: var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-surface);
 }
 .home-projects__grid li {
   background: var(--jg-color-bg-surface);
+  border: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  border-radius: var(--jg-radius-control);
   min-width: 0;
+  overflow: hidden;
 }
 .home-projects__card {
   width: 100%;

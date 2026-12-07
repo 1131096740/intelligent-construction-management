@@ -25,6 +25,15 @@ const download = ref({ confirmationPassword: "", downloadReason: "核对综合�
 const payment = ref({ amountCents: "", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: "" }); const paymentKey = ref("");
 const cancelVisible = ref(false); const cancelClaimId = ref(""); const cancelReason = ref("");
 const reviewDutyIndex = ref<number>();
+const statusTone = computed<"default" | "primary" | "warning" | "danger" | "success">(() => {
+  const status = detail.value?.status;
+  if (!status) return "default";
+  if (status === "archived" || status === "closed" || status === "paid") return "success";
+  if (status === "approval_pending") return "warning";
+  if (status === "approved_pending_procurement" || status === "approved_pending_archive") return "primary";
+  if (status === "returned" || status === "rejected" || status === "voided" || status === "abandoned") return "danger";
+  return "default";
+});
 const nextStep = computed(() => !detail.value ? "" : detail.value.status === "approved_pending_procurement" ? "已通过申请审批，等待综合部按实际需要采购；实际金额和付款另行办理" : detail.value.status === "archived" ? "综合部按实际采购情况发起付款审批" : detail.value.status === "approved_pending_archive" ? "综合部上传资料并归档" : detail.value.status === "approval_pending" ? `等待${detail.value.currentNodeName}审批` : "核对内容后提交审批");
 const money = (value: string | null) => value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
@@ -153,16 +162,11 @@ onMounted(load);
       @retry="load"
     >
       <template v-if="detail">
-        <MultiDutySmsStatusPanel
-          v-if="auth.user?.id && detail.id === route.params.procurementId && detail.requestProtocolVersion === 2 && (detail.canReview || detail.canProcure || (detail.status === 'returned' && detail.canEdit))"
-          :key="`${auth.user.id}:${detail.id}:${detail.revision}`"
-          domain="general-procurements"
-          :business-id="detail.id"
-        />
         <JgPageHeader
           :business-code="detail.code"
           title="综合采购申请"
           :status="detail.statusLabel"
+          :status-tone="statusTone"
           :owner="detail.applicantName"
           :current-node="detail.currentNodeName ?? detail.statusLabel"
           :next-step="nextStep"
@@ -240,6 +244,12 @@ onMounted(load);
             </t-space>
           </template>
         </JgPageHeader>
+        <MultiDutySmsStatusPanel
+          v-if="auth.user?.id && detail.id === route.params.procurementId && detail.requestProtocolVersion === 2 && (detail.canReview || detail.canProcure || (detail.status === 'returned' && detail.canEdit))"
+          :key="`${auth.user.id}:${detail.id}:${detail.revision}`"
+          domain="general-procurements"
+          :business-id="detail.id"
+        />
         <t-alert
           v-if="error"
           theme="error"

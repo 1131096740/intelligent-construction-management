@@ -32,7 +32,7 @@
         </t-button>
         <t-button
           v-if="isEffectiveContract"
-          theme="primary"
+          variant="outline"
           :loading="archiveBundleBusy"
           @click="archiveBundleDialog = true"
         >
