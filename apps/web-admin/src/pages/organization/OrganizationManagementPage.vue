@@ -692,7 +692,7 @@ async function refreshPage() {
 .department-card p,
 .employee-card dl {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
@@ -756,7 +756,7 @@ async function refreshPage() {
 
 .org-rules-toggle summary {
   cursor: pointer;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   list-style: none;
   padding: 4px 10px;
   border: 1px solid var(--jg-border);
@@ -775,7 +775,7 @@ async function refreshPage() {
   border: 1px solid var(--jg-border);
   border-radius: 4px;
   background: var(--jg-bg-panel);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   line-height: 1.5;
 }
 
@@ -814,7 +814,7 @@ async function refreshPage() {
 
 .org-inline-stats dt {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .org-inline-stats dd {
@@ -863,7 +863,7 @@ async function refreshPage() {
   color: var(--jg-text-strong);
 }
 
-.org-muted { font-size: 13px; color: var(--jg-text-secondary); }
+.org-muted { font-size: 13px; color: var(--jg-color-text-secondary); }
 
 .integrity-policy-note {
   margin: 0;
@@ -871,7 +871,7 @@ async function refreshPage() {
   border: 1px solid var(--jg-border);
   border-radius: var(--jg-radius-control);
   background: var(--jg-bg-muted);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 13px;
 }
 

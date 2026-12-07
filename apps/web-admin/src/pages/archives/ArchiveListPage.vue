@@ -704,7 +704,7 @@ function statusTagTheme(tone: ArchiveTone) {
 }
 
 .archive-kpi-label {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 
@@ -723,7 +723,7 @@ function statusTagTheme(tone: ArchiveTone) {
   margin-inline-start: auto;
   position: relative;
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .archive-rules-toggle summary {
@@ -742,7 +742,7 @@ function statusTagTheme(tone: ArchiveTone) {
   border: 1px solid var(--jg-border);
   border-radius: 4px;
   background: var(--jg-bg-panel);
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   display: grid;
   gap: 6px;
 }
@@ -772,7 +772,7 @@ function statusTagTheme(tone: ArchiveTone) {
   flex: 0 1 200px;
 }
 .filter-field.keyword { flex: 1 1 240px; max-width: 300px; }
-.filter-field span { font-size: 12px; color: var(--jg-text-secondary); }
+.filter-field span { font-size: 12px; color: var(--jg-color-text-secondary); }
 
 .archive-toolbar-actions {
   display: flex;
@@ -792,14 +792,14 @@ function statusTagTheme(tone: ArchiveTone) {
 
 .selection-count {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .selection-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .archive-row-actions {
@@ -819,7 +819,7 @@ function statusTagTheme(tone: ArchiveTone) {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--jg-border);
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .list-message {

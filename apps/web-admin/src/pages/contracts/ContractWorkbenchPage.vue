@@ -303,7 +303,7 @@ function confirmImport() {
 </script>
 
 <style scoped>
-.contract-workbench { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-page-max-width); margin-inline: auto; min-width: 0; }
+.contract-workbench { display: grid; gap: var(--jg-space-md); max-width: var(--jg-layout-detail-max-width); margin-inline: auto; min-width: 0; }
 .workbench-header { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: var(--jg-space-md); padding: var(--jg-space-md-plus) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }

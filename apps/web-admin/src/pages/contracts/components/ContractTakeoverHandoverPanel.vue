@@ -258,7 +258,7 @@ watch(
 .handover-head span,
 .handover-hint,
 .handover-actions span {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: 12px;
 }
 
@@ -286,7 +286,7 @@ watch(
 .handover-grid label > span,
 .handover-reason > span {
   font-size: 13px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .handover-reason {

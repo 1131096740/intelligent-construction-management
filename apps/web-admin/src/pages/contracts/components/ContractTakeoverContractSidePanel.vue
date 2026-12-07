@@ -295,27 +295,27 @@ function handleEvidenceChange(files: UploadFile[]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .panel-head > div,
 .panel-form,
 .panel-form label {
   display: grid;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
 }
 
 .panel-head span,
 .status-line,
 .empty-state {
-  color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 @media (max-width: 720px) {

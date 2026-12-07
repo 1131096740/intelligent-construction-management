@@ -369,7 +369,7 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
 <style scoped>
 .fund-advance {
   display: grid;
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
   justify-items: start;
 }
 </style>

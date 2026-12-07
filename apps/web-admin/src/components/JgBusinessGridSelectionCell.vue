@@ -54,6 +54,6 @@ function stopCellClick() {
 </template>
 
 <style scoped>
-.grid-selection { display: flex; align-items: center; gap: var(--jg-space-1); height: 100%; }
+.grid-selection { display: flex; align-items: center; gap: var(--jg-space-xs); height: 100%; }
 .grid-selection__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

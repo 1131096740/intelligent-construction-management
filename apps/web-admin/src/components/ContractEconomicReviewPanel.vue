@@ -291,6 +291,6 @@ async function prepareEconomicSettlementWithCapability(arg0: Parameters<typeof p
   </section>
 </template>
 <style scoped>
-.economic-review { margin-block:var(--jg-space-4); }
-.economic-review__row { padding:var(--jg-space-3); margin-block:var(--jg-space-3); border:1px solid var(--jg-border); border-radius:var(--jg-radius-md); overflow-wrap:anywhere; }
+.economic-review { margin-block:var(--jg-space-lg); }
+.economic-review__row { padding:var(--jg-space-md); margin-block:var(--jg-space-md); border:1px solid var(--jg-border); border-radius:var(--jg-radius-md); overflow-wrap:anywhere; }
 </style>

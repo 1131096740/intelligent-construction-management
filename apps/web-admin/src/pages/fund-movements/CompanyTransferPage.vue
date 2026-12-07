@@ -596,7 +596,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
   .transfer-filters label,
   .transfer-bank-card__select { width: 100%; }
 }
-.transfer-hint {color:var(--jg-text-secondary);font-size:var(--jg-font-size-sm);margin:0;}
+.transfer-hint {color:var(--jg-color-text-secondary);font-size:var(--jg-font-size-meta);margin:0;}
 .transfer-row {
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);

@@ -475,18 +475,18 @@ function submitDraft() {
 .correction-item,
 .correction-form {
   display: grid;
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .panel-head span,
 .empty-state,
 .correction-item p {
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .correction-item {
-  padding: var(--jg-space-3);
-  border: 1px solid var(--jg-border-color);
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
 }
 
@@ -495,19 +495,19 @@ function submitDraft() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
   flex-wrap: wrap;
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .form-grid label {
   display: grid;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
 }
 
 @media (max-width: 720px) {

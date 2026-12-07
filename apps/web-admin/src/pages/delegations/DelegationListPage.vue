@@ -387,7 +387,7 @@ onMounted(() => void loadDelegations());
   background: transparent;
   padding: 11px 0;
   font-size: 14px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
@@ -400,7 +400,7 @@ onMounted(() => void loadDelegations());
 
 .delegation-head__hint {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .delegation-state,
@@ -408,7 +408,7 @@ onMounted(() => void loadDelegations());
   padding: 28px 16px;
   margin: 0;
   text-align: center;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .delegation-table-wrap {

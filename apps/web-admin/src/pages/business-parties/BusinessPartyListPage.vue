@@ -219,7 +219,7 @@ onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCom
 
 .party-tabs-count {
   font-size: 12px;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

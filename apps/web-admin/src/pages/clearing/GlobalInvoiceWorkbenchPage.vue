@@ -442,7 +442,7 @@ onMounted(async () => {
 .global-invoice-workbench {
   display: grid;
   gap: var(--jg-space-lg);
-  max-width: var(--jg-layout-page-max-width);
+  max-width: var(--jg-layout-detail-max-width);
 }
 .panel { min-width: 0; }
 .form-grid {

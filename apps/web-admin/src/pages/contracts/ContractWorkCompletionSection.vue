@@ -340,17 +340,17 @@ async function review(decision: "approve" | "reject") {
 <style scoped>
 .work-completion, .work-completion__entry, .work-completion__form, .work-completion__form label {
   display: grid;
-  gap: var(--jg-space-3, 12px);
+  gap: var(--jg-space-md, 12px);
 }
 .work-completion {
-  padding: var(--jg-space-4, 16px);
+  padding: var(--jg-space-lg, 16px);
   border: 1px solid var(--jg-border, var(--td-component-border));
 }
 .work-completion header, .work-completion__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--jg-space-3, 12px);
+  gap: var(--jg-space-md, 12px);
 }
 .work-completion header {
   justify-content: space-between;

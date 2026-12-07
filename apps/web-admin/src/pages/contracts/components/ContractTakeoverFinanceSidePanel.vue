@@ -363,13 +363,13 @@ function handleExcessEvidenceChange(files: UploadFile[]) {
 <style scoped>
 .money-summary {
   display: grid;
-  gap: var(--jg-space-1);
-  padding: var(--jg-space-3);
-  margin-bottom: var(--jg-space-3);
-  border: 1px solid var(--jg-border-color);
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
-  font-size: var(--jg-font-size-sm);
-  color: var(--jg-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 .department-panel,
 .panel-form {
@@ -380,7 +380,7 @@ function handleExcessEvidenceChange(files: UploadFile[]) {
 .payment-card,
 .balance-card {
   display: grid;
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .panel-head,
@@ -389,45 +389,45 @@ function handleExcessEvidenceChange(files: UploadFile[]) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .panel-head > div {
   display: grid;
-  gap: var(--jg-space-1);
+  gap: var(--jg-space-xs);
 }
 
 .panel-head span,
 .status-line,
 .empty-state {
-  color: var(--jg-text-secondary);
-  font-size: var(--jg-font-size-sm);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .form-grid,
 .balance-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--jg-space-3);
+  gap: var(--jg-space-md);
 }
 
 .form-grid label {
   display: grid;
-  gap: var(--jg-space-2);
+  gap: var(--jg-space-sm);
 }
 
 .payment-card,
 .balance-card {
-  padding: var(--jg-space-3);
-  border: 1px solid var(--jg-border-color);
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
 }
 
 .allocation-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--jg-space-2);
-  color: var(--jg-text-secondary);
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
 }
 
 @media (max-width: 720px) {

@@ -216,7 +216,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
 
 .word-status {
   margin: 0;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
   font-size: var(--td-font-size-body-small);
 }
 
@@ -251,7 +251,7 @@ defineExpose({ saveBody, requestGenerate, requestPdf, body, busy });
   border: 1px solid var(--jg-border);
   background: var(--jg-bg-panel);
   filter: drop-shadow(var(--jg-shadow-contract-paper));
-  color: var(--jg-text-primary);
+  color: var(--jg-color-text-primary);
   font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", serif;
   font-size: 14pt;
   line-height: 25pt;
