@@ -72,19 +72,19 @@ export const archiveSummaryItems: ArchiveSummaryItem[] = [
 
 export const archiveLedgerColumns: PrimaryTableCol<ArchiveLedgerRow>[] = [
   { colKey: "row-select", type: "multiple", width: 48, fixed: "left" },
-  { colKey: "documentNo", title: "资料编号", width: 136 },
-  { colKey: "contractRelationshipLabel", title: "合同分类", width: 110 },
-  { colKey: "contractName", title: "合同", minWidth: 180 },
-  { colKey: "counterpartyName", title: "单位名称", minWidth: 180 },
+  { colKey: "documentNo", title: "资料编号", width: 168, minWidth: 168, ellipsis: true },
+  { colKey: "contractRelationshipLabel", title: "合同分类", width: 116 },
+  { colKey: "contractName", title: "合同", minWidth: 180, ellipsis: true },
+  { colKey: "counterpartyName", title: "单位名称", minWidth: 180, ellipsis: true },
   { colKey: "documentType", title: "资料类型", width: 100 },
-  { colKey: "businessRef", title: "关联业务", width: 126 },
-  { colKey: "project", title: "项目", minWidth: 160 },
-  { colKey: "fileSource", title: "文件来源", minWidth: 220 },
-  { colKey: "archiveStatus", title: "归档状态", width: 92 },
+  { colKey: "businessRef", title: "关联业务", width: 168 },
+  { colKey: "project", title: "项目", minWidth: 200, ellipsis: true },
+  { colKey: "fileSource", title: "文件来源", minWidth: 220, ellipsis: true },
+  { colKey: "archiveStatus", title: "归档状态", width: 96 },
   { colKey: "uploadDepartment", title: "上传部门", width: 88 },
-  { colKey: "confirmedBy", title: "确认/入账人", width: 96 },
+  { colKey: "confirmedBy", title: "确认/入账人", width: 100 },
   { colKey: "lastAction", title: "最近操作", width: 176 },
-  { colKey: "operation", title: "操作", width: 112, fixed: "right" }
+  { colKey: "operation", title: "操作", width: 148, fixed: "right" }
 ];
 
 export const archiveRules = [

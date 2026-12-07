@@ -62,15 +62,15 @@ const statusOptions = [
 ];
 
 const baseColumns = [
-  { key: "code", title: "采购编号", width: 150, required: true, sortable: false },
-  { key: "projectName", title: "项目", width: 160, required: true, sortable: false },
+  { key: "code", title: "采购编号", width: 184, minWidth: 184, required: true, sortable: false },
+  { key: "projectName", title: "项目", width: 200, minWidth: 200, required: true, sortable: false },
   { key: "companyName", title: "采购单位", width: 190, required: true, sortable: false },
   { key: "applicantName", title: "申请人", width: 110, required: false, sortable: false },
   { key: "categoryLabel", title: "费用类别", width: 130, required: false, sortable: false },
   { key: "reason", title: "采购内容与用途", minWidth: 220, required: false, sortable: false },
   { key: "supplierName", title: "供应商", width: 160, required: false, sortable: false },
-  { key: "estimatedAmount", title: "预计金额（元）", width: 140, required: false, sortable: true, sortKey: "estimatedAmount" },
-  { key: "actualAmount", title: "实际采购金额（元）", width: 160, required: false, sortable: false },
+  { key: "estimatedAmount", title: "预计金额（元）", width: 164, minWidth: 164, required: false, sortable: true, sortKey: "estimatedAmount" },
+  { key: "actualAmount", title: "实际采购金额（元）", width: 164, minWidth: 164, required: false, sortable: false },
   { key: "statusLabel", title: "状态", width: 130, required: false, sortable: false },
   { key: "updatedAt", title: "更新时间", width: 160, required: false, sortable: true, sortKey: "updatedAt" }
 ];

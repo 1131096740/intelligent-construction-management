@@ -308,6 +308,13 @@ describe("contract ledger page configuration", () => {
       "更新时间",
       "操作"
     ]);
+    const code = contractLedgerColumns.find((col) => col.colKey === "contractNo");
+    const amount = contractLedgerColumns.find((col) => col.colKey === "amount");
+    const fixedCols = contractLedgerColumns.filter((col) => col.fixed);
+    expect(Number(code?.width)).toBeGreaterThanOrEqual(168);
+    expect(Number(amount?.width)).toBeGreaterThanOrEqual(164);
+    expect(amount?.align).toBe("right");
+    expect(fixedCols.map((col) => col.colKey)).toEqual(["operation"]);
   });
 
   it("filters ledger rows by project, status, archive text, payment terms, and keyword", () => {
