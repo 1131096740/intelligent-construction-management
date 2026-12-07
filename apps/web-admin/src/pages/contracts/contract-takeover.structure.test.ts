@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 
 const page = readFileSync(new URL("./ContractTakeoverPage.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../../api/simple-contract-takeover.api.ts", import.meta.url), "utf8");
-const taxPanel = readFileSync(
-  new URL("./components/ContractTaxFactReviewPanel.vue", import.meta.url),
-  "utf8"
-);
 
 describe("historical takeover two-step workbench structure", () => {
   it("reuses the streamlined contract form, bill table, and signed scan uploader", () => {
@@ -43,12 +39,6 @@ describe("historical takeover two-step workbench structure", () => {
     expect(api).toContain("/finance-reject");
     expect(api).toContain("/reject-review");
     expect(api).toContain("/approve-review");
-  });
-
-  it("keeps tax-fact review panel unsaved-change reporting intact", () => {
-    expect(taxPanel).toContain('"dirty-change": [dirty: boolean]');
-    expect(taxPanel).toContain('watch(isDirty, (dirty) => emit("dirty-change", dirty)');
-    expect(taxPanel).toContain("已保留当前填写内容");
   });
 
   it("wires reactive route/bill/partyA linkages, unlocked contract type, decoupled export, and scan validation", () => {

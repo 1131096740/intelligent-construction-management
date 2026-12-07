@@ -6,7 +6,6 @@ const read = (relativePath: string) =>
 
 const detailPage = read("./SettlementDetailPage.vue");
 const listPage = read("./SettlementListPage.vue");
-const workbenchPage = read("./SettlementWorkbenchPage.vue");
 const lineAttachmentPanel = read("./components/SettlementLineAttachmentPanel.vue");
 const recoveryPanel = read("./components/SettlementRecoveryLedgerPanel.vue");
 const coreApi = read("../../api/core-flow-read.api.ts");
@@ -45,23 +44,6 @@ describe("settlement capability gates", () => {
   it("rechecks exact file ACL before settlement downloads", () => {
     expect(detailPage).toContain("downloadSettlementPrivateFileWithCapability");
     expect(detailPage).toContain("getPrivateFileDownloadTicketCapability");
-    expect(workbenchPage).toContain("downloadSettlementDraftFileWithCapability");
-    expect(workbenchPage).toContain("getPrivateFileDownloadTicketCapability");
-  });
-
-  it.each([
-    ["save_draft", "saveSettlementDraftWithCapability"],
-    ["save_draft", "updateSettlementDraftWithCapability"],
-    ["preview_import", "previewSettlementImportWithCapability"],
-    ["preview_lines", "previewSettlementLinesWithCapability"],
-    ["apply_import", "applySettlementImportWithCapability"],
-    ["submit_draft", "submitSettlementDraftWithCapability"],
-    ["generate_frozen_document", "generateSettlementFrozenDocumentWithCapability"],
-    ["link_counterparty_signed_document", "linkSettlementSignedDocumentWithCapability"]
-  ])("rechecks the fresh %s workbench action before mutation", (action, helper) => {
-    expect(workbenchPage).toContain(`async function ${helper}(`);
-    expect(workbenchPage).toContain(`"${action}"`);
-    expect(workbenchPage).toContain("fetchSettlementProjectCapability");
   });
 
   it("removes ledger copying while preserving historical editor capability checks", () => {

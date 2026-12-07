@@ -60,11 +60,6 @@ describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", ()
     const funds = readSrc("pages/funds/FundAccountsPage.vue");
     expect(funds).toContain(".fund-account-metric .fund-account-metric__balance");
 
-    const settlementWb = readSrc("pages/settlements/SettlementWorkbenchPage.vue");
-    expect(settlementWb.indexOf('class="workbench-footer"')).toBeLessThan(
-      settlementWb.indexOf('class="workbench-toolbar"')
-    );
-
     const feedback = readSrc("components/BusinessFeedback.vue");
     expect(feedback).toContain("#operation");
     expect(feedback).not.toContain("position: absolute");

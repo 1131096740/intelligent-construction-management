@@ -54,11 +54,6 @@
       ]
     },
     {
-      "id": "settlement-workbench-page-errors",
-      "paths": ["apps/web-admin/src/pages/settlements/SettlementWorkbenchPage.vue"],
-      "forbiddenLiterals": ["error.message", "修订号", "修订版", "冻结版"]
-    },
-    {
       "id": "settlement-list-page-errors",
       "paths": ["apps/web-admin/src/pages/settlements/SettlementListPage.vue"],
       "forbiddenLiterals": ["error.message", "修订号", "修订版", "冻结版"]
@@ -67,14 +62,6 @@
       "id": "settlement-recovery-page-errors",
       "paths": ["apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"],
       "forbiddenLiterals": ["error.message", "修订号", "冻结版", "修订版"]
-    },
-    {
-      "id": "settlement-signature-language",
-      "paths": [
-        "apps/web-admin/src/pages/settlements/components/SettlementCounterpartySignedPdfPanel.vue",
-        "apps/web-admin/src/pages/settlements/settlement-workbench.state.ts"
-      ],
-      "forbiddenLiterals": ["修订号", "修订版", "冻结版"]
     },
     {
       "id": "contract-takeover-page-errors",

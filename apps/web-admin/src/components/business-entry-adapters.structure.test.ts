@@ -19,11 +19,8 @@ describe("business entry adapter components", () => {
     expect(source).toContain("business-entry-grid__cell--error");
   });
 
-  it("renders readonly values from the frozen definition and requires an import choice", () => {
+  it("renders readonly values from the frozen definition", () => {
     expect(read("./BusinessEntryReadonlySnapshot.vue")).toContain("submittedRecord.definition.fields");
-    const choice = read("./BusinessEntryImportChoice.vue");
-    expect(choice).toContain("新建草稿");
-    expect(choice).toContain("追加到当前草稿");
   });
 
   it("renders invoice references through the searchable business selector", () => {

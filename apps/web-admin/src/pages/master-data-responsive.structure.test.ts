@@ -13,7 +13,6 @@ const organization = readFileSync(
 const drawerFiles = [
   "OrganizationRoleRemovalDrawer.vue",
   "OrganizationRoleAdditionDrawer.vue",
-  "OrganizationBatchRoleRemovalDrawer.vue",
   "OrganizationUserCreationDrawer.vue"
 ];
 const drawers = drawerFiles.map((file) =>
@@ -44,7 +43,7 @@ describe("responsive master data and organization workspace", () => {
     for (const source of drawers) {
       expect(source).toContain("container-name: organization-drawer");
     }
-    for (const source of drawers.slice(0, 3)) {
+    for (const source of drawers.slice(0, 2)) {
       expect(source).toContain("jg-table-region");
       expect(source).toContain(':horizontal-scroll-affixed-bottom="true"');
     }

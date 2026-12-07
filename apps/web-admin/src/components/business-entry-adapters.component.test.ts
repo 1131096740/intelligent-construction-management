@@ -16,7 +16,6 @@ import type {
 } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "./BusinessEntryForm.vue";
 import BusinessEntryGrid from "./BusinessEntryGrid.vue";
-import BusinessEntryImportChoice from "./BusinessEntryImportChoice.vue";
 import BusinessEntryMobileCards from "./BusinessEntryMobileCards.vue";
 import BusinessEntryReadonlySnapshot from "./BusinessEntryReadonlySnapshot.vue";
 
@@ -267,17 +266,5 @@ describe("business entry adapter components", () => {
     });
     expect(html).toContain("待办理");
     expect(html).not.toContain("pending");
-
-    const choices: string[] = [];
-    const importChanges: Array<(value: unknown) => void> = [];
-    const choiceHtml = await renderComponent(BusinessEntryImportChoice, {
-      currentRowCount: 1,
-      "onUpdate:modelValue": (value: string) => choices.push(value)
-    }, [], importChanges);
-    expect(choiceHtml).toContain("新建草稿");
-    expect(choiceHtml).toContain("追加到当前草稿");
-    importChanges[0]?.("append");
-    expect(choices).toEqual(["append"]);
-    expect(BusinessEntryImportChoice.emits).toContain("update:modelValue");
   });
 });
