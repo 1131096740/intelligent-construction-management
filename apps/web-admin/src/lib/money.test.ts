@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   calculateSpotProcurementLineAmountCents,
   centsTextToYuanText,
+  formatCentsDisplay,
+  formatYuanDisplay,
   signedYuanTextToCentsText,
   yuanTextToCentsText
 } from "./money";
@@ -124,4 +126,50 @@ describe("calculateSpotProcurementLineAmountCents", () => {
       );
     }
   );
+});
+
+describe("formatCentsDisplay", () => {
+  it("formats positive, zero, and negative cents with sign before currency prefix", () => {
+    expect(formatCentsDisplay("500")).toBe("¥5.00");
+    expect(formatCentsDisplay("0")).toBe("¥0.00");
+    expect(formatCentsDisplay("-128050")).toBe("-¥1,280.50");
+    expect(formatCentsDisplay("-0")).toBe("¥0.00");
+  });
+
+  it("keeps integers above JS Number.MAX_SAFE_INTEGER exact", () => {
+    expect(formatCentsDisplay("9007199254740993")).toBe("¥90,071,992,547,409.93");
+    expect(formatCentsDisplay("-9223372036854775808")).toBe("-¥92,233,720,368,547,758.08");
+  });
+
+  it("returns emptyText for null, undefined, or blank input", () => {
+    expect(formatCentsDisplay(null)).toBe("—");
+    expect(formatCentsDisplay(undefined, { emptyText: "待核对" })).toBe("待核对");
+    expect(formatCentsDisplay("   ")).toBe("—");
+  });
+});
+
+describe("formatYuanDisplay", () => {
+  it("collapses trailing .xx00 to 2 decimals in summary mode while preserving 4-decimal precision when non-zero", () => {
+    expect(formatYuanDisplay("28600.0000")).toBe("¥28,600.00");
+    expect(formatYuanDisplay("1280.5000")).toBe("¥1,280.50");
+    expect(formatYuanDisplay("-25.5001")).toBe("-¥25.5001");
+    expect(formatYuanDisplay("60.123")).toBe("¥60.1230");
+    expect(formatYuanDisplay("-0.0000")).toBe("¥0.00");
+  });
+
+  it("never loses precision on 16+ digit numeric(24,4) amounts exceeding Number.MAX_SAFE_INTEGER", () => {
+    expect(formatYuanDisplay("1234567890123456.7890")).toBe("¥1,234,567,890,123,456.7890");
+    expect(formatYuanDisplay("1234567890123456.7890", { mode: "exact" })).toBe(
+      "¥1,234,567,890,123,456.7890"
+    );
+    expect(formatYuanDisplay("-1234567890123456.0000", { mode: "fixed4" })).toBe(
+      "-¥1,234,567,890,123,456.0000"
+    );
+  });
+
+  it("preserves exact 4 decimals in exact and fixed4 modes", () => {
+    expect(formatYuanDisplay("40.0000", { mode: "exact" })).toBe("¥40.0000");
+    expect(formatYuanDisplay("40", { mode: "fixed4" })).toBe("¥40.0000");
+    expect(formatYuanDisplay(null, { emptyText: "余额待核对" })).toBe("余额待核对");
+  });
 });

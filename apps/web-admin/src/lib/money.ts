@@ -102,3 +102,86 @@ export function calculateSpotProcurementLineAmountCents(
 
   return amountCents.toString();
 }
+
+const DISPLAY_DECIMAL_PATTERN = /^(-?)(\d+)(?:\.(\d+))?$/u;
+
+export interface YuanDisplayOptions {
+  /**
+   * - `summary`: 2 位小数；若为 4 位域且第 3/4 位含非零有效数字则完整保留 4 位，绝不静默丢精度
+   * - `exact`: 保留全部小数位（至少 2 位）
+   * - `fixed4`: 固定补足 4 位小数（用于单价/精算/税额纵列对齐）
+   */
+  mode?: "summary" | "exact" | "fixed4";
+  emptyText?: string;
+  currencyPrefix?: string;
+}
+
+export interface CentsDisplayOptions {
+  emptyText?: string;
+  currencyPrefix?: string;
+}
+
+function groupIntegerDigits(digits: string): string {
+  return normalizeUnsignedDigits(digits).replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+}
+
+/**
+ * 纯字符串格式化整数分金额（严禁经由 JS number，防超安全整数精度漂移）。
+ * 负号统一置于币符前：`-¥1,280.50`。
+ */
+export function formatCentsDisplay(
+  value: string | null | undefined,
+  options: CentsDisplayOptions = {}
+): string {
+  const { emptyText = "—", currencyPrefix = "¥" } = options;
+  if (value === null || value === undefined || value.trim() === "") {
+    return emptyText;
+  }
+  const trimmed = value.trim();
+  const formatted = centsTextToYuanText(trimmed);
+  if (formatted.startsWith("-")) {
+    return `-${currencyPrefix}${formatted.slice(1)}`;
+  }
+  return `${currencyPrefix}${formatted}`;
+}
+
+/**
+ * 纯字符串格式化元金额（支持 numeric(24,4) 最大 20 位整数 + 4 位小数，严禁经过 JS number）。
+ * 负号统一置于币符前：`-¥25.5001`。
+ */
+export function formatYuanDisplay(
+  value: string | null | undefined,
+  options: YuanDisplayOptions = {}
+): string {
+  const { mode = "summary", emptyText = "—", currencyPrefix = "¥" } = options;
+  if (value === null || value === undefined) return emptyText;
+  const trimmed = value.trim();
+  if (!trimmed) return emptyText;
+
+  const match = DISPLAY_DECIMAL_PATTERN.exec(trimmed);
+  if (!match) return trimmed;
+
+  const [, rawSign, rawInteger, rawFraction = ""] = match;
+  const normalizedInteger = normalizeUnsignedDigits(rawInteger);
+  const isZero = normalizedInteger === "0" && /^0*$/u.test(rawFraction);
+  const sign = rawSign === "-" && !isZero ? "-" : "";
+
+  let fraction: string;
+  if (mode === "fixed4") {
+    fraction = rawFraction.length >= 4 ? rawFraction : rawFraction.padEnd(4, "0");
+  } else if (mode === "exact") {
+    fraction = rawFraction.length >= 2 ? rawFraction : rawFraction.padEnd(2, "0");
+  } else {
+    // summary: 仅当第 3/4 位全为 0（如 .xx00）时安全收口为 2 位；
+    // 一旦存在第 3/4 位非零有效精度，完整保留 4 位避免混合小数位失真。
+    if (rawFraction.length <= 2) {
+      fraction = rawFraction.padEnd(2, "0");
+    } else if (/^0+$/u.test(rawFraction.slice(2))) {
+      fraction = rawFraction.slice(0, 2);
+    } else {
+      fraction = rawFraction.length < 4 ? rawFraction.padEnd(4, "0") : rawFraction;
+    }
+  }
+
+  return `${sign}${currencyPrefix}${groupIntegerDigits(normalizedInteger)}.${fraction}`;
+}

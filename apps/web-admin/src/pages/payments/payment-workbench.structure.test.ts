@@ -64,6 +64,9 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("合同累计结算");
     expect(workbench).toContain("已签结算付款依据");
     expect(workbench).toContain("该合同暂无已确认的已签结算，请先在结算工作台完成主管复核。");
+    expect(workbench).toContain("formatCents(signedSettlementBasis.downstreamCapacity.wholeCentLimit)");
+    expect(workbench).not.toContain("wholeCentLimit }} 分");
+    expect(workbench).toContain("paymentSourceSelectOptions");
   });
 
   it("shows the unsettled advance, overpayment and suspension of the contract capacity (PAY-04/PAY-08)", () => {

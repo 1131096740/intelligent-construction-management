@@ -72,7 +72,7 @@
             v-for="row in auditRows"
             :key="row.id"
             :title="row.action"
-            :context="[row.actor, row.businessType, row.businessTarget, row.occurredAt].filter(Boolean).join(' · ')"
+            :context="[row.actor, row.businessType, row.businessTarget, formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
           >
             <template #status>
               <t-tag
@@ -85,6 +85,7 @@
             </template>
             <template #details>
               <dl>
+                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt }}</dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
                 <dt>追溯信息</dt><dd>{{ row.trace }}</dd>
               </dl>
@@ -102,6 +103,18 @@
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
           >
+            <template #occurredAt="{ row }">
+              <div
+                class="audit-time"
+                :title="formatAuditTimeTooltip(row.occurredAt)"
+              >
+                <span class="audit-time__date">{{ auditTimeParts(row.occurredAt)?.date ?? row.occurredAt }}</span>
+                <span
+                  v-if="auditTimeParts(row.occurredAt)"
+                  class="audit-time__clock"
+                >{{ auditTimeParts(row.occurredAt)?.time }}</span>
+              </div>
+            </template>
             <template #action="{ row }">
               <t-tag
                 size="small"
@@ -123,7 +136,7 @@
             <template #operation="{ row }">
               <t-link
                 theme="primary"
-                @click="showNotice(row.trace)"
+                @click="showAuditTrace(row)"
               >
                 追溯详情
               </t-link>
@@ -212,7 +225,7 @@
             v-for="row in filteredFileDownloadRows"
             :key="row.id"
             :title="row.fileName"
-            :context="[row.actor, row.downloadReason, row.occurredAt].filter(Boolean).join(' · ')"
+            :context="[row.actor, row.downloadReason, formatAuditTimestamp(row.occurredAt)].filter(Boolean).join(' · ')"
           >
             <template #status>
               <t-tag
@@ -225,6 +238,7 @@
             </template>
             <template #details>
               <dl>
+                <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt }}</dd>
                 <dt>业务对象</dt><dd>{{ row.businessTarget }}</dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress }}</dd>
                 <dt>审计说明</dt><dd>{{ row.auditNote }}</dd>
@@ -243,6 +257,18 @@
             :loading="fileDownloadLoading"
             :horizontal-scroll-affixed-bottom="true"
           >
+            <template #occurredAt="{ row }">
+              <div
+                class="audit-time"
+                :title="formatAuditTimeTooltip(row.occurredAt)"
+              >
+                <span class="audit-time__date">{{ auditTimeParts(row.occurredAt)?.date ?? row.occurredAt }}</span>
+                <span
+                  v-if="auditTimeParts(row.occurredAt)"
+                  class="audit-time__clock"
+                >{{ auditTimeParts(row.occurredAt)?.time }}</span>
+              </div>
+            </template>
             <template #action="{ row }">
               <t-tag
                 size="small"
@@ -265,6 +291,7 @@ import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-rea
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
 import type {
   AuditLogRow,
   AuditTone,
@@ -364,8 +391,26 @@ function resetFileDownloadFilters() {
   message.value = "";
 }
 
-function showNotice(text: string) {
-  message.value = text;
+function auditTimeParts(value: string) {
+  return splitBeijingDateTime(value);
+}
+
+function formatAuditTimestamp(value: string) {
+  return formatBeijingDateTime(value, { seconds: true });
+}
+
+function formatAuditTimeTooltip(value: string) {
+  const parts = splitBeijingDateTime(value);
+  if (!parts) return value;
+  return `北京时间 (UTC+8)：${parts.full}\n原始 UTC：${parts.rawIso}`;
+}
+
+function showAuditTrace(row: AuditLogRow) {
+  const parts = splitBeijingDateTime(row.occurredAt);
+  const timeInfo = parts
+    ? `北京时间 ${parts.full}（原始 UTC：${parts.rawIso}）`
+    : row.occurredAt;
+  message.value = `${timeInfo} · ${row.trace}`;
 }
 
 function statusTagTheme(tone: AuditTone) {
@@ -484,6 +529,23 @@ function statusTagTheme(tone: AuditTone) {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.audit-time {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.audit-time__date {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.audit-time__clock {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .audit-cards { display: none; padding: 12px; }
