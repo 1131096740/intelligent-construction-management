@@ -24,7 +24,8 @@ const companyVersion = { ...existingCompany, id: "company-v1", companyEntityId: 
 function fixture() {
   const contract: Record<string, unknown> = { id: randomUUID(), ownerUserId: actor, source: "system", projectId, voidedAt: null };
   const version = { id: versionId, status: "draft", draftRevision: 1, documentContentRevision: 1, contractId: contract.id,
-    draftData: {} as Record<string, unknown>, amountCents: 0n, versionNo: 1, changeType: "original", endedAt: null };
+    draftData: {} as Record<string, unknown>, amountCents: 0n, versionNo: 1, changeType: "original", endedAt: null,
+    paymentAgreementText: null as string | null };
   const history = new Map<string, { roleKey: string; snapshot: Record<string, unknown> }>();
   const stored = new Map<string, { objectKey: string; id: string; storageStatus: string; contentSha256: string;
     mimeType: string; originalName: string; sizeBytes: number; buffer: Buffer }>();
@@ -387,7 +388,7 @@ it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产�
     ...minimal, partyB: { name: "供货商" }, amountYuan: 120, notionBill: tagBill, extraClausesText: "提交条款"
   });
   expect(paymentTermsVersions).toHaveLength(1);
-  expect(paymentTermsStages).toHaveLength(1);
+  expect(paymentTermsStages).toHaveLength(0);
   expect(contractBills).toHaveLength(1);
   expect(contractBills[0]).toMatchObject({ numericProtocolVersion: 2, quantityScale: 4, unitPriceScale: 4 });
   expect(contractBillRows).toHaveLength(1);
@@ -418,11 +419,11 @@ it("无资质亦可用已保存回传件提交，退回或撤回后编辑并产�
   expect(round).toMatchObject({ qualificationFiles: [], counterpartySignedFiles: [{ originalName: "盖章.pdf" }] });
   expect(round.bills).toHaveLength(1);
   expect(round.rows).toHaveLength(1);
-  expect(round.paymentTerms).toMatchObject({ stages: [expect.objectContaining({ basis: "contract_amount" })] });
+  expect(round.paymentTerms).toMatchObject({ stages: [] });
 });
 
-it("规范映射通用合同为 generic_contract、支持无票(none)与多税率，拦截非表内关系与非法清单值", async () => {
-  const { workbench, tx, version, contractBillRows } = fixture();
+it("规范映射通用合同为 other、支持无票(none)与多税率，拦截非表内关系与非法清单值", async () => {
+  const { workbench, tx, version, contractBillRows, paymentTermsStages } = fixture();
   await expect(workbench.create(actor, { ...minimal, contractRelationship: "affiliate" }))
     .rejects.toThrow("极简新签工作台当前仅支持表内我方签约合同");
   await expect(workbench.create(actor, { ...minimal, contractRelationship: "upward" }))
@@ -438,8 +439,10 @@ it("规范映射通用合同为 generic_contract、支持无票(none)与多税�
     ...minimal, contractTypeKey: "generic", invoiceType: "无票", partyB: { name: "供货商" }, amountYuan: 500,
     notionBill: { rows: [{ id: "r0", cells: { name: "零税率项", quantity: 2, unitPriceInclTax: 1.2345, taxRate: 0 } }] }
   });
-  expect(created.contract).toMatchObject({ contractTypeKey: "generic_contract" });
+  expect(created.contract).toMatchObject({ contractTypeKey: "other" });
   expect(created.form.contractTypeKey).toBe("generic");
+  expect(paymentTermsStages).toHaveLength(0);
+  expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
   expect(version).toMatchObject({
     invoiceType: "none",
     taxMode: "single_rate",
@@ -584,22 +587,26 @@ it("变更补充协议支持增项、减项、金额不变，校验减项不超�
   expect(unchangedBody.document.html).toContain("变更后合同金额：人民币（小写）¥1,200.00元");
 });
 
-it("Stage 1 (#458): 结算类极简新签合同不合成 dummy PaymentTermsStage，保留付款约定原文，且切型后清理旧直付阶段", async () => {
+it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTermsStage，通用合同收敛为 other，且兼容读取并清理历史 generic_contract 草稿阶段", async () => {
   for (const contractTypeKey of [
     "material_purchase",
     "equipment_rental",
-    "labor_subcontract"
+    "labor_subcontract",
+    "generic"
   ] as const) {
     const { workbench, documents, submissions, tx, version, paymentTermsVersions, paymentTermsStages } = fixture();
-    await workbench.create(actor, {
+    const created = await workbench.create(actor, {
       ...minimal,
       contractTypeKey,
-      partyB: { name: "结算类乙方" },
+      partyB: { name: "极简合同乙方" },
       amountYuan: 500,
-      paymentTermsText: "按月结算后 30 日内支付 80%"
+      paymentTermsText: "按合同约定验后 30 日内付款"
     });
+    expect(created.contract.contractTypeKey).toBe(contractTypeKey === "generic" ? "other" : contractTypeKey);
+    expect(created.form.contractTypeKey).toBe(contractTypeKey);
+    expect(version.paymentAgreementText).toBe("按合同约定验后 30 日内付款");
     expect(paymentTermsVersions).toHaveLength(1);
-    expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按月结算后 30 日内支付 80%" });
+    expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按合同约定验后 30 日内付款" });
     expect(paymentTermsStages).toHaveLength(0);
     expect(tx.paymentTermsStage.create).not.toHaveBeenCalled();
 
@@ -616,26 +623,48 @@ it("Stage 1 (#458): 结算类极简新签合同不合成 dummy PaymentTermsStage
     });
     const round = tx.approvalInstance.create.mock.calls[0][0].data.frozenNodes[0].submissionSnapshot;
     expect(round.paymentTerms).toMatchObject({
-      originalText: "按月结算后 30 日内支付 80%",
+      originalText: "按合同约定验后 30 日内付款",
       stages: []
     });
   }
 
-  // Switching an existing generic draft to a settlement contract cleans up the synthesized contract_amount stage.
-  const switched = fixture();
-  await switched.workbench.create(actor, {
+  // Backward compatibility: a pre-Stage-1B draft stored with contractTypeKey="generic_contract"
+  // and a stale dummy stage reads back as "generic", upgrades to "other" on save, and clears the stale stage.
+  const legacy = fixture();
+  await legacy.workbench.create(actor, {
     ...minimal,
     contractTypeKey: "generic",
-    partyB: { name: "通用乙方" },
+    partyB: { name: "历史通用乙方" },
     amountYuan: 300,
     paymentTermsText: "按约定直付"
   });
-  expect(switched.paymentTermsStages).toHaveLength(1);
-  expect(switched.paymentTermsStages[0]).toMatchObject({ basis: "contract_amount" });
-
-  await switched.workbench.save(versionId, actor, {
-    form: { contractTypeKey: "material_purchase", paymentTermsText: "按月结算后付款" }
+  const legacyContract = await legacy.tx.contract.findUnique();
+  legacyContract.contractTypeKey = "generic_contract";
+  legacy.paymentTermsStages.push({
+    id: "stale-dummy-stage",
+    paymentTermsVersionId: legacy.paymentTermsVersions[0]!.id,
+    basis: "contract_amount"
   });
-  expect(switched.paymentTermsStages).toHaveLength(0);
-  expect(switched.paymentTermsVersions[0]).toMatchObject({ originalText: "按月结算后付款" });
+
+  const loadedLegacy = await legacy.workbench.get(versionId, actor);
+  expect(loadedLegacy.form.contractTypeKey).toBe("generic");
+
+  const savedLegacy = await legacy.workbench.save(versionId, actor, {
+    form: { paymentTermsText: "按实际服务验收后直付" }
+  });
+  expect(savedLegacy.contract).toMatchObject({ contractTypeKey: "other" });
+  expect(savedLegacy.form.contractTypeKey).toBe("generic");
+  expect(legacy.paymentTermsStages).toHaveLength(0);
+  expect(legacy.paymentTermsVersions[0]).toMatchObject({ originalText: "按实际服务验收后直付" });
+  expect(legacy.version.paymentAgreementText).toBe("按实际服务验收后直付");
+
+  // Stage 3 (#458): readSimpleWorkbenchForm prefers ContractVersion.paymentAgreementText
+  // when draft simpleForm has no paymentTermsText, and falls back to PaymentTermsVersion.originalText when null.
+  legacy.version.draftData = {};
+  legacy.version.paymentAgreementText = "版本主字段付款约定";
+  legacy.paymentTermsVersions[0]!.originalText = "旧条款表付款约定";
+  expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("版本主字段付款约定");
+
+  legacy.version.paymentAgreementText = null;
+  expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("旧条款表付款约定");
 });

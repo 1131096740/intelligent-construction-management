@@ -17,6 +17,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
+import {
+  normalizePaymentAgreementText,
+  resolveContractPaymentAgreementText
+} from "../contract/contract-payment-agreement";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
@@ -879,6 +883,7 @@ export class ContractTakeoverService {
           taxFactSource: data.taxFactSource,
           taxFactExplanation: data.taxFactExplanation,
           taxFactEvidenceFileId: data.taxFactEvidenceFileId,
+          paymentAgreementText: normalizePaymentAgreementText(data.paymentTermsOriginalText),
           draftData: {
             historicalTakeover: true,
             relationship: data.relationship,
@@ -1042,6 +1047,7 @@ export class ContractTakeoverService {
           pricingNature: data.pricingNature,
           amountLimitType: data.amountLimitType,
           amountSource: data.amountSource,
+          paymentAgreementText: normalizePaymentAgreementText(data.paymentTermsOriginalText),
           ...(data.taxFactsProvided
             ? {
                 invoiceType: data.invoiceType,
@@ -3500,6 +3506,7 @@ export class ContractTakeoverService {
           taxFactStatus: true,
           taxFactSource: true,
           taxFactExplanation: true,
+          paymentAgreementText: true,
           draftData: true
         }
       }),
@@ -3946,7 +3953,11 @@ export class ContractTakeoverService {
         amountCents: versionById.get(takeover.contractVersionId)?.amountCents ?? 0n,
         contractVersion: versionById.get(takeover.contractVersionId) ?? null,
         pricingItems: pricingItemsByVersionId.get(takeover.contractVersionId) ?? [],
-        paymentTermsOriginalText: termsById.get(takeover.paymentTermsVersionId)?.originalText ?? "",
+        paymentTermsOriginalText:
+          resolveContractPaymentAgreementText(
+            versionById.get(takeover.contractVersionId),
+            termsById.get(takeover.paymentTermsVersionId)
+          ) ?? "",
         paymentStages: paymentStagesByTermsId.get(takeover.paymentTermsVersionId) ?? [],
         batchNo: takeover.takeoverBatchId
           ? batchById.get(takeover.takeoverBatchId)?.batchNo ?? null

@@ -2658,6 +2658,7 @@ model ContractVersion {
   settlementModeSource                   String?
   settlementModeConfirmedByUserId        String?
   settlementModeConfirmedAt              DateTime?
+  paymentAgreementText                   String?
   effectiveAt                            DateTime?
   businessTemplateVersionId              String?
   layoutTemplateVersionId                String?

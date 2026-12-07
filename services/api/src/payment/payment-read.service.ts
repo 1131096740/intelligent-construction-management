@@ -16,6 +16,7 @@ import {
   type NormalizedLedgerExportQuery
 } from "../core-flow/ledger-export-query";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { chinaDateOnly, downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
@@ -1185,6 +1186,16 @@ export class PaymentReadService {
       SELECT "submittedText", "currentText"
       FROM public.jg_read_payment_contract_agreement_detail_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
     `;
+    const effectiveVersion =
+      !agreement?.currentText &&
+      terms.status === "superseded" &&
+      typeof this.prisma.contractVersion?.findFirst === "function"
+        ? await this.prisma.contractVersion.findFirst({
+            where: { contractId: payment.contractId, status: "effective" },
+            orderBy: { versionNo: "desc" },
+            select: { paymentAgreementText: true }
+          })
+        : null;
     const effectiveTerms = !agreement?.currentText && terms.status === "superseded"
       ? await this.prisma.paymentTermsVersion.findFirst({
           where: { contractId: payment.contractId, status: "effective" },
@@ -1195,8 +1206,18 @@ export class PaymentReadService {
     if (payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS && !agreement?.submittedText) {
       throw new NotFoundException("付款申请缺少提交时冻结的合同付款约定，请核对原申请");
     }
-    const submittedAgreement = agreement?.submittedText ?? terms.originalText;
-    const currentAgreement = agreement?.currentText ?? effectiveTerms?.originalText ?? terms.originalText;
+    const submittedAgreement =
+      agreement?.submittedText ??
+      resolveContractPaymentAgreementText(contractVersion, terms) ??
+      terms.originalText;
+    const currentAgreement =
+      agreement?.currentText ??
+      (terms.status === "superseded"
+        ? resolveContractPaymentAgreementText(effectiveVersion, effectiveTerms) ??
+          effectiveTerms?.originalText
+        : null) ??
+      resolveContractPaymentAgreementText(contractVersion, terms) ??
+      terms.originalText;
     const agreementChanged = currentAgreement !== submittedAgreement;
     const stage = payment.paymentTermsStageId
       ? await this.prisma.paymentTermsStage.findUnique({
@@ -1865,7 +1886,7 @@ export class PaymentReadService {
     if (!paymentTermsVersionId) {
       throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
     }
-    const textAgreement = textAgreementContract && selectedTerms.originalText?.trim() &&
+    const textAgreement = textAgreementContract && Boolean(resolveContractPaymentAgreementText(contractVersion, selectedTerms)) &&
       !await this.prisma.paymentTermsStage.findFirst({ where: { paymentTermsVersionId }, select: { id: true } })
       ? await readTextPaymentAgreement(this.prisma, {
           contractVersionId, paymentTermsVersionId, contractId: contract.id, projectId: contract.projectId

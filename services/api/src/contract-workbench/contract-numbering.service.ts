@@ -19,7 +19,8 @@ const CONTRACT_TYPE_CODE_LABELS: Record<string, string> = {
   material_purchase: "材料",
   equipment_rental: "机械",
   labor_subcontract: "劳务",
-  generic_contract: "通用"
+  generic_contract: "通用",
+  other: "通用"
 };
 
 export interface ContractNumberOverride {

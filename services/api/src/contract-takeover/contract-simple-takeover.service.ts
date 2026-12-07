@@ -23,6 +23,7 @@ import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
+import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   NOTION_BILL_KEY,
@@ -407,7 +408,7 @@ export class ContractSimpleTakeoverService {
         projectName: projectNameById.get(takeover.projectId) ?? "",
         contractNo: contract.code ?? (form.contractNo || contract.temporaryCode || ""),
         contractName: contract.name,
-        contractTypeKey: contract.contractTypeKey ?? "generic_contract",
+        contractTypeKey: contract.contractTypeKey ?? "other",
         counterparty: contract.counterparty,
         amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
@@ -1174,41 +1175,14 @@ export class ContractSimpleTakeoverService {
             // Freeze ContractBill & ContractBillRow (numericProtocolVersion: 2) for downstream settlement creation.
             await this.freezeContractBill(tx, scope.version.id, notionBill, effectiveRateNum);
 
-            // Freeze PaymentTermsVersion. Stage 1 (#458): do not synthesize a dummy 100%
-            // current_settlement stage for settlement contracts (V1 settlement & capacity
-            // fall back cleanly to 100%). Keep the single contract_amount stage ONLY for
-            // generic_contract because PG trigger jg_guard_payment_text_agreement_v1 still
-            // restricts text_agreement_v1 direct payments to contractTypeKey='other'.
+            // Freeze PaymentTermsVersion. Stage 1B (#458): simple takeover persists generic
+            // contracts as contractTypeKey="other" and creates ZERO PaymentTermsStage rows
+            // for all contract types (text_agreement_v1 for direct-pay, 100% fallback for V1 settlement).
             const termsText = effectiveForm.paymentTermsText || "按合同约定付款";
             await tx.paymentTermsVersion.update({
               where: { id: scope.takeover.paymentTermsVersionId },
               data: { status: "effective", originalText: termsText }
             });
-            if (!isSettlementContract && persistedTypeKey === "generic_contract") {
-              const existingStages = await tx.paymentTermsStage.count({
-                where: { paymentTermsVersionId: scope.takeover.paymentTermsVersionId }
-              });
-              if (existingStages === 0) {
-                await tx.paymentTermsStage.create({
-                  data: {
-                    id: randomUUID(),
-                    paymentTermsVersionId: scope.takeover.paymentTermsVersionId,
-                    name: "按合同约定付款",
-                    stageType: "progress",
-                    basis: "contract_amount",
-                    ratioBps: 10000,
-                    fixedAmountCents: null,
-                    triggerAnchor: "contract_effective",
-                    triggerEvent: "合同生效后按约定付款",
-                    dueDays: 0,
-                    requiresInvoice: invoiceType !== "none",
-                    allowsEarlyPayment: false,
-                    allowsInstallments: true,
-                    originalText: termsText
-                  }
-                });
-              }
-            }
 
             // Archive all uploaded signed contract scan files into ContractArchiveFile (protocol v1).
             const scanObjects = await tx.fileObject.findMany({
@@ -1628,7 +1602,8 @@ export class ContractSimpleTakeoverService {
       partyB: { name: contract.counterparty },
       amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
       invoiceType: version.invoiceType ? (invoiceByCode[version.invoiceType] ?? "") : "",
-      taxRatePercent: version.defaultTaxRatePercent?.toString() ?? ""
+      taxRatePercent: version.defaultTaxRatePercent?.toString() ?? "",
+      paymentTermsText: normalizePaymentAgreementText(version.paymentAgreementText) ?? ""
     }));
     const rawDraftType = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractTypeKey);
     if (rawDraftType === "professional_subcontract" || (!rawDraftType && contract.contractTypeKey === "professional_subcontract")) {
@@ -1727,7 +1702,8 @@ export class ContractSimpleTakeoverService {
         amountCents: BigInt(cents),
         amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
         defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
-        invoiceType: mapInvoiceType(form.invoiceType)
+        invoiceType: mapInvoiceType(form.invoiceType),
+        paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
       },
       companySelection
     };

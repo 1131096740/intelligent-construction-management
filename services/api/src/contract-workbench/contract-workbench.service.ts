@@ -2,6 +2,10 @@ import { readRichBodyDocument, RICH_BODY_KEY } from "../contract-html-document/c
 import { normalizeCompanyBankBinding } from "./company-bank-binding";
 import { assertNotDirectPendingVersion } from "../contract/contract-direct-pending-policy";
 import { hasDirectSigningInput } from "../contract/contract-direct-pending-source";
+import {
+  normalizePaymentAgreementText,
+  resolveContractPaymentAgreementText
+} from "../contract/contract-payment-agreement";
 import { resolveContractDraftBusinessType } from "./contract-draft-basics";
 import { CONTRACT_BODY_RENDER_PROFILE_KEY, readContractBodyRenderProfile } from "../contract-document/contract-body-document";
 import { assertContractDraftNumericProtocol, assertLegacyContractDraftWriter, CONTRACT_PRECISE_HISTORICAL_REMAINDER_REASON, contractVersionMoneyReadProjection, contractBillMoneyReadProjection } from "./contract-draft-numeric-protocol";
@@ -553,8 +557,19 @@ export class ContractWorkbenchService {
       parties,
       documents,
       paymentTerms: paymentTerms
-        ? { originalText: paymentTerms.originalText, stages: paymentStages }
-        : directPending ? null : { originalText: "", stages: [] }
+        ? {
+            originalText:
+              resolveContractPaymentAgreementText(version, paymentTerms) ??
+              paymentTerms.originalText,
+            stages: paymentStages
+          }
+        : directPending
+          ? null
+          : {
+              originalText:
+                normalizePaymentAgreementText(version.paymentAgreementText) ?? "",
+              stages: []
+            }
     });
   }
 
@@ -721,6 +736,9 @@ export class ContractWorkbenchService {
           throw new BadRequestException("合同当前金额必须与已声明的增减金额保持一致");
         }
       }
+      const shouldWritePaymentTerms =
+        !isChangeVersion &&
+        (input.paymentTermsOriginalText !== undefined || input.paymentStages !== undefined);
       const updated = await tx.contractVersion.updateMany({
         where: {
           id: contractVersionId,
@@ -745,15 +763,19 @@ export class ContractWorkbenchService {
           taxFactRevision: { increment: 1 },
           taxFactsFrozenAt: null,
           layoutTemplateVersionId: input.layoutTemplateVersionId ?? null,
+          ...(shouldWritePaymentTerms
+            ? {
+                paymentAgreementText: normalizePaymentAgreementText(
+                  input.paymentTermsOriginalText
+                )
+              }
+            : {}),
           draftRevision: { increment: 1 },
           readinessSnapshot: Prisma.DbNull
         }
       });
       this.assertCas(updated.count);
-      if (
-        !isChangeVersion &&
-        (input.paymentTermsOriginalText !== undefined || input.paymentStages !== undefined)
-      ) {
+      if (shouldWritePaymentTerms) {
         await this.savePaymentTerms(
           tx,
           version.id,
@@ -1000,6 +1022,14 @@ export class ContractWorkbenchService {
         ...(taxChanged ? { taxFactRevision: { increment: 1 } } : {}),
         taxFactsFrozenAt: null,
         layoutTemplateVersionId: input.layoutTemplateVersionId ?? null,
+        ...(aggregateInput.paymentTerms !== undefined
+          ? {
+              paymentAgreementText:
+                aggregateInput.paymentTerms === null
+                  ? null
+                  : normalizePaymentAgreementText(aggregateInput.paymentTerms.originalText)
+            }
+          : {}),
         readinessSnapshot: Prisma.DbNull
       } satisfies Prisma.ContractVersionUpdateManyMutationInput
     };

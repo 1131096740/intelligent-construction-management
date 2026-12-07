@@ -32,6 +32,10 @@ import {
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { resolveContractOriginators } from "./contract-originators";
+import {
+  normalizePaymentAgreementText,
+  resolveContractPaymentAgreementText
+} from "./contract-payment-agreement";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
 import {
@@ -465,6 +469,7 @@ export class ContractService {
           amountLimitType: input.amountLimitType ?? "capped",
           settlementMode: suggestedSettlementMode,
           settlementModeSource: "rule",
+          paymentAgreementText: normalizePaymentAgreementText(input.paymentTermsOriginalText),
           businessTemplateVersionId: input.businessTemplateVersionId,
           draftData: draftData as never,
           templateSnapshot: templateSnapshot as never,
@@ -564,6 +569,9 @@ export class ContractService {
         pricingNature: "unit_price", amountSource: "bill_sum", contractGovernanceVersion: 1,
         taxFactStatus: "draft", invoiceType: null, defaultTaxRatePercent: null, taxMode: "single_rate", taxFactSource: "contract_document",
         businessTemplateVersionId: null, layoutTemplateVersionId: null,
+        ...(!upwardQualification && !directQualification
+          ? { paymentAgreementText: normalizePaymentAgreementText(input.paymentTermsOriginalText) }
+          : {}),
         draftData: { ...(upwardQualification ? { directSigningInput: upwardPendingCreateMarker() } : directQualification ? { directSigningInput: { protocolVersion: 1, source: "direct_signed", relationship: "outside", signedOn: null, enterpriseParty: null, counterpartyParty: null, fixedPaymentTermsVersionId: null } } : {}), contractName: "", fieldValues: {}, partyValues: {}, contractBasics: {
           ...(input.relationship ? { relationship: input.relationship } : {}), businessType: input.contractTypeKey, amountBasis: "tax_inclusive", invoiceStatus: "pending", settlementText: ""
         } },
@@ -676,6 +684,11 @@ export class ContractService {
           temporaryCode: `草稿-${datePart}-${randomPart}`
         }
       });
+      const [sourceTerms, sourceBills, sourceParties] = await Promise.all([
+        tx.paymentTermsVersion.findFirst({ where: { contractVersionId: source.id }, orderBy: { versionNo: "desc" } }),
+        tx.contractBill.findMany({ where: { contractVersionId: source.id }, orderBy: { createdAt: "asc" } }),
+        tx.contractPartySnapshot.findMany({ where: { contractVersionId: source.id }, orderBy: { displayOrder: "asc" } })
+      ]);
       const version = await tx.contractVersion.create({
         data: {
           contractId: contract.id,
@@ -707,18 +720,13 @@ export class ContractService {
           affiliateBusinessPartyVersionId: source.affiliateBusinessPartyVersionId,
           affiliateNameSnapshot: source.affiliateNameSnapshot,
           affiliateCreditCodeSnapshot: source.affiliateCreditCodeSnapshot,
+          paymentAgreementText: resolveContractPaymentAgreementText(source, sourceTerms),
           draftData: withoutRichBodyDocument(source.draftData) as Prisma.InputJsonValue,
           templateSnapshot: source.templateSnapshot as Prisma.InputJsonValue,
           clauseSnapshot: source.clauseSnapshot as Prisma.InputJsonValue,
           copiedFromContractVersionId: source.id
         }
       });
-
-      const [sourceTerms, sourceBills, sourceParties] = await Promise.all([
-        tx.paymentTermsVersion.findFirst({ where: { contractVersionId: source.id }, orderBy: { versionNo: "desc" } }),
-        tx.contractBill.findMany({ where: { contractVersionId: source.id }, orderBy: { createdAt: "asc" } }),
-        tx.contractPartySnapshot.findMany({ where: { contractVersionId: source.id }, orderBy: { displayOrder: "asc" } })
-      ]);
       if (sourceTerms) {
         const terms = await tx.paymentTermsVersion.create({
           data: { contractId: contract.id, contractVersionId: version.id, versionNo: 1, status: "draft", originalText: sourceTerms.originalText }
@@ -984,6 +992,7 @@ export class ContractService {
             : "inherited",
           settlementModeConfirmedByUserId: latest.settlementModeConfirmedByUserId,
           settlementModeConfirmedAt: latest.settlementModeConfirmedAt,
+          paymentAgreementText: resolveContractPaymentAgreementText(latest, sourceTerms),
           businessTemplateVersionId: latest.businessTemplateVersionId,
           layoutTemplateVersionId: latest.layoutTemplateVersionId,
           pricingNature: latest.pricingNature,

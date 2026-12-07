@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { loadSettlementPaymentConfirmationFacts } from "../payment/settlement-confirmation-facts";
 import { calculateSettlementPaymentCapacityBigInt, CONTRACT_DUE_PAYMENT_SETTLEMENT_STATUSES, type SettlementCapacityPaymentRequest } from "../payment/settlement-payment-capacity";
@@ -88,7 +89,7 @@ export function signedSettlementPaymentBalance(input: {
 }
 
 export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, projectId: string, contractId: string, contractVersionId: string, confirmedYuan: string, includeAttachments: boolean) {
-  const [legacy, archive, requests, history, terms] = await Promise.all([
+  const [legacy, archive, requests, history, version, terms] = await Promise.all([
     tx.settlement.findMany({ where: { projectId, contractId, status: { in: [...CONTRACT_DUE_PAYMENT_SETTLEMENT_STATUSES] } },
       select: { id: true, code: true, amountCents: true, sourceType: true, sourceTakeoverId: true } }),
     includeAttachments ? tx.contractArchiveFile.findFirst({ where: { contractVersionId, status: "confirmed", confirmedAt: { not: null } },
@@ -100,6 +101,12 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
         historicalAdvancePaidCents: true, historicalAdvanceDeductedCents: true,
         historicalRetentionWithheldCents: true, historicalRetentionReleasedCents: true, otherConfirmedOccupancyCents: true,
         historicalApprovalPendingPaymentCents: true, historicalApprovedPendingPaymentCents: true } }),
+    typeof tx.contractVersion?.findUnique === "function"
+      ? tx.contractVersion.findUnique({
+          where: { id: contractVersionId },
+          select: { paymentAgreementText: true }
+        })
+      : Promise.resolve(null),
     tx.paymentTermsVersion.findFirst({
       where: { contractId, contractVersionId, status: "effective" },
       orderBy: { versionNo: "desc" },
@@ -141,7 +148,7 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
   return {
     legacyConfirmed,
     contractAttachmentIds: contractEvidence.length ? contractEvidence.map(row => row.fileId) : archive?.fileId ? [archive.fileId] : [],
-    paymentAgreementText: terms?.originalText ?? null,
+    paymentAgreementText: resolveContractPaymentAgreementText(version, terms) ?? terms?.originalText ?? null,
     capacity: signedSettlementPaymentBalance({ confirmedYuan, recordedPaidCents, proxyPaidCents, historicalOutstandingCents, requests, opening })
   };
 }

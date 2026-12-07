@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
 import { Prisma, type Contract, type ContractVersion } from "@prisma/client";
 import {
   chinaDateOnly, hasBillPrice, isSafeNotionBillAmount, notionBillTaxRates,
@@ -9,6 +8,7 @@ import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ContractReadService } from "../contract/contract-read.service";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
+import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -59,7 +59,7 @@ function parseFormInput(input: unknown) {
 }
 
 function persistContractTypeKey(formTypeKey: SimpleContractForm["contractTypeKey"]) {
-  return formTypeKey === "generic" ? "generic_contract" : formTypeKey;
+  return formTypeKey === "generic" ? "other" : formTypeKey;
 }
 
 function assertSimpleRelationshipAndType(
@@ -229,7 +229,7 @@ export class ContractSimpleWorkbenchService {
             form.changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan(form);
           }
           await this.assertAvailableCode(tx, form.contractNo);
-          const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
+          const { contractValues, versionValues, companySelection, dbContractTypeKey, resolvedTaxRate } =
             await this.draftValues(tx, projectId, form, notionBill, actor);
           const contract = await tx.contract.create({ data: { ...contractValues, projectId, ownerUserId: actor } });
           const version = await tx.contractVersion.create({
@@ -244,7 +244,7 @@ export class ContractSimpleWorkbenchService {
             }
           });
           await this.syncParties(tx, version.id, form);
-          await this.syncPaymentTerms(tx, contract.id, version.id, dbContractTypeKey, invoiceType, form.paymentTermsText);
+          await this.syncPaymentTerms(tx, contract.id, version.id, form.paymentTermsText);
           await this.syncContractBill(tx, version.id, notionBill, resolvedTaxRate);
           await this.audit.record(tx, {
             actorUserId: actor, action: "contract.draft.create", businessType: "contract", businessId: contract.id,
@@ -298,7 +298,7 @@ export class ContractSimpleWorkbenchService {
         if (form.contractTypeKey === "change_supplement") {
           form.changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan(form);
         }
-        const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
+        const { contractValues, versionValues, companySelection, resolvedTaxRate } =
           await this.draftValues(tx, contract.projectId, form, notionBill, actor);
         const updatedContract = derived ? contract : await tx.contract.update({ where: { id: contract.id }, data: contractValues });
         const updatedVersion = await tx.contractVersion.update({
@@ -308,7 +308,7 @@ export class ContractSimpleWorkbenchService {
           }
         });
         await this.syncParties(tx, id, form);
-        await this.syncPaymentTerms(tx, contract.id, id, dbContractTypeKey, invoiceType, form.paymentTermsText);
+        await this.syncPaymentTerms(tx, contract.id, id, form.paymentTermsText);
         if (body.notionBill !== undefined || notionBill.rows.length > 0) {
           await this.syncContractBill(tx, id, notionBill, resolvedTaxRate);
         }
@@ -593,7 +593,7 @@ export class ContractSimpleWorkbenchService {
       form.taxRatePercent = "0";
     }
     const dbContractTypeKey = persistContractTypeKey(form.contractTypeKey);
-    const settlementMode = dbContractTypeKey === "generic_contract" ? "direct_payment" : "settlement_required";
+    const settlementMode = dbContractTypeKey === "other" ? "direct_payment" : "settlement_required";
     const cents = form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
       dbContractTypeKey,
@@ -610,7 +610,8 @@ export class ContractSimpleWorkbenchService {
         settlementMode,
         settlementModeSource: "rule",
         settlementModeConfirmedByUserId: actor,
-        settlementModeConfirmedAt: new Date()
+        settlementModeConfirmedAt: new Date(),
+        paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
       },
       companySelection
     };
@@ -632,13 +633,10 @@ export class ContractSimpleWorkbenchService {
     tx: Tx,
     contractId: string,
     contractVersionId: string,
-    dbContractTypeKey: string,
-    invoiceType: string | null,
     paymentTermsText: string
   ) {
     if (!tx.paymentTermsVersion) return;
     const termsText = paymentTermsText.trim() || "按合同约定付款";
-    const isSettlementContract = dbContractTypeKey !== "generic_contract";
     let terms = await tx.paymentTermsVersion.findFirst({
       where: { contractVersionId, status: "draft" }, orderBy: { versionNo: "desc" }, select: { id: true }
     });
@@ -659,48 +657,12 @@ export class ContractSimpleWorkbenchService {
         select: { id: true }
       });
     }
-    if (!terms || !tx.paymentTermsStage) return;
-    // Stage 1 (#458): stop synthesizing dummy 100% current_settlement stages for
-    // settlement contracts (and text-agreement "other" contracts). Keep the single
-    // contract_amount stage ONLY for legacy "generic_contract" until DB trigger
-    // jg_guard_payment_text_agreement_v1 (currently restricted to contractTypeKey='other')
-    // or contractTypeKey convergence lets generic_contract use text_agreement_v1 directly.
-    if (isSettlementContract || dbContractTypeKey !== "generic_contract") {
-      if (typeof tx.paymentTermsStage.deleteMany === "function") {
-        await tx.paymentTermsStage.deleteMany({
-          where: { paymentTermsVersionId: terms.id, basis: "contract_amount" }
-        });
-      }
-      return;
-    }
-    const stageData = {
-      name: "按合同约定付款",
-      stageType: "progress",
-      basis: "contract_amount",
-      ratioBps: 10000,
-      fixedAmountCents: null,
-      triggerAnchor: "contract_effective",
-      triggerEvent: "合同生效后按约定付款",
-      dueDays: 0,
-      requiresInvoice: invoiceType !== "none",
-      allowsEarlyPayment: false,
-      allowsInstallments: true,
-      originalText: termsText
-    };
-    const existingStages = typeof tx.paymentTermsStage.findMany === "function"
-      ? await tx.paymentTermsStage.findMany({
-        where: { paymentTermsVersionId: terms.id },
-        select: { id: true }
-      })
-      : [];
-    if (existingStages.length === 0 && typeof tx.paymentTermsStage.create === "function") {
-      await tx.paymentTermsStage.create({
-        data: { id: randomUUID(), paymentTermsVersionId: terms.id, ...stageData }
-      });
-    } else if (existingStages.length === 1 && typeof tx.paymentTermsStage.update === "function") {
-      await tx.paymentTermsStage.update({
-        where: { id: existingStages[0].id },
-        data: stageData
+    // Stage 1B (#458): simple workbench persists generic contracts as contractTypeKey="other"
+    // and creates ZERO PaymentTermsStage rows for all contract types so direct-pay contracts
+    // qualify for text_agreement_v1 and settlement contracts use the 100% fallback cleanly.
+    if (terms && typeof tx.paymentTermsStage?.deleteMany === "function") {
+      await tx.paymentTermsStage.deleteMany({
+        where: { paymentTermsVersionId: terms.id }
       });
     }
   }

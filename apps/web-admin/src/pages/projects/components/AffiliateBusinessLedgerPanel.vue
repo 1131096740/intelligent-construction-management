@@ -1502,14 +1502,22 @@ function errorMessage(error: unknown, fallback: string) {
 <style scoped>
 .affiliate-ledger {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-lg);
+}
+
+.affiliate-ledger > * {
+  min-width: 0;
 }
 
 .affiliate-ledger__header {
   align-items: flex-start;
   display: flex;
-  gap: var(--jg-space-lg);
+  flex-wrap: wrap;
+  gap: var(--jg-space-md) var(--jg-space-lg);
   justify-content: space-between;
+  min-width: 0;
 }
 
 .affiliate-ledger__header h2,
@@ -1524,8 +1532,17 @@ function errorMessage(error: unknown, fallback: string) {
 
 .affiliate-ledger__form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--jg-space-md);
   padding-bottom: var(--jg-space-xl);
+}
+
+@container jg-page (max-width: 1100px) {
+  .affiliate-ledger__header {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 
 @media (max-width: 768px) {
