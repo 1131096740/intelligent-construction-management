@@ -155,10 +155,22 @@ export function reduceNecessaryExpenseReserveProjection(
     holderBalances.set(key, (holderBalances.get(key) ?? 0n) + sign * BigInt(impact.amountCents));
   }
 
+  if (invalid) {
+    return conflictResult(input.asOf, retroactiveFactCount, holders);
+  }
+
   let projectTotal = 0n;
   for (const [key, balance] of holderBalances) {
     const holder = holderSnapshots.get(key);
-    if (!holder || balance < 0n || balance > BigInt(holder.usableProjectCashCents)) invalid = true;
+    if (
+      !holder ||
+      balance < 0n ||
+      !NON_NEGATIVE_INTEGER.test(holder.usableProjectCashCents) ||
+      balance > BigInt(holder.usableProjectCashCents)
+    ) {
+      invalid = true;
+      break;
+    }
     projectTotal += balance;
   }
   if (projectTotal < 0n || invalid) {

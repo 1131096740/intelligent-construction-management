@@ -206,6 +206,22 @@ function assertValidTaxRatesAndBillNumbers(
   }
 }
 
+export function yuanToExactCentsBigInt(value: number | string | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const raw =
+    typeof value === "number"
+      ? (Number.isFinite(value) ? new Prisma.Decimal(value).toFixed(4) : "0")
+      : value.trim();
+  if (!raw) return 0n;
+  const normalized = new Prisma.Decimal(raw)
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    .toFixed(2);
+  const negative = normalized.startsWith("-");
+  const [whole, frac = "00"] = (negative ? normalized.slice(1) : normalized).split(".");
+  const cents = BigInt(whole) * 100n + BigInt(frac.padEnd(2, "0").slice(0, 2));
+  return negative ? -cents : cents;
+}
+
 function assertOpeningAmountsValid(
   persistedTypeKey: string,
   amountYuan: number | null,
@@ -213,13 +229,13 @@ function assertOpeningAmountsValid(
   historicalPaidYuan: number
 ) {
   const isSettlementContract = SETTLEMENT_CONTRACT_TYPE_KEYS.has(persistedTypeKey);
-  const settledCents = Math.round(historicalSettledYuan * 100);
-  const paidCents = Math.round(historicalPaidYuan * 100);
-  if (!isSettlementContract && settledCents > 0) {
+  const settledCents = yuanToExactCentsBigInt(historicalSettledYuan);
+  const paidCents = yuanToExactCentsBigInt(historicalPaidYuan);
+  if (!isSettlementContract && settledCents > 0n) {
     throw new BadRequestException("通用合同不支持填写接管前历史已结算金额，请保持为 0");
   }
-  const contractAmountCents = amountYuan !== null ? Math.round(amountYuan * 100) : 0;
-  if (contractAmountCents > 0) {
+  const contractAmountCents = amountYuan !== null ? yuanToExactCentsBigInt(amountYuan) : 0n;
+  if (contractAmountCents > 0n) {
     if (settledCents > contractAmountCents) {
       throw new BadRequestException("接管前历史已结算金额不能超过合同总金额");
     }
@@ -521,8 +537,8 @@ export class ContractSimpleTakeoverService {
             takeoverStatus: "draft",
             lifecycleStatus: "in_progress",
             signedAt: parseSignedDate(form.signDate),
-            historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
-            historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+            historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
+            historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
             balanceSourceSummary: "极简接管期初",
             createdByUserId: actor
           }
@@ -629,8 +645,8 @@ export class ContractSimpleTakeoverService {
           where: { id: scope.takeover.id },
           data: {
             signedAt: parseSignedDate(form.signDate),
-            historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
-            historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+            historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
+            historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
             historicalAdvancePaidCents: 0n
           }
         });
@@ -844,8 +860,8 @@ export class ContractSimpleTakeoverService {
         where: { id: scope.takeover.id },
         data: {
           takeoverStatus: "pending_review",
-          historicalSettledCents: BigInt(Math.round(opening.historicalSettledYuan * 100)),
-          historicalPaidCents: BigInt(Math.round(opening.historicalPaidYuan * 100)),
+          historicalSettledCents: yuanToExactCentsBigInt(opening.historicalSettledYuan),
+          historicalPaidCents: yuanToExactCentsBigInt(opening.historicalPaidYuan),
           historicalAdvancePaidCents: 0n,
           historicalBalanceConfirmedByUserId: actor,
           historicalBalanceConfirmedAt: now,
@@ -999,7 +1015,7 @@ export class ContractSimpleTakeoverService {
             if (meta.signedScanIds.length < 1 || meta.signedScanIds.length > SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT) {
               throw new BadRequestException("请至少保留一份已签合同扫描件后再复核通过");
             }
-            const amountCents = BigInt(Math.round((form.amountYuan ?? 0) * 100));
+            const amountCents = yuanToExactCentsBigInt(form.amountYuan ?? 0);
             if (amountCents <= 0n) {
               throw new BadRequestException("合同总金额必须大于 0");
             }
@@ -1210,8 +1226,12 @@ export class ContractSimpleTakeoverService {
             // - Generic contract: historicalSettledCents = 0, historicalPaidCents = totalPaid, historicalAdvancePaidCents = 0, no balance account.
             // - Settlement contract: normal = min(totalPaid, settled), excess = max(0, totalPaid - settled),
             //   historicalPaidCents = normal, historicalAdvancePaidCents = excess, balance account only when excess > 0.
-            const historicalSettledCents = isSettlementContract ? BigInt(Math.round(openingSettledYuan * 100)) : 0n;
-            const historicalPaidTotalCents = BigInt(Math.round(openingPaidYuan * 100));
+            const historicalSettledCents = isSettlementContract
+              ? BigInt(scope.takeover.historicalSettledCents)
+              : 0n;
+            const historicalPaidTotalCents =
+              BigInt(scope.takeover.historicalPaidCents) +
+              BigInt(scope.takeover.historicalAdvancePaidCents ?? 0n);
             const normalAllocatedCents = isSettlementContract
               ? (historicalPaidTotalCents < historicalSettledCents ? historicalPaidTotalCents : historicalSettledCents)
               : historicalPaidTotalCents;

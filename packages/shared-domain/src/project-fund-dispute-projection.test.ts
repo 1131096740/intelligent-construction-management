@@ -66,6 +66,8 @@ describe("project fund dispute typed-impact projection", () => {
     ["negative balance", [impact({ direction: "decrease", amountCents: "401" })], [holder]],
     ["restriction exceeds cash", [impact({ amountCents: "1001" })], [holder]],
     ["invalid holder", [impact()], [{ ...holder, isValid: false }]],
+    ["malformed usableProjectCashCents", [impact()], [{ ...holder, usableProjectCashCents: "not-a-number" }]],
+    ["negative usableProjectCashCents", [impact()], [{ ...holder, usableProjectCashCents: "-5" }]],
     ["source and ledger fingerprint differ", [impact({ ledgerFingerprint: "b".repeat(64) })], [holder]],
     ["replacement is over capacity", [impact({ replacementWithinCapacity: false })], [holder]]
   ])("returns integrity_conflict without leaking source details for %s", (_name, impacts, holders) => {
