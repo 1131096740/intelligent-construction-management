@@ -24,7 +24,8 @@ const companyVersion = { ...existingCompany, id: "company-v1", companyEntityId: 
 function fixture() {
   const contract: Record<string, unknown> = { id: randomUUID(), ownerUserId: actor, source: "system", projectId, voidedAt: null };
   const version = { id: versionId, status: "draft", draftRevision: 1, documentContentRevision: 1, contractId: contract.id,
-    draftData: {} as Record<string, unknown>, amountCents: 0n, versionNo: 1, changeType: "original", endedAt: null };
+    draftData: {} as Record<string, unknown>, amountCents: 0n, versionNo: 1, changeType: "original", endedAt: null,
+    paymentAgreementText: null as string | null };
   const history = new Map<string, { roleKey: string; snapshot: Record<string, unknown> }>();
   const stored = new Map<string, { objectKey: string; id: string; storageStatus: string; contentSha256: string;
     mimeType: string; originalName: string; sizeBytes: number; buffer: Buffer }>();
@@ -603,6 +604,7 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
     });
     expect(created.contract.contractTypeKey).toBe(contractTypeKey === "generic" ? "other" : contractTypeKey);
     expect(created.form.contractTypeKey).toBe(contractTypeKey);
+    expect(version.paymentAgreementText).toBe("按合同约定验后 30 日内付款");
     expect(paymentTermsVersions).toHaveLength(1);
     expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按合同约定验后 30 日内付款" });
     expect(paymentTermsStages).toHaveLength(0);
@@ -654,4 +656,15 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
   expect(savedLegacy.form.contractTypeKey).toBe("generic");
   expect(legacy.paymentTermsStages).toHaveLength(0);
   expect(legacy.paymentTermsVersions[0]).toMatchObject({ originalText: "按实际服务验收后直付" });
+  expect(legacy.version.paymentAgreementText).toBe("按实际服务验收后直付");
+
+  // Stage 3 (#458): readSimpleWorkbenchForm prefers ContractVersion.paymentAgreementText
+  // when draft simpleForm has no paymentTermsText, and falls back to PaymentTermsVersion.originalText when null.
+  legacy.version.draftData = {};
+  legacy.version.paymentAgreementText = "版本主字段付款约定";
+  legacy.paymentTermsVersions[0]!.originalText = "旧条款表付款约定";
+  expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("版本主字段付款约定");
+
+  legacy.version.paymentAgreementText = null;
+  expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("旧条款表付款约定");
 });

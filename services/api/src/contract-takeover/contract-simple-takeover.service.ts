@@ -23,6 +23,7 @@ import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
+import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
 import { recordValue } from "../contract-html-document/contract-html-document.types";
 import {
   NOTION_BILL_KEY,
@@ -1601,7 +1602,8 @@ export class ContractSimpleTakeoverService {
       partyB: { name: contract.counterparty },
       amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
       invoiceType: version.invoiceType ? (invoiceByCode[version.invoiceType] ?? "") : "",
-      taxRatePercent: version.defaultTaxRatePercent?.toString() ?? ""
+      taxRatePercent: version.defaultTaxRatePercent?.toString() ?? "",
+      paymentTermsText: normalizePaymentAgreementText(version.paymentAgreementText) ?? ""
     }));
     const rawDraftType = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractTypeKey);
     if (rawDraftType === "professional_subcontract" || (!rawDraftType && contract.contractTypeKey === "professional_subcontract")) {
@@ -1700,7 +1702,8 @@ export class ContractSimpleTakeoverService {
         amountCents: BigInt(cents),
         amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
         defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
-        invoiceType: mapInvoiceType(form.invoiceType)
+        invoiceType: mapInvoiceType(form.invoiceType),
+        paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
       },
       companySelection
     };

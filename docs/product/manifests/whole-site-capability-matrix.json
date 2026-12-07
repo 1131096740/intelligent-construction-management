@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "39d1613ab737f6ccb425eea5392150d21c8c525b219e0eb3a5f095c181ff1465",
+      "sha256": "dfb6b252f741335e6c21a3fff7549e5d4cf9e20b226876595d138fc97affaf90",
       "status": "ready",
       "summary": {
         "registeredActionCount": 389,
@@ -53,7 +53,7 @@
         "totalVueFileCount": 246,
         "parsedVueFileCount": 246,
         "reachableProductionModuleCount": 376,
-        "templateEventDirectiveCount": 1292,
+        "templateEventDirectiveCount": 1293,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 382,
         "candidateProductionMutationConsumerCount": 382,

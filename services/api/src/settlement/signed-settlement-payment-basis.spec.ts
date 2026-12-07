@@ -94,4 +94,33 @@ describe("signed settlement payment basis", () => {
     expect(result.wholeCentLimit).toBe("1000");
     expect(result.suspended).toBe(false);
   });
+
+  it("prefers ContractVersion.paymentAgreementText and falls back to PaymentTermsVersion.originalText", async () => {
+    const baseTx = (paymentAgreementText: string | null, originalText: string | null) => ({
+      settlement: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ paymentAgreementText })
+      },
+      paymentTermsVersion: {
+        findFirst: jest.fn().mockResolvedValue(originalText === null ? null : { originalText })
+      },
+      projectProxyPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountCents: null } }) },
+      contractTakeover: { findMany: jest.fn().mockResolvedValue([]) }
+    });
+
+    await expect(
+      loadDownstreamPaymentBasis(
+        baseTx("按合同版本约定付款", "旧条款约定") as never,
+        "project", "contract", "version", "10.0000", false
+      )
+    ).resolves.toMatchObject({ paymentAgreementText: "按合同版本约定付款" });
+
+    await expect(
+      loadDownstreamPaymentBasis(
+        baseTx(null, "回退条款约定") as never,
+        "project", "contract", "version", "10.0000", false
+      )
+    ).resolves.toMatchObject({ paymentAgreementText: "回退条款约定" });
+  });
 });

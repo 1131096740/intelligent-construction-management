@@ -3917,7 +3917,8 @@ describe("ContractTakeoverService", () => {
         amountCents: BigInt(1_200_000),
         pricingNature: "fixed_total",
         amountLimitType: "capped",
-        amountSource: "manual"
+        amountSource: "manual",
+        paymentAgreementText: "Updated terms."
       }
     });
     expect(tx.paymentTermsVersion.update).toHaveBeenCalledWith({

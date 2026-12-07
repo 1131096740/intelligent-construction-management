@@ -547,12 +547,18 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(approved.body.version.effectiveAt).toBeTruthy();
     expect(approved.body.version.taxFactsFrozenAt).toBeTruthy();
 
-    // Stage 1 (#458): settlement contract simple takeover freezes PaymentTermsVersion without synthesizing dummy PaymentTermsStage rows.
+    // Stage 1 + Stage 3 (#458): settlement contract simple takeover freezes PaymentTermsVersion
+    // without synthesizing dummy PaymentTermsStage rows, and dual-writes ContractVersion.paymentAgreementText.
+    const frozenVersion = await prisma.contractVersion.findUniqueOrThrow({
+      where: { id: contractVersionId },
+      select: { paymentAgreementText: true }
+    });
     const frozenTerms = await prisma.paymentTermsVersion.findFirstOrThrow({
       where: { contractVersionId, status: "effective" },
       select: { id: true, originalText: true }
     });
     expect(frozenTerms.originalText).toContain("按月对账结算后30日内支付85%");
+    expect(frozenVersion.paymentAgreementText).toBe(frozenTerms.originalText);
     expect(
       await prisma.paymentTermsStage.count({ where: { paymentTermsVersionId: frozenTerms.id } })
     ).toBe(0);
@@ -1088,6 +1094,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(genVersion.effectiveAt).toBeTruthy();
     expect(genVersion.settlementModeConfirmedAt).toBeTruthy();
     expect(genVersion.settlementModeConfirmedByUserId).toBeTruthy();
+    expect(genVersion.paymentAgreementText).toBe("按服务验收确认后 15 日内直付");
     expect(genTerms).toMatchObject({
       status: "effective",
       originalText: "按服务验收确认后 15 日内直付"
