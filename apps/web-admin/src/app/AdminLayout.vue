@@ -38,7 +38,7 @@
       :header="false"
       :close-btn="false"
       placement="left"
-      size="min(336px, calc(100vw - var(--jg-space-section)))"
+      size="min(336px, calc(100dvw - 48px))"
       :footer="false"
       :inert="navigationOpen ? undefined : true"
       @focus="handleDrawerFocus"
@@ -67,9 +67,26 @@
           :groups="adminNavigationGroups"
           :active-path="activePath"
           :counts="workbenchNavigationCounts"
+          compact-drawer
           @navigate="closeNavigation"
           @external="handleExternalNavigation"
         />
+        <footer
+          v-if="auth.user"
+          class="navigation-dialog__footer"
+        >
+          <span
+            class="navigation-dialog__user"
+            :title="currentUserText"
+          >{{ currentUserText }}</span>
+          <t-button
+            variant="outline"
+            size="small"
+            @click="logoutAndRedirect"
+          >
+            退出登录
+          </t-button>
+        </footer>
       </div>
     </t-drawer>
     <t-layout
@@ -77,18 +94,6 @@
       :inert="navigationOpen ? true : undefined"
     >
       <t-header class="header">
-        <t-button
-          v-if="compactNavigation && !homeChrome"
-          ref="navigationToggle"
-          class="navigation-toggle"
-          variant="text"
-          aria-label="打开导航"
-          aria-controls="compact-business-navigation"
-          :aria-expanded="navigationOpen"
-          @click="openNavigation"
-        >
-          全部业务
-        </t-button>
         <div
           v-if="!compactNavigation"
           class="header-left"
@@ -157,17 +162,28 @@
             class="header-divider"
             aria-hidden="true"
           />
-          <span
-            class="header-user"
-            :title="currentUserText"
+          <t-dropdown
+            :options="headerUserDropdownOptions"
+            trigger="click"
+            placement="bottom-right"
+            @click="handleHeaderUserAction"
           >
-            <span
-              v-if="workbenchChrome && auth.user"
-              class="account-mark"
-              aria-hidden="true"
-            >{{ auth.user.name.slice(0, 1) }}</span>
-            <span>{{ currentUserText }}</span>
-          </span>
+            <t-button
+              variant="text"
+              class="header-user"
+              :title="currentUserText"
+              :aria-label="`当前账号：${currentUserText}`"
+            >
+              <span class="header-user__inner">
+                <span
+                  v-if="workbenchChrome && auth.user"
+                  class="account-mark"
+                  aria-hidden="true"
+                >{{ auth.user.name.slice(0, 1) }}</span>
+                <span class="header-user__text">{{ currentUserText }}</span>
+              </span>
+            </t-button>
+          </t-dropdown>
         </div>
       </t-header>
       <t-content
@@ -219,8 +235,9 @@
           </span>
         </t-button>
         <t-button
+          ref="navigationToggle"
           variant="text"
-          :aria-label="homeChrome ? '打开导航' : undefined"
+          aria-label="打开导航"
           aria-controls="compact-business-navigation"
           :aria-expanded="navigationOpen"
           @click="openNavigation"
@@ -237,7 +254,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
@@ -257,7 +274,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const compactNavigationQuery = window.matchMedia("(max-width: 1280px)");
+const compactNavigationQuery = window.matchMedia("(max-width: 1279px)");
 const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
@@ -307,6 +324,11 @@ const currentUserText = computed(() => {
   const roles = auth.user.roleKeys.map((role) => roleLabels[role]).filter(Boolean);
   return roles.length ? auth.user.name + " · " + roles.join("、") : auth.user.name;
 });
+const headerUserDropdownOptions = computed<DropdownOption[]>(() => [
+  { content: currentUserText.value, value: "identity", disabled: true, divider: true },
+  { content: "账号与安全", value: "settings" },
+  { content: "退出登录", value: "logout", theme: "error" }
+]);
 
 onMounted(() => {
   compactNavigationQuery.addEventListener("change", updateNavigationLayout);
@@ -409,6 +431,18 @@ function handleNavigationKeydown(event: KeyboardEvent) {
 async function go(path: string) {
   const failure = await router.push(path);
   if (!failure) closeNavigation();
+}
+async function handleHeaderUserAction(option: DropdownOption) {
+  if (option.value === "settings") {
+    await go("/系统配置");
+  } else if (option.value === "logout") {
+    await logoutAndRedirect();
+  }
+}
+async function logoutAndRedirect() {
+  closeNavigation();
+  await auth.logout();
+  await router.replace("/login");
 }
 function refreshVisibleWorkItems() {
   loadWorkItemPage(workItemNoticePage.value.offset);
@@ -581,18 +615,28 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 }
 .admin-shell--workbench #workbench-header-notices { margin-inline-start: 0; flex: none; }
 .admin-shell--workbench .header-user {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-  flex: 0 1 auto;
-  margin-left: 0;
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 2px var(--jg-space-xs);
   color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-medium);
 }
-.admin-shell--workbench .header-user > :last-child {
+.header-user__inner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.header-user__text {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
 }
 .account-mark {
   display: grid;
@@ -633,27 +677,21 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .brand small { display: block; margin-top: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
 .main-shell { min-width: 0; min-height: 100vh; }
 .header { box-sizing: border-box; width: 100%; max-width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--jg-space-sm) var(--jg-space-md); padding: var(--jg-space-sm) var(--jg-layout-content-padding); min-height: var(--jg-layout-header-height); height: auto; background: var(--jg-color-bg-muted); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
-.header-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-text-primary); }
-.header-user { flex: 1 1 220px; margin-left: auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); text-align: right; }
-.navigation-toggle { flex: 0 0 auto; color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
+.header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-bold); color: var(--jg-color-text-primary); }
 .navigation-drawer :deep(.t-drawer__body) { padding: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-.navigation-dialog { min-width: 0; min-height: 100%; }
+.navigation-dialog { display: flex; flex-direction: column; min-width: 0; min-height: 100%; }
 .navigation-dialog__header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: var(--jg-layout-header-height); padding: var(--jg-space-sm) var(--jg-space-lg); border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); color: var(--jg-color-text-primary); }
+.navigation-dialog__footer { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-muted); }
+.navigation-dialog__user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .content { width: 100%; max-width: 100%; min-width: 0; min-height: 0; flex: 1; padding: var(--jg-layout-content-padding); overflow-x: clip; background: var(--jg-color-bg-surface); container-name: jg-content; container-type: inline-size; }
 .mobile-bottom { display: none; }
-@media (max-width: 1280px) {
+@media (max-width: 1279px) {
   .content { padding-inline: var(--jg-layout-content-padding-compact); }
-  .admin-shell--home .header-user > :last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 }
-@media (721px <= width <= 1280px) {
+@media (721px <= width <= 1279px) {
   .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
-  .admin-shell--home .mobile-bottom {
+  .header-user__text { max-width: 200px; }
+  .mobile-bottom {
     position: sticky;
     bottom: 0;
     z-index: 5;
@@ -663,29 +701,30 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     background: var(--jg-color-bg-surface);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
-  .admin-shell--home .mobile-bottom .t-button { flex: 1; min-height: 44px; }
-  .admin-shell--home .mobile-bottom .is-active {
+  .mobile-bottom .t-button { flex: 1; min-height: 44px; color: var(--jg-color-text-secondary); }
+  .mobile-bottom .is-active {
     background: var(--jg-color-bg-brand-soft);
     color: var(--jg-color-brand);
+    font-weight: var(--jg-font-weight-semibold);
   }
 }
 @media (max-width: 720px) {
   .admin-shell { min-height: 0; }
   .header-divider { display: none; }
-  .header-tools { gap: var(--jg-space-sm); }
+  .header-tools { gap: var(--jg-space-xs); margin-inline-start: 0; }
   .main-shell { position: fixed; inset-inline: 0; top: var(--jg-visible-top, 0px); height: var(--jg-visible-height, 100dvh); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-  .header { flex: 0 0 auto; min-height: 56px; padding: var(--jg-space-sm) var(--jg-space-md); gap: var(--jg-space-sm); }
-  .header-title { flex: 1; }
-  .admin-shell--workbench .header-title { flex: 0 1 auto; white-space: nowrap; }
+  .header { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 56px; padding: var(--jg-space-xs) var(--jg-space-md); gap: var(--jg-space-sm); }
+  .admin-shell--workbench .header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-shell--workbench .header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .admin-shell--workbench .content { padding-block-start: var(--jg-space-md); }
-  .header-user {
-    flex-basis: 100%;
-    margin-left: 0;
-    text-align: left;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  .admin-shell--workbench .header-user { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .header-user__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
+    clip-path: inset(50%);
   }
   .content { overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-section) var(--jg-layout-content-padding-compact); }
   .mobile-bottom { flex: 0 0 auto; display: flex; gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) max(var(--jg-space-xs), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
