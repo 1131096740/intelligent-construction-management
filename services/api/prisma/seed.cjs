@@ -46,6 +46,7 @@ const positions = [
   ["engineering_foreman", "施工员/工长"],
   ["engineering_tech", "技术负责人"],
   ["comprehensive_director", "综合部主管"],
+  ["comprehensive_staff", "综合部综合员"],
   ["employee", "普通员工"],
   ["super_admin", "技术管理员"]
 ];

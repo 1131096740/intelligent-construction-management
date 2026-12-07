@@ -183,7 +183,7 @@ export class ActualPurchaseBatchService {
         companyEntityId = null;
         procurementVersionId = version.id;
       } else {
-        await this.requireAnyRole(tx, actorUserId, null, ["comprehensive_director"], "只有综合部主管可以记录综合采购实际批次");
+        await this.requireAnyRole(tx, actorUserId, null, ["comprehensive_director", "comprehensive_staff"], "只有综合部主管或综合部综合员可以记录综合采购实际批次");
         const procurement = await tx.generalProcurement.findUnique({ where: { id: input.procurementId } });
         if (!procurement) throw new NotFoundException("综合采购申请不存在");
         if (procurement.requestProtocolVersion !== 2) throw new ConflictException("历史综合采购请沿用原付款入口");
@@ -224,7 +224,7 @@ export class ActualPurchaseBatchService {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
-      await this.requireAnyRole(tx, actorUserId, batch.projectId, batch.kind === "spot_material" ? ["material_staff", "material_director"] : ["comprehensive_director"], "当前账号不能修改实际采购批次");
+      await this.requireAnyRole(tx, actorUserId, batch.projectId, batch.kind === "spot_material" ? ["material_staff", "material_director"] : ["comprehensive_director", "comprehensive_staff"], "当前账号不能修改实际采购批次");
       if (batch.costVersion > 0) throw new ConflictException("实际采购批次成本已确认，请从统一更正入口办理");
       const [spotPayments, claims] = await Promise.all([
         tx.spotProcurementPayment.count({ where: { actualPurchaseBatchId: batchId } }),
@@ -247,7 +247,7 @@ export class ActualPurchaseBatchService {
     const visible: BatchRow[] = [];
     for (const row of rows) {
       const roles = await this.actorRoles(this.prisma as unknown as Prisma.TransactionClient, actorUserId, row.projectId);
-      if (row.createdByUserId === actorUserId || roles.some((role) => ["comprehensive_director", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) visible.push(row);
+      if (row.createdByUserId === actorUserId || roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) visible.push(row);
     }
     return { items: await Promise.all(visible.map((row) => this.detailView(this.prisma as unknown as Prisma.TransactionClient, row))) };
   }
@@ -258,7 +258,7 @@ export class ActualPurchaseBatchService {
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       const roles = await this.actorRoles(tx, actorUserId, batch.projectId);
-      if (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
+      if (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
       return this.detailView(tx, batch);
     });
   }

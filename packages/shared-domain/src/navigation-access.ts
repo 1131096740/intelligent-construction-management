@@ -33,7 +33,9 @@ export const CONTRACT_LEDGER_READ_ROLE_KEYS = [
 
 /** 项目经营总览（`GET /projects/:projectId/operating-funds-overview`）的只读岗位。 */
 export const PROJECT_OVERVIEW_READ_ROLE_KEYS = [
-  ...GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS.filter((role) => role !== "contract_staff"),
+  ...GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS.filter(
+    (role) => role !== "contract_staff" && role !== "comprehensive_staff"
+  ),
   "project_manager"
 ] as const satisfies readonly RoleKey[];
 
