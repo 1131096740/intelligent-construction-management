@@ -18,6 +18,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { recalculateBillAndContractAmount } from "../contract-bill/contract-bill-totals";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -51,7 +52,9 @@ export class ContractTaxFactsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService = new AuditService(),
     @Optional()
-    private readonly files?: FileService
+    private readonly files?: FileService,
+    @Optional()
+    private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   list(projectId: string, takeoverId: string, actorUserId?: string) {
@@ -382,14 +385,14 @@ export class ContractTaxFactsService {
     });
   }
 
-  financeReview(
+  async financeReview(
     projectId: string,
     takeoverId: string,
     revisionId: string,
     input: ReviewContractTaxFactRevisionDto,
     actorUserId: string
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const context = await this.loadContext(tx, projectId, takeoverId);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`);
       const revision = await this.loadRevision(tx, context.version.id, revisionId);
@@ -441,18 +444,30 @@ export class ContractTaxFactsService {
         businessId: revision.id,
         metadata: { projectId, takeoverId, contractVersionId: context.version.id, comment }
       });
+      if (input.decision === "reject") {
+        await this.rejectionNotifications?.queueRejection(tx, {
+          domain: "fund_ledger",
+          reviewKind: "tax_fact_review",
+          businessId: revision.id,
+          recipientUserId: revision.submittedByUserId ?? revision.createdByUserId,
+          actorUserId,
+          eventKey: `finance_reject:${revision.revisionNo}`
+        });
+      }
       return this.revisionReadModel(updated, actorUserId);
     });
+    if (input.decision === "reject") void this.rejectionNotifications?.afterCommit();
+    return result;
   }
 
-  contractConfirmation(
+  async contractConfirmation(
     projectId: string,
     takeoverId: string,
     revisionId: string,
     input: ReviewContractTaxFactRevisionDto,
     actorUserId: string
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`
       );
@@ -489,6 +504,14 @@ export class ContractTaxFactsService {
           businessType: "contract_tax_fact_revision",
           businessId: revision.id,
           metadata: { projectId, takeoverId, contractVersionId: context.version.id, comment }
+        });
+        await this.rejectionNotifications?.queueRejection(tx, {
+          domain: "fund_ledger",
+          reviewKind: "tax_fact_review",
+          businessId: revision.id,
+          recipientUserId: revision.submittedByUserId ?? revision.createdByUserId,
+          actorUserId,
+          eventKey: `contract_reject:${revision.revisionNo}`
         });
         return this.revisionReadModel(rejected, actorUserId);
       }
@@ -623,6 +646,8 @@ export class ContractTaxFactsService {
       });
       return this.revisionReadModel(confirmed, actorUserId);
     });
+    if (input.decision === "reject") void this.rejectionNotifications?.afterCommit();
+    return result;
   }
 
   private async loadContext(

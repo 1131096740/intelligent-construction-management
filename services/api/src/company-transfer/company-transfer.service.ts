@@ -20,12 +20,14 @@ import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 export interface CreateCompanyTransfer { kind: "storage" | "loan" | "repayment"; sourceCompanyId: string; destinationCompanyId: string; repaymentDebtorCompanyId?: string | null; sourceProjectId?: string | null; destinationProjectId?: string | null; sourceAccount: string; destinationAccount: string; amountCents: string; originalTransferId?: string; originalProxyId?: string; originalFundMovementRelationshipId?: string; originalInterEntityRelationshipId?: string; originalOperationalPaymentId?: string; reason: string; evidenceFileId: string; confirmationPassword: string; idempotencyKey: string }
 const hash = (s: unknown) => createHash("sha256").update(JSON.stringify(s)).digest("hex");
 @Injectable()
 export class CompanyTransferService {
   constructor(private readonly prisma: PrismaService, private readonly visibility: ProjectVisibilityService, private readonly auth: AuthService, private readonly audit: AuditService, private readonly funding: ProjectFundingAvailabilityService, private readonly replay: OperatingSourceReplayService,
-    @Optional() private readonly notifications?: CompanyTransferNotificationService) { }
+    @Optional() private readonly notifications?: CompanyTransferNotificationService,
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { }
   private async access(tx: Prisma.TransactionClient, actor: string, projects: Array<string | null>, write = false) {
     const roles = await companyTransferRoles(tx, actor);
     if (write) {
@@ -186,9 +188,20 @@ const r = await tx.contractProxyExecution.findUnique({ where: { id: input.origin
       } });
       await this.audit.record(tx, { actorUserId: actor, action: `company_transfer.${action}`, businessType: "company_transfer", businessId: id, metadata: { status } });
       if (status === "approved") await this.notifications?.queueCashDuty(tx,{...row,status,approvedAt:confirmedAt},"outgoing",actor);
+      if (status === "rejected") {
+        await this.rejectionNotifications?.queueRejection(tx, {
+          domain: "fund_ledger",
+          reviewKind: "company_transfer",
+          businessId: id,
+          recipientUserId: row.applicantUserId,
+          actorUserId: actor,
+          eventKey: approval.id
+        });
+      }
       return { id, status };
     });
     if (result.status==="approved") void this.notifications?.afterCommit();
+    if (result.status==="rejected") void this.rejectionNotifications?.afterCommit();
     return result;
   }
   async execute(actor: string, id: string, input: { kind: "outgoing" | "incoming" | "returned" | "settled_return"; outgoingEventId?: string; incomingEventId?: string; reason?: string; observationId: string; idempotencyKey: string; confirmationPassword: string }) {

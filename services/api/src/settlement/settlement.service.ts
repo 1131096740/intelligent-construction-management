@@ -32,6 +32,7 @@ import {
   type SettlementSubmissionBlockerCode
 } from "@jiangkong/shared-domain";
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
@@ -448,7 +449,9 @@ export class SettlementService {
     private readonly processes?: ContractSettlementProcessService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional()
+    private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   assertContractVersionEffective(status: ContractVersionStatus): void {
@@ -2452,6 +2455,14 @@ export class SettlementService {
             ...selfReview.metadata
           }
         });
+        await this.rejectionNotifications?.queueRejection(tx, {
+          domain: "settlement",
+          reviewKind: "settlement",
+          businessId: settlement.id,
+          recipientUserId: instance.applicantUserId,
+          actorUserId,
+          eventKey: `${instance.id}:return_to_applicant`
+        });
 
         return updated;
       }
@@ -2497,6 +2508,14 @@ export class SettlementService {
             nodeName: currentNode.name,
             ...selfReview.metadata
           }
+        });
+        await this.rejectionNotifications?.queueRejection(tx, {
+          domain: "settlement",
+          reviewKind: "settlement",
+          businessId: settlement.id,
+          recipientUserId: instance.applicantUserId,
+          actorUserId,
+          eventKey: `${instance.id}:reject`
         });
 
         return updated;
@@ -2594,6 +2613,10 @@ export class SettlementService {
       await this.approvalForms
         ?.generateForInstance(completedInstanceId, actorUserId)
         .catch(() => undefined);
+    }
+
+    if (input.decision === "reject" || input.decision === "return_to_applicant") {
+      void this.rejectionNotifications?.afterCommit();
     }
 
     return result;

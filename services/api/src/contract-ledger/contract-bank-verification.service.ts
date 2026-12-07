@@ -1,5 +1,6 @@
 import { assertBankVerificationProjectFinance } from "./contract-bank-verification-access";
 import { ContractBankVerificationNotificationService } from "./contract-bank-verification-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { ledgerApprovalFacts } from "../approval/ledger-approval-facts";
 import {requireCompanyFinance} from "../company-transfer/company-transfer.access";
@@ -20,7 +21,8 @@ const digest=(s:string)=>createHash("sha256").update(s).digest("hex");
 @Injectable()
 export class ContractBankVerificationService{
  constructor(private readonly prisma:PrismaService,private readonly visibility:ProjectVisibilityService,private readonly auth:AuthService,private readonly audit:AuditService,
-  @Optional() private readonly notifications?:ContractBankVerificationNotificationService){}
+  @Optional() private readonly notifications?:ContractBankVerificationNotificationService,
+  @Optional() private readonly rejectionNotifications?:IndependentRejectionNotificationService){}
  private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string|null){
   if(!projectId){await requireCompanyFinance(tx,actor);return;}
   await assertBankVerificationProjectFinance(tx,this.visibility,actor,projectId);
@@ -59,13 +61,13 @@ export class ContractBankVerificationService{
  }
  async decide(actor:string,id:string,input:{decision:"confirm"|"return";holderEvidenceFileId?:string;accountNumber?:string;confirmationPassword:string}){
   if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("核验动作不正确");await this.auth.confirmPassword(actor,input.confirmationPassword);
-  return this.prisma.$transaction(async tx=>{
+  const result = await this.prisma.$transaction(async tx=>{
    const initial=await tx.contractBankVerificationRequest.findUnique({where:{id}});if(!initial)throw new NotFoundException("核验申请不存在");await this.authorize(tx,actor,initial.projectId);if(initial.projectId)await lockEconomicProject(tx,initial.projectId);
    await tx.$queryRaw`SELECT "id" FROM "ContractBankVerificationRequest" WHERE "id"=${id} FOR UPDATE`;
    const row=await tx.contractBankVerificationRequest.findUniqueOrThrow({where:{id}});
    if(!(await this.isDirector(tx,actor))||actor===row.recordedByUserId)throw new ForbiddenException("须由独立的公司财务负责人核验账户持有人");
    if(row.status==="confirmed"&&input.decision==="confirm"&&row.confirmedByUserId===actor)return {id,status:row.status};if(row.status!=="pending_confirm")throw new ConflictException("银行核验已处理，请刷新");
-   if(input.decision==="return"){await tx.contractBankVerificationRequest.update({where:{id},data:{status:"returned"}});await this.audit.record(tx,{actorUserId:actor,action:"contract.bank_verification.return",businessType:"contract_bank_verification",businessId:id,metadata:{projectId:row.projectId}});return {id,status:"returned"};}
+   if(input.decision==="return"){await tx.contractBankVerificationRequest.update({where:{id},data:{status:"returned"}});await this.audit.record(tx,{actorUserId:actor,action:"contract.bank_verification.return",businessType:"contract_bank_verification",businessId:id,metadata:{projectId:row.projectId}});await this.rejectionNotifications?.queueRejection(tx,{domain:"fund_ledger",reviewKind:"contract_bank_verification",businessId:id,recipientUserId:row.recordedByUserId,actorUserId:actor,eventKey:"return"});return {id,status:"returned"};}
    if(typeof input.accountNumber!=="string"||digest(input.accountNumber.normalize("NFKC").replace(/[\s-]/gu,"").toLowerCase())!==row.accountHash)throw new BadRequestException("独立核对的完整银行账号与原回单登记不一致，请退回修正");
    if(!input.holderEvidenceFileId)throw new BadRequestException("请上传账户开户名称及账号核验依据，核对其与原交易回单一致");
    await acquireFileBusinessBindingTransactionLock(tx);
@@ -81,5 +83,7 @@ export class ContractBankVerificationService{
      roleKey: "finance_director", nodeName: "财务主管", signedAt: confirmedAt, form: await ledgerApprovalFacts(tx, "contract_bank_verification", id) });
    await this.audit.record(tx,{actorUserId:actor,action:"contract.bank_verification.confirm",businessType:"contract_bank_verification",businessId:id,metadata:{projectId:row.projectId,observationId:observation.id}});return {id,status:"confirmed"};
   },{timeout:30000});
+  if(result.status==="returned")void this.rejectionNotifications?.afterCommit();
+  return result;
  }
 }

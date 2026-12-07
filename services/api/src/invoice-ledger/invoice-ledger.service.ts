@@ -9,10 +9,12 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  NotFoundException
+  NotFoundException,
+  Optional
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -121,7 +123,9 @@ export class InvoiceLedgerService {
     private readonly companyRoles: CompanyRoleResolverService,
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional()
+    private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   private get dependencies() {
@@ -1029,8 +1033,8 @@ export class InvoiceLedgerService {
       throw new BadRequestException("请明确确认冲销本次票据确认");
     }
 
-    return runWrite(() =>
-      runSerializable({ prisma: this.prisma }, async (tx) => {
+    return runWrite(async () => {
+      const result = await runSerializable({ prisma: this.prisma }, async (tx) => {
         const context = await lockCurrentContext(tx, procurementId);
         this.pilot.assertEnabled(context.procurement.projectId);
         assertLegacyInvoiceLedgerMutationAllowed(context);
@@ -1053,6 +1057,7 @@ export class InvoiceLedgerService {
                   paymentId: string | null;
                   amountCents: bigint;
                   status: string;
+                  submittedByUserId: string;
                   reviewedByUserId: string | null;
                   reviewedAt: Date | null;
                   reviewComment: string | null;
@@ -1078,6 +1083,7 @@ export class InvoiceLedgerService {
                   paymentId: string | null;
                   amountCents: bigint;
                   status: string;
+                  submittedByUserId: string;
                   reviewedByUserId: string | null;
                   reviewedAt: Date | null;
                   reviewComment: string | null;
@@ -1235,6 +1241,16 @@ export class InvoiceLedgerService {
           `ticket.${kind}.${operation}`,
           actorUserId
         );
+        if (operation === "return") {
+          await this.rejectionNotifications?.queueRejection(tx, {
+            domain: "fund_ledger",
+            reviewKind: kind,
+            businessId: confirmation.id,
+            recipientUserId: confirmation.submittedByUserId,
+            actorUserId,
+            eventKey: "return"
+          });
+        }
         return {
           confirmationId: confirmation.id,
           status:
@@ -1248,7 +1264,11 @@ export class InvoiceLedgerService {
           reviewedAt: now.toISOString(),
           comment
         };
-      })
-    );
+      });
+      if (operation === "return" && result.status === "returned") {
+        void this.rejectionNotifications?.afterCommit();
+      }
+      return result;
+    });
   }
 }

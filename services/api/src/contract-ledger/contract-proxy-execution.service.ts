@@ -1,4 +1,5 @@
 import { ContractProxyNotificationService } from "./contract-proxy-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { requireProxyFinance } from "./contract-proxy-access";
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { ledgerApprovalFacts } from "../approval/ledger-approval-facts";
@@ -23,7 +24,8 @@ export interface PrepareProxyExecution { receivingBankObservationId?:string; ban
 @Injectable()
 export class ContractProxyExecutionService {
  constructor(private readonly prisma:PrismaService,private readonly visibility:ProjectVisibilityService,private readonly auth:AuthService,private readonly audit:AuditService,private readonly sources:OperatingSourceReplayService,private readonly funding:ProjectFundingAvailabilityService,
-  @Optional() private readonly notifications?:ContractProxyNotificationService){}
+  @Optional() private readonly notifications?:ContractProxyNotificationService,
+  @Optional() private readonly rejectionNotifications?:IndependentRejectionNotificationService){}
  private async authorize(tx:Prisma.TransactionClient,actor:string,projectId:string,confirm=false){
   return requireProxyFinance(tx,this.visibility,actor,projectId,confirm);
  }
@@ -127,7 +129,7 @@ export class ContractProxyExecutionService {
  async decide(actor:string,id:string,input:{decision:"confirm"|"return";confirmationPassword:string}){
   if(!input||!["confirm","return"].includes(input.decision))throw new BadRequestException("处理动作不正确");
   await this.auth.confirmPassword(actor,input.confirmationPassword);
-  return this.prisma.$transaction(async tx=>{
+  const result = await this.prisma.$transaction(async tx=>{
    const initial=await tx.contractProxyExecution.findUnique({where:{id}});if(!initial)throw new NotFoundException("代付记录不存在");
    await this.authorize(tx,actor,initial.projectId,true);await this.funding.lockFundingContext(tx,initial.projectId);
    const row=await tx.contractProxyExecution.findUniqueOrThrow({where:{id}});
@@ -137,6 +139,7 @@ export class ContractProxyExecutionService {
    if(input.decision==="return"){
     await tx.contractProxyExecution.update({where:{id},data:{status:"returned"}});
     await this.audit.record(tx,{actorUserId:actor,action:"contract.proxy_execution.return",businessType:"contract_proxy_execution",businessId:id,metadata:{projectId:row.projectId}});
+    await this.rejectionNotifications?.queueRejection(tx,{domain:"fund_ledger",reviewKind:"contract_proxy_execution",businessId:id,recipientUserId:row.recordedByUserId,actorUserId:actor,eventKey:"return"});
     return {id,status:"returned"};
    }
    const source=row.frozenSource as unknown as ProxySource;
@@ -181,6 +184,8 @@ export class ContractProxyExecutionService {
    await this.audit.record(tx,{actorUserId:actor,action:"contract.proxy_execution.confirm",businessType:"contract_proxy_execution",businessId:id,metadata:{projectId:row.projectId,entryKind:row.entryKind,amountCents:row.amountCents.toString()}});
    return {id,status:confirmed.status};
   },{timeout:30000});
+  if(result.status==="returned")void this.rejectionNotifications?.afterCommit();
+  return result;
  }
 }
 

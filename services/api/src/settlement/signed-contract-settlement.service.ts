@@ -16,6 +16,8 @@ import { isDownstreamSettlementCostType } from "./settlement-operating-source.ad
 import { isSettlementDraftSerializationConflict } from "./settlement-draft-lifecycle";
 import { assertNoLegacySettlementForSignedPeriod } from "../operating-ledger/settlement-source-dedup";
 import { SIGNED_SETTLEMENT_OPERATING_SOURCE_TYPE } from "./signed-settlement-operating-source.adapter";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
+import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 
 export const signedContractKinds = ["downstream", "outside_fact", "upward"] as const;
 export type SignedContractKind = typeof signedContractKinds[number];
@@ -51,7 +53,9 @@ export class SignedContractSettlementService {
     @Optional()
     @Inject(OperatingSourceReplayService)
     private readonly operatingSources: OperatingSourceAppendPort =
-      missingOperatingSourceReplayService()
+      missingOperatingSourceReplayService(),
+    @Optional()
+    private readonly notifications?: IndependentRejectionNotificationService
   ) {}
 
   async assertProjectAccess(projectId: string, actor: string) {
@@ -204,7 +208,7 @@ export class SignedContractSettlementService {
     const unavailable = "已签结算草稿提交暂不可用";
     const key = draftWriteWitnessKey(unavailable);
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const submitted = await this.prisma.$transaction(async (tx) => {
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_submit_v1", database, role, xid, backend, expires, projectId, id, actor, revision.toString()
@@ -213,8 +217,21 @@ export class SignedContractSettlementService {
           SELECT public.jg_submit_signed_settlement_draft_v1(${projectId},${id},${actor},${revision}::integer,${expires},${proof}) AS submitted
         `;
         if (!result?.submitted) throw new ServiceUnavailableException(unavailable);
+        if (this.notifications) {
+          const directors = await loadEffectiveProjectApprovalAssignments(tx, projectId, ["contract_director"]);
+          await this.notifications.queueDuty(tx, {
+            domain: "settlement",
+            reviewKind: "signed_settlement",
+            businessId: id,
+            recipientUserIds: directors.filter(row => row.userIsActive).map(row => row.userId),
+            actorUserId: actor,
+            eventKey: `submit:${revision}`
+          });
+        }
         return result.submitted;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      void this.notifications?.afterCommit();
+      return submitted;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010") {
         const marker = String(error.meta?.message);
@@ -247,7 +264,7 @@ export class SignedContractSettlementService {
       credential = account?.passwordHash ?? null;
     }
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const reviewed = await this.prisma.$transaction(async (tx) => {
         const { database, role, xid, backend, expires } = await fundBalanceWitnessBinding(tx);
         const proof = signFundBalanceWitness(key, [
           "signed_settlement_draft_review_v1", database, role, xid, backend, expires, projectId, id, actor, revision.toString(),
@@ -259,6 +276,20 @@ export class SignedContractSettlementService {
           ) AS reviewed
         `;
         if (!result?.reviewed) throw new ServiceUnavailableException(unavailable);
+        if (decision === "return" && this.notifications) {
+          const row = await tx.signedContractSettlement.findUnique({
+            where: { id },
+            select: { ownerUserId: true }
+          });
+          await this.notifications.queueRejection(tx, {
+            domain: "settlement",
+            reviewKind: "signed_settlement",
+            businessId: id,
+            recipientUserId: row?.ownerUserId,
+            actorUserId: actor,
+            eventKey: `return:${revision}`
+          });
+        }
         if (isOperatingSettlement(result.reviewed)) {
           await this.assertNoCrossSourceSettlement(tx, projectId, result.reviewed);
           await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
@@ -273,6 +304,8 @@ export class SignedContractSettlementService {
         }
         return result.reviewed;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      if (decision === "return") void this.notifications?.afterCommit();
+      return reviewed;
     } catch (error) {
       if (isSettlementDraftSerializationConflict(error)) {
         throw new ConflictException("已签结算遇到并发操作，请刷新后重试");

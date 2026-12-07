@@ -1,6 +1,7 @@
 import { appendRegisteredOperationalPayment, readRegisteredOperationalPayment } from "../fund-account/registered-operational-payment";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { effectiveSpotCompanyPaymentAmount } from "./spot-payment-execution-duty";
 import { requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
@@ -249,7 +250,8 @@ export class SpotProcurementPaymentService {
     private readonly operatingSources: OperatingSourceAppendPort =
       missingOperatingSourceReplayService(),
     @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService,
-    @Optional() private readonly actualBatches?: ActualPurchaseBatchService
+    @Optional() private readonly actualBatches?: ActualPurchaseBatchService,
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService
   ) {}
 
   /** Internal cutover operation for an authorized caller with application writers frozen. */
@@ -1796,6 +1798,14 @@ export class SpotProcurementPaymentService {
             approvedRoleKey,
             selfReviewMetadata
           );
+          await this.rejectionNotifications?.queueRejection(tx, {
+            domain: "payment",
+            reviewKind: "spot_procurement_payment",
+            businessId: payment.id,
+            recipientUserId: approval.applicantUserId,
+            actorUserId,
+            eventKey: `${approval.id}:reject`
+          });
           return this.paymentReadModel(updated);
         }
 
@@ -1893,6 +1903,14 @@ export class SpotProcurementPaymentService {
                 ...selfReviewMetadata
               }
             );
+            await this.rejectionNotifications?.queueRejection(tx, {
+              domain: "payment",
+              reviewKind: "spot_procurement_payment",
+              businessId: payment.id,
+              recipientUserId: approval.applicantUserId,
+              actorUserId,
+              eventKey: `${approval.id}:return_to_applicant`
+            });
             return this.paymentReadModel(updated, undefined, {
               newDraftPaymentId: newDraft.id
             });
@@ -1957,6 +1975,14 @@ export class SpotProcurementPaymentService {
               ...selfReviewMetadata
             }
           );
+          await this.rejectionNotifications?.queueRejection(tx, {
+            domain: "payment",
+            reviewKind: "spot_procurement_payment",
+            businessId: payment.id,
+            recipientUserId: approval.applicantUserId,
+            actorUserId,
+            eventKey: `${approval.id}:return_to_applicant`
+          });
           return this.paymentReadModel(updated, undefined, {
             newDraftPaymentId: newDraft.id
           });
@@ -2039,6 +2065,9 @@ export class SpotProcurementPaymentService {
           actorUserId,
           "payment.approval.completed"
         );
+      }
+      if (result.status === "rejected" || result.status === "returned") {
+        void this.rejectionNotifications?.afterCommit();
       }
       return result;
     });
@@ -3650,6 +3679,14 @@ export class SpotProcurementPaymentService {
         approvedRoleKey,
         { ...selfReview.metadata, parallel: true, newDraftPaymentId: clone.payment?.id }
       );
+      await this.rejectionNotifications?.queueRejection(tx, {
+        domain: "payment",
+        reviewKind: "spot_procurement_payment",
+        businessId: payment.id,
+        recipientUserId: approval.applicantUserId,
+        actorUserId,
+        eventKey: `${approval.id}:return_to_applicant`
+      });
       return this.paymentReadModel(updated, undefined, {
         newDraftPaymentId: clone.payment?.id
       });

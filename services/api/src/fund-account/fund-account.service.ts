@@ -2,6 +2,7 @@ import { fundBalanceWitnessBinding, fundBalanceWitnessFields, signFundBalanceWit
 import { fundBalanceCorrectionRoundMode } from "./fund-balance-correction-round-mode";
 import { readRegisteredCompanyOwnedSources } from "./registered-company-owned-fund-source";
 import { FundBalanceReviewNotificationService } from "./fund-balance-review-notification.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { readRegisteredFundAdvanceOrigins } from "./registered-fund-advance-origin";
 import { availableRegisteredBalance, registeredPaymentSummaries } from "../payment/registered-payment-funding";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
@@ -25,7 +26,8 @@ const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director", "co
 export class FundAccountService {
   private readonly roles: CompanyRoleResolverService;
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService, private readonly auditLog: AuditService,
-    @Optional() private readonly balanceReviewNotifications?: FundBalanceReviewNotificationService) { this.roles = new CompanyRoleResolverService(prisma); }
+    @Optional() private readonly balanceReviewNotifications?: FundBalanceReviewNotificationService,
+    @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { this.roles = new CompanyRoleResolverService(prisma); }
   async list(actorUserId: string, includeSourceOwnership = false) {
     return this.prisma.$transaction(async tx => {
       const roles = await this.authorize(tx, actorUserId, READ_ROLES);
@@ -235,7 +237,8 @@ export class FundAccountService {
   }
   async returnCorrection(actorUserId: string, registrationId: string, input: ConfirmFundBalanceDto) {
     if (!input.reviewNote?.trim()) throw new BadRequestException("请填写退回原因，原登记金额和来源不会改变");
-    return this.reviewCommand(actorUserId, registrationId, input, "reject", async tx => {
+    let queuedRejection = false;
+    const receipt = await this.reviewCommand(actorUserId, registrationId, input, "reject", async tx => {
       const priorReceipt = await readFundReviewReceipt(tx, actorUserId, registrationId, input, "reject");
       if (priorReceipt) return priorReceipt;
       const row = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: registrationId }, include: { sources: true } });
@@ -247,8 +250,18 @@ export class FundAccountService {
       const updated = await tx.fundAccountBalanceRegistration.updateMany({ where: { id: row.id, status: "pending_review" }, data: { status: "returned", closedByUserId: actorUserId, closedAt, closeReason: input.reviewNote.trim() } });
       if (updated.count !== 1) throw new ConflictException("该更正已处理，请刷新账户");
       await this.audit(tx, actorUserId, "fund_account.correction.return", row.id, { reason: input.reviewNote.trim(), previousRegistrationId: row.previousRegistrationId });
+      queuedRejection = await this.rejectionNotifications?.queueRejection(tx, {
+        domain: "fund_ledger",
+        reviewKind: "fund_balance_review",
+        businessId: row.id,
+        recipientUserId: row.createdByUserId,
+        actorUserId,
+        eventKey: `return:${row.version}`
+      }) ?? false;
       return receipt;
     });
+    if (queuedRejection) void this.rejectionNotifications?.afterCommit();
+    return receipt;
   }
   async withdrawCorrection(actorUserId: string, registrationId: string, input: ConfirmFundBalanceDto) {
     if (!input.reviewNote?.trim()) throw new BadRequestException("请填写撤回原因，原登记金额和来源不会改变");
