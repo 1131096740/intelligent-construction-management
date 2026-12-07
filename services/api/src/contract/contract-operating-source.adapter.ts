@@ -1,3 +1,4 @@
+import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
 import { isHistoricalUpwardDraft, requireHistoricalUpwardAuthority } from "../contract-takeover/historical-upward-authority";
 import { assertUpwardDirectArchivePersistentProof } from "./contract-upward-direct-archive-proof";
 import { economicExcludedAt, economicExcludedYuanAt } from "../contract-ledger/contract-economic-coverage";
@@ -38,6 +39,9 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
     const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
     const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
     if (contract.projectId !== projectId || !version.effectiveAt) throw new BadRequestException("合同尚未正式生效");
+    if (isBridgedChangeSupplementCarrier(contract, version)) {
+      return null;
+    }
     if (version.numericProtocolVersion === 2 && version.signingSubjectType === "upward") {
       const direct = await tx.contractArchiveFile.findFirst({ where: { contractVersionId: version.id,
         archiveProtocolVersion: 2, archiveSource: "direct_signed", status: "confirmed" } });

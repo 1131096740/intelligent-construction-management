@@ -9,7 +9,8 @@ import { escapeContractHtml } from "./contract-html-sanitizer";
 import { recordValue, type ContractHtmlTemplateKey, type ContractRichTemplateContent } from "./contract-html-document.types";
 
 import {
-  computeSimpleSourceSha256, type NotionBillDocument, type SimpleContractForm, type SimpleQualificationSourceRef
+  computeSimpleSourceSha256, resolveSimpleChangeDeltaYuan, resolveSimpleChangeDirection,
+  type NotionBillDocument, type SimpleContractForm, type SimpleQualificationSourceRef
 } from "./contract-simple-workbench.types";
 
 export interface ContractHtmlForm {
@@ -17,7 +18,7 @@ export interface ContractHtmlForm {
     form: SimpleContractForm;
     notionBill: NotionBillDocument;
     qualificationFiles?: readonly SimpleQualificationSourceRef[];
-    original?: { name: string; code: string };
+    original?: { name: string; code: string; currentEffectiveAmountYuan?: string | null; isUnlimited?: boolean };
   };
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "counterparty" | "contractTypeKey">;
   version: Pick<ContractVersion, "draftData" | "clauseSnapshot" | "amountCents" | "amountYuan" |
@@ -314,6 +315,46 @@ export function renderContractHtmlTemplate(
     const values = normalized.parties.map(group => group.map(party => party[index]).filter(filledPartyValue).join("\n"));
     return values.some(Boolean) ? row([label, ...values.map(value => value || "—")]) : "";
   }).join("");
+  const isSimpleSupplement = Boolean(simple && simple.contractTypeKey === "change_supplement");
+  const simpleChangeDirection = isSimpleSupplement && simple ? resolveSimpleChangeDirection(simple) ?? "unchanged" : undefined;
+  const simpleChangeDirectionLabel =
+    simpleChangeDirection === "increase" ? "增项" : simpleChangeDirection === "decrease" ? "减项" : simpleChangeDirection === "unchanged" ? "金额不变" : "";
+  const simpleDeltaYuan = isSimpleSupplement && simple ? resolveSimpleChangeDeltaYuan(simple) : null;
+  let simpleSupplementAmountHtml = "";
+  if (isSimpleSupplement && simple) {
+    const parts: string[] = [paragraph(`变更方向：${simpleChangeDirectionLabel}`)];
+    if (simpleChangeDirection === "unchanged") {
+      parts.push(paragraph("本次变更金额：人民币（小写）¥0.00元（本次补充协议不调整合同总金额）。"));
+    } else if (normalized.amount) {
+      const sign = simpleChangeDirection === "decrease" ? "-" : "+";
+      parts.push(paragraph(
+        `本次${simpleChangeDirectionLabel}金额（含税）：${sign}人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。`
+      ));
+    } else {
+      parts.push(paragraph(`本次${simpleChangeDirectionLabel}金额：待填写。`));
+    }
+    const orig = form.simple?.original;
+    if (orig?.isUnlimited) {
+      parts.push(paragraph("原合同当前有效金额：金额待确定（开口合同）。"));
+    } else if (orig?.currentEffectiveAmountYuan) {
+      const origNum = Number(orig.currentEffectiveAmountYuan);
+      if (Number.isFinite(origNum) && origNum >= 0) {
+        const origCents = BigInt(Math.round(origNum * 100));
+        parts.push(paragraph(`原合同当前有效金额：人民币（小写）¥${displayAmount(origCents)}元。`));
+        if (simpleDeltaYuan !== null) {
+          const deltaNum = Number(simpleDeltaYuan);
+          const afterNum = origNum + deltaNum;
+          if (Number.isFinite(afterNum) && afterNum >= 0) {
+            const afterCents = BigInt(Math.round(afterNum * 100));
+            parts.push(paragraph(
+              `变更后合同金额：人民币（小写）¥${displayAmount(afterCents)}元，（大写）${uppercaseAmount(afterCents)}。`
+            ));
+          }
+        }
+      }
+    }
+    simpleSupplementAmountHtml = parts.join("");
+  }
   const amount = normalized.uncapped ? "金额待确定（开口合同）"
     : normalized.amount ? `${simple ? "合同总金额（含税）：" : normalized.pricing + "金额"}人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。` : "合同金额待填写。";
   const bill = form.simple?.notionBill;
@@ -375,7 +416,7 @@ export function renderContractHtmlTemplate(
     normalized.change && bills ? "<h3>调整后清单</h3>" : "",
     bills,
     normalized.change ? paragraph(`变更前金额：${normalized.change.before ?? "待核对"}`) : "",
-    paragraph(normalized.change ? `变更后金额：${amount}` : amount),
+    isSimpleSupplement ? simpleSupplementAmountHtml : paragraph(normalized.change ? `变更后金额：${amount}` : amount),
     taxTerms,
     nextArticle("付款约定"),
     normalized.paymentText ? paragraph(normalized.paymentText) : stages ? "" : paragraph("付款条件、期限及方式由双方填写确认。"),

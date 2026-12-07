@@ -17,6 +17,8 @@ export interface SimpleContractForm {
   contractNo: string;
   contractTypeKey: ContractHtmlTemplateKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
+  changeDirection?: "increase" | "decrease" | "unchanged";
+  changeAmountDeltaYuan?: string | null;
   partyA: SimpleContractParty;
   partyB: SimpleContractParty;
   amountYuan: number | null;

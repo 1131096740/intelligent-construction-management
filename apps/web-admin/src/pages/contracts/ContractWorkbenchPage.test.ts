@@ -273,4 +273,58 @@ describe("ContractWorkbenchPage state", () => {
     });
     expect(page.form.value.amountYuan).toBe(500);
   });
+
+  it("supports increase, decrease (with original amount cap check), and unchanged directions on change_supplement", async () => {
+    route.query = { originalContractId: "original" };
+    mocks.detail.mockResolvedValue({ contractVersionId: "parent-version", amountCents: "100000", amountLimitType: "capped" });
+    const parentWb = workbench({ form: { ...form, amountYuan: 1000 } });
+    mocks.fetch.mockResolvedValue(parentWb);
+    mocks.create.mockImplementation(async (payload: { form: SimpleContractForm }) =>
+      workbench({
+        richBody: null,
+        form: { ...form, ...payload.form, contractTypeKey: "change_supplement" },
+        originalContract: {
+          id: "original",
+          versionId: "parent-version",
+          name: form.contractName,
+          code: form.contractNo,
+          isUnlimited: false,
+          currentEffectiveAmountYuan: "1000.0000"
+        }
+      })
+    );
+    const page = await mount();
+    expect(page.form.value.contractTypeKey).toBe("change_supplement");
+    expect(page.form.value.changeDirection).toBe("increase");
+    expect(page.originalContractInfo.value?.currentEffectiveAmountYuan).toBe("1000.0000");
+
+    page.form.value.contractName = "工期与金额补充协议";
+
+    // Decrease within cap -> hasCore true, negative signed delta
+    page.form.value.changeDirection = "decrease";
+    page.form.value.amountYuan = 200;
+    expect(page.form.value.changeAmountDeltaYuan).toBe("-200.0000");
+    expect(page.hasCore.value).toBe(true);
+
+    // Decrease exceeding original contract effective amount -> hasCore false
+    page.form.value.amountYuan = 1500;
+    expect(page.hasCore.value).toBe(false);
+
+    // Unchanged -> normalizes amountYuan to 0, delta to 0.0000, hasCore true
+    page.form.value.changeDirection = "unchanged";
+    expect(page.form.value.amountYuan).toBe(0);
+    expect(page.form.value.changeAmountDeltaYuan).toBe("0.0000");
+    expect(page.hasCore.value).toBe(true);
+
+    await page.saveDraft();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      originalContractId: "original",
+      form: expect.objectContaining({
+        contractTypeKey: "change_supplement",
+        changeDirection: "unchanged",
+        amountYuan: 0,
+        changeAmountDeltaYuan: "0.0000"
+      })
+    }));
+  });
 });

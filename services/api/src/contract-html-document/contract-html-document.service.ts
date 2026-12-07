@@ -18,6 +18,7 @@ import {
 } from "./contract-html-document.types";
 import { findContractRichTemplateOverride } from "./contract-rich-template.store";
 import { ContractHtmlPdfService, type ContractPdfAttachment } from "./contract-html-pdf.service";
+import { readOriginalContractEffectiveAmount } from "../contract/contract-supplement-convergence";
 import { readSimpleWorkbenchFiles, readSimpleWorkbenchForm } from "./contract-simple-workbench-read";
 import { NOTION_BILL_KEY, SIMPLE_EDITABLE_STATUSES, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "./contract-simple-workbench.types";
 import { sanitizeContractHtml } from "./contract-html-sanitizer";
@@ -349,7 +350,22 @@ export class ContractHtmlDocumentService {
         readSimpleWorkbenchFiles(tx, contractVersionId, scope.version.draftData)
       ]);
       const link = recordValue(draft.simpleOriginalContract);
-      const original = simpleText(link.id) ? { name: simpleText(link.name), code: simpleText(link.code) } : undefined;
+      const originalId = simpleText(link.id);
+      const originalEffective = originalId
+        ? await readOriginalContractEffectiveAmount(tx, originalId, scope.contract.projectId)
+        : null;
+      const original = originalId
+        ? {
+            name: simpleText(link.name) || originalEffective?.name || "",
+            code: simpleText(link.code) || originalEffective?.code || "",
+            ...(originalEffective
+              ? {
+                  currentEffectiveAmountYuan: originalEffective.currentEffectiveAmountYuan,
+                  isUnlimited: originalEffective.isUnlimited
+                }
+              : {})
+          }
+        : undefined;
       return {
         ...scope, projectName: project?.name ?? "", parties: [], bills: [], paymentText: "", paymentStages: [],
         simple: {

@@ -146,6 +146,7 @@
           :project-id="projectId"
           :projects="projects"
           :party-a-options="partyAOptions"
+          :original-contract="originalContractInfo"
           :version-id="id"
           :project-locked="Boolean(route.query.originalContractId && projectId)"
           :contract-type-locked="Boolean(route.query.originalContractId)"
@@ -252,7 +253,7 @@ import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-work
 const route = useRoute();
 const router = useRouter();
 const {
-  step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, wordDirty, savedAt, previousStatus, loading, error, projectError,
+  step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, wordDirty, savedAt, previousStatus, loading, error, projectError,
   operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
   status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
   queueFiles, removeFile, importBill, exportBill, submit

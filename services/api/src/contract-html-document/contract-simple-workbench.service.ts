@@ -25,7 +25,13 @@ import {
   readSimpleWorkbenchFiles, readSimpleWorkbenchForm, simpleWorkbenchScanIds
 } from "./contract-simple-workbench-read";
 import {
-  computeSimpleSourceSha256, normalizeNotionBill, normalizeSimpleForm, NOTION_BILL_KEY, QUALIFICATION_FILES_KEY,
+  readOriginalContractEffectiveAmount,
+  readSimpleOriginalContractLink,
+  type OriginalContractEffectiveSummary
+} from "../contract/contract-supplement-convergence";
+import {
+  computeSimpleSourceSha256, isSimpleContractChangeDirection, normalizeNotionBill, normalizeSimpleForm,
+  NOTION_BILL_KEY, QUALIFICATION_FILES_KEY, resolveSimpleChangeDeltaYuan, resolveSimpleChangeDirection,
   SIMPLE_FORM_KEY, SIMPLE_SCAN_FILES_KEY, simpleFileIds, simpleText, type NotionBillDocument, type SimpleContractForm
 } from "./contract-simple-workbench.types";
 
@@ -69,6 +75,11 @@ function assertSimpleRelationshipAndType(
 }
 
 function assertValidSimpleRawInput(rawForm: Record<string, unknown>, rawBill: unknown) {
+  if (Object.hasOwn(rawForm, "changeDirection") && rawForm.changeDirection !== undefined && rawForm.changeDirection !== null && rawForm.changeDirection !== "") {
+    if (!isSimpleContractChangeDirection(rawForm.changeDirection)) {
+      throw new BadRequestException("请选择有效的变更方向（增项、减项或金额不变）");
+    }
+  }
   if (Object.hasOwn(rawForm, "taxRatePercent")) {
     const rawRate = simpleText(rawForm.taxRatePercent);
     if (rawRate && readBillTaxRate(rawRate) === undefined) {
@@ -93,10 +104,51 @@ const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) /
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
   if (bill.rows.some(hasBillPrice)) {
     const amount = bill.totalAmountInclTaxYuan;
-    form.amountYuan = isSafeNotionBillAmount(amount) ? amount : null;
+    if (!(form.contractTypeKey === "change_supplement" && form.changeDirection === "unchanged")) {
+      form.amountYuan = isSafeNotionBillAmount(amount) ? amount : null;
+    }
   }
   const rates = notionBillTaxRates(bill);
   if (rates.length === 1) form.taxRatePercent = String(rates[0]);
+}
+
+function isSimpleFormAmountSatisfied(form: SimpleContractForm) {
+  if (form.contractTypeKey === "change_supplement" && resolveSimpleChangeDirection(form) === "unchanged") {
+    return true;
+  }
+  return Math.round((form.amountYuan ?? 0) * 100) > 0;
+}
+
+function assertValidSupplementChangeInput(
+  form: SimpleContractForm,
+  rawForm: Record<string, unknown>,
+  originalEffective: OriginalContractEffectiveSummary | null
+) {
+  if (form.contractTypeKey !== "change_supplement") return;
+  const direction = resolveSimpleChangeDirection(form) ?? "unchanged";
+  if (direction === "unchanged") {
+    if (Object.hasOwn(rawForm, "amountYuan") && rawForm.amountYuan !== null && rawForm.amountYuan !== "") {
+      const parsed = readNotionBillNumber(rawForm.amountYuan);
+      if (parsed !== undefined && Math.round(parsed * 100) > 0) {
+        throw new BadRequestException("选择「金额不变」时，本次变更金额必须为 0");
+      }
+    }
+    return;
+  }
+  if (form.amountYuan !== null && Math.round(form.amountYuan * 100) <= 0) {
+    throw new BadRequestException("增项或减项补充协议的变更金额必须大于零，如不调整金额请选择「金额不变」");
+  }
+  if (direction === "decrease" && form.amountYuan !== null && Math.round(form.amountYuan * 100) > 0) {
+    if (originalEffective && !originalEffective.isUnlimited && originalEffective.currentEffectiveAmountYuan !== null) {
+      const currentEffective = new Prisma.Decimal(originalEffective.currentEffectiveAmountYuan);
+      const decrease = new Prisma.Decimal(Math.round(form.amountYuan * 100)).div(100);
+      if (currentEffective.minus(decrease).lt(0)) {
+        throw new BadRequestException(
+          `减项金额不能超过原合同当前有效金额（¥${currentEffective.toFixed(2)}元），请核对后重试`
+        );
+      }
+    }
+  }
 }
 
 function hasValidCompanySelection(value: unknown) {
@@ -118,7 +170,10 @@ function workbenchReadiness(
     [form.partyA.name, "请填写甲方名称"],
     ...(form.partyA.name && !companySelectionValid ? [[false, "甲方单位未命中本项目有效参与公司，请重新选择"]] : []),
     [form.partyB.name, "请填写乙方名称"],
-    [Math.round((form.amountYuan ?? 0) * 100) > 0, "请填写大于零的合同金额"]
+    [
+      isSimpleFormAmountSatisfied(form),
+      form.contractTypeKey === "change_supplement" ? "请填写大于零的变更金额，或选择「金额不变」" : "请填写大于零的合同金额"
+    ]
   ].filter(([present]) => !present).map(([, message]) => String(message));
   const hasCoreFields = missingCore.length === 0;
   const hasRichBody = Boolean(richBody?.html.trim());
@@ -168,6 +223,11 @@ export class ContractSimpleWorkbenchService {
           if (!original && rawForm.partyA === undefined) form.partyA = await this.defaultPartyA(tx, projectId, form.contractRelationship);
           const notionBill = normalizeNotionBill(body.notionBill, form.taxRatePercent);
           syncBillTerms(form, notionBill);
+          const originalEffective = original ? original.effectiveSummary : null;
+          assertValidSupplementChangeInput(form, rawForm, originalEffective);
+          if (form.contractTypeKey === "change_supplement") {
+            form.changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan(form);
+          }
           await this.assertAvailableCode(tx, form.contractNo);
           const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
             await this.draftValues(tx, projectId, form, notionBill, actor);
@@ -190,7 +250,7 @@ export class ContractSimpleWorkbenchService {
             actorUserId: actor, action: "contract.draft.create", businessType: "contract", businessId: contract.id,
             metadata: { projectId, contractVersionId: version.id, contractTypeKey: dbContractTypeKey, entry: "simple" }
           });
-          return this.snapshot(tx, { contract, version }, true);
+          return this.snapshot(tx, { contract, version }, true, originalEffective);
         });
       } catch (error) {
         const constraint = projectOperatingConstraintMessage(error);
@@ -223,13 +283,21 @@ export class ContractSimpleWorkbenchService {
         form.contractRelationship ??= "in_ledger";
         const derived = version.changeType !== "original";
         const draft = recordValue(version.draftData);
-        const hasOriginalContract = Boolean(simpleText(recordValue(draft.simpleOriginalContract).id));
+        const originalLink = readSimpleOriginalContractLink(draft);
+        const hasOriginalContract = Boolean(originalLink?.id);
         assertSimpleRelationshipAndType(form, { hasOriginalContract, isDerivedVersion: derived });
         if (!derived && form.contractNo !== contract.code) await this.assertAvailableCode(tx, form.contractNo, contract.id);
         const notionBill = body.notionBill === undefined
           ? normalizeNotionBill(draft[NOTION_BILL_KEY], current.taxRatePercent)
           : normalizeNotionBill(body.notionBill, form.taxRatePercent);
         if (body.notionBill !== undefined) syncBillTerms(form, notionBill);
+        const originalEffective = originalLink
+          ? await readOriginalContractEffectiveAmount(tx, originalLink.id, contract.projectId)
+          : null;
+        assertValidSupplementChangeInput(form, rawForm, originalEffective);
+        if (form.contractTypeKey === "change_supplement") {
+          form.changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan(form);
+        }
         const { contractValues, versionValues, companySelection, dbContractTypeKey, invoiceType, resolvedTaxRate } =
           await this.draftValues(tx, contract.projectId, form, notionBill, actor);
         const updatedContract = derived ? contract : await tx.contract.update({ where: { id: contract.id }, data: contractValues });
@@ -245,7 +313,7 @@ export class ContractSimpleWorkbenchService {
           await this.syncContractBill(tx, id, notionBill, resolvedTaxRate);
         }
         await this.auditChange(tx, actor, id, "contract.simple.save");
-        return this.snapshot(tx, { contract: updatedContract, version: updatedVersion }, true);
+        return this.snapshot(tx, { contract: updatedContract, version: updatedVersion }, true, originalEffective);
       });
     } catch (error) {
       const constraint = projectOperatingConstraintMessage(error);
@@ -409,8 +477,66 @@ export class ContractSimpleWorkbenchService {
     if (!contract || !version) throw new NotFoundException("未找到本项目可以引用的原合同");
     await this.contractRead.assertCanReadVersionFile(tx, version.id, actor);
     const form = await readSimpleWorkbenchForm(tx, contract, version);
+    const isUnlimited =
+      version.amountLimitType === "unlimited" ||
+      version.amountLimitType === "uncapped" ||
+      (version.pricingNature === "framework" && version.amountLimitType === "unlimited");
+    let currentEffectiveAmountYuan: string | null = isUnlimited
+      ? null
+      : version.amountYuan != null
+        ? version.amountYuan.toFixed(4)
+        : (Number(version.amountCents) / 100).toFixed(4);
+    if (!isUnlimited && version.status === "effective" && typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+      try {
+        const rows = await tx.$queryRaw<Array<{ effectiveAmountYuan: Prisma.Decimal | string | number | null }>>(Prisma.sql`
+          SELECT "effectiveAmountYuan"
+          FROM public.jg_read_effective_contract_change_amount_v1(${version.id}::text, ${projectId}::text, ${contract.id}::text)
+        `);
+        if (Array.isArray(rows) && rows.length > 0 && rows[0]?.effectiveAmountYuan != null) {
+          const raw = rows[0].effectiveAmountYuan;
+          currentEffectiveAmountYuan = raw instanceof Prisma.Decimal ? raw.toFixed(4) : new Prisma.Decimal(raw).toFixed(4);
+        }
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42501") {
+          throw new ForbiddenException("当前账号无权读取原合同当前有效金额");
+        }
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010" && error.meta?.code === "42883")) {
+          throw error;
+        }
+        const signedChangeClient = (tx as unknown as {
+          contractSignedChange?: {
+            findFirst?: (args: {
+              where: { contractId: string; baseVersionId: string; status: "approved" };
+              orderBy: { sequenceNo: "desc" };
+              select: { effectiveAmountYuan: true };
+            }) => Promise<{ effectiveAmountYuan: Prisma.Decimal | string | number | null } | null>;
+          };
+        }).contractSignedChange;
+        if (typeof signedChangeClient?.findFirst === "function") {
+          const latest = await signedChangeClient.findFirst({
+            where: { contractId: contract.id, baseVersionId: version.id, status: "approved" },
+            orderBy: { sequenceNo: "desc" },
+            select: { effectiveAmountYuan: true }
+          });
+          if (latest?.effectiveAmountYuan != null) {
+            currentEffectiveAmountYuan =
+              latest.effectiveAmountYuan instanceof Prisma.Decimal
+                ? latest.effectiveAmountYuan.toFixed(4)
+                : new Prisma.Decimal(latest.effectiveAmountYuan).toFixed(4);
+          }
+        }
+      }
+    }
     return {
       versionId: version.id,
+      effectiveSummary: {
+        id: contract.id,
+        versionId: version.id,
+        name: form.contractName,
+        code: form.contractNo,
+        isUnlimited,
+        currentEffectiveAmountYuan
+      } as OriginalContractEffectiveSummary,
       form: normalizeSimpleForm({ partyA: form.partyA, partyB: form.partyB, contractRelationship: form.contractRelationship,
         contractName: form.contractName, contractNo: form.contractNo })
     };
@@ -740,7 +866,12 @@ export class ContractSimpleWorkbenchService {
       metadata: fileId ? { fileId } : {} });
   }
 
-  private async snapshot(tx: Tx, { contract, version }: Scope, editable: boolean) {
+  private async snapshot(
+    tx: Tx,
+    { contract, version }: Scope,
+    editable: boolean,
+    preloadedOriginal?: OriginalContractEffectiveSummary | null
+  ) {
     const data = await readSimpleWorkbenchData(tx, contract, version);
     let lastApprovalOutcome: "rejected" | "withdrawn" | null = version.status === "approval_rejected" ? "rejected" : null;
     if (!lastApprovalOutcome && editable && typeof tx.approvalInstance?.findFirst === "function") {
@@ -753,6 +884,20 @@ export class ContractSimpleWorkbenchService {
         lastApprovalOutcome = latestRound.status;
       }
     }
+    const originalLink = readSimpleOriginalContractLink(version.draftData);
+    const originalContract =
+      preloadedOriginal !== undefined
+        ? preloadedOriginal
+        : originalLink
+          ? (await readOriginalContractEffectiveAmount(tx, originalLink.id, contract.projectId)) ?? {
+              id: originalLink.id,
+              versionId: originalLink.versionId,
+              name: originalLink.name,
+              code: originalLink.code,
+              isUnlimited: false,
+              currentEffectiveAmountYuan: null
+            }
+          : null;
     const publicVersion = {
       id: version.id, contractId: version.contractId, versionNo: version.versionNo, changeType: version.changeType,
       status: version.status, draftRevision: version.draftRevision, documentContentRevision: version.documentContentRevision,
@@ -764,6 +909,7 @@ export class ContractSimpleWorkbenchService {
     return {
       contract, version: publicVersion,
       ...data,
+      ...(originalContract ? { originalContract } : {}),
       lastApprovalOutcome,
       richBodyStale: Boolean(data.richBody &&
         data.richBody.sourceFormSha256 !== computeSimpleSourceSha256(data.form, data.notionBill, data.qualificationFiles)),

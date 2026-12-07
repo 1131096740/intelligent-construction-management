@@ -23,11 +23,19 @@ export interface SimpleContractPartyInput {
   bankAccountName?: string;
   bankAccountNo?: string;
 }
+export type SimpleContractChangeDirection = "increase" | "decrease" | "unchanged";
+
+export function isSimpleContractChangeDirection(value: unknown): value is SimpleContractChangeDirection {
+  return value === "increase" || value === "decrease" || value === "unchanged";
+}
+
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
   contractTypeKey: ContractHtmlTemplateKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
+  changeDirection?: SimpleContractChangeDirection;
+  changeAmountDeltaYuan?: string | null;
   partyA: SimpleContractPartyInput;
   partyB: SimpleContractPartyInput;
   amountYuan: number | null;
@@ -69,6 +77,33 @@ function finiteNumber(value: unknown): number | undefined {
   return Number.isFinite(number) ? number : undefined;
 }
 
+function formatCentsToYuan4(cents: number, negative: boolean): string {
+  const abs = Math.abs(Math.trunc(cents));
+  const whole = Math.floor(abs / 100);
+  const frac = String(abs % 100).padStart(2, "0");
+  return `${negative && abs > 0 ? "-" : ""}${whole}.${frac}00`;
+}
+
+export function resolveSimpleChangeDirection(
+  form: Pick<SimpleContractForm, "contractTypeKey" | "changeDirection" | "amountYuan">
+): SimpleContractChangeDirection | undefined {
+  if (form.contractTypeKey !== "change_supplement") return undefined;
+  if (isSimpleContractChangeDirection(form.changeDirection)) return form.changeDirection;
+  return form.amountYuan != null && Math.round(form.amountYuan * 100) > 0 ? "increase" : "unchanged";
+}
+
+export function resolveSimpleChangeDeltaYuan(
+  form: Pick<SimpleContractForm, "contractTypeKey" | "changeDirection" | "amountYuan" | "changeAmountDeltaYuan">
+): string | null {
+  if (form.contractTypeKey !== "change_supplement") return null;
+  const direction = resolveSimpleChangeDirection(form) ?? "unchanged";
+  if (direction === "unchanged") return "0.0000";
+  if (form.amountYuan == null) return null;
+  const cents = Math.round(form.amountYuan * 100);
+  if (!Number.isSafeInteger(cents) || cents < 0) return null;
+  return formatCentsToYuan4(cents, direction === "decrease");
+}
+
 export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractForm): SimpleContractForm {
   const source = recordValue(input);
   const text = (key: keyof SimpleContractForm) => Object.hasOwn(source, key) ? simpleText(source[key]) : simpleText(fallback?.[key]);
@@ -86,15 +121,54 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     return normalized;
   };
   const rawTypeKey = source.contractTypeKey === "generic_contract" ? "generic" : source.contractTypeKey;
+  const contractTypeKey: ContractHtmlTemplateKey = isContractHtmlTemplateKey(rawTypeKey)
+    ? rawTypeKey
+    : fallback?.contractTypeKey ?? "generic";
   const relationship = source.contractRelationship ?? fallback?.contractRelationship;
   const amount = Object.hasOwn(source, "amountYuan") ? finiteNumber(source.amountYuan) : fallback?.amountYuan;
+  let normalizedAmount = amount != null && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
+  let changeDirection: SimpleContractChangeDirection | undefined;
+  let changeAmountDeltaYuan: string | null | undefined;
+  if (contractTypeKey === "change_supplement") {
+    const explicitDirection = isSimpleContractChangeDirection(source.changeDirection)
+      ? source.changeDirection
+      : undefined;
+    if (explicitDirection) {
+      changeDirection = explicitDirection;
+    } else if (
+      Object.hasOwn(source, "amountYuan") &&
+      fallback?.changeDirection === "unchanged" &&
+      fallback?.amountYuan == null &&
+      normalizedAmount != null &&
+      Math.round(normalizedAmount * 100) > 0
+    ) {
+      changeDirection = "increase";
+    } else if (isSimpleContractChangeDirection(fallback?.changeDirection)) {
+      changeDirection = fallback.changeDirection;
+    } else {
+      changeDirection = normalizedAmount != null && Math.round(normalizedAmount * 100) > 0 ? "increase" : "unchanged";
+    }
+    if (
+      changeDirection === "unchanged" &&
+      ((explicitDirection === "unchanged" && !(Object.hasOwn(source, "amountYuan") && source.amountYuan === null)) ||
+        normalizedAmount !== null)
+    ) {
+      normalizedAmount = 0;
+    }
+    changeAmountDeltaYuan = resolveSimpleChangeDeltaYuan({
+      contractTypeKey,
+      changeDirection,
+      amountYuan: normalizedAmount
+    });
+  }
   return {
     contractName: text("contractName"), contractNo: text("contractNo"),
-    contractTypeKey: isContractHtmlTemplateKey(rawTypeKey) ? rawTypeKey : fallback?.contractTypeKey ?? "generic",
+    contractTypeKey,
     ...(relationship === "in_ledger" || relationship === "upward" || relationship === "affiliate"
       ? { contractRelationship: relationship } : {}),
+    ...(changeDirection !== undefined ? { changeDirection, changeAmountDeltaYuan: changeAmountDeltaYuan ?? null } : {}),
     partyA: party("partyA"), partyB: party("partyB"),
-    amountYuan: amount != null && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null,
+    amountYuan: normalizedAmount,
     ...Object.fromEntries(formFields.map(field => [field, text(field)])) as Pick<SimpleContractForm, typeof formFields[number]>
   };
 }

@@ -474,3 +474,99 @@ it("导入 Excel 时公式型百分比税率正确乘以 100", async () => {
   expect(imported.rows[0].cells.taxRate).toBe(13);
   expect(imported.rows[0].cells.amountExclTax).toBe(1000);
 });
+
+it("变更补充协议支持增项、减项、金额不变，校验减项不超原合同有效金额，并在正文中明确渲染变更方向与变更后金额", async () => {
+  const { workbench, documents, tx, version } = fixture();
+  const originalContract = {
+    id: "original", projectId, name: "主体材料合同", code: "HT-ORIG-01", temporaryCode: null,
+    companyEntityName: "项目甲方", counterparty: "原乙方", contractTypeKey: "material_purchase", voidedAt: null
+  };
+  const originalVersion = {
+    id: "original-version", contractId: "original", status: "effective", changeType: "original",
+    signingSubjectType: "our_company", pricingNature: "fixed_total", amountLimitType: "capped",
+    numericProtocolVersion: 2, draftData: { contractBasics: { relationship: "inside" } },
+    amountCents: 100000n, amountYuan: new Prisma.Decimal("1000.0000")
+  };
+  tx.contract.findFirst.mockImplementation((async ({ where }: { where?: { id?: string } }) =>
+    where?.id === "original" ? originalContract : null
+  ) as never);
+  tx.contractVersion.findFirst.mockImplementation((async ({ where }: { where?: { contractId?: string } }) =>
+    where?.contractId === "original" ? originalVersion : null
+  ) as never);
+  // Prior approved signed change raised original effective amount from 1000 to 1200
+  tx.$queryRaw.mockImplementation(async ({ text }: Prisma.Sql) => {
+    if (text.includes("jg_read_effective_contract_change_amount_v1")) {
+      return [{ effectiveAmountYuan: new Prisma.Decimal("1200.0000") }];
+    }
+    if (text.includes('FROM "ContractVersion" v JOIN "AuditLog"')) return [{ actorUserId: actor }];
+    if (text.includes('FOR UPDATE OF cv')) return [version];
+    if (text.includes('FOR UPDATE OF c')) return [{ id: version.contractId, ownerUserId: actor, source: "system", projectId, voidedAt: null }];
+    return [];
+  });
+
+  // 1. Over-decrease (> 1200) is rejected with clear Chinese business error
+  await expect(
+    workbench.create(actor, {
+      ...minimal, originalContractId: "original", contractName: "超额减项补充协议",
+      changeDirection: "decrease", amountYuan: 1300
+    })
+  ).rejects.toThrow(/减项金额不能超过原合同当前有效金额（¥1200\.00元）/u);
+
+  // 2. Valid decrease (<= 1200) keeps carrier amountCents non-negative and stores negative signed delta
+  const decreased = await workbench.create(actor, {
+    ...minimal, originalContractId: "original", contractName: "减项补充协议",
+    changeDirection: "decrease", amountYuan: 300
+  });
+  expect(decreased.form).toMatchObject({
+    contractTypeKey: "change_supplement",
+    changeDirection: "decrease",
+    amountYuan: 300,
+    changeAmountDeltaYuan: "-300.0000"
+  });
+  expect(decreased.version.amountCents).toBe("30000");
+  expect(decreased.originalContract).toMatchObject({
+    id: "original",
+    currentEffectiveAmountYuan: "1200.0000",
+    isUnlimited: false
+  });
+  expect(decreased.readiness.hasCoreFields).toBe(true);
+  const decreaseBody = await documents.generate(versionId, actor, {});
+  expect(decreaseBody.document.html).toContain("变更方向：减项");
+  expect(decreaseBody.document.html).toContain("本次减项金额（含税）：-人民币（小写）¥300.00元");
+  expect(decreaseBody.document.html).toContain("原合同当前有效金额：人民币（小写）¥1,200.00元");
+  expect(decreaseBody.document.html).toContain("变更后合同金额：人民币（小写）¥900.00元");
+
+  // 3. Explicit increase with positive delta renders 增项 and increased amount
+  const increased = await workbench.save(versionId, actor, {
+    form: { changeDirection: "increase", amountYuan: 250 }
+  });
+  expect(increased.form).toMatchObject({
+    changeDirection: "increase",
+    amountYuan: 250,
+    changeAmountDeltaYuan: "250.0000"
+  });
+  const increaseBody = await documents.generate(versionId, actor, {});
+  expect(increaseBody.document.html).toContain("变更方向：增项");
+  expect(increaseBody.document.html).toContain("本次增项金额（含税）：+人民币（小写）¥250.00元");
+  expect(increaseBody.document.html).toContain("变更后合同金额：人民币（小写）¥1,450.00元");
+
+  // 4. Unchanged rejects positive amountYuan, normalizes to 0, and still satisfies hasCoreFields
+  await expect(
+    workbench.save(versionId, actor, { form: { changeDirection: "unchanged", amountYuan: 50 } })
+  ).rejects.toThrow("选择「金额不变」时，本次变更金额必须为 0");
+
+  const unchanged = await workbench.save(versionId, actor, {
+    form: { changeDirection: "unchanged" }
+  });
+  expect(unchanged.form).toMatchObject({
+    changeDirection: "unchanged",
+    amountYuan: 0,
+    changeAmountDeltaYuan: "0.0000"
+  });
+  expect(unchanged.version.amountCents).toBe("0");
+  expect(unchanged.readiness.hasCoreFields).toBe(true);
+  const unchangedBody = await documents.generate(versionId, actor, {});
+  expect(unchangedBody.document.html).toContain("变更方向：金额不变");
+  expect(unchangedBody.document.html).toContain("本次补充协议不调整合同总金额");
+  expect(unchangedBody.document.html).toContain("变更后合同金额：人民币（小写）¥1,200.00元");
+});

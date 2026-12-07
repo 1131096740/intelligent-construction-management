@@ -30,6 +30,13 @@ import { contractRoundSubmissionSnapshot } from "./contract-parallel-duty-access
 import { latestEconomicReviews, excludedAmountYuan, reviewAppliesToVersion } from "../contract-ledger/contract-economic-coverage";
 import { assertDirectReviewQualification } from "../contract-ledger/contract-direct-review-qualification";
 import { readStoredDirectReviewPins } from "../contract-ledger/contract-direct-review-source";
+import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
+import {
+  convergeChangeSupplementToOriginalContract,
+  isPendingChangeSupplementConvergence,
+  readSimpleOriginalContractConvergence,
+  type SupplementConvergenceAppendixFile
+} from "./contract-supplement-convergence";
 import { ContractVersionActivationService } from "./contract-version-activation.service";
 import { assertGeneratedArchiveSealSources, generatedArchiveSealScope } from "./contract-generated-archive-seal-authority";
 import { assertGeneratedArchiveRequestBinding, GENERATED_ARCHIVE_PREPARATION_READER, prepareGeneratedArchive, type GeneratedArchivePreparationReader } from "./contract-generated-archive-preparation";
@@ -50,12 +57,59 @@ export class ContractV2ArchiveService {
     private readonly audit: AuditService, private readonly activation: ContractVersionActivationService,
     @Optional() @Inject(GENERATED_ARCHIVE_PREPARATION_READER) private readonly preparationReader?: GeneratedArchivePreparationReader,
     @Optional() @Inject(DIRECT_ARCHIVE_EXECUTOR) private readonly directArchiveExecutor?: DirectArchiveExecutor,
-    @Optional() @Inject(UPWARD_DIRECT_ARCHIVE_AUTHORITY) private readonly upwardDirectAuthority?: UpwardDirectArchiveAuthority) {}
+    @Optional() @Inject(UPWARD_DIRECT_ARCHIVE_AUTHORITY) private readonly upwardDirectAuthority?: UpwardDirectArchiveAuthority,
+    @Optional() private readonly operatingSources?: OperatingSourceReplayService) {}
 
   async archive(versionId: string, actor: string, input: ArchiveSignedContractV2Dto) {
     const requestSha256 = archiveRequestSha(versionId, actor, input);
+    let preparedAppendix: SupplementConvergenceAppendixFile | null = null;
+    let appendixCopyUsed = false;
     let transactionError: unknown;
     try {
+      const preflightVersion = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
+      const preflightContract = preflightVersion
+        ? await this.prisma.contract.findUnique({ where: { id: preflightVersion.contractId } })
+        : null;
+      if (
+        preflightVersion &&
+        preflightContract &&
+        preflightContract.ownerUserId === actor &&
+        !preflightContract.voidedAt &&
+        isPendingChangeSupplementConvergence(preflightContract, preflightVersion) &&
+        !readSimpleOriginalContractConvergence(preflightVersion.draftData) &&
+        input.fileIds.length > 0
+      ) {
+        const primaryFileId = input.fileIds[0];
+        const stored = await this.files.getFileBuffer(primaryFileId);
+        if (stored.file.mimeType === "application/pdf" && stored.buffer.length > 0 && stored.file.sizeBytes === stored.buffer.length) {
+          const parsedPdf = await PDFDocument.load(stored.buffer).catch(() => null);
+          const pageCount = parsedPdf?.getPageCount() ?? 0;
+          if (pageCount > 0) {
+            if (typeof this.files.uploadPrivateFile === "function") {
+              const copied = await this.files.uploadPrivateFile({
+                originalName: stored.file.originalName,
+                mimeType: "application/pdf",
+                sizeBytes: stored.buffer.length,
+                uploadedByUserId: actor,
+                buffer: stored.buffer
+              });
+              preparedAppendix = {
+                fileId: copied.id,
+                contentSha256: copied.contentSha256 ?? sha(stored.buffer),
+                sizeBytes: copied.sizeBytes,
+                pageCount
+              };
+            } else {
+              preparedAppendix = {
+                fileId: stored.file.id,
+                contentSha256: stored.file.contentSha256 ?? sha(stored.buffer),
+                sizeBytes: stored.file.sizeBytes,
+                pageCount
+              };
+            }
+          }
+        }
+      }
       const prepared = await this.prisma.$transaction(async tx => {
         const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
         if (!locate) conflict("合同不存在，请刷新后重试");
@@ -175,21 +229,46 @@ export class ContractV2ArchiveService {
           businessTime: { archivedAt: archivedAt.toISOString(), businessDay: chinaDateOnly(archivedAt), handlerUserId: actor }, fileManifest: manifest,
           money: { numericProtocolVersion: 2, amountCents: null, amountYuan: amount, amountState: amount === null ? "unknown" : "known", amountLimitType: version.amountLimitType, pricingNature: version.pricingNature, amountSource: version.amountSource, commitmentDeltaYuan: delta?.toFixed(4) ?? null, direction, economicExcludedYuan: excluded.toFixed(4), economicReviewSources: reviewSources, predecessor: null },
           subjects: { signingIdentity: snapshot.signingIdentity, parties: snapshot.parties, participation: { id: participant.id, companyEntityId: participant.companyEntityId, companyEntityVersionId: participant.companyEntityVersionId, effectiveFrom: participant.effectiveFrom.toISOString().slice(0, 10) } }, termsAndTax: { paymentTerms: snapshot.paymentTerms, taxFacts: snapshot.taxFacts } };
-        const expectedSource = project.operatingLedgerEffectiveDate ? { sourceType: "contract_version", sourceBusinessId: versionId, sourceVersion: version.versionNo, entryKind: "original", factIdempotencyKey: `contract_version:${versionId}`, impactIdempotencyKey: `contract_version:${versionId}:commitment`, sourceImpactKey: "contract_commitment_reference", impactKind: "contract_commitment_reference", numericProtocolVersion: 2, amountState: delta === null ? "unknown" : "known", amountYuan: delta?.abs().toFixed(4) ?? null, direction } : null;
+        const isConvergingSupplement = isPendingChangeSupplementConvergence(contract, version);
+        const expectedSource = !isConvergingSupplement && project.operatingLedgerEffectiveDate ? { sourceType: "contract_version", sourceBusinessId: versionId, sourceVersion: version.versionNo, entryKind: "original", factIdempotencyKey: `contract_version:${versionId}`, impactIdempotencyKey: `contract_version:${versionId}:commitment`, sourceImpactKey: "contract_commitment_reference", impactKind: "contract_commitment_reference", numericProtocolVersion: 2, amountState: delta === null ? "unknown" : "known", amountYuan: delta?.abs().toFixed(4) ?? null, direction } : null;
         const id = randomUUID();
         const response = { archiveId: id, contractVersionId: versionId, status: "effective", fileIds: input.fileIds };
         // PostgreSQL BEFORE INSERT derives B/M/A from its JSONB canonical bytes.
         // Consume returned opaque values; never substitute JS hashes for them.
         const archive = await tx.contractArchiveFile.create({ data: { id, contractVersionId: versionId, fileId: null, archiveProtocolVersion: 2, archiveSource: "generated_approval", uploadedByUserId: actor, confirmedByUserId: actor, confirmedAt: archivedAt, status: "confirmed", approvalInstanceId: round.id, sealTaskId: task.id, idempotencyKey: input.idempotencyKey, requestSha256, sourceRevision: Number(snapshot.draftRevision), documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
-          authoritySnapshot: json({ authorityProtocolVersion: 1, projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, archiveSource: "generated_approval", handlerUserId: actor, archivedAt: archivedAt.toISOString(), requestSha256, sourceRevision: snapshot.draftRevision, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint, approvalInstanceId: round.id, sealTaskId: task.id, sourceBasis, fileManifest: manifest, operatingConsequence: { protocolVersion: 1, mode: expectedSource ? "projection_required" : "not_applicable", operatingLedgerEffectiveDateSnapshot: project.operatingLedgerEffectiveDate?.toISOString().slice(0, 10) ?? null, expectedSource } }), responseSnapshot: json(response) } });
+          authoritySnapshot: json({ authorityProtocolVersion: 1, projectId: contract.projectId, contractId: contract.id, contractVersionId: versionId, archiveSource: "generated_approval", handlerUserId: actor, archivedAt: archivedAt.toISOString(), requestSha256, sourceRevision: snapshot.draftRevision, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint, approvalInstanceId: round.id, sealTaskId: task.id, sourceBasis, fileManifest: manifest, operatingConsequence: { protocolVersion: 1, mode: expectedSource ? "projection_required" : "not_applicable", operatingLedgerEffectiveDateSnapshot: expectedSource ? project.operatingLedgerEffectiveDate?.toISOString().slice(0, 10) ?? null : null, expectedSource } }), responseSnapshot: json(response) } });
         const authority = object(archive.authoritySnapshot);
         if (!archive.authoritySha256 || !archive.fileManifestSha256 || typeof authority.sourceBasisSha256 !== "string") conflict("归档权威摘要未完整返回，尚不能确认成功");
         for (const file of manifest) await tx.contractArchiveEvidenceFile.create({ data: { archiveFileId: id, contractVersionId: versionId, ...file } });
         await this.activation.activateArchivedV2(tx, versionId, actor, archivedAt, archive.id);
+        if (isConvergingSupplement) {
+          if (!preparedAppendix) {
+            conflict("补充协议签署原件并入副本未就绪，请重新核对后归档");
+          }
+          await convergeChangeSupplementToOriginalContract(tx, {
+            carrierContract: contract,
+            carrierVersion: version,
+            actorUserId: actor,
+            submitterUserId: actor,
+            approvalInstanceId: round.id,
+            appendixFile: preparedAppendix,
+            convergedAt: archivedAt,
+            audit: this.audit,
+            operatingSources: this.operatingSources
+          });
+          appendixCopyUsed = true;
+        }
         await this.audit.record(tx, { actorUserId: actor, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: actorAccess.actingRoleKey }) });
       });
       if (prepared) throw new ServiceUnavailableException("签章原件已核对，正式归档暂不可办理，请保留原件和本次标识");
     } catch (error) { transactionError = error; }
+    if (preparedAppendix && !appendixCopyUsed && preparedAppendix.fileId !== input.fileIds[0]) {
+      try {
+        await this.files.discardUnlinkedGeneratedFiles?.([preparedAppendix.fileId], actor);
+      } catch {
+        // Best-effort cleanup for unused appendix copy when archive fails or replays.
+      }
+    }
     // A resolved transaction result alone is insufficient: deferred COMMIT can
     // fail. Read the durable original key; never resend from catch or finally.
     const result = await this.getArchiveResult(versionId, actor, input.idempotencyKey);

@@ -10,9 +10,17 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { FileService } from "../file/file.service";
+import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { translateProjectOperatingSerializationConflict } from "../project/project-operating-constraint";
 import { ContractFormalFileService } from "./contract-formal-file.service";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
+import {
+  convergeChangeSupplementToOriginalContract,
+  isPendingChangeSupplementConvergence,
+  readSimpleOriginalContractConvergence,
+  type SupplementConvergenceAppendixFile
+} from "./contract-supplement-convergence";
 import { ContractVersionActivationService } from "./contract-version-activation.service";
 import type {
   ApproveContractSealDto,
@@ -82,7 +90,9 @@ export class ContractSealService {
     @Optional() private readonly audit?: AuditService,
     @Optional() private readonly formalFiles?: ContractFormalFileService,
     @Optional() private readonly auth?: AuthService,
-    private readonly activation: ContractVersionActivationService = new ContractVersionActivationService()
+    private readonly activation: ContractVersionActivationService = new ContractVersionActivationService(),
+    @Optional() private readonly files?: FileService,
+    @Optional() private readonly operatingSources?: OperatingSourceReplayService
   ) {}
 
   async ensurePendingTask(
@@ -465,7 +475,8 @@ export class ContractSealService {
         numericProtocolVersion: true,
         draftRevision: true,
         documentContentRevision: true,
-        documentContentFingerprint: true
+        documentContentFingerprint: true,
+        draftData: true
       }
     });
     this.assertGoverned(preflightVersion ?? {
@@ -480,7 +491,7 @@ export class ContractSealService {
     });
     const preflightContract = preflightVersion ? await this.prisma.contract.findUnique({
       where: { id: preflightVersion.contractId },
-      select: { projectId: true }
+      select: { projectId: true, contractTypeKey: true }
     }) : null;
     if (!preflightContract || !(await resolveGovernedFinalArchiveAccess(
       this.prisma as unknown as Prisma.TransactionClient,
@@ -535,17 +546,50 @@ export class ContractSealService {
       preflightOriginal.contentSha256,
       preflightOriginal.pageCount
     );
-    return translateProjectOperatingSerializationConflict(
-      this.prisma.$transaction(async (tx) => {
-        const { version, task } = await this.lockVersionAndTask(tx, contractVersionId, true);
-      this.assertGoverned(version);
-      if (version.status !== "pending_archive_confirm" || task.status !== "completed") {
-        throw new BadRequestException("当前合同最终版尚不能确认归档");
+    let preparedAppendix: SupplementConvergenceAppendixFile | null = null;
+    let appendixCopyUsed = false;
+    if (
+      preflightVersion &&
+      preflightContract &&
+      isPendingChangeSupplementConvergence(preflightContract, preflightVersion) &&
+      !readSimpleOriginalContractConvergence(preflightVersion.draftData)
+    ) {
+      if (this.files && typeof this.files.getFileBuffer === "function" && typeof this.files.uploadPrivateFile === "function") {
+        const stored = await this.files.getFileBuffer(preflightFormal.fileId);
+        const copied = await this.files.uploadPrivateFile({
+          originalName: stored.file.originalName,
+          mimeType: "application/pdf",
+          sizeBytes: stored.buffer.length,
+          uploadedByUserId: preflightFormal.uploadedByUserId,
+          buffer: stored.buffer
+        });
+        preparedAppendix = {
+          fileId: copied.id,
+          contentSha256: copied.contentSha256 ?? preflightFormal.contentSha256,
+          sizeBytes: copied.sizeBytes,
+          pageCount: preflightFormal.pageCount
+        };
+      } else {
+        preparedAppendix = {
+          fileId: preflightFormal.fileId,
+          contentSha256: preflightFormal.contentSha256,
+          sizeBytes: inspectedFinal.fileSnapshot.sizeBytes,
+          pageCount: preflightFormal.pageCount
+        };
       }
-      const contract = await tx.contract.findUnique({
-        where: { id: version.contractId },
-        select: { projectId: true }
-      });
+    }
+    try {
+      return await translateProjectOperatingSerializationConflict(
+        this.prisma.$transaction(async (tx) => {
+          const { version, task } = await this.lockVersionAndTask(tx, contractVersionId, true);
+        this.assertGoverned(version);
+        if (version.status !== "pending_archive_confirm" || task.status !== "completed") {
+          throw new BadRequestException("当前合同最终版尚不能确认归档");
+        }
+        const contract = await tx.contract.findUnique({
+          where: { id: version.contractId },
+          select: { id: true, projectId: true, name: true, code: true, temporaryCode: true, contractTypeKey: true }
+        });
       if (!contract) throw new BadRequestException("未找到合同主信息，不能确认归档");
       if (!(await resolveGovernedFinalArchiveAccess(tx, {
         actorUserId,
@@ -632,30 +676,57 @@ export class ContractSealService {
           confirmationSnapshot: confirmationSnapshot as Prisma.InputJsonValue
         }
       });
-      const { effectiveVersion: result, supersededVersionId } = await this.activation.activate(tx, {
-        contractVersionId: version.id,
-        actorUserId,
-        effectiveAt: confirmedAt
-      });
-      await this.audit?.record(tx, {
-        actorUserId,
-        action: "contract.archive.confirm",
-        businessType: "contract_version",
-        businessId: version.id,
-        metadata: {
-          formalFileId: formal.id,
-          confirmationSnapshot,
-          supersedesVersionId: supersededVersionId,
-          archiveActionAttribution,
-          ...(selfConfirmedByCurrentDirectorHandler
-            ? { selfReview: true, selfReviewRoleKey: "contract_director" }
-            : {})
+        const { effectiveVersion: result, supersededVersionId } = await this.activation.activate(tx, {
+          contractVersionId: version.id,
+          actorUserId,
+          effectiveAt: confirmedAt
+        });
+        if (isPendingChangeSupplementConvergence(contract, result)) {
+          if (!preparedAppendix) {
+            throw new ConflictException("补充协议签署原件并入副本未就绪，请重新核对后归档");
+          }
+          await convergeChangeSupplementToOriginalContract(tx, {
+            carrierContract: contract,
+            carrierVersion: result,
+            actorUserId,
+            submitterUserId: formal.uploadedByUserId,
+            reviewerUserId: actorUserId,
+            approvalInstanceId: task.approvalInstanceId,
+            appendixFile: preparedAppendix,
+            convergedAt: confirmedAt,
+            audit: this.audit,
+            operatingSources: this.operatingSources
+          });
+          appendixCopyUsed = true;
         }
-      });
-        return result;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
-      "合同归档生效遇到参与公司并发变化，请刷新后重试"
-    );
+        await this.audit?.record(tx, {
+          actorUserId,
+          action: "contract.archive.confirm",
+          businessType: "contract_version",
+          businessId: version.id,
+          metadata: {
+            formalFileId: formal.id,
+            confirmationSnapshot,
+            supersedesVersionId: supersededVersionId,
+            archiveActionAttribution,
+            ...(selfConfirmedByCurrentDirectorHandler
+              ? { selfReview: true, selfReviewRoleKey: "contract_director" }
+              : {})
+          }
+        });
+          return result;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
+        "合同归档生效遇到参与公司并发变化，请刷新后重试"
+      );
+    } finally {
+      if (preparedAppendix && !appendixCopyUsed && preparedAppendix.fileId !== preflightFormal.fileId) {
+        try {
+          await this.files?.discardUnlinkedGeneratedFiles?.([preparedAppendix.fileId], preflightFormal.uploadedByUserId);
+        } catch {
+          // Best-effort cleanup for unused appendix copy.
+        }
+      }
+    }
   }
 
   async invalidateForMaterialChange(
