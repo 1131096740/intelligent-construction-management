@@ -8,6 +8,7 @@
     "dev": "nest start --watch",
     "prebuild": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/shared-domain build",
     "build": "nest build",
+    "postbuild": "node -e \"const fs=require('fs');const p='dist/app.module.js';if(fs.existsSync(p)){const t=new Date();fs.utimesSync(p,t,t);}\"",
     "prisma": "prisma",
     "preseed": "node ../../scripts/pnpm-workspace.mjs --filter @jiangkong/api build",
     "seed": "prisma db seed",
