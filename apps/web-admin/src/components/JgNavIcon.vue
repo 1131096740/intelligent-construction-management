@@ -26,7 +26,8 @@ export type JgNavIconName =
   | "fold"
   | "unfold"
   | "chevron-right"
-  | "notification";
+  | "notification"
+  | "help-circle";
 
 interface SvgPrimitive {
   tag: string;
@@ -77,7 +78,8 @@ const iconGeometry: Record<JgNavIconName, readonly SvgPrimitive[]> = {
   "fold": [{"tag": "path", "d": "M21 19L3 19M21 12L10 12M21 5H3", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}, {"tag": "path", "d": "M4.75 12L3 13.5625L3 10.4375L4.75 12Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}],
   "unfold": [{"tag": "path", "d": "M21 19L3 19M21 5H3M21 12L12 12", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}, {"tag": "path", "d": "M5.79297 12.75L7.35547 11H4.23047L5.79297 12.75Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}],
   "chevron-right": [{"tag": "path", "d": "M9.5 17.5L15 12L9.5 6.5", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}],
-  "notification": [{"tag": "path", "d": "M5 8V13L3 16V19H21V16L19 13V8C19 4.13401 15.866 1 12 1C8.13401 1 5 4.13401 5 8Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}, {"tag": "path", "d": "M8.5 19H15.5C15.5 20.933 13.933 22.5 12 22.5C10.067 22.5 8.5 20.933 8.5 19Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}]
+  "notification": [{"tag": "path", "d": "M5 8V13L3 16V19H21V16L19 13V8C19 4.13401 15.866 1 12 1C8.13401 1 5 4.13401 5 8Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}, {"tag": "path", "d": "M8.5 19H15.5C15.5 20.933 13.933 22.5 12 22.5C10.067 22.5 8.5 20.933 8.5 19Z", "stroke": "currentColor", "strokeLinecap": "square", "strokeWidth": 2}],
+  "help-circle": [{"tag": "circle", "cx": 12, "cy": 12, "r": 10, "stroke": "currentColor", "strokeWidth": 2}, {"tag": "path", "d": "M9.2 9.2C9.5 7.9 10.6 7 12 7C13.7 7 15 8.2 15 9.8C15 11.2 14 12 12.8 12.5C12.2 12.8 12 13.2 12 13.8V14.3", "stroke": "currentColor", "strokeLinecap": "round", "strokeWidth": 2}, {"tag": "circle", "cx": 12, "cy": 17.5, "r": 1, "fill": "currentColor"}]
 };
 
 const props = withDefaults(defineProps<{ name: JgNavIconName; size?: number }>(), { size: 16 });

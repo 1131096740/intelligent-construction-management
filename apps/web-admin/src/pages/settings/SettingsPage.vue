@@ -4,7 +4,11 @@
 
     <section class="jg-ledger-card settings-shell">
       <aside class="settings-rail" aria-label="系统配置导航">
-        <t-tabs v-model="activeTab" class="settings-mobile-tabs">
+        <t-tabs
+          v-model="activeTab"
+          scroll-position="center"
+          class="settings-mobile-tabs"
+        >
           <t-tab-panel value="account" label="账号与安全" />
           <t-tab-panel value="signature" label="个人签名" />
           <t-tab-panel value="governance" label="审批流与字典" />
@@ -690,6 +694,7 @@ function submitCanvasSignature(signature: File) {
   border-inline-end: 1px solid var(--jg-border);
   background: var(--jg-bg-muted);
   padding: 12px 8px;
+  min-width: 0;
 }
 
 .settings-mobile-tabs { display: none; }

@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<{
   error: "",
   permissionReason: "",
   emptyTitle: "暂无结果",
-  emptyDescription: "请调整筛选条件后重试。",
+  emptyDescription: "",
   retryLabel: "重新加载"
 });
 

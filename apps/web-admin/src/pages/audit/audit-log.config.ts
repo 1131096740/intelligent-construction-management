@@ -43,6 +43,12 @@ export interface FileDownloadAuditRow {
   auditNote: string;
 }
 
+export interface AuditLogClientFilters {
+  action: string;
+  businessType: string;
+  keyword: string;
+}
+
 export interface FileDownloadAuditFilters {
   actor: string;
   fileName: string;
@@ -122,6 +128,37 @@ export const auditRequiredActions = [
   "付款执行、付款凭证上传必须写入审计日志",
   "敏感文件下载、权限变更、单据作废必须写入审计日志"
 ];
+
+export function emptyAuditLogClientFilters(): AuditLogClientFilters {
+  return {
+    action: "",
+    businessType: "",
+    keyword: ""
+  };
+}
+
+export function filterAuditLogRows(
+  rows: readonly AuditLogRow[],
+  filters: AuditLogClientFilters
+): AuditLogRow[] {
+  const action = filters.action.trim();
+  const businessType = filters.businessType.trim();
+  const keyword = filters.keyword.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (action && row.action !== action) return false;
+    if (businessType && row.businessType !== businessType) return false;
+    if (!keyword) return true;
+    return [
+      row.actor,
+      row.action,
+      row.businessType,
+      row.businessTarget,
+      row.ipAddress,
+      row.resultRisk,
+      row.trace
+    ].some((value) => (value ?? "").toLowerCase().includes(keyword));
+  });
+}
 
 export function emptyFileDownloadAuditFilters(): FileDownloadAuditFilters {
   return {

@@ -20,6 +20,18 @@
         :theme="messageTone"
         :message="message"
       />
+      <section
+        v-if="!loading && !ready && !completed"
+        class="handwritten-signature-guide"
+        aria-label="重新获取签名二维码指引"
+      >
+        <h2>如何重新获取有效签名二维码</h2>
+        <ol>
+          <li>回到电脑端登录建工智管，进入「系统配置 → 个人签名」。</li>
+          <li>点击「生成手机扫码签字链接」获取新的临时二维码。</li>
+          <li>使用手机重新扫码打开本页，按提示横握手机完成手写签名。</li>
+        </ol>
+      </section>
     </div>
   </AuthPageShell>
 </template>
@@ -112,5 +124,30 @@ function complete(file: File) {
   border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-control);
   background: var(--jg-bg-muted);
+}
+
+.handwritten-signature-guide {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-muted);
+}
+
+.handwritten-signature-guide h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.handwritten-signature-guide ol {
+  margin: 0;
+  padding-left: var(--jg-space-lg);
+  display: grid;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 </style>

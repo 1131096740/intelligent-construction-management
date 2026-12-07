@@ -29,7 +29,34 @@ function preventFormSubmission(event: MouseEvent) { event.preventDefault(); }
       @keydown.esc.stop="visible = false"
       @click="preventFormSubmission"
     >
-      ?
+      <svg
+        class="business-help__icon"
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="10"
+          stroke="currentColor"
+          stroke-width="2"
+        />
+        <path
+          d="M9.2 9.2C9.5 7.9 10.6 7 12 7C13.7 7 15 8.2 15 9.8C15 11.2 14 12 12.8 12.5C12.2 12.8 12 13.2 12 13.8V14.3"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="2"
+        />
+        <circle
+          cx="12"
+          cy="17.5"
+          r="1"
+          fill="currentColor"
+        />
+      </svg>
     </t-button>
   </t-popup>
 </template>

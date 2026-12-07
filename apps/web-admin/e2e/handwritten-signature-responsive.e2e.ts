@@ -64,7 +64,14 @@ async function openSignatureSettings(page: Page, availableActions = ["upload_can
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await page.waitForURL((url) => url.pathname !== "/login");
   await page.goto("/系统配置");
-  await expect(page.getByText("个人签名", { exact: true })).toBeVisible();
+  const mobileTab = page.getByLabel("设置分类").getByRole("button", { name: "个人签名", exact: true });
+  const desktopTab = page.locator(".t-tabs__nav-item", { hasText: "个人签名" }).first();
+  if (await mobileTab.isVisible()) {
+    await mobileTab.click();
+  } else if (await desktopTab.isVisible()) {
+    await desktopTab.click();
+  }
+  await expect(page.locator(".t-card__title", { hasText: "个人签名" })).toBeVisible();
 }
 
 const signatureDialog = (page: Page) => page.getByRole("dialog", { name: "全屏手写签名", exact: true });
@@ -323,7 +330,7 @@ test("390px 竖屏可打开全屏手写签名", async ({ page }, testInfo) => {
   await page.screenshot({ scale: "css", path: `/private/tmp/jgzg-signature-${testInfo.project.name}-portrait.png` });
   await dialog.getByRole("button", { name: "取消签名", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("个人签名", { exact: true })).toBeVisible();
+  await expect(page.locator(".t-card__title", { hasText: "个人签名" })).toBeVisible();
 });
 
 test("844px 手机横屏仍保留直接手写入口", async ({ page }) => {
@@ -545,6 +552,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 1024 
     if (viewport.width === 320) {
       await dialog.getByRole("button", { name: "返回重写", exact: true }).click();
       await dialog.getByRole("button", { name: "重写", exact: true }).click();
+      await dialog.getByRole("button", { name: "确认重写签名", exact: true }).click();
       expect(await inkPixels(pad)).toBe(0);
       await expect(dialog.getByText("张三", { exact: true })).toBeVisible();
     }
