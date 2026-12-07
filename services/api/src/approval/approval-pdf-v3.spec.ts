@@ -1,0 +1,253 @@
+import { PDFDocument } from "pdf-lib";
+import { renderExpenseClaimApprovalForm } from "../expense-claim/expense-claim-approval-form-renderer";
+import { renderSpotProcurementApprovalForm } from "../spot-procurement/spot-procurement-form-renderer";
+import { closeApprovalPdfBrowser, renderApprovalFormV3Pdf } from "./approval-pdf-html-renderer";
+import { detectUnexpectedEnglishTokens } from "./approval-pdf-labels";
+import { pdfPublicTextItems } from "./approval-pdf-text.test-support";
+import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
+  "base64"
+);
+
+function extractText(buffer: Buffer): string {
+  return pdfPublicTextItems(buffer)
+    .map((item) => item.text)
+    .join(" ");
+}
+
+describe("Approval PDF V3.1 formal凭证版式、A4/A5纸张约束与零英文泄露防线", () => {
+  afterAll(async () => {
+    await closeApprovalPdfBrowser();
+  });
+
+  it("renders A4 contract approval with explicit Party A & Party B, 签名 column, and zero leaked English", async () => {
+    const buffer = await renderApprovalFormV3Pdf(
+      buildV3DocumentFromRenderInput({
+        businessType: "contract_version",
+        title: "合同审批单",
+        companyName: "四川××建设工程有限公司",
+        businessCode: "HT-2026-0094",
+        applicantName: "赵磊",
+        summary: [
+          { label: "合同名称", value: "锦江新城二期商品混凝土采购合同" },
+          { label: "甲方", value: "四川××建设工程有限公司" },
+          { label: "乙方", value: "成都兴源新型建材有限公司" },
+          { label: "所属项目", value: "锦江新城二期主体施工总承包项目" },
+          { label: "合同类型", value: "material_purchase" },
+          { label: "合同金额", value: "1,860,000.00 元" },
+          { label: "版本号", value: "第 1 版" },
+          { label: "特别约定及补充条款", value: "按月对账，次月15日前付80%" },
+          { label: "资质与参考附件", value: "共 2 份：比价单、营业执照" }
+        ],
+        nodes: [],
+        logs: [
+          {
+            approvedRoleKey: "material_director",
+            name: "杨东旭",
+            position: "material_director",
+            signedAt: "2026-12-06 10:12",
+            comment: "同意签约",
+            relationship: "",
+            signature: PNG_1X1
+          }
+        ]
+      })
+    );
+
+    const pdf = await PDFDocument.load(buffer);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.89, 0);
+
+    const text = extractText(buffer);
+    expect(text).toContain("合同审批单");
+    expect(text).toContain("甲方");
+    expect(text).toContain("乙方");
+    expect(text).toContain("四川××建设工程有限公司");
+    expect(text).toContain("成都兴源新型建材有限公司");
+    expect(text).toContain("材料采购");
+    expect(text).toContain("物资部主管");
+    expect(text).toContain("签名");
+    expect(text).not.toContain("电子签名");
+    expect(detectUnexpectedEnglishTokens(text)).toEqual([]);
+  });
+
+  it("renders A4 project payment approval with explicit 付款方 & 收款方, cumulative summary, and zero leaked English", async () => {
+    const buffer = await renderApprovalFormV3Pdf(
+      buildV3DocumentFromRenderInput({
+        businessType: "payment_request",
+        title: "项目付款审批表",
+        companyName: "四川××建设工程有限公司",
+        businessCode: "FK-2026-0418",
+        applicantName: "赵磊",
+        summary: [
+          { label: "项目名称", value: "锦江新城二期项目" },
+          { label: "申请日期", value: "2026-12-06" },
+          { label: "付款主体", value: "四川××建设工程有限公司" },
+          { label: "收款方名称", value: "四川宏达建材供应链有限公司" },
+          { label: "合同名称", value: "钢材集中采购合同" },
+          { label: "合同编号", value: "HT-2026-0082" },
+          { label: "付款方式", value: "bank_transfer" },
+          { label: "付款类型", value: "settlement" },
+          { label: "合同金额", value: "2,450,000.00 元" },
+          { label: "累计生效结算金额", value: "1,620,000.00 元" },
+          { label: "累计已付款", value: "809,500.00 元" },
+          { label: "本次付款金额", value: "486,500.00 元" },
+          { label: "付款事由", value: "第3期钢材结算进度款" }
+        ],
+        nodes: [],
+        logs: [
+          {
+            approvedRoleKey: "material_director",
+            name: "杨东旭",
+            position: "物资部主管",
+            signedAt: "2026-12-06 09:42",
+            comment: "同意付款",
+            relationship: "受项目经理委托代批",
+            signature: PNG_1X1
+          }
+        ]
+      })
+    );
+
+    const pdf = await PDFDocument.load(buffer);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.89, 0);
+
+    const text = extractText(buffer);
+    expect(text).toContain("付款方");
+    expect(text).toContain("收款方");
+    expect(text).toContain("银行转账");
+    expect(text).toContain("结算付款");
+    expect(text).toContain("受项目经理委托代批");
+    expect(detectUnexpectedEnglishTokens(text)).toEqual([]);
+  });
+
+  it("enforces strict 1-page A5 landscape on 16-item expense claim (fallback A), translates paymentMethod, and shows 付款方/收款方", async () => {
+    const buffer = await renderExpenseClaimApprovalForm({
+      claimType: "reimbursement",
+      code: "BX-2026-0832",
+      companyName: "四川××建设工程有限公司",
+      projectName: "锦江新城二期项目",
+      applicantName: "孙浩",
+      handlerName: "孙浩",
+      submittedAt: new Date("2026-12-06T00:00:00Z"),
+      reason: "驻场验货差旅费与现场办公耗材报销",
+      requestedAmountCents: 682000n,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: 682000n,
+      paymentMethod: "bank_transfer",
+      payeeName: "孙浩",
+      loanExpectedClearanceAt: null,
+      lines: Array.from({ length: 16 }, (_, idx) => ({
+        sortOrder: idx + 1,
+        expenseCategory: idx % 3 === 0 ? "差旅住宿费" : idx % 3 === 1 ? "交通加油费" : "现场办公费",
+        occurredOn: new Date("2026-12-03T00:00:00Z"),
+        purpose: `驻场差旅及办公支出明细 ${idx + 1}`,
+        quantity: "1",
+        receiptCount: 1,
+        amountCents: 42625n
+      })),
+      approvals: [
+        { name: "李敏", position: "comprehensive_director", comment: "同意", signedAt: new Date("2026-12-06T10:05:00Z"), signature: PNG_1X1 },
+        { name: "王强", position: "project_manager", comment: "同意", signedAt: new Date("2026-12-06T11:20:00Z"), signature: PNG_1X1 },
+        { name: "周明", position: "finance_director", comment: "票据核验无误", signedAt: new Date("2026-12-06T15:10:00Z"), signature: PNG_1X1 },
+        { name: "总经办", position: "chairman", comment: "同意报销", signedAt: new Date("2026-12-07T09:05:00Z"), signature: PNG_1X1 }
+      ]
+    });
+
+    const pdf = await PDFDocument.load(buffer);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(419.53, 0);
+
+    const text = extractText(buffer);
+    expect(text).toContain("付款方");
+    expect(text).toContain("收款方");
+    expect(text).toContain("银行转账");
+    expect(text).toContain("共 16 条明细");
+    expect(text).not.toContain("bank_transfer");
+    expect(detectUnexpectedEnglishTokens(text)).toEqual([]);
+  });
+
+  it("enforces strict 1-page A5 landscape on spot procurement application (12 items) and spot payment with 付款方/收款方", async () => {
+    const appBuffer = await renderSpotProcurementApprovalForm({
+      kind: "application",
+      projectName: "锦江新城二期项目",
+      procurementCode: "LXCG-2026-0211",
+      applicationDepartment: "工程部",
+      applicationName: "周洋",
+      purchaserDepartment: "物资部",
+      purchaserName: "周洋",
+      requestedArrivalAt: new Date("2026-12-08T00:00:00Z"),
+      reason: "3#楼二次结构辅材急用",
+      lines: Array.from({ length: 12 }, (_, idx) => ({
+        materialName: `膨胀螺栓型号${idx + 1}`,
+        specification: "M12×100",
+        unit: "套",
+        quantity: "100",
+        note: "急用"
+      })),
+      approvals: [
+        { name: "杨东旭", position: "material_director", signedAt: "2026-12-06 09:00", comment: "同意", relationship: "", signature: PNG_1X1 },
+        { name: "王强", position: "project_manager", signedAt: "2026-12-06 09:30", comment: "同意", relationship: "", signature: PNG_1X1 }
+      ],
+      signatures: {
+        materialDirector: { name: "杨东旭", signedAt: new Date(), signature: PNG_1X1 },
+        projectManager: { name: "王强", signedAt: new Date(), signature: PNG_1X1 }
+      }
+    });
+
+    const appPdf = await PDFDocument.load(appBuffer);
+    expect(appPdf.getPageCount()).toBe(1);
+    expect(appPdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(appPdf.getPage(0).getHeight()).toBeCloseTo(419.53, 0);
+    const appText = extractText(appBuffer);
+    expect(appText).toContain("其余 8 项材料");
+    expect(detectUnexpectedEnglishTokens(appText)).toEqual([]);
+
+    const payBuffer = await renderSpotProcurementApprovalForm({
+      kind: "payment",
+      projectName: "锦江新城二期项目",
+      procurementCode: "LXCG-2026-0211",
+      paymentCode: "LXFK-2026-0197",
+      submittedAt: new Date("2026-12-06T00:00:00Z"),
+      payerCompanyName: "四川××建设工程有限公司",
+      payeeName: "高新区鑫源五金建材经营部",
+      reason: "二次结构辅材货到付款",
+      amountCents: 845000n,
+      supplierBalanceAmountCents: 45000n,
+      companyPaymentAmountCents: 800000n,
+      paymentTypeLabel: "公司直付",
+      paymentMethodLabel: "网银转账",
+      primaryPaymentChannel: "农行成都高新支行",
+      handlerName: "周洋",
+      approvals: [
+        { name: "杨东旭", position: "material_director", signedAt: "2026-12-06 14:02", comment: "同意", relationship: "", signature: PNG_1X1 },
+        { name: "王强", position: "project_manager", signedAt: "2026-12-06 14:48", comment: "同意", relationship: "", signature: PNG_1X1 },
+        { name: "周明", position: "finance_director", signedAt: "2026-12-06 16:30", comment: "同意", relationship: "", signature: PNG_1X1 },
+        { name: "总经办", position: "chairman", signedAt: "2026-12-07 09:22", comment: "同意", relationship: "", signature: PNG_1X1 }
+      ],
+      signatures: {
+        comprehensiveDirector: { name: "杨东旭", signedAt: new Date(), signature: PNG_1X1 },
+        projectManager: { name: "王强", signedAt: new Date(), signature: PNG_1X1 },
+        financeDirector: { name: "周明", signedAt: new Date(), signature: PNG_1X1 },
+        finalApprover: { name: "总经办", signedAt: new Date(), signature: PNG_1X1 }
+      }
+    });
+
+    const payPdf = await PDFDocument.load(payBuffer);
+    expect(payPdf.getPageCount()).toBe(1);
+    expect(payPdf.getPage(0).getWidth()).toBeCloseTo(595.28, 0);
+    expect(payPdf.getPage(0).getHeight()).toBeCloseTo(419.53, 0);
+    const payText = extractText(payBuffer);
+    expect(payText).toContain("付款方");
+    expect(payText).toContain("收款方");
+    expect(payText).toContain("高新区鑫源五金建材经营部");
+    expect(payText).toContain("余额抵扣");
+    expect(detectUnexpectedEnglishTokens(payText)).toEqual([]);
+  });
+});

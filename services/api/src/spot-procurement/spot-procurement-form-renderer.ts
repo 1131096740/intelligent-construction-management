@@ -143,12 +143,14 @@ export async function renderSpotProcurementApprovalForm(
       title: "零星材料采购申请单",
       code: input.procurementCode,
       codeLabel: "采购单号",
-      metaItems: input.requestedArrivalAt
-        ? [{ label: "要求到货", value: formatDate(input.requestedArrivalAt) }]
-        : [],
+      metaItems: [],
       incomplete: preview,
       infoFields: [
-        { label: "所属项目", value: input.projectName, spanFull: true, emphasis: "strong" },
+        { label: "所属项目", value: input.projectName, emphasis: "strong" },
+        {
+          label: "要求到货日期",
+          value: input.requestedArrivalAt ? formatDate(input.requestedArrivalAt) : "待确定"
+        },
         { label: "申请人 / 部门", value: `${input.applicationName}（${input.applicationDepartment}）` },
         { label: "采购人 / 部门", value: `${input.purchaserName}（${input.purchaserDepartment}）` },
         { label: "采购原因", value: input.reason || "—", spanFull: true }

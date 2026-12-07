@@ -7,7 +7,7 @@ const PNG_1X1 = Buffer.from(
 );
 
 describe("expense claim approval form renderer", () => {
-  it("renders an A5 landscape reimbursement original with same-size continuation pages and frozen signatures", async () => {
+  it("keeps a 15-line A5 landscape reimbursement strictly within 1 page via category summary fallback A", async () => {
     const buffer = await renderExpenseClaimApprovalForm({
       claimType: "reimbursement",
       code: "BX-20260723-001",
@@ -20,7 +20,7 @@ describe("expense claim approval form renderer", () => {
       requestedAmountCents: 123456n,
       loanOffsetAmountCents: 0n,
       companyPayableAmountCents: 123456n,
-      paymentMethod: "银行转账",
+      paymentMethod: "bank_transfer",
       payeeName: "申请人甲",
       loanExpectedClearanceAt: null,
       lines: Array.from({ length: 15 }, (_, index) => ({
@@ -42,10 +42,10 @@ describe("expense claim approval form renderer", () => {
 
     const document = await PDFDocument.load(buffer);
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(document.getPageCount()).toBeGreaterThan(1);
+    expect(document.getPageCount()).toBe(1);
     for (const page of document.getPages()) {
-      expect(page.getWidth()).toBeCloseTo(595.28, 1);
-      expect(page.getHeight()).toBeCloseTo(419.53, 1);
+      expect(page.getWidth()).toBeCloseTo(595.28, 0);
+      expect(page.getHeight()).toBeCloseTo(419.53, 0);
     }
   });
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { pdfPublicTextItems } from "./approval-pdf-text.test-support";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { markFormalApprovalPdf } from "./approval-pdf-watermark";
 import {
   ApprovalFormService,
@@ -1591,17 +1591,27 @@ getFileBuffer: jest.fn(async (id: string) => ({ file: { id }, buffer: id.include
     expect(audit.record).toHaveBeenCalledWith(prisma, expect.objectContaining({ action: "approval.form.download" }));
   });
 
-  it("rejects approval-form downloads without current password confirmation", async () => {
+  it("allows passwordless authenticated downloads while still verifying password when explicitly provided", async () => {
+    const confirmPassword = jest.fn().mockRejectedValue(new BadRequestException("当前登录密码不正确"));
+    const assertCanDownloadApprovalFormByBusiness = jest.fn().mockRejectedValue(new ForbiddenException("无权下载"));
     const service = new ApprovalFormService(
       buildPrisma() as never,
-      { assertApprovalFormArchiveAnchor: jest.fn() } as never,
+      { assertCanDownloadApprovalFormByBusiness, assertApprovalFormArchiveAnchor: jest.fn() } as never,
       { record: jest.fn() } as never,
-      { confirmPassword: jest.fn() } as never
+      { confirmPassword } as never
     );
 
+    // 不传密码时不再报“密码必填”，直接进入业务权限校验
     await expect(
-      service.renderForDownload("payment_request", "pay-1", "user-chair", "", "付款审批复核")
-    ).rejects.toThrow("审批单下载密码必填");
+      service.renderForDownload("payment_request", "pay-1", "user-chair", "", "")
+    ).rejects.toThrow("无权下载");
+    expect(confirmPassword).not.toHaveBeenCalled();
+
+    // 显式传错密码时依然校验拦截
+    await expect(
+      service.renderForDownload("payment_request", "pay-1", "user-chair", "wrong-pass", "付款审批复核")
+    ).rejects.toThrow("当前登录密码不正确");
+    expect(confirmPassword).toHaveBeenCalledWith("user-chair", "wrong-pass");
   });
 
   it("uses business message when downloading approval form before approval completion", async () => {
@@ -3519,7 +3529,8 @@ it("并联费用办理中按原职责留空、保留已签证据并只对当前�
   expect(result.fileName).toContain("审批未完成");
   expect(await PDFDocument.load(result.buffer)).toBeDefined();
   const rendered = pdfPublicTextItems(result.buffer).map(item => item.text).join("\n");
-  expect(rendered).toContain("费用报销单（审批未完成）");
+  expect(rendered).toContain("费用报销单");
+  expect(rendered).toContain("审批中");
   expect(rendered).toContain("总经理/董事长");
   expect(rendered).toContain("原签批意见");
   expect(rendered.indexOf("综合部主管")).toBeLessThan(rendered.indexOf("项目经理原签批人甲"));
@@ -3639,7 +3650,7 @@ it.each([false, true])("零采公开审批PDF未知资料待确定、旧已知�
   const document = await PDFDocument.load(result.buffer);
   expect(document.getPageCount()).toBe(1);
   expect(document.getPage(0).getWidth()).toBeCloseTo(595.28, 1);
-  expect(document.getPage(0).getHeight()).toBeCloseTo(841.89, 1);
+  expect(document.getPage(0).getHeight()).toBeCloseTo(419.53, 1);
   const items = pdfPublicTextItems(result.buffer);
   const text = items.map(item => item.text).join("\n");
   expect(text).toContain("扎丝");

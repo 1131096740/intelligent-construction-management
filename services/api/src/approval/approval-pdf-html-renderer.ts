@@ -1,13 +1,141 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { PDFDocument } from "pdf-lib";
+import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { findContractChromiumExecutable } from "../contract-html-document/contract-html-pdf.service";
 import { sanitizeApprovalPdfValue } from "./approval-pdf-labels";
 
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
+
+const CJK_RADICAL_SUPPLEMENT_MAP: Readonly<Record<number, number>> = {
+  0x2e9f: 0x6bcd, // ⺟ -> 母
+  0x2ea0: 0x6c11, // ⺠ -> 民
+  0x2ea9: 0x738b, // ⺩ -> 王
+  0x2eab: 0x76ee, // ⺫ -> 目
+  0x2eb4: 0x7f51, // ⺴ -> 网
+  0x2ebc: 0x8089, // ⺼ -> 肉
+  0x2ec4: 0x897f, // ⻄ -> 西
+  0x2ec5: 0x89c1, // ⻅ -> 见
+  0x2ec6: 0x89d2, // ⻆ -> 角
+  0x2ec9: 0x8d1d, // ⻉ -> 贝
+  0x2ecb: 0x8f66, // ⻋ -> 车
+  0x2ed1: 0x9577, // ⻑ -> 長
+  0x2ed3: 0x957f, // ⻓ -> 长
+  0x2ed4: 0x95e8, // ⻔ -> 门
+  0x2ed8: 0x9752, // ⻘ -> 青
+  0x2ed9: 0x97e6, // ⻙ -> 韦
+  0x2eda: 0x9875, // ⻚ -> 页
+  0x2edb: 0x98ce, // ⻛ -> 风
+  0x2edc: 0x98de, // ⻜ -> 飞
+  0x2ee2: 0x9a6c, // ⻢ -> 马
+  0x2ee3: 0x9aa8, // ⻣ -> 骨
+  0x2ee4: 0x9b3c, // ⻤ -> 鬼
+  0x2ee5: 0x9c7c, // ⻥ -> 鱼
+  0x2ee6: 0x9e1f, // ⻦ -> 鸟
+  0x2ee7: 0x5364, // ⻧ -> 卤
+  0x2ee8: 0x9ea6, // ⻨ -> 麦
+  0x2ee9: 0x9ec4, // ⻩ -> 黄
+  0x2eeb: 0x6589, // ⻫ -> 齊
+  0x2eec: 0x9f50, // ⻬ -> 齐
+  0x2eed: 0x6b6f, // ⻭ -> 歯
+  0x2eee: 0x9f7f, // ⻮ -> 齿
+  0x2eef: 0x7adc, // ⻯ -> 竜
+  0x2ef0: 0x9f99, // ⻰ -> 龙
+  0x2ef3: 0x9f9f  // ⻳ -> 龟
+};
+
+function normalizeCjkRadicalCodePoint(cp: number): number {
+  if (cp >= 0x2f00 && cp <= 0x2fd5) {
+    const normalized = String.fromCodePoint(cp).normalize("NFKC");
+    if (normalized.length === 1) {
+      return normalized.codePointAt(0) ?? cp;
+    }
+  }
+  return CJK_RADICAL_SUPPLEMENT_MAP[cp] ?? cp;
+}
+
+function formatHex4(cp: number): string {
+  return cp.toString(16).toUpperCase().padStart(4, "0");
+}
+
+function normalizeToUnicodeCmapText(cmap: string): string {
+  let updated = cmap.replace(/beginbfchar([\s\S]*?)endbfchar/g, (_match, body: string) => {
+    const rewritten = body.replace(
+      /(<[0-9A-Fa-f]+>\s*)<([0-9A-Fa-f]{4})>/g,
+      (entry, src: string, dstHex: string) => {
+        const cp = parseInt(dstHex, 16);
+        const normalized = normalizeCjkRadicalCodePoint(cp);
+        return normalized === cp ? entry : `${src}<${formatHex4(normalized)}>`;
+      }
+    );
+    return `beginbfchar${rewritten}endbfchar`;
+  });
+
+  updated = updated.replace(/beginbfrange([\s\S]*?)endbfrange/g, (_match, body: string) => {
+    const rewritten = body
+      .replace(
+        /(<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\s*)\[([^\]]+)\]/g,
+        (_entry, prefix: string, list: string) => {
+          const mappedList = list.replace(/<([0-9A-Fa-f]{4})>/g, (token, hex: string) => {
+            const cp = parseInt(hex, 16);
+            const normalized = normalizeCjkRadicalCodePoint(cp);
+            return normalized === cp ? token : `<${formatHex4(normalized)}>`;
+          });
+          return `${prefix}[${mappedList}]`;
+        }
+      )
+      .replace(
+        /(<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*)<([0-9A-Fa-f]{4})>/g,
+        (entry, prefix: string, startHex: string, endHex: string, dstHex: string) => {
+          const start = parseInt(startHex, 16);
+          const end = parseInt(endHex, 16);
+          const dst = parseInt(dstHex, 16);
+          const count = end - start + 1;
+          if (count <= 0 || count > 256) return entry;
+          let changed = false;
+          const mapped: string[] = [];
+          for (let offset = 0; offset < count; offset += 1) {
+            const cp = dst + offset;
+            const normalized = normalizeCjkRadicalCodePoint(cp);
+            if (normalized !== cp) changed = true;
+            mapped.push(`<${formatHex4(normalized)}>`);
+          }
+          return changed ? `${prefix}[${mapped.join(" ")}]` : entry;
+        }
+      );
+    return `beginbfrange${rewritten}endbfrange`;
+  });
+
+  return updated;
+}
+
+/**
+ * Chromium/Skia 嵌入 NotoSansSC-Regular.otf 时，共享字形（方/目/人/金/用/工/日/民/见/长/页等）
+ * 的 ToUnicode CMap 会优先映射到低位康熙部首（U+2E80..U+2FD5），导致 PDF 文本复制与搜索异常。
+ * 这里将 ToUnicode CMap 中的康熙/CJK 部首统一归一化为标准中文汉字码位。
+ */
+function normalizePdfToUnicodeCmaps(pdf: PDFDocument): void {
+  for (const [ref, object] of pdf.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream)) continue;
+    if (object.getContentsSize() > 128_000) continue;
+    let decoded: Uint8Array;
+    try {
+      const filter = object.dict.get(PDFName.of("Filter"))?.toString();
+      if (filter && filter !== "/FlateDecode") continue;
+      decoded = filter === "/FlateDecode" ? decodePDFRawStream(object).decode() : object.getContents();
+    } catch {
+      continue;
+    }
+    const text = Buffer.from(decoded).toString("latin1");
+    if (!text.includes("begincmap") || !text.includes("endcmap")) continue;
+    const normalized = normalizeToUnicodeCmapText(text);
+    if (normalized === text) continue;
+    const replacement = pdf.context.flateStream(Buffer.from(normalized, "latin1"));
+    pdf.context.assign(ref, replacement);
+  }
+}
 
 export type ApprovalPdfPaper = "A4_PORTRAIT" | "A5_LANDSCAPE";
 
@@ -268,7 +396,7 @@ function buildApprovalsHtml(approvals: readonly ApprovalPdfSignatureRow[], isA5:
                   : `<div class="actor-name">${escapeHtml(sanitizeApprovalPdfValue(row.name, "—"))}</div><div class="actor-time num">${escapeHtml(row.signedAt)}</div>`
               }
             </td>
-            <td class="sig-comment">${isPending ? "" : formatMultiline(commentText)}</td>
+            <td class="sig-comment"><div class="sig-comment-inner">${isPending ? "" : formatMultiline(commentText)}</div></td>
             <td class="sig-image-cell">
               ${
                 isPending
@@ -362,8 +490,8 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
         : "normal";
 
   const pageCss = isA5
-    ? "@page { size: 210mm 148mm; margin: 6mm 9mm; }"
-    : "@page { size: 210mm 297mm; margin: 12mm 13mm; }";
+    ? "@page { size: 595.28pt 419.53pt; margin: 6mm 9mm; }"
+    : "@page { size: 595.28pt 841.89pt; margin: 12mm 13mm; }";
 
   const baseFont = isA5
     ? density === "ultra"
@@ -373,7 +501,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
         : "9.5pt"
     : "10pt";
   const titleFont = isA5 ? (density === "ultra" ? "14.5pt" : "16pt") : "19pt";
-  const sigMinHeight = isA5 ? (density === "ultra" ? "26px" : density === "compact" ? "31px" : "36px") : "46px";
+  const sigMinHeight = isA5 ? (density === "ultra" ? "30px" : density === "compact" ? "35px" : "42px") : "50px";
   const sigImgHeight = isA5 ? (density === "ultra" ? "21px" : density === "compact" ? "25px" : "29px") : "36px";
 
   const headerHtml = isA5
@@ -406,19 +534,20 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #ffffff; color: #0f172a; }
     body {
-      font-family: "Approval Chinese", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-family: "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Noto Sans CJK SC", "Approval Chinese", sans-serif;
       font-size: ${baseFont};
       line-height: 1.42;
+      font-synthesis: weight style;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
     .sheet { position: relative; width: 100%; }
     .num { font-variant-numeric: tabular-nums; }
     .doc-title {
-      font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Approval Chinese", serif;
+      font-family: "Songti SC", "STSong", "SimSun", "PingFang SC", "WenQuanYi Zen Hei", "Noto Serif CJK SC", "Approval Chinese", serif;
       font-size: ${titleFont};
       font-weight: 700;
-      letter-spacing: 0.2em;
+      letter-spacing: 0.06em;
       color: #0f172a;
       display: inline-block;
       margin: 0;
@@ -446,7 +575,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     }
     .seal-done {
       border: 1.25px solid #1e293b; color: #1e293b; padding: 1.5px 6px;
-      font-size: 8.5pt; font-weight: 600; letter-spacing: 0.12em; line-height: 1.2; white-space: nowrap;
+      font-size: 8.5pt; font-weight: 600; letter-spacing: 0.06em; line-height: 1.2; white-space: nowrap;
     }
     .seal-pending {
       border: 1.5px double #92400e; color: #92400e; background: rgba(251, 191, 36, 0.06);
@@ -474,12 +603,19 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .money-row td:not(.cell-label) { background: #fcfcfd; }
     .sig-table thead { display: table-header-group; }
     .sig-row { break-inside: avoid; page-break-inside: avoid; height: ${sigMinHeight}; }
-    .sig-role { padding: ${isA5 ? "3px 5px" : "5px 6px"}; font-size: ${isA5 ? "8.5pt" : "9.5pt"}; }
-    .sig-actor { padding: ${isA5 ? "3px 5px" : "5px 6px"}; text-align: center; line-height: 1.25; }
+    .sig-role { padding: ${isA5 ? "3px 5px" : "5px 6px"}; font-size: ${isA5 ? "8.5pt" : "9.5pt"}; height: ${sigMinHeight}; }
+    .sig-actor { padding: ${isA5 ? "3px 5px" : "5px 6px"}; text-align: center; line-height: 1.25; height: ${sigMinHeight}; }
     .actor-name { font-weight: 500; color: #0f172a; }
     .actor-time { font-size: ${isA5 ? "7.5pt" : "8pt"}; color: #64748b; margin-top: 1px; }
-    .sig-comment { padding: ${isA5 ? "3px 6px" : "5px 8px"}; color: #1e293b; line-height: 1.38; }
-    .sig-image-cell { padding: 2px 4px; text-align: center; }
+    .sig-comment { padding: ${isA5 ? "3px 6px" : "5px 8px"}; color: #1e293b; line-height: 1.25; height: ${sigMinHeight}; }
+    .sig-comment-inner {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: ${isA5 ? "2" : "3"};
+      overflow: hidden;
+      max-height: ${isA5 ? "2.5em" : "3.8em"};
+    }
+    .sig-image-cell { padding: 2px 4px; text-align: center; height: ${sigMinHeight}; }
     .sig-img { max-height: ${sigImgHeight}; max-width: 92%; object-fit: contain; display: block; margin: 0 auto; }
     .pending-label { color: #b45309; font-size: ${isA5 ? "8pt" : "8.5pt"}; }
     .pending-sig { color: #94a3b8; font-size: ${isA5 ? "7.5pt" : "8pt"}; }
@@ -528,7 +664,7 @@ export async function closeApprovalPdfBrowser(): Promise<void> {
 async function getFontFaceCss(): Promise<string> {
   sharedFontFace ??= readFile(FONT_PATH).then(
     (font) =>
-      `@font-face { font-family: "Approval Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-display: block; }`,
+      `@font-face { font-family: "Approval Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
     () => ""
   );
   return sharedFontFace;
@@ -602,6 +738,14 @@ async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
       }
     }
 
+    // 精确校准 ISO 216 物理纸张尺寸（消除 Chromium CSS 像素取整带来的 0.32pt 微差）
+    const targetWidth = 595.28;
+    const targetHeight = doc.paper === "A5_LANDSCAPE" ? 419.53 : 841.89;
+    for (const pdfPage of pdf.getPages()) {
+      pdfPage.setSize(targetWidth, targetHeight);
+    }
+
+    normalizePdfToUnicodeCmaps(pdf);
     pdf.setCreationDate(PDF_EPOCH);
     pdf.setModificationDate(PDF_EPOCH);
     return Buffer.from(await pdf.save());
@@ -744,9 +888,9 @@ export function buildSpotMaterialSummaryTable(
   const columns: ApprovalPdfSummaryTable["columns"] = [
     { header: "材料名称", width: "26%", align: "left" },
     { header: "规格型号", width: "22%", align: "left" },
-    { header: "单位", width: "10%", align: "center" },
+    { header: "单位", width: "12%", align: "center" },
     { header: "数量", width: "14%", align: "right" },
-    { header: "备注", width: "28%", align: "left" }
+    { header: "备注", width: "26%", align: "left" }
   ];
   if (lines.length <= 5) {
     return {
