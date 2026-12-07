@@ -87,3 +87,11 @@
   5. **付款约定收敛（`#458` 阶段 1 + 3 / `#360`）**：新建材料/通用合同及历史接管确认 0 条占位 `PaymentTermsStage`、`ContractVersion.paymentAgreementText` 与付款约定展示一致，通用合同直接走 `text_agreement_v1` 付款。
 - **回滚策略**：
   - 若应用层发现阻断问题且无新业务依赖 `#357-#360` 新写入：切回 `.rollback-<日期>-pre-60c3cad7e/` 代码并重启服务（`#357-#360` 均向前兼容旧运行代码）；如已产生新写入或需数据级回滚，必须停止写入口后用部署前快照整库恢复，严禁手工删迁移记录。
+
+## 6. 2026-12-07 14:24 生产执行回执（已完成，实测全绿）
+
+- **执行候选 SHA**：`c7d46fbc7c72c773794bb5b5b0d622beaf866c5d`（`main` 全量 CI Run `47759278930` **13/13 全绿**）。
+- **上线前备份**：`sudo /usr/local/bin/jiangkong-backup` → `backup ok: 20261207-141047`（`/srv/backups/jiangkong/db-20261207-141047.sql.gz` + `files-20261207-141047.tar.gz`）。
+- **隔离副本演练**：从 `db-20261207-141047.sql.gz` 恢复至临时库 `jiangkong_rehearsal_360`，`prisma migrate deploy`（`#357–#360`）+ 4 条 `GRANT EXECUTE TO jiangkong_runtime` + `check-retired-domain-usage.mjs` 全绿（`appliedMigrations = 360`、`unbackfilledNonBlankCount = 0`、`disabledContractVersionTriggers = 0`、`backfilled_contract_versions = 9`），演练完毕自动删除临时库。
+- **生产切换窗口**：`14:24:46+08` 停 API → 应用 `#357–#360` → 授予 `jiangkong_runtime` 4 个 `#358` 函数最小 `EXECUTE` → 复核 `check-retired-domain-usage.mjs`（`appliedMigrations = 360`、`unbackfilledNonBlankCount = 0`、`disabledContractVersionTriggers = 0`、`backfilled_contract_versions = 9`、4/4 `has_function_privilege = true`、`deputy_general_manager = 副总经理`、`material_director = 物资部主管`）→ 原子切换至 `/srv/jiangkong/apps/{api,web-admin}`（旧目录保留在 `/srv/jiangkong/apps/.rollback-20261207-pre-c7d46fbc7/`）→ `14:24:48+08` 启动 API 并重载 Nginx。
+- **线上健康与边界冒烟**：`jiangkong-api` / `nginx` / `postgresql` 均为 `active`，`Nest application successfully started` 零报错；`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`；`GET /health` 返回 `{"status":"ok","service":"jiangkong-api"}`；未鉴权路由 `GET /approval-forms/contract/smoke-id/preview`、`POST /approval-forms/contract/smoke-id/retained-download`、`GET /contract-takeovers/simple`、`POST /global-invoices` 均返回 `401`。
