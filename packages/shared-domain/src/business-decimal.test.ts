@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { businessAmountFromLegacyCents, businessAmountToLegacyCents, businessAmountToPaymentCents, calculateBusinessLineAmount, calculateBusinessLineTaxAmounts, normalizeBusinessAmount, normalizeBusinessQuantity, paymentStatusForBusinessAmount, sumBusinessAmounts } from "./index";
+import { businessAmountFromLegacyCents, businessAmountToLegacyCents, businessAmountToPaymentCents, calculateBusinessLineAmount, calculateBusinessLineTaxAmounts, normalizeBusinessAmount, normalizeBusinessQuantity, normalizeExpenseQuantity, paymentStatusForBusinessAmount, sumBusinessAmounts } from "./index";
 
 it("清单已知数量乘单价先半入到四位，保留分以下真实业务金额", () => {
   expect(calculateBusinessLineAmount("1.2345", "1.2345")).toBe("1.5240");
@@ -51,4 +51,12 @@ it("累计业务金额后才转换支付分，按支付口径付清而不改业�
   expect(sumBusinessAmounts(["0.005", "0.005"])).toBe("0.0100");
   expect(businessAmountToPaymentCents(sumBusinessAmounts(["0.005", "0.005"]))).toBe("1");
   expect(paymentStatusForBusinessAmount("100.005", "10001")).toEqual({ limitCents: "10001", remainingCents: "0", paidInFull: true, overpaid: false });
+});
+
+it("费用数量规范去除前导零，输出始终可被行金额公式消费 (#514)", () => {
+  expect(normalizeExpenseQuantity("001.50")).toBe("1.5");
+  expect(normalizeExpenseQuantity("000.2500")).toBe("0.25");
+  expect(normalizeExpenseQuantity("007")).toBe("7");
+  expect(calculateBusinessLineAmount(normalizeExpenseQuantity("001.50"), "10")).toBe("15.0000");
+  expect(() => normalizeExpenseQuantity("000.0000")).toThrow("数量必须大于 0");
 });

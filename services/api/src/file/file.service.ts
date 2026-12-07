@@ -3106,18 +3106,11 @@ export class FileService {
         }) => Promise<{ businessType: string; businessId: string } | null>;
       };
     }).archiveRecord;
-    if (file.uploadedByUserId === actorUserId && !projectOwnerContract) {
-      const archive = await archiveRecordClient?.findFirst({
-        where: { fileId: file.id, businessType: "contract_version" },
-        select: { businessType: true, businessId: true }
-      });
-      if (!archive) return;
-      const projectId = await this.resolveApprovalProjectId(tx, archive.businessType, archive.businessId);
-      if (projectId && await this.hasProjectRole(tx, actorUserId, projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
-      throw new ForbiddenException("当前账号无权下载该合同归档原件");
-    }
+    let matchedBusinessBinding = Boolean(projectOwnerContract);
 
-    const contractArchiveEvidence = await tx.contractArchiveEvidenceFile.findFirst({ where: { fileId: file.id } });
+    const contractArchiveEvidence = await (
+      tx.contractArchiveEvidenceFile as { findFirst?: typeof tx.contractArchiveEvidenceFile.findFirst } | undefined
+    )?.findFirst?.({ where: { fileId: file.id } }) ?? null;
     if (contractArchiveEvidence) {
       const parent = await tx.contractArchiveFile.findUnique({ where: { id: contractArchiveEvidence.archiveFileId } });
       if (!parent || parent.archiveProtocolVersion !== 2 || parent.status !== "confirmed" || parent.contractVersionId !== contractArchiveEvidence.contractVersionId) {
@@ -3129,10 +3122,13 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
     }
 
-    const contractArchiveFile = await tx.contractArchiveFile.findFirst({
+    const contractArchiveFile = await (
+      tx.contractArchiveFile as { findFirst?: typeof tx.contractArchiveFile.findFirst } | undefined
+    )?.findFirst?.({
       where: { fileId: file.id }
-    });
+    }) ?? null;
     if (contractArchiveFile) {
+      matchedBusinessBinding = true;
       if (contractArchiveFile.status !== "confirmed") {
         throw new BadRequestException("资料尚未归档确认，暂不能下载");
       }
@@ -3151,10 +3147,13 @@ export class FileService {
       }
     }
 
-    const settlementArchiveFile = await tx.settlementArchiveFile.findFirst({
+    const settlementArchiveFile = await (
+      tx.settlementArchiveFile as { findFirst?: typeof tx.settlementArchiveFile.findFirst } | undefined
+    )?.findFirst?.({
       where: { fileId: file.id }
-    });
+    }) ?? null;
     if (settlementArchiveFile) {
+      matchedBusinessBinding = true;
       if (settlementArchiveFile.status !== "confirmed") {
         throw new BadRequestException("资料尚未归档确认，暂不能下载");
       }
@@ -3171,10 +3170,13 @@ export class FileService {
       }
     }
 
-    const paymentExecution = await tx.paymentExecution.findFirst({
+    const paymentExecution = await (
+      tx.paymentExecution as { findFirst?: typeof tx.paymentExecution.findFirst } | undefined
+    )?.findFirst?.({
       where: { voucherFileId: file.id }
-    });
+    }) ?? null;
     if (paymentExecution) {
+      matchedBusinessBinding = true;
       const payment = await tx.paymentRequest.findUnique({
         where: { id: paymentExecution.paymentRequestId }
       });
@@ -3201,16 +3203,18 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectExpenseExecution &&
-      (await this.hasProjectRole(
-        tx,
-        actorUserId,
-        projectExpenseExecution.projectId,
-        PAYMENT_FILE_DOWNLOAD_ROLES
-      ))
-    ) {
-      return;
+    if (projectExpenseExecution) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(
+          tx,
+          actorUserId,
+          projectExpenseExecution.projectId,
+          PAYMENT_FILE_DOWNLOAD_ROLES
+        )
+      ) {
+        return;
+      }
     }
 
     const projectReceiptClient = (tx as unknown as {
@@ -3227,17 +3231,19 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectReceipt &&
-      (await this.hasProjectRole(tx, actorUserId, projectReceipt.projectId, PAYMENT_FILE_DOWNLOAD_ROLES))
-    ) {
-      return;
+    if (projectReceipt) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(tx, actorUserId, projectReceipt.projectId, PAYMENT_FILE_DOWNLOAD_ROLES)
+      ) {
+        return;
+      }
     }
 
     const projectProxyPaymentClient = (tx as unknown as {
       projectProxyPayment?: {
         findFirst: (args: {
-          where: { voucherFileId: string; voidedAt: null };
+          where: { voucherFileId: string; voidedAt: null | { not: null } };
           select: { projectId: true };
         }) => Promise<{ projectId: string } | null>;
       };
@@ -3248,11 +3254,13 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectProxyPayment &&
-      (await this.hasProjectRole(tx, actorUserId, projectProxyPayment.projectId, PAYMENT_FILE_DOWNLOAD_ROLES))
-    ) {
-      return;
+    if (projectProxyPayment) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(tx, actorUserId, projectProxyPayment.projectId, PAYMENT_FILE_DOWNLOAD_ROLES)
+      ) {
+        return;
+      }
     }
 
     const projectUpstreamSettlementClient = (tx as unknown as {
@@ -3263,7 +3271,7 @@ export class FileService {
               | { voucherFileId: string }
               | { confirmationSignatureFileId: string }
             >;
-            voidedAt: null;
+            voidedAt: null | { not: null };
           };
           select: { projectId: true };
         }) => Promise<{ projectId: string } | null>;
@@ -3281,16 +3289,18 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectUpstreamSettlement &&
-      (await this.hasProjectRole(
-        tx,
-        actorUserId,
-        projectUpstreamSettlement.projectId,
-        UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES
-      ))
-    ) {
-      return;
+    if (projectUpstreamSettlement) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(
+          tx,
+          actorUserId,
+          projectUpstreamSettlement.projectId,
+          UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES
+        )
+      ) {
+        return;
+      }
     }
 
     const projectUpstreamFundFactClient = (tx as unknown as {
@@ -3345,16 +3355,18 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectSettlementExceptionQuota &&
-      (await this.hasProjectRole(
-        tx,
-        actorUserId,
-        projectSettlementExceptionQuota.projectId,
-        SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES
-      ))
-    ) {
-      return;
+    if (projectSettlementExceptionQuota) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(
+          tx,
+          actorUserId,
+          projectSettlementExceptionQuota.projectId,
+          SETTLEMENT_EXCEPTION_QUOTA_FILE_DOWNLOAD_ROLES
+        )
+      ) {
+        return;
+      }
     }
 
     const projectFinancingQuotaClient = (tx as unknown as {
@@ -3371,22 +3383,24 @@ export class FileService {
           select: { projectId: true }
         })
       : null;
-    if (
-      projectFinancingQuota &&
-      (await this.hasProjectRole(
-        tx,
-        actorUserId,
-        projectFinancingQuota.projectId,
-        PROJECT_FINANCING_QUOTA_FILE_DOWNLOAD_ROLES
-      ))
-    ) {
-      return;
+    if (projectFinancingQuota) {
+      matchedBusinessBinding = true;
+      if (
+        await this.hasProjectRole(
+          tx,
+          actorUserId,
+          projectFinancingQuota.projectId,
+          PROJECT_FINANCING_QUOTA_FILE_DOWNLOAD_ROLES
+        )
+      ) {
+        return;
+      }
     }
 
     const projectExpenseRequestClient = (tx as unknown as {
       projectExpenseRequest?: {
         findFirst: (args: {
-          where: { attachmentFileId: string; voidedAt: null };
+          where: { attachmentFileId: string; voidedAt: null | { not: null } };
           select: { projectId: true; applicantUserId: true };
         }) => Promise<{ projectId: string; applicantUserId: string } | null>;
       };
@@ -3397,23 +3411,27 @@ export class FileService {
           select: { projectId: true, applicantUserId: true }
         })
       : null;
-    if (
-      projectExpenseRequest &&
-      (projectExpenseRequest.applicantUserId === actorUserId ||
+    if (projectExpenseRequest) {
+      matchedBusinessBinding = true;
+      if (
+        projectExpenseRequest.applicantUserId === actorUserId ||
         (await this.hasProjectRole(
           tx,
           actorUserId,
           projectExpenseRequest.projectId,
           PROJECT_EXPENSE_FILE_DOWNLOAD_ROLES
-        )))
-    ) {
-      return;
+        ))
+      ) {
+        return;
+      }
     }
 
     // 审批 PDF：申请人、任一签批人，或该项目的归档可读岗位均可下载；
     // 结算审批中的 latest PDF 还允许审批链相关岗位读取，供后续审批人审阅。
     // 合同与零采原始审批单已在本方法入口强制切到专用动态水印下载端点。
-    const approvalForm = await tx.pdfDocument.findFirst({
+    const approvalForm = await (
+      tx.pdfDocument as { findFirst?: typeof tx.pdfDocument.findFirst } | undefined
+    )?.findFirst?.({
       where: {
         fileId: file.id,
         templateKey: {
@@ -3424,8 +3442,9 @@ export class FileService {
           ]
         }
       }
-    });
+    }) ?? null;
     if (approvalForm) {
+      matchedBusinessBinding = true;
       const instance = await tx.approvalInstance.findFirst({
         where: {
           businessType: approvalForm.businessType,
@@ -3491,24 +3510,92 @@ export class FileService {
         })
       : null;
     if (archiveRecord) {
-      const projectId = await this.resolveApprovalProjectId(
-        tx,
-        archiveRecord.businessType,
-        archiveRecord.businessId
-      );
-      const allowedArchiveRoles =
-        archiveRecord.businessType === "contract_version"
-          ? CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES
-          : ARCHIVE_FILE_DOWNLOAD_ROLES;
-      if (
-        projectId &&
-        (await this.hasProjectRole(tx, actorUserId, projectId, allowedArchiveRoles))
-      ) {
-        return;
+      matchedBusinessBinding = true;
+      if (archiveRecord.businessType === "settlement") {
+        const settlement = await tx.settlement.findUnique({
+          where: { id: archiveRecord.businessId }
+        });
+        if (
+          settlement &&
+          (await sensitiveBusinessReadAllowed(
+            tx,
+            "settlement",
+            settlement.id,
+            actorUserId,
+            await this.loadActorRoleKeys(tx, actorUserId, settlement.projectId),
+            settlement.preparedByUserId
+          ))
+        ) {
+          return;
+        }
+      } else if (archiveRecord.businessType === "payment_request") {
+        const payment = await tx.paymentRequest.findUnique({
+          where: { id: archiveRecord.businessId }
+        });
+        if (
+          payment &&
+          (await sensitiveBusinessReadAllowed(
+            tx,
+            "payment_request",
+            payment.id,
+            actorUserId,
+            await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
+          ))
+        ) {
+          return;
+        }
+      } else {
+        const projectId = await this.resolveApprovalProjectId(
+          tx,
+          archiveRecord.businessType,
+          archiveRecord.businessId
+        );
+        const allowedArchiveRoles =
+          archiveRecord.businessType === "contract_version"
+            ? CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES
+            : ARCHIVE_FILE_DOWNLOAD_ROLES;
+        if (
+          projectId &&
+          (await this.hasProjectRole(tx, actorUserId, projectId, allowedArchiveRoles))
+        ) {
+          return;
+        }
       }
     }
 
     if (wageEvidenceAccess === true) return;
+    // 仅未绑定任何业务记录（含已作废记录）的临时上传文件，允许原上传人读取。
+    if (file.uploadedByUserId === actorUserId && !matchedBusinessBinding && wageEvidenceAccess === null) {
+      const [voidedProxyPayment, voidedUpstreamSettlement, voidedExpenseRequest] = await Promise.all([
+        projectProxyPaymentClient
+          ? projectProxyPaymentClient.findFirst({
+              where: { voucherFileId: file.id, voidedAt: { not: null } },
+              select: { projectId: true }
+            })
+          : Promise.resolve(null),
+        projectUpstreamSettlementClient
+          ? projectUpstreamSettlementClient.findFirst({
+              where: {
+                OR: [
+                  { voucherFileId: file.id },
+                  { confirmationSignatureFileId: file.id }
+                ],
+                voidedAt: { not: null }
+              },
+              select: { projectId: true }
+            })
+          : Promise.resolve(null),
+        projectExpenseRequestClient
+          ? projectExpenseRequestClient.findFirst({
+              where: { attachmentFileId: file.id, voidedAt: { not: null } },
+              select: { projectId: true, applicantUserId: true }
+            })
+          : Promise.resolve(null)
+      ]);
+      if (!voidedProxyPayment && !voidedUpstreamSettlement && !voidedExpenseRequest) {
+        return;
+      }
+    }
     throw new ForbiddenException("当前账号无权下载该资料");
   }
 

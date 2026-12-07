@@ -41,10 +41,11 @@ export function normalizeExpenseQuantity(input: string | undefined | null): stri
     if (/^\d+\.\d{5,}$/u.test(text)) throw new Error("数量最多 4 位小数");
     throw new Error("数量格式不正确，请填写正数，最多 4 位小数");
   }
-  const [integer, fraction = ""] = text.split(".");
+  const [rawInteger, fraction = ""] = text.split(".");
+  const integer = rawInteger.replace(/^0+(?=\d)/u, "");
   if (integer.length > 20) throw new Error("数量超出可登记范围");
   const decimal = fraction.replace(/0+$/u, "");
-  if (/^0+$/u.test(integer) && !decimal) throw new Error("数量必须大于 0");
+  if (integer === "0" && !decimal) throw new Error("数量必须大于 0");
   return decimal ? `${integer}.${decimal}` : integer;
 }
 
