@@ -1,0 +1,186 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick } from "vue";
+import { compileScript, compileStyle, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import * as errorMessage from "../api/error-message";
+import type { DutySmsStatus } from "../api/duty-sms.api";
+
+const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+function readSrc(relativePath: string): string {
+  return fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
+}
+
+type TestNode = { tag: string; text: string; props: Record<string, unknown>; children: TestNode[]; parent: TestNode | null };
+const makeNode = (tag: string, text = ""): TestNode => ({ tag, text, props: {}, children: [], parent: null });
+const testRenderer = createRenderer<TestNode, TestNode>({
+  createElement: makeNode,
+  createText: (text) => makeNode("text", text),
+  createComment: (text) => makeNode("comment", text),
+  insert: (child, parent) => { child.parent = parent; parent.children.push(child); },
+  remove: (child) => { if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child); },
+  setText: (target, text) => { target.text = text; },
+  setElementText: (target, text) => { target.text = text; },
+  parentNode: (target) => target.parent,
+  nextSibling: () => null,
+  patchProp: (target, key, _old, value) => { target.props[key] = value; }
+});
+
+function compileDutySmsPanel(api: {
+  fetchDutySms: (...args: unknown[]) => Promise<DutySmsStatus | null>;
+  retryDutySms: (...args: unknown[]) => Promise<DutySmsStatus>;
+}): Vue.Component {
+  const source = readSrc("components/DutySmsStatusPanel.vue");
+  const { descriptor } = parse(source, { filename: "DutySmsStatusPanel.vue" });
+  const script = compileScript(descriptor, { id: "DutySmsStatusPanel.vue", inlineTemplate: true });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (name === "vue") return Vue;
+    if (name === "../api/duty-sms.api") return api;
+    if (name === "../api/error-message") return errorMessage;
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+function collectText(node: TestNode): string {
+  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(" ");
+}
+
+function findNodes(node: TestNode, predicate: (item: TestNode) => boolean): TestNode[] {
+  const hits = predicate(node) ? [node] : [];
+  for (const child of node.children) hits.push(...findNodes(child, predicate));
+  return hits;
+}
+
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信卡片防重叠回归守卫", () => {
+  it("SiteFilingFooter 编译后的 scoped CSS 不得污染裸 .admin-shell 选择器", () => {
+    const source = readSrc("components/SiteFilingFooter.vue");
+    const { descriptor } = parse(source, { filename: "SiteFilingFooter.vue" });
+    const scopedBlock = descriptor.styles.find((block) => block.scoped);
+    expect(scopedBlock).toBeDefined();
+
+    const compiled = compileStyle({
+      source: scopedBlock!.content,
+      filename: "SiteFilingFooter.vue",
+      id: "data-v-site-filing-test",
+      scoped: true
+    });
+    expect(compiled.errors).toEqual([]);
+    expect(compiled.code).toContain(".admin-shell .site-filing-footer");
+    expect(compiled.code).toContain(".admin-shell .site-filing-links");
+    expect(compiled.code).toContain(".admin-shell .site-filing-icon");
+    // 禁止被截断成直接作用于 .admin-shell 的全局规则（会锁定外壳 height: 16px 导致侧栏滚动裁切）
+    expect(compiled.code).not.toMatch(/(?:^|\}|\s)\.admin-shell\s*\{/);
+  });
+
+  it("body 使用 overflow-x: clip 避免干扰侧栏与顶栏的 sticky 吸顶", () => {
+    const responsive = readSrc("app/responsive-layout.css");
+    expect(responsive).toMatch(/body\s*\{[^}]*overflow-x:\s*clip;/s);
+    expect(responsive).not.toMatch(/body\s*\{[^}]*overflow-x:\s*hidden;/s);
+  });
+
+  it("ApprovalDocumentDownload 使用蓝框白底按钮并附带下载图标，且在 ApprovalProgressPanel 顶部与短信催办并排展示", () => {
+    const download = readSrc("components/approval/ApprovalDocumentDownload.vue");
+    expect(download).toContain('theme="primary"');
+    expect(download).toContain('variant="outline"');
+    expect(download).toContain('name="download"');
+
+    const panel = readSrc("components/ApprovalProgressPanel.vue");
+    const headerMatch = panel.match(/<header class="approval-progress__flow-head">([\s\S]*?)<\/header>/);
+    expect(headerMatch).not.toBeNull();
+    expect(headerMatch![1]).toContain("approval-progress__flow-actions");
+    expect(headerMatch![1]).toContain("<ApprovalDocumentDownload");
+    expect(headerMatch![1]).toContain("短信催办");
+    // 不再保留流程图底部通栏拉伸容器
+    expect(panel).not.toContain("approval-progress__document");
+  });
+
+  it("并签审批卡片中状态标签禁止换行，待办短信面板仅异常时展示且独占整行不与待审批重叠", () => {
+    const panel = readSrc("components/ApprovalProgressPanel.vue");
+    expect(panel).toMatch(/\.approval-progress__node-status\s*\{[^}]*white-space:\s*nowrap;/s);
+    expect(panel).toMatch(
+      /\.approval-progress__nodes--parallel\s*>\s*li\s*>\s*small,\s*\.approval-progress__nodes--parallel\s*>\s*li\s*>\s*:deep\(\.duty-sms-status\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;/s
+    );
+    expect(panel).toMatch(
+      /\.approval-progress__map--row\s+\.approval-progress__nodes--parallel\s*>\s*li\s*\{[^}]*align-content:\s*start;/s
+    );
+    expect(panel).toContain("only-on-error");
+
+    const smsPanel = readSrc("components/DutySmsStatusPanel.vue");
+    expect(smsPanel).toContain("onlyOnError?: boolean");
+    expect(smsPanel).toContain('status === "failed" || status === "unknown"');
+  });
+
+  it("DutySmsStatusPanel 开启 onlyOnError 时正常状态不显示，发送失败时展示并在重发成功后保留反馈", async () => {
+    const fetchDutySms = vi.fn<unknown[], Promise<DutySmsStatus | null>>();
+    const retryDutySms = vi.fn<unknown[], Promise<DutySmsStatus>>();
+    const Panel = compileDutySmsPanel({ fetchDutySms, retryDutySms });
+    const ButtonStub = defineComponent({
+      name: "TButton",
+      props: { disabled: Boolean, loading: Boolean },
+      emits: ["click"],
+      setup(_props, { slots, emit }) {
+        return () => h("button", { onClick: () => emit("click") }, slots.default?.());
+      }
+    });
+
+    // 1. 正常已受理（accepted）不渲染
+    fetchDutySms.mockResolvedValueOnce({ attemptId: "a1", status: "accepted", canRetry: false });
+    const acceptedRoot = makeNode("root");
+    const acceptedApp = testRenderer.createApp(Panel, {
+      domain: "expense-claim-approvals",
+      businessId: "claim-1",
+      expectedApprovalInstanceId: "inst-1",
+      dutyKey: "4",
+      label: "董事长/总经理待办短信",
+      onlyOnError: true
+    });
+    acceptedApp.component("TButton", ButtonStub);
+    acceptedApp.mount(acceptedRoot);
+    await flush();
+    expect(findNodes(acceptedRoot, (item) => item.tag === "section")).toHaveLength(0);
+    acceptedApp.unmount();
+
+    // 2. 发送失败（failed）渲染，点击重新发送变为 accepted 后继续保留结果反馈
+    fetchDutySms.mockResolvedValueOnce({ attemptId: "a2", status: "failed", canRetry: true });
+    retryDutySms.mockResolvedValueOnce({ attemptId: "a3", status: "accepted", canRetry: false });
+    const failedRoot = makeNode("root");
+    const failedApp = testRenderer.createApp(Panel, {
+      domain: "expense-claim-approvals",
+      businessId: "claim-1",
+      expectedApprovalInstanceId: "inst-1",
+      dutyKey: "4",
+      label: "董事长/总经理待办短信",
+      onlyOnError: true
+    });
+    failedApp.component("TButton", ButtonStub);
+    failedApp.mount(failedRoot);
+    await flush();
+    expect(findNodes(failedRoot, (item) => item.tag === "section")).toHaveLength(1);
+    expect(collectText(failedRoot)).toContain("发送失败");
+
+    const retryButton = findNodes(failedRoot, (item) => item.tag === "button" && collectText(item).includes("重新发送"))[0];
+    expect(retryButton).toBeDefined();
+    (retryButton.props.onClick as () => void)();
+    await flush();
+    expect(retryDutySms).toHaveBeenCalledTimes(1);
+    expect(findNodes(failedRoot, (item) => item.tag === "section")).toHaveLength(1);
+    expect(collectText(failedRoot)).toContain("供应商已受理，送达待确认");
+    failedApp.unmount();
+  });
+});
