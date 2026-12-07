@@ -19,6 +19,7 @@ const ALL_ROLES = [
   "finance_staff",
   "finance_director",
   "comprehensive_director",
+  "material_director",
   "project_manager",
   "deputy_general_manager",
   "general_manager",

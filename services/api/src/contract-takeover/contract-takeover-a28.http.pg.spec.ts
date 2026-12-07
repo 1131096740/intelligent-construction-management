@@ -12,7 +12,7 @@ import { createApiValidationPipe } from "../validation/api-validation";
 
 const enabled = process.env.RUN_CONTRACT_TAKEOVER_A28_PG16 === "1";
 const roles = ["contract_staff", "finance_staff", "finance_director", "contract_director"] as const;
-const paymentReviewRoles = ["comprehensive_director", "project_manager", "chairman", "general_manager"] as const;
+const paymentReviewRoles = ["material_director", "comprehensive_director", "project_manager", "chairman", "general_manager"] as const;
 const openingProof = process.env.JG_HISTORICAL_ACCEPTANCE_SCENARIO === "a29-opening";
 const unknownExcessProof = process.env.JG_HISTORICAL_ACCEPTANCE_SCENARIO === "a28-unknown-overpay";
 type OpeningCheckpoint = "ACTORS_READY" | "OPENING_REGISTERED" | "FINANCE_CONFIRMED" | "TAKEOVER_ACTIVATED" |
@@ -259,7 +259,7 @@ describe("A28 历史合同接管真实 HTTP 与 PostgreSQL 16", () => {
       lastApproval = approval.body;
       approvedDuties.push(actor);
     }
-    expect(approvedDuties).toEqual(["comprehensive_director", "project_manager", "finance_director", "contract_director", "chairman"]);
+    expect(approvedDuties).toEqual(["material_director", "project_manager", "finance_director", "contract_director", "chairman"]);
     expect(lastApproval).toMatchObject({
       status: "approved_pending_payment", approvedAmountCents: "1000",
       businessEntrySnapshot: { values: { approvedAmountYuan: "10.00" } }
