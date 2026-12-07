@@ -34,13 +34,15 @@ const visible = computed(() => {
   return revealed.value || isAbnormal(notice.value.status);
 });
 
+watch(notice, (next, previous) => {
+  if (!next) revealed.value = false;
+  else if (isAbnormal(next.status) || (previous && isAbnormal(previous.status))) revealed.value = true;
+});
+
 async function refresh() {
   const request = ++generation;
   const next = await fetchDutySms(props.domain, props.businessId, props.dutyKey, props.expectedApprovalInstanceId).catch(() => null);
-  if (request === generation) {
-    notice.value = next;
-    if (next && isAbnormal(next.status)) revealed.value = true;
-  }
+  if (request === generation) notice.value = next;
 }
 
 async function retry() {
@@ -50,10 +52,7 @@ async function retry() {
   message.value = "";
   try {
     const next = await retryDutySms(props.domain, props.businessId, notice.value.attemptId, props.expectedApprovalInstanceId, props.dutyKey);
-    if (request === generation) {
-      notice.value = next;
-      revealed.value = true;
-    }
+    if (request === generation) notice.value = next;
   } catch (error) {
     if (request === generation) message.value = formatUnknownApiError(error, "重试申请未能确认，请刷新状态");
   } finally {
@@ -63,7 +62,6 @@ async function retry() {
 
 watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, props.dutyKey], () => {
   notice.value = null;
-  revealed.value = false;
   message.value = "";
   void refresh();
 }, { immediate: true });
