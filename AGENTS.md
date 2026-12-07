@@ -1,15 +1,12 @@
 # AGENTS.md
 
-## 开发执行规则（2026-12-03）
+## 单人 + AI 极简安全维护模式（2026-12-07 生效）
 
-- 默认使用 `pstack:poteto-mode`。按[开发规程](docs/agents/development-loop.md#日常开发与排障)执行单代理、短里程碑和环境排障熔断。单代理和熔断与适用的 pstack 规则冲突时，以 pstack 为准。用户对当前任务明确设定的范围和停止条件仍优先。
-- 在已授权的开发范围内，功能分支默认允许小步本地提交。推送、合并、发布及生产操作沿用原授权。提交只纳入本次任务的改动，保留用户和其他任务的已有改动。
-- 业务和迁移复用仓库原有 CI 镜像、分组及入口。测试基建变更须先说明阻塞原因和改动成本，等用户确认。验证覆盖实际业务与生产风险，最终验收仍绑定定稿 SHA。
-- `PROGRESS.md` 只保留一个当前条目，整份不超过 30 行。历史和验收回执归档到 `docs/progress/`。修改 `AGENTS.md` 或 `docs/agents/` 时，将规则单独提交，并按[同步规程](docs/agents/development-loop.md#状态与证据)同步到未合并的活跃分支。
-
-## 当前开发授权
-
-- 开发与隔离验证遵循 [开发规程](docs/agents/development-loop.md)。#382 已获 2026-11-13 持续隔离开发授权，普通失败可诊断、修复和重新验证；生产、真实数据及真实云服务写入仍另行确认。旧单次目录、令牌和失败回执保留，不复用。
+- **协作方式**：本项目由单一业务所有者（非程序员）与 AI 助手（Antigravity 等）共同维护。对外沟通一律使用通俗中文，不要求用户记命令；所有技术检查、测试、建分支、提 PR 与排障由 AI 完成。
+- **单目录优先**：日常开发默认只在主目录 `/Users/leoyang/Projects/建工智管` 拉轻量功能分支推进；并行任务如确需临时 worktree，PR 合并后必须立即删除临时目录与已合分支，不再长期囤积旧分支/旧副本。
+- **生产写入强确认**：任何对腾讯云生产服务器（`jgzg-prod`）、生产数据库、腾讯云 COS 私有桶的**写入、重启、迁移、发布或回滚**操作，必须先向所有者用大白话说明改动范围、风险与回滚点，获明确确认后才执行；只读体检与日志排查可在获授权后直接执行。日常运维与应急入口见 [单人极简运维手册](docs/runbooks/solo-maintenance.md)。
+- **小步提交与复用 CI**：功能分支允许小步本地提交；推送、合并 PR 与正式发布遵循所有者确认。业务和迁移复用仓库现有 CI 与测试入口；同一环境故障连续两次失败或单目标排障超 1 小时即停止，汇报首因和可选方案等用户拍板（细节见[开发规程](docs/agents/development-loop.md#日常开发与排障)）。
+- **进度卡精简**：`PROGRESS.md` 只保留一个当前条目，整份不超过 30 行；历史和验收回执归档到 `docs/progress/`。修改 `AGENTS.md` 或 `docs/agents/` 时单独提交。
 
 ## Project Truth
 
@@ -46,12 +43,10 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 
 ## Current Phase
 
-- The project is in production operation and post-go-live governance under a documented `Conditional Go` decision.
+- The project is in stable production operation (360-migration baseline live on `jgzg-prod`, see `PROGRESS.md`).
 - The accepted rollback scope is same-host isolated deploy -> rollback -> redeploy. Whole-host failure and cross-host takeover remain known residual risks, not completed evidence.
-- Do not expand new major modules unless `PROGRESS.md` says the real trial run is blocked by them.
-- The project-operating-ledger and unified-entry scope in `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md` is an explicitly approved product re-scope for planning; it is not by itself authorization to implement, migrate data, clear data, commit, deploy, or write production state.
-- Current priority: production observation, real business sign-off, historical contract takeover, contract master sign-off, draft lifecycle cleanup, and removal of obsolete development/worktree state.
-- Mini-program runtime retirement is approved but not yet implemented. Mobile and desktop target the same responsive Web system; OCR, full OA, invoicing, attendance, HR, safety, and large dashboards stay out of current P0 unless explicitly re-scoped.
+- Current priority: real business observation, usability & UI/UX polish, targeted bug fixes, and low-friction safe operations under the solo-maintainer workflow.
+- Mobile and desktop target the same responsive Web system; OCR, full OA, attendance, HR, safety, and large dashboards stay out of scope unless explicitly requested by the owner.
 
 ## Architecture Decisions
 
@@ -93,6 +88,7 @@ Use real business positions, not old generic roles:
 
 - `chairman`
 - `general_manager`
+- `deputy_general_manager`
 - `project_manager`
 - `contract_director`
 - `contract_staff`
@@ -153,7 +149,7 @@ Use real business positions, not old generic roles:
 
 - 项目实时进度以 `PROGRESS.md` 为唯一登记入口；状态结论仍必须与代码、Schema、迁移、测试、Git/部署和生产只读证据交叉核验。
 - 交付状态变化时，按开发规程更新 `PROGRESS.md`。
-- 接手开发（CodeX 或 Claude）第一件事：先读 `PROGRESS.md`。
+- 接手开发或运维（Antigravity 或其他 AI 助手）第一件事：先读 `PROGRESS.md`，涉及生产巡检或发布再读 `docs/runbooks/solo-maintenance.md`。
 
 ## Agent skills
 

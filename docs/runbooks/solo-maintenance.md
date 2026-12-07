@@ -1,0 +1,52 @@
+# 建工智管 · 单人极简安全运维手册
+
+> 适用对象：单一业务所有者（非程序员）+ AI 助手（Antigravity）。
+> 原则：**日常维护做减法，资金/数据/生产安全守底线**。本手册不存放任何密钥、密码或私钥。
+
+## 1. 生产资产总览（腾讯云）
+
+| 资产 | 标识 / 位置 | 说明 |
+| --- | --- | --- |
+| 生产服务器 | SSH 别名 `jgzg-prod`（腾讯云轻量应用服务器） | Ubuntu + PostgreSQL 16 + NestJS API + Nginx |
+| 域名与证书 | `jgzg.site` / `www.jgzg.site` | Let's Encrypt 证书，由 `certbot.timer` 自动续期 |
+| 核心服务 | `jiangkong-api`、`nginx`、`postgresql` | 均为 systemd 托管服务 |
+| 应用运行目录 | `/srv/jiangkong/apps/api`、`/srv/jiangkong/apps/web-admin/dist` | 每次上线前保留 `.rollback-<日期>-pre-<sha>/` 回滚快照 |
+| 业务附件 COS 桶 | `jiangkong-prod-files-1438687719`（`ap-chengdu`） | 私有桶，凭据位于服务器 `/etc/jiangkong/api.env` |
+| 异机备份 COS 桶 | `jiangkong-prod-db-backups-1438687719`（`ap-chengdu`） | 私有桶，凭据位于服务器 `/etc/jiangkong/db-backup*.env` |
+
+所有者平时在腾讯云控制台只需关注 3 个账单/续费项：**轻量服务器续费、域名续费、COS 桶账单**；证书续期、每日备份与异机上传均自动执行。
+
+## 2. 自动守护与备份机制
+
+- **02:30 每日全量本机快照**：生成于 `/srv/backups/jiangkong/`（`db-*.sql.gz` + `files-*.tar.gz`）。
+- **03:00 每日数据库异机备份 + 每月 1 日 03:30 月备**：由 `/etc/cron.d/jiangkong-offsite-db-backup` 执行，导出全库并上传至成都 COS 备份桶。
+- **每 15 分钟备份核验**：`jiangkong-db-backup-monitor.timer` 自动核验当日异机备份有效。
+- **每 5 分钟健康检查**：`jiangkong-healthcheck.timer` 调用 `/usr/local/bin/jiangkong-healthcheck`，核验 API 健康接口、systemd 状态、磁盘占用（< 85%）与近 15 分钟告警日志。
+
+## 3. 常见场景与安全边界
+
+### 场景 A：日常只读体检（零风险）
+获用户授权后，AI 通过 `ssh jgzg-prod` 只读检查以下 5 项并汇总成通俗结论：
+1. `uptime`、`free -h`、`df -h`（负载、内存、磁盘，重点看磁盘是否超过 70%）；
+2. `systemctl is-active jiangkong-api nginx postgresql` 与 `/usr/local/bin/jiangkong-healthcheck`；
+3. `journalctl -u jiangkong-db-backup-monitor.service -n 5 --no-pager`（确认当日 03:00 异机备份有效）；
+4. `systemctl is-active jiangkong-healthcheck.timer jiangkong-db-backup-monitor.timer certbot.timer`；
+5. 核对证书到期日与最近报错日志（`journalctl -u jiangkong-api -p warning -n 20`）。
+
+### 场景 B：按风险分档开发（告别一刀切）
+开发前运行 `pnpm verify:verification-tier:local`，按自动计算的档位执行检查，PR 正文必须写明 `验证分档: T1|T2|T3`：
+- **T3（纯文档 / 样式 / 静态资源）**：引用与清单检查 +（Web 可见改动加 `check:ui`），直接走 GitHub 极速 CI。
+- **T2（普通前端页面 / 一般业务交互，不碰钱与数据库表结构）**：定向单测 + 受影响包 `typecheck` / `lint` / `check:ui` + GitHub CI 全绿。
+- **T1（资金 / 结算 / 合同 / 审批 / 权限 / 审计 / 归档 / Prisma 迁移与 SQL）**：完整后端回归 + 隔离 PostgreSQL 16 验证 + 上线前备份与回滚预案，不可降档。
+
+### 场景 C：正式发布与应急回滚（必须先获所有者确认）
+- **发布前**：确认候选已合并 `main` 且 GitHub CI 全绿；若含数据库迁移，先在隔离副本演练升级并确认运行角色权限；上线前务必先执行备份并保存 `.rollback-<日期>-pre-<sha>/` 旧运行目录。
+- **发布后**：立即核验三大服务 `active`、`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`、`GET /health` 正常、关键未鉴权路由返回 `401`，随后更新 `PROGRESS.md`。
+- **应急回滚**：
+  - 仅应用层故障且无不可逆新表写入：经所有者确认后，停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务。
+  - 涉及数据异常或破坏性写入：立即停止写入口，使用部署前快照整库恢复，严禁手工篡改 `_prisma_migrations`。
+
+## 4. 本地仓库卫生规范
+
+- 默认只在 `/Users/leoyang/Projects/建工智管` 单目录开发；PR 合并回 `main` 后，及时 `git checkout main && git pull` 并删除已合并本地分支。
+- 如确需并行任务而建临时 worktree，合并后第一时间 `git worktree remove` 并 `git worktree prune`，避免再次积累大量冗余目录与分支。
