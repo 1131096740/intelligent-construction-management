@@ -8,6 +8,7 @@ import {
   paymentApplicationPreviewRowClassName,
   paymentFilterFields,
   paymentCreateSourceOptions,
+  resolveDefaultDirectPaymentStage,
   paymentLedgerColumns,
   paymentRules,
   paymentPaginationBlockReason,
@@ -124,12 +125,11 @@ describe("payment ledger page configuration", () => {
     ]);
   });
 
-  it("prioritizes contract-level payment creation while keeping compatibility sources", () => {
+  it("exposes direct-agreement and settlement payment sources without contract_advance", () => {
     expect(paymentCreateSourceOptions).toEqual([
-      { value: "contract_due", label: "合同累计结算付款" },
-      { value: "settlement", label: "单张结算付款" },
+      { value: "contract_due", label: "按合同付款约定直接付款" },
       { value: "signed_settlement", label: "已签结算最近确认一期" },
-      { value: "contract_advance", label: "合同预付款" }
+      { value: "settlement", label: "单张结算付款" }
     ]);
   });
 
@@ -254,7 +254,59 @@ describe("payment ledger page configuration", () => {
     expect(canShowContractPaymentApplicationPreview("contract_advance", preview, "contract-version-1", "contract-version-1")).toBe(false);
   });
 
-  it("闭合展示通用合同与所选冻结阶段的可付款关系", () => {
+  it("silently resolves the default direct-payment stage for legacy generic contracts", () => {
+    const disabledStage = {
+      paymentTermsStageId: "stage-disabled",
+      paymentTermsVersionId: "terms-1",
+      name: "未到期",
+      stageType: "progress",
+      basis: "contract_amount",
+      triggerAnchor: "contract_effective",
+      triggerEvent: "合同生效",
+      dueDays: 30,
+      requiresInvoice: true,
+      allowsInstallments: true,
+      payableCents: "0",
+      occupiedCents: "0",
+      maxRequestableCents: "0",
+      disabledReason: "尚未到期"
+    };
+    const enabledStage = {
+      paymentTermsStageId: "stage-1",
+      paymentTermsVersionId: "terms-1",
+      name: "验收款",
+      stageType: "progress",
+      basis: "contract_amount",
+      triggerAnchor: "contract_effective",
+      triggerEvent: "合同生效",
+      dueDays: 0,
+      requiresInvoice: true,
+      allowsInstallments: true,
+      payableCents: "70000000",
+      occupiedCents: "10000000",
+      maxRequestableCents: "60000000",
+      disabledReason: null
+    };
+
+    expect(
+      resolveDefaultDirectPaymentStage(
+        contractPaymentApplicationPreview({
+          paymentMode: "generic_contract_stage",
+          availableStages: [disabledStage, enabledStage]
+        })
+      )
+    ).toEqual(enabledStage);
+    expect(
+      resolveDefaultDirectPaymentStage(
+        contractPaymentApplicationPreview({
+          paymentMode: "text_agreement",
+          availableStages: [enabledStage]
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("展示历史通用合同直付的合同级可付款关系而不暴露付款阶段术语", () => {
     const preview = contractPaymentApplicationPreview({
       paymentMode: "generic_contract_stage",
       genericContractCapacity: {
@@ -284,8 +336,6 @@ describe("payment ledger page configuration", () => {
       { label: "合同金额", value: "¥1,000,000.00" },
       { label: "合同累计占用", value: "¥400,000.00" },
       { label: "合同剩余额度", value: "¥600,000.00" },
-      { label: "阶段约定额度", value: "¥700,000.00" },
-      { label: "本阶段已占用", value: "¥100,000.00" },
       { label: "本次最多可申请", value: "¥600,000.00" }
     ]);
   });

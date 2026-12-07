@@ -2649,6 +2649,7 @@ describe("PaymentReadService", () => {
       capacity: { maxRequestableCents: null, duePayableCents: null, actualPaidCents: "20000" },
       directPaymentSummary: { cumulativeApprovedCents: "35000", cumulativePaidCents: "20000" }
     });
+    expect(prisma.paymentTermsStage.findMany).not.toHaveBeenCalled();
   });
 
   it("returns unlimited direct-payment cumulative risk without inventing a contract cap", async () => {

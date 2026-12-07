@@ -1913,7 +1913,7 @@ export class PaymentReadService {
       projectProxyPayments,
       settlementContractVersions
     ] = await Promise.all([
-      paymentTermsVersionIds.length
+      !textAgreement && paymentTermsVersionIds.length
         ? this.prisma.paymentTermsStage.findMany({
             where: {
               paymentTermsVersionId: { in: paymentTermsVersionIds },

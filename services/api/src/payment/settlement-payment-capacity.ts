@@ -314,6 +314,11 @@ export function calculateSettlementPaymentCapacityBigInt(input: {
   };
 }
 
+/**
+ * @deprecated Issue #458 Stage 2 — legacy multi-stage contract-due capacity alias.
+ * Retained for historical replay, proxy-payment capacity, and regression tests;
+ * active payment creation uses `signed_settlement` and `text_agreement_v1`.
+ */
 export function calculateContractDuePaymentCapacity(input: {
   asOf: Date;
   settlements: readonly ContractDueSettlement[];
@@ -462,6 +467,11 @@ export function calculateContractDuePaymentCapacityBigInt(input: {
   };
 }
 
+/**
+ * @deprecated Issue #458 Stage 2 — legacy multi-stage payment application preview.
+ * Retained for historical replay and execution-allocation compatibility;
+ * active direct-payment preview uses `text_agreement_v1` without stage selection.
+ */
 export function buildContractPaymentApplicationPreview(input: {
   asOf: Date;
   contractEffectiveAt?: Date | null;
@@ -698,6 +708,10 @@ export function buildContractPaymentApplicationPreview(input: {
   };
 }
 
+/**
+ * @deprecated Issue #458 Stage 2 — legacy stage-based execution allocation.
+ * Retained for historical `PaymentRequest` / `PaymentExecutionAllocation` replay.
+ */
 export function allocateContractDuePaymentExecution(input: {
   amountCents: bigint;
   sections: readonly ContractPaymentApplicationSection[];
@@ -779,6 +793,11 @@ export function allocateContractDuePaymentExecution(input: {
   return allocations;
 }
 
+/**
+ * @deprecated Issue #458 Stage 2 — legacy `contract_advance` stage capacity engine.
+ * New `contract_advance` creation UI is retired; retained strictly for historical
+ * replay and legacy regression coverage.
+ */
 export function calculateContractAdvancePaymentCapacity(input: {
   asOf: Date;
   contractAmountCents: bigint;
