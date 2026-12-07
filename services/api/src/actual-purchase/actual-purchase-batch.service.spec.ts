@@ -68,7 +68,7 @@ it("allows comprehensive_staff to record an actual purchase batch for an approve
   const audit = { record: jest.fn() };
   const createdRow = {
     id: "batch-gp-1",
-    kind: "general_procurement",
+    kind: "general",
     procurementId: "gp-1",
     procurementVersionId: null,
     projectId: "project-1",
@@ -111,7 +111,7 @@ it("allows comprehensive_staff to record an actual purchase batch for an approve
   const service = new ActualPurchaseBatchService(prisma as never, audit as never, {} as never, {} as never);
 
   const res = await service.create("comp-staff-1", {
-    kind: "general_procurement",
+    kind: "general",
     procurementId: "gp-1",
     supplierName: "办公用品供应商",
     totalAmountCents: "12000",
@@ -119,6 +119,6 @@ it("allows comprehensive_staff to record an actual purchase batch for an approve
     lines: [{ materialName: "A4打印纸", amountCents: "12000" }]
   });
 
-  expect(res).toMatchObject({ id: "batch-gp-1", kind: "general_procurement", status: "recorded" });
+  expect(res).toMatchObject({ id: "batch-gp-1", kind: "general", status: "recorded" });
   expect(audit.record).toHaveBeenCalledTimes(1);
 });
