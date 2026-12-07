@@ -188,12 +188,6 @@ const FUND_EXECUTION_APPROVAL_NODES = [
     approvedRoleKeys: []
   },
   {
-    name: "副总经理",
-    mode: "any",
-    roleKeys: ["deputy_general_manager"],
-    approvedRoleKeys: []
-  },
-  {
     name: "董事长/总经理",
     mode: "any",
     roleKeys: ["chairman", "general_manager"],

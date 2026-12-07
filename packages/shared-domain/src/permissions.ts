@@ -179,7 +179,7 @@ export const FINAL_APPROVAL_ROLES: readonly RoleKey[] = [
  */
 export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> = {
   "fund_account.balance.review": ["finance_director"],
-  "fund_account.principal_return.review": ["comprehensive_director", "project_manager", "finance_director", "deputy_general_manager", "general_manager", "chairman"],
+  "fund_account.principal_return.review": ["comprehensive_director", "project_manager", "finance_director", "general_manager", "chairman"],
   "business_party.create": ["comprehensive_director", "comprehensive_staff", "chairman"],
   "contract.create": ["contract_staff", "contract_director"],
   "contract.draft.delete": ["contract_staff", "contract_director"],
@@ -380,6 +380,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
   ],
   "payment.approve": [
     "comprehensive_director",
+    "material_director",
     "project_manager",
     "contract_director",
     "finance_director",

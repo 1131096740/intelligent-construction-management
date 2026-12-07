@@ -6,6 +6,7 @@ import { resolveApprovalReviewIdentity } from "./approval-review-identity";
 import { confirmApprovalSelfReview } from "./approval-self-review";
 import { assertProjectApprovalNodesConfigured } from "./project-approval-configuration";
 import { ordinaryPaymentParallelNodes, paymentParallelRoundEvidence } from "../payment/ordinary-payment-parallel";
+import { paymentApprovalNodesForContract } from "../payment/payment-request-submission";
 import { batchPaymentApprovalNodes } from "../spot-procurement/spot-procurement-approval-nodes";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 
@@ -215,17 +216,41 @@ describe("Issue #452 — deputy_general_manager independent parallel approval no
       })
     };
 
-    const nodes = batchPaymentApprovalNodes();
-    expect(nodes.map((node) => node.roleKeys)).toEqual([
+    const batchNodes = batchPaymentApprovalNodes();
+    expect(batchNodes.map((node) => node.roleKeys)).toEqual([
       ["comprehensive_director"],
       ["project_manager"],
       ["finance_director"],
+      ["chairman", "general_manager"]
+    ]);
+
+    const contractPaymentNodes = paymentApprovalNodesForContract("labor_subcontract");
+    expect(contractPaymentNodes.map((node) => node.roleKeys)).toEqual([
+      ["comprehensive_director"],
+      ["project_manager"],
+      ["finance_director"],
+      ["contract_director"],
       ["deputy_general_manager"],
       ["chairman", "general_manager"]
     ]);
 
+    const materialPaymentNodes = paymentApprovalNodesForContract("material_purchase");
+    expect(materialPaymentNodes.map((node) => node.roleKeys)).toEqual([
+      ["material_director"],
+      ["project_manager"],
+      ["finance_director"],
+      ["contract_director"],
+      ["deputy_general_manager"],
+      ["chairman", "general_manager"]
+    ]);
+    expect(paymentApprovalNodesForContract("equipment_rental").map((node) => node.roleKeys)).toEqual(
+      materialPaymentNodes.map((node) => node.roleKeys)
+    );
+    expect(canPerform("payment.approve", ["material_director"])).toBe(true);
+    expect(ACTION_REQUIRED_ROLES["fund_account.principal_return.review"]).not.toContain("deputy_general_manager");
+
     await expect(
-      assertProjectApprovalNodesConfigured(tx as never, "project-1", nodes, "applicant-1")
+      assertProjectApprovalNodesConfigured(tx as never, "project-1", contractPaymentNodes, "applicant-1")
     ).rejects.toEqual(
       new BadRequestException("副总经理缺少当前有效审批人，请先完成该项目的组织配置")
     );

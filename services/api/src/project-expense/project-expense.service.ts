@@ -193,7 +193,6 @@ const PROJECT_EXPENSE_APPROVAL_NODES = [
   },
   { name: "综合部", mode: "any", roleKeys: ["comprehensive_director"] },
   { name: "财务部", mode: "any", roleKeys: ["finance_director"] },
-  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -201,7 +200,6 @@ const REIMBURSEMENT_APPROVAL_NODES = [
   { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
   { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
-  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -216,7 +214,6 @@ const SPOT_PURCHASE_APPROVAL_NODES = [
   { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
   { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
   { name: "财务总监", mode: "any", roleKeys: ["finance_director"] },
-  { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
   { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
 ] satisfies ProjectExpenseApprovalNode[];
 
@@ -2698,7 +2695,7 @@ export class ProjectExpenseService {
 
     return definitions.map((definition) => {
       const permitsApplicantSelfReview = definition.roleKeys.every(
-        (role) => role === "chairman" || role === "general_manager" || role === "deputy_general_manager"
+        (role) => role === "chairman" || role === "general_manager"
       );
       const rawCandidatesByRole = Object.fromEntries(
         definition.roleKeys.map((role) => [

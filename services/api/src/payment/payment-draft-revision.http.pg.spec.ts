@@ -46,7 +46,7 @@ run.each(["contract_advance", "contract_due", "settlement", "signed_settlement"]
       { projectId: project.id, userId: applicant, positionKey: "contract_staff" },
       { projectId: project.id, userId: reviewer, positionKey: "project_manager" }
     ] });
-    for (const role of ["comprehensive_director", "finance_director", "contract_director", "deputy_general_manager", "chairman"]) {
+    for (const role of ["comprehensive_director", "material_director", "finance_director", "contract_director", "deputy_general_manager", "chairman"]) {
       const position = await prisma.position.upsert({ where: { key: role }, create: { key: role, name: role }, update: {} });
       await prisma.userPosition.create({ data: { userId: reviewer, positionId: position.id } });
     }

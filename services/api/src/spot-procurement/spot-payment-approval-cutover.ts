@@ -74,8 +74,19 @@ export function planSpotPaymentApprovalCutover({
   currentNodeIndex: number;
   actionLogs: readonly ApprovalEvidenceAction[];
 }): SpotPaymentApprovalCutoverPlan {
-  const expected = paymentApprovalNodes();
-  if (!Array.isArray(frozenNodes) || frozenNodes.length !== expected.length ||
+  const current = paymentApprovalNodes();
+  const expectedVariants = [
+    current,
+    [
+      ...current.slice(0, 3),
+      { name: "副总经理", mode: "any" as const, roleKeys: ["deputy_general_manager" as const] },
+      current[3]
+    ]
+  ];
+  const expected = Array.isArray(frozenNodes)
+    ? expectedVariants.find((variant) => variant.length === frozenNodes.length)
+    : undefined;
+  if (!Array.isArray(frozenNodes) || !expected ||
       hasVersionedApprovalNodes(frozenNodes)) {
     return blocked("unsupported_frozen_nodes");
   }

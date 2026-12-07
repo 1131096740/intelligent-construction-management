@@ -40,7 +40,7 @@ let detailTrigger: HTMLElement | null = null;
 const entryDescription = computed(() =>
   entry.value?.description ?? "为真实无合同项目支出登记费用并申请标准项目付款，不补造合同或结算。"
 );
-const dutyText = computed(() => entry.value?.approvalDutyLabels.join("、") ?? "综合部主管、项目经理、财务主管、副总经理、董事长/总经理");
+const dutyText = computed(() => entry.value?.approvalDutyLabels.join("、") ?? "综合部主管、项目经理、财务主管、董事长/总经理");
 
 const paymentAmounts = computed(() => {
   const capacity = detail.value?.paymentCapacity;

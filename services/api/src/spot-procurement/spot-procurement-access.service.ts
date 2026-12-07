@@ -541,6 +541,13 @@ export class SpotProcurementAccessService {
         allowedIds.add(payment.id);
       }
     }
+    if (globalRoleKeys.includes("deputy_general_manager")) {
+      for (const payment of validPayments) {
+        if (payment.status !== "draft") {
+          allowedIds.add(payment.id);
+        }
+      }
+    }
     const actorFinalRoles = globalRoleKeys.filter((roleKey) => FINAL_OR_ROLES.has(roleKey));
     if (actorFinalRoles.length) {
       for (const approval of latestApprovalByBusinessId.values()) {

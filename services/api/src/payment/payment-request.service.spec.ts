@@ -4206,7 +4206,8 @@ name: "签批人甲",
         status: "in_progress",
         currentNodeIndex: 0,
         frozenNodes: [
-          ...paymentApprovalNodes.slice(0, 4),
+          { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
+          ...paymentApprovalNodes.slice(1, 4),
           { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
           paymentApprovalNodes[4]
         ],

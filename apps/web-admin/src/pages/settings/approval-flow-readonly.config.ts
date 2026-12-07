@@ -161,59 +161,39 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     ]
   },
   {
-    id: "settlement_material_mechanical",
-    title: "结算审批（材料/机械）",
-    businessType: "结算",
+    id: "payment_material_mechanical",
+    title: "合同付款审批（材料采购/机械租赁）",
+    businessType: "付款",
     status: "readonly",
     nodes: [
-      { name: "物资员", mode: "any", roleKeys: ["material_staff"] },
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
-      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] }
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "材料、机械结算由合同员从已生效合同版本发起",
-      "所属项目物资员由合同员选择并在提交时冻结具体人员",
-      "过程结算与最终结算使用完全相同的审批路线",
-      "结算成本控制节点由合同部主管单独审批",
-      "结算审批不经过董事长/总经理"
-    ]
-  },
-  {
-    id: "settlement_labor_professional",
-    title: "结算审批（劳务/专业分包）",
-    businessType: "结算",
-    status: "readonly",
-    nodes: [
-      { name: "工长/施工员", mode: "any", roleKeys: ["engineering_foreman", "engineering_tech"] },
-      { name: "项目总工", mode: "any", roleKeys: ["engineering_director"] },
-      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
-      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
-      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] }
-    ],
-    guardrails: [
-      "劳务/专业分包结算先经工程现场角色复核",
-      "同项目任意施工员、工长或项目总工可发起；发起人选择同项目工长或施工员复核，项目总工按所属项目唯一确定",
-      "过程结算与最终结算使用完全相同的审批路线",
-      "结算成本控制节点由合同部主管单独审批",
-      "结算审批不经过董事长/总经理"
+      "材料采购与机械租赁合同付款由物资部主管替代综合部主管审批",
+      "付款审批通过只进入已批待付，不代表实际付款",
+      "董事长/总经理为或签终审节点"
     ]
   },
   {
     id: "payment",
-    title: "付款审批",
+    title: "合同付款审批（劳务/专业分包/通用合同）",
     businessType: "付款",
     status: "readonly",
     nodes: [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "合同部主管", mode: "any", roleKeys: ["contract_director"] },
       { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "付款申请可来自有效结算、合同预付款或历史期初结算",
+      "付款申请可来自已签结算、合同预付款或合同约定付款",
       "付款审批通过只进入已批待付，不代表实际付款",
       "董事长/总经理为或签终审节点"
     ]
@@ -232,6 +212,23 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       "任何启用角色均可为本人发起申请",
       "董事长/总经理为或签终审，任一人审批通过即可",
       "审批通过后由综合部归档，归档后才能请款"
+    ]
+  },
+  {
+    id: "general_procurement_payment",
+    title: "综合采购付款审批",
+    businessType: "综合采购",
+    status: "readonly",
+    nodes: [
+      { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
+      { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
+      { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
+      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
+      { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
+    ],
+    guardrails: [
+      "综合采购归档后的请款保留副总经理审批节点",
+      "有项目单据按所属项目确定项目经理，董事长/总经理为或签终审"
     ]
   },
   {
@@ -258,46 +255,43 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
       { name: "物资部主管", mode: "any", roleKeys: ["material_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "物资部主管为首级审批人",
+      "物资部主管为首级审批人，不经过副总经理",
       "董事长/总经理为或签终审，审批通过后进入已批待付"
     ]
   },
   {
     id: "expense_claim_project",
-    title: "费用申请及综合采购付款审批（有项目）",
+    title: "费用报销/借款/零星费用审批（有项目）",
     businessType: "费用申请",
     status: "readonly",
     nodes: [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "项目经理", mode: "any", roleKeys: ["project_manager"] },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "适用于费用报销、借款、申请备用金、零星费用和综合采购付款",
+      "适用于费用报销、借款、申请备用金和零星费用，不经过副总经理",
       "费用报销允许任何启用角色为本人发起；代办仍按原权限",
       "按单据所属项目确定项目经理，董事长/总经理或签"
     ]
   },
   {
     id: "expense_claim_no_project",
-    title: "费用申请审批（无项目）",
+    title: "费用报销/借款审批（无项目）",
     businessType: "费用申请",
     status: "readonly",
     nodes: [
       { name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"] },
       { name: "事实证明人", mode: "any", roleKeys: ["employee"], participantLabel: "申请时选定的有效用户" },
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "无项目费用由申请时选定的事实证明人复核",
+      "无项目费用由申请时选定的事实证明人复核，不经过副总经理",
       "事实证明人为选定的有效用户，不限定其必须具有员工岗位",
       "综合部主管节点保留，董事长/总经理为或签终审"
     ]
@@ -310,12 +304,11 @@ export const approvalFlowRules: ApprovalFlowRule[] = [
     mechanismLabel: "并签审批",
     nodes: [
       { name: "财务主管", mode: "any", roleKeys: ["finance_director"] },
-      { name: "副总经理", mode: "any", roleKeys: ["deputy_general_manager"] },
       { name: "董事长/总经理", mode: "any", roleKeys: ["chairman", "general_manager"] }
     ],
     guardrails: [
-      "财务主管、副总经理、董事长/总经理三方独立并签，不限签批顺序，全部通过后方可确认入账",
-      "副总经理为独立岗位并签节点，不并入董事长/总经理或签节点",
+      "财务主管、董事长/总经理两方独立并签，不限签批顺序，全部通过后方可确认入账",
+      "副总经理保留查看权，不参与资金执行案件审批",
       "董事长/总经理为或签节点，任一人签批即可完成该职责"
     ]
   }

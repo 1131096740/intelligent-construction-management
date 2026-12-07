@@ -228,10 +228,10 @@ describe("资金办理统一录入真实 HTTP 与 PostgreSQL 16", () => {
       approvedRoleKey: "finance_director",
       metadata: { selfReview: true, selfReviewReason }
     });
-    await request(reviewPath, "POST", approve, deputyGeneralManagerToken);
+    await request<CaseBody>(path, "GET", undefined, deputyGeneralManagerToken);
     await request(reviewPath, "POST", approve, generalManagerToken);
     await verifyApprovedPdf({ db, baseUrl, token: reviewerToken, password: accountPassword,
-      businessType: "fund_execution_case", businessId: created.caseId, roles: ["finance_director", "deputy_general_manager", "general_manager"], label: "资金执行-退回重提三方并签" });
+      businessType: "fund_execution_case", businessId: created.caseId, roles: ["finance_director", "general_manager"], label: "资金执行-退回重提两方并签" });
   }, 60_000);
 
   (enabled && process.env.RUN_POL115_BROWSER === "1" ? it : it.skip)("桌面和手机从真实详情回读冻结提交记录", async () => {

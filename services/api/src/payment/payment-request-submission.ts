@@ -90,7 +90,45 @@ type NormalizedCreatePaymentRequest = Omit<CreatePaymentRequestDto, "requestedAm
 
 type PaymentRevision = { draft: PaymentRequest; previousRoundId: string; parallel: boolean };
 
-const PAYMENT_APPROVAL_NODES = [
+const MATERIAL_MECHANICAL_PAYMENT_CONTRACT_TYPES = new Set([
+  "material_purchase",
+  "equipment_rental"
+]);
+
+const MATERIAL_MECHANICAL_PAYMENT_APPROVAL_NODES = [
+  {
+    name: "物资部主管",
+    mode: "any",
+    roleKeys: ["material_director"]
+  },
+  {
+    name: "项目经理",
+    mode: "any",
+    roleKeys: ["project_manager"]
+  },
+  {
+    name: "财务",
+    mode: "any",
+    roleKeys: ["finance_director"]
+  },
+  {
+    name: "合同部主管",
+    mode: "any",
+    roleKeys: ["contract_director"]
+  },
+  {
+    name: "副总经理",
+    mode: "any",
+    roleKeys: ["deputy_general_manager"]
+  },
+  {
+    name: "董事长/总经理",
+    mode: "any",
+    roleKeys: ["chairman", "general_manager"]
+  }
+] satisfies PaymentApprovalNode[];
+
+const GENERAL_PAYMENT_APPROVAL_NODES = [
   {
     name: "综合部主管",
     mode: "any",
@@ -122,6 +160,14 @@ const PAYMENT_APPROVAL_NODES = [
     roleKeys: ["chairman", "general_manager"]
   }
 ] satisfies PaymentApprovalNode[];
+
+export function paymentApprovalNodesForContract(
+  contractTypeKey?: string | null
+) {
+  return MATERIAL_MECHANICAL_PAYMENT_CONTRACT_TYPES.has(contractTypeKey ?? "")
+    ? MATERIAL_MECHANICAL_PAYMENT_APPROVAL_NODES
+    : GENERAL_PAYMENT_APPROVAL_NODES;
+}
 
 const PROJECT_CASH_POOL_PAYMENT_STATUSES = [
   "approval_pending",
@@ -369,7 +415,14 @@ async function finishPaymentSubmission(
   tx: Prisma.TransactionClient, payment: PaymentRequest, applicantUserId?: string, revision?: PaymentRevision
 ) {
   if (!applicantUserId) return payment;
-  await assertProjectApprovalNodesConfigured(tx, payment.projectId, PAYMENT_APPROVAL_NODES, applicantUserId);
+  const contract = typeof tx.contract?.findUnique === "function"
+    ? await tx.contract.findUnique({
+        where: { id: payment.contractId },
+        select: { contractTypeKey: true }
+      })
+    : null;
+  const approvalNodes = paymentApprovalNodesForContract(contract?.contractTypeKey);
+  await assertProjectApprovalNodesConfigured(tx, payment.projectId, approvalNodes, applicantUserId);
   const round = await tx.approvalInstance.create({
     data: {
       flowType: "payment.approve",
@@ -377,7 +430,9 @@ async function finishPaymentSubmission(
       businessId: payment.id,
       status: "in_progress",
       currentNodeIndex: 0,
-      frozenNodes: (revision?.parallel ? ordinaryPaymentParallelNodes(PAYMENT_APPROVAL_NODES) : PAYMENT_APPROVAL_NODES) as unknown as Prisma.InputJsonValue,
+      frozenNodes: (revision?.parallel
+        ? ordinaryPaymentParallelNodes(approvalNodes.map((node) => ({ ...node })))
+        : approvalNodes) as unknown as Prisma.InputJsonValue,
       applicantUserId
     }
   });
