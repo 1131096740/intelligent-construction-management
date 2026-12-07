@@ -509,6 +509,7 @@ model UserPosition {
   createdAt  DateTime @default(now())
 
   @@unique([userId, positionId, projectId])
+  @@index([projectId, userId])
 }
 
 model Project {
@@ -967,6 +968,7 @@ model OperatingFact {
   @@index([adjustsFactId])
   @@index([affiliateAssignmentId])
   @@index([historicalTakeoverBatchId])
+  @@index([projectId, status, id])
 }
 
 model OperatingImpactEntry {
@@ -2589,6 +2591,7 @@ model ProjectMember {
   createdAt   DateTime @default(now())
 
   @@unique([projectId, userId, positionKey])
+  @@index([userId, projectId])
 }
 
 // 项目花名册归属仅控制人员归属与项目可见性，不授予任何项目业务岗位。
@@ -2628,6 +2631,8 @@ model Contract {
 
   @@index([businessScenarioId])
   @@index([scenarioTemplateMappingId])
+  @@index([projectId, voidedAt])
+  @@index([ownerUserId, voidedAt, updatedAt])
 }
 
 model ContractVersion {
@@ -3191,6 +3196,7 @@ model PaymentTermsVersion {
   updatedAt         DateTime @updatedAt
 
   @@unique([contractId, versionNo])
+  @@index([contractVersionId])
 }
 
 model PaymentTermsStage {
@@ -3216,6 +3222,7 @@ model PaymentTermsStage {
   paymentRequests               PaymentRequest[] @relation("PaymentRequestFrozenStage")
 
   @@unique([id, paymentTermsVersionId], map: "PaymentTermsStage_id_paymentTermsVersionId_key")
+  @@index([paymentTermsVersionId])
 }
 
 model ContractArchiveFile {
@@ -3244,6 +3251,7 @@ model ContractArchiveFile {
   // V2-only uniqueness and Version/R/T composite FKs live in migration 204.
 
   @@unique([id, contractVersionId])
+  @@index([contractVersionId, status])
 }
 
 model ContractArchiveEvidenceFile {
@@ -3463,6 +3471,8 @@ model Settlement {
   @@index([settlementTemplateVersionId])
   @@index([contractId, status])
   @@index([contractId, periodEnd])
+  @@index([projectId, status, updatedAt])
+  @@index([contractVersionId])
 }
 
 model SignedContractSettlement {
@@ -3775,6 +3785,9 @@ model PaymentRequest {
   @@index([paymentTermsStageId], map: "PaymentRequest_paymentTermsStageId_idx")
   @@index([signedSettlementId], map: "PaymentRequest_signedSettlementId_idx")
   @@index([status, updatedAt])
+  @@index([projectId, status])
+  @@index([contractVersionId])
+  @@index([settlementId])
 }
 
 model PaymentRequestAgreementSnapshot {
@@ -6256,6 +6269,9 @@ model ApprovalInstance {
   updatedAt                  DateTime                 @updatedAt
 
   @@unique([id, businessId])
+  @@index([businessType, businessId, createdAt])
+  @@index([status, businessType, updatedAt])
+  @@index([applicantUserId, status, updatedAt])
 }
 
 model ApprovalActionLog {
@@ -6271,6 +6287,9 @@ model ApprovalActionLog {
   signatureVersionIdSnapshot String?
   representedUserId          String?
   createdAt                  DateTime @default(now())
+
+  @@index([approvalInstanceId, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 model ApprovalDelegation {
@@ -6324,6 +6343,9 @@ model ArchiveRecord {
   fileId          String
   departmentScope String
   createdAt       DateTime @default(now())
+
+  @@index([businessType, businessId, departmentScope])
+  @@index([fileId])
 }
 
 model PdfDocument {
@@ -6334,6 +6356,9 @@ model PdfDocument {
   templateKey        String
   approvalInstanceId String?  @unique
   createdAt          DateTime @default(now())
+
+  @@index([businessType, businessId, templateKey, createdAt])
+  @@index([fileId])
 }
 
 model ApprovalFormGenerationClaim {
@@ -6361,6 +6386,10 @@ model AuditLog {
   userAgent    String?
   metadata     Json?
   createdAt    DateTime @default(now())
+
+  @@index([businessType, businessId, action, createdAt])
+  @@index([businessType, action, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 model ContractBusinessTemplate {
