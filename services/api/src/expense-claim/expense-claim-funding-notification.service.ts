@@ -203,7 +203,7 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
       if (round?.id !== instanceId || round.applicantUserId !== recipientId ||
           round.status !== (claim.status === "draft" ? "returned" : "rejected")) return null;
       const user = await tx.user.findUnique({ where: { id: recipientId }, select: { phone: true, isActive: true } });
-      return user?.isActive ? { phone: user.phone ?? "" } : null;
+      return user?.isActive ? { phone: user.phone ?? "", smsRoute: { domain: "expense", kind: "rejected" } } : null;
     }
     if (typeof nodeIndex !== "number" || !Number.isInteger(nodeIndex)) return null;
     if (!claim || !supportsExpenseParallelApproval(claim) || claim.voidedAt ||

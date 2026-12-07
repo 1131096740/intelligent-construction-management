@@ -6,6 +6,7 @@ import {
 } from "./audit-duty-notification-delivery";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
+import { resolveSmsDomainFromBusinessType } from "./approval-sms-template-routing";
 
 const kind = "approval_transition_duty_notification";
 
@@ -94,8 +95,17 @@ export class ApprovalTransitionNotificationService implements OnModuleInit, OnMo
     const data = intent.metadata as Prisma.JsonObject | null;
     if (!intent.businessId || typeof data?.recipientId !== "string" ||
         (data.duty !== "correction" && typeof data.duty !== "number")) return null;
-    const duties = await this.progress.transitionSmsDuties(tx, intent.businessId, data.duty === "correction");
+    const correction = data.duty === "correction";
+    const duties = await this.progress.transitionSmsDuties(tx, intent.businessId, correction);
     const user = duties.find(row => row.duty === data.duty)?.recipients.find(row => row.id === data.recipientId);
-    return user ? { phone: user.phone ?? "" } : null;
+    if (!user) return null;
+    const round = await tx.approvalInstance.findUnique({ where: { id: intent.businessId }, select: { businessType: true } });
+    return {
+      phone: user.phone ?? "",
+      smsRoute: {
+        domain: resolveSmsDomainFromBusinessType(round?.businessType),
+        kind: correction ? ("rejected" as const) : ("duty" as const)
+      }
+    };
   }
 }

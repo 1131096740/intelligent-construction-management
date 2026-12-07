@@ -1,5 +1,6 @@
 import { ConflictException } from "@nestjs/common";
 import type { ApprovalDutySmsIntent } from "./approval-duty-sms-intent";
+import type { ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { Prisma, type AuditLog, type PrismaClient } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { ApprovalSmsService } from "./approval-sms.service";
@@ -8,8 +9,8 @@ export function auditDutyNoticeId(kind: string, ...identity: string[]) {
   return createHash("sha256").update(JSON.stringify([kind, ...identity])).digest("hex");
 }
 
-export type AuditDutySmsMessage = { phone: string; intent: ApprovalDutySmsIntent };
-export type DutyDispatchMessage = AuditDutySmsMessage | { phone: string; intent?: never };
+export type AuditDutySmsMessage = { phone: string; intent: ApprovalDutySmsIntent; smsRoute?: ApprovalSmsRoute };
+export type DutyDispatchMessage = AuditDutySmsMessage | { phone: string; intent?: never; smsRoute?: ApprovalSmsRoute };
 type PrepareNoticeAudit = (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) => Promise<void>;
 
 export async function dispatchAuditDutyNotices(
@@ -52,8 +53,16 @@ export async function dispatchAuditDutyNotices(
       return (await record(tx, claimId, "dispatch_claimed")).count === 1 ? current : null;
     });
     if (!message) continue;
-    const result = await (message.intent ? sms.sendDutyIntent(message.phone, message.intent) : sms.send(message.phone))
-      .catch(() => ({ status: "unknown" as const }));
+    const result = await (
+      message.intent
+        ? sms.sendDutyIntent(
+            message.phone,
+            message.smsRoute && !message.intent.smsRoute ? { ...message.intent, smsRoute: message.smsRoute } : message.intent
+          )
+        : message.smsRoute && typeof sms.sendForRoute === "function"
+          ? sms.sendForRoute(message.phone, message.smsRoute)
+          : sms.send(message.phone)
+    ).catch(() => ({ status: "unknown" as const }));
     if (prepareAudit) {
       await prisma.$transaction(tx => record(tx, terminalId, result.status));
     } else {

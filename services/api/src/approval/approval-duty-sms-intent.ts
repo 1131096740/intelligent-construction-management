@@ -1,3 +1,5 @@
+import type { ApprovalSmsRoute } from "./approval-sms-template-routing";
+
 export interface ApprovalDutySmsIntent {
   businessLabel: string;
   dutyName: string;
@@ -10,6 +12,7 @@ export interface ApprovalDutySmsIntent {
   totalText?: string;
   details?: string[];
   targetPath: string;
+  smsRoute?: ApprovalSmsRoute;
 }
 
 const dutyRoutes = {

@@ -1,4 +1,11 @@
 import type { ApprovalDutySmsIntent } from "./approval-duty-sms-intent";
+import {
+  inferSmsRouteFromDutyIntent,
+  inferSmsRouteFromLegacyLabel,
+  resolveGenericApprovalSmsTemplateId,
+  resolveTencentSmsTemplateId,
+  type ApprovalSmsRoute
+} from "./approval-sms-template-routing";
 import { Injectable } from "@nestjs/common";
 import { createHash, createHmac } from "node:crypto";
 
@@ -11,9 +18,7 @@ export type SmsOutcome = { status: "accepted" | "failed" | "unknown"; message: s
 @Injectable()
 export class ApprovalSmsService {
   private genericTemplateId() {
-    const id = process.env.APPROVAL_SMS_GENERIC_TEMPLATE_ID?.trim();
-    if (!id || id === process.env.APPROVAL_SMS_TEMPLATE_ID?.trim() || id === process.env.APPROVAL_SMS_RICH_TEMPLATE_ID?.trim()) return null;
-    return id;
+    return resolveGenericApprovalSmsTemplateId(process.env);
   }
 
   available() {
@@ -23,16 +28,24 @@ export class ApprovalSmsService {
     ].every(key => Boolean(process.env[key]?.trim()));
   }
 
+  async sendForRoute(phone: string, route: ApprovalSmsRoute): Promise<SmsOutcome> {
+    if (!this.available()) return { status: "failed", message: "短信服务尚未启用或通用待办模板尚未配置" };
+    const templateId = resolveTencentSmsTemplateId(route, process.env);
+    if (!templateId) return { status: "failed", message: "短信服务尚未启用或通用待办模板尚未配置" };
+    return this.sendTemplate(phone, templateId);
+  }
+
+  async sendOverdue(phone: string): Promise<SmsOutcome> {
+    return this.sendForRoute(phone, { domain: "generic", kind: "overdue" });
+  }
+
   async sendDutyIntent(phone: string, intent: ApprovalDutySmsIntent): Promise<SmsOutcome> {
-    void intent;
-    return this.send(phone);
+    return this.sendForRoute(phone, inferSmsRouteFromDutyIntent(intent));
   }
 
   async send(phone: string, ...legacy: [businessLabel?: string, nodeName?: string, businessCode?: string]): Promise<SmsOutcome> {
-    void legacy;
-    const templateId = this.genericTemplateId();
-    if (!templateId || !this.available()) return { status: "failed", message: "短信服务尚未启用或通用待办模板尚未配置" };
-    return this.sendTemplate(phone, templateId);
+    const [businessLabel, nodeName] = legacy;
+    return this.sendForRoute(phone, inferSmsRouteFromLegacyLabel(businessLabel, nodeName));
   }
 
   private async sendTemplate(phone: string, templateId: string): Promise<SmsOutcome> {
