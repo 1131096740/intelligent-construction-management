@@ -120,7 +120,10 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     }
     return normalized;
   };
-  const rawTypeKey = source.contractTypeKey === "generic_contract" ? "generic" : source.contractTypeKey;
+  const rawTypeKey =
+    source.contractTypeKey === "generic_contract" || source.contractTypeKey === "other"
+      ? "generic"
+      : source.contractTypeKey;
   const contractTypeKey: ContractHtmlTemplateKey = isContractHtmlTemplateKey(rawTypeKey)
     ? rawTypeKey
     : fallback?.contractTypeKey ?? "generic";
@@ -201,7 +204,7 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
   const legacy = normalizeSimpleForm({
     contractName: draft.contractName ?? contract.name, contractNo: contract.code ?? contract.temporaryCode,
     contractTypeKey: version.changeType === "original"
-      ? (persistedTypeKey === "generic_contract" ? "generic" : persistedTypeKey)
+      ? (persistedTypeKey === "generic_contract" || persistedTypeKey === "other" ? "generic" : persistedTypeKey)
       : "change_supplement",
     contractRelationship: version.signingSubjectType === "affiliate" || basics.relationship === "outside" ? "affiliate"
       : basics.relationship === "inside" ? "in_ledger" : basics.relationship,

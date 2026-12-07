@@ -1023,8 +1023,8 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(billRow?.unitPrice?.toString()).toBe("12.3456");
     expect(billRow?.pricingFactStatus).toBe("confirmed");
 
-    // C. 通用合同（generic_contract）直付期初已付只记 historicalPaidCents，不建 historical_advance 余额账户
-    const createdGeneric = await api<{ takeover: { id: string } }>(
+    // C. 通用合同（收敛为 contractTypeKey='other' + 0 PaymentTermsStage）直付期初与 text_agreement_v1 直付贯通
+    const createdGeneric = await api<{ takeover: { id: string; contractId: string; contractVersionId: string } }>(
       "contract_staff",
       "/contract-takeovers/simple",
       "POST",
@@ -1040,12 +1040,15 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
           amountYuan: 10000,
           taxRatePercent: "6",
           invoiceType: "vat_general",
-          signDate: "2025-07-01"
+          signDate: "2025-07-01",
+          paymentTermsText: "按服务验收确认后 15 日内直付"
         }
       }
     );
     expect(createdGeneric.status).toBe(201);
     const genId = createdGeneric.body.takeover.id;
+    const genContractId = createdGeneric.body.takeover.contractId;
+    const genContractVersionId = createdGeneric.body.takeover.contractVersionId;
     const genScanForm = new FormData();
     genScanForm.append("file", new Blob([await makeSamplePdfBytes(`GEN-${suffix}`)], { type: "application/pdf" }), `gen-${suffix}.pdf`);
     expect(
@@ -1069,5 +1072,106 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(genRow.historicalPaidCents).toBe(400000n);
     expect(genRow.historicalAdvancePaidCents).toBe(0n);
     expect(await prisma.contractTakeoverBalanceAccount.count({ where: { takeoverId: genId } })).toBe(0);
+
+    // Stage 1B (#458): verify contractTypeKey='other', 0 PaymentTermsStage rows, and all jg_guard_payment_text_agreement_v1 predicates.
+    const genContract = await prisma.contract.findUniqueOrThrow({ where: { id: genContractId } });
+    const genVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: genContractVersionId } });
+    const genTerms = await prisma.paymentTermsVersion.findUniqueOrThrow({ where: { id: genRow.paymentTermsVersionId } });
+    expect(genContract.contractTypeKey).toBe("other");
+    expect(genContract.voidedAt).toBeNull();
+    expect(genVersion).toMatchObject({
+      numericProtocolVersion: 2,
+      status: "effective",
+      signingSubjectType: "our_company",
+      settlementMode: "direct_payment"
+    });
+    expect(genVersion.effectiveAt).toBeTruthy();
+    expect(genVersion.settlementModeConfirmedAt).toBeTruthy();
+    expect(genVersion.settlementModeConfirmedByUserId).toBeTruthy();
+    expect(genTerms).toMatchObject({
+      status: "effective",
+      originalText: "按服务验收确认后 15 日内直付"
+    });
+    expect(
+      await prisma.paymentTermsStage.count({ where: { paymentTermsVersionId: genTerms.id } })
+    ).toBe(0);
+
+    // 付款创建选项识别为 text_agreement 直付（canApplyContractDirectPayment = true）
+    const genPayOpts = await api<
+      Array<{
+        contractId: string;
+        canCreatePayment: boolean;
+        canApplyContractDirectPayment?: boolean;
+        paymentUnavailableReason: string | null;
+      }>
+    >("contract_staff", `/contracts/payment-create-options?projectId=${projectId}`);
+    expect(genPayOpts.status).toBe(200);
+    expect(genPayOpts.body.find(item => item.contractId === genContractId)).toMatchObject({
+      contractId: genContractId,
+      canCreatePayment: true,
+      canApplyContractDirectPayment: true,
+      paymentUnavailableReason: null
+    });
+
+    // 合同付款预览走 text_agreement（经 PG jg_read_text_payment_agreement_v1），可用额度 = 10000 - 4000 = 6000 元
+    const genPreview = await api<{
+      paymentMode: string;
+      availableStages: unknown[];
+      textAgreement?: { paymentTermsVersionId: string; agreementText: string; fingerprint: string };
+      genericContractCapacity: { contractAmountCents: string; contractOccupiedCents: string; contractRemainingCents: string };
+    }>("contract_staff", `/payments/contract-application?contractVersionId=${encodeURIComponent(genContractVersionId)}`);
+    expect(genPreview.status).toBe(200);
+    expect(genPreview.body.paymentMode).toBe("text_agreement");
+    expect(genPreview.body.availableStages).toEqual([]);
+    expect(genPreview.body.textAgreement).toMatchObject({
+      paymentTermsVersionId: genTerms.id,
+      agreementText: "按服务验收确认后 15 日内直付"
+    });
+    expect(genPreview.body.genericContractCapacity).toMatchObject({
+      contractAmountCents: "1000000",
+      contractOccupiedCents: "400000",
+      contractRemainingCents: "600000"
+    });
+
+    // 经 POST /payments 发起 text_agreement_v1 合同直接付款（3000 元 <= 6000 元），并拦截超额申请（3500 元 > 剩余 3000 元）
+    const genPaymentCreate = await api<{
+      id: string;
+      contractId: string;
+      contractDueBasis: string | null;
+      paymentTermsStageId: string | null;
+      settlementId: string | null;
+      requestedAmountCents: string;
+    }>("contract_staff", "/payments", "POST", {
+      sourceType: "contract_due",
+      contractVersionId: genContractVersionId,
+      paymentTermsVersionId: genTerms.id,
+      expectedAgreementFingerprint: genPreview.body.textAgreement!.fingerprint,
+      paymentMatter: "阶段验收直付款",
+      amountCalculationExplanation: "按合同总价 10000 元扣除期初已付 4000 元后本次申请 3000 元",
+      code: `FK-GEN-${suffix}`,
+      requestedAmountCents: "300000"
+    });
+    if (genPaymentCreate.status !== 201) {
+      throw new Error(`text_agreement_v1 POST /payments failed: ${genPaymentCreate.status} ${JSON.stringify(genPaymentCreate.body)}`);
+    }
+    expect(genPaymentCreate.body).toMatchObject({
+      contractId: genContractId,
+      contractDueBasis: "text_agreement_v1",
+      paymentTermsStageId: null,
+      settlementId: null,
+      requestedAmountCents: "300000"
+    });
+
+    const genOverLimit = await api("contract_staff", "/payments", "POST", {
+      sourceType: "contract_due",
+      contractVersionId: genContractVersionId,
+      paymentTermsVersionId: genTerms.id,
+      expectedAgreementFingerprint: genPreview.body.textAgreement!.fingerprint,
+      paymentMatter: "超额直付拦截验证",
+      amountCalculationExplanation: "验证剩余额度上限",
+      code: `FK-GEN-OVER-${suffix}`,
+      requestedAmountCents: "350000"
+    });
+    expect(genOverLimit.status).toBe(400);
   }, 60_000);
 });

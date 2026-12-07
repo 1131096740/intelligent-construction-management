@@ -881,7 +881,7 @@ const currentStatus = computed<SimpleTakeoverStatus>(() => snapshot.value?.takeo
 const editable = computed(() => (snapshot.value ? snapshot.value.canEdit : canCreate.value));
 const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview));
 const canReview = computed(() => Boolean(snapshot.value?.canReview));
-const isGenericContract = computed(() => (form.value.contractTypeKey as string) === "generic" || (form.value.contractTypeKey as string) === "generic_contract");
+const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));
 const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
 const hasCore = computed(() => Boolean(
   projectId.value &&
@@ -929,7 +929,7 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
 }
 
 function contractTypeLabel(key: string | null | undefined) {
-  if (key === "generic_contract" || key === "generic") return "通用合同";
+  if (key === "generic_contract" || key === "generic" || key === "other") return "通用合同";
   if (key === "professional_subcontract") return "专业分包";
   return contractTypeOptions.find(item => item.value === key)?.label ?? key ?? "—";
 }
@@ -1102,7 +1102,7 @@ watch(notionBill, bill => {
 
 watch(() => form.value.contractTypeKey, nextType => {
   if (!editable.value) return;
-  if ((nextType as string) === "generic" || (nextType as string) === "generic_contract") {
+  if (["generic", "generic_contract", "other"].includes(nextType as string)) {
     historicalSettledYuan.value = 0;
   }
 });

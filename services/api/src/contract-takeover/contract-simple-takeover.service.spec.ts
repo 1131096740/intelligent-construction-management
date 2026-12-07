@@ -28,12 +28,15 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(() => normalizeNonNegativeYuan("abc", "历史已付金额")).toThrow("历史已付金额必须为大于或等于 0 的数字");
   });
 
-  it("maps contract type keys bidirectionally, keeps professional_subcontract, and rejects change_supplement", () => {
-    expect(toPersistedTakeoverContractTypeKey("generic")).toBe("generic_contract");
+  it("maps contract type keys bidirectionally, converges generic to other, keeps legacy generic_contract readable, and rejects change_supplement", () => {
+    expect(toPersistedTakeoverContractTypeKey("generic")).toBe("other");
+    expect(toPersistedTakeoverContractTypeKey("generic_contract")).toBe("other");
+    expect(toPersistedTakeoverContractTypeKey("other")).toBe("other");
     expect(toPersistedTakeoverContractTypeKey("material_purchase")).toBe("material_purchase");
     expect(toPersistedTakeoverContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
     expect(() => toPersistedTakeoverContractTypeKey("change_supplement")).toThrow("变更补充协议");
     expect(toSimpleFormContractTypeKey("generic_contract")).toBe("generic");
+    expect(toSimpleFormContractTypeKey("other")).toBe("generic");
     expect(toSimpleFormContractTypeKey("equipment_rental")).toBe("equipment_rental");
     expect(toSimpleFormContractTypeKey("professional_subcontract")).toBe("professional_subcontract");
   });
@@ -721,17 +724,26 @@ describe("ContractSimpleTakeoverService unit tests", () => {
 
     expect(txGenericOk.settlement.create).not.toHaveBeenCalled();
     expect(txGenericOk.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
-    // generic_contract keeps its single contract_amount stage while PG jg_guard_payment_text_agreement_v1 only admits 'other'.
-    expect(txGenericOk.paymentTermsStage.create).toHaveBeenCalledTimes(1);
-    expect(txGenericOk.paymentTermsStage.create).toHaveBeenCalledWith(
+    // Stage 1B (#458): generic takeover converges to contractTypeKey="other" with ZERO PaymentTermsStage rows.
+    expect(txGenericOk.contract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ contractTypeKey: "other" })
+      })
+    );
+    expect(txGenericOk.contractVersion.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          basis: "contract_amount",
-          triggerAnchor: "contract_effective",
-          ratioBps: 10000
+          numericProtocolVersion: 2,
+          settlementMode: "direct_payment"
         })
       })
     );
+    expect(txGenericOk.paymentTermsVersion.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "effective" })
+      })
+    );
+    expect(txGenericOk.paymentTermsStage.create).not.toHaveBeenCalled();
     expect(txGenericOk.contractTakeover.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
