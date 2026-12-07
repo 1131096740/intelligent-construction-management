@@ -1,11 +1,12 @@
 # 建工智管当前状态
 
-## 2026-12-07 生产上线 `5cb42196b`（356 迁移基线全量生效）
+## 2026-12-07 `main` 推进至 359 迁移基线（`#459` 全 3 阶段与 `#359` 并签已合入，待发布窗口）
 
-- **线上版本**：`5cb42196bcad932888993471f2bf0ccef8fd9019`（`main`，合入 PR #448 全站飞书/Arco UI、PR #455/#456 副总经理并联审批与进销存 SSO、PR #460 极简三步新合同/历史合同接管重构与 39 项深度审计修复及极速 CI、PR #461 P0 浏览器冒烟同步）。
-- **托管 CI 验证**：`main` 推送全量 CI（Run `47663483110`）13/13 全绿；354 停服基线 `c61c3b53a` 全量矩阵 CI（Run `47654206680`）57/57 全绿。
-- **生产数据库状态**：`jgzg-prod` 已于 `2026-12-04 00:49` 完成 197→354 升级，本次于 `2026-12-07 00:00:31+08` 增量应用 `#355`（`20261206000000_contract_rich_html_pdf_archive_v1`）与 `#356`（`20261206200000_contract_invoice_type_none`），`_prisma_migrations` 现为 **356 条**（0 回滚/失败）。
-- **备份与回滚点**：部署前执行 `jiangkong-backup` 生成快照 `20261206-234858`；旧前后端运行目录保留在 `/srv/jiangkong/apps/.rollback-20261207-pre-5cb42196b/`。
-- **上线验收**：`jiangkong-api` / `nginx` / `postgresql` 均为 `active`，`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`，`GET /health` 返回 `{"status":"ok","service":"jiangkong-api"}`，新路由 `/contract-takeovers/simple` 未鉴权正确返回 `401`。
-- **历史记录与已知说明**：2026-12-06 及之前的历史进度归档至 [2026-12-06-archive-pre-356-progress.md](docs/progress/2026-12-06-archive-pre-356-progress.md)；`ci-full-matrix.yml` 历史 354 封口夹具尚未升至 356（日常 PR/main 走极速变更感知 CI 13/13 覆盖）。
-- **下一步**：线上业务观察与真实使用反馈收集；如发现体验或业务问题，直接从最新 `main` 拉分支修复并走极速 PR 发布。
+- **当前线上版本（未变更）**：`jgzg-prod` 仍运行 `5cb42196bcad932888993471f2bf0ccef8fd9019`（`_prisma_migrations` = **356**，备份快照 `20261206-234858`，回执归档见 [2026-12-07-prod-5cb42196b-356.md](docs/progress/2026-12-07-prod-5cb42196b-356.md)）；本轮无生产部署或生产库写入。
+- **`main` 最新基线**：`7d55ab53f365930dd424746bbeba282138bfa404`（`_prisma_migrations` = **359**），已合入 PR `#462`（`#357` 副总经理岗位 + `#358` 未提交草稿受控删除）、`#464`（`#457`/`#459` 阶段 1 写入口退场 410）、`#465`/`#468`/`#467`/`#470`（`#459` 合同补充协议统一收敛全 3 阶段）、`#466`（审批留存单 PDF 预览与水印下载）、`#469`（`#359` 资金执行三方独立并签）。
+- **托管 CI 与清单状态**：`main`（`7d55ab53f`）Run `47740409574` 全部 3 组 PG16 实库门禁、质量门禁与 6 组单元分片全绿；因 `#470` 引起的 4 个发布清单行号偏移已在本 PR 同步并通过 `pnpm inspect:release-manifests`。
+- **预发/生产升级清单**：[2026-12-07-rollout-checklist-356-to-359.md](docs/progress/2026-12-07-rollout-checklist-356-to-359.md)（含 `#358` 4 个受控删草稿函数在非 owner 运行角色下的最小 `EXECUTE` 授权核查项；不构成生产执行授权）。
+- **活跃并行与下一步**：
+  1. 合并本清单同步与进度 PR 后确认 `main` 全量 CI 13/13 全绿并最终验收 `#459`；
+  2. 并行推进 `#458` 阶段 1（`PaymentTermsStage` 去 100% 占位与停写，分支 `feat/458-stage1-payment-terms-stage-cleanup`）；
+  3. 待你确认窗口后，按核对清单推进 `356 → 359` 预发演练与生产升级；更早历史见 [2026-12-06-archive-pre-356-progress.md](docs/progress/2026-12-06-archive-pre-356-progress.md)。

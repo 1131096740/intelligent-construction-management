@@ -17,7 +17,7 @@
     "totalVueFileCount": 246,
     "parsedVueFileCount": 246,
     "reachableProductionModuleCount": 375,
-    "templateEventDirectiveCount": 1289,
+    "templateEventDirectiveCount": 1291,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 382,
     "candidateProductionMutationConsumerCount": 382,
@@ -3970,7 +3970,7 @@
         "event": "call",
         "handler": "createDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 18,
+        "sourceLine": 19,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4105,7 +4105,7 @@
         "event": "call",
         "handler": "saveDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 27,
+        "sourceLine": 28,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4238,7 +4238,7 @@
         "event": "call",
         "handler": "generateInitialBodyWithCapability",
         "kind": "background_call",
-        "sourceLine": 36,
+        "sourceLine": 37,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4437,7 +4437,7 @@
         "event": "call",
         "handler": "exportBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 72,
+        "sourceLine": 73,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -4504,7 +4504,7 @@
         "event": "call",
         "handler": "importBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 63,
+        "sourceLine": 64,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4571,7 +4571,7 @@
         "event": "call",
         "handler": "deleteFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 54,
+        "sourceLine": 55,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4638,7 +4638,7 @@
         "event": "call",
         "handler": "uploadFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 45,
+        "sourceLine": 46,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7667,7 +7667,7 @@
         "event": "call",
         "handler": "submitWithCapability",
         "kind": "background_call",
-        "sourceLine": 83,
+        "sourceLine": 84,
         "sourceColumn": 0
       },
       "semantic": "business_write",
