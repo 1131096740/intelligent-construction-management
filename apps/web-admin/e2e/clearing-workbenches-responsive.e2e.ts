@@ -186,17 +186,17 @@ for (const workflow of [
   });
 }
 
-test("发票保留登记、分配和仅在授权时可执行的追加入口", async ({ page }) => {
+test("历史全局发票记录页保持只读展示且不再提供已停用的写入口", async ({ page }) => {
   test.setTimeout(45_000);
   await login(page);
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     await page.goto("/全局发票与清分分配");
-    await expect(page.getByRole("heading", { name: "全局发票与清分分配" })).toBeVisible();
-    await expect(page.getByLabel("发票类型", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "追加全局发票" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "追加清分分配" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "追加红字" })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "历史全局发票记录" })).toBeVisible();
+    await expect(page.getByText("旧版全局发票登记与清分分配写入口已停用")).toBeVisible();
+    await expect(page.getByRole("button", { name: "追加全局发票" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "追加清分分配" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "追加红字" })).toHaveCount(0);
     await checkFrame(page, "invoice");
   }
 });
@@ -220,44 +220,22 @@ test("更正入口显示授权动作，修改查询立即移除旧单动作", as
   }
 });
 
-test("已授权的发票分配使用所选清分版本和发票修订号提交一次", async ({ page }) => {
+test("历史全局发票记录页仅只读展示历史发票明细，不触发已退场分配写入接口", async ({ page }) => {
   await login(page);
-  const confirmed = {
-    ...version,
-    id: "confirmed-version-correct",
-    amountCents: "450000",
-    confirmation: { confirmedAt: recordedAt, confirmedByUserId: "fixture-finance" }
-  };
-  await page.route((url) => url.pathname === "/api/clearing-cases", (route) => route.fulfill({ json: [{
-    ...clearingCase,
-    events: [{ ...clearingCase.events[0], workflowStatus: "confirmed", versions: [confirmed] }]
-  }] }));
   await page.route((url) => url.pathname === "/api/global-invoices", (route) => route.fulfill({ json: [{
     id: "invoice-443", invoiceNumber: "000443", sellerName: "合成发票销售方", issueDate: "2026-10-15",
     totalAmountCents: "450000", revision: 4, status: "active", allocations: []
   }] }));
-  const commands: unknown[] = [];
+  let allocationWrites = 0;
   await page.route((url) => url.pathname === "/api/invoice-clearing-allocations", async (route) => {
-    commands.push(route.request().postDataJSON());
-    await route.fulfill({ json: { id: "allocation-created", replayed: false } });
+    allocationWrites += 1;
+    await route.fulfill({ status: 410, json: { code: "OLD_WRITE_ENTRY_RETIRED" } });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/全局发票与清分分配");
 
-  for (const [label, option] of [
-    ["全局发票", "000443"],
-    ["清分事项", "合成清分事项"],
-    ["已确认清分版本", "第 1 版"]
-  ]) {
-    const select = page.locator("label").filter({ hasText: new RegExp(`^${label}$`, "u") }).locator(".t-select");
-    await select.click({ timeout: 8_000 });
-    await page.locator(".t-select-option:visible").filter({ hasText: option }).click({ timeout: 8_000 });
-  }
-  await page.getByLabel(/^分配金额（元）/u).fill("4500.00", { timeout: 8_000 });
-  await page.getByRole("button", { name: "追加清分分配" }).click();
-  await expect.poll(() => commands, { timeout: 6_000 }).toEqual([expect.objectContaining({
-    invoiceRecordId: "invoice-443", clearingCaseId: "case-1", clearingEventVersionId: "confirmed-version-correct",
-    expectedRevision: 4, amountCents: "450000"
-  })]);
-  await expect(page.getByText("清分发票分配已追加，可在下方业务选择中继续处理。", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "历史全局发票记录" })).toBeVisible();
+  await expect(page.getByText("合成发票销售方")).toBeVisible();
+  await expect(page.getByRole("button", { name: "追加清分分配" })).toHaveCount(0);
+  expect(allocationWrites).toBe(0);
 });
