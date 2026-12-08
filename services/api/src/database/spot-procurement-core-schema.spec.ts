@@ -455,7 +455,10 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "ProjectAffiliateBusinessEvidence",
   "ProjectAffiliateCompanyContract",
   "ContractArchiveEvidenceFile",
-  "RegisteredPaymentVoucher"
+  "RegisteredPaymentVoucher",
+  "TemporaryContractAdvanceAttachment",
+  "TemporaryContractAdvanceExecution",
+  "TemporaryContractAdvanceRefund"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([
