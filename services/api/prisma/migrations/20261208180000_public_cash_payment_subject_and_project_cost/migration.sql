@@ -264,4 +264,326 @@ BEGIN
 END;
 $cash_voucher$;
 
+-- Allow project-borne expense claims (where companyEntityId IS NULL and
+-- originalDebtorCompanyId IS NULL) to post public_cash operating facts.
+CREATE OR REPLACE FUNCTION public.jg_validate_expense_public_cash_fact_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $expense_cash$
+DECLARE
+  source record;
+  subject_whitespace CONSTANT text := U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF';
+BEGIN
+  IF TG_RELID <> 'public."OperatingFact"'::regclass OR TG_OP <> 'INSERT'
+    OR current_setting('session_replication_role') <> 'origin' THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_FACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  IF NEW."sourceType" IS DISTINCT FROM 'expense_claim_payment_execution' THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_FACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  SELECT execution.id, execution."paidAt", execution."createdAt", execution."recordedByUserId",
+    execution."amountCents", execution."voucherFileId", claim.id AS claim_id, claim.code,
+    claim."claimType", payment.id AS payment_id, payment."originalDebtorCompanyId",
+    claim."projectId",
+    CASE
+      WHEN claim."claimType" = 'incidental_expense' THEN
+        'downstream_counterparty:' || nullif(btrim(claim."payeeNameSnapshot", subject_whitespace), '')
+      WHEN nullif(btrim(claim."applicantUserId", subject_whitespace), '') IS NOT NULL THEN claim."applicantUserId"
+      ELSE 'employee:' || btrim(nullif(btrim(claim."applicantNameSnapshot", subject_whitespace), '') || '/'
+        || coalesce(claim."applicantPhoneSnapshot", ''), subject_whitespace)
+    END AS payee_id
+  INTO source
+  FROM public."ExpenseClaimPaymentExecution" execution
+  JOIN public."ExpenseClaim" claim ON claim.id = execution."expenseClaimId"
+  JOIN public."RegisteredOperationalPayment" payment ON payment."expenseExecutionId" = execution.id
+  JOIN public."RegisteredFundAccount" account ON account.id = payment."accountId"
+  WHERE execution.id = NEW."sourceBusinessId"
+    AND claim."claimType" IN ('reimbursement', 'incidental_expense')
+    AND payment."projectId" = claim."projectId"
+    AND payment."originalDebtorCompanyId" IS NOT DISTINCT FROM claim."companyEntityId"
+    AND payment."actorUserId" = execution."recordedByUserId"
+    AND payment."amountCents" = execution."amountCents" AND payment."paidAt" = execution."paidAt"
+    AND payment."actualPayerCompanyId" IS NULL AND payment."actualPayerName" = '公共现金'
+    AND account.kind = 'public_cash' AND account."scopeKey" = 'public_cash'
+    AND account."companyEntityId" IS NULL;
+  IF NOT FOUND THEN
+    IF NEW."actualPayerSubjectKind" = 'public_cash' THEN
+      RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_FACT_SOURCE' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NOT coalesce(
+    NEW."sourceVersion" = 1 AND NEW."entryKind" = 'original' AND NEW."adjustsFactId" IS NULL
+    AND NEW."status" = 'confirmed' AND NEW."numericProtocolVersion" = 1
+    AND NEW."factKind" = 'downstream_payment' AND NEW."operatingLevel" = 'project'
+    AND NEW."evidenceLevel" = 'A' AND NEW."currencyCode" = 'CNY' AND NEW."direction" = 'outflow'
+    AND NEW."actualPayerSubjectKind" = 'public_cash' AND NEW."actualPayerSubjectId" = 'public_cash'
+    AND NEW."debtorSubjectKind" IS NULL AND NEW."creditorSubjectKind" IS NULL
+    AND NEW."approvedPayerSubjectKind" IS NULL AND NEW."costBearingCompanySubjectKind" IS NULL
+    AND NEW."payeeSubjectKind" = CASE source."claimType" WHEN 'reimbursement' THEN 'employee' ELSE 'downstream_counterparty' END
+    AND NEW."payeeSubjectId" = source.payee_id
+    AND NEW."projectId" = source."projectId" AND NEW."amountCents" = source."amountCents"
+    AND NEW."occurredAt" = source."paidAt" AND NEW."confirmedAt" = source."createdAt"
+    AND NEW."confirmedByUserId" = source."recordedByUserId"
+    AND NEW."sourceBusinessCode" = source.code || '/实付/' || source.id
+    AND NEW."idempotencyKey" = 'expense_claim_payment_execution:' || source.id
+    AND NEW."basisSnapshot"->>'authority' = 'expense_claim_payment_execution'
+    AND NEW."basisSnapshot"->>'voucherFileId' = source."voucherFileId"
+    AND NEW."sourceSnapshot"->>'formalStatus' = 'confirmed'
+    AND NEW."sourceSnapshot"->>'expenseClaimId' = source.claim_id
+    AND NEW."sourceSnapshot"->>'claimType' = source."claimType"
+    AND NEW."sourceSnapshot"->>'amountCents' = source."amountCents"::text
+    AND NEW."sourceSnapshot"->>'recordedByUserId' = source."recordedByUserId"
+    AND NEW."sourceSnapshot"->'registeredFunding' = jsonb_build_object(
+      'id', source.payment_id, 'actualPayerCompanyId', NULL::text, 'actualPayerName', '公共现金',
+      'originalDebtorCompanyId', source."originalDebtorCompanyId"
+    ), false
+  ) THEN
+    RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_FACT_SOURCE' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$expense_cash$;
+
+-- Validate public_cash payer facts & impacts posted for spot procurement payment executions.
+CREATE OR REPLACE FUNCTION public.jg_validate_spot_public_cash_fact_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $spot_cash$
+DECLARE
+  source record;
+BEGIN
+  IF TG_RELID <> 'public."OperatingFact"'::regclass OR TG_OP <> 'INSERT'
+    OR current_setting('session_replication_role') <> 'origin' THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_FACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  IF NEW."sourceType" IS DISTINCT FROM 'spot_procurement_payment_execution' THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_FACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  SELECT execution.id, execution."paidAt", execution."createdAt", execution."executedByUserId",
+    execution."amountCents", request.id AS payment_id, request."projectId", request."paymentType",
+    operational.id AS operational_payment_id, operational."originalDebtorCompanyId"
+  INTO source
+  FROM public."SpotProcurementPaymentExecution" execution
+  JOIN public."SpotProcurementPayment" request ON request.id = execution."paymentId"
+  JOIN public."RegisteredOperationalPayment" operational ON operational."spotExecutionId" = execution.id
+  JOIN public."RegisteredFundAccount" account ON account.id = operational."accountId"
+  WHERE execution.id = NEW."sourceBusinessId"
+    AND operational."projectId" = request."projectId"
+    AND operational."originalDebtorCompanyId" IS NOT DISTINCT FROM request."originalDebtorCompanyId"
+    AND operational."actorUserId" = execution."executedByUserId"
+    AND operational."amountCents" = execution."amountCents"
+    AND operational."paidAt" = execution."paidAt"
+    AND operational."actualPayerCompanyId" IS NULL
+    AND operational."actualPayerName" = '公共现金'
+    AND account.kind = 'public_cash' AND account."scopeKey" = 'public_cash'
+    AND account."companyEntityId" IS NULL;
+  IF NOT FOUND THEN
+    IF NEW."actualPayerSubjectKind" = 'public_cash' THEN
+      RAISE EXCEPTION 'SPOT_PUBLIC_CASH_FACT_SOURCE' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NOT coalesce(
+    NEW."sourceVersion" = 1 AND NEW."entryKind" = 'original' AND NEW."adjustsFactId" IS NULL
+    AND NEW."status" = 'confirmed' AND NEW."numericProtocolVersion" = 1
+    AND NEW."factKind" = 'downstream_payment' AND NEW."operatingLevel" = 'project'
+    AND NEW."evidenceLevel" = 'A' AND NEW."currencyCode" = 'CNY' AND NEW."direction" = 'outflow'
+    AND NEW."actualPayerSubjectKind" = 'public_cash' AND NEW."actualPayerSubjectId" = 'public_cash'
+    AND (
+      (source."originalDebtorCompanyId" IS NULL AND NEW."debtorSubjectKind" IS NULL AND NEW."debtorSubjectId" IS NULL)
+      OR (source."originalDebtorCompanyId" IS NOT NULL AND NEW."debtorSubjectKind" = 'participating_company'
+        AND NEW."debtorSubjectId" = source."originalDebtorCompanyId")
+    )
+    AND NEW."creditorSubjectKind" IS NULL
+    AND NEW."approvedPayerSubjectKind" IS NULL AND NEW."costBearingCompanySubjectKind" IS NULL
+    AND NEW."payeeSubjectKind" = CASE WHEN source."paymentType" = 'reimburse_employee' THEN 'employee' ELSE 'downstream_counterparty' END
+    AND NEW."projectId" = source."projectId" AND NEW."amountCents" = source."amountCents"
+    AND NEW."occurredAt" = source."paidAt" AND NEW."confirmedAt" = source."createdAt"
+    AND NEW."confirmedByUserId" = source."executedByUserId"
+    AND NEW."idempotencyKey" = 'spot_procurement_payment_execution:' || source.id
+    AND NEW."basisSnapshot"->>'authority' = 'spot_procurement_payment_execution'
+    AND NEW."sourceSnapshot"->>'formalStatus' = 'confirmed'
+    AND NEW."sourceSnapshot"->>'paymentId' = source.payment_id
+    AND NEW."sourceSnapshot"->>'actualPayerKind' = 'public_cash'
+    AND NEW."sourceSnapshot"->>'registeredOperationalPaymentId' = source.operational_payment_id
+    AND NEW."sourceSnapshot"->>'amountCents' = source."amountCents"::text
+    AND NEW."sourceSnapshot"->>'executedByUserId' = source."executedByUserId", false
+  ) THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_FACT_SOURCE' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$spot_cash$;
+REVOKE ALL ON FUNCTION public.jg_validate_spot_public_cash_fact_v1() FROM PUBLIC;
+DROP TRIGGER IF EXISTS "OperatingFact_spot_public_cash_source" ON public."OperatingFact";
+CREATE TRIGGER "OperatingFact_spot_public_cash_source"
+  BEFORE INSERT ON public."OperatingFact" FOR EACH ROW
+  WHEN (NEW."sourceType" = 'spot_procurement_payment_execution')
+  EXECUTE FUNCTION public.jg_validate_spot_public_cash_fact_v1();
+
+CREATE OR REPLACE FUNCTION public.jg_validate_spot_public_cash_impact_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS $spot_cash$
+DECLARE source record;
+BEGIN
+  IF TG_RELID <> 'public."OperatingImpactEntry"'::regclass OR TG_OP <> 'INSERT'
+    OR current_setting('session_replication_role') <> 'origin' THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_IMPACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  IF NEW."sourceType" IS DISTINCT FROM 'spot_procurement_payment_execution' THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_IMPACT_TRIGGER_SCOPE' USING ERRCODE = '42501';
+  END IF;
+  SELECT fact."amountCents"
+  INTO source
+  FROM public."OperatingFact" fact
+  WHERE fact.id = NEW."factId" AND fact."projectId" = NEW."projectId"
+    AND fact."sourceType" = NEW."sourceType" AND fact."sourceBusinessId" = NEW."sourceBusinessId"
+    AND fact."actualPayerSubjectKind" = 'public_cash' AND fact."actualPayerSubjectId" = 'public_cash';
+  IF NOT FOUND THEN
+    IF NEW."subjectKind" = 'public_cash' OR NEW."impactKind" = 'public_cash_funds_decrease' THEN
+      RAISE EXCEPTION 'SPOT_PUBLIC_CASH_IMPACT_SOURCE' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NOT coalesce(
+    NEW."numericProtocolVersion" = 1 AND NEW."amountCents" = source."amountCents"
+    AND NEW.direction = 'decrease'
+    AND NEW."impactKind" = 'public_cash_funds_decrease'
+    AND NEW."subjectRole" = 'actual_payer'
+    AND NEW."subjectKind" = 'public_cash' AND NEW."subjectId" = 'public_cash'
+    AND NEW."sourceImpactKey" = 'public_cash_funds_decrease'
+    AND NEW."idempotencyKey" = 'spot_procurement_payment_execution:' || NEW."sourceBusinessId" || ':funds', false
+  ) THEN
+    RAISE EXCEPTION 'SPOT_PUBLIC_CASH_IMPACT_SOURCE' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$spot_cash$;
+REVOKE ALL ON FUNCTION public.jg_validate_spot_public_cash_impact_v1() FROM PUBLIC;
+DROP TRIGGER IF EXISTS "OperatingImpactEntry_spot_public_cash_source" ON public."OperatingImpactEntry";
+CREATE TRIGGER "OperatingImpactEntry_spot_public_cash_source"
+  BEFORE INSERT ON public."OperatingImpactEntry" FOR EACH ROW
+  WHEN (NEW."sourceType" = 'spot_procurement_payment_execution')
+  EXECUTE FUNCTION public.jg_validate_spot_public_cash_impact_v1();
+
+-- Extend OperatingFact / OperatingImpactEntry validation & check constraints to allow:
+-- 1) project-borne expense claims (including general-procurement / actual-purchase-batch linked ones)
+-- 2) spot_procurement_payment_execution paid by public_cash (matching expense_claim_payment_execution)
+DO $spot_cash_and_cost$
+DECLARE
+  owner_oid oid := current_user::regrole::oid;
+  registered_fact oid := to_regprocedure('public.jg_registered_payment_fact_guard()');
+  registered_impact oid := to_regprocedure('public.jg_registered_payment_cash_impact_guard()');
+  prepared boolean := registered_fact IS NOT NULL AND registered_impact IS NOT NULL;
+  current_body text;
+  definition text;
+  next_body text;
+  target record;
+  constraint_expression text;
+  constraint_valid boolean;
+  old_linked_clause CONSTANT text := $old_linked$AND expense."voidedAt" IS NULL AND expense."actualPurchaseBatchId" IS NULL
+          AND expense."generalProcurementId" IS NULL$old_linked$;
+  new_linked_clause CONSTANT text := $new_linked$AND expense."voidedAt" IS NULL$new_linked$;
+  old_fact_cash CONSTANT text := $old_fc$NEW."sourceType" = 'expense_claim_payment_execution' AND candidate_subject->>'role' = 'actualPayer'$old_fc$;
+  new_fact_cash CONSTANT text := $new_fc$NEW."sourceType" IN ('expense_claim_payment_execution', 'spot_procurement_payment_execution') AND candidate_subject->>'role' = 'actualPayer'$new_fc$;
+  old_impact_cash CONSTANT text := $old_ic$NEW."sourceType" = 'expense_claim_payment_execution' AND NEW."subjectKind" = 'public_cash'$old_ic$;
+  new_impact_cash CONSTANT text := $new_ic$NEW."sourceType" IN ('expense_claim_payment_execution', 'spot_procurement_payment_execution') AND NEW."subjectKind" = 'public_cash'$new_ic$;
+  old_adapter_clause CONSTANT text := $old_ad$AND NEW."sourceType" <> 'expense_claim_payment_execution'$old_ad$;
+  new_adapter_clause CONSTANT text := $new_ad$AND NEW."sourceType" NOT IN ('expense_claim_payment_execution', 'spot_procurement_payment_execution')$new_ad$;
+  scoped_spot_impact CONSTANT text := '"sourceType" = ''spot_procurement_payment_execution''
+    AND "numericProtocolVersion" = 1 AND "subjectKind" = ''public_cash''
+    AND "subjectId" = ''public_cash'' AND "subjectRole" = ''actual_payer''
+    AND "impactKind" = ''public_cash_funds_decrease'' AND direction = ''decrease''';
+BEGIN
+  -- 1. Update validateOperatingFactReferences() for project-borne linked claims and (non-prepared) spot public_cash
+  SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT current_body, definition
+  FROM pg_proc p
+  WHERE p.oid = 'public."validateOperatingFactReferences"()'::regprocedure AND p.proowner = owner_oid;
+  next_body := current_body;
+  IF strpos(next_body, old_linked_clause) > 0 THEN
+    next_body := replace(next_body, old_linked_clause, new_linked_clause);
+  END IF;
+  IF NOT prepared AND strpos(next_body, old_fact_cash) > 0 THEN
+    next_body := replace(next_body, old_fact_cash, new_fact_cash);
+  END IF;
+  IF next_body IS DISTINCT FROM current_body THEN
+    EXECUTE replace(definition, current_body, next_body);
+  END IF;
+
+  -- 2. Update validateOperatingImpactEntryReferences() or Task16 adapter guards for spot public_cash
+  IF prepared THEN
+    FOR target IN
+      SELECT oid FROM pg_proc WHERE oid IN (registered_fact, registered_impact) AND proowner = owner_oid
+    LOOP
+      SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT current_body, definition
+      FROM pg_proc p WHERE p.oid = target.oid;
+      IF strpos(current_body, old_adapter_clause) > 0 THEN
+        next_body := replace(current_body, old_adapter_clause, new_adapter_clause);
+        EXECUTE replace(definition, current_body, next_body);
+      END IF;
+    END LOOP;
+  ELSE
+    SELECT p.prosrc, pg_get_functiondef(p.oid) INTO STRICT current_body, definition
+    FROM pg_proc p
+    WHERE p.oid = 'public."validateOperatingImpactEntryReferences"()'::regprocedure AND p.proowner = owner_oid;
+    IF strpos(current_body, old_impact_cash) > 0 THEN
+      next_body := replace(current_body, old_impact_cash, new_impact_cash);
+      EXECUTE replace(definition, current_body, next_body);
+    END IF;
+
+    -- 3. Update the 5 CHECK constraints on OperatingFact / OperatingImpactEntry for spot public_cash
+    FOR target IN SELECT * FROM (VALUES
+      ('OperatingFact', 'OperatingFact_subject_kind_check'),
+      ('OperatingFact', 'OperatingFact_supported_subject_check'),
+      ('OperatingImpactEntry', 'OperatingImpactEntry_subject_check'),
+      ('OperatingImpactEntry', 'OperatingImpactEntry_supported_subject_check'),
+      ('OperatingImpactEntry', 'OperatingImpactEntry_impact_kind_check')
+    ) recipe(relation, constraint_name)
+    LOOP
+      SELECT pg_get_expr(k.conbin, k.conrelid), k.convalidated INTO STRICT constraint_expression, constraint_valid
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = target.relation
+        AND c.relowner = owner_oid AND k.conname = target.constraint_name AND k.contype = 'c';
+      IF strpos(constraint_expression, '''spot_procurement_payment_execution''') <> 0 THEN
+        CONTINUE;
+      END IF;
+      IF target.relation = 'OperatingFact' THEN
+        IF strpos(constraint_expression, '"sourceType" = ''expense_claim_payment_execution''::text') > 0 THEN
+          constraint_expression := replace(
+            constraint_expression,
+            '"sourceType" = ''expense_claim_payment_execution''::text',
+            '"sourceType" = ANY (ARRAY[''expense_claim_payment_execution''::text, ''spot_procurement_payment_execution''::text])'
+          );
+        ELSIF strpos(constraint_expression, '"sourceType" = ''expense_claim_payment_execution''') > 0 THEN
+          constraint_expression := replace(
+            constraint_expression,
+            '"sourceType" = ''expense_claim_payment_execution''',
+            '"sourceType" = ANY (ARRAY[''expense_claim_payment_execution''::text, ''spot_procurement_payment_execution''::text])'
+          );
+        ELSE
+          RAISE EXCEPTION 'SPOT_PUBLIC_CASH_FACT_CONSTRAINT_PREIMAGE' USING ERRCODE = '55000';
+        END IF;
+      ELSE
+        constraint_expression := '(' || constraint_expression || ') OR (' || scoped_spot_impact || ')';
+      END IF;
+      EXECUTE format('ALTER TABLE public.%I DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK (%s)%s',
+        target.relation, target.constraint_name, target.constraint_name, constraint_expression,
+        CASE WHEN constraint_valid THEN '' ELSE ' NOT VALID' END);
+    END LOOP;
+  END IF;
+
+  -- Strip non-owner default ACLs on the two new trigger functions
+  FOR target IN
+    SELECT p.oid::regprocedure::text AS routine, acl.grantee FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+    WHERE p.oid IN (
+      'public.jg_validate_spot_public_cash_fact_v1()'::regprocedure,
+      'public.jg_validate_spot_public_cash_impact_v1()'::regprocedure
+    ) AND acl.grantee <> owner_oid
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %s', target.routine,
+      CASE WHEN target.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(target.grantee)) END);
+  END LOOP;
+END;
+$spot_cash_and_cost$;
+
 COMMIT;
