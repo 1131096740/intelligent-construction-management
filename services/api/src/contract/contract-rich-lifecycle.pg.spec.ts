@@ -24,6 +24,9 @@ describePg("在线正文合同归档 PostgreSQL 16", () => {
 
         const key = randomUUID();
         const actor = await tx.user.create({ data: { name: "在线正文归档经办", mustChangePassword: false } });
+        const director = await tx.user.create({ data: { name: "在线正文归档主管", mustChangePassword: false } });
+        const directorPosition = await tx.position.findUniqueOrThrow({ where: { key: "contract_director" } });
+        await tx.userPosition.create({ data: { userId: director.id, positionId: directorPosition.id, projectId: null } });
         const project = await tx.project.create({ data: { code: key, name: "在线正文归档测试项目" } });
         await tx.projectMember.create({ data: { projectId: project.id, userId: actor.id, positionKey: "contract_staff" } });
         const company = await tx.companyEntity.create({ data: {
@@ -137,15 +140,37 @@ describePg("在线正文合同归档 PostgreSQL 16", () => {
           documentContentFingerprint: fingerprint, expectedApprovalInstanceId: round.id, expectedSealTaskId: task.id,
           idempotencyKey: randomUUID(), confirmedMatchingSignedDocument: true, fileIds: [signed.id] } as const;
         const request = { ...input, fileIds: [signed.id] };
+        await expect(archives.archive(version.id, actor.id, request)).rejects.toThrow(/合同部主管二次确认/u);
+        const submitted = await archives.submitForDirectorConfirm(version.id, actor.id, {
+          expectedApprovalInstanceId: round.id,
+          expectedSealTaskId: task.id,
+          documentContentRevision: 2,
+          documentContentFingerprint: fingerprint,
+          fileIds: [signed.id],
+          confirmedMatchingSignedDocument: true
+        });
         await tx.$executeRaw`SAVEPOINT incomplete_archive`;
         jest.spyOn(activation, "activateArchivedV2").mockImplementationOnce(async (client, id, _actor, effectiveAt) => {
           await client.contractVersion.update({ where: { id }, data: { status: "effective", effectiveAt } });
         });
-        await archives.archive(version.id, actor.id, request);
+        await archives.confirmSubmission(version.id, submitted.reviewId, director.id, {
+          idempotencyKey: request.idempotencyKey,
+          confirmedMatchingSignedDocument: true
+        });
         await expect(tx.$executeRaw`SET CONSTRAINTS "ContractArchiveFile_v2_complete" IMMEDIATE`)
           .rejects.toMatchObject({ code: "P2010", meta: { code: "23514", message: expect.stringContaining("税事实冻结") } });
         await tx.$executeRaw`ROLLBACK TO SAVEPOINT incomplete_archive`;
-        const result = await archives.archive(version.id, actor.id, request);
+        const result = await archives.confirmSubmission(version.id, submitted.reviewId, director.id, {
+          idempotencyKey: request.idempotencyKey,
+          confirmedMatchingSignedDocument: true
+        });
+        const confirmedReview = await tx.contractV2ArchiveReview.findUniqueOrThrow({ where: { id: submitted.reviewId } });
+        expect(confirmedReview).toMatchObject({
+          status: "confirmed",
+          submittedByUserId: actor.id,
+          reviewedByUserId: director.id,
+          archiveFileId: result.archiveId
+        });
 
         await tx.$executeRaw`SELECT public.jg_assert_contract_archive_v2_manifest(${result.archiveId})`;
         await tx.$executeRaw`SET CONSTRAINTS "ContractArchiveFile_v2_complete", "ContractArchiveEvidenceFile_v2_complete" IMMEDIATE`;

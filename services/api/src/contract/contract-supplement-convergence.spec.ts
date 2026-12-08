@@ -630,16 +630,35 @@ describe("contract-supplement-convergence", () => {
           companyEntityVersionId: company.id, effectiveFrom: new Date("2026-01-01T00:00:00Z"), endedAt: null
         }))
       },
-      user: { findUnique: jest.fn(async () => ({ id: "handler", isActive: true })) },
+      user: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, isActive: true })) },
       position: {
         findUnique: jest.fn(async () => ({ id: "pos-director", key: "contract_director" })),
         findMany: jest.fn(async () => [{ id: "pos-director", key: "contract_director" }])
       },
       userPosition: {
-        findFirst: jest.fn(async () => null),
+        findFirst: jest.fn(async ({ where }: { where: { userId: string } }) => where.userId === "director-1" ? { id: "up-dir" } : null),
         findMany: jest.fn(async ({ where }: { where: { userId: string } }) => where.userId === "director-1" ? [{ userId: "director-1" }] : [])
       },
-      projectMember: { findFirst: jest.fn(async () => ({ id: "pm-1" })) },
+      projectMember: { findFirst: jest.fn(async ({ where }: { where?: { userId?: string } } = {}) => where?.userId === "handler" ? { id: "pm-1" } : null) },
+      contractV2ArchiveReview: (() => {
+        const rows: Array<Record<string, unknown>> = [];
+        return {
+          findUnique: jest.fn(async ({ where }: { where: { id: string } }) => rows.find(row => row.id === where.id) ?? null),
+          findFirst: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) =>
+            rows.find(row => (!where?.contractVersionId || row.contractVersionId === where.contractVersionId) && (!where?.status || row.status === where.status)) ?? null
+          ),
+          create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            const row = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...data };
+            rows.push(row);
+            return row;
+          }),
+          update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+            const row = rows.find(item => item.id === where.id);
+            if (row) Object.assign(row, data);
+            return row;
+          })
+        };
+      })(),
       approvalInstance: { findUnique: jest.fn(async () => round) },
       approvalActionLog: { findMany: jest.fn(async () => [{ actorUserId: "director-1" }]) },
       contractSealTask: { findUnique: jest.fn(async () => task) },
@@ -721,16 +740,31 @@ describe("contract-supplement-convergence", () => {
       operatingSources as never
     );
 
-    const res = await archiveService.archive(carrierVersionId, "handler", {
-      archiveProtocolVersion: 2,
-      archiveSource: "generated_approval",
-      idempotencyKey: randomUUID(),
+    await expect(
+      archiveService.archive(carrierVersionId, "handler", {
+        archiveProtocolVersion: 2,
+        archiveSource: "generated_approval",
+        idempotencyKey: randomUUID(),
+        expectedApprovalInstanceId: roundId,
+        expectedSealTaskId: taskId,
+        documentContentRevision: 1,
+        documentContentFingerprint: carrierVersion.documentContentFingerprint,
+        confirmedMatchingSignedDocument: true,
+        fileIds: [signedPdf.id]
+      })
+    ).rejects.toThrow(/合同部主管二次确认/u);
+
+    const submitted = await archiveService.submitForDirectorConfirm(carrierVersionId, "handler", {
       expectedApprovalInstanceId: roundId,
       expectedSealTaskId: taskId,
       documentContentRevision: 1,
       documentContentFingerprint: carrierVersion.documentContentFingerprint,
       confirmedMatchingSignedDocument: true,
       fileIds: [signedPdf.id]
+    });
+    const res = await archiveService.confirmSubmission(carrierVersionId, submitted.reviewId, "director-1", {
+      idempotencyKey: randomUUID(),
+      confirmedMatchingSignedDocument: true
     });
 
     expect(res).toMatchObject({ status: "effective", fileIds: [signedPdf.id] });

@@ -5,7 +5,10 @@ import { createApiFetch } from "./http";
 import {
   archiveSignedContractV2,
   confirmContractSealV2,
+  confirmSignedContractArchiveV2Review,
   fetchContractDetail,
+  returnSignedContractArchiveV2Review,
+  submitSignedContractArchiveV2,
   downloadPrivateFileByTicket,
   fetchContractChangeEligibility,
   fetchContractTaxRevisions,
@@ -719,6 +722,44 @@ describe("core flow read API client", () => {
       }],
       ["/contracts/version%2F1/signed-archive", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(direct),
+        retryUnauthorized: false, responseIsCurrent
+      }]
+    ]);
+  });
+
+  it("posts V2 dual-control signed archive submit, confirm, and return without automatic retry", async () => {
+    const submitRes = { reviewId: "rev/1", contractVersionId: "version/1", status: "pending_confirm", fileIds: ["file-1"] };
+    const confirmRes = { archiveId: "arch-1", contractVersionId: "version/1", status: "effective", fileIds: ["file-1"] };
+    const returnRes = { reviewId: "rev/1", contractVersionId: "version/1", status: "returned", returnReason: "盖章页不清" };
+    const transport = vi.spyOn(apiTransport, "apiFetch")
+      .mockResolvedValueOnce(Response.json(submitRes))
+      .mockResolvedValueOnce(Response.json(confirmRes))
+      .mockResolvedValueOnce(Response.json(returnRes));
+    const responseIsCurrent = () => true;
+    const submitBody = {
+      expectedApprovalInstanceId: "approval-1",
+      expectedSealTaskId: "seal-1",
+      documentContentRevision: 2,
+      documentContentFingerprint: "a".repeat(64),
+      fileIds: ["file-1"],
+      confirmedMatchingSignedDocument: true as const
+    };
+    const confirmBody = { idempotencyKey: "key-1", confirmedMatchingSignedDocument: true as const };
+    const returnBody = { reason: "盖章页不清" };
+    await expect(submitSignedContractArchiveV2("version/1", submitBody, responseIsCurrent)).resolves.toEqual(submitRes);
+    await expect(confirmSignedContractArchiveV2Review("version/1", "rev/1", confirmBody, responseIsCurrent)).resolves.toEqual(confirmRes);
+    await expect(returnSignedContractArchiveV2Review("version/1", "rev/1", returnBody, responseIsCurrent)).resolves.toEqual(returnRes);
+    expect(transport.mock.calls).toEqual([
+      ["/contracts/version%2F1/signed-archive-submissions", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submitBody),
+        retryUnauthorized: false, responseIsCurrent
+      }],
+      ["/contracts/version%2F1/signed-archive-submissions/rev%2F1/confirm", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(confirmBody),
+        retryUnauthorized: false, responseIsCurrent
+      }],
+      ["/contracts/version%2F1/signed-archive-submissions/rev%2F1/return", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(returnBody),
         retryUnauthorized: false, responseIsCurrent
       }]
     ]);

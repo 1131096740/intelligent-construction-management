@@ -144,13 +144,22 @@
 
     <template v-if="contractDetail">
       <ContractSignedArchiveSection
-        v-if="contractDetail.v2Lifecycle"
+        v-if="showDirectV2SignedArchiveSection"
         :detail="contractDetail"
         :actor-user-id="auth.user?.id"
         :route-contract-id="routeContractId()"
         :external-busy="Boolean(archiveActionBusy)"
         @completed="onV2SigningCompleted"
         @lock="v2LifecycleLocked = $event"
+      />
+      <ContractSignedArchiveDualReviewSection
+        v-if="showDualV2SignedArchiveSection"
+        :detail="contractDetail"
+        :actor-user-id="auth.user?.id"
+        :contract-id="routeContractId()"
+        :external-busy="Boolean(archiveActionBusy)"
+        @completed="onV2DualArchiveCompleted"
+        @download-pending-file="onDownloadV2PendingArchiveFile"
       />
       <t-alert
         v-if="contractDetail.historyReadOnly"
@@ -1269,6 +1278,7 @@ import EffectiveContractTaxFacts from "./EffectiveContractTaxFacts.vue";
 import SignedContractChanges from "./SignedContractChanges.vue";
 import ContractWorkCompletionSection from "./ContractWorkCompletionSection.vue";
 import ContractSignedArchiveSection from "./ContractSignedArchiveSection.vue";
+import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualReviewSection.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -1785,7 +1795,30 @@ watch(() => contractDetail.value?.contractVersionId, versionId => {
 });
 const retiredContractSealActions = new Set(["approve_seal", "complete_seal"]);
 const legacySigningActions = new Set(["upload_archive", "upload_final_contract", "confirm_archive", "confirm_final_contract", "return_final_contract", "report_signing_material_change", "generate_pdf_archive"]);
-const v2SigningActions = new Set(["confirm_seal_v2", "archive_signed_v2"]);
+const showDualV2SignedArchiveSection = computed(() => {
+  const lifecycle = contractDetail.value?.v2Lifecycle;
+  if (!lifecycle || lifecycle.status !== "ready") return false;
+  return lifecycle.state === "pending_archive_confirm" ||
+    (lifecycle.state === "pending_archive" && lifecycle.archiveMode !== "direct_self_confirm");
+});
+const showDirectV2SignedArchiveSection = computed(() =>
+  Boolean(contractDetail.value?.v2Lifecycle) && !showDualV2SignedArchiveSection.value
+);
+function onV2DualArchiveCompleted() {
+  void reloadContractDetail();
+}
+async function onDownloadV2PendingArchiveFile(fileId: string) {
+  try {
+    await downloadContractPrivateFileByTicket(fileId, {
+      downloadReason: "合同归档复核下载双方签章原件",
+      accessMode: "download"
+    });
+  } catch (error) {
+    archiveActionMessageTone.value = "danger";
+    archiveActionMessage.value = formatUnknownApiError(error, "下载待审核双方签章原件失败");
+  }
+}
+const v2SigningActions = new Set(["confirm_seal_v2", "archive_signed_v2", "submit_archive_v2", "confirm_archive_v2", "return_archive_v2"]);
 const contractTaskCardActions = computed(() => (contractDetail.value?.availableActions ?? []).filter(action =>
   !retiredContractSealActions.has(action.key) &&
   (!contractDetail.value?.v2Lifecycle || !legacySigningActions.has(action.key) && !v2SigningActions.has(action.key))

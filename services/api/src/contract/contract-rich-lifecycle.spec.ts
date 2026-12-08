@@ -63,10 +63,11 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   let archive: Prisma.ContractArchiveFileUncheckedCreateInput | undefined;
   const attachments: Prisma.ContractDraftAttachmentUncheckedCreateInput[] = [];
   const evidence: Prisma.ContractArchiveEvidenceFileUncheckedCreateInput[] = [];
+  const archiveReviews: Array<Record<string, unknown>> = [];
   const reviews: Prisma.ApprovalActionLogUncheckedCreateInput[] = [];
   const smsEvents = new Map<string, Prisma.AuditLogCreateManyInput>();
   const auditor = { record: jest.fn() };
-  const users = { handler: "13800000001", reviewer: "13800000002", director: "13800000003" } as Record<string, string>;
+  const users = { handler: "13800000001", reviewer: "13800000002", director: "13800000003", contractDirector: "13800000004" } as Record<string, string>;
   const tx = {
     contractBusinessTemplate: { findUnique: jest.fn(async () => null) },
     $queryRaw: async (sql: Prisma.Sql) => sql.text.includes('FROM "ContractVersion" v JOIN "AuditLog"') ? [{ actorUserId: "handler" }]
@@ -121,14 +122,43 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
       create: async ({ data }: { data: Prisma.ContractArchiveEvidenceFileUncheckedCreateInput }) => evidence.push(data),
       findMany: async () => evidence
     },
+    contractV2ArchiveReview: {
+      findUnique: async ({ where }: { where: { id: string } }) => archiveReviews.find(item => item.id === where.id) ?? null,
+      findFirst: async ({ where }: { where?: Record<string, unknown> } = {}) =>
+        [...archiveReviews].reverse().find(item =>
+          (!where?.contractVersionId || item.contractVersionId === where.contractVersionId) &&
+          (!where?.status || item.status === where.status)
+        ) ?? null,
+      findMany: async ({ where }: { where?: Record<string, unknown> } = {}) =>
+        archiveReviews.filter(item =>
+          (!where?.status || item.status === where.status)
+        ),
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const created = { id: randomUUID(), createdAt: date, updatedAt: date, reviewedAt: null, reviewedByUserId: null, returnReason: null, archiveFileId: null, ...data };
+        archiveReviews.push(created);
+        return created;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const row = archiveReviews.find(item => item.id === where.id);
+        if (row) Object.assign(row, data, { updatedAt: date });
+        return row;
+      }
+    },
     contractEconomicReview: { findMany: async () => [] },
     user: { findUnique: async ({ where }: { where: { id: string } }) => ({ name: where.id, isActive: true, phone: users[where.id] }),
       findMany: async () => Object.keys(users).map(id => ({ id, name: id })) },
     position: { findMany: async ({ where }: { where: { key: { in: string[] } } }) => where.key.in.map(id => ({ id, key: id })),
-      findUnique: async () => null },
-    userPosition: { findMany: async ({ where }: { where: { positionId: { in: string[] } } }) =>
-      where.positionId.in.map(id => ({ userId: id === "comprehensive_director" ? "director" : "reviewer" })) },
-    projectMember: { findMany: async () => [], findFirst: async () => ({ id: "membership" }) },
+      findUnique: async ({ where }: { where: { key: string } }) => where.key === "contract_director" ? { id: "pos-contract-director", key: "contract_director" } : null },
+    userPosition: {
+      findFirst: async ({ where }: { where: { userId: string; positionId: string } }) =>
+        where.userId === "contractDirector" && where.positionId === "pos-contract-director" ? { id: "up-cd" } : null,
+      findMany: async ({ where }: { where: { positionId: { in: string[] } } }) =>
+        where.positionId.in.map(id => ({ userId: id === "comprehensive_director" ? "director" : "reviewer" }))
+    },
+    projectMember: {
+      findMany: async () => [],
+      findFirst: async ({ where }: { where?: { userId?: string } } = {}) => where?.userId === "handler" ? { id: "membership" } : null
+    },
     approvalDelegation: { groupBy: async () => [] },
     auditLog: {
       findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.flatMap(id => smsEvents.get(id) ?? []),
@@ -226,17 +256,47 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   await drain.mock.results.at(-1)?.value;
   expect(sendDutyIntent).toHaveBeenCalledWith(users.handler, expect.objectContaining({ dutyName: "上传双方签章原件归档" }));
   expect(await readContractV2LifecycleContext(tx as never, contract as never, version as never, "handler", false)).toMatchObject({
-    state: "pending_archive", webWriteReleased: true, archiveAction: { enabled: true }
+    state: "pending_archive",
+    archiveMode: "submit_for_director_confirm",
+    webWriteReleased: true,
+    archiveAction: { enabled: false },
+    submitArchiveAction: { enabled: true }
   });
   const archives = new ContractV2ArchiveService(prisma as never, fileService as never, auditor as never, new ContractVersionActivationService());
   const archiveIntent = { ...coordinates, archiveProtocolVersion: 2 as const, archiveSource: "generated_approval" as const,
     idempotencyKey: randomUUID(), confirmedMatchingSignedDocument: true as const };
-  for (const fileId of [generated.pdfFileId, scan.id]) {
-    await expect(archives.archive(versionId, "handler", { ...archiveIntent, fileIds: [fileId] })).rejects.toThrow(/分开上传/u);
-  }
   const signed = addFile("signed", "双方盖章.pdf");
-  expect(await archives.archive(versionId, "handler", { ...archiveIntent, fileIds: [signed.id] }))
-    .toMatchObject({ status: "effective", fileIds: [signed.id] });
+  // Ordinary contract_staff cannot bypass contract_director dual-control confirmation (#515-B2).
+  await expect(archives.archive(versionId, "handler", { ...archiveIntent, fileIds: [signed.id] })).rejects.toThrow(/合同部主管二次确认/u);
+  for (const fileId of [generated.pdfFileId, scan.id]) {
+    await expect(archives.submitForDirectorConfirm(versionId, "handler", { ...coordinates, fileIds: [fileId], confirmedMatchingSignedDocument: true })).rejects.toThrow(/分开上传/u);
+  }
+  const firstSubmitted = await archives.submitForDirectorConfirm(versionId, "handler", {
+    ...coordinates,
+    fileIds: [signed.id],
+    confirmedMatchingSignedDocument: true
+  });
+  expect(firstSubmitted).toMatchObject({ status: "pending_confirm", fileIds: [signed.id] });
+  expect(await readContractV2LifecycleContext(tx as never, contract as never, version as never, "contractDirector", false)).toMatchObject({
+    state: "pending_archive_confirm",
+    archiveMode: "director_review",
+    confirmArchiveAction: { enabled: true },
+    returnArchiveAction: { enabled: true }
+  });
+  await archives.returnSubmission(versionId, firstSubmitted.reviewId, "contractDirector", { reason: "盖章页模糊，请重新扫描" });
+  expect(await readContractV2LifecycleContext(tx as never, contract as never, version as never, "handler", false)).toMatchObject({
+    state: "pending_archive",
+    lastReturnedArchiveReview: { returnReason: "盖章页模糊，请重新扫描" }
+  });
+  const resubmitted = await archives.submitForDirectorConfirm(versionId, "handler", {
+    ...coordinates,
+    fileIds: [signed.id],
+    confirmedMatchingSignedDocument: true
+  });
+  expect(await archives.confirmSubmission(versionId, resubmitted.reviewId, "contractDirector", {
+    idempotencyKey: archiveIntent.idempotencyKey,
+    confirmedMatchingSignedDocument: true
+  })).toMatchObject({ status: "effective", fileIds: [signed.id] });
   expect(version.status).toBe("effective");
   expect(evidence).toMatchObject([{ fileId: signed.id, displayOrder: 0 }]);
   const ledger = await new ContractReadService(prisma as never).listRecent(10, [project.id], {

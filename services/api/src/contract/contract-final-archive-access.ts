@@ -17,7 +17,7 @@ export async function resolveGovernedFinalArchiveAccess(
   input: {
     actorUserId: string;
     projectId: string;
-    handlerUserId: string;
+    handlerUserId: string | null;
     uploadedByUserId?: string | null;
   }
 ): Promise<GovernedFinalArchiveAccess> {

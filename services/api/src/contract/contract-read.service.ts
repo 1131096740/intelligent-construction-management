@@ -262,8 +262,24 @@ export class ContractReadService {
         refs.push({ parent, fileId: parent.fileId });
       }
     }
+    const confirmedV2Reviews = parentIds.length && typeof (client as unknown as { contractV2ArchiveReview?: { findMany?: Prisma.TransactionClient["contractV2ArchiveReview"]["findMany"] } }).contractV2ArchiveReview?.findMany === "function"
+      ? await (client as unknown as Prisma.TransactionClient).contractV2ArchiveReview.findMany({
+          where: { contractVersionId, status: "confirmed" },
+          select: { archiveFileId: true, reviewedByUserId: true }
+        })
+      : [];
+    const confirmedReviewerByArchiveId = new Map(
+      confirmedV2Reviews
+        .filter((review): review is { archiveFileId: string; reviewedByUserId: string } => Boolean(review.archiveFileId && review.reviewedByUserId))
+        .map(review => [review.archiveFileId, review.reviewedByUserId])
+    );
     const ids = [...new Set(refs.map(ref => ref.fileId))];
-    const userIds = [...new Set(parents.flatMap(parent => [parent.uploadedByUserId, ...(parent.confirmedByUserId ? [parent.confirmedByUserId] : [])]))];
+    const userIds = [
+      ...new Set([
+        ...parents.flatMap(parent => [parent.uploadedByUserId, ...(parent.confirmedByUserId ? [parent.confirmedByUserId] : [])]),
+        ...confirmedReviewerByArchiveId.values()
+      ])
+    ];
     const [files, users] = await Promise.all([client.fileObject.findMany({ where: { id: { in: ids } } }), client.user && userIds.length ? client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : Promise.resolve([])]);
     const fileById = new Map(files.map(file => [file.id, file]));
     const names = new Map(users.map(user => [user.id, user.name]));
@@ -280,10 +296,11 @@ export class ContractReadService {
       if (child && (child.mimeType !== file.mimeType || child.sizeBytes !== file.sizeBytes || child.contentSha256 !== file.contentSha256)) throw new BadRequestException("归档原件身份与冻结记录不一致，请核对原文件");
       const isConfirmed = parent.status === "confirmed" || Boolean(parent.confirmedAt);
       const canDownload = isConfirmed && roleAllowed;
+      const effectiveConfirmerId = confirmedReviewerByArchiveId.get(parent.id) ?? parent.confirmedByUserId;
       return [{ archiveRecordId: parent.id, ...(child ? { archiveProtocolVersion: 2 as const, evidenceId: child.id, displayOrder: child.displayOrder } : {}),
         fileId: file.id, fileName: file.originalName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, status: parent.status,
         statusLabel: child ? "已归档" : this.settlementArchiveFileStatusLabel(parent), uploadedByName: names.get(parent.uploadedByUserId) ?? "上传人未读取", createdAt: parent.createdAt.toISOString(),
-        confirmedByName: parent.confirmedByUserId ? (names.get(parent.confirmedByUserId) ?? "确认人未读取") : null, confirmedAt: parent.confirmedAt?.toISOString() ?? null,
+        confirmedByName: effectiveConfirmerId ? (names.get(effectiveConfirmerId) ?? "确认人未读取") : null, confirmedAt: parent.confirmedAt?.toISOString() ?? null,
         canDownload, disabledReason: !isConfirmed ? "归档确认后开放下载" : !roleAllowed ? "当前角色无归档原件下载权限" : null }];
     });
   }
@@ -1778,8 +1795,20 @@ export class ContractReadService {
       const legacySigningKeys = new Set(["approve_seal", "complete_seal", "upload_archive", "upload_final_contract", "confirm_archive", "confirm_final_contract", "return_final_contract", "report_signing_material_change", "generate_pdf_archive"]);
       for (let index = availableActions.length - 1; index >= 0; index -= 1) if (legacySigningKeys.has(availableActions[index].key)) availableActions.splice(index, 1);
       if (v2Lifecycle?.status === "ready" && v2Lifecycle.state !== "archived") {
-        const currentAction = v2Lifecycle.state === "pending_seal" ? v2Lifecycle.sealAction : v2Lifecycle.archiveAction;
-        availableActions.unshift(detailAction({ key: currentAction.key, label: v2Lifecycle.state === "pending_seal" ? "确认已盖章" : "归档双方签章原件", kind: "primary", roleKeys, skipRoleCheck: true, enabled: currentAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: currentAction.reason ?? "当前合同办理资料或权限已变化", requiresFile: v2Lifecycle.state === "pending_archive" }));
+        if (v2Lifecycle.state === "pending_seal") {
+          availableActions.unshift(detailAction({ key: v2Lifecycle.sealAction.key, label: "确认已盖章", kind: "primary", roleKeys, skipRoleCheck: true, enabled: v2Lifecycle.sealAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: v2Lifecycle.sealAction.reason ?? "当前合同办理资料或权限已变化", requiresFile: false }));
+        } else if (v2Lifecycle.state === "pending_archive_confirm") {
+          if (v2Lifecycle.returnArchiveAction) {
+            availableActions.unshift(detailAction({ key: v2Lifecycle.returnArchiveAction.key, label: "退回补正", kind: "danger", roleKeys, skipRoleCheck: true, enabled: v2Lifecycle.returnArchiveAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: v2Lifecycle.returnArchiveAction.reason ?? "当前不处于待主管确认归档阶段", requiresComment: true }));
+          }
+          if (v2Lifecycle.confirmArchiveAction) {
+            availableActions.unshift(detailAction({ key: v2Lifecycle.confirmArchiveAction.key, label: "确认归档并生效", kind: "primary", roleKeys, skipRoleCheck: true, enabled: v2Lifecycle.confirmArchiveAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: v2Lifecycle.confirmArchiveAction.reason ?? "当前不处于待主管确认归档阶段" }));
+          }
+        } else if (v2Lifecycle.archiveMode === "submit_for_director_confirm" && v2Lifecycle.submitArchiveAction) {
+          availableActions.unshift(detailAction({ key: v2Lifecycle.submitArchiveAction.key, label: "提交双方签章原件待主管确认", kind: "primary", roleKeys, skipRoleCheck: true, enabled: v2Lifecycle.submitArchiveAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: v2Lifecycle.submitArchiveAction.reason ?? "当前合同办理资料或权限已变化", requiresFile: true }));
+        } else {
+          availableActions.unshift(detailAction({ key: v2Lifecycle.archiveAction.key, label: "归档双方签章原件", kind: "primary", roleKeys, skipRoleCheck: true, enabled: v2Lifecycle.archiveAction.enabled && v2Lifecycle.webWriteReleased, disabledReason: v2Lifecycle.archiveAction.reason ?? "当前合同办理资料或权限已变化", requiresFile: true }));
+        }
       }
     }
 

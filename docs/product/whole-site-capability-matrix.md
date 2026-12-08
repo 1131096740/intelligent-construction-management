@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `811ddc421e99665f9ebc7993fd55114e62a4a675ac964107dbb8f83156c2b69c` |
-| webApiWrappers | ready | `5cbd576b2002db255f534b38640c435316fa6ca02e1d85011525df652afebc9c` |
-| webPageActions | ready | `13630efcb2e20703cd7fb58d6125b28caf79dea42488a4bccf7423a617fd9a27` |
-| routeUsage | ready | `faa2fcaa49097ac9ddbb9d5e20cec3af76fa7c104b45dd274152515ef353dd05` |
+| nestRoutes | ready | `4ebfd457d3aaf40fb066f5bf103f89de45a10e62c5698b4e493745a46bb98174` |
+| webApiWrappers | ready | `4074a1b3a36ea9e6fc9c05d28a8186b4068b3112b4fdb695561be084b43d51fa` |
+| webPageActions | ready | `7f7b870ff2d336f6a91b484dbb89934b61480b0d8dffe75a568468b14dca4abc` |
+| routeUsage | ready | `4b609030dd3043c10287c58bd917b897f1258caa80985e118cbe011ff6c8ab46` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 940 |
-| pageRouteCount | 613 |
+| routeCount | 943 |
+| pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 148 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 853 |
+| mainRequestBindingCount | 856 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 390 |
-| actionBindingCount | 488 |
-| acceptedActionBindingCount | 449 |
+| registeredActionCount | 393 |
+| actionBindingCount | 492 |
+| acceptedActionBindingCount | 453 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 383 |
-| coveredProductionMutationConsumerPairCount | 383 |
+| productionMutationConsumerPairCount | 387 |
+| coveredProductionMutationConsumerPairCount | 387 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -581,6 +581,9 @@
 | POST | /contracts/:contractVersionId/seal-confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmContractSealV2 | contract-seal-v2.confirm<br>contract-seal-v2.resume-original | covered | — |
 | POST | /contracts/:contractVersionId/seal/approve | exit_candidate | none | — | — | not_applicable | — |
 | POST | /contracts/:contractVersionId/seal/complete | exit_candidate | none | — | — | not_applicable | — |
+| POST | /contracts/:contractVersionId/signed-archive-submissions/:reviewId/confirm | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmSignedContractArchiveV2Review | contract-generated-archive.director-confirm | covered | — |
+| POST | /contracts/:contractVersionId/signed-archive-submissions/:reviewId/return | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#returnSignedContractArchiveV2Review | contract-generated-archive.director-return | covered | — |
+| POST | /contracts/:contractVersionId/signed-archive-submissions | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitSignedContractArchiveV2 | contract-generated-archive.submit-for-director | covered | — |
 | POST | /contracts/:contractVersionId/signed-archive | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#archiveSignedContractV2 | contract-generated-archive.confirm<br>contract-generated-archive.resume-original | covered | — |
 | POST | /contracts/:contractVersionId/signed-changes/:changeId/review | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviewSignedContractChange | contract-signed-change.review | covered | — |
 | POST | /contracts/:contractVersionId/signed-changes | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#submitSignedContractChange | contract-signed-change.submit | covered | — |
@@ -622,7 +625,7 @@
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |
 | POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket | covered | — |
 | POST | /files/download-package | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createArchiveDownloadPackage | archive.download-package | covered | — |
-| POST | /files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadPrivateFile | company-transfer.uploadPrivateFile<br>contract-archive.upload-file<br>contract-bank-verification.uploadPrivateFile<br>contract-final.upload-file<br>contract-generated-archive.confirm<br>contract-proxy-execution.uploadPrivateFile<br>contract-signed-change.submit<br>layout-template.create<br>layout-template.save<br>necessary-expense-reserve.evidence.upload<br>project-fund-dispute.evidence.upload<br>template-workbench.create-source<br>template-workbench.save-source<br>upward-contract-amount.uploadPrivateFile | covered | — |
+| POST | /files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadPrivateFile | company-transfer.uploadPrivateFile<br>contract-archive.upload-file<br>contract-bank-verification.uploadPrivateFile<br>contract-final.upload-file<br>contract-generated-archive.confirm<br>contract-generated-archive.submit-for-director<br>contract-proxy-execution.uploadPrivateFile<br>contract-signed-change.submit<br>layout-template.create<br>layout-template.save<br>necessary-expense-reserve.evidence.upload<br>project-fund-dispute.evidence.upload<br>template-workbench.create-source<br>template-workbench.save-source<br>upward-contract-amount.uploadPrivateFile | covered | — |
 | POST | /fund-account-advance-receipts/company-owned | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#registerCompanyOwnedFund | fund-advance.recover-original<br>fund-advance.register | covered | — |
 | POST | /fund-account-advance-receipts | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#registerFundAdvance | fund-advance.recover-original<br>fund-advance.register | covered | — |
 | POST | /fund-account-transfers/:id/actions | page | web_api_wrapper | apps/web-admin/src/api/fund-account-transfer.api.ts#actOnFundAccountTransfer | fund-transfer.act<br>fund-transfer.recover-original | covered | — |

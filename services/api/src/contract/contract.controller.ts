@@ -6,7 +6,13 @@ import { CreateContractWorkCompletionDraftDto, ReviewContractWorkCompletionDto, 
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { ContractDutyNotificationService } from "./contract-duty-notification.service";
 import { ContractV2ArchiveService } from "./contract-v2-archive.service";
-import { SignedContractArchiveV2Pipe, type SignedContractArchiveV2Request } from "./dto/contract-lifecycle-v2.dto";
+import {
+  ConfirmSignedContractArchiveV2Dto,
+  ReturnSignedContractArchiveV2Dto,
+  SignedContractArchiveV2Pipe,
+  SubmitSignedContractArchiveV2Dto,
+  type SignedContractArchiveV2Request
+} from "./dto/contract-lifecycle-v2.dto";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { ContractV2SubmissionService } from "./contract-v2-submission.service";
 import { ConfirmContractSealV2Dto } from "./dto/contract-lifecycle-v2.dto";
@@ -546,6 +552,41 @@ export class ContractController {
     return body.archiveSource === "direct_signed"
       ? this.signedArchives.registerDirect(id, user.id, body)
       : this.signedArchives.archive(id, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-archive-submissions")
+  @RequireProjectRole("contract.submit")
+  submitSignedArchiveForDirectorConfirm(
+    @Param("contractVersionId") id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: SubmitSignedContractArchiveV2Dto
+  ) {
+    if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
+    return this.signedArchives.submitForDirectorConfirm(id, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-archive-submissions/:reviewId/confirm")
+  @RequireProjectRole("contract.archive.confirm")
+  confirmSignedArchiveSubmission(
+    @Param("contractVersionId") id: string,
+    @Param("reviewId", new ParseUUIDPipe({ version: "4" })) reviewId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ConfirmSignedContractArchiveV2Dto
+  ) {
+    if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
+    return this.signedArchives.confirmSubmission(id, reviewId, user.id, body);
+  }
+
+  @Post(":contractVersionId/signed-archive-submissions/:reviewId/return")
+  @RequireProjectRole("contract.archive.confirm")
+  returnSignedArchiveSubmission(
+    @Param("contractVersionId") id: string,
+    @Param("reviewId", new ParseUUIDPipe({ version: "4" })) reviewId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReturnSignedContractArchiveV2Dto
+  ) {
+    if (!this.signedArchives) throw new InternalServerErrorException("合同归档服务暂不可用");
+    return this.signedArchives.returnSubmission(id, reviewId, user.id, body);
   }
 
   @Post(":contractVersionId/seal-confirmation")

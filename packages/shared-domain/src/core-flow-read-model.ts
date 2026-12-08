@@ -241,11 +241,32 @@ export interface ProjectExpenseApprovalDetailReadModel {
 }
 
 export interface ContractV2LifecycleActionReadModel {
-  key: "confirm_seal_v2" | "archive_signed_v2";
+  key: "confirm_seal_v2" | "archive_signed_v2" | "submit_archive_v2" | "confirm_archive_v2" | "return_archive_v2";
   eligible: boolean;
   /** Commands still recheck the current authority in their own transaction. */
   enabled: boolean;
   reason: string | null;
+}
+
+export interface ContractV2PendingArchiveReviewReadModel {
+  reviewId: string;
+  submittedByUserId: string;
+  submittedByName: string;
+  submittedAt: string;
+  files: Array<{
+    fileId: string;
+    fileName: string;
+    sizeBytes: number;
+    displayOrder: number;
+    canDownload: boolean;
+  }>;
+}
+
+export interface ContractV2ReturnedArchiveReviewReadModel {
+  reviewId: string;
+  returnReason: string;
+  reviewedByName: string;
+  reviewedAt: string;
 }
 
 export type ContractV2LifecycleReadModel = {
@@ -254,6 +275,9 @@ export type ContractV2LifecycleReadModel = {
   webWriteReleased: boolean;
   sealAction: ContractV2LifecycleActionReadModel;
   archiveAction: ContractV2LifecycleActionReadModel;
+  submitArchiveAction?: ContractV2LifecycleActionReadModel;
+  confirmArchiveAction?: ContractV2LifecycleActionReadModel;
+  returnArchiveAction?: ContractV2LifecycleActionReadModel;
 } & ({
   status: "unavailable";
   state: "unavailable";
@@ -267,7 +291,10 @@ export type ContractV2LifecycleReadModel = {
   sealTaskId: string;
   documentContentRevision: number;
   documentContentFingerprint: string;
-  state: "pending_seal" | "pending_archive" | "archived";
+  state: "pending_seal" | "pending_archive" | "pending_archive_confirm" | "archived";
+  archiveMode?: "direct_self_confirm" | "submit_for_director_confirm" | "director_review" | "none";
+  pendingArchiveReview?: ContractV2PendingArchiveReviewReadModel | null;
+  lastReturnedArchiveReview?: ContractV2ReturnedArchiveReviewReadModel | null;
   sealOutcome: { status: "pending" | "completed"; completedAt: string | null; completedByUserId: string | null };
   /** Stored metadata only; real bytes are revalidated by the command. */
   approvalSource: { status: "references_ready" };

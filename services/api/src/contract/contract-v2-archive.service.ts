@@ -25,7 +25,14 @@ import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { AuditService } from "../audit/audit.service";
-import { ArchiveSignedContractV2Dto, type ContractArchiveBindingBusyResponse, type RegisterDirectSignedContractV2Dto } from "./dto/contract-lifecycle-v2.dto";
+import {
+  ArchiveSignedContractV2Dto,
+  ConfirmSignedContractArchiveV2Dto,
+  ReturnSignedContractArchiveV2Dto,
+  SubmitSignedContractArchiveV2Dto,
+  type ContractArchiveBindingBusyResponse,
+  type RegisterDirectSignedContractV2Dto
+} from "./dto/contract-lifecycle-v2.dto";
 import { contractRoundSubmissionSnapshot } from "./contract-parallel-duty-access";
 import { latestEconomicReviews, excludedAmountYuan, reviewAppliesToVersion } from "../contract-ledger/contract-economic-coverage";
 import { assertDirectReviewQualification } from "../contract-ledger/contract-direct-review-qualification";
@@ -61,6 +68,221 @@ export class ContractV2ArchiveService {
     @Optional() private readonly operatingSources?: OperatingSourceReplayService) {}
 
   async archive(versionId: string, actor: string, input: ArchiveSignedContractV2Dto) {
+    return this.executeGeneratedArchive(versionId, actor, input, null);
+  }
+
+  async submitForDirectorConfirm(versionId: string, actor: string, input: SubmitSignedContractArchiveV2Dto) {
+    return this.prisma.$transaction(async tx => {
+      const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
+      if (!locate) conflict("合同不存在，请刷新后重试");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${locate.contractId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE`);
+      const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
+      const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
+      if (version.contractId !== locate.contractId || contract.voidedAt || contract.ownerUserId !== actor) {
+        throw new ForbiddenException("只有当前合同员经办人可以提交本合同双方签章原件");
+      }
+      assertNotDirectPendingVersion(version);
+      const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
+        actorUserId: actor,
+        projectId: contract.projectId,
+        handlerUserId: actor,
+        uploadedByUserId: actor
+      });
+      if (!actorAccess.canUpload) {
+        throw new ForbiddenException("当前账号已无本项目合同经办上传权限");
+      }
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${input.expectedApprovalInstanceId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSealTask" WHERE "id" = ${input.expectedSealTaskId} FOR UPDATE`);
+      const round = await tx.approvalInstance.findUnique({ where: { id: input.expectedApprovalInstanceId } });
+      const task = await tx.contractSealTask.findUnique({ where: { id: input.expectedSealTaskId } });
+      const snapshot = contractRoundSubmissionSnapshot(round?.frozenNodes);
+      if (
+        version.numericProtocolVersion !== 2 || version.changeType !== "original" || version.supersedesVersionId ||
+        version.status !== "seal_approved_pending_archive" || !snapshot || !round || round.status !== "approved" ||
+        round.businessId !== versionId || round.businessType !== "contract_version" || round.flowType !== "contract.approve" ||
+        round.applicantUserId !== actor || !task || task.contractVersionId !== versionId || task.approvalInstanceId !== round.id ||
+        task.handlerUserId !== actor || task.status !== "completed" || !task.completedAt || !task.completedByUserId
+      ) {
+        conflict("合同审批或盖章资料已变化，请刷新后核对当前轮次");
+      }
+      if (
+        input.documentContentRevision !== version.documentContentRevision ||
+        input.documentContentFingerprint !== version.documentContentFingerprint ||
+        snapshot.documentContentRevision !== input.documentContentRevision ||
+        snapshot.documentContentFingerprint !== input.documentContentFingerprint ||
+        snapshot.contractVersionId !== versionId
+      ) {
+        conflict("正文已变化，请核对本轮签章原件");
+      }
+      if (await tx.contractArchiveFile.count({ where: { contractVersionId: versionId } })) {
+        conflict("合同已有归档记录，不能重复提交");
+      }
+      const existingPending = await tx.contractV2ArchiveReview.findFirst({
+        where: { contractVersionId: versionId, status: "pending_confirm" }
+      });
+      if (existingPending) {
+        conflict("已提交合同部主管二次确认，请等待审核或退回后再重新提交");
+      }
+      await tx.$queryRaw(Prisma.sql`SELECT "id", "isActive" FROM "Project" WHERE "id" = ${contract.projectId} FOR UPDATE`);
+      const project = await tx.project.findUniqueOrThrow({ where: { id: contract.projectId } });
+      if (!project.isActive) conflict("项目当前不可办理归档");
+
+      const sourceRefs = [
+        ...(Array.isArray(snapshot.files) ? snapshot.files : []),
+        ...(Array.isArray(snapshot.counterpartySignedFiles) ? snapshot.counterpartySignedFiles : [])
+      ];
+      const sourceFileIds = sourceRefs
+        .map(ref => object(ref).fileId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+      if (input.fileIds.length < 1 || input.fileIds.length > 20 || new Set(input.fileIds).size !== input.fileIds.length) {
+        throw new BadRequestException("请上传 1 至 20 份不同的双方盖章扫描件");
+      }
+      if (input.fileIds.some(fileId => sourceFileIds.includes(fileId))) {
+        conflict("双方签章原件须与本轮合同正文和乙方回传件分开上传");
+      }
+      await this.lockArchiveFiles(tx, input.fileIds, sourceFileIds);
+      for (const fileId of input.fileIds) {
+        await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
+        const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
+        const data = await this.files.getFileBuffer(fileId, tx);
+        if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== data.buffer.length || file.contentSha256 !== sha(data.buffer)) {
+          throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
+        }
+        const pdf = await PDFDocument.load(data.buffer).catch(() => {
+          throw new BadRequestException("归档PDF无法解析，请重新核对原件");
+        });
+        if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+      }
+
+      const review = await tx.contractV2ArchiveReview.create({
+        data: {
+          contractVersionId: versionId,
+          approvalInstanceId: round.id,
+          sealTaskId: task.id,
+          documentContentRevision: version.documentContentRevision,
+          documentContentFingerprint: version.documentContentFingerprint,
+          fileIds: input.fileIds,
+          submittedByUserId: actor,
+          status: "pending_confirm"
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract.archive.v2.submit",
+        businessType: "contract_version",
+        businessId: versionId,
+        metadata: json({
+          reviewId: review.id,
+          approvalInstanceId: round.id,
+          sealTaskId: task.id,
+          fileIds: input.fileIds,
+          actingRoleKey: actorAccess.actingRoleKey
+        })
+      });
+      return {
+        reviewId: review.id,
+        contractVersionId: versionId,
+        status: "pending_confirm" as const,
+        fileIds: input.fileIds
+      };
+    });
+  }
+
+  async returnSubmission(versionId: string, reviewId: string, actor: string, input: ReturnSignedContractArchiveV2Dto) {
+    const reason = input.reason?.trim() ?? "";
+    if (!reason) throw new BadRequestException("请填写退回补正原因");
+    return this.prisma.$transaction(async tx => {
+      const locate = await tx.contractVersion.findUnique({ where: { id: versionId } });
+      if (!locate) conflict("合同不存在，请刷新后重试");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Contract" WHERE "id" = ${locate.contractId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${versionId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractV2ArchiveReview" WHERE "id" = ${reviewId} FOR UPDATE`);
+      const version = await tx.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
+      const contract = await tx.contract.findUniqueOrThrow({ where: { id: version.contractId } });
+      if (version.contractId !== locate.contractId || contract.voidedAt) {
+        conflict("合同状态已变化，请刷新后核对");
+      }
+      const review = await tx.contractV2ArchiveReview.findUnique({ where: { id: reviewId } });
+      if (!review || review.contractVersionId !== versionId || review.status !== "pending_confirm") {
+        conflict("未找到待合同部主管确认的双方签章提交记录，请刷新后核对");
+      }
+      const directorAccess = await resolveGovernedFinalArchiveAccess(tx, {
+        actorUserId: actor,
+        projectId: contract.projectId,
+        handlerUserId: contract.ownerUserId,
+        uploadedByUserId: review.submittedByUserId
+      });
+      if (!directorAccess.canConfirm) {
+        throw new ForbiddenException("只有当前合同部主管可以退回合同归档提交");
+      }
+      const now = new Date();
+      await tx.contractV2ArchiveReview.update({
+        where: { id: reviewId },
+        data: {
+          status: "returned",
+          reviewedByUserId: actor,
+          reviewedAt: now,
+          returnReason: reason
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract.archive.v2.return",
+        businessType: "contract_version",
+        businessId: versionId,
+        metadata: json({
+          reviewId,
+          reason,
+          submittedByUserId: review.submittedByUserId
+        })
+      });
+      return {
+        reviewId,
+        contractVersionId: versionId,
+        status: "returned" as const,
+        returnReason: reason
+      };
+    });
+  }
+
+  async confirmSubmission(versionId: string, reviewId: string, directorUserId: string, input: ConfirmSignedContractArchiveV2Dto) {
+    const preflightReview = await this.prisma.contractV2ArchiveReview.findUnique({ where: { id: reviewId } });
+    if (!preflightReview || preflightReview.contractVersionId !== versionId) {
+      conflict("未找到待合同部主管确认的双方签章提交记录，请刷新后核对");
+    }
+    if (preflightReview.status === "returned") {
+      conflict("该归档提交已退回补正，请等待合同员重新上传");
+    }
+    const fileIds = Array.isArray(preflightReview.fileIds)
+      ? preflightReview.fileIds.filter((item): item is string => typeof item === "string")
+      : [];
+    if (!fileIds.length) {
+      conflict("待确认的归档文件清单不完整，请退回补正");
+    }
+    const archiveInput: ArchiveSignedContractV2Dto = {
+      expectedApprovalInstanceId: preflightReview.approvalInstanceId,
+      expectedSealTaskId: preflightReview.sealTaskId,
+      documentContentRevision: preflightReview.documentContentRevision,
+      documentContentFingerprint: preflightReview.documentContentFingerprint,
+      archiveProtocolVersion: 2,
+      archiveSource: "generated_approval",
+      idempotencyKey: input.idempotencyKey,
+      fileIds,
+      confirmedMatchingSignedDocument: true
+    };
+    return this.executeGeneratedArchive(versionId, preflightReview.submittedByUserId, archiveInput, {
+      reviewId,
+      directorUserId
+    });
+  }
+
+  private async executeGeneratedArchive(
+    versionId: string,
+    actor: string,
+    input: ArchiveSignedContractV2Dto,
+    directorConfirmation: { reviewId: string; directorUserId: string } | null
+  ) {
     const requestSha256 = archiveRequestSha(versionId, actor, input);
     let preparedAppendix: SupplementConvergenceAppendixFile | null = null;
     let appendixCopyUsed = false;
@@ -70,11 +292,20 @@ export class ContractV2ArchiveService {
       const preflightContract = preflightVersion
         ? await this.prisma.contract.findUnique({ where: { id: preflightVersion.contractId } })
         : null;
+      const preflightAccess = preflightContract && !directorConfirmation
+        ? await resolveGovernedFinalArchiveAccess(this.prisma, {
+            actorUserId: actor,
+            projectId: preflightContract.projectId,
+            handlerUserId: preflightContract.ownerUserId,
+            uploadedByUserId: actor
+          })
+        : null;
       if (
         preflightVersion &&
         preflightContract &&
         preflightContract.ownerUserId === actor &&
         !preflightContract.voidedAt &&
+        (directorConfirmation || preflightAccess?.canSelfConfirm) &&
         isPendingChangeSupplementConvergence(preflightContract, preflightVersion) &&
         !readSimpleOriginalContractConvergence(preflightVersion.draftData) &&
         input.fileIds.length > 0
@@ -120,11 +351,52 @@ export class ContractV2ArchiveService {
         if (version.contractId !== locate.contractId || contract.voidedAt || contract.ownerUserId !== actor) throw new ForbiddenException("只有当前合同员经办人可以归档本合同");
         assertNotDirectPendingVersion(version);
         const previous = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
-        const actorAccess = await resolveGovernedFinalArchiveAccess(tx, { actorUserId: actor, projectId: contract.projectId, handlerUserId: previous?.uploadedByUserId ?? actor });
-        if (!actorAccess.canUpload) throw new ForbiddenException("当前账号已无本项目合同经办上传权限");
-        if (previous) {
-          if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== actor || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
-          return;
+        const actorAccess = await resolveGovernedFinalArchiveAccess(tx, {
+          actorUserId: actor,
+          projectId: contract.projectId,
+          handlerUserId: previous?.uploadedByUserId ?? actor,
+          uploadedByUserId: previous?.uploadedByUserId ?? actor
+        });
+        if (directorConfirmation) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractV2ArchiveReview" WHERE "id" = ${directorConfirmation.reviewId} FOR UPDATE`);
+          const review = await tx.contractV2ArchiveReview.findUnique({ where: { id: directorConfirmation.reviewId } });
+          if (!review || review.contractVersionId !== versionId) {
+            conflict("未找到待合同部主管确认的双方签章提交记录，请刷新后核对");
+          }
+          const directorAccess = await resolveGovernedFinalArchiveAccess(tx, {
+            actorUserId: directorConfirmation.directorUserId,
+            projectId: contract.projectId,
+            handlerUserId: contract.ownerUserId,
+            uploadedByUserId: review.submittedByUserId
+          });
+          if (!directorAccess.canConfirm) {
+            throw new ForbiddenException("只有当前合同部主管可以确认双方签章归档生效");
+          }
+          if (review.submittedByUserId === directorConfirmation.directorUserId && !directorAccess.canSelfConfirm) {
+            throw new ForbiddenException("上传人与归档确认人不能是同一人");
+          }
+          if (previous) {
+            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== actor || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
+            return;
+          }
+          if (review.status !== "pending_confirm") {
+            conflict("该归档提交状态已变化，请刷新后核对");
+          }
+        } else {
+          if (!actorAccess.canUpload) throw new ForbiddenException("当前账号已无本项目合同经办上传权限");
+          if (!actorAccess.canSelfConfirm) {
+            throw new ForbiddenException("普通合同员上传双方签章原件后，须由合同部主管二次确认方可归档生效");
+          }
+          if (previous) {
+            if (previous.contractVersionId !== versionId || previous.uploadedByUserId !== actor || previous.requestSha256 !== requestSha256 || previous.archiveProtocolVersion !== 2) conflict("该归档标识已用于不同内容，请核对原归档结果");
+            return;
+          }
+          const pendingReview = typeof tx.contractV2ArchiveReview?.findFirst === "function"
+            ? await tx.contractV2ArchiveReview.findFirst({ where: { contractVersionId: versionId, status: "pending_confirm" } })
+            : null;
+          if (pendingReview) {
+            conflict("当前存在待主管确认的双方签章提交记录，请在确认区完成核对或退回");
+          }
         }
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${input.expectedApprovalInstanceId} FOR UPDATE`);
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractSealTask" WHERE "id" = ${input.expectedSealTaskId} FOR UPDATE`);
@@ -158,9 +430,35 @@ export class ContractV2ArchiveService {
             throw new ServiceUnavailableException("生成合同归档写入资格已变化，请保留原件和本次标识");
           }
           await writeGeneratedArchive(tx, {
-            binding, writer, owner: contract, version, snapshot, archivedAt, actingRoleKey: actorAccess.actingRoleKey,
+            binding, writer, owner: contract, version, snapshot, archivedAt, actingRoleKey: actorAccess.actingRoleKey ?? "contract_staff",
             activation: this.activation, audit: this.audit
           });
+          if (directorConfirmation) {
+            const written = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true } });
+            await tx.contractV2ArchiveReview.update({
+              where: { id: directorConfirmation.reviewId },
+              data: {
+                status: "confirmed",
+                reviewedByUserId: directorConfirmation.directorUserId,
+                reviewedAt: archivedAt,
+                archiveFileId: written?.id ?? null
+              }
+            });
+            await this.audit.record(tx, {
+              actorUserId: directorConfirmation.directorUserId,
+              action: "contract.archive.confirm",
+              businessType: "contract_version",
+              businessId: versionId,
+              metadata: json({
+                reviewId: directorConfirmation.reviewId,
+                archiveId: written?.id ?? null,
+                uploadedByUserId: actor,
+                confirmedByUserId: directorConfirmation.directorUserId,
+                fileIds: input.fileIds,
+                actingRoleKey: "contract_director"
+              })
+            });
+          }
           await assertGeneratedArchiveSealSources(tx, preparationScope, snapshot);
           await assertGeneratedArchiveSealContinuity(tx, preparationScope, installation);
           return;
@@ -258,7 +556,35 @@ export class ContractV2ArchiveService {
           });
           appendixCopyUsed = true;
         }
-        await this.audit.record(tx, { actorUserId: actor, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: actorAccess.actingRoleKey }) });
+        if (directorConfirmation) {
+          await tx.contractV2ArchiveReview.update({
+            where: { id: directorConfirmation.reviewId },
+            data: {
+              status: "confirmed",
+              reviewedByUserId: directorConfirmation.directorUserId,
+              reviewedAt: archivedAt,
+              archiveFileId: archive.id
+            }
+          });
+          await this.audit.record(tx, {
+            actorUserId: directorConfirmation.directorUserId,
+            action: "contract.archive.confirm",
+            businessType: "contract_version",
+            businessId: versionId,
+            metadata: json({
+              reviewId: directorConfirmation.reviewId,
+              archiveId: archive.id,
+              approvalInstanceId: round.id,
+              sealTaskId: task.id,
+              uploadedByUserId: actor,
+              confirmedByUserId: directorConfirmation.directorUserId,
+              fileIds: input.fileIds,
+              authoritySha256: archive.authoritySha256,
+              actingRoleKey: "contract_director"
+            })
+          });
+        }
+        await this.audit.record(tx, { actorUserId: directorConfirmation?.directorUserId ?? actor, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: directorConfirmation ? "contract_director" : actorAccess.actingRoleKey, uploadedByUserId: actor, confirmedByUserId: directorConfirmation?.directorUserId ?? actor }) });
       });
       if (prepared) throw new ServiceUnavailableException("签章原件已核对，正式归档暂不可办理，请保留原件和本次标识");
     } catch (error) { transactionError = error; }
@@ -271,7 +597,7 @@ export class ContractV2ArchiveService {
     }
     // A resolved transaction result alone is insufficient: deferred COMMIT can
     // fail. Read the durable original key; never resend from catch or finally.
-    const result = await this.getArchiveResult(versionId, actor, input.idempotencyKey);
+    const result = await this.getArchiveResult(versionId, directorConfirmation?.directorUserId ?? actor, input.idempotencyKey);
     if (result.status === "unknown") {
       // This exact branch wrote nothing. Claim only this attempt's outcome,
       // after leaving the failed TX and finishing the fresh original-key read.
@@ -441,31 +767,42 @@ export class ContractV2ArchiveService {
   async getArchiveResult(versionId: string, actor: string, key: string) {
     const locatedVersion = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
     const locatedContract = locatedVersion ? await this.prisma.contract.findUnique({ where: { id: locatedVersion.contractId } }) : null;
-    if (!locatedContract || locatedContract.voidedAt || locatedContract.ownerUserId !== actor) throw new ForbiddenException("当前账号无权查询该归档结果");
-    const access = await resolveGovernedFinalArchiveAccess(this.prisma, { actorUserId: actor, projectId: locatedContract.projectId, handlerUserId: actor });
-    if (!access.canUpload) throw new ForbiddenException("当前账号已无本项目合同经办上传权限，不能读取归档结果");
+    if (!locatedContract || locatedContract.voidedAt) throw new ForbiddenException("当前账号无权查询该归档结果");
+    const access = await resolveGovernedFinalArchiveAccess(this.prisma, {
+      actorUserId: actor,
+      projectId: locatedContract.projectId,
+      handlerUserId: locatedContract.ownerUserId
+    });
+    const isHandlerReader = locatedContract.ownerUserId === actor && access.canUpload;
+    const isDirectorReader = access.canConfirm;
+    if (!isHandlerReader && !isDirectorReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     const durable = await this.prisma.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
     if (!durable) return { status: "unknown" as const };
-    if (durable.contractVersionId !== versionId || durable.uploadedByUserId !== actor || durable.archiveProtocolVersion !== 2) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
+    if (durable.contractVersionId !== versionId || durable.archiveProtocolVersion !== 2) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
+    if (!isDirectorReader && durable.uploadedByUserId !== actor) throw new ForbiddenException("当前账号或合同与原归档结果不一致");
     // Version is the persisted link; avoid accepting a stale caller's contract.
     const version = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
     const owner = version ? await this.prisma.contract.findUnique({ where: { id: version.contractId } }) : null;
-    if (!version || !owner || owner.ownerUserId !== actor || owner.voidedAt) throw new ForbiddenException("当前经办权限已变化，不能读取归档结果");
+    if (!version || !owner || owner.voidedAt) throw new ForbiddenException("当前经办权限已变化，不能读取归档结果");
     const currentAccess = await resolveGovernedFinalArchiveAccess(this.prisma, { actorUserId: actor, projectId: owner.projectId, handlerUserId: durable.uploadedByUserId });
-    if (!currentAccess.canUpload) throw new ForbiddenException("当前账号已无本项目合同经办上传权限，不能读取归档结果");
+    const currentHandlerReader = owner.ownerUserId === actor && currentAccess.canUpload;
+    const currentDirectorReader = currentAccess.canConfirm;
+    if (!currentHandlerReader && !currentDirectorReader) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
     if (durable.archiveSource === "direct_signed" || requiresGeneratedArchiveOriginals(version, durable)) {
       return this.prisma.$transaction(async tx => {
         const currentVersion = await tx.contractVersion.findUnique({ where: { id: versionId } });
         const currentOwner = currentVersion ? await tx.contract.findUnique({ where: { id: currentVersion.contractId } }) : null;
-        if (!currentVersion || !currentOwner || currentOwner.ownerUserId !== actor || currentOwner.voidedAt) {
+        if (!currentVersion || !currentOwner || currentOwner.voidedAt) {
           throw new ForbiddenException("当前经办权限已变化，不能读取归档结果");
         }
         const scopedAccess = await resolveGovernedFinalArchiveAccess(tx, {
-          actorUserId: actor, projectId: currentOwner.projectId, handlerUserId: actor
+          actorUserId: actor, projectId: currentOwner.projectId, handlerUserId: currentOwner.ownerUserId
         });
-        if (!scopedAccess.canUpload) throw new ForbiddenException("当前账号已无本项目合同经办上传权限，不能读取归档结果");
+        const scopedHandler = currentOwner.ownerUserId === actor && scopedAccess.canUpload;
+        const scopedDirector = scopedAccess.canConfirm;
+        if (!scopedHandler && !scopedDirector) throw new ForbiddenException("当前账号已无本项目合同归档查询权限，不能读取归档结果");
         const current = await tx.contractArchiveFile.findUnique({ where: { idempotencyKey: key } });
-        if (!current || current.id !== durable.id || current.uploadedByUserId !== actor || current.contractVersionId !== versionId
+        if (!current || current.id !== durable.id || (!scopedDirector && current.uploadedByUserId !== actor) || current.contractVersionId !== versionId
           || current.archiveSource !== durable.archiveSource) {
           throw new ServiceUnavailableException(durable.archiveSource === "direct_signed"
             ? "直签归档持久结果尚未完整核对，请保留原标识"

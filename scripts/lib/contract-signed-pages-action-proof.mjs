@@ -15,6 +15,7 @@ const WEB = "apps/web-admin/src";
 const CORE = `${WEB}/api/core-flow-read.api.ts`;
 const SETTLEMENT = `${WEB}/api/signed-contract-settlement.api.ts`;
 const WORK_COMPLETION_PAGE = `${WEB}/pages/contracts/ContractWorkCompletionSection.vue`;
+const DUAL_ARCHIVE_REVIEW_PAGE = `${WEB}/pages/contracts/ContractSignedArchiveDualReviewSection.vue`;
 const TAX_FACTS_PAGE = `${WEB}/pages/contracts/EffectiveContractTaxFacts.vue`;
 const SIGNED_CHANGES_PAGE = `${WEB}/pages/contracts/SignedContractChanges.vue`;
 const SIGNED_SETTLEMENT_PAGE = `${WEB}/pages/settlements/SignedContractSettlementPage.vue`;
@@ -25,6 +26,7 @@ const SETTLEMENT_ROUTE = "/结算工作台/已签登记";
 const PAYMENT_BASIS_ROUTE = "/付款工作台";
 
 const READS = {
+  contractDetail: { apiFile: CORE, name: "fetchContractDetail" },
   workCompletions: { apiFile: CORE, name: "fetchWorkCompletions" },
   taxRevisions: { apiFile: CORE, name: "fetchContractTaxRevisions" },
   signedChanges: { apiFile: CORE, name: "fetchSignedContractChanges" },
@@ -120,7 +122,101 @@ const LOAD_PAYMENT_BASIS = {
   ]
 };
 
+const RUN_DUAL_ARCHIVE_REVIEW = `async function run(action: () => Promise<void>) {
+  if (busy.value || props.externalBusy) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await action();
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "归档复核操作未完成，请刷新合同详情后重试");
+  } finally {
+    busy.value = false;
+  }
+}`;
+
+const LOAD_DUAL_ARCHIVE_REVIEW = {
+  name: "reload",
+  pins: [
+    "const fresh = await fetchContractDetail(contractId, { versionId });",
+    "canSubmitArchive.value = v2.submitArchiveAction ? v2.submitArchiveAction.enabled : false;",
+    "canDirectorConfirm.value = v2.confirmArchiveAction ? v2.confirmArchiveAction.enabled : false;",
+    "canDirectorReturn.value = v2.returnArchiveAction ? v2.returnArchiveAction.enabled : false;"
+  ]
+};
+
 const ACTIONS = {
+  "contract-generated-archive.submit-for-director": {
+    page: DUAL_ARCHIVE_REVIEW_PAGE,
+    route: CONTRACT_ROUTE,
+    element: "form",
+    event: "submit",
+    handler: "confirmSubmitForDirector",
+    capability: "canSubmitArchive",
+    read: READS.contractDetail,
+    gate: "canSubmitArchive",
+    guard: "if (!submitMatching.value || !canSubmitArchive.value || !current || !props.actorUserId) return;",
+    call: "const uploaded = await uploadPrivateFile(item.file, item.name, item.localId, () => !disposed && epoch === scopeEpoch);",
+    secondCall: `await submitSignedContractArchiveV2(
+      versionId,
+      {
+        ...captured,
+        fileIds,
+        confirmedMatchingSignedDocument: true
+      },
+      () => !disposed && epoch === scopeEpoch
+    );`,
+    helper: { name: "run", source: RUN_DUAL_ARCHIVE_REVIEW },
+    loader: LOAD_DUAL_ARCHIVE_REVIEW,
+    wrappers: [
+      { apiFile: CORE, name: "submitSignedContractArchiveV2" },
+      { apiFile: CORE, name: "uploadPrivateFile" }
+    ]
+  },
+  "contract-generated-archive.director-confirm": {
+    page: DUAL_ARCHIVE_REVIEW_PAGE,
+    route: CONTRACT_ROUTE,
+    element: "form",
+    event: "submit",
+    handler: "submitDirectorConfirm",
+    capability: "canDirectorConfirm",
+    read: READS.contractDetail,
+    gate: "canDirectorConfirm",
+    guard: "if (!directorMatching.value || !canDirectorConfirm.value || !current || !review || !props.actorUserId) return;",
+    call: `await confirmSignedContractArchiveV2Review(
+      versionId,
+      reviewId,
+      {
+        idempotencyKey: crypto.randomUUID(),
+        confirmedMatchingSignedDocument: true
+      },
+      () => !disposed && epoch === scopeEpoch
+    );`,
+    helper: { name: "run", source: RUN_DUAL_ARCHIVE_REVIEW },
+    loader: LOAD_DUAL_ARCHIVE_REVIEW,
+    wrappers: [{ apiFile: CORE, name: "confirmSignedContractArchiveV2Review" }]
+  },
+  "contract-generated-archive.director-return": {
+    page: DUAL_ARCHIVE_REVIEW_PAGE,
+    route: CONTRACT_ROUTE,
+    element: "form",
+    event: "submit",
+    handler: "submitDirectorReturn",
+    capability: "canDirectorReturn",
+    read: READS.contractDetail,
+    gate: "canDirectorReturn",
+    guard: "if (!canDirectorReturn.value || !current || !review || !props.actorUserId) return;",
+    call: `await returnSignedContractArchiveV2Review(
+      versionId,
+      reviewId,
+      { reason: trimmed },
+      () => !disposed && epoch === scopeEpoch
+    );`,
+    helper: { name: "run", source: RUN_DUAL_ARCHIVE_REVIEW },
+    loader: LOAD_DUAL_ARCHIVE_REVIEW,
+    wrappers: [{ apiFile: CORE, name: "returnSignedContractArchiveV2Review" }]
+  },
   "contract-work-completion.save-draft": {
     page: WORK_COMPLETION_PAGE,
     route: CONTRACT_ROUTE,

@@ -1,6 +1,6 @@
 import type { PipeTransform } from "@nestjs/common";
 import { createApiValidationPipe } from "../../validation/api-validation";
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, Equals, IsArray, IsBoolean, IsInt, IsUUID, Matches, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, Equals, IsArray, IsBoolean, IsInt, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from "class-validator";
 
 export class ConfirmContractSealV2Dto {
   @IsUUID("4", { message: "盖章任务的审批轮次不正确，请刷新后重试" })
@@ -99,4 +99,44 @@ export interface ContractArchiveBindingBusyResponse {
   code: "CONTRACT_ARCHIVE_BINDING_BUSY";
   attemptOutcome: "not_applied";
   message: string;
+}
+
+export class SubmitSignedContractArchiveV2Dto {
+  @IsUUID("4", { message: "审批轮次标识不正确，请刷新后重试" })
+  expectedApprovalInstanceId!: string;
+
+  @IsUUID("4", { message: "盖章任务标识不正确，请刷新后重试" })
+  expectedSealTaskId!: string;
+
+  @IsInt({ message: "正文修订号不正确，请刷新后重试" })
+  @Min(1, { message: "正文修订号必须大于0，请刷新后重试" })
+  documentContentRevision!: number;
+
+  @Matches(/^[a-f0-9]{64}$/u, { message: "正文校验指纹不正确，请刷新后重试" })
+  documentContentFingerprint!: string;
+
+  @IsArray({ message: "请上传双方签章PDF原件" })
+  @ArrayMinSize(1, { message: "请上传至少1份双方签章PDF原件" })
+  @ArrayMaxSize(20, { message: "每次最多上传20件归档原件" })
+  @ArrayUnique({ message: "归档原件不能重复" })
+  @IsUUID("4", { each: true, message: "归档文件标识不正确" })
+  fileIds!: string[];
+
+  @Equals(true, { message: "请核对原件与本轮合同内容一致" })
+  confirmedMatchingSignedDocument!: true;
+}
+
+export class ConfirmSignedContractArchiveV2Dto {
+  @IsUUID("4", { message: "本次确认标识不正确，请刷新后重试" })
+  idempotencyKey!: string;
+
+  @Equals(true, { message: "请先确认已核对双方签章原件与本轮合同内容一致" })
+  confirmedMatchingSignedDocument!: true;
+}
+
+export class ReturnSignedContractArchiveV2Dto {
+  @IsString({ message: "请填写退回补正原因" })
+  @MinLength(1, { message: "退回补正原因不能为空" })
+  @MaxLength(500, { message: "退回补正原因不能超过500字" })
+  reason!: string;
 }

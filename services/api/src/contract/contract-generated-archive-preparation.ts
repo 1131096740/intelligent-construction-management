@@ -31,7 +31,7 @@ export async function prepareGeneratedArchive(
 
   const originals: GeneratedArchiveSignedOriginal[] = [];
   for (const [displayOrder, fileId] of request.fileIds.entries()) {
-    await files.assertCanAttachUnlinkedFile(tx, fileId, scope.handlerUserId);
+    await files.assertCanAttachUnlinkedFile(tx, fileId, scope.handlerUserId, scope.contractVersionId);
     const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
     if (file.mimeType !== "application/pdf" || !Number.isSafeInteger(file.sizeBytes) || file.sizeBytes <= 0
       || !file.contentSha256 || !/^[a-f0-9]{64}$/u.test(file.contentSha256)) {
