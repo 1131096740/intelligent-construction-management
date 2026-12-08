@@ -1,0 +1,44 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { adminNavigationItems, webAdminRoutes } from "../../routes/route-records";
+
+const listPage = readFileSync(
+  resolve(__dirname, "TemporaryContractAdvanceListPage.vue"),
+  "utf8"
+);
+const detailPage = readFileSync(
+  resolve(__dirname, "TemporaryContractAdvanceDetailPage.vue"),
+  "utf8"
+);
+
+describe("TemporaryContractAdvance web-admin pages (#560)", () => {
+  it("registers navigation item and desktop/mobile routes under 财务岗", () => {
+    expect(
+      adminNavigationItems.some(
+        (item) =>
+          item.path === "/待补合同暂付款" && item.access === "temporary_contract_advance"
+      )
+    ).toBe(true);
+    const rootChildren = webAdminRoutes.find((r) => r.path === "/")?.children ?? [];
+    expect(rootChildren.some((r) => r.path === "待补合同暂付款")).toBe(true);
+    expect(rootChildren.some((r) => r.path === "待补合同暂付款/:advanceId")).toBe(true);
+  });
+
+  it("enforces TDesign-only controls, sensitive dialogs, and overdue red alert UX", () => {
+    for (const source of [listPage, detailPage]) {
+      expect(source).not.toContain("window.confirm");
+      expect(source).not.toContain("window.prompt");
+      expect(source).not.toMatch(/<button\b/i);
+      expect(source).not.toMatch(/<select\b/i);
+      expect(source).not.toMatch(/<table\b/i);
+      expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    }
+    expect(listPage).toContain("发起未签合同急付");
+    expect(listPage).toContain("超期未补签红警提醒");
+    expect(detailPage).toContain("出口一：补签合同转挂（主出口）");
+    expect(detailPage).toContain("出口二：对方退款核销");
+    expect(detailPage).toContain("出口三：转为无合同费用");
+    expect(detailPage).toContain("<SensitiveActionDialog");
+  });
+});

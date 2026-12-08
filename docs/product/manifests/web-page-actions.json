@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 394,
+    "registeredActionCount": 409,
     "pageActionCount": 103,
-    "backgroundActionCount": 291,
-    "reachableVueFileCount": 224,
-    "routeRootCount": 87,
-    "totalVueFileCount": 224,
-    "parsedVueFileCount": 224,
-    "reachableProductionModuleCount": 384,
-    "templateEventDirectiveCount": 1367,
+    "backgroundActionCount": 306,
+    "reachableVueFileCount": 226,
+    "routeRootCount": 89,
+    "totalVueFileCount": 226,
+    "parsedVueFileCount": 226,
+    "reachableProductionModuleCount": 387,
+    "templateEventDirectiveCount": 1399,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 388,
-    "candidateProductionMutationConsumerCount": 388,
-    "acceptedProductionMutationConsumerCount": 388,
-    "productionMutationConsumerPairCount": 388,
+    "coveredProductionMutationConsumerCount": 402,
+    "candidateProductionMutationConsumerCount": 402,
+    "acceptedProductionMutationConsumerCount": 402,
+    "productionMutationConsumerPairCount": 402,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 389,
-    "reachableProductionModuleCount": 384,
-    "totalVueFileCount": 224,
-    "parsedVueFileCount": 224
+    "totalProductionModuleCount": 392,
+    "reachableProductionModuleCount": 387,
+    "totalVueFileCount": 226,
+    "parsedVueFileCount": 226
   },
   "actions": [
     {
@@ -29908,6 +29908,1019 @@
             "localCallChain": [
               "submitTemplateWithCapability",
               "submitSettlementTemplateVersion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmAbandon",
+        "kind": "background_call",
+        "sourceLine": 284,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canAbandon",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "abandonTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/abandonment",
+          "normalizedKey": "POST /temporary-contract-advances/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/abandonment",
+            "normalizedKey": "POST /temporary-contract-advances/:param/abandonment",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmAbandon",
+              "abandonTemporaryContractAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.approve",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitMainApproval",
+        "kind": "background_call",
+        "sourceLine": 312,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "approval.canApprove",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceApproval",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/approval",
+            "normalizedKey": "POST /temporary-contract-advances/:param/approval",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "reviewApproval",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitMainApproval",
+              "reviewTemporaryContractAdvanceApproval"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleAttachmentUpload",
+        "kind": "background_call",
+        "sourceLine": 201,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canCreateAny",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceAttachment",
+          "method": "POST",
+          "path": "/temporary-contract-advances/attachment-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/attachment-uploads",
+            "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "uploadAttachment",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleAttachmentUpload",
+              "uploadTemporaryContractAdvanceAttachment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.bind-contract",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitBindContract",
+        "kind": "background_call",
+        "sourceLine": 499,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canBindContract",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "bindTemporaryContractAdvanceToContract",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/contract-bindings",
+          "normalizedKey": "POST /temporary-contract-advances/:param/contract-bindings",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/contract-bindings",
+            "normalizedKey": "POST /temporary-contract-advances/:param/contract-bindings",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "bindToContract",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitBindContract",
+              "bindTemporaryContractAdvanceToContract"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.create",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitCreate",
+        "kind": "background_call",
+        "sourceLine": 236,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canCreateAny",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "createTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances",
+          "normalizedKey": "POST /temporary-contract-advances",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances",
+            "normalizedKey": "POST /temporary-contract-advances",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "create",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitCreate",
+              "createTemporaryContractAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.execute",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRecordExecution",
+        "kind": "background_call",
+        "sourceLine": 430,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canExecute",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceExecution",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/executions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/executions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/executions",
+            "normalizedKey": "POST /temporary-contract-advances/:param/executions",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "recordExecution",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmRecordExecution",
+              "recordTemporaryContractAdvanceExecution"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.approve",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseConversionApproval",
+        "kind": "background_call",
+        "sourceLine": 672,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "conv.approval.canApprove",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/approval",
+            "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/approval",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "reviewExpenseConversion",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitExpenseConversionApproval",
+              "reviewTemporaryContractAdvanceExpenseConversion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.request",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseConversionRequest",
+        "kind": "background_call",
+        "sourceLine": 638,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRequestExpenseConversion",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "requestTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/expense-conversions",
+            "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "requestExpenseConversion",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitExpenseConversionRequest",
+              "requestTemporaryContractAdvanceExpenseConversion"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadTemporaryAdvanceFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 195,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadTemporaryAdvanceFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5750,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadTemporaryAdvanceFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5750,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.refund",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRecordRefund",
+        "kind": "background_call",
+        "sourceLine": 600,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRefund",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceRefund",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/refunds",
+          "normalizedKey": "POST /temporary-contract-advances/:param/refunds",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/refunds",
+            "normalizedKey": "POST /temporary-contract-advances/:param/refunds",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "recordRefund",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmRecordRefund",
+              "recordTemporaryContractAdvanceRefund"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.refund-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleRefundVoucherUpload",
+        "kind": "background_call",
+        "sourceLine": 552,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRefund",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceVoucher",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/voucher-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/voucher-uploads",
+            "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "uploadVoucher",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleRefundVoucherUpload",
+              "uploadTemporaryContractAdvanceVoucher"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.revise",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitRevision",
+        "kind": "background_call",
+        "sourceLine": 250,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRevise",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviseTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/revision-submission",
+          "normalizedKey": "POST /temporary-contract-advances/:param/revision-submission",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/revision-submission",
+            "normalizedKey": "POST /temporary-contract-advances/:param/revision-submission",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "reviseAndSubmit",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitRevision",
+              "reviseTemporaryContractAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.revision-attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleReviseAttachmentUpload",
+        "kind": "background_call",
+        "sourceLine": 227,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRevise",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceAttachment",
+          "method": "POST",
+          "path": "/temporary-contract-advances/attachment-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/attachment-uploads",
+            "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "uploadAttachment",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleReviseAttachmentUpload",
+              "uploadTemporaryContractAdvanceAttachment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleExecVoucherUpload",
+        "kind": "background_call",
+        "sourceLine": 390,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canExecute",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceVoucher",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/voucher-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/voucher-uploads",
+            "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "uploadVoucher",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleExecVoucherUpload",
+              "uploadTemporaryContractAdvanceVoucher"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "ownerRoutePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleWithdrawApproval",
+        "kind": "background_call",
+        "sourceLine": 363,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "approval.canWithdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "withdrawTemporaryContractAdvanceApproval",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval-withdrawal",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval-withdrawal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/temporary-contract-advances/:advanceId/approval-withdrawal",
+            "normalizedKey": "POST /temporary-contract-advances/:param/approval-withdrawal",
+            "controller": "TemporaryContractAdvanceController",
+            "handler": "withdrawApproval",
+            "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleWithdrawApproval",
+              "withdrawTemporaryContractAdvanceApproval"
             ]
           },
           "ticketFollowups": []
