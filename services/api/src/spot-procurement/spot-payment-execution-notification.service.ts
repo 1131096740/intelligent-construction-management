@@ -1,8 +1,9 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "./spot-payment-execution-duty";
@@ -12,18 +13,17 @@ const kind="spot_payment_execution_duty_notification";
 type Payment=Prisma.SpotProcurementPaymentGetPayload<{select:typeof spotPaymentDutySelect}>;
 
 @Injectable()
-export class SpotPaymentExecutionNotificationService implements OnModuleInit,OnModuleDestroy {
-  private timer?:ReturnType<typeof setInterval>;
-  private readonly logger=new Logger(SpotPaymentExecutionNotificationService.name);
-  constructor(private readonly prisma:PrismaService,private readonly sms:ApprovalSmsService,private readonly pilot:SpotProcurementPilotService) {}
+export class SpotPaymentExecutionNotificationService extends AuditDutyNotificationServiceBase {
+  protected readonly noticeKind = kind;
+  protected readonly afterCommitWarnMessage = "零星材料实付通知暂未完成，保留记录以供核对";
 
-  onModuleInit() {
-    if (process.env.NODE_ENV==="test" || process.env.SKIP_DATABASE_CONNECT==="true" || !this.sms.available()) return;
-    this.timer=setInterval(()=>{void this.afterCommit();},60_000);
-    this.timer.unref();
-    void this.afterCommit();
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    private readonly pilot: SpotProcurementPilotService
+  ) {
+    super(prisma, sms);
   }
-  onModuleDestroy(){if(this.timer)clearInterval(this.timer);}
 
   async queue(tx:Prisma.TransactionClient,payment:Payment,roundId:string,actorUserId:string) {
     if (!await currentSpotPaymentDuty(tx,this.pilot,payment)) return;
@@ -35,36 +35,19 @@ export class SpotPaymentExecutionNotificationService implements OnModuleInit,OnM
     }))});
   }
 
-  private async lockDuty(tx:Prisma.TransactionClient,id:string) {
+  protected async lockNoticeDuty(tx:Prisma.TransactionClient,id:string) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurementPayment" WHERE "id"=${id} FOR UPDATE`);
   }
 
-  private noticeAccess() {
-    return {prisma:this.prisma,sms:this.sms,kind,
-      lockDuty:(tx:Prisma.TransactionClient,id:string)=>this.lockDuty(tx,id),
-      currentMessage:(tx:Prisma.TransactionClient,intent:AuditLog)=>this.currentMessage(tx,intent)};
-  }
-
   notificationStatus(id:string,actorId:string) {
-    return auditDutyNoticeStatus(this.noticeAccess(),id,actorId);
+    return this.readAuditNoticeStatus(id,actorId);
   }
 
-  async retry(id:string,actorId:string,attemptId:string) {
-    const result=await retryFailedAuditDutyNotice(this.noticeAccess(),id,actorId,attemptId);
-    if (result.enqueued) void this.afterCommit();
-    return result.status;
+  retry(id:string,actorId:string,attemptId:string) {
+    return this.retryAuditNotice(id,actorId,attemptId);
   }
 
-  async afterCommit() {
-    try {
-      const access=this.noticeAccess();
-      await dispatchAuditDutyNotices(access.prisma,access.sms,access.kind,access.lockDuty,access.currentMessage);
-    } catch {
-      this.logger.warn("零星材料实付通知暂未完成，保留记录以供核对");
-    }
-  }
-
-  private async currentMessage(tx:Prisma.TransactionClient,intent:AuditLog):Promise<AuditDutySmsMessage|null> {
+  protected async buildNoticeMessage(tx:Prisma.TransactionClient,intent:AuditLog):Promise<AuditDutySmsMessage|null> {
     const {recipientId,roundId}=(intent.metadata??{}) as Prisma.JsonObject;
     if (!intent.businessId || typeof recipientId!=="string" || typeof roundId!=="string") return null;
     const [payment,round]=await Promise.all([

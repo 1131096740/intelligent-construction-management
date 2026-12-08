@@ -1,10 +1,11 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import type { AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
-import { ConflictException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type ApprovalInstance, type Contract, type ContractSealTask, type ContractVersion } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { CONTRACT_PARALLEL_DUTY_RESOURCE, contractParallelDutyId, contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "./contract-parallel-duty-access";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
@@ -17,20 +18,14 @@ type ContractNoticeStatus = AuditDutyNoticeStatus & {dutyName:string};
 const digest = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify([KIND, ...parts])).digest("hex");
 
 @Injectable()
-export class ContractDutyNotificationService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(ContractDutyNotificationService.name);
-  private timer?: ReturnType<typeof setInterval>;
-
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class ContractDutyNotificationService extends DutyNotificationPollingBase {
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   static supports(version: Version) {
     // Both frozen Word/PDF and rich-body PDF rounds use the same V2 inside duties.

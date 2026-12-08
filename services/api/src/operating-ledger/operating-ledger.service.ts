@@ -1115,6 +1115,8 @@ export class OperatingLedgerService {
       if (subject.kind === "public_cash") {
         if (input.sourceType === "expense_claim_payment_execution") {
           if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredExpenseCash(tx, input)) continue;
+        } else if (input.sourceType === "spot_procurement_payment_execution") {
+          if (role === "actualPayer" && subject.id === "public_cash" && await this.hasRegisteredSpotCash(tx, input)) continue;
         } else {
           const funding = input.sourceType === "payment_execution" && await registeredPaymentInstalled(tx)
             ? await tx.registeredPaymentFunding.findUnique({ where: { executionId: input.sourceBusinessId } })
@@ -1170,6 +1172,32 @@ export class OperatingLedgerService {
     });
     return claim?.projectId === input.projectId && claim.companyEntityId === funding.originalDebtorCompanyId &&
       (claim.claimType === "reimbursement" || claim.claimType === "incidental_expense");
+  }
+
+  private async hasRegisteredSpotCash(tx: OperatingLedgerTransaction, input: AppendOperatingFactInput) {
+    if (input.sourceVersion !== 1 || input.factKind !== "downstream_payment" || input.direction !== "outflow") return false;
+    const funding = await tx.registeredOperationalPayment.findUnique({
+      where: { spotExecutionId: input.sourceBusinessId },
+      select: {
+        actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
+        projectId: true, actorUserId: true, amountCents: true, paidAt: true,
+        account: { select: { kind: true, scopeKey: true, companyEntityId: true } },
+        spotExecution: { select: { id: true, paymentId: true, amountCents: true, paidAt: true, createdAt: true, executedByUserId: true } }
+      }
+    });
+    const execution = funding?.spotExecution;
+    if (!funding || !execution || funding.actualPayerCompanyId !== null || funding.actualPayerName !== "公共现金" ||
+        funding.account.kind !== "public_cash" || funding.account.scopeKey !== "public_cash" || funding.account.companyEntityId !== null ||
+        funding.projectId !== input.projectId || funding.actorUserId !== input.confirmedByUserId ||
+        funding.amountCents !== input.amountCents || funding.paidAt.getTime() !== input.occurredAt.getTime() ||
+        execution.id !== input.sourceBusinessId || execution.amountCents !== input.amountCents ||
+        execution.paidAt.getTime() !== input.occurredAt.getTime() || execution.createdAt.getTime() !== input.confirmedAt.getTime() ||
+        execution.executedByUserId !== input.confirmedByUserId) return false;
+    const payment = await tx.spotProcurementPayment.findUnique({
+      where: { id: execution.paymentId }, select: { projectId: true, originalDebtorCompanyId: true }
+    });
+    return payment?.projectId === input.projectId &&
+      (payment.originalDebtorCompanyId ?? null) === (funding.originalDebtorCompanyId ?? null);
   }
 
   private async assertProjectFinanceManager(

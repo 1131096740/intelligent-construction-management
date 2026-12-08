@@ -64,11 +64,10 @@ function validateFunding(input: OperationalPayment, funding: RegisteredOperation
   return { lines, costLines, payloadFingerprint };
 }
 
-type StoredOperationalPayer = { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string };
+type StoredOperationalPayer = { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string | null };
 type CompanyOperationalPayment = { actualPayerCompanyId: string; relationshipEntryId: string | null };
 type CashOperationalPayment = { actualPayerKind: "public_cash"; actualPayerCompanyId: null; relationshipEntryId: null };
-type OperationalPaymentResult = CompanyOperationalPayment | CashOperationalPayment;
-type SpotOperationalPayment = OperationalPayment & { sourceType: "spot_procurement_payment_execution" };
+export type OperationalPaymentResult = CompanyOperationalPayment | CashOperationalPayment;
 
 function result(row: StoredOperationalPayer): OperationalPaymentResult {
   if (row.actualPayerCompanyId === null) {
@@ -76,7 +75,7 @@ function result(row: StoredOperationalPayer): OperationalPaymentResult {
   }
   return {
     actualPayerCompanyId: row.actualPayerCompanyId,
-    relationshipEntryId: row.actualPayerCompanyId !== row.originalDebtorCompanyId ? row.id : null,
+    relationshipEntryId: row.originalDebtorCompanyId !== null && row.actualPayerCompanyId !== row.originalDebtorCompanyId ? row.id : null,
   };
 }
 
@@ -88,39 +87,28 @@ export function observeRegisteredOperationalPaymentSource(
   } });
 }
 
-export function readRegisteredOperationalPayment(
-  tx: Prisma.TransactionClient, input: SpotOperationalPayment & { funding?: RegisteredOperationalFunding },
-): Promise<CompanyOperationalPayment | null>;
-export function readRegisteredOperationalPayment(
-  tx: Prisma.TransactionClient, input: OperationalPayment & { funding?: RegisteredOperationalFunding },
-): Promise<OperationalPaymentResult | null>;
 export async function readRegisteredOperationalPayment(
   tx: Prisma.TransactionClient, input: OperationalPayment & { funding?: RegisteredOperationalFunding },
-) {
+): Promise<OperationalPaymentResult | null> {
   const row = await tx.registeredOperationalPayment.findUnique({ where: executionReference(input) });
   if (!row && !input.funding) return null;
-  if (!row || (input.sourceType === "spot_procurement_payment_execution" && row.actualPayerCompanyId === null) ||
-      !input.funding || validateFunding(input, input.funding).payloadFingerprint !== row.payloadFingerprint) {
+  if (!row || !input.funding || validateFunding(input, input.funding).payloadFingerprint !== row.payloadFingerprint) {
     throw new ConflictException("原实付记录的资金凭据与本次提交不同，请查询原实付结果");
   }
   return result(row);
 }
 
-export function appendRegisteredOperationalPayment(
-  tx: Prisma.TransactionClient, input: SpotOperationalPayment & { funding: RegisteredOperationalFunding },
-): Promise<CompanyOperationalPayment>;
-export function appendRegisteredOperationalPayment(
-  tx: Prisma.TransactionClient, input: OperationalPayment & { funding: RegisteredOperationalFunding },
-): Promise<OperationalPaymentResult>;
 export async function appendRegisteredOperationalPayment(
   tx: Prisma.TransactionClient, input: OperationalPayment & { funding: RegisteredOperationalFunding },
-) {
+): Promise<OperationalPaymentResult> {
   const { projectId, originalDebtorCompanyId, funding, actorUserId, paidAt } = input;
-  if (!projectId || !originalDebtorCompanyId) throw new ConflictException("项目或原债务公司尚未明确，请核对原单");
+  if (input.sourceType === "spot_procurement_payment_execution" && !projectId) {
+    throw new ConflictException("零星采购项目尚未明确，请核对原单");
+  }
   const { lines, costLines, payloadFingerprint } = validateFunding(input, funding);
   const roles = await assertRegisteredPaymentActor(tx, actorUserId);
   const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: funding.scopeKey }, include: { company: true } });
-  const isPublicCash = input.sourceType === "expense_claim_payment_execution" && funding.scopeKey === "public_cash";
+  const isPublicCash = funding.scopeKey === "public_cash";
   const company = account?.company;
   if (!account || (isPublicCash
     ? account.kind !== "public_cash" || account.companyEntityId !== null
@@ -146,18 +134,24 @@ export async function appendRegisteredOperationalPayment(
     throw new ConflictException("实际付款账户余额不足或待核对");
   }
   const debit = new Map(lines.map(line => [line.sourceBatchId, new RegisteredBalanceDecimal(line.amountCents.toString()).div(100)]));
-  const unassigned = company && company.id !== originalDebtorCompanyId
+  const unassigned = company && originalDebtorCompanyId && company.id !== originalDebtorCompanyId
     ? available.sources.filter(source => debit.has(source.id) && source.projectStatus !== "project").map(source => source.id) : [];
   const provenOwned = await readRegisteredCompanyOwnedSources(tx, unassigned);
   for (const [sourceBatchId, amount] of debit) {
     const source = available.sources.find(item => item.id === sourceBatchId);
     const sameCompanyPool = Boolean(
-      !isPublicCash && company && company.id === originalDebtorCompanyId &&
+      !isPublicCash && company && (!originalDebtorCompanyId || company.id === originalDebtorCompanyId) &&
       (source?.projectStatus === "pending" || source?.projectStatus === "company_daily")
     );
-    const eligible = source && (source.projectStatus === "project" ? source.projectId === projectId :
-      isPublicCash ? source.projectStatus === "pending" :
-        sameCompanyPool || provenOwned.get(source.id) === company?.id);
+    const eligible = source && (
+      projectId !== null && source.projectStatus === "project"
+        ? source.projectId === projectId
+        : source.projectStatus === "project"
+          ? false
+          : isPublicCash
+            ? source.projectStatus === "pending"
+            : sameCompanyPool || provenOwned.get(source.id) === company?.id
+    );
     if (!source || !eligible || source.amountYuan.lt(amount) ||
         available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(sourceBatchId))) {
       throw new ConflictException("所选项目资金来源余额不足或待核对");
@@ -185,7 +179,7 @@ export async function appendRegisteredOperationalPayment(
     actualPayerName: isPublicCash ? "公共现金" : company!.name, projectId, actorUserId, amountCents: input.amountCents, paidAt, payloadFingerprint,
     allocations: { create: lines },
   } });
-  if (costLines) await linkExpensePublicCashCost(tx, row.id, input.executionId, projectId, costLines);
+  if (costLines && projectId) await linkExpensePublicCashCost(tx, row.id, input.executionId, projectId, costLines);
   await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation", public."FundAccountBalanceRegistration_operational_payment" IMMEDIATE`;
   if (isPublicCash) {
     await tx.$executeRaw`SET CONSTRAINTS public."FundAccountBalanceRegistration_transfer_capacity" IMMEDIATE`;

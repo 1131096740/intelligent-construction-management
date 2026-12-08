@@ -2061,7 +2061,13 @@ export class ApprovalFormService implements OnModuleDestroy {
         procurementCode: procurement?.code ?? null,
         paymentCode: payment.code,
         submittedAt: payment.submittedAt ?? payment.createdAt,
-        payerCompanyName: payment.payerCompanyNameSnapshot ?? "未确认",
+        payerCompanyName:
+          payment.payerCompanyNameSnapshot ??
+          (payment.payerAccountKind === "public_cash"
+            ? "公共现金"
+            : payment.payerAccountKind === "pending"
+              ? "待付款时确定"
+              : "未确认"),
         payeeName: payment.payeeNameSnapshot || procurement?.supplierNameSnapshot || primary?.accountNameSnapshot || null,
         reason: payment.paymentNote ?? version?.reason ?? "零星材料采购付款",
         amountCents: dbMoneyToBigInt(payment.approvalAmountCents, "零星采购审批金额"),
@@ -2448,9 +2454,16 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (businessType === "expense_claim") {
       const claim = await prisma.expenseClaim.findUnique({
         where: { id: businessId },
-        select: { companyEntityNameSnapshot: true }
+        select: { paymentSubject: true, paymentSubjectNameSnapshot: true, companyEntityNameSnapshot: true }
       });
-      return claim?.companyEntityNameSnapshot ?? "";
+      return (
+        claim?.paymentSubjectNameSnapshot ??
+        (claim?.paymentSubject === "public_cash"
+          ? "公共现金"
+          : claim?.paymentSubject === "pending"
+            ? "待付款时确定"
+            : claim?.companyEntityNameSnapshot ?? "")
+      );
     }
     let contractId: string | null = null;
     if (businessType === "settlement") {

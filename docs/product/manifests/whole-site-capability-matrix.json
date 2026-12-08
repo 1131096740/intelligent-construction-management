@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "33a38eb65d49ef7d48687aeab5dc9451dcb92f1cb8b847d328538de813b3a156",
+      "sha256": "0d626db8348c538e9e359505cebad6a3e8af9acb2cbfd3d9ec48f0e73b28c298",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "c36651b6122de6c31249ad80be7e08fa1612a23e6e2766a9281d52c4fb436fc5",
+      "sha256": "0ce463031dbfcd87adf3f15230a5ecacfe7eb63f8118950ac190bb0e174be31f",
       "status": "ready",
       "summary": {
         "registeredActionCount": 405,
@@ -53,7 +53,7 @@
         "totalVueFileCount": 225,
         "parsedVueFileCount": 225,
         "reachableProductionModuleCount": 385,
-        "templateEventDirectiveCount": 1395,
+        "templateEventDirectiveCount": 1396,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 398,
         "candidateProductionMutationConsumerCount": 398,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "11d9900c45c74c8dd3bd3055e71968202d0a7ab3f900553d69fc1e3e7d11b5ed",
+      "sha256": "68263f282551b1fb0451702ff2e40dba7ae06f994e58ff6b5c01e6f7e4f57dd2",
       "status": "ready",
       "summary": {
         "routeCount": 818,
@@ -2129,6 +2129,7 @@
           "normalizedKey": "GET /company-entities",
           "bodyKind": "none",
           "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
             "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -5883,7 +5884,7 @@
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "wrapper": "fetchExpenseClaimExpenseCategories",
           "method": "GET",
-          "path": "/expense-claims/expense-categories?:param",
+          "path": "/expense-claims/expense-categories",
           "normalizedKey": "GET /expense-claims/expense-categories",
           "bodyKind": "none",
           "productionConsumers": [
@@ -6032,7 +6033,7 @@
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "wrapper": "fetchExpenseClaimSelectablePurchaseBatches",
           "method": "GET",
-          "path": "/expense-claims/selectable-purchase-batches?:param",
+          "path": "/expense-claims/selectable-purchase-batches",
           "normalizedKey": "GET /expense-claims/selectable-purchase-batches",
           "bodyKind": "none",
           "productionConsumers": [

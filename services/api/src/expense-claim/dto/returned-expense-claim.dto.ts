@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
 import { IsCanonicalMoneyText, IsOptionalNonBlankText, IsRequiredText, IsStrictDateOnly } from "../../validation/static-field-validation";
 import { ExpenseClaimLineDto } from "./create-expense-claim.dto";
 
@@ -15,6 +15,15 @@ export class EditReturnedExpenseClaimDto {
 
   @IsRequiredText({ requiredMessage: "事由不能为空", typeMessage: "事由必须是文字", blankMessage: "事由不能为空白" })
   reason!: string;
+
+  @IsOptional()
+  @IsIn(["company", "public_cash", "pending"], { message: "拟付款主体类型不正确" })
+  paymentSubjectKind?: "company" | "public_cash" | "pending";
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsString({ message: "请选择拟付款公司" })
+  @MaxLength(100)
+  companyEntityId?: string | null;
 
   @ValidateIf((_input, value) => value !== undefined && value !== null)
   @IsString({ message: "请选择项目成本承担公司或待归属" })

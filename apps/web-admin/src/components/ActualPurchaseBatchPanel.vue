@@ -394,6 +394,12 @@ onMounted(load);
           >
             {{ payment.status === "draft" ? "继续付款申请" : "查看付款" }}
           </RouterLink>
+          <RouterLink
+            v-else
+            :to="`/费用与报销/${encodeURIComponent(payment.id)}`"
+          >
+            {{ payment.status === "draft" ? "继续付款申请" : "查看付款" }}
+          </RouterLink>
           <div
             v-for="execution in payment.executions ?? []"
             :key="execution.id"
@@ -445,6 +451,10 @@ onMounted(load);
         >
           发起本批付款
         </t-button>
+        <slot
+          name="batch-actions"
+          :batch="batch"
+        />
         <t-button
           v-if="isFinance && batch.costVersion > 0"
           theme="default"

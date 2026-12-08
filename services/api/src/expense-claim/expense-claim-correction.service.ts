@@ -29,7 +29,7 @@ interface ClaimLockRow {
   claimType: string;
   status: string;
   projectId: string | null;
-  companyEntityId: string;
+  companyEntityId: string | null;
   costBearingCompanySpecified: boolean;
   costBearingCompanyEntityId: string | null;
   incidentalExpenseCategory: string | null;

@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type RegisteredPrincipalReturnApplication } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { PrismaService } from "../database/prisma.service";
@@ -15,20 +16,14 @@ type Tx = Prisma.TransactionClient;
 type Duty = { kind: "review"; nodeIndex: number } | { kind: "pay" };
 
 @Injectable()
-export class FundPrincipalReturnNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(FundPrincipalReturnNotificationService.name);
-
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class FundPrincipalReturnNotificationService extends DutyNotificationPollingBase {
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queueReview(tx: Tx, row: RegisteredPrincipalReturnApplication, actorId: string) {
     const round = await tx.approvalInstance.findUnique({ where: {id: row.approvalInstanceId} });

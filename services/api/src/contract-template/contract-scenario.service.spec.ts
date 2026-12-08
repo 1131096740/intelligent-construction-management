@@ -123,50 +123,6 @@ describe("ContractScenarioService", () => {
     };
   }
 
-  it.each(["contract_director", "super_admin"])(
-    "accepts global %s at the service governance layer without auditing free text",
-    async (roleKey) => {
-      const tx = governanceTx(roleKey);
-      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
-      const service = new ContractScenarioService(prisma as never, audit as never, templates as never);
-
-      await service.createScenario("governor-1", {
-        code: "materials",
-        name: "敏感场景名称",
-        description: "敏感场景说明"
-      });
-
-      const metadata = audit.record.mock.calls[0][1].metadata;
-      expect(JSON.stringify(metadata)).not.toContain("敏感");
-    }
-  );
-
-  it("rejects project-only or unrelated roles at the service governance layer", async () => {
-    const tx = governanceTx("contract_staff");
-    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
-    const service = new ContractScenarioService(prisma as never, audit as never, templates as never);
-
-    await expect(
-      service.createScenario("staff-1", { code: "materials", name: "材料采购" })
-    ).rejects.toThrow("只有全局合同主管或超级管理员");
-    expect(tx.contractBusinessScenario.create).not.toHaveBeenCalled();
-  });
-
-  it("uses revision CAS and does not audit when a scenario changed concurrently", async () => {
-    const tx = governanceTx();
-    tx.contractBusinessScenario.updateMany.mockResolvedValue({ count: 0 });
-    const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
-    const service = new ContractScenarioService(prisma as never, audit as never, templates as never);
-
-    await expect(
-      service.updateScenario("scenario-1", "governor-1", {
-        expectedRevision: 3,
-        active: false
-      })
-    ).rejects.toThrow("业务场景已被修改");
-    expect(audit.record).not.toHaveBeenCalled();
-  });
-
   it("fails closed for an active mapping whose exact template is missing", async () => {
     const prisma = recommendationPrisma(1);
     prisma.tx.contractBusinessTemplateVersion.findMany.mockResolvedValue([]);
@@ -307,5 +263,10 @@ describe("ContractScenarioService", () => {
       expect.any(Function),
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
     );
+  });
+
+  it("permanently removes retired scenario write methods", () => {
+    expect("createScenario" in ContractScenarioService.prototype).toBe(false);
+    expect("updateScenario" in ContractScenarioService.prototype).toBe(false);
   });
 });

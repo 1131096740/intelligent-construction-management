@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { onBeforeRouteLeave, useRouter, type RouteLocationRaw } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -13,6 +13,7 @@ import {
   type CreateExpenseClaimPayload,
   type ExpenseClaimCreateOptions,
   type ExpenseCategoryOption,
+  type ExpensePaymentSubjectKind,
   type SelectablePurchaseBatch
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
@@ -26,6 +27,7 @@ type ApplicantMode = "self" | "system_user" | "no_account";
 type ClaimType = CreateExpenseClaimPayload["claimType"];
 type IncidentalExpenseCategory = NonNullable<CreateExpenseClaimPayload["incidentalExpenseCategory"]>;
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const workbenchPath = "/费用与报销工作台";
@@ -60,8 +62,8 @@ const form = reactive({
   loanExpectedClearanceOn: "",
   actualPurchaseBatchId: "",
   incidentalExpenseCategory: "" as IncidentalExpenseCategory | "",
+  paymentSubjectChoice: "",
   companyEntityId: "",
-  costBearingCompany: "organization",
   projectId: "",
   applicantMode: "self" as ApplicantMode,
   applicantUserId: "",
@@ -121,17 +123,46 @@ const applicationFields = computed({
   }
 });
 
-const canSelectBearingCompany = computed(() => Boolean(form.projectId && !form.actualPurchaseBatchId && form.claimType !== "loan"));
-const bearingCompanyOptions = computed(() => [
-  { label: "沿用使用单位", value: "organization" },
-  { label: "待归属", value: "pending" },
-  ...(options.value?.bearingCompanyOptions ?? [])
-    .filter((option) => option.projectId === form.projectId)
-    .map((option) => ({ label: option.companyNameSnapshot, value: option.companyEntityId }))
-]);
-watch(() => form.projectId, () => { form.costBearingCompany = "organization"; });
-
 const companyOptions = computed(() => options.value?.companyEntities.map((item) => ({ label: item.name, value: item.id })) ?? []);
+const paymentSubjectOptions = computed(() => {
+  const companies = companyOptions.value.map((item) => ({ label: item.label, value: `company:${item.value}` }));
+  if (form.projectId) {
+    return [
+      { label: "公共现金（现金账户）", value: "public_cash" },
+      { label: "待付款时确定", value: "pending" },
+      ...companies
+    ];
+  }
+  return [
+    ...companies,
+    { label: "公共现金（现金账户）", value: "public_cash" }
+  ];
+});
+const resolvedPaymentSubject = computed<{ kind: ExpensePaymentSubjectKind | null; companyEntityId: string | null }>(() => {
+  if (form.paymentSubjectChoice === "public_cash") return { kind: "public_cash", companyEntityId: null };
+  if (form.paymentSubjectChoice === "pending") return { kind: "pending", companyEntityId: null };
+  if (form.paymentSubjectChoice.startsWith("company:")) {
+    const id = form.paymentSubjectChoice.slice("company:".length);
+    return id ? { kind: "company", companyEntityId: id } : { kind: null, companyEntityId: null };
+  }
+  return { kind: null, companyEntityId: null };
+});
+watch(
+  () => form.paymentSubjectChoice,
+  () => {
+    form.companyEntityId = resolvedPaymentSubject.value.companyEntityId ?? "";
+  }
+);
+watch(
+  () => form.projectId,
+  (projectId) => {
+    if (!projectId && form.paymentSubjectChoice === "pending") {
+      form.paymentSubjectChoice = options.value?.companyEntities[0]?.id
+        ? `company:${options.value.companyEntities[0].id}`
+        : "public_cash";
+    }
+  }
+);
 const incidentalExpenseCategoryOptions = computed(() => options.value?.entryDefinition.fields.find((field) => field.key === "incidentalExpenseCategory")?.options ?? []);
 
 const expenseCategoryOptions = ref<ExpenseCategoryOption[]>(options.value?.expenseCategories ?? []);
@@ -165,7 +196,7 @@ const availableProjects = computed(() => options.value?.projects.filter((project
 ) ?? []);
 const projectOptions = computed(() => [
   ...(form.claimType === "reimbursement"
-    ? [{ label: "非项目报销", value: "" }]
+    ? [{ label: "非项目报销（公司日常）", value: "" }]
     : form.claimType === "loan"
       ? [{ label: "无项目（公司日常，免项目经理审批）", value: "" }]
       : []),
@@ -193,9 +224,17 @@ const applicantSummaryText = computed(() => {
   return matched ? `${matched.name}（系统同事）` : "未选择";
 });
 
-const selectedCompanyName = computed(() => options.value?.companyEntities.find((item) => item.id === form.companyEntityId)?.name ?? "未选择");
+const selectedPaymentSubjectLabel = computed(() => {
+  if (form.paymentSubjectChoice === "public_cash") return "公共现金（现金账户）";
+  if (form.paymentSubjectChoice === "pending") return "待付款时确定";
+  const companyId = resolvedPaymentSubject.value.companyEntityId;
+  return options.value?.companyEntities.find((item) => item.id === companyId)?.name ?? "未选择";
+});
+const selectedCostBearingLabel = computed(() =>
+  form.projectId ? "归属本项目" : selectedPaymentSubjectLabel.value
+);
 const selectedProjectLabel = computed(() => {
-  if (!form.projectId) return form.claimType === "loan" ? "无项目（免项目经理审批）" : "非项目报销";
+  if (!form.projectId) return form.claimType === "loan" ? "无项目（免项目经理审批）" : "非项目报销（公司日常）";
   const matched = options.value?.projects.find((item) => item.id === form.projectId);
   return matched ? `${matched.code} · ${matched.name}` : "未选择";
 });
@@ -211,8 +250,9 @@ function resetForm() {
   form.loanExpectedClearanceOn = "";
   form.actualPurchaseBatchId = "";
   form.incidentalExpenseCategory = "";
-  form.companyEntityId = options.value?.companyEntities[0]?.id ?? "";
-  form.costBearingCompany = "organization";
+  const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
+  form.companyEntityId = firstCompanyId;
+  form.paymentSubjectChoice = firstCompanyId ? `company:${firstCompanyId}` : "public_cash";
   form.projectId = "";
   form.applicantMode = "self";
   form.applicantUserId = options.value?.selfApplicantUserId ?? "";
@@ -242,22 +282,43 @@ async function loadOptions() {
     options.value = loaded;
     expenseCategoryOptions.value = loaded.expenseCategories ?? [];
     resetForm();
+    const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
+    const queryBatchId = typeof route.query.batchId === "string" ? route.query.batchId.trim() : "";
+    if (queryProjectId && loaded.projects.some((project) => project.id === queryProjectId)) {
+      form.projectId = queryProjectId;
+      form.paymentSubjectChoice = "public_cash";
+    }
     recoveryMessage.value = "";
     submissionUncertain.value = false;
     if (owner) {
       recovery = localBusinessForm(localStorage, owner, "expense-create");
       try {
-        const saved = recovery.restore();
+        const saved = queryBatchId ? null : recovery.restore();
         if (saved) {
           const restored = saved.form as Record<string, unknown>;
           delete restored.factWitnessUserId;
+          delete restored.costBearingCompany;
           Object.assign(form, restored);
+          if (!form.paymentSubjectChoice) {
+            form.paymentSubjectChoice = form.companyEntityId ? `company:${form.companyEntityId}` : "public_cash";
+          }
+          if (!form.projectId && form.paymentSubjectChoice === "pending") {
+            form.paymentSubjectChoice = options.value?.companyEntities[0]?.id
+              ? `company:${options.value.companyEntities[0].id}`
+              : "public_cash";
+          }
           step.value = saved.step;
           submissionUncertain.value = saved.submissionUncertain;
           recoveryMessage.value = "已恢复本机填写，请核对项目、人员与金额后继续。";
         }
       } catch {
         recoveryMessage.value = "无法读取本机暂存，请保留原页面并检查浏览器存储。";
+      }
+    }
+    if (queryBatchId) {
+      await loadSelectableBatches();
+      if (selectableBatches.value.some((batch) => batch.batchId === queryBatchId)) {
+        form.actualPurchaseBatchId = queryBatchId;
       }
     }
     initialFormDigest = formDigest();
@@ -327,19 +388,19 @@ async function loadExpenseCategories() {
 async function loadSelectableBatches() {
   const generation = ++batchLoadGeneration;
   selectableBatchMessage.value = "";
-  if (!form.companyEntityId || form.claimType !== "reimbursement") {
+  if ((!form.companyEntityId && !form.projectId) || form.claimType !== "reimbursement") {
     selectableBatches.value = [];
     return;
   }
   selectableBatchLoading.value = true;
   try {
     const loaded = await fetchExpenseClaimSelectablePurchaseBatches({
-      companyEntityId: form.companyEntityId,
+      ...(form.companyEntityId ? { companyEntityId: form.companyEntityId } : {}),
       ...(form.projectId ? { projectId: form.projectId } : {})
     });
     if (generation !== batchLoadGeneration) return;
     selectableBatches.value = loaded.batches;
-    if (!loaded.batches.length) selectableBatchMessage.value = "当前单位与项目下没有仍可占用的实际采购批次，可直接按无采购报销填写。";
+    if (!loaded.batches.length) selectableBatchMessage.value = "当前范围下没有仍可占用的实际采购批次，可直接按无采购报销填写。";
   } catch {
     if (generation === batchLoadGeneration) {
       selectableBatches.value = [];
@@ -367,12 +428,17 @@ function incidentalPayeeError(): string {
 
 function validateStep(currentStep: number): string {
   if (currentStep === 0) {
-    if (form.claimType !== "loan" && !form.companyEntityId) return "请选择使用单位";
     if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
       return "请选择放款渠道（现金或公司）";
     }
     if (form.claimType === "incidental_expense" && !form.projectId) return "零星费用申请必须选择项目";
     if (form.claimType === "incidental_expense" && !form.incidentalExpenseCategory) return "请选择零星费用分类";
+    if (form.claimType !== "loan" && !resolvedPaymentSubject.value.kind) {
+      return form.projectId ? "请选择拟付款主体" : "请选择承担与付款主体";
+    }
+    if (form.claimType !== "loan" && !form.projectId && resolvedPaymentSubject.value.kind === "pending") {
+      return "非项目报销（公司日常）请明确主体公司或公共现金";
+    }
     if (lockedToSelfApplicant.value && !isSelfApplicant.value) return "原采购批次垫付报销仅限垫付人本人发起";
     if (form.claimType === "loan" && form.applicantMode === "no_account") return "暂支备用金的借款人须选择系统内在职员工";
     if (form.applicantMode === "no_account" && !form.applicantName.trim()) return "请填写报销人姓名";
@@ -429,15 +495,19 @@ function previous() {
 }
 
 function payload(): CreateExpenseClaimPayload {
+  const subject = resolvedPaymentSubject.value;
   const base: Omit<CreateExpenseClaimPayload, "requestedAmountCents" | "requestedAmountYuan" | "lines"> = {
     claimType: form.claimType,
     ...(form.claimType === "loan" ? { loanFundingChannel: form.loanFundingChannel } : {}),
     ...(form.claimType === "loan" && form.loanExpectedClearanceOn ? { loanExpectedClearanceOn: form.loanExpectedClearanceOn } : {}),
     actualPurchaseBatchId: form.claimType === "reimbursement" && form.actualPurchaseBatchId ? form.actualPurchaseBatchId : undefined,
     incidentalExpenseCategory: form.claimType === "incidental_expense" && form.incidentalExpenseCategory ? form.incidentalExpenseCategory : undefined,
-    ...(form.claimType !== "loan" ? { companyEntityId: form.companyEntityId } : {}),
-    ...(canSelectBearingCompany.value && form.costBearingCompany !== "organization"
-      ? { costBearingCompanyEntityId: form.costBearingCompany === "pending" ? null : form.costBearingCompany }
+    ...(form.claimType !== "loan"
+      ? {
+          paymentSubjectKind: subject.kind ?? "company",
+          companyEntityId: subject.kind === "company" ? subject.companyEntityId : null,
+          ...(form.projectId ? { costBearingCompanyEntityId: null } : {})
+        }
       : {}),
     projectId: form.projectId || undefined,
     applicantUserId: form.applicantMode === "no_account" ? undefined : form.applicantMode === "self" ? options.value?.selfApplicantUserId : form.applicantUserId,
@@ -712,23 +782,26 @@ onBeforeUnmount(() => {
 
               <div class="jg-form-grid--2">
                 <t-form-item
-                  v-if="form.claimType !== 'loan'"
-                  label="使用单位"
-                  required-mark
+                  :label="form.claimType === 'loan' ? '所属项目（选填）' : '项目'"
+                  :required-mark="form.claimType === 'incidental_expense'"
                 >
-                  <t-select
-                    v-model="form.companyEntityId"
-                    :options="companyOptions"
-                    placeholder="选择我方公司主体"
-                  />
-                </t-form-item>
-                <t-form-item :label="form.claimType === 'loan' ? '所属项目（选填）' : '项目'">
                   <t-select
                     :key="`${form.claimType}:${isSelfApplicant}`"
                     v-model="form.projectId"
                     :options="projectOptions"
                     :disabled="form.claimType === 'incidental_expense' && !availableProjects.length"
-                    :placeholder="form.claimType === 'incidental_expense' && !availableProjects.length ? '暂无可申请的所属项目' : form.claimType === 'loan' ? '选项目须项目经理审批；不选则免项目经理审批' : '报销项目可选；零星费用必选'"
+                    :placeholder="form.claimType === 'incidental_expense' && !availableProjects.length ? '暂无可申请的所属项目' : form.claimType === 'loan' ? '选项目须项目经理审批；不选则免项目经理审批' : '选择所属项目，或选择非项目报销（公司日常）'"
+                  />
+                </t-form-item>
+                <t-form-item
+                  v-if="form.claimType !== 'loan'"
+                  :label="form.projectId ? '拟付款主体' : '承担与付款主体'"
+                  required-mark
+                >
+                  <t-select
+                    v-model="form.paymentSubjectChoice"
+                    :options="paymentSubjectOptions"
+                    :placeholder="form.projectId ? '选择我方公司、公共现金或待付款时确定' : '选择主体公司或公共现金'"
                   />
                 </t-form-item>
                 <t-form-item
@@ -742,15 +815,11 @@ onBeforeUnmount(() => {
                 </t-form-item>
               </div>
 
-              <t-form-item
-                v-if="canSelectBearingCompany"
-                label="成本承担公司"
-              >
-                <t-select
-                  v-model="form.costBearingCompany"
-                  :options="bearingCompanyOptions"
-                />
-              </t-form-item>
+              <t-alert
+                v-if="form.projectId && form.claimType !== 'loan'"
+                theme="info"
+                message="成本归属：归属本项目（审批通过后直接计入本项目经营成本，无需再指定单一公司承担；实际付款时仍可按真实出钱账户选择公司户或公共现金）。"
+              />
 
               <t-form-item
                 label="报销人 / 借款人"
@@ -901,14 +970,20 @@ onBeforeUnmount(() => {
               >
                 {{ loanFundingChannelLabel }}
               </t-descriptions-item>
-              <t-descriptions-item
-                v-if="form.claimType !== 'loan'"
-                label="使用单位"
-              >
-                {{ selectedCompanyName }}
-              </t-descriptions-item>
               <t-descriptions-item label="项目">
                 {{ selectedProjectLabel }}
+              </t-descriptions-item>
+              <t-descriptions-item
+                v-if="form.claimType !== 'loan'"
+                label="成本归属"
+              >
+                {{ selectedCostBearingLabel }}
+              </t-descriptions-item>
+              <t-descriptions-item
+                v-if="form.claimType !== 'loan'"
+                label="拟付款主体"
+              >
+                {{ selectedPaymentSubjectLabel }}
               </t-descriptions-item>
               <t-descriptions-item
                 v-if="form.claimType === 'loan' && form.loanExpectedClearanceOn"

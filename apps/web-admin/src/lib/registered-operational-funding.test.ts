@@ -96,4 +96,61 @@ describe("registered-operational-funding", () => {
       projectStatus: "pending"
     })).toBe("基本户期初滚存（基本户滚存）");
   });
+
+  it("allows project-borne payments with null originalDebtorCompanyId to use company basic pool while blocking other projects", () => {
+    const account = makeAccount({
+      sources: [
+        { id: "src-pending", amountYuan: "2000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
+        { id: "src-daily", amountYuan: "1000.0000", sourceStatus: "known", sourceName: "公司日常", projectStatus: "company_daily", projectId: null },
+        { id: "src-same-project", amountYuan: "500.0000", sourceStatus: "known", sourceName: "一标段回款", projectStatus: "project", projectId: "proj-1" },
+        { id: "src-other-project", amountYuan: "500.0000", sourceStatus: "known", sourceName: "二标段专款", projectStatus: "project", projectId: "proj-2" }
+      ]
+    });
+
+    const eligible = eligibleOperationalFundingSources(account, {
+      projectId: "proj-1",
+      originalDebtorCompanyId: null
+    });
+
+    expect(eligible.map(source => source.id)).toEqual([
+      "src-pending",
+      "src-daily",
+      "src-same-project"
+    ]);
+  });
+
+  it("blocks project-earmarked batches for non-project daily expenses on both company and public_cash accounts", () => {
+    const cashAccount = makeAccount({
+      scopeKey: "public_cash",
+      name: "公共现金",
+      kind: "public_cash",
+      companyEntityId: null,
+      sources: [
+        { id: "cash-pending", amountYuan: "1000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
+        { id: "cash-proj", amountYuan: "3000.0000", sourceStatus: "known", sourceName: "一标段项目现金", projectStatus: "project", projectId: "proj-1" }
+      ]
+    });
+
+    expect(
+      eligibleOperationalFundingSources(cashAccount, {
+        projectId: null,
+        originalDebtorCompanyId: null
+      }).map(source => source.id)
+    ).toEqual(["cash-pending"]);
+
+    const companyAccount = makeAccount({
+      sources: [
+        { id: "co-pending", amountYuan: "1000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
+        { id: "co-daily", amountYuan: "800.0000", sourceStatus: "known", sourceName: "日常备用", projectStatus: "company_daily", projectId: null },
+        { id: "co-proj", amountYuan: "2000.0000", sourceStatus: "known", sourceName: "一标段回款", projectStatus: "project", projectId: "proj-1" }
+      ]
+    });
+
+    expect(
+      eligibleOperationalFundingSources(companyAccount, {
+        projectId: null,
+        originalDebtorCompanyId: "co-a"
+      }).map(source => source.id)
+    ).toEqual(["co-pending", "co-daily"]);
+  });
 });

@@ -7,7 +7,8 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { abandonProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
-import { createExpenseClaim } from "../../api/expense-claim.api";
+import { createExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
+import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
@@ -23,7 +24,26 @@ const route = useRoute(); const router = useRouter(); const detail = ref<Procure
 const editing = ref(false); const submitVisible = ref(false); const reviewVisible = ref(false); const withdrawVisible = ref(false); const abandonVisible = ref(false); const archiveVisible = ref(false); const paymentVisible = ref(false); const downloadVisible = ref(false);
 const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" }); const withdrawReason = ref(""); const abandonReason = ref(""); const archiveNote = ref(""); const archiveFiles = ref<UploadFile[]>([]); const uploadKey = ref(""); const uploadedArchive = ref<{ file: File; id: string }>();
 const download = ref({ confirmationPassword: "", downloadReason: "核对综合采购归档资料" });
-const payment = ref({ amountCents: "", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: "" }); const paymentKey = ref("");
+const payment = ref({ amountCents: "", paymentSubjectChoice: "public_cash", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: "" }); const paymentKey = ref("");
+const activeCompanies = ref<CompanyEntityModel[]>([]);
+const paymentSubjectOptions = computed(() => [
+  { label: "公共现金（现金账户）", value: "public_cash" },
+  { label: "待付款时确定", value: "pending" },
+  ...activeCompanies.value.map((company) => ({ label: company.name, value: `company:${company.id}` }))
+]);
+const canPayGeneralBatch = computed(() => Boolean(
+  detail.value?.projectId && auth.user?.globalRoleKeys?.includes("comprehensive_director")
+));
+function openGeneralBatchPayment(batchId: string) {
+  if (!detail.value) return;
+  void router.push({
+    path: "/费用与报销/新建",
+    query: {
+      ...(detail.value.projectId ? { projectId: detail.value.projectId } : {}),
+      batchId
+    }
+  });
+}
 const cancelVisible = ref(false); const cancelClaimId = ref(""); const cancelReason = ref("");
 const reviewDutyIndex = ref<number>();
 const statusTone = computed<"default" | "primary" | "warning" | "danger" | "success">(() => {
@@ -118,16 +138,30 @@ async function archive() { await run(async () => {
   await archiveProcurementWithCapability(detail.value!.id, detail.value!.revision, uploadedArchive.value!.id, archiveNote.value.trim()); archiveVisible.value = false;
 }); }
 function openPayment() {
-  payment.value = { amountCents: detail.value!.paymentSummary.availableAmountCents ?? "", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: detail.value!.reason };
+  const defaultChoice = detail.value?.companyEntityId ? `company:${detail.value.companyEntityId}` : "public_cash";
+  payment.value = { amountCents: detail.value!.paymentSummary.availableAmountCents ?? "", paymentSubjectChoice: defaultChoice, payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: detail.value!.reason };
   paymentKey.value = crypto.randomUUID(); paymentVisible.value = true;
+  if (!activeCompanies.value.length) {
+    void fetchActiveCompanyEntities().then((rows) => { activeCompanies.value = rows; }).catch(() => { /* keep public_cash & pending options available */ });
+  }
+}
+function parsePaymentSubjectChoice(choice: string): { paymentSubjectKind: ExpensePaymentSubjectKind; companyEntityId: string | null } {
+  if (choice === "public_cash") return { paymentSubjectKind: "public_cash", companyEntityId: null };
+  if (choice === "pending") return { paymentSubjectKind: "pending", companyEntityId: null };
+  if (choice.startsWith("company:")) {
+    const id = choice.slice("company:".length);
+    if (id) return { paymentSubjectKind: "company", companyEntityId: id };
+  }
+  throw new Error("请选择拟付款主体");
 }
 async function savePayment() { await run(async () => {
   const row = await fetchProcurementDetail(detail.value!.id); const form = payment.value;
-  if (!row.canRequestPayment || !row.projectId || !row.companyEntityId) throw new Error("当前申请不能继续请款，请刷新后核对");
+  if (!row.canRequestPayment || !row.projectId) throw new Error("当前申请不能继续请款，请刷新后核对");
   if (!form.amountCents || BigInt(form.amountCents) <= 0n) throw new Error("请款金额须大于零");
   if (!form.payeeName.trim() || !form.reason.trim()) throw new Error("请填写收款对象和付款事由");
+  const subject = parsePaymentSubjectChoice(form.paymentSubjectChoice);
   const saved = await createExpenseClaimWithCapability({ claimType: "incidental_expense", incidentalExpenseCategory: `procurement_${row.category}`, generalProcurementId: row.id, generalProcurementRequestKey: paymentKey.value,
-    projectId: row.projectId, companyEntityId: row.companyEntityId, requestedAmountCents: form.amountCents, reason: form.reason.trim(), payeeName: form.payeeName.trim(), paymentMethod: form.paymentMethod.trim(),
+    projectId: row.projectId, paymentSubjectKind: subject.paymentSubjectKind, companyEntityId: subject.companyEntityId, requestedAmountCents: form.amountCents, reason: form.reason.trim(), payeeName: form.payeeName.trim(), paymentMethod: form.paymentMethod.trim(),
     ...(form.payeeAccountName.trim() ? { payeeAccountName: form.payeeAccountName.trim() } : {}), ...(form.payeeBankName.trim() ? { payeeBankName: form.payeeBankName.trim() } : {}), ...(form.payeeBankAccount.trim() ? { payeeBankAccount: form.payeeBankAccount.trim() } : {}) });
   paymentVisible.value = false; await router.push(`/费用与报销/${encodeURIComponent(saved.id)}`);
 }); }
@@ -311,7 +345,7 @@ onMounted(load);
           </template>
           <dl class="procurement-facts">
             <div><dt>所属项目</dt><dd>{{ detail.projectName }}</dd></div>
-            <div><dt>费用承担公司</dt><dd>{{ detail.companyName ?? "待明确" }}</dd></div>
+            <div><dt>成本归属</dt><dd>{{ detail.projectId ? "归属本项目" : (detail.companyName ?? "待明确") }}</dd></div>
             <div><dt>类别</dt><dd>{{ detail.categoryLabel }}</dd></div>
             <div v-if="detail.currentNodeName">
               <dt>当前办理</dt><dd>{{ detail.currentNodeName }}</dd>
@@ -582,6 +616,10 @@ onMounted(load);
         /><p>还可申请 {{ detail ? money(detail.paymentSummary.availableAmountCents) : '' }}。保存后在付款详情提交付款审批（综合部主管 → 项目经理 → 财务主管 → 董事长/总经理或签）。</p><label>本次付款金额（元）<YuanMoneyInput
           v-model="payment.amountCents"
           placeholder="填写本次付款金额（元）"
+        /></label><label>拟付款主体<t-select
+          v-model="payment.paymentSubjectChoice"
+          :options="paymentSubjectOptions"
+          placeholder="选择我方主体公司、公共现金或待付款时确定"
         /></label><label>收款对象<t-input
           v-model="payment.payeeName"
           placeholder="填写供应商或收款人名称"
@@ -620,7 +658,17 @@ onMounted(load);
       :company-entity-id="detail.companyEntityId"
       :can-create="Boolean(detail.canProcure)"
       :can-pay="false"
-    />
+    >
+      <template #batch-actions="{ batch }">
+        <t-button
+          v-if="canPayGeneralBatch && !batch.capacity.suspended"
+          theme="primary"
+          @click="openGeneralBatchPayment(batch.id)"
+        >
+          发起本批付款 / 报销
+        </t-button>
+      </template>
+    </ActualPurchaseBatchPanel>
   </section>
 </template>
 <style scoped>

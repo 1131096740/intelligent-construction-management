@@ -20,8 +20,8 @@ interface ClaimLockRow {
   claimType: string;
   status: string;
   projectId: string | null;
-  companyEntityId: string;
-  companyEntityNameSnapshot: string;
+  companyEntityId: string | null;
+  companyEntityNameSnapshot: string | null;
   companyPayableAmountCents: bigint;
   fundedAmountCents: bigint;
   handledByUserId: string;
