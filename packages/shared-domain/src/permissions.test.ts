@@ -33,16 +33,17 @@ describe("permission policy table", () => {
     }
   });
 
-  it("keeps comprehensive_staff to delegated operational work without approvals, seal, or payments", () => {
+  it("keeps comprehensive_staff to delegated operational work and payment initiation without approvals, seal, or execution", () => {
     expect(canPerform("business_party.create", ["comprehensive_staff"])).toBe(true);
     expect(canPerform("expense_claim.create", ["comprehensive_staff"])).toBe(true);
     expect(canPerform("expense_claim.submit", ["comprehensive_staff"])).toBe(true);
     expect(canPerform("contract.seal", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("contract.approve", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("settlement.approve", ["comprehensive_staff"])).toBe(false);
-    expect(canPerform("payment.create", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment.create", ["comprehensive_staff"])).toBe(true);
     expect(canPerform("payment.approve", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("payment.execution", ["comprehensive_staff"])).toBe(false);
+    expect(canPerform("payment.finance_record", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("expense_claim.approve", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("expense_claim.disburse", ["comprehensive_staff"])).toBe(false);
     expect(canPerform("general_procurement.approve", ["comprehensive_staff"])).toBe(false);
@@ -527,6 +528,7 @@ describe("role-specific gates", () => {
     expect(canPerform("payment.create", ["contract_director"])).toBe(true);
     expect(canPerform("payment.create", ["project_manager"])).toBe(true);
     expect(canPerform("payment.create", ["comprehensive_director"])).toBe(true);
+    expect(canPerform("payment.create", ["comprehensive_staff"])).toBe(true);
     expect(canPerform("payment.create", ["finance_staff"])).toBe(false);
     expect(canPerform("payment.create", ["employee"])).toBe(false);
   });

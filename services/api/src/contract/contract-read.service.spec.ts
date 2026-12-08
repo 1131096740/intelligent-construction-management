@@ -4281,5 +4281,160 @@ describe("ContractReadService", () => {
       expect(label("generic_contract", "fixed_total")).toBe("通用合同 · 固定总价");
       expect(label(null, "fixed_total")).toBe("未明确类型 · 固定总价");
     });
+
+    it("computes per-row canCreatePayment across global comprehensive roles, project-scoped project_manager, and contract states", async () => {
+      const now = new Date("2026-12-08T10:00:00.000Z");
+      const contracts = [
+        { id: "c-eff-a", projectId: "p-a", code: "HT-A-001", temporaryCode: null, name: "项目A有效材料合同", counterparty: "乙方A", ownerUserId: "u-owner", voidedAt: null, source: "system", contractTypeKey: "material_purchase", updatedAt: now },
+        { id: "c-eff-b", projectId: "p-b", code: "HT-B-001", temporaryCode: null, name: "项目B有效通用合同", counterparty: "乙方B", ownerUserId: "u-owner", voidedAt: null, source: "system", contractTypeKey: "generic_contract", updatedAt: now },
+        { id: "c-pending-a", projectId: "p-a", code: "HT-A-002", temporaryCode: null, name: "项目A审批中合同", counterparty: "乙方A2", ownerUserId: "u-owner", voidedAt: null, source: "system", contractTypeKey: "material_purchase", updatedAt: now },
+        { id: "c-upward-a", projectId: "p-a", code: "HT-A-003", temporaryCode: null, name: "项目A对上合同", counterparty: "业主", ownerUserId: "u-owner", voidedAt: null, source: "system", contractTypeKey: "material_purchase", updatedAt: now },
+        { id: "c-hist-unconfirmed", projectId: "p-a", code: "HT-A-004", temporaryCode: null, name: "未确认历史合同", counterparty: "乙方H1", ownerUserId: "u-owner", voidedAt: null, source: "historical_takeover", contractTypeKey: "material_purchase", updatedAt: now },
+        { id: "c-hist-confirmed", projectId: "p-a", code: "HT-A-005", temporaryCode: null, name: "已确认历史合同", counterparty: "乙方H2", ownerUserId: "u-owner", voidedAt: null, source: "historical_takeover", contractTypeKey: "material_purchase", updatedAt: now }
+      ];
+      const versions = [
+        { id: "v-eff-a", contractId: "c-eff-a", versionNo: 1, status: "effective", amountCents: 100000n, signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftRevision: 1, changeType: "original", updatedAt: now },
+        { id: "v-eff-b", contractId: "c-eff-b", versionNo: 1, status: "effective", amountCents: 200000n, signingSubjectType: "affiliate", affiliateNameSnapshot: "施工企业", draftRevision: 1, changeType: "original", updatedAt: now },
+        { id: "v-pending-a", contractId: "c-pending-a", versionNo: 1, status: "in_approval", amountCents: 100000n, signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftRevision: 1, changeType: "original", updatedAt: now },
+        { id: "v-upward-a", contractId: "c-upward-a", versionNo: 1, status: "effective", amountCents: 300000n, signingSubjectType: "upward", companyEntityNameSnapshot: "我方公司", draftRevision: 1, changeType: "original", updatedAt: now },
+        { id: "v-hist-unconfirmed", contractId: "c-hist-unconfirmed", versionNo: 1, status: "effective", amountCents: 50000n, signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftRevision: 1, changeType: "original", updatedAt: now },
+        { id: "v-hist-confirmed", contractId: "c-hist-confirmed", versionNo: 1, status: "effective", amountCents: 60000n, signingSubjectType: "our_company", companyEntityNameSnapshot: "我方公司", draftRevision: 1, changeType: "original", updatedAt: now }
+      ];
+      const makePrisma = () => ({
+        contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+        contractVersion: { findMany: jest.fn().mockResolvedValue(versions) },
+        paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "p-a", name: "项目A" }, { id: "p-b", name: "项目B" }]) },
+        approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractVersionAuthorizationLink: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "tk-1", contractVersionId: "v-hist-unconfirmed", contractId: "c-hist-unconfirmed", projectId: "p-a", takeoverStatus: "confirmed", historicalBalanceConfirmedAt: null },
+            { id: "tk-2", contractVersionId: "v-hist-confirmed", contractId: "c-hist-confirmed", projectId: "p-a", takeoverStatus: "confirmed", historicalBalanceConfirmedAt: now }
+          ])
+        }
+      });
+      const flagsById = (rows: Array<Record<string, unknown>>) =>
+        Object.fromEntries(rows.map((row) => [String(row.contractId), row.canCreatePayment]));
+
+      // 1. comprehensive_staff (global across both projects)
+      const compStaffService = new ContractReadService(makePrisma() as never, {
+        effectiveRoleKeysByProject: async () => new Map([["p-a", ["comprehensive_staff"]], ["p-b", ["comprehensive_staff"]]])
+      } as never);
+      const compStaffLedger = await compStaffService.lifecycleLedger("formal_ledger", 1, 20, ["p-a", "p-b"], "u-comp-staff");
+      expect(flagsById(compStaffLedger.rows)).toEqual({
+        "c-eff-a": true,
+        "c-eff-b": true,
+        "c-pending-a": false,
+        "c-upward-a": false,
+        "c-hist-unconfirmed": false,
+        "c-hist-confirmed": true
+      });
+
+      // 2. comprehensive_director (global across both projects)
+      const compDirService = new ContractReadService(makePrisma() as never, {
+        effectiveRoleKeysByProject: async () => new Map([["p-a", ["comprehensive_director"]], ["p-b", ["comprehensive_director"]]])
+      } as never);
+      const compDirLedger = await compDirService.lifecycleLedger("formal_ledger", 1, 20, ["p-a", "p-b"], "u-comp-dir");
+      expect(flagsById(compDirLedger.rows)).toEqual({
+        "c-eff-a": true,
+        "c-eff-b": true,
+        "c-pending-a": false,
+        "c-upward-a": false,
+        "c-hist-unconfirmed": false,
+        "c-hist-confirmed": true
+      });
+
+      // 3. project_manager on Project A only (finance_staff on Project B -> cannot create payment on Project B)
+      const pmService = new ContractReadService(makePrisma() as never, {
+        effectiveRoleKeysByProject: async () => new Map([["p-a", ["project_manager"]], ["p-b", ["finance_staff"]]])
+      } as never);
+      const pmLedger = await pmService.lifecycleLedger("formal_ledger", 1, 20, ["p-a", "p-b"], "u-pm");
+      expect(flagsById(pmLedger.rows)).toEqual({
+        "c-eff-a": true,
+        "c-eff-b": false,
+        "c-pending-a": false,
+        "c-upward-a": false,
+        "c-hist-unconfirmed": false,
+        "c-hist-confirmed": true
+      });
+
+      // 4. listCreateOptions also blocks upward contracts from payment creation
+      const optionsPrisma = {
+        contract: { findMany: jest.fn().mockResolvedValue([contracts[0], contracts[3]]) },
+        contractVersion: { findMany: jest.fn().mockResolvedValue([versions[0], versions[3]]) },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const options = await new ContractReadService(optionsPrisma as never).listCreateOptions("p-a");
+      expect(options.find((o) => o.contractId === "c-eff-a")?.canCreatePayment).toBe(true);
+      expect(options.find((o) => o.contractId === "c-upward-a")).toMatchObject({
+        canCreatePayment: false,
+        paymentUnavailableReason: "对上合同不从付款工作台发起我方付款"
+      });
+    });
+
+    it("exposes projectId, contractId, and scoped canCreatePayment on contract detail", async () => {
+      const makeService = (roleKeys: string[], versionStatus = "effective", signingSubjectType = "our_company") => {
+        const prisma = contractDetailDatabaseFixture();
+        prisma.contract.findFirst.mockResolvedValue({
+          id: "contract-1",
+          projectId: "project-1",
+          code: "HT-2026-009",
+          name: "幕墙分包合同",
+          counterparty: "幕墙分包单位",
+          contractTypeKey: "professional_subcontract"
+        });
+        prisma.contractVersion.findMany.mockResolvedValue([
+          {
+            id: "contract-version-2",
+            contractId: "contract-1",
+            versionNo: 2,
+            status: versionStatus,
+            changeType: "change",
+            amountCents: 98650000n,
+            signingSubjectType,
+            companyEntityNameSnapshot: "我方公司",
+            draftRevision: 5,
+            documentContentRevision: 2,
+            documentContentFingerprint: "d".repeat(64),
+            updatedAt: new Date("2026-12-08T09:00:00.000Z")
+          }
+        ]);
+        const projectOnly = roleKeys.every((role) => role === "project_manager");
+        const scopes = projectOnly
+          ? { globalRoleKeys: [], projectRoleKeys: roleKeys }
+          : { globalRoleKeys: roleKeys, projectRoleKeys: [] };
+        const visibility = {
+          effectiveRoleKeys: jest.fn().mockResolvedValue(roleKeys),
+          effectiveRoleScopes: jest.fn().mockResolvedValue(scopes),
+          effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue(scopes)
+        };
+        return new ContractReadService(prisma as never, visibility as never);
+      };
+
+      const compStaffDetail = await makeService(["comprehensive_staff"]).getDetail("HT-2026-009", ["project-1"], "u-staff");
+      expect(compStaffDetail).toMatchObject({
+        contractId: "contract-1",
+        projectId: "project-1",
+        canCreatePayment: true
+      });
+
+      const compDirDetail = await makeService(["comprehensive_director"]).getDetail("HT-2026-009", ["project-1"], "u-dir");
+      expect(compDirDetail.canCreatePayment).toBe(true);
+
+      const pmDetail = await makeService(["project_manager"]).getDetail("HT-2026-009", ["project-1"], "u-pm");
+      expect(pmDetail.canCreatePayment).toBe(true);
+
+      const financeDetail = await makeService(["finance_staff"]).getDetail("HT-2026-009", ["project-1"], "u-fin");
+      expect(financeDetail.canCreatePayment).toBe(false);
+
+      const nonEffectiveDetail = await makeService(["comprehensive_staff"], "in_approval").getDetail("HT-2026-009", ["project-1"], "u-staff");
+      expect(nonEffectiveDetail.canCreatePayment).toBe(false);
+
+      const upwardDetail = await makeService(["comprehensive_staff"], "effective", "upward").getDetail("HT-2026-009", ["project-1"], "u-staff");
+      expect(upwardDetail.canCreatePayment).toBe(false);
+    });
   });
 });

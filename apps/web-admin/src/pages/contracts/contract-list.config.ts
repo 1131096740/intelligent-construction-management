@@ -56,6 +56,7 @@ export interface ContractLedgerRow {
   nextAction: string;
   updatedAt: string;
   paymentTermsVersion?: string;
+  canCreatePayment?: boolean;
 }
 
 export function contractWorkbenchRouteContractId(
@@ -170,7 +171,7 @@ export const contractLedgerColumns: PrimaryTableCol<ContractLedgerRow>[] = [
   { colKey: "returnReason", title: "退回原因", minWidth: 136 },
   { colKey: "nextAction", title: "下一步动作", width: 112 },
   { colKey: "updatedAt", title: "更新时间", width: 148 },
-  { colKey: "operation", title: "操作", width: 136, fixed: "right" }
+  { colKey: "operation", title: "操作", width: 168, fixed: "right" }
 ];
 
 export const contractLedgerRows: ContractLedgerRow[] = [];

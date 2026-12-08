@@ -73,6 +73,21 @@ export function findContractOption(
   return contracts.find((contract) => (contract.contractVersionId ?? contract.contractId) === value) ?? null;
 }
 
+export function findPreselectedPaymentContract(
+  contracts: ContractBusinessOptionReadModel[],
+  requested: string
+): ContractBusinessOptionReadModel | null {
+  const normalized = requested.trim();
+  if (!normalized) return null;
+  return (
+    contracts.find((contract) =>
+      [contract.contractId, contract.contractVersionId, contract.contractNo]
+        .filter((candidate): candidate is string => Boolean(candidate))
+        .includes(normalized)
+    ) ?? null
+  );
+}
+
 export function findSettlementOption(
   contract: ContractBusinessOptionReadModel | null,
   settlementId: string

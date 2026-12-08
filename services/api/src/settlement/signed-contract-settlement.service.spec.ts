@@ -362,6 +362,8 @@ describe("已签结算付款依据附件", () => {
 
   it.each([
     ["project_manager", false, []],
+    ["comprehensive_director", false, []],
+    ["comprehensive_staff", false, []],
     ["contract_staff", true, ["file"]]
   ])("按项目岗位 %s 的定向投影返回付款依据", async (role, canRead, fileIds) => {
     const { svc, tx } = fixture();

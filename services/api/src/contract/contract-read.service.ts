@@ -808,7 +808,7 @@ export class ContractReadService {
     const participantIds = await this.contractParticipantIds(contracts, versions, roleKeysByProject, actorUserId);
     const inconsistentDirectEndings = new Set<string>();
     const [takeovers, lifecycleByVersion, initiatorNamesById, effectiveChangeAmounts] = await Promise.all([
-      this.contractTakeoverLedgerRows(versions.map((version) => version.id)),
+      this.contractTakeoverLedgerRows(versions.map((version) => version.id), view === "formal_ledger"),
       this.contractDraftLifecycleByVersion(versions, this.prisma, inconsistentDirectEndings),
       this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId)),
       this.effectiveChangeAmountsByVersion(contracts, versions)
@@ -858,6 +858,11 @@ export class ContractReadService {
       const initiatorName = contract.ownerUserId
         ? initiatorNamesById.get(contract.ownerUserId)
         : undefined;
+      const rowTakeover = takeoverByVersion.get(rowVersion.id);
+      const canCreatePayment =
+        view === "formal_ledger" &&
+        canPerform("payment.create", projectRoleKeys) &&
+        this.isContractPaymentReady(contract, rowVersion, rowTakeover);
       return [this.contractLedgerRow(
         contract,
         rowVersion,
@@ -874,6 +879,7 @@ export class ContractReadService {
           lifecycleUpdatedAt: rowVersion.updatedAt.toISOString(),
           abandonedAt: rowVersion.abandonedAt?.toISOString() ?? null,
           abandonReason: rowVersion.abandonReason ?? null,
+          canCreatePayment,
           copyAvailable: view === "ended" &&
             draftLifecycle.contractLifecycleStage === "deleting" &&
             rowVersion.status === "abandoned" &&
@@ -882,7 +888,7 @@ export class ContractReadService {
           ...this.contractTakeoverLedgerProjection(
             contract,
             rowVersion,
-            takeoverByVersion.get(rowVersion.id),
+            rowTakeover,
             takeoverReadableProjectIds.has(contract.projectId)
           )
         },
@@ -1352,6 +1358,12 @@ export class ContractReadService {
         ? "该合同已完成最终结算，不能再发起新的结算"
         : null;
       const canApplyContractDirectPayment = effectiveVersion && isConfirmedTextAgreementContract(contract, effectiveVersion);
+      const paymentSubjectBlockReason =
+        effectiveVersion?.signingSubjectType === "upward"
+          ? "对上合同不从付款工作台发起我方付款"
+          : effectiveVersion?.signingSubjectType === "draft_unconfirmed"
+            ? "签约主体尚未确认，不能发起付款申请"
+            : null;
       const paymentTypeBlockReason =
         contract.contractTypeKey === "generic_contract" || canApplyContractDirectPayment || !settlementTypeBlockReason
           ? null
@@ -1383,9 +1395,9 @@ export class ContractReadService {
         settlementUnavailableReason: effectiveVersion
           ? settlementClosedReason ?? settlementTypeBlockReason
           : "合同尚未生效，不能发起结算",
-        canCreatePayment: !paymentUnavailableReason && !paymentTypeBlockReason,
+        canCreatePayment: !paymentUnavailableReason && !paymentSubjectBlockReason && !paymentTypeBlockReason,
         ...(canApplyContractDirectPayment ? { canApplyContractDirectPayment: true } : {}),
-        paymentUnavailableReason: paymentUnavailableReason ?? paymentTypeBlockReason,
+        paymentUnavailableReason: paymentUnavailableReason ?? paymentSubjectBlockReason ?? paymentTypeBlockReason,
         settlements: (settlementsByContractId.get(contract.id) ?? []).map((settlement) => {
           const canCreatePayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);
           return {
@@ -1922,9 +1934,22 @@ export class ContractReadService {
         if (!(error instanceof NotFoundException)) throw error;
       }
     }
+    const detailTakeover =
+      contract.source === "historical_takeover" && historicalBalance
+        ? { takeoverStatus: "confirmed", historicalBalanceConfirmedAt: new Date() }
+        : undefined;
+    const canCreatePayment =
+      !readOnlyHistory &&
+      !directPending &&
+      canPerform("payment.create", roleKeys) &&
+      this.isContractPaymentReady(contract, version, detailTakeover);
+
     return {
       businessEntrySubmissions,
       id: directPending ? contract.id : contractCode,
+      contractId: contract.id,
+      projectId: contract.projectId,
+      canCreatePayment,
       contractVersionId: version.id,
       title: `${contractCode} · ${contract.name}`,
       meta: [
@@ -3105,6 +3130,70 @@ export class ContractReadService {
     return labels[status] ?? "接管状态未读取";
   }
 
+  private isContractPaymentReady(
+    contract: {
+      source?: string | null;
+      voidedAt?: Date | null;
+      contractTypeKey?: string | null;
+    },
+    version: {
+      id: string;
+      status: string;
+      draftData?: unknown;
+      signingSubjectType?: string | null;
+      numericProtocolVersion?: number;
+      effectiveAt?: Date | null;
+      settlementMode?: string | null;
+      settlementModeConfirmedAt?: Date | null;
+      settlementModeConfirmedByUserId?: string | null;
+    },
+    takeover?: {
+      takeoverStatus: string;
+      historicalBalanceConfirmedAt?: Date | null;
+    }
+  ): boolean {
+    if (contract.voidedAt) return false;
+    if (version.status !== "effective") return false;
+    if (hasDirectSigningInput(version.draftData)) return false;
+    if (
+      version.signingSubjectType !== undefined &&
+      version.signingSubjectType !== null &&
+      !["our_company", "affiliate"].includes(version.signingSubjectType)
+    ) {
+      return false;
+    }
+    const source = contract.source === "historical_takeover" ? "historical_takeover" : "system";
+    const paymentUnavailableReason = this.contractPaymentUnavailableReason(
+      source,
+      version.status,
+      version.id,
+      takeover
+        ? {
+            takeoverStatus: takeover.takeoverStatus,
+            historicalBalanceConfirmedAt: takeover.historicalBalanceConfirmedAt ?? null
+          }
+        : undefined
+    );
+    if (paymentUnavailableReason) return false;
+    const settlementTypeBlockReason = settlementContractTypeBlockReason(contract.contractTypeKey);
+    const canApplyContractDirectPayment = isConfirmedTextAgreementContract(
+      { contractTypeKey: contract.contractTypeKey ?? null, voidedAt: contract.voidedAt },
+      {
+        numericProtocolVersion: version.numericProtocolVersion ?? 1,
+        status: version.status,
+        effectiveAt: version.effectiveAt ?? null,
+        settlementMode: version.settlementMode ?? null,
+        settlementModeConfirmedAt: version.settlementModeConfirmedAt ?? null,
+        settlementModeConfirmedByUserId: version.settlementModeConfirmedByUserId ?? null
+      }
+    );
+    return (
+      contract.contractTypeKey === "generic_contract" ||
+      canApplyContractDirectPayment ||
+      !settlementTypeBlockReason
+    );
+  }
+
   private contractPaymentUnavailableReason(
     source: "system" | "historical_takeover",
     latestStatus: string,
@@ -3477,13 +3566,15 @@ export class ContractReadService {
   }
 
   private async contractTakeoverLedgerRows(
-    contractVersionIds: string[]
+    contractVersionIds: string[],
+    includeBalanceConfirmed = false
   ): Promise<Array<{
     id: string;
     contractVersionId: string;
     contractId: string;
     projectId: string;
     takeoverStatus: string;
+    historicalBalanceConfirmedAt?: Date | null;
   }>> {
     if (!contractVersionIds.length) return [];
     const client = (this.prisma as unknown as {
@@ -3498,6 +3589,7 @@ export class ContractReadService {
             contractId: true;
             projectId: true;
             takeoverStatus: true;
+            historicalBalanceConfirmedAt?: true;
           };
         }): Promise<Array<{
           id: string;
@@ -3505,6 +3597,7 @@ export class ContractReadService {
           contractId: string;
           projectId: string;
           takeoverStatus: string;
+          historicalBalanceConfirmedAt?: Date | null;
         }>>;
       };
     }).contractTakeover;
@@ -3518,7 +3611,8 @@ export class ContractReadService {
         contractVersionId: true,
         contractId: true,
         projectId: true,
-        takeoverStatus: true
+        takeoverStatus: true,
+        ...(includeBalanceConfirmed ? { historicalBalanceConfirmedAt: true } : {})
       }
     });
   }

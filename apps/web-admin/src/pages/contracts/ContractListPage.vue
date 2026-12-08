@@ -310,6 +310,13 @@
             <div class="record-actions">
               <t-link theme="primary" @click="openRecord(row)">{{ recordActionLabel(row) }}</t-link>
               <t-link
+                v-if="canInitiatePayment(row)"
+                theme="primary"
+                @click="openPaymentWorkbench(row)"
+              >
+                发起付款
+              </t-link>
+              <t-link
                 v-if="canOpenSignedChange(row)"
                 theme="primary"
                 @click="openDetail(row.id, undefined, true)"
@@ -369,6 +376,15 @@
           <div class="record-actions">
             <t-button size="small" variant="text" theme="primary" @click="openRecord(row)">
               {{ recordActionLabel(row) }}
+            </t-button>
+            <t-button
+              v-if="canInitiatePayment(row)"
+              size="small"
+              variant="text"
+              theme="primary"
+              @click="openPaymentWorkbench(row)"
+            >
+              发起付款
             </t-button>
             <t-button
               v-if="canOpenSignedChange(row)"
@@ -712,6 +728,27 @@ function openRecord(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
 
 function canOpenSignedChange(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
   return !props.formalLedgerOnly && activeTab.value === "formal_ledger" && canManageContracts.value && !isHistoricalTakeoverLedgerRow(row);
+}
+
+function canInitiatePayment(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
+  return (
+    activeTab.value === "formal_ledger" &&
+    row.canCreatePayment === true &&
+    Boolean(row.projectId?.trim())
+  );
+}
+
+function openPaymentWorkbench(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
+  const projectId = row.projectId?.trim();
+  const contractId = contractWorkbenchRouteContractId(row);
+  if (!projectId || !contractId) return;
+  void router.push({
+    path: "/付款工作台",
+    query: {
+      project: projectId,
+      contract: contractId
+    }
+  });
 }
 
 function openDetail(contractId: string, versionId?: string, signedChange = false) {

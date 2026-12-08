@@ -31,6 +31,13 @@
           下载合同审批单 PDF
         </t-button>
         <t-button
+          v-if="canInitiateContractPayment"
+          theme="primary"
+          @click="openPaymentWorkbench"
+        >
+          发起付款
+        </t-button>
+        <t-button
           v-if="isEffectiveContract"
           variant="outline"
           :loading="archiveBundleBusy"
@@ -1970,6 +1977,13 @@ const isEffectiveContract = computed(() =>
   contractDetailMetaView.value.some(item => item.label === "当前状态" && item.value === "已生效")
 );
 const canDraftSupplement = computed(() => canRequestContractChangeEligibility(auth.user?.roleKeys ?? []));
+const canInitiateContractPayment = computed(() =>
+  Boolean(
+    contractDetail.value?.canCreatePayment &&
+    contractDetail.value?.projectId &&
+    !contractDetail.value?.historyReadOnly
+  )
+);
 const showApprovalPdf = computed(() => isContractActionEnabled("download_approval_form"));
 const billColumns = computed(() => (contractDetail.value?.notionBill?.columns ?? []).map((source, index) => ({
   colKey: `bill_${index}`, title: source.name, width: source.width || 140, source
@@ -2432,6 +2446,20 @@ async function downloadArchiveBundle() {
   } finally {
     archiveBundleBusy.value = false;
   }
+}
+
+function openPaymentWorkbench() {
+  const detail = contractDetail.value;
+  if (!detail?.canCreatePayment || !detail.projectId || detail.historyReadOnly) return;
+  const contractId = detail.contractId?.trim() || detail.id;
+  if (!contractId) return;
+  void router.push({
+    path: "/付款工作台",
+    query: {
+      project: detail.projectId,
+      contract: contractId
+    }
+  });
 }
 
 async function openSupplementWorkbench() {
