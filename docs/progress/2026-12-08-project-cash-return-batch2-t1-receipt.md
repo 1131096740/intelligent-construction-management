@@ -5,7 +5,7 @@
 - **需求规格**：[2026-12-08-public-cash-operational-payment-and-cash-return.md](../specs/2026-12-08-public-cash-operational-payment-and-cash-return.md)
 - **分支**：`feat/project-cash-return-registration`（基于第一批已过全量 CI 的 `feat/public-cash-payment-and-project-cost` `a22af9e370ce68ef66d397e1ac7a660fa07f555f` 叠层）
 - **真库验收干净候选 SHA**：`0e943d72c1c451a8492cc1e5356a5171d648cca4`（`worktreeClean: true`）
-- **终端迁移**：`20261208210000_project_cash_return_registration`（第 368 条迁移，SHA-256：`3b8f4f0cafaa3f35822e170d18520b4881420b4345be50032b6b0eded3b4c019`，`CANDIDATE368`: `d4c525c89794df2d6631dc178932bddd279fa1b744bdfb6d45a8f74c6845a4dd`）
+- **终端迁移**：`20261208210000_project_cash_return_registration`（第 368 条迁移，SHA-256：`0a0a56c60ca446b6730d0ac1d342668cc8cca5f8bf17ad88e77e85c05e89e352`，`CANDIDATE368`: `96c55ec609dc370927b164ae991a7c1dce680274d141ee1dc9640872f83337ab`）
 
 ## 1. 交付能力范围
 

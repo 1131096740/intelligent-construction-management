@@ -449,6 +449,7 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "ContractDraftAttachment",
   "ProjectUpstreamFundFact",
   "ProjectOwnerSettlementEntry",
+  "ProjectCashReturnRegistration",
   "ContractSignedChange",
   "SignedContractSettlementAttachment",
   "ProjectAffiliateContractFact",
