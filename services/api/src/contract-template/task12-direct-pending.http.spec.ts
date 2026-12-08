@@ -1086,7 +1086,7 @@ describe("任务12 表外已签合同待登记基础（真实HTTP，合成持久
         employee: 404, lists: Array.from({ length: 4 }, () => ({ status: 200, contractIds: [other.contractId] }))
       });
       await server.store.prisma.contractVersion.update({ where: { id: draft.created.version.id }, data: { endedAt: terminal?.endedAt } });
-      const copied = await fetch(draft.base+"/contracts/"+draft.created.version.id+"/copies", { method: "POST", headers: draft.headers, body: JSON.stringify({ expectedUpdatedAt: new Date().toISOString() }) }); expect([409,410]).toContain(copied.status);
+      const copied = await fetch(draft.base+"/contracts/"+draft.created.version.id+"/copies", { method: "POST", headers: draft.headers, body: JSON.stringify({ expectedUpdatedAt: new Date().toISOString() }) }); expect(copied.status).toBe(404);
       const purge = await server.app.get(ContractEndedApplicationPurgeService).purgeEligibleApplications(new Date("2028-01-01T00:00:00.000Z"));
       expect(purge).toMatchObject({ scannedCount: 1, completedCount: 0, skippedCount: 1 });
       expect(await server.store.table("contractEndedApplicationPurgeReceipt").count()).toBe(0); expect(server.store.versionedStorageCalls).toBe(0);
@@ -1768,7 +1768,7 @@ describe("任务12 表外已签合同待登记基础（真实HTTP，合成持久
       else expect({ status: response.status, body }).toMatchObject({ status: 200, body: { paymentTerms: mode === "none" ? null : { originalText: "", stages: [] } } });
     } finally { await server.app.close(); }
   });
-  it("direct不能进入审批文书生成、正式提交或生成型归档，旧退役入口仍410", async () => {
+  it("direct不能进入审批文书生成、正式提交或生成型归档，旧退役入口已永久移除为404", async () => {
     const server = await createTemplateTestServer({ draftWorkbench: true });
     try {
       const draft = await openDirectPendingDraft(server), v = draft.created.version.id;
@@ -1778,7 +1778,7 @@ describe("任务12 表外已签合同待登记基础（真实HTTP，合成持久
         [`/contract-workbench/${v}/documents`, { layoutTemplateVersionId: randomUUID(), purpose: "draft" },409],
         [draft.path+"/submission", { expectedRevision: 1, idempotencyKey: randomUUID(), submissionProtocolVersion: 2, documentContentRevision: 1, documentContentFingerprint: "a".repeat(64), generatedDocumentId: randomUUID(), sourceSha256: "b".repeat(64), blanksReviewed: true },409],
         [`/contracts/${v}/signed-archive`, { expectedApprovalInstanceId: randomUUID(), expectedSealTaskId: randomUUID(), documentContentRevision: 1, documentContentFingerprint: "a".repeat(64), archiveProtocolVersion: 2, archiveSource: "generated_approval", idempotencyKey: randomUUID(), fileIds: [randomUUID()], confirmedMatchingSignedDocument: true },409],
-        [`/contracts/${v}/copies`, { expectedUpdatedAt: new Date().toISOString() },410]
+        [`/contracts/${v}/copies`, { expectedUpdatedAt: new Date().toISOString() },404]
       ];
       const beforeAudit = await server.store.prisma.auditLog.count(), beforeFiles = await server.store.prisma.fileObject.count();
       for (const [path,payload,status] of posts) { const response = await fetch(draft.base+path, { method: "POST", headers: { ...draft.headers, "x-contract-draft-lease": draft.leaseToken }, body: JSON.stringify(payload) }); expect({path,status:response.status,body:await response.json()}).toMatchObject({path,status}); }
