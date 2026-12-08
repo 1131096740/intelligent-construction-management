@@ -25,6 +25,7 @@ export type PersonalTablePreferencesInput = {
   columnOrder?: string[];
   columnWidths?: Record<string, number>;
   sort?: PersonalTableSort | null;
+  knownColumnKeys?: string[];
 };
 
 export function defaultPersonalTablePreferences(
@@ -139,4 +140,36 @@ export function writePersonalTablePreferences(
     return;
   }
   storage.setItem(storageKey, JSON.stringify(preferences));
+}
+
+/**
+ * 将版本升级后新增的默认可见列并入旧用户已保存的列配置中，
+ * 同时保留用户主动隐藏过的列（用户重新保存后会写入 knownColumnKeys）。
+ */
+export function mergeAddedDefaultColumns(
+  storage: Pick<Storage, "getItem"> | null,
+  storageKey: string,
+  savedVisibleColumnKeys: string[],
+  allColumnKeys: string[],
+  newlyAddedKeys: readonly string[]
+): string[] {
+  if (!storage || !newlyAddedKeys.length) return savedVisibleColumnKeys;
+  try {
+    const raw = storage.getItem(storageKey);
+    if (!raw) return savedVisibleColumnKeys;
+    const parsed = JSON.parse(raw) as { knownColumnKeys?: unknown };
+    const known = Array.isArray(parsed.knownColumnKeys)
+      ? new Set(parsed.knownColumnKeys.filter((item): item is string => typeof item === "string"))
+      : null;
+    const merged = [...savedVisibleColumnKeys];
+    for (const key of newlyAddedKeys) {
+      if (!allColumnKeys.includes(key) || merged.includes(key)) continue;
+      if (!known || !known.has(key)) {
+        merged.push(key);
+      }
+    }
+    return merged;
+  } catch {
+    return savedVisibleColumnKeys;
+  }
 }

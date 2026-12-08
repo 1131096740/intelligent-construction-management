@@ -44,8 +44,12 @@ describe("payment ledger page configuration", () => {
   it("shows approval status and actual payment status as separate ledger columns", () => {
     expect(paymentLedgerColumns.map((column) => column.title)).toEqual([
       "相对方（乙方）",
+      "我方付款主体（甲方）",
       "付款编号",
       "项目",
+      "合同名称",
+      "付款事由",
+      "发起人 / 经办人",
       "申请金额",
       "已实付金额",
       "审批状态",

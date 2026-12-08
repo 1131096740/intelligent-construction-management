@@ -5,6 +5,7 @@ export interface ProcurementListItem {
   id: string; code: string; projectId?: string | null; projectName: string; companyName?: string | null; applicantName: string; categoryLabel: string; reason: string;
   requestedAmountCents: string | null; estimatedAmount?: string | null; requestProtocolVersion?: number; status: string; statusLabel: string; updatedAt: string; createdAt?: string;
   supplierName?: string; actualAmountCents?: string | null;
+  currentNodeName?: string | null; pendingApproverNames?: string | null; returnReason?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
 export interface ProcurementDetail extends ProcurementListItem {

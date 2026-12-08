@@ -20,6 +20,7 @@ export interface SimpleTakeoverListItem {
   contractNo: string;
   contractName: string;
   contractTypeKey: string;
+  partyAName?: string;
   counterparty: string;
   amountYuan: number;
   historicalSettledYuan: number;

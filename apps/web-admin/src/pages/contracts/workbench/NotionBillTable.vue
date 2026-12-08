@@ -663,7 +663,7 @@ function finishDrag() {
 .numeric :deep(input) { text-align: end; }
 .calculated-cell { padding-inline: var(--jg-space-xs); }
 .cell-display { display: flex; align-items: center; }
-.cell-button { flex: 1; padding-inline: var(--jg-space-xs); justify-content: flex-start; min-height: var(--jg-layout-control-min-height); min-width: 0; white-space: normal; text-align: start; }
+.cell-button { flex: 1; height: auto; padding-block: var(--jg-space-xs); padding-inline: var(--jg-space-xs); justify-content: flex-start; min-height: var(--jg-layout-control-min-height); min-width: 0; white-space: normal; line-height: var(--jg-line-height-body); text-align: start; }
 .cell-button :deep(.t-button__text) { display: flex; flex-wrap: wrap; gap: var(--jg-space-xs); overflow-wrap: anywhere; }
 .numeric .cell-button { justify-content: flex-end; text-align: end; }
 .cell-edit { display: block; padding-inline: var(--jg-space-xs); }
