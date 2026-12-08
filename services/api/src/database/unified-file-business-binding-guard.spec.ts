@@ -197,7 +197,8 @@ function schemaFileBindings(): string[] {
       // The third uses the dedicated physical retention guard so the original file can keep its binding.
       if (binding === "ContractArchiveEvidenceFile.archiveFileId" ||
           binding === "ContractV2ArchiveReview.archiveFileId" ||
-          binding === "ContractEconomicReviewFileReference.fileId") continue;
+          binding === "ContractEconomicReviewFileReference.fileId" ||
+          binding === "ProjectCashReturnRegistration.evidenceFileId") continue;
       bindings.push(binding);
     }
   }
@@ -217,7 +218,7 @@ function migrationBindings(): Array<{
   exclusive: boolean;
 }> {
   return Array.from(
-      `${affiliateBusinessBindingMigration}\n${affiliateCompanyContractBindingMigration}\n${operatingTakeoverBindingMigration}\n${wageStatementBindingMigration}\n${interEntityRelationshipBindingMigration}\n${payerAttestationBindingMigration}\n${payerAuthorityBindingMigration}\n${fundExecutionBindingMigration}\n${affiliateClearingAuthorityBindingMigration}\n${invoiceLedgerRepairBindingMigration}\n${necessaryExpenseReserveBindingMigration}\n${projectFundDisputeBindingMigration}\n${procurementBindingMigration}\n${contractLedgerBindings}\n${ownerSettlementVoucherBindingMigration}\n${signedSettlementBindingMigration}\n${projectCashReturnBindingMigration}\n${archiveVoucherBindings}`.matchAll(
+      `${affiliateBusinessBindingMigration}\n${affiliateCompanyContractBindingMigration}\n${operatingTakeoverBindingMigration}\n${wageStatementBindingMigration}\n${interEntityRelationshipBindingMigration}\n${payerAttestationBindingMigration}\n${payerAuthorityBindingMigration}\n${fundExecutionBindingMigration}\n${affiliateClearingAuthorityBindingMigration}\n${invoiceLedgerRepairBindingMigration}\n${necessaryExpenseReserveBindingMigration}\n${projectFundDisputeBindingMigration}\n${procurementBindingMigration}\n${contractLedgerBindings}\n${ownerSettlementVoucherBindingMigration}\n${signedSettlementBindingMigration}\n${archiveVoucherBindings}`.matchAll(
       /\('([^']+)'\s*,\s*'([^']+)'\s*,\s*(TRUE|FALSE)\)/gu
     ),
     (match) => ({
@@ -236,7 +237,7 @@ function migrationBindings(): Array<{
 describe("unified file business binding migration", () => {
   it("accounts for every current registry-bound FileObject reference in migration or prepared source", () => {
     const registered = migrationBindings().map(({ binding }) => binding);
-    expect(registered).toHaveLength(106);
+    expect(registered).toHaveLength(105);
     expect(new Set(registered).size).toBe(registered.length);
     expect(registered.sort()).toEqual(schemaFileBindings());
     expect(contractDraftBindingMigration).toContain(
@@ -300,6 +301,9 @@ describe("unified file business binding migration", () => {
       'CREATE TRIGGER "FileObject_contract_direct_review_retention_v1"\nBEFORE INSERT OR UPDATE OR DELETE ON public."FileObject"'
     );
     expect(contractReviewRetentionMigration).toContain('r."fileId"=OLD."id" OR r."objectKey"=OLD."objectKey"');
+    expect(projectCashReturnBindingMigration).toContain('CREATE TRIGGER jg_efb_project_cash_return_evidence');
+    expect(projectCashReturnBindingMigration).toContain('REFERENCES public."FileObject"("id") ON DELETE RESTRICT');
+    expect(projectCashReturnBindingMigration).not.toContain('ON public."FileObject"');
   });
 
   it("preserves every existing exclusive spot and invoice fact", () => {

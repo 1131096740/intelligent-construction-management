@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 368,
     "terminalMigration": "20261208210000_project_cash_return_registration",
-    "terminalMigrationChecksum": "0a0a56c60ca446b6730d0ac1d342668cc8cca5f8bf17ad88e77e85c05e89e352",
+    "terminalMigrationChecksum": "b5bdb8d5b71ee4cd8b85781cfa781fe7c4cb47c00e4ac539812ebb6e6b71137e",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

@@ -3,16 +3,16 @@
 - **日期**：2026-12-08
 - **变更分档**：`T1`（涉及公共现金资金池余额入账/冲销、项目经营账与公司主体分账联动、数据库迁移 `#368` 与私有凭证权限控制）
 - **需求规格**：[2026-12-08-public-cash-operational-payment-and-cash-return.md](../specs/2026-12-08-public-cash-operational-payment-and-cash-return.md)
-- **分支**：`feat/project-cash-return-registration`（基于第一批已过全量 CI 的 `feat/public-cash-payment-and-project-cost` `a22af9e370ce68ef66d397e1ac7a660fa07f555f` 叠层）
-- **真库验收干净候选 SHA**：`0e943d72c1c451a8492cc1e5356a5171d648cca4`（`worktreeClean: true`）
-- **终端迁移**：`20261208210000_project_cash_return_registration`（第 368 条迁移，SHA-256：`0a0a56c60ca446b6730d0ac1d342668cc8cca5f8bf17ad88e77e85c05e89e352`，`CANDIDATE368`: `96c55ec609dc370927b164ae991a7c1dce680274d141ee1dc9640872f83337ab`）
+- **分支**：`feat/project-cash-return-registration`（PR `#586`，已同步主干 `efc0208cc`）
+- **真库验收干净候选 SHA**：`0e943d72c1c451a8492cc1e5356a5171d648cca4`（`worktreeClean: true`，并由 PR `#586` GitHub Actions 全量 PG16 门禁复验）
+- **终端迁移**：`20261208210000_project_cash_return_registration`（第 368 条迁移，SHA-256：`b5bdb8d5b71ee4cd8b85781cfa781fe7c4cb47c00e4ac539812ebb6e6b71137e`，`CANDIDATE368`: `e4103de146bfe0a701055fcc6eeff4aee5b20f867ffbbdb7e56b860c6d0a75bc`）
 
 ## 1. 交付能力范围
 
 1. **数据库与触发器防线（迁移 `#368`）**：
    - 新增 `ProjectCashReturnRegistration` 表，强制约束 `grossReturnedAmountYuan = netCashReceivedYuan + handlingFeeYuan`、`netCashReceivedYuan > 0`、`handlingFeeYuan >= 0`、来源类型（表内合同 / 表外合同 / 其他）与关联合同/公司一致性，以及冲销四元组完整性。
    - 扩展 `FundAccountBalanceRegistration_transfer_kind_check` 允许 `cash_return_receipt` 与 `cash_return_reversal`（同时完整保留 `#578` 的 `employee_loan_*` 三种类型）。
-   - 新增 4 个数据库触发器：公共现金保管人前置校验、入账余额与专款批次守恒校验、冲销时沿批次血缘检查剩余可用余额/在途转款/旧版分配阻断、以及历史记录不可删除/不可篡改保护。
+   - 新增 5 个数据库触发器：公共现金保管人前置校验、入账余额与专款批次守恒校验、冲销时沿批次血缘检查剩余可用余额/在途转款/旧版分配阻断、历史记录不可删除/不可篡改保护，以及独立的凭证文件独占碰撞/有效状态守卫（`jg_efb_project_cash_return_evidence` + `ON DELETE RESTRICT` 外键，不扰动已封存的 `FileObject` 与中心文件绑定闭包）。
 2. **后端接口与三套账实时联动**：
    - 新增 `/project-cash-returns` 5 个路由（`options`、列表、私有凭证上传、登记生效、原登记人直接冲销），并纳入 `operational-write-freeze.registry.ts`（`FundAccountCashReturnController: "finance"`）与全站能力清单（820 条路由、0 阻塞）。
    - 登记与冲销严格限定为公共现金在任保管人（在职 `comprehensive_director`），凭证附件可选、上传进私有存储并走 `FileService` 短期下载票据鉴权。
@@ -62,4 +62,4 @@
 
 - 本次实测均在本地隔离一次性 PostgreSQL 16 容器与本地私有文件存储目录完成，未触碰 `jgzg-prod` 生产服务器、生产数据库或腾讯云 COS 私有桶。
 - 尚未在真实浏览器端对「资金账户 -> 项目现金回流」执行人工目视点验（待合并上线前或上线后首笔真实业务观察核对）。
-- 第二批分支暂保存在本地隔离工作树，待第一批 PR `#580` 合并上线并获业务所有者确认后再推送建 PR 与发布。
+- 第二批分支已推送至 PR `#586` 并通过全量 GitHub Actions CI 验收，等待业务所有者明确确认后再执行合并与生产发布。

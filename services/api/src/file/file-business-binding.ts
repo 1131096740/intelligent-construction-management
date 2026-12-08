@@ -136,7 +136,6 @@ export const NON_RECEIPT_FILE_BINDINGS = [
     columns: ["evidenceFileId", "confirmationSignatureFileId"]
   },
   { table: "ProjectOwnerSettlementEntry", columns: ["voucherFileId"] },
-  { table: "ProjectCashReturnRegistration", columns: ["evidenceFileId"] },
   { table: "ProjectOwnerContract", columns: ["fileId"] },
   {
     table: "ProjectAffiliateContractFact",
