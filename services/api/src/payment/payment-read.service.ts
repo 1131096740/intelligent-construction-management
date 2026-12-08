@@ -1477,7 +1477,7 @@ export class PaymentReadService {
           amountCalculationExplanation: payment.amountCalculationExplanation
         }
       : undefined;
-    const remainderWithdrawalContext = ["signed_settlement", "contract_advance"].includes(payment.sourceType) &&
+    const remainderWithdrawalContext = payment.sourceType === "signed_settlement" &&
       payment.paymentSubjectType === "our_company" && payment.approvedAmountCents !== null &&
       remainingWithdrawnCents === null && ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
       latestApproval?.status === "approved" && payment.updatedAt instanceof Date &&

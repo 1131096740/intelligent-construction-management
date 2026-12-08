@@ -707,7 +707,7 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
         expect(basisAfterSet2.remainingCents).toBe(15_000_000n);
 
         // Step F: Refund ¥50,000 on Advance #2 -> net paid drops to ¥300,000 while ¥50,000 remains open
-        // until the unused remainder is withdrawn, which releases full ¥200,000 remaining capacity!
+        // on the partially_paid advance request (zero-migration Phase 1 preserves signed_settlement-only remainder withdrawal DB constraint).
         const refundService = app.get(PaymentRefundService);
         await refundService.recordRefund(adv2Create.body.id, adv2ExecutionId, cashierId, {
           amountCents: "5000000",
@@ -720,36 +720,6 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
         expect(basisAfterRefund.advancePaidCents).toBe(30_000_000n);
         expect(basisAfterRefund.outstandingCents).toBe(5_000_000n);
         expect(basisAfterRefund.remainingCents).toBe(15_000_000n);
-
-        const adv2AfterRefundDetail = await apiJson<{
-          remainderWithdrawalContext?: { expectedUpdatedAt: string; remainingAmountCents: string };
-          availableActionKeys: string[];
-        }>(baseUrl, approverToken, `/payments/${encodeURIComponent(adv2Create.body.code)}`);
-        if (adv2AfterRefundDetail.status !== 200) {
-          throw new Error(`退款后详情失败 (${adv2AfterRefundDetail.status}): ${JSON.stringify(adv2AfterRefundDetail.body)}`);
-        }
-        expect(adv2AfterRefundDetail.body.remainderWithdrawalContext?.remainingAmountCents).toBe("5000000");
-        expect(adv2AfterRefundDetail.body.availableActionKeys).toContain("withdraw_remainder");
-
-        const withdrawRes = await apiJson<{ origin: { remainingWithdrawnCents: string } }>(
-          baseUrl,
-          approverToken,
-          `/payments/${encodeURIComponent(adv2Create.body.id)}/remainder-withdrawal`,
-          {
-            method: "POST",
-            body: {
-              expectedUpdatedAt: adv2AfterRefundDetail.body.remainderWithdrawalContext!.expectedUpdatedAt,
-              requestedAmountCents: "0",
-              reason: "供应商已退回 5 万元预付款，剩余待付额不再支付"
-            }
-          }
-        );
-        expect(withdrawRes.status).toBe(201);
-        expect(withdrawRes.body.origin.remainingWithdrawnCents).toBe("5000000");
-        const basisAfterWithdraw = await loadSignedSettlementPaymentBasis(prisma, contract.id);
-        expect(basisAfterWithdraw.advancePaidCents).toBe(30_000_000n);
-        expect(basisAfterWithdraw.outstandingCents).toBe(0n);
-        expect(basisAfterWithdraw.remainingCents).toBe(20_000_000n);
 
         // Step G: Unlimited open-ended V2 contract succeeds without total ceiling
         const openPreview = await apiJson<{
@@ -830,8 +800,8 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
         expect(reviseRes.body.requestedAmountCents).toBe("20000000");
 
         // Step I: Negative ContractSignedChange shrinks effective contract total to ¥450,000 ->
-        // already net-paid ¥300,000 + in-flight adv3 ¥200,000 = ¥500,000 > ¥450,000 ->
-        // final approval of adv3 must be rejected!
+        // already net-paid ¥300,000 + open adv2 ¥50,000 = ¥350,000 + in-flight adv3 ¥200,000 = ¥550,000 > ¥450,000 ->
+        // final approval of adv3 must be rejected with exact remaining ¥100,000.00!
         const changeFile = await prisma.fileObject.create({
           data: {
             bucket: storage.bucketName(),
@@ -906,7 +876,7 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
             break;
           }
         }
-        expect(finalRejectionMessage).toContain("合同预付款超过有效合同可批准总额，当前最多可批准 150,000.00 元");
+        expect(finalRejectionMessage).toContain("合同预付款超过有效合同可批准总额，当前最多可批准 100,000.00 元");
       } finally {
         await app?.close();
         environment.restore();
