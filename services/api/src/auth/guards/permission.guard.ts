@@ -140,6 +140,9 @@ export class PermissionGuard implements CanActivate {
           )
         : null;
       if (governedApprovalAccess === false) {
+        if (roleScopes.globalRoleKeys.includes("super_admin")) {
+          throw new ForbiddenException("系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理");
+        }
         throw new ForbiddenException("当前账号不是该审批节点冻结的处理人");
       }
       if (!canPerform(requiredAction, actionRoleKeys)) {

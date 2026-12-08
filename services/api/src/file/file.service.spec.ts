@@ -9370,4 +9370,114 @@ describe("FileService", () => {
       ).rejects.toThrow("当前账号无权下载该资料");
     }
   );
+
+  it.each(["image/jpeg", "image/png", "image/webp", "image/gif"])(
+    "allows previewing active expense claim attachment %s images for project_manager and active approvers while denying nonparticipants",
+    async (mimeType) => {
+      const makeService = (actorKind: "project_manager" | "active_approver" | "stranger" | "removed") => {
+        const tx = {
+          contractGeneratedDocument: { findMany: jest.fn().mockResolvedValue([]) },
+          expenseAttachmentBinding: jest.fn().mockResolvedValue([
+            {
+              expenseClaimId: "claim-1",
+              attachedByUserId: "handler-1",
+              removedAt: actorKind === "removed" ? new Date("2026-12-08T01:00:00.000Z") : null
+            }
+          ]),
+          expenseClaim: {
+            findUnique: jest.fn().mockResolvedValue({
+              projectId: "project-1",
+              applicantUserId: "applicant-1",
+              handledByUserId: "handler-1",
+              approvalInstanceId: "approval-1"
+            })
+          },
+          approvalActionLog: { findFirst: jest.fn().mockResolvedValue(null) },
+          approvalInstance: {
+            findUnique: jest.fn().mockResolvedValue({
+              status: "in_progress",
+              currentNodeIndex: 0,
+              frozenNodes: [
+                {
+                  name: "工程主管审批",
+                  protocolVersion: 1,
+                  executionMode: "parallel",
+                  mode: "any",
+                  candidatePolicy: "current_role_scope",
+                  roleKeys: ["engineering_director"],
+                  roleScopesByRole: { engineering_director: "project" },
+                  approvedRoleKeys: []
+                }
+              ]
+            })
+          },
+          fileObject: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "expense-img-1",
+              bucket: "private-local",
+              objectKey: "uploads/expense-img-1.png",
+              originalName: "发票照片.png",
+              mimeType,
+              sizeBytes: 4096,
+              uploadedByUserId: "handler-1",
+              storageStatus: "active",
+              contentSha256: null
+            })
+          },
+          userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+          projectMember: {
+            findMany: jest.fn().mockResolvedValue(
+              actorKind === "project_manager"
+                ? [{ positionKey: "project_manager" }]
+                : actorKind === "active_approver"
+                  ? [{ positionKey: "engineering_director" }]
+                  : []
+            )
+          },
+          position: { findMany: jest.fn().mockResolvedValue([]) },
+          auditLog: { create: jest.fn() }
+        };
+        const prisma = {
+          $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) =>
+            callback(legacyFileTransaction(tx))
+          )
+        } as unknown as PrismaService;
+        return new FileService(
+          prisma,
+          audit as unknown as AuditService,
+          storage as unknown as PrivateFileStorage
+        );
+      };
+
+      const pmTicket = await makeService("project_manager").createDownloadTicket("expense-img-1", {
+        actorUserId: "pm-1",
+        downloadReason: "费用审批查看附件",
+        accessMode: "preview"
+      });
+      expect(pmTicket.downloadUrl).toContain("accessMode=preview");
+
+      const approverTicket = await makeService("active_approver").createDownloadTicket("expense-img-1", {
+        actorUserId: "eng-dir-1",
+        downloadReason: "费用审批查看附件",
+        accessMode: "preview"
+      });
+      expect(approverTicket.downloadUrl).toContain("accessMode=preview");
+
+      await expect(
+        makeService("stranger").createDownloadTicket("expense-img-1", {
+          actorUserId: "stranger-1",
+          downloadReason: "越权预览",
+          accessMode: "preview"
+        })
+      ).rejects.toThrow("当前账号无权下载该费用附件");
+
+      await expect(
+        makeService("removed").createDownloadTicket("expense-img-1", {
+          actorUserId: "pm-1",
+          downloadReason: "尝试预览已移除附件",
+          accessMode: "preview"
+        })
+      ).rejects.toThrow("支持在线预览");
+    }
+  );
 });

@@ -5753,7 +5753,7 @@ export function createPrivateFileDownloadTicket(
 export async function downloadPrivateFileByTicket(
   fileId: string,
   body: CreatePrivateFileDownloadTicketPayload,
-  delivery?: "pdf-blob"
+  delivery?: "pdf-blob" | "preview-blob"
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes(
@@ -5761,17 +5761,28 @@ export async function downloadPrivateFileByTicket(
   );
   if (!operationAllowed) throw new Error("当前用户不能访问该文件");
   const ticket = await createPrivateFileDownloadTicket(fileId, body);
-  if (delivery === "pdf-blob" &&
+  if ((delivery === "pdf-blob" || delivery === "preview-blob") &&
     (!/^\/files\/[^/?#]+\/download\?/.test(ticket.downloadUrl) || ticket.downloadUrl.includes("\\"))) {
-    throw new Error("版式样张访问地址不正确，请重新申请");
+    throw new Error(
+      delivery === "pdf-blob"
+        ? "版式样张访问地址不正确，请重新申请"
+        : "附件访问地址无效，请刷新后重试"
+    );
   }
   const response = await apiFetch(ticket.downloadUrl);
-  await ensureOk(response, "下载文件失败");
+  await ensureOk(response, delivery === "preview-blob" ? "查看文件失败" : "下载文件失败");
   if (delivery === "pdf-blob" && !/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
     throw new Error("版式样张格式不正确，请联系合同部核对");
   }
   const blob = await response.blob();
   if (delivery === "pdf-blob") return { blob, fileName: ticket.fileName };
+  if (delivery === "preview-blob") {
+    return {
+      blob,
+      fileName: ticket.fileName,
+      mimeType: response.headers.get("content-type") || ticket.mimeType || "application/octet-stream"
+    };
+  }
   saveBlob(blob, ticket.fileName);
 }
 

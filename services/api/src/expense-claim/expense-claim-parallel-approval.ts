@@ -20,9 +20,15 @@ function roleScope(node: ExpenseDuty, role: RoleKey): "global" | "project" | und
 export function resolveExpenseParallelDutyIdentity(input: {
   node: ExpenseDuty;
   actorUserId: string;
-  actorRoleScopes: ApprovalActorRoleScopes;
+  actorRoleScopes: ApprovalActorRoleScopes & { isGlobalSuperAdmin?: boolean };
 }): ApprovalReviewIdentity | null {
   const { node, actorUserId } = input;
+  if (
+    input.actorRoleScopes.isGlobalSuperAdmin === true ||
+    input.actorRoleScopes.globalRoleKeys.includes("super_admin")
+  ) {
+    return null;
+  }
   const actorRoleScopes = {
     ...input.actorRoleScopes,
     globalRoleKeys: input.actorRoleScopes.globalRoleKeys.filter(role =>
@@ -127,7 +133,7 @@ export async function loadExpenseApprovalRoleScopes(
   tx: Prisma.TransactionClient,
   userId: string,
   projectId: string | null
-): Promise<ApprovalActorRoleScopes> {
+): Promise<ApprovalActorRoleScopes & { isGlobalSuperAdmin?: boolean }> {
   const [assignments, memberships] = await Promise.all([
     tx.userPosition.findMany({
       where: { userId, OR: [{ projectId: null }, ...(projectId ? [{ projectId }] : [])] },
@@ -145,14 +151,20 @@ export async function loadExpenseApprovalRoleScopes(
   const roleByPosition = new Map(positions.map(position => [position.id, position.key as RoleKey]));
   const globalRoleKeys = new Set<RoleKey>();
   const projectRoleKeys = new Set(memberships.map(membership => membership.positionKey as RoleKey));
+  let isGlobalSuperAdmin = false;
   for (const assignment of assignments) {
     const role = roleByPosition.get(assignment.positionId);
     if (!role) continue;
     if (assignment.projectId === null) {
-      if (role === "employee" || GLOBAL_BUSINESS_ROLE_KEYS.includes(role)) globalRoleKeys.add(role);
+      if (role === "super_admin") isGlobalSuperAdmin = true;
+      else if (role === "employee" || GLOBAL_BUSINESS_ROLE_KEYS.includes(role)) globalRoleKeys.add(role);
     } else if (assignment.projectId === projectId) {
       projectRoleKeys.add(role);
     }
   }
-  return { globalRoleKeys: [...globalRoleKeys], projectRoleKeys: [...projectRoleKeys] };
+  return {
+    globalRoleKeys: [...globalRoleKeys],
+    projectRoleKeys: [...projectRoleKeys],
+    ...(isGlobalSuperAdmin ? { isGlobalSuperAdmin: true } : {})
+  };
 }

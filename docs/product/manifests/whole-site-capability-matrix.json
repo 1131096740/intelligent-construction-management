@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "c5b9b89a94dafc710ed4202b5bacde433a1236e48d8af6f15aa3f8025774e292",
+      "sha256": "c635bf80a4827879278f98d4ee038a68dc1c1f409d864f03699d2a0652c0bd53",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,29 +42,29 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "5af7aa546d99d19a8be3834293b14d6a4d0b00a44691cc7d192359d232ed9b19",
+      "sha256": "6a2eb81e685779c5ec627a71a816a093e87a0f0da3292929f5faa112b2f112f9",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 393,
+        "registeredActionCount": 394,
         "pageActionCount": 103,
-        "backgroundActionCount": 290,
-        "reachableVueFileCount": 221,
+        "backgroundActionCount": 291,
+        "reachableVueFileCount": 223,
         "routeRootCount": 87,
-        "totalVueFileCount": 221,
-        "parsedVueFileCount": 221,
-        "reachableProductionModuleCount": 380,
-        "templateEventDirectiveCount": 1338,
+        "totalVueFileCount": 223,
+        "parsedVueFileCount": 223,
+        "reachableProductionModuleCount": 382,
+        "templateEventDirectiveCount": 1365,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 387,
-        "candidateProductionMutationConsumerCount": 387,
-        "acceptedProductionMutationConsumerCount": 387,
-        "productionMutationConsumerPairCount": 387,
+        "coveredProductionMutationConsumerCount": 388,
+        "candidateProductionMutationConsumerCount": 388,
+        "acceptedProductionMutationConsumerCount": 388,
+        "productionMutationConsumerPairCount": 388,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "993da990484304bb4f27821356a0ce22c8cdb9feb3d7164f539d3dfa36fefb5f",
+      "sha256": "19c78a8d47492dc007426ab2dd19f1b737d4b536cf4256c29cad6cb875854fdd",
       "status": "ready",
       "summary": {
         "routeCount": 881,
@@ -104,12 +104,12 @@
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 393,
-    "actionBindingCount": 492,
-    "acceptedActionBindingCount": 453,
+    "registeredActionCount": 394,
+    "actionBindingCount": 494,
+    "acceptedActionBindingCount": 454,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 387,
-    "coveredProductionMutationConsumerPairCount": 387,
+    "productionMutationConsumerPairCount": 388,
+    "coveredProductionMutationConsumerPairCount": 388,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -6120,6 +6120,7 @@
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
@@ -6139,6 +6140,7 @@
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
@@ -6251,6 +6253,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+          ],
+          "causalVerified": true,
+          "accepted": false,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "expense-claim.attachment.read-private-file",
+          "bindingIndex": 0,
+          "identity": "expense-claim.attachment.read-private-file\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000GET\u0000GET /files/:param/download-ticket-capability\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
           ],
           "causalVerified": true,
           "accepted": false,
@@ -30512,6 +30540,7 @@
             "apps/web-admin/src/components/files/PrivatePdfActions.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
@@ -30675,6 +30704,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "expense-claim.attachment.read-private-file",
+          "bindingIndex": 1,
+          "identity": "expense-claim.attachment.read-private-file\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000POST\u0000POST /files/:param/download-ticket\u00001",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
           ],
           "causalVerified": true,
           "accepted": true,
