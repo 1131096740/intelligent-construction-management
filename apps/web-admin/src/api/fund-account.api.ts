@@ -20,7 +20,18 @@ export interface FundBalanceRegistration {
   projects?: Array<{ id: string; name: string }>;
   approvalEvidence?: Array<{ actorUserId: string; representedUserId: string | null; action: string; signed: boolean; signatureVersionId: string | null; signedAt: string; metadata: Record<string, unknown> | null }>;
   version: number;
-  kind: "opening" | "correction" | "transfer" | "advance_receipt";
+  kind:
+    | "opening"
+    | "correction"
+    | "transfer"
+    | "advance_receipt"
+    | "principal_return"
+    | "operational_payment"
+    | "payment_refund"
+    | "payment_correction"
+    | "employee_loan_disbursement"
+    | "employee_loan_repayment"
+    | "employee_loan_repayment_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;

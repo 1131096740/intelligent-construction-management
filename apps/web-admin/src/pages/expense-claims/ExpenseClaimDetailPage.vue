@@ -48,6 +48,7 @@ import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHi
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
 import ExpenseClaimAttachmentGallery from "./components/ExpenseClaimAttachmentGallery.vue";
 import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentUploader.vue";
+import ExpenseClaimLoanFundsPanel from "./components/ExpenseClaimLoanFundsPanel.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
@@ -96,8 +97,20 @@ const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
 const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string } | null>(null);
-const draftForm = ref<{ reason: string; costBearingCompany: string; amountYuan: string; lines: ExpenseClaimLineDraft[] }>({
-  reason: "", costBearingCompany: "organization", amountYuan: "", lines: []
+const draftForm = ref<{
+  reason: string;
+  costBearingCompany: string;
+  amountYuan: string;
+  loanFundingChannel: "public_cash" | "company";
+  loanExpectedClearanceOn: string;
+  lines: ExpenseClaimLineDraft[];
+}>({
+  reason: "",
+  costBearingCompany: "organization",
+  amountYuan: "",
+  loanFundingChannel: "company",
+  loanExpectedClearanceOn: "",
+  lines: []
 });
 const returnedBearingOptions = computed(() => {
   const row = detail.value;
@@ -141,7 +154,14 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   draftEditorVisible.value = false;
   withdrawalTarget.value = null;
   draftEditTarget.value = null;
-  draftForm.value = { reason: "", costBearingCompany: "organization", amountYuan: "", lines: [] };
+  draftForm.value = {
+    reason: "",
+    costBearingCompany: "organization",
+    amountYuan: "",
+    loanFundingChannel: "company",
+    loanExpectedClearanceOn: "",
+    lines: []
+  };
   draftWriteError.value = "";
   failedAttachmentFiles.value = [];
   attachmentUploadProgress.value = "";
@@ -248,7 +268,6 @@ const activeAttachmentCount = computed(() =>
 );
 const canManageAttachments = computed(() => Boolean(
   detail.value &&
-  detail.value.claimType !== "loan" &&
   (detail.value.status === "draft" || detail.value.attachmentPermissions?.canAppendEvidence)
 ));
 const tabs = computed(() => [
@@ -269,7 +288,10 @@ const columns = [
   { colKey: "evidenceType", title: "证据类型", width: 130 },
   { colKey: "remark", title: "备注", minWidth: 160 }
 ];
-const title = computed(() => detail.value?.generalProcurement ? "综合采购付款" : detail.value ? ({ reimbursement: "费用报销", loan: "借款申请", incidental_expense: "零星费用" } as const)[detail.value.claimType] : "费用申请");
+const title = computed(() => detail.value?.generalProcurement ? "综合采购付款" : detail.value ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType] : "费用申请");
+function loanChannelLabel(channel: string | null | undefined) {
+  return channel === "public_cash" ? "现金（综合部主管放款）" : "公司（财务/出纳放款）";
+}
 function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["incidentalExpenseCategory"]) {
   if (value?.startsWith("procurement_")) return GENERAL_PROCUREMENT_CATEGORIES.find((item) => `procurement_${item.key}` === value)?.label ?? "综合采购";
   return value ? ({ temporary_service: "非材料临时服务", temporary_machinery_shift: "临时机械台班", sporadic_labor: "零星用工", other_incidental: "其他非材料临时费用" } as Record<string, string>)[value] : "未填写";
@@ -509,7 +531,7 @@ async function deleteExpenseClaimDraftWithCapability(claimId: string, updatedAt:
   return deleteExpenseClaimDraft(claimId, updatedAt);
 }
 async function deleteDraft() {
-  if (!detail.value || detail.value.claimType === "loan" || submitting.value) return;
+  if (!detail.value || submitting.value) return;
   const row = detail.value;
   submitting.value = true; actionError.value = "";
   try {
@@ -522,7 +544,7 @@ async function deleteDraft() {
 async function submit() {
   const claimId = detail.value?.id;
   const actorId = auth.user?.id;
-  if (!claimId || detail.value?.claimType === "loan" || !actorId || submitting.value || !matchesExpenseActor(claimId, actorId)) return;
+  if (!claimId || !actorId || submitting.value || !matchesExpenseActor(claimId, actorId)) return;
   if (attachmentUploading.value) {
     actionError.value = "附件正在上传中，请等待上传完成后再提交审批";
     return;
@@ -568,7 +590,7 @@ async function withdrawApproval() {
 function initReturnedDraftEditor() {
   const row = detail.value;
   const actorId = auth.user?.id;
-  if (!actorId || !row?.canEditReturnedDraft || row.claimType === "loan" || !matchesExpenseActor(row.id, actorId)) return false;
+  if (!actorId || !row?.canEditReturnedDraft || !matchesExpenseActor(row.id, actorId)) return false;
   const lines = row.lines.map((line): ExpenseClaimLineDraft => ({
     expenseCategory: line.expenseCategory,
     occurredOn: line.occurredOn.slice(0, 10),
@@ -585,6 +607,8 @@ function initReturnedDraftEditor() {
     reason: row.reason,
     costBearingCompany: row.costBearingCompanySpecified ? (row.costBearingCompanyEntityId ?? "pending") : "organization",
     amountYuan: row.requestedAmountYuan ?? centsTextToYuanText(row.requestedAmountCents).replaceAll(",", ""),
+    loanFundingChannel: row.loanFundingChannel === "public_cash" ? "public_cash" : "company",
+    loanExpectedClearanceOn: row.loanExpectedClearanceAt ? row.loanExpectedClearanceAt.slice(0, 10) : "",
     lines
   };
   draftWriteError.value = "";
@@ -592,7 +616,7 @@ function initReturnedDraftEditor() {
   return true;
 }
 function openReturnedDraftEditor() {
-  if (!detail.value || detail.value.claimType === "loan" || !detail.value.canEditReturnedDraft) return;
+  if (!detail.value || !detail.value.canEditReturnedDraft) return;
   void router.push(`${detailPagePath.value}/修改草稿`);
 }
 async function saveReturnedDraft() {
@@ -602,16 +626,26 @@ async function saveReturnedDraft() {
   submitting.value = true;
   draftWriteError.value = "";
   try {
-    const { reason, costBearingCompany, amountYuan, lines } = draftForm.value;
+    const { reason, costBearingCompany, amountYuan, loanFundingChannel, loanExpectedClearanceOn, lines } = draftForm.value;
     if (!reason.trim()) throw new Error("请填写费用事由");
     const payload: EditReturnedExpenseClaimDraftInput = { expectedUpdatedAt: target.expectedUpdatedAt, reason: reason.trim() };
-    if (row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && costBearingCompany !== "organization") {
+    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && costBearingCompany !== "organization") {
       payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
     }
-    if (row.claimType === "incidental_expense") {
+    if (row.claimType === "incidental_expense" || row.claimType === "loan") {
       const amountCents = yuanTextToCentsText(amountYuan.trim());
       if (BigInt(amountCents) <= 0n) throw new Error("申请金额必须大于 0");
       if (amountCents !== row.requestedAmountCents) payload.requestedAmountCents = amountCents;
+    }
+    if (row.claimType === "loan") {
+      const currentChannel = row.loanFundingChannel === "public_cash" ? "public_cash" : "company";
+      if (loanFundingChannel !== currentChannel) {
+        payload.loanFundingChannel = loanFundingChannel;
+      }
+      const currentClearance = row.loanExpectedClearanceAt ? row.loanExpectedClearanceAt.slice(0, 10) : "";
+      if (loanExpectedClearanceOn.trim() !== currentClearance) {
+        payload.loanExpectedClearanceOn = loanExpectedClearanceOn.trim() || null;
+      }
     }
     if (row.claimType === "reimbursement" && JSON.stringify(lines) !== target.originalLines) {
       payload.lines = lines.map((line, index) => {
@@ -935,9 +969,8 @@ async function review() {
 function selectedAttachmentFiles() {
   return attachmentFiles.value.map((file) => file.raw).filter((file): file is File => file instanceof File);
 }
-const isRetiredLoanDraft = computed(() => detail.value?.claimType === "loan" && detail.value.status === "draft");
 async function uploadAttachments(incomingFiles?: File[]) {
-  if (!detail.value || detail.value.claimType === "loan" || attachmentUploading.value) return;
+  if (!detail.value || attachmentUploading.value) return;
   if (detail.value.status !== "draft" && !detail.value.attachmentPermissions?.canAppendEvidence) {
     actionError.value = "当前岗位不能在此阶段追加费用资料";
     return;
@@ -994,7 +1027,7 @@ function clearFailedAttachments() {
   failedAttachmentFiles.value = [];
 }
 async function removeAttachment(attachmentId: string) {
-  if (!detail.value || isRetiredLoanDraft.value || attachmentUploading.value) return;
+  if (!detail.value || attachmentUploading.value) return;
   attachmentUploading.value = true;
   actionError.value = "";
   try { await removeExpenseClaimAttachmentWithCapability(detail.value.id, attachmentId); await loadDetail(); }
@@ -1198,8 +1231,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 <dl class="expense-payment-workbench__meta-list">
                   <div><dt>项目</dt><dd>{{ detail.project?.name ?? '—' }}</dd></div>
                   <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot ?? '待核对' }}</dd></div>
-                  <div v-if="workbenchAction === 'register'">
+                  <div v-if="workbenchAction === 'register' && detail.claimType !== 'loan'">
                     <dt>付款主体</dt><dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                  </div>
+                  <div v-else-if="workbenchAction === 'register' && detail.claimType === 'loan'">
+                    <dt>放款渠道</dt><dd>{{ loanChannelLabel(detail.loanFundingChannel) }}</dd>
                   </div>
                   <div v-if="workbenchAction === 'register' && canOpenPayment && (detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot)">
                     <dt>收款账户</dt>
@@ -1218,9 +1254,19 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 </div>
               </div>
             </section>
+            <section
+              v-if="workbenchAction === 'register' && detail.claimType === 'loan'"
+              class="expense-payment-workbench jg-surface-panel"
+            >
+              <ExpenseClaimLoanFundsPanel
+                :detail="detail"
+                mode="ledger"
+                @updated="loadDetail"
+              />
+            </section>
             <component
               :is="InlinePaymentForm"
-              v-if="workbenchAction === 'register' && paymentVisible"
+              v-if="workbenchAction === 'register' && detail.claimType !== 'loan' && paymentVisible"
               class="jg-surface-panel"
               @update:visible="paymentVisible = $event"
             >
@@ -1408,13 +1454,21 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 费用事由与主体核对
               </h2>
               <dl class="expense-claim-detail__business-fields">
-                <div>
+                <div v-if="detail.claimType !== 'loan' || detail.companyEntityNameSnapshot">
                   <dt>使用单位</dt>
                   <dd>{{ detail.companyEntityNameSnapshot }}</dd>
                 </div>
-                <div>
+                <div v-if="detail.claimType !== 'loan' || detail.paymentSubjectNameSnapshot || detail.companyEntityNameSnapshot">
                   <dt>实际付款主体</dt>
                   <dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                </div>
+                <div v-if="detail.claimType === 'loan'">
+                  <dt>放款渠道</dt>
+                  <dd>{{ loanChannelLabel(detail.loanFundingChannel) }}</dd>
+                </div>
+                <div v-if="detail.claimType === 'loan'">
+                  <dt>预计清账日期</dt>
+                  <dd>{{ detail.loanExpectedClearanceAt ? detail.loanExpectedClearanceAt.slice(0, 10) : "未填写" }}</dd>
                 </div>
                 <div v-if="detail.claimType === 'incidental_expense'">
                   <dt>零星费用分类</dt>
@@ -1494,7 +1548,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             class="expense-action-form jg-surface-panel"
           >
             <t-alert
-              v-if="detail.claimType === 'loan' || !detail.canEditReturnedDraft"
+              v-if="!detail.canEditReturnedDraft"
               theme="warning"
               message="当前费用申请状态已变化或无权修改草稿，请返回费用详情核对。"
             />
@@ -1526,7 +1580,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 </t-form-item>
                 <div class="jg-form-grid--2">
                   <t-form-item
-                    v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
+                    v-if="detail.claimType !== 'loan' && detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
                     label="成本承担公司"
                   >
                     <t-select
@@ -1536,7 +1590,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                     />
                   </t-form-item>
                   <t-form-item
-                    v-if="detail.claimType === 'incidental_expense'"
+                    v-if="detail.claimType === 'incidental_expense' || detail.claimType === 'loan'"
                     label="申请金额"
                     required-mark
                   >
@@ -1545,6 +1599,33 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                       inputmode="decimal"
                       placeholder="请填写申请金额"
                       suffix="元"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item
+                    v-if="detail.claimType === 'loan'"
+                    label="放款渠道"
+                    required-mark
+                  >
+                    <t-radio-group
+                      v-model="draftForm.loanFundingChannel"
+                      :disabled="submitting"
+                    >
+                      <t-radio value="public_cash">
+                        现金（综合部主管现金放款）
+                      </t-radio>
+                      <t-radio value="company">
+                        公司（财务/出纳公司放款）
+                      </t-radio>
+                    </t-radio-group>
+                  </t-form-item>
+                  <t-form-item
+                    v-if="detail.claimType === 'loan'"
+                    label="预计清账日期（选填）"
+                  >
+                    <t-input
+                      v-model="draftForm.loanExpectedClearanceOn"
+                      type="date"
                       :disabled="submitting"
                     />
                   </t-form-item>
@@ -1844,7 +1925,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               取消并返回
             </t-button>
             <t-button
-              v-if="actionPage === 'edit-draft' && detail.claimType !== 'loan' && detail.canEditReturnedDraft"
+              v-if="actionPage === 'edit-draft' && detail.canEditReturnedDraft"
               theme="primary"
               :loading="submitting"
               @click="saveReturnedDraft"
@@ -1911,8 +1992,8 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status, Boolean(detail.latestRejection))"
           :status-tone="tone(detail.status, Boolean(detail.latestRejection))"
           :owner="detail.handledByNameSnapshot"
-          :current-node="detail.approval?.currentNodeName ?? (detail.latestRejection ? `${detail.latestRejection.nodeName}·${detail.latestRejection.actorName}已驳回` : isRetiredLoanDraft ? '历史草稿' : detail.status === 'draft' ? '待提交' : '流程已结束')"
-          :next-step="!isRetiredLoanDraft && detail.status === 'draft' ? (detail.latestRejection ? '修改并重新提交' : '经办人提交') : ''"
+          :current-node="detail.approval?.currentNodeName ?? (detail.latestRejection ? `${detail.latestRejection.nodeName}·${detail.latestRejection.actorName}已驳回` : detail.status === 'draft' ? '待提交' : '流程已结束')"
+          :next-step="detail.status === 'draft' ? (detail.latestRejection ? '修改并重新提交' : '经办人提交') : ''"
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
         >
           <template #actions>
@@ -1923,6 +2004,12 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             >
               {{ paymentActionLabel }}
             </t-button>
+            <ExpenseClaimLoanFundsPanel
+              v-if="detail.claimType === 'loan'"
+              :detail="detail"
+              mode="actions"
+              @updated="loadDetail"
+            />
             <ApprovalDocumentDownload
               business-type="expense_claim"
               :business-id="detail.id"
@@ -1938,7 +2025,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               撤回审批
             </t-button>
             <t-button
-              v-if="detail.claimType !== 'loan' && detail.canEditReturnedDraft"
+              v-if="detail.canEditReturnedDraft"
               variant="outline"
               :disabled="submitting"
               @click="openReturnedDraftEditor"
@@ -1946,7 +2033,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               修改草稿
             </t-button>
             <t-popconfirm
-              v-if="!isRetiredLoanDraft && detail.canDeleteDraft"
+              v-if="detail.canDeleteDraft"
               content="彻底删除此未提交草稿及其明细、附件关联？删除后无法恢复。"
               confirm-btn="确认删除"
               cancel-btn="保留草稿"
@@ -1961,7 +2048,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               </t-button>
             </t-popconfirm>
             <t-popconfirm
-              v-if="detail.claimType !== 'loan' && detail.status === 'draft' && (!detail.submittedAt || detail.canEditReturnedDraft)"
+              v-if="detail.status === 'draft' && (!detail.submittedAt || detail.canEditReturnedDraft)"
               :content="detail.canEditReturnedDraft
                 ? '重新提交后将开启新审批轮次，所有岗位都需要重新办理。'
                 : '提交后将按当前有效岗位冻结审批候选，草稿不能再按原方式修改。'"
@@ -2071,7 +2158,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           :rejection="detail.latestRejection ?? null"
         >
           <template
-            v-if="detail.claimType !== 'loan' && detail.canEditReturnedDraft"
+            v-if="detail.canEditReturnedDraft"
             #actions
           >
             <t-button
@@ -2098,7 +2185,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             :bordered="true"
           >
             <dl class="expense-claim-detail__business-fields">
-              <div>
+              <div v-if="detail.claimType !== 'loan' || detail.companyEntityNameSnapshot">
                 <dt>使用单位</dt>
                 <dd>{{ detail.companyEntityNameSnapshot }}</dd>
               </div>
@@ -2106,7 +2193,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 <dt>成本承担公司</dt>
                 <dd>{{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}</dd>
               </div>
-              <div>
+              <div v-if="detail.claimType !== 'loan' || detail.paymentSubjectNameSnapshot || detail.companyEntityNameSnapshot">
                 <dt>实际付款主体</dt>
                 <dd>
                   <div class="expense-claim-detail__payment-subject">
@@ -2123,9 +2210,22 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                   <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
                 </dd>
               </div>
+              <div v-if="detail.claimType === 'loan'">
+                <dt>放款渠道</dt>
+                <dd>
+                  <span>{{ loanChannelLabel(detail.loanFundingChannel) }}</span>
+                  <small v-if="detail.loanFundingChannelAdjustmentReason">
+                    已改换：{{ detail.loanFundingChannelAdjustmentReason }}（{{ date(detail.loanFundingChannelAdjustedAt ?? null) }}）
+                  </small>
+                </dd>
+              </div>
+              <div v-if="detail.claimType === 'loan'">
+                <dt>预计清账日期</dt>
+                <dd>{{ detail.loanExpectedClearanceAt ? detail.loanExpectedClearanceAt.slice(0, 10) : "未填写" }}</dd>
+              </div>
               <div>
                 <dt>项目</dt>
-                <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}</dd>
+                <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : (detail.claimType === 'loan' ? '无项目（公司日常）' : '非项目费用') }}</dd>
               </div>
               <div v-if="detail.claimType === 'incidental_expense'">
                 <dt>零星费用分类</dt>
@@ -2265,7 +2365,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               />
               <ExpenseClaimAttachmentGallery
                 :attachments="detail.attachments"
-                :can-remove-draft="!isRetiredLoanDraft && detail.status === 'draft'"
+                :can-remove-draft="detail.status === 'draft'"
                 :busy="attachmentUploading"
                 :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
                 @remove="removeAttachment"
@@ -2335,7 +2435,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           <div class="expense-claim-detail__attachments">
             <t-alert
               theme="info"
-              :message="detail.claimType === 'loan' ? '保留旧借款及附件供查阅。' : '附件属于整张费用申请。选完文件即自动上传并直接展示；草稿阶段可移除，提交后审批稿冻结，后续追加将以新版本留痕。'"
+              message="附件属于整张费用申请。选完文件即自动上传并直接展示；草稿阶段可移除，提交后审批稿冻结，后续追加将以新版本留痕。"
             />
             <ExpenseClaimAttachmentUploader
               v-if="canManageAttachments"
@@ -2351,7 +2451,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             />
             <ExpenseClaimAttachmentGallery
               :attachments="detail.attachments"
-              :can-remove-draft="!isRetiredLoanDraft && detail.status === 'draft'"
+              :can-remove-draft="detail.status === 'draft'"
               :busy="attachmentUploading"
               :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
               @remove="removeAttachment"
@@ -2366,7 +2466,14 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           v-else-if="!workbenchAction && !actionPage"
           :bordered="true"
         >
+          <ExpenseClaimLoanFundsPanel
+            v-if="detail.claimType === 'loan'"
+            :detail="detail"
+            mode="ledger"
+            @updated="loadDetail"
+          />
           <t-descriptions
+            v-else
             :column="1"
             bordered
           >
@@ -2379,40 +2486,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             <t-descriptions-item label="实际放款">
               {{ amount(detail.fundedAmountCents) }}
             </t-descriptions-item>
-            <template v-if="detail.claimType === 'loan' && detail.loanAccount">
-              <t-descriptions-item label="当前借款余额">
-                {{ amount(detail.loanAccount.balanceAmountCents) }}（累计放款 {{ amount(detail.loanAccount.fundedAmountCents) }}、冲销 {{ amount(detail.loanAccount.offsetAmountCents) }}、还款 {{ amount(detail.loanAccount.repaidAmountCents) }}、预留 {{ amount(detail.loanAccount.reservedOffsetAmountCents) }}）
-              </t-descriptions-item>
-              <t-descriptions-item label="本单放款明细">
-                <div
-                  v-if="detail.loanDisbursements.length"
-                  class="expense-claim-detail__payment-list"
-                >
-                  <span
-                    v-for="payment in detail.loanDisbursements"
-                    :key="payment.id"
-                  >{{ date(payment.occurredAt) }} · {{ payment.paymentMethod ?? '未记录方式' }} · {{ amount(payment.amountCents) }}</span>
-                </div>
-                <span v-else>尚未登记实际放款</span>
-              </t-descriptions-item>
-              <t-descriptions-item label="员工还款记录">
-                <div
-                  v-if="detail.loanRepayments.length"
-                  class="expense-claim-detail__payment-list"
-                >
-                  <div
-                    v-for="repayment in detail.loanRepayments"
-                    :key="repayment.id"
-                    class="expense-claim-detail__repayment-row"
-                  >
-                    <span>{{ date(repayment.repaidAt) }} · {{ repayment.paymentMethod }} · {{ amount(repayment.amountCents) }} · {{ repayment.status === 'confirmed' ? '已确认' : repayment.status === 'reversed' ? '已更正' : '待确认' }}</span>
-                  </div>
-                </div>
-                <span v-else>尚无员工还款</span>
-              </t-descriptions-item>
-            </template>
             <t-descriptions-item
-              v-if="detail.claimType !== 'loan'"
               :label="detail.claimType === 'reimbursement' ? '公司补付明细' : '实际付款明细'"
             >
               <div
@@ -2437,16 +2511,14 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               </div>
               <span v-else>{{ detail.claimType === 'reimbursement' ? '尚未登记实际补付' : '尚未登记实际付款' }}</span>
             </t-descriptions-item>
-            <t-descriptions-item
-              :label="detail.claimType === 'loan' ? '放款归档 PDF' : '付讫归档 PDF'"
-            >
+            <t-descriptions-item label="付讫归档 PDF">
               <span
                 v-if="detail.finalPaymentPdf"
               >
                 已归档（{{ date(detail.finalPaymentPdf.createdAt) }}）
               </span>
               <span v-else>
-                {{ detail.claimType === 'loan' ? '无历史放款归档 PDF' : '待公司补付全部完成后生成' }}
+                待公司补付全部完成后生成
               </span>
             </t-descriptions-item>
             <t-descriptions-item label="付款方式">
@@ -2457,9 +2529,12 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
       </template>
     </JgResultState>
     <DutySmsStatusPanel
-      v-if="!workbenchAction && !actionPage && detail?.id && detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment"
+      v-if="!workbenchAction && !actionPage && detail?.id && (
+        (detail.claimType !== 'loan' && detail.fundsPermissions?.canRecordPayment) ||
+        (detail.claimType === 'loan' && (detail.fundsPermissions?.canRecordLoanDisbursement || detail.fundsPermissions?.canRecordLoanPublicCashDisbursement))
+      )"
       domain="expense-claims"
-      label="费用付款待办短信"
+      :label="detail.claimType === 'loan' ? '暂支放款待办短信' : '费用付款待办短信'"
       :business-id="detail.id"
     />
     <ApprovalProgressPanel
