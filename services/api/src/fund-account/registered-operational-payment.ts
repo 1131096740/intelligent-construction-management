@@ -151,8 +151,13 @@ export async function appendRegisteredOperationalPayment(
   const provenOwned = await readRegisteredCompanyOwnedSources(tx, unassigned);
   for (const [sourceBatchId, amount] of debit) {
     const source = available.sources.find(item => item.id === sourceBatchId);
+    const sameCompanyPool = Boolean(
+      !isPublicCash && company && company.id === originalDebtorCompanyId &&
+      (source?.projectStatus === "pending" || source?.projectStatus === "company_daily")
+    );
     const eligible = source && (source.projectStatus === "project" ? source.projectId === projectId :
-      isPublicCash ? source.projectStatus === "pending" : provenOwned.get(source.id) === company?.id);
+      isPublicCash ? source.projectStatus === "pending" :
+        sameCompanyPool || provenOwned.get(source.id) === company?.id);
     if (!source || !eligible || source.amountYuan.lt(amount) ||
         available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(sourceBatchId))) {
       throw new ConflictException("所选项目资金来源余额不足或待核对");

@@ -6,6 +6,10 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch, type FunctionalCom
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
+import {
+  eligibleOperationalFundingSources,
+  operationalFundingSourceLabel
+} from "../../lib/registered-operational-funding";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -190,13 +194,13 @@ const workbenchPaymentRecords = computed(() => {
   return claim.paymentExecutions.map(row => ({ ...row, payerName: row.registeredFunding?.actualPayerName ?? null }));
 });
 function eligibleFundingSources(account: FundAccount) {
-  return account.sources.filter(source => {
-    if (!source.id || !source.amountYuan || BigInt(source.amountYuan.replace(".", "")) <= 0n) return false;
-    const sameProject = source.projectStatus === "project" && source.projectId === detail.value?.projectId;
-    if (account.kind === "public_cash") return sameProject || source.projectStatus === "pending";
-    return source.sourceStatus === "known" && (sameProject ||
-      (account.companyEntityId !== detail.value?.originalDebtorCompanyId && source.isCompanyOwnedUnadvanced === true));
+  return eligibleOperationalFundingSources(account, {
+    projectId: detail.value?.projectId,
+    originalDebtorCompanyId: detail.value?.originalDebtorCompanyId
   });
+}
+function fundingSourceLabel(source: FundAccount["sources"][number]) {
+  return operationalFundingSourceLabel(source, "原登记来源");
 }
 const payerAccounts = computed(() => fundingAccounts.value.filter(account => {
   const permission = account.kind === "public_cash"
@@ -1277,7 +1281,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                       :key="source.id"
                       class="expense-payment-workbench__field"
                     >
-                      <span class="jg-field-label">{{ source.sourceName || (source.sourceStatus === 'pending' ? '出资来源待核对' : '原登记来源') }} · 可用 ¥{{ source.amountYuan }}</span>
+                      <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
                       <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
                     </label>
                   </div>
@@ -1757,7 +1761,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                     :key="source.id"
                     class="expense-payment-workbench__field"
                   >
-                    <span class="jg-field-label">{{ source.sourceName || (source.sourceStatus === 'pending' ? '出资来源待核对' : '原登记来源') }} · 可用 ¥{{ source.amountYuan }}</span>
+                    <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
                     <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
                   </label>
                 </div>
