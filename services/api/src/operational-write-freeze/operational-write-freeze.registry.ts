@@ -60,7 +60,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   CompanyHistoryExpenseController: "expense",
   HistoricalFinancialTakeoverController: "finance",
   HistoricalWageTakeoverController: "finance",
-  InvoiceLedgerController: "finance",
   JxcSsoController: "account",
   ClearingController: "finance",
   MeController: "account",

@@ -3,15 +3,15 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 942,
-    "classificationOverrideCount": 345,
+    "routeCount": 910,
+    "classificationOverrideCount": 313,
     "derivedProductionPageCount": 597,
-    "classificationOverrideSha256": "30cda2354f2f864e95cec0429a7e69cc2a3e762854c3de31ac7ced6d708ccee0",
+    "classificationOverrideSha256": "412ccde322629fa11667f87c2777dee947cc126c38ec6decb4dccbd379050180",
     "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
     "usageCounts": {
       "page": 616,
       "external_takeover": 73,
-      "exit_candidate": 147,
+      "exit_candidate": 115,
       "internal_task": 106,
       "unclassified": 0
     },
@@ -21,7 +21,7 @@
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 104,
-      "none": 202
+      "none": 170
     }
   },
   "overrides": [
@@ -548,48 +548,6 @@
       "reason": "issue_425_historical_wage_access_capabilities_legacy_clients"
     },
     {
-      "method": "POST",
-      "path": "/wage-statements/approved-sources",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/drafts",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/revisions",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/draft",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/submit",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/return",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/confirm",
-      "usage": "exit_candidate",
-      "reason": "issue_425_legacy_wage_mutation_retired_history_reads_preserved"
-    },
-    {
       "method": "GET",
       "path": "/wage-statements/:statementId/non-sensitive-summary",
       "usage": "internal_task",
@@ -600,12 +558,6 @@
       "path": "/wage-statements/:statementId/sensitive-export-ticket",
       "usage": "internal_task",
       "reason": "wage_sensitive_export_fail_closed_controlled_operator_workflow_no_page_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-allocations/:allocationId/reversal",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -1020,48 +972,6 @@
       "path": "/settlements",
       "usage": "exit_candidate",
       "reason": "legacy_direct_settlement_create_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurement-payments/:paymentId/balance-execution",
-      "usage": "exit_candidate",
-      "reason": "legacy_spot_procurement_supplier_balance_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-exceptions",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-exceptions/:exceptionId/review",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoices",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/no-invoice-confirmations",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/no-invoice-confirmations/:confirmationId/review",
-      "usage": "exit_candidate",
-      "reason": "legacy_structured_invoice_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/supplier-balance-credit",
-      "usage": "exit_candidate",
-      "reason": "legacy_spot_procurement_supplier_balance_write_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -1514,70 +1424,10 @@
       "reason": "issue_425_project_expense_receipt_confirmation_retired_preserve_historical_reads"
     },
     {
-      "method": "DELETE",
-      "path": "/spot-procurements/:procurementId/receipt/photos/:photoId",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
       "method": "GET",
       "path": "/spot-procurements/:procurementId/receipt/duty-sms",
       "usage": "internal_task",
       "reason": "issue_425_historical_receipt_notification_audit_read"
-    },
-    {
-      "method": "PATCH",
-      "path": "/spot-procurements/:procurementId/receipt/draft",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt-photo-file-uploads",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/delegations",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/draft-reset",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/duty-sms/retry",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/photos",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/review",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/review-revocation",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/submission",
-      "usage": "exit_candidate",
-      "reason": "issue_425_retired_spot_procurement_receipt_write"
     },
     {
       "method": "GET",
@@ -2052,48 +1902,6 @@
       "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return",
       "usage": "external_takeover",
       "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/red",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/reissue",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/:invoiceRecordId/void",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-clearing-allocations",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-clearing-allocations/:clearingAllocationId/reversal",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-evidence-repair-impacts/:impactId/resolution",
-      "usage": "exit_candidate",
-      "reason": "issue_457_global_invoice_write_entry_retired_history_reads_preserved"
     }
   ],
   "consumerSurfaceOverrides": [

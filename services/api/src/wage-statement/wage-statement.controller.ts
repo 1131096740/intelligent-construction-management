@@ -5,7 +5,7 @@ import { RequirePositions, UseAnyProjectPositionScope } from "../auth/decorators
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { AuthService } from "../auth/auth.service";
 import { CreateDownloadTicketDto } from "../file/dto/create-download-ticket.dto";
-import type { CreateApprovedWageSourceDto, CreateWageStatementDraftDto, CreateWageStatementRevisionDto, ReturnWageStatementDto, UpdateWageStatementDraftDto, WageStatementCommandDto, WageStatementWorkbenchQueryDto } from "./wage-statement.dto";
+import type { WageStatementWorkbenchQueryDto } from "./wage-statement.dto";
 import { WageStatementService } from "./wage-statement.service";
 
 @Controller("wage-statements")
@@ -57,61 +57,5 @@ export class WageStatementController {
     }
     await this.auth.confirmPassword(user.id, input.confirmationPassword);
     return this.wages.createSensitiveExportTicket(user.id, statementId, input.downloadReason);
-  }
-
-  @Post("approved-sources")
-  @RequirePositions("finance_staff", "finance_director")
-  createApprovedSource(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() input: CreateApprovedWageSourceDto
-  ) {
-    return this.wages.createApprovedSource(user.id, input);
-  }
-
-  @Post("drafts")
-  @RequirePositions("finance_staff", "finance_director")
-  createDraft(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() input: CreateWageStatementDraftDto
-  ) {
-    return this.wages.createDraft(user.id, input);
-  }
-
-  @Post(":statementId/revisions")
-  @RequirePositions("finance_staff", "finance_director")
-  createRevision(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("statementId") statementId: string,
-    @Body() input: CreateWageStatementRevisionDto
-  ) {
-    return this.wages.createRevision(user.id, statementId, input);
-  }
-
-  @Post(":statementId/draft")
-  @RequirePositions("finance_staff", "finance_director")
-  updateDraft(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("statementId") statementId: string,
-    @Body() input: UpdateWageStatementDraftDto
-  ) {
-    return this.wages.updateDraft(user.id, statementId, input);
-  }
-
-  @Post(":statementId/submit")
-  @RequirePositions("finance_staff", "finance_director")
-  submit(@CurrentUser() user: AuthenticatedUser, @Body() input: WageStatementCommandDto, @Param("statementId") statementId: string) {
-    return this.wages.submit(user.id, statementId, input);
-  }
-
-  @Post(":statementId/return")
-  @RequirePositions("finance_director")
-  returnForReview(@CurrentUser() user: AuthenticatedUser, @Body() input: ReturnWageStatementDto, @Param("statementId") statementId: string) {
-    return this.wages.returnForReview(user.id, statementId, input);
-  }
-
-  @Post(":statementId/confirm")
-  @RequirePositions("finance_director")
-  confirm(@CurrentUser() user: AuthenticatedUser, @Body() input: WageStatementCommandDto, @Param("statementId") statementId: string) {
-    return this.wages.confirm(user.id, statementId, input);
   }
 }

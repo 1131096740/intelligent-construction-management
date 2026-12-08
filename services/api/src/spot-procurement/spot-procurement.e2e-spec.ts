@@ -37,11 +37,8 @@ describe("spot procurement real-form complete-chain contracts", () => {
       SpotProcurementController.prototype.create,
       SpotProcurementController.prototype.createOrConfirmDiscrepancy,
       SpotProcurementController.prototype.recordRefund,
-      SpotProcurementReceiptController.prototype.createDelegation,
-      SpotProcurementReceiptController.prototype.attachPhoto,
-      SpotProcurementReceiptController.prototype.submit,
-      SpotProcurementReceiptController.prototype.review,
-      SpotProcurementReceiptController.prototype.revokeReview,
+      SpotProcurementReceiptController.prototype.detail,
+      SpotProcurementReceiptController.prototype.retryFormalPdf,
       SpotProcurementInvoiceController.prototype.append,
       SpotProcurementInvoiceController.prototype.invalidate
     ];

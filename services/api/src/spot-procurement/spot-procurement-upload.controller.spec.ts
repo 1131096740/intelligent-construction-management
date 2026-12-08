@@ -108,7 +108,6 @@ describe("spot procurement business file upload controllers", () => {
     const controller = new SpotProcurementPaymentController(
       {} as never,
       reads as never,
-      {} as never,
       files as never
     );
 
@@ -127,7 +126,6 @@ describe("spot procurement business file upload controllers", () => {
     const controller = new SpotProcurementPaymentController(
       {} as never,
       reads as never,
-      {} as never,
       files as never
     );
 
@@ -141,7 +139,6 @@ describe("spot procurement business file upload controllers", () => {
   });
 
   it.each([
-    ["uploadReceiptPhotoFile", "append_receipt_photo"],
     ["uploadRefundVoucherFile", "record_refund"],
     ["uploadInvoiceFile", "append_invoice"]
   ] as const)("checks exact receipt capability before %s storage", async (method, action) => {
@@ -175,7 +172,6 @@ describe("spot procurement business file upload controllers", () => {
       [SpotProcurementController.prototype.uploadDraftFile, ":procurementId/draft-file-uploads", "spot_procurement.create"],
       [SpotProcurementPaymentController.prototype.uploadDraftFile, ":paymentId/draft-file-uploads", "spot_procurement.payment.submit"],
       [SpotProcurementPaymentController.prototype.uploadExecutionVoucherFile, ":paymentId/execution-voucher-file-uploads", "spot_procurement.payment.execute"],
-      [SpotProcurementReceiptController.prototype.uploadReceiptPhotoFile, ":procurementId/receipt-photo-file-uploads", "spot_procurement.receipt.confirm"],
       [SpotProcurementReceiptController.prototype.uploadRefundVoucherFile, ":procurementId/refund-voucher-file-uploads", "spot_procurement.refund.record"],
       [SpotProcurementReceiptController.prototype.uploadInvoiceFile, ":procurementId/invoice-file-uploads", "spot_procurement.invoice.append"]
     ] as const;
@@ -221,7 +217,6 @@ describe("spot procurement receipt multipart upload HTTP validation", () => {
   });
 
   it.each([
-    ["receipt photo", "receipt-photo-file-uploads", "receipt-key"],
     ["refund voucher", "refund-voucher-file-uploads", "refund-key"]
   ])("accepts complete multipart body for %s", async (_label, route, idempotencyKey) => {
     const form = new FormData();

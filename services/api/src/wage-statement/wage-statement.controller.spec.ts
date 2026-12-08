@@ -36,17 +36,23 @@ describe("WageStatementController wage workbench governance", () => {
     });
     expect(wages.capabilities).toHaveBeenCalledWith("finance-user");
 
-    for (const method of ["capabilities", "createApprovedSource", "createDraft", "createRevision", "updateDraft", "submit"] as const) {
-      expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, WageStatementController.prototype[method])).toEqual([
-        "finance_staff",
-        "finance_director"
-      ]);
-    }
+    expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, WageStatementController.prototype.capabilities)).toEqual([
+      "finance_staff",
+      "finance_director"
+    ]);
     for (const method of ["workbench", "summary", "importPreview", "createSensitiveExportTicket"] as const) {
       expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, WageStatementController.prototype[method])).toBeUndefined();
     }
-    for (const method of ["returnForReview", "confirm"] as const) {
-      expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, WageStatementController.prototype[method])).toEqual(["finance_director"]);
+    for (const retired of [
+      "createApprovedSource",
+      "createDraft",
+      "createRevision",
+      "updateDraft",
+      "submit",
+      "returnForReview",
+      "confirm"
+    ]) {
+      expect(WageStatementController.prototype).not.toHaveProperty(retired);
     }
   });
 

@@ -664,18 +664,6 @@ describe("Spot procurement settlement contracts", () => {
         "recordRefund",
         ":procurementId/refunds",
         "spot_procurement.refund.record"
-      ],
-      [
-        SpotProcurementController,
-        "creditSupplierBalance",
-        ":procurementId/supplier-balance-credit",
-        "spot_procurement.balance.execute"
-      ],
-      [
-        SpotProcurementPaymentController,
-        "executeSupplierBalance",
-        ":paymentId/balance-execution",
-        "spot_procurement.balance.execute"
       ]
     ] as const;
 
@@ -699,6 +687,8 @@ describe("Spot procurement settlement contracts", () => {
         )
       ).toBe(action);
     }
+    expect(SpotProcurementController.prototype).not.toHaveProperty("creditSupplierBalance");
+    expect(SpotProcurementPaymentController.prototype).not.toHaveProperty("executeSupplierBalance");
   });
 });
 
