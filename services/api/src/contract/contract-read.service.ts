@@ -1375,6 +1375,15 @@ export class ContractReadService {
         ? "该合同已完成最终结算，不能再发起新的结算"
         : null;
       const canApplyContractDirectPayment = effectiveVersion && isConfirmedTextAgreementContract(contract, effectiveVersion);
+      const canApplyContractAdvance = Boolean(
+        effectiveVersion &&
+          effectiveVersion.signingSubjectType === "our_company" &&
+          !paymentUnavailableReason &&
+          !canApplyContractDirectPayment &&
+          contract.contractTypeKey !== "generic_contract" &&
+          !settlementTypeBlockReason &&
+          effectiveVersion.settlementMode !== "direct_payment"
+      );
       const paymentSubjectBlockReason =
         effectiveVersion?.signingSubjectType === "upward"
           ? "对上合同不从付款工作台发起我方付款"
@@ -1414,6 +1423,7 @@ export class ContractReadService {
           : "合同尚未生效，不能发起结算",
         canCreatePayment: !paymentUnavailableReason && !paymentSubjectBlockReason && !paymentTypeBlockReason,
         ...(canApplyContractDirectPayment ? { canApplyContractDirectPayment: true } : {}),
+        ...(canApplyContractAdvance ? { canApplyContractAdvance: true } : {}),
         paymentUnavailableReason: paymentUnavailableReason ?? paymentSubjectBlockReason ?? paymentTypeBlockReason,
         settlements: (settlementsByContractId.get(contract.id) ?? []).map((settlement) => {
           const canCreatePayment = canCreatePaymentFromSettlementStatus(settlement.status as SettlementStatus);

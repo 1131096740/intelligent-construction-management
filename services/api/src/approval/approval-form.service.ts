@@ -1,5 +1,12 @@
 import { NOTION_BILL_KEY, SIMPLE_FORM_KEY, normalizeNotionBill, simpleContractPdfName, simpleText } from "../contract-html-document/contract-simple-workbench.types";
 import { isRetiredWageOutflow } from "../fund-execution/fund-execution-wage-retirement";
+import {
+  evaluateContractAdvanceWarning,
+  loadContractAdvanceCapacitySnapshot,
+  resolveContractAdvanceLimitCents,
+  type ContractAdvanceWarning
+} from "../payment/contract-advance-capacity";
+import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { PAYMENT_TEXT_AGREEMENT_BASIS, readTextAgreementContractLimit } from "../payment/payment-text-agreement";
 import { isRetiredProjectEmployeeLoan } from "../project-expense/project-employee-loan-retirement";
 import { isPendingLegacyContractCutover, readLegacyContractSignature } from "../contract/contract-approval-cutover";
@@ -283,6 +290,7 @@ interface ProjectPaymentApprovalRowsInput {
   cumulativePaidCents?: bigint | null;
   paymentTermsStageName?: string | null;
   submittedTextAgreement?: string | null;
+  advanceWarning?: ContractAdvanceWarning | null;
 }
 
 type ApprovalFormRow = { label: string; value: string };
@@ -307,7 +315,8 @@ function sourceTypeLabel(input: ProjectPaymentApprovalRowsInput): string {
 
 function paymentReason(input: ProjectPaymentApprovalRowsInput): string {
   if (input.payment.sourceType === "contract_advance") {
-    return `${empty(input.contract?.name)}合同预付款`;
+    const matter = input.payment.paymentMatter?.trim();
+    return matter || `${empty(input.contract?.name)}合同预付款`;
   }
   if (input.payment.sourceType === "contract_due") {
     if (isFrozenContractStagePayment(input)) {
@@ -395,6 +404,13 @@ export function buildProjectPaymentApprovalRows(
   const companyName = input.companyName || input.contract?.companyEntityName || "";
   const frozenContractStagePayment = isFrozenContractStagePayment(input);
   const textAgreement = input.payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
+  const contractAdvance = input.payment.sourceType === "contract_advance";
+  const showAgreementFacts =
+    textAgreement ||
+    (contractAdvance &&
+      Boolean(input.submittedTextAgreement?.trim() || input.payment.amountCalculationExplanation?.trim()));
+  const unlimitedAmountLabel =
+    (textAgreement || contractAdvance) && input.contractAmountCents == null;
 
   return [
     { label: "项目名称", value: empty(input.projectName) },
@@ -407,8 +423,8 @@ export function buildProjectPaymentApprovalRows(
     { label: "合同编号", value: empty(input.contract?.code) },
     { label: "付款方式", value: "网银转账" },
     { label: "付款类型", value: sourceTypeLabel(input) },
-    { label: "合同金额", value: textAgreement && input.contractAmountCents == null ? "无确定总价" : formatOptionalYuan(input.contractAmountCents) },
-    ...(textAgreement ? [
+    { label: "合同金额", value: unlimitedAmountLabel ? "无确定总价" : formatOptionalYuan(input.contractAmountCents) },
+    ...(showAgreementFacts ? [
       { label: "提交时付款约定", value: empty(input.submittedTextAgreement) },
       { label: "金额计算说明", value: empty(input.payment.amountCalculationExplanation) }
     ] : [frozenContractStagePayment
@@ -417,12 +433,18 @@ export function buildProjectPaymentApprovalRows(
     { label: "累计已付款", value: formatOptionalYuan(input.cumulativePaidCents) },
     { label: "发票类型提醒", value: "按合同约定提交" },
     { label: "本次付款金额", value: formatYuan(input.payment.requestedAmountCents) },
+    ...(contractAdvance && input.advanceWarning?.exceedsThreshold && input.advanceWarning.message
+      ? [{ label: "预付款预警", value: input.advanceWarning.message }]
+      : []),
     { label: "收款方名称", value: empty(input.contract?.counterparty) },
     { label: "开户银行", value: "—" },
     { label: "银行账号", value: "—" },
     { label: "转款手续费", value: "—" },
-    { label: "备注", value: textAgreement && input.contractAmountCents == null
-      ? "无法计算合同余额，实付以本次批准金额为限" : "付款申请创建时已完成可付款额度校验" }
+    { label: "备注", value: unlimitedAmountLabel
+      ? "无法计算合同余额，实付以本次批准金额为限"
+      : contractAdvance
+        ? "合同预付款实付不计入成本，后续结算自动抵扣"
+        : "付款申请创建时已完成可付款额度校验" }
   ];
 }
 
@@ -2825,15 +2847,53 @@ export class ApprovalFormService implements OnModuleDestroy {
         ]);
 
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
-      const [submittedAgreement] = textAgreement ? await prisma.$queryRaw<Array<{ submittedText: string | null }>>`
-        SELECT "submittedText" FROM public.jg_read_payment_contract_agreement_detail_v1(
-          ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-      ` : [];
+      const contractAdvance = payment.sourceType === "contract_advance";
+      const [submittedAgreement] = (textAgreement || contractAdvance) && typeof prisma.$queryRaw === "function"
+        ? await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+            SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
+              ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+          `
+        : [];
       if (textAgreement && !submittedAgreement?.submittedText) {
         throw new BadRequestException("付款申请缺少提交时的合同付款约定，暂不能下载审批单");
       }
       const textAgreementLimit = textAgreement && contractVersion
         ? await readTextAgreementContractLimit(prisma, contractVersion, payment.projectId) : null;
+      let advanceContractLimit: bigint | null = null;
+      let advanceWarning: ContractAdvanceWarning | null = null;
+      let advanceAgreementText: string | null = submittedAgreement?.submittedText ?? submittedAgreement?.currentText ?? null;
+      if (contractAdvance && contractVersion) {
+        if (!advanceAgreementText) {
+          const terms = typeof prisma.paymentTermsVersion?.findUnique === "function"
+            ? await prisma.paymentTermsVersion.findUnique({
+                where: { id: payment.paymentTermsVersionId },
+                select: { originalText: true }
+              })
+            : null;
+          advanceAgreementText = resolveContractPaymentAgreementText(contractVersion, terms);
+        }
+        advanceContractLimit = await resolveContractAdvanceLimitCents(
+          prisma,
+          contractVersion,
+          payment.projectId
+        );
+        if (typeof prisma.paymentRequest?.findMany === "function") {
+          const advanceSnapshot = await loadContractAdvanceCapacitySnapshot(
+            prisma as unknown as Prisma.TransactionClient,
+            {
+              contractId: payment.contractId,
+              projectId: payment.projectId,
+              contractVersion,
+              excludePaymentRequestId: payment.id
+            }
+          );
+          advanceWarning = evaluateContractAdvanceWarning({
+            contractAmountCents: advanceSnapshot.contractAmountCents,
+            existingAdvanceOccupiedCents: advanceSnapshot.existingAdvanceOccupiedCents,
+            currentRequestAmountCents: payment.approvedAmountCents ?? payment.requestedAmountCents
+          });
+        }
+      }
       return [{label:"合同分类",value:CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion??{})]},{label:"原签约主体",value:contractVersion?.signingSubjectType==="affiliate"?contractVersion.affiliateNameSnapshot??"待核对":contractVersion?.companyEntityNameSnapshot??"待核对"},...buildProjectPaymentApprovalRows({
         payment,
         applicantName: context.applicantName,
@@ -2841,8 +2901,15 @@ export class ApprovalFormService implements OnModuleDestroy {
         projectName: project?.name,
         contract,
         settlement,
-        contractAmountCents: textAgreement ? textAgreementLimit : contractVersion?.amountCents,
-        submittedTextAgreement: submittedAgreement?.submittedText,
+        contractAmountCents: textAgreement
+          ? textAgreementLimit
+          : contractAdvance
+            ? advanceContractLimit
+            : contractVersion?.amountCents,
+        submittedTextAgreement: textAgreement
+          ? submittedAgreement?.submittedText
+          : advanceAgreementText,
+        advanceWarning,
         cumulativeSettledCents: sumCents(effectiveSettlements),
         cumulativePaidCents: sumCents(paidPayments),
         paymentTermsStageName:

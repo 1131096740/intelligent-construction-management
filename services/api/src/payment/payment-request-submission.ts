@@ -1,4 +1,7 @@
 import {
+  assertContractAdvanceTotalCapacity
+} from "./contract-advance-capacity";
+import {
   isConfirmedTextAgreementContract,
   PAYMENT_TEXT_AGREEMENT_BASIS,
   readDirectPaymentContractLimit,
@@ -191,7 +194,8 @@ async function recordPaymentRequestCreated(
     paymentTermsVersionId?: string | null;
     requestedAmountCents: bigint;
   },
-  actorUserId?: string
+  actorUserId?: string,
+  extraMetadata?: Record<string, unknown>
 ) {
   if (!actorUserId) {
     return;
@@ -214,7 +218,8 @@ async function recordPaymentRequestCreated(
       contractVersionId: payment.contractVersionId ?? null,
       paymentTermsVersionId: payment.paymentTermsVersionId ?? null,
       code: payment.code,
-      requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents)
+      requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents),
+      ...(extraMetadata ?? {})
     }
   });
 }
@@ -317,10 +322,10 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
   }
   const result = await deps.prisma.$transaction(async tx => {
     const payment = await lockPaymentRequestForUpdate(tx, paymentId);
-    if (!payment || payment.sourceType !== "signed_settlement" || payment.paymentSubjectType !== "our_company" ||
+    if (!payment || (payment.sourceType !== "signed_settlement" && payment.sourceType !== "contract_advance") || payment.paymentSubjectType !== "our_company" ||
         payment.remainingWithdrawnCents != null || payment.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
         !["approved_pending_payment", "partially_paid"].includes(payment.status) || payment.approvedAmountCents === null) {
-      throw new ConflictException("当前已签结算付款的状态或版本已变化，请刷新后重试");
+      throw new ConflictException("当前付款申请的状态或版本已变化，请刷新后重试");
     }
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!actor?.isActive || !(await loadActorRoleKeys(tx, actorUserId, payment.projectId)).includes("comprehensive_director")) {
@@ -367,6 +372,18 @@ async function createReducedRemainderRequest(
   code?: string
 ) {
   if (requestedAmountCents === 0n) return null;
+  if (origin.sourceType === "contract_advance") {
+    return submitPaymentRequest(deps, tx, {
+      sourceType: "contract_advance",
+      contractVersionId: origin.contractVersionId,
+      ...(origin.paymentTermsStageId ? { paymentTermsStageId: origin.paymentTermsStageId } : {}),
+      code: code!,
+      requestedAmountCents,
+      paymentSubjectType: origin.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
+      paymentMatter: origin.paymentMatter ?? undefined,
+      amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+    }, actorUserId);
+  }
   await lockContractPaymentCapacityRows(tx, origin.contractId);
   const basis = await loadSignedSettlementPaymentBasis(tx, origin.contractId, { lock: true });
   return submitPaymentRequest(deps, tx, {
@@ -412,7 +429,11 @@ function persistPaymentSubmission(
 
 async function finishPaymentSubmission(
   deps: Pick<PaymentRequestDependencies, "approvalNotifications" | "audit" | "businessEntry">,
-  tx: Prisma.TransactionClient, payment: PaymentRequest, applicantUserId?: string, revision?: PaymentRevision
+  tx: Prisma.TransactionClient,
+  payment: PaymentRequest,
+  applicantUserId?: string,
+  revision?: PaymentRevision,
+  extraAuditMetadata?: Record<string, unknown>
 ) {
   if (!applicantUserId) return payment;
   const contract = typeof tx.contract?.findUnique === "function"
@@ -445,11 +466,12 @@ async function finishPaymentSubmission(
         previousRequestedAmountCents: revision.draft.requestedAmountCents.toString(),
         requestedAmountCents: payment.requestedAmountCents.toString(),
         previousPaymentMatter: revision.draft.paymentMatter,
-        previousAmountCalculationExplanation: revision.draft.amountCalculationExplanation
+        previousAmountCalculationExplanation: revision.draft.amountCalculationExplanation,
+        ...(extraAuditMetadata ?? {})
       }
     });
   } else {
-    await recordPaymentRequestCreated(deps, tx, payment, applicantUserId);
+    await recordPaymentRequestCreated(deps, tx, payment, applicantUserId, extraAuditMetadata);
   }
   if (!deps.businessEntry || !["settlement", "signed_settlement"].includes(payment.sourceType)) return payment;
   const target = { projectId: payment.projectId, entityType: "payment_request", entityId: payment.id };
@@ -925,7 +947,11 @@ async function createContractAdvancePaymentRequest(
       contractId: true,
       status: true,
       amountCents: true,
+      amountYuan: true,
+      amountLimitType: true,
+      numericProtocolVersion: true,
       effectiveAt: true,
+      settlementMode: true,
       signingSubjectType: true
     }
   });
@@ -954,10 +980,13 @@ async function createContractAdvancePaymentRequest(
 
   const contract = await tx.contract.findUnique({
     where: { id: contractVersion.contractId },
-    select: { projectId: true, contractTypeKey: true }
+    select: { projectId: true, contractTypeKey: true, voidedAt: true }
   });
   if (!contract) {
     throw new Error("未找到关联合同，请刷新合同台账后重试");
+  }
+  if (contract.voidedAt) {
+    throw new BadRequestException("关联合同已作废，不能发起付款申请");
   }
   if (
     contract.contractTypeKey !== "generic_contract" &&
@@ -997,38 +1026,76 @@ async function createContractAdvancePaymentRequest(
       dueDays: true
     }
   });
-  const existingAdvancePayments = await tx.paymentRequest.findMany({
-    where: {
-      contractId: contractVersion.contractId,
-      sourceType: "contract_advance",
-      status: { in: [...PROJECT_CASH_POOL_PAYMENT_STATUSES] }
-    },
-    select: {
-      status: true,
-      requestedAmountCents: true,
-      approvedAmountCents: true,
-      paidAmountCents: true
-    }
-  });
-  const historicalBalance = await confirmedHistoricalBalanceForContract(
-    tx,
-    contractVersion.contractId
-  );
-  const capacity = calculateContractAdvancePaymentCapacityBigInt({
-    asOf: new Date(),
-    contractAmountCents: dbMoneyToBigInt(contractVersion.amountCents, "合同金额"),
-    contractEffectiveAt: contractVersion.effectiveAt,
-    paymentTermsStages,
-    paymentRequests: existingAdvancePayments,
-    historicalBalance
-  });
 
-  if (input.requestedAmountCents > capacity.remainingCents) {
-    throw new BadRequestException(
-      `合同预付款当前可申请金额不足，当前最多可申请 ${formatMoneyCentsAsYuan(
-        capacity.remainingCents > 0n ? capacity.remainingCents : 0n
-      )} 元`
+  const paymentMatter = optionalTrimmedText(input.paymentMatter);
+  const amountCalculationExplanation = optionalTrimmedText(
+    input.amountCalculationExplanation
+  );
+  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+    throw new BadRequestException("本次付款事项和金额计算说明必须同时填写");
+  }
+
+  let extraAuditMetadata: Record<string, unknown> | undefined;
+  if (paymentTermsStages.length > 0) {
+    const existingAdvancePayments = await tx.paymentRequest.findMany({
+      where: {
+        contractId: contractVersion.contractId,
+        ...(revision ? { id: { not: revision.draft.id } } : {}),
+        sourceType: "contract_advance",
+        status: { in: [...PROJECT_CASH_POOL_PAYMENT_STATUSES] }
+      },
+      select: {
+        status: true,
+        requestedAmountCents: true,
+        approvedAmountCents: true,
+        paidAmountCents: true
+      }
+    });
+    const historicalBalance = await confirmedHistoricalBalanceForContract(
+      tx,
+      contractVersion.contractId
     );
+    const capacity = calculateContractAdvancePaymentCapacityBigInt({
+      asOf: new Date(),
+      contractAmountCents: dbMoneyToBigInt(contractVersion.amountCents, "合同金额"),
+      contractEffectiveAt: contractVersion.effectiveAt,
+      paymentTermsStages,
+      paymentRequests: existingAdvancePayments,
+      historicalBalance
+    });
+
+    if (input.requestedAmountCents > capacity.remainingCents) {
+      throw new BadRequestException(
+        `合同预付款当前可申请金额不足，当前最多可申请 ${formatMoneyCentsAsYuan(
+          capacity.remainingCents > 0n ? capacity.remainingCents : 0n
+        )} 元`
+      );
+    }
+  } else {
+    // 第一期轻量版合同预付款（#559）：面向无结构化分期表的结算类合同，
+    // 按有效合同总额（含已签补充协议）校验硬上限，并记录 30% 重点关注预警。
+    if (
+      contractVersion.settlementMode === "direct_payment" ||
+      (contract.contractTypeKey === "generic_contract" &&
+        contractVersion.settlementMode !== "settlement_required")
+    ) {
+      throw new BadRequestException("按合同直接付款的合同请从「按合同付款约定直接付款」发起");
+    }
+    if (paymentMatter === null || amountCalculationExplanation === null) {
+      throw new BadRequestException("合同预付款须填写本次付款事项和金额计算说明");
+    }
+    const { warning } = await assertContractAdvanceTotalCapacity(tx, {
+      contractId: contractVersion.contractId,
+      projectId: contract.projectId,
+      contractVersion,
+      proposedAmountCents: input.requestedAmountCents,
+      excludePaymentRequestId: revision?.draft.id
+    });
+    extraAuditMetadata = {
+      advanceWarningExceeded: warning.exceedsThreshold,
+      advanceCumulativeRatioBps: warning.cumulativeRatioBps,
+      advanceContractAmountCents: warning.contractAmountCents
+    };
   }
 
   const payment = await persistPaymentSubmission(tx, {
@@ -1044,10 +1111,16 @@ async function createContractAdvancePaymentRequest(
     requestedAmountCents: input.requestedAmountCents,
     approvedAmountCents: null,
     paidAmountCents: 0n,
-    ...(revision ? {
-      paymentMatter: optionalTrimmedText(input.paymentMatter),
-      amountCalculationExplanation: optionalTrimmedText(input.amountCalculationExplanation)
-    } : {})
+    ...(paymentMatter === null || amountCalculationExplanation === null
+      ? {}
+      : { paymentMatter, amountCalculationExplanation })
   }, revision);
-  return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision);
+  return finishPaymentSubmission(
+    deps,
+    tx,
+    payment,
+    applicantUserId,
+    revision,
+    extraAuditMetadata
+  );
 }

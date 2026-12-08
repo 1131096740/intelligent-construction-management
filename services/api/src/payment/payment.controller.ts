@@ -73,8 +73,11 @@ export class PaymentController {
 
   @Get("contract-application")
   @RequireProjectRole("payment.create")
-  contractApplication(@Query("contractVersionId") contractVersionId: string) {
-    return this.paymentRead.getContractApplication(contractVersionId);
+  contractApplication(
+    @Query("contractVersionId") contractVersionId: string,
+    @Query("sourceType") sourceType?: string
+  ) {
+    return this.paymentRead.getContractApplication(contractVersionId, undefined, sourceType);
   }
 
   @Get()

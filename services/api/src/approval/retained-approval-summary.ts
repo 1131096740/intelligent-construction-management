@@ -3,6 +3,10 @@ import type { ProjectVisibilityService } from "../auth/project-visibility.servic
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { contractRoundSubmissionSnapshot } from "../contract/contract-parallel-duty-access";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import {
+  evaluateContractAdvanceWarning,
+  loadContractAdvanceCapacitySnapshot
+} from "../payment/contract-advance-capacity";
 import type { ApprovalBusinessFacts } from "./approval-business-facts";
 import { approvalEvidenceMetadata as record } from "./approval-evidence";
 
@@ -99,7 +103,18 @@ export async function retainedApprovalSummary(
     const [project, version, snapshots] = await Promise.all([
       projectName(payment.projectId),
       prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId },
-        select: { contractId: true, draftData: true, readinessSnapshot: true, affiliateNameSnapshot: true, companyEntityNameSnapshot: true } }),
+        select: {
+          id: true,
+          contractId: true,
+          amountCents: true,
+          amountYuan: true,
+          amountLimitType: true,
+          numericProtocolVersion: true,
+          draftData: true,
+          readinessSnapshot: true,
+          affiliateNameSnapshot: true,
+          companyEntityNameSnapshot: true
+        } }),
       loadContractParties(prisma, payment.contractVersionId)
     ]);
     const boundVersion = version?.contractId === payment.contractId ? version : undefined;
@@ -131,13 +146,51 @@ export async function retainedApprovalSummary(
     }
     const kind = payment.sourceType === "contract_advance" ? "预付款" : payment.sourceType === "contract_due"
       ? text(payment.paymentTermsStage?.name) ?? "按合同付款" : "结算付款";
+    let advanceWarningDetail: string | undefined;
+    if (
+      payment.sourceType === "contract_advance" &&
+      boundVersion &&
+      typeof prisma.paymentRequest?.findMany === "function"
+    ) {
+      const snapshot = await loadContractAdvanceCapacitySnapshot(
+        prisma as unknown as Prisma.TransactionClient,
+        {
+          contractId: payment.contractId,
+          projectId: payment.projectId,
+          contractVersion: {
+            id: boundVersion.id ?? payment.contractVersionId,
+            contractId: boundVersion.contractId,
+            amountCents: boundVersion.amountCents,
+            amountYuan: boundVersion.amountYuan,
+            amountLimitType: boundVersion.amountLimitType,
+            numericProtocolVersion: boundVersion.numericProtocolVersion
+          },
+          excludePaymentRequestId: businessId
+        }
+      );
+      const warning = evaluateContractAdvanceWarning({
+        contractAmountCents: snapshot.contractAmountCents,
+        existingAdvanceOccupiedCents: snapshot.existingAdvanceOccupiedCents,
+        currentRequestAmountCents: payment.approvedAmountCents ?? payment.requestedAmountCents
+      });
+      if (warning.exceedsThreshold && warning.label) {
+        advanceWarningDetail = warning.cumulativePercentText
+          ? `${warning.label}（累计 ${warning.cumulativePercentText}）`
+          : warning.label;
+      }
+    }
     const contractName = text(draft.contractName) ?? text(contract?.name);
     return {
       subject: contractName ? `${contractName} · ${kind}` : kind,
       projectName: project,
       amount: payment.approvedAmountCents == null ? money(payment.requestedAmountCents, "申请金额")
         : money(payment.approvedAmountCents, "批准金额"),
-      details: details(["付款用途", readablePurpose], ["付款方", payer], ["收款方", payee])
+      details: details(
+        ["预付预警", advanceWarningDetail],
+        ["付款用途", readablePurpose],
+        ["付款方", payer],
+        ["收款方", payee]
+      )
     };
   }
 
