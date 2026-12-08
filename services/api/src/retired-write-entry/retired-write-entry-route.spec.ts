@@ -19,8 +19,7 @@ import { RetiredWriteEntryGuard } from "./retired-write-entry.guard";
 describe("POL-19E old write entry public HTTP tombstone", () => {
   let app: INestApplication | undefined;
   const auth = {
-    login: jest.fn().mockResolvedValue({ active: true }),
-    wxLogin: jest.fn().mockResolvedValue({ legacy: true })
+    login: jest.fn().mockResolvedValue({ active: true })
   };
 
   beforeAll(async () => {
@@ -42,20 +41,14 @@ describe("POL-19E old write entry public HTTP tombstone", () => {
     jest.clearAllMocks();
   });
 
-  it("returns 410 before the retired WeChat login write can run", async () => {
+  it("returns 404 now that the retired WeChat login route is permanently removed", async () => {
     const response = await fetch(`${await app!.getUrl()}/auth/wx-login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: "legacy-code" })
     });
 
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({
-      statusCode: 410,
-      code: "OLD_WRITE_ENTRY_RETIRED",
-      message: "该旧办理入口已停止使用，请返回当前业务页面办理"
-    });
-    expect(auth.wxLogin).not.toHaveBeenCalled();
+    expect(response.status).toBe(404);
   });
 
   it("does not change the current password login entry", async () => {

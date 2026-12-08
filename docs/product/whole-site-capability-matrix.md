@@ -6,19 +6,19 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `4ebfd457d3aaf40fb066f5bf103f89de45a10e62c5698b4e493745a46bb98174` |
+| nestRoutes | ready | `40ea5d674324e062fa6a4d5458e05c2f98675464dedccb34e34e0e2aa41222f3` |
 | webApiWrappers | ready | `9b3607ebe075bc1d0202abf3b3cdc68cdb3a5bc9dad2fedb1ba7bd4873069094` |
 | webPageActions | ready | `7a890322b65fab0aaf40fc3d4b9f2f6832ab290819687a59e835ff836c9b4292` |
-| routeUsage | ready | `4f1341d29cffd88ed94a9370cdbd33773ac7383db4a14865bebaad43af282d03` |
+| routeUsage | ready | `87c22bf493ef497095f05f0155e2d4960a304166039003cbab606bcc24a15962` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 943 |
+| routeCount | 942 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
-| exitCandidateRouteCount | 148 |
+| exitCandidateRouteCount | 147 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
 | mainRequestBindingCount | 856 |
@@ -442,7 +442,6 @@
 | POST | /auth/login | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/logout | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/refresh | page | auth_store | — | — | not_applicable | — |
-| POST | /auth/wx-login | exit_candidate | none | — | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/create-target | external_takeover | none | apps/web-admin/src/api/business-entry.api.ts#issueBusinessEntryCreateTarget | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/excel-preview | external_takeover | none | apps/web-admin/src/api/business-entry.api.ts#previewBusinessEntryExcel | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/freeze | external_takeover | web_api_wrapper | apps/web-admin/src/api/business-entry.api.ts#freezeBusinessEntrySnapshot | business-party.create | covered | — |
