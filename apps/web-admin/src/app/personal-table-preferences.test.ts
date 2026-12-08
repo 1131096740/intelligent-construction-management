@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   defaultPersonalTablePreferences,
+  mergeAddedDefaultColumns,
   normalizeVisibleColumnKeys,
   readPersonalTablePreferences,
   writePersonalTablePreferences
@@ -87,5 +88,27 @@ describe("personal table preferences", () => {
       "table-key",
       JSON.stringify({ query: "付款", visibleColumnKeys: ["title"] })
     );
+  });
+
+  it("merges newly added default columns into legacy saved preferences while honoring explicitly hidden columns", () => {
+    const extendedKeys = ["type", "title", "project", "initiator", "operation"];
+    const legacyStorage = {
+      getItem: vi.fn(() => JSON.stringify({ visibleColumnKeys: ["type", "title"] }))
+    };
+    expect(
+      mergeAddedDefaultColumns(legacyStorage, "table-key", ["type", "title"], extendedKeys, ["initiator"])
+    ).toEqual(["type", "title", "initiator"]);
+
+    const knownStorage = {
+      getItem: vi.fn(() =>
+        JSON.stringify({
+          visibleColumnKeys: ["type", "title"],
+          knownColumnKeys: extendedKeys
+        })
+      )
+    };
+    expect(
+      mergeAddedDefaultColumns(knownStorage, "table-key", ["type", "title"], extendedKeys, ["initiator"])
+    ).toEqual(["type", "title"]);
   });
 });

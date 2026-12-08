@@ -256,6 +256,10 @@
               <strong>{{ row.counterparty || row.paymentNo }}</strong>
               <span v-if="row.counterparty">{{ row.paymentNo }}</span>
               <span>{{ row.project }}</span>
+              <span v-if="row.signingParty && row.signingParty !== '待确定'">付款主体：{{ row.signingParty }}</span>
+              <span v-if="row.contractName && row.contractName !== '—'">合同：{{ row.contractName }}</span>
+              <span v-if="row.paymentMatter && row.paymentMatter !== '—'">事由：{{ row.paymentMatter }}</span>
+              <span v-if="row.initiatorName && row.initiatorName !== '—'">经办人：{{ row.initiatorName }}</span>
             </div>
             <dl class="payment-record__amounts">
               <div><dt>申请金额</dt><dd>{{ row.requestedAmount }}</dd></div>
@@ -393,6 +397,7 @@ import {
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import {
+  mergeAddedDefaultColumns,
   normalizeColumnOrder,
   normalizeColumnWidths,
   normalizeVisibleColumnKeys,
@@ -679,6 +684,13 @@ function onPaymentColumnWidthsChange(widths: Record<string, number>) {
   savePaymentColumnPreferences();
 }
 
+const NEWLY_ADDED_PAYMENT_COLUMNS = [
+  "signingParty",
+  "contractName",
+  "paymentMatter",
+  "initiatorName"
+] as const;
+
 function loadPaymentColumnPreferences() {
   const storageKey = paymentPreferenceStorageKey.value;
   if (!storageKey) {
@@ -686,12 +698,19 @@ function loadPaymentColumnPreferences() {
     preferences.value = { columnOrder: [...configurablePaymentColumnKeys], columnWidths: {} };
     return;
   }
+  const storage = getPreferenceStorage();
   const saved = readPersonalTablePreferences(
-    getPreferenceStorage(),
+    storage,
     storageKey,
     configurablePaymentColumnKeys
   );
-  visiblePaymentColumnKeys.value = saved.visibleColumnKeys;
+  visiblePaymentColumnKeys.value = mergeAddedDefaultColumns(
+    storage,
+    storageKey,
+    saved.visibleColumnKeys,
+    configurablePaymentColumnKeys,
+    NEWLY_ADDED_PAYMENT_COLUMNS
+  );
   preferences.value = {
     columnOrder: normalizeColumnOrder(saved.columnOrder, configurablePaymentColumnKeys),
     columnWidths: normalizeColumnWidths(saved.columnWidths, configurablePaymentColumnKeys)
@@ -707,7 +726,8 @@ function savePaymentColumnPreferences() {
     visibleColumnKeys: visiblePaymentColumnKeys.value,
     columnOrder: preferences.value.columnOrder,
     columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value
+    sort: tableSort.value,
+    knownColumnKeys: configurablePaymentColumnKeys
   });
 }
 

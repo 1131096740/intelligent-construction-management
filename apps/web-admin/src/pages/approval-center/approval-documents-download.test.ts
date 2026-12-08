@@ -98,4 +98,27 @@ describe("retained approval PDF delivery", () => {
     expect(pageSource).not.toContain('import ApprovalDocumentPreview from "./ApprovalDocumentPreview.vue"');
     expect(pageSource).not.toContain("rest.map(");
   });
+
+  it("exposes direct original-document navigation, applicant/handler columns, and prevents multiline button clipping", () => {
+    const pageSource = readFileSync(
+      fileURLToPath(new URL("./ApprovalDocumentsPage.vue", import.meta.url)),
+      "utf8"
+    );
+    const notionBillSource = readFileSync(
+      fileURLToPath(new URL("../contracts/workbench/NotionBillTable.vue", import.meta.url)),
+      "utf8"
+    );
+    const layoutCssSource = readFileSync(
+      fileURLToPath(new URL("../../app/business-layout.css", import.meta.url)),
+      "utf8"
+    );
+    expect(pageSource).toContain("查看原单");
+    expect(pageSource).toContain("row.targetPath");
+    expect(pageSource).toContain("提交人 / 经办人");
+    expect(pageSource).toContain("全部提交人");
+    expect(pageSource).toContain("height: auto;");
+    expect(pageSource).not.toContain(".document-table :deep(td) { height: 56px; }");
+    expect(notionBillSource).toMatch(/\.cell-button\s*\{[^}]*height:\s*auto/);
+    expect(layoutCssSource).toMatch(/\.t-button\s*\{\s*height:\s*auto;/);
+  });
 });
