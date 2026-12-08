@@ -43,7 +43,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 
 ## Current Phase
 
-- The project is in stable production operation (360-migration baseline live on `jgzg-prod`, see `PROGRESS.md`).
+- The project is in stable production operation (362-migration baseline live on `jgzg-prod`, see `PROGRESS.md`).
 - The accepted rollback scope is same-host isolated deploy -> rollback -> redeploy. Whole-host failure and cross-host takeover remain known residual risks, not completed evidence.
 - Current priority: real business observation, usability & UI/UX polish, targeted bug fixes, and low-friction safe operations under the solo-maintainer workflow.
 - Mobile and desktop target the same responsive Web system; OCR, full OA, attendance, HR, safety, and large dashboards stay out of scope unless explicitly requested by the owner.
@@ -67,7 +67,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 - One settlement may have multiple payment requests and multiple actual payment executions.
 - Payment amount checks must be enforced in backend transactions.
 - Contract payment terms are versioned. Historical settlements/payments must keep their original `contract_version_id` and `payment_terms_version_id`.
-- Contract terms cannot be edited after contract effectiveness. Changes require contract change or supplemental agreement approval, seal, archive, and a new contract version.
+- Contract terms cannot be edited directly in place after contract effectiveness. Formal un-signed changes require contract change or supplemental agreement approval, seal, archive, and a new contract version; as an approved simplified post-signing exception (owner decision `#515-A1`, 2026-12-08), already-signed offline supplemental agreements may be recorded directly through `ContractSignedChangeService` under `contract_director` confirmation without adding extra approval nodes.
 
 ## Approval Rules
 
@@ -77,7 +77,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 - Settlement approval does not go through chairman/general manager.
 - Settlement cost-control review is approved by contract director alone; budget roles remain available for optional review but are not mandatory nodes.
 - All payment approvals require chairman/general manager OR-sign approval.
-- Contract archive files are ordinarily uploaded by contract staff and confirmed by contract director. Only for a mutually signed final contract, the same frozen handler who is currently an active contract director may upload and confirm their own file; this does not authorize another director, a non-handler, or `super_admin`.
+- Contract archive files (including V2 mutually signed final contract archives) are ordinarily uploaded by contract staff and confirmed by contract director. Only for a mutually signed final contract, the same frozen handler who is currently an active contract director may upload and confirm their own file; this does not authorize another director, a non-handler, or `super_admin`.
 - Settlement archive files are uploaded by contract staff and confirmed by contract director.
 - Finance reads business archive files but does not upload contract/settlement archive files.
 - Approval engine must support instance freezing, conditional nodes, countersign, OR-sign, transfer, delegation, withdrawal, reject to previous node, return to applicant, reminders, and full audit history.
