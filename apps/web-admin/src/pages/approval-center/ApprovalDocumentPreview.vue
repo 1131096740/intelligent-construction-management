@@ -92,11 +92,12 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { previewApprovalDocument, type ApprovalDocumentItem } from "../../api/approval-forms.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import LayoutPdfPreview from "../../components/files/LayoutPdfPreview.vue";
 import { printPdfBlob } from "../../lib/pdf-print";
+
+const LayoutPdfPreview = defineAsyncComponent(() => import("../../components/files/LayoutPdfPreview.vue"));
 
 const props = withDefaults(defineProps<{ item: ApprovalDocumentItem; downloading?: boolean }>(), {
   downloading: false
