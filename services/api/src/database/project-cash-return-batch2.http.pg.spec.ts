@@ -501,7 +501,7 @@ testFn(
       expect(sdCreated.registeredBalanceYuan).toBe("1578000.0000");
 
       const p2AfterD = await projection.getProjectView(users.chairman.id, { projectId: project2.id });
-      const xcP2AfterD = await projection.getCompanyView(users.chairman.id, { companyEntityId: xiongcheng.id, projectId: project2.id });
+      const xcP2AfterD = await projection.getProjectView(users.chairman.id, { projectId: project2.id, companyEntityId: xiongcheng.id });
       // Project2 merged: 60.8万 + 0.4万 fee = 61.2万 (did NOT subtract 20万!)
       expect(p2AfterD.operating.confirmedCostCents).toBe("61200000");
       // 雄程商贸 subledger stays 60万

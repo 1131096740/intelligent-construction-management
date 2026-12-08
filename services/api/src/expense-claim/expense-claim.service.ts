@@ -7,7 +7,7 @@ import { prepareProcurementPayment } from "../general-procurement/general-procur
 import { generalProcurementActor } from "../general-procurement/general-procurement-access";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
-import { BadRequestException, ConflictException, ForbiddenException, GoneException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
@@ -67,7 +67,16 @@ import type { ReviewExpenseClaimDto } from "./dto/review-expense-claim.dto";
 import type { EditReturnedExpenseClaimDto } from "./dto/returned-expense-claim.dto";
 import type { AttachExpenseClaimAttachmentDto, RemoveExpenseClaimAttachmentDto } from "./dto/manage-expense-claim-attachment.dto";
 import type { AdjustExpenseClaimPaymentSubjectDto } from "./dto/adjust-expense-claim-payment-subject.dto";
-import type { RecordExpenseClaimPaymentDto } from "./dto/record-expense-claim-payment.dto";
+import type { AdjustLoanFundingChannelDto } from "./dto/adjust-loan-funding-channel.dto";
+import type { RecordExpenseClaimPaymentDto, ReverseEmployeeLoanRepaymentDto } from "./dto/record-expense-claim-payment.dto";
+import type { RecordLoanDisbursementDto } from "./dto/record-loan-disbursement.dto";
+import type { RecordEmployeeLoanRepaymentDto } from "./dto/record-employee-loan-repayment.dto";
+import {
+  creditFundAccountForLoanRepayment,
+  debitFundAccountForLoanDisbursement,
+  debitFundAccountForLoanRepaymentReversal,
+  type LoanFundingChannel
+} from "./employee-loan-funding";
 
 type ExpenseClaimApprovalNode = FrozenApprovalNode & {
   name: string;
@@ -79,10 +88,10 @@ type ExpenseClaimApprovalNode = FrozenApprovalNode & {
   candidatePolicy?: string;
 };
 
-const RETIRED_EMPLOYEE_LOAN = "员工借款申请已停止办理";
 const COMPREHENSIVE_ROLE: RoleKey = "comprehensive_director";
 const FINAL_ROLES: RoleKey[] = ["chairman", "general_manager"];
 const PAYMENT_SUBJECT_ADJUSTMENT_ROLES: RoleKey[] = ["finance_staff", "finance_director", "comprehensive_director"];
+const LOAN_FUNDING_CHANNEL_ADJUSTMENT_ROLES: RoleKey[] = ["finance_director", "comprehensive_director"];
 const INCIDENTAL_EXPENSE_CATEGORIES = [
   "temporary_service",
   "temporary_machinery_shift",
@@ -251,7 +260,7 @@ export class ExpenseClaimService {
         ...(status ? { status: { in: status } } : {})
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -274,8 +283,8 @@ export class ExpenseClaimService {
       return {
         ...row,
         latestRejection,
-        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName),
-        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames),
+        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName, row.loanFundingChannel),
+        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames, row.loanFundingChannel),
         returnReason: formatRejectionReason(latestRejection),
         project: row.projectId ? projectsById.get(row.projectId) ?? null : null,
         requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
@@ -364,7 +373,11 @@ export class ExpenseClaimService {
         settledAmountYuan: formatMoneyCentsAsPlainYuan(
           BigInt(row.loanOffsetAmountCents) + BigInt(row.fundedAmountCents)
         ),
-        outstandingAmountYuan: formatMoneyCentsAsPlainYuan(BigInt(row.companyPayableAmountCents)),
+        outstandingAmountYuan: formatMoneyCentsAsPlainYuan(
+          row.claimType === "loan"
+            ? BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents)
+            : BigInt(row.companyPayableAmountCents)
+        ),
         updatedAtIso: row.updatedAt
       })),
       columnKeys: normalized.columnKeys,
@@ -383,7 +396,8 @@ export class ExpenseClaimService {
         code: row.code,
         claimType: row.claimType,
         claimTypeLabel: expenseClaimTypeLabel(row.claimType),
-        categoryLabel: expenseCategoryLabel(row.claimType, row.incidentalExpenseCategory, null),
+        categoryLabel: expenseCategoryLabel(row.claimType, row.incidentalExpenseCategory, null, row.loanFundingChannel),
+        loanFundingChannel: row.loanFundingChannel ?? null,
         status: row.status,
         statusLabel: row.status === "draft" && row.latestRejection
           ? "已驳回（待修改）"
@@ -394,7 +408,9 @@ export class ExpenseClaimService {
         returnReason: row.returnReason,
         projectId: row.projectId,
         projectName: row.project ? `${row.project.code} · ${row.project.name}` : "公司日常",
-        companyName: expensePaymentSubjectDisplayName(row),
+        companyName: row.claimType === "loan"
+          ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
+          : expensePaymentSubjectDisplayName(row),
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -435,6 +451,7 @@ export class ExpenseClaimService {
         code: true,
         claimType: true,
         incidentalExpenseCategory: true,
+        loanFundingChannel: true,
         status: true,
         projectId: true,
         companyEntityNameSnapshot: true,
@@ -494,19 +511,23 @@ export class ExpenseClaimService {
         categoryLabel: expenseCategoryLabel(
           row.claimType,
           row.incidentalExpenseCategory,
-          categoryByClaimId.get(row.id) ?? null
+          categoryByClaimId.get(row.id) ?? null,
+          row.loanFundingChannel
         ),
+        loanFundingChannel: row.loanFundingChannel ?? null,
         status: row.status,
         statusLabel: row.status === "draft" && latestRejection
           ? "已驳回（待修改）"
           : expenseClaimStatusLabel(row.status, row.requestedAmountCents === 0n),
         latestRejection,
-        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName),
-        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames),
+        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName, row.loanFundingChannel),
+        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames, row.loanFundingChannel),
         returnReason: formatRejectionReason(latestRejection),
         projectId: row.projectId,
         projectName: project ? `${project.code} · ${project.name}` : "公司日常",
-        companyName: expensePaymentSubjectDisplayName(row),
+        companyName: row.claimType === "loan"
+          ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
+          : expensePaymentSubjectDisplayName(row),
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -572,7 +593,17 @@ export class ExpenseClaimService {
 
   async create(actorUserId: string, input: CreateExpenseClaimDto) {
     const claimType = input.claimType;
-    if (claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
+    const loanFundingChannel: LoanFundingChannel | null =
+      claimType === "loan"
+        ? input.loanFundingChannel === "public_cash" || input.loanFundingChannel === "company"
+          ? input.loanFundingChannel
+          : (() => {
+              throw new BadRequestException("请选择暂支放款渠道（现金或公司）");
+            })()
+        : null;
+    if (claimType !== "loan" && input.loanFundingChannel !== undefined) {
+      throw new BadRequestException("只有暂支备用金/借款可以设置放款渠道");
+    }
     const lines = claimType === "reimbursement" ? this.lines(input.lines) : [];
     const exactLines = lines.some((line) => line.amountYuan !== undefined);
     const exact = input.requestedAmountYuan !== undefined;
@@ -611,33 +642,38 @@ export class ExpenseClaimService {
     if (claimType !== "incidental_expense" && incidentalExpenseCategory) {
       throw new BadRequestException("只有零星费用可以填写零星费用分类");
     }
-
     return this.prisma.$transaction(async (tx) => {
       const requestedProjectId = input.projectId?.trim() || null;
       const requestedCompanyId = input.companyEntityId?.trim() || null;
-      const paymentSubjectKind: "company" | "public_cash" | "pending" =
-        input.paymentSubjectKind ?? (requestedCompanyId ? "company" : requestedProjectId ? "pending" : "company");
+      const paymentSubjectKind: "company" | "public_cash" | "pending" | null =
+        claimType === "loan"
+          ? null
+          : input.paymentSubjectKind ?? (requestedCompanyId ? "company" : requestedProjectId ? "pending" : "company");
       if (paymentSubjectKind === "pending" && !requestedProjectId) {
         throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
       }
       if (paymentSubjectKind === "company" && !requestedCompanyId) {
         throw new BadRequestException(requestedProjectId ? "请选择拟付款公司" : "使用单位不能为空");
       }
+      const companyLookupId =
+        claimType === "loan"
+          ? requestedCompanyId
+          : paymentSubjectKind === "company"
+            ? requestedCompanyId
+            : null;
       if (requestedProjectId) await lockMasterDataRow(tx, "Project", requestedProjectId);
-      if (paymentSubjectKind === "company" && requestedCompanyId) {
-        await lockMasterDataRow(tx, "CompanyEntity", requestedCompanyId);
-      }
+      if (companyLookupId) await lockMasterDataRow(tx, "CompanyEntity", companyLookupId);
       const [actor, company, project] = await Promise.all([
         tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, name: true, phone: true, isActive: true } }),
-        paymentSubjectKind === "company" && requestedCompanyId
-          ? tx.companyEntity.findFirst({ where: { id: requestedCompanyId, isActive: true }, select: { id: true, name: true } })
+        companyLookupId
+          ? tx.companyEntity.findFirst({ where: { id: companyLookupId, isActive: true }, select: { id: true, name: true } })
           : Promise.resolve(null),
         requestedProjectId
           ? tx.project.findFirst({ where: { id: requestedProjectId, isActive: true }, select: { id: true } })
           : Promise.resolve(null)
       ]);
       if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-      if (paymentSubjectKind === "company" && !company) throw new NotFoundException("使用单位不存在或已停用");
+      if (companyLookupId && !company) throw new NotFoundException("使用单位不存在或已停用");
       if (requestedProjectId && !project) throw new NotFoundException("项目不存在或已停用");
       const employeeAdvance = claimType === "reimbursement" && Boolean(input.actualPurchaseBatchId);
       const procurementPayment = employeeAdvance
@@ -661,6 +697,9 @@ export class ExpenseClaimService {
       }
       const actorRoles = await this.loadRoleKeys(tx, actorUserId, project?.id);
       const applicant = procurementPayment ? { userId: actor.id, name: actor.name, phone: actor.phone } : await this.applicantSnapshot(tx, actor, input);
+      if (claimType === "loan" && !applicant.userId) {
+        throw new BadRequestException("暂支备用金/借款的借款人必须选择系统内的在职员工，以便记录个人余额与后续报销冲账");
+      }
       if (project) {
         const projectIds = procurementPayment
           ? await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIdsInTransaction(tx, actorUserId)
@@ -673,21 +712,25 @@ export class ExpenseClaimService {
           : project && (company === null || input.paymentSubjectKind !== undefined)
             ? null
             : undefined;
-      const costBearingCompany = await expenseCostBearingCompanySelection(tx, {
-        companyId: effectiveCostBearingInput, projectId: project?.id,
-        linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId)
-      });
+      const costBearingCompany = claimType === "loan"
+        ? undefined
+        : await expenseCostBearingCompanySelection(tx, {
+            companyId: effectiveCostBearingInput, projectId: project?.id,
+            linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId)
+          });
       const factWitness = await this.factWitnessSnapshot(tx, input, project?.id);
       const code = await this.numbering.allocateDaily(
         tx,
-        claimType === "reimbursement" ? "BX" : "LXFY"
+        claimType === "reimbursement" ? "BX" : claimType === "loan" ? "JK" : "LXFY"
       );
       const paymentSubjectName =
-        paymentSubjectKind === "public_cash"
-          ? EXPENSE_PUBLIC_CASH_LABEL
-          : paymentSubjectKind === "pending"
-            ? EXPENSE_PENDING_PAYER_LABEL
-            : company!.name;
+        claimType === "loan"
+          ? company?.name ?? null
+          : paymentSubjectKind === "public_cash"
+            ? EXPENSE_PUBLIC_CASH_LABEL
+            : paymentSubjectKind === "pending"
+              ? EXPENSE_PENDING_PAYER_LABEL
+              : company!.name;
       const claim = await tx.expenseClaim.create({
         data: {
           actualPurchaseBatchId: advance?.batch.id ?? input.actualPurchaseBatchId ?? null,
@@ -697,6 +740,7 @@ export class ExpenseClaimService {
           code,
           claimType,
           incidentalExpenseCategory,
+          loanFundingChannel,
           status: "draft",
           companyEntityId: company?.id ?? null,
           companyEntityNameSnapshot: company?.name ?? null,
@@ -743,6 +787,7 @@ export class ExpenseClaimService {
         metadata: {
           code,
           claimType,
+          loanFundingChannel,
           incidentalExpenseCategory,
           projectId: project?.id ?? null,
           actualPurchaseBatchId: advance?.batch.id ?? null,
@@ -750,7 +795,7 @@ export class ExpenseClaimService {
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 })
         }
       });
-      return { id: claim.id, code, status: claim.status, requestedAmountCents: moneyCentsToApi(requestedAmountCents), ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 }) };
+      return { id: claim.id, code, status: claim.status, ...(claimType === "loan" ? { loanFundingChannel } : {}), requestedAmountCents: moneyCentsToApi(requestedAmountCents), ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 }) };
     });
   }
 
@@ -761,6 +806,7 @@ export class ExpenseClaimService {
         generalProcurementId: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
         costBearingCompanySpecified: true, costBearingCompanyEntityId: true, approvalInstanceId: true,
         paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
+        loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
         applicantNameSnapshot: true, applicantPhoneSnapshot: true, handledByNameSnapshot: true, proxyReason: true,
         factWitnessNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
         companyPayableAmountCents: true, fundedAmountCents: true, paymentMethod: true, payeeNameSnapshot: true,
@@ -798,7 +844,7 @@ export class ExpenseClaimService {
     });
     const currentNode = nodes?.[duties[0]?.index ?? activeIndexes[0]] ?? null;
     const isGlobalSuperAdmin = Boolean(roleScopes?.isGlobalSuperAdmin || roles.includes("super_admin"));
-    const canReview = !isGlobalSuperAdmin && claim.claimType !== "loan" && duties.length > 0;
+    const canReview = !isGlobalSuperAdmin && duties.length > 0;
     const reviewBlockedReason = isGlobalSuperAdmin && currentNode
       ? "当前账号兼任系统管理员，按安全规则系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理。"
       : undefined;
@@ -819,14 +865,21 @@ export class ExpenseClaimService {
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
     const canPayClaim = ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
       ["approved_pending_payment", "partially_paid"].includes(claim.status);
-    const cashAccount = canPayClaim &&
-      roles.includes("comprehensive_director")
+    const canDisburseLoan = claim.claimType === "loan" &&
+      ["approved_pending_disbursement", "partially_disbursed"].includes(claim.status) &&
+      claim.requestedAmountCents > claim.fundedAmountCents;
+    const effectiveLoanChannel: LoanFundingChannel =
+      claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
+    const cashAccount = (canPayClaim || claim.claimType === "loan") &&
+      roles.includes("comprehensive_director") &&
+      this.prisma.registeredFundAccount?.findUnique
       ? await this.prisma.registeredFundAccount.findUnique({
           where: { scopeKey: "public_cash" },
           select: { publicCashCustody: { select: { currentCustodianId: true } } }
         })
       : null;
-    const canRecordPublicCashPayment = cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
+    const isPublicCashCustodian = cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
+    const canRecordPublicCashPayment = Boolean(canPayClaim && isPublicCashCustodian);
     const cashCostImpacts = canRecordPublicCashPayment && claim.projectId
       ? await this.prisma.operatingImpactEntry.findMany({
           where: {
@@ -942,30 +995,81 @@ export class ExpenseClaimService {
     ]);
     const fileById = new Map(files.map((file) => [file.id, file]));
     const uploaderNameById = new Map(attachmentUploaders.map((user) => [user.id, user.name]));
-    const loanAccount = existingDetailAccess && claim.claimType === "loan" && claim.applicantUserId && claim.projectId
-      ? await this.prisma.employeeProjectLoanAccount.findUnique({
-        where: { userId_scopeKey: { userId: claim.applicantUserId, scopeKey: `project:${claim.projectId}` } },
-        select: { id: true, fundedAmountCents: true, offsetAmountCents: true, repaidAmountCents: true, reservedOffsetAmountCents: true, balanceAmountCents: true }
-      })
+    const loanAccount = existingDetailAccess && claim.claimType === "loan" && claim.applicantUserId
+      ? (await this.prisma.employeeProjectLoanAccount.findUnique({
+          where: {
+            userId_scopeKey: {
+              userId: claim.applicantUserId,
+              scopeKey: claim.projectId ? `project:${claim.projectId}` : "general"
+            }
+          },
+          select: { id: true, fundedAmountCents: true, offsetAmountCents: true, repaidAmountCents: true, reservedOffsetAmountCents: true, balanceAmountCents: true }
+        })) ?? (!claim.projectId && claim.companyEntityId
+          ? await this.prisma.employeeProjectLoanAccount.findUnique({
+              where: {
+                userId_scopeKey: {
+                  userId: claim.applicantUserId,
+                  scopeKey: `company:${claim.companyEntityId}`
+                }
+              },
+              select: { id: true, fundedAmountCents: true, offsetAmountCents: true, repaidAmountCents: true, reservedOffsetAmountCents: true, balanceAmountCents: true }
+            })
+          : null)
       : null;
     const [loanDisbursements, loanRepayments] = claim.claimType === "loan"
       ? await Promise.all([
         this.prisma.employeeProjectLoanEntry.findMany({
           where: { ...(loanAccount ? { loanAccountId: loanAccount.id } : {}), sourceExpenseClaimId: claim.id, entryType: "disbursement" },
-          select: { id: true, amountCents: true, occurredAt: true, paymentMethod: true, voucherFileId: true, note: true },
+          select: { id: true, amountCents: true, occurredAt: true, paymentMethod: true, voucherFileId: true, fundingChannel: true, fundAccountId: true, fundRegistrationId: true, note: true },
           orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }]
         }),
         loanAccount ? this.prisma.employeeLoanRepayment.findMany({
           where: { loanAccountId: loanAccount.id },
-          select: { id: true, amountCents: true, repaidAt: true, paymentMethod: true, voucherFileId: true, status: true, confirmationNote: true, reversalReason: true, createdAt: true },
+          select: { id: true, amountCents: true, repaidAt: true, paymentMethod: true, voucherFileId: true, status: true, fundingChannel: true, fundAccountId: true, fundRegistrationId: true, reversalFundRegistrationId: true, recordedByUserId: true, confirmedByUserId: true, confirmedAt: true, confirmationNote: true, reversedAt: true, reversedByUserId: true, reversalReason: true, createdAt: true },
           orderBy: [{ repaidAt: "desc" }, { createdAt: "desc" }]
         }) : Promise.resolve([])
       ])
       : [[], []];
+    const loanFundAccountIds = [...new Set([
+      ...loanDisbursements.flatMap((entry) => entry.fundAccountId ? [entry.fundAccountId] : []),
+      ...loanRepayments.flatMap((repayment) => repayment.fundAccountId ? [repayment.fundAccountId] : [])
+    ])];
+    const loanActorIds = [...new Set([
+      ...(claim.loanFundingChannelAdjustedByUserId ? [claim.loanFundingChannelAdjustedByUserId] : []),
+      ...loanRepayments.flatMap((repayment) => [
+        repayment.recordedByUserId,
+        ...(repayment.confirmedByUserId ? [repayment.confirmedByUserId] : []),
+        ...(repayment.reversedByUserId ? [repayment.reversedByUserId] : [])
+      ])
+    ])];
+    const [loanFundAccounts, loanActors] = await Promise.all([
+      loanFundAccountIds.length && this.prisma.registeredFundAccount?.findMany
+        ? this.prisma.registeredFundAccount.findMany({
+            where: { id: { in: loanFundAccountIds } },
+            select: { id: true, kind: true, company: { select: { name: true } } }
+          })
+        : Promise.resolve([]),
+      loanActorIds.length && this.prisma.user?.findMany
+        ? this.prisma.user.findMany({
+            where: { id: { in: loanActorIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const loanFundAccountNameById = new Map(
+      loanFundAccounts.map((account) => [
+        account.id,
+        account.kind === "public_cash" ? "公共现金" : account.company?.name ?? "公司账户"
+      ])
+    );
+    const loanActorNameById = new Map(loanActors.map((user) => [user.id, user.name]));
+    const loanAvailableToRepayCents = loanAccount
+      ? loanAccount.balanceAmountCents - loanAccount.reservedOffsetAmountCents
+      : 0n;
     const sourcePurchase = claim.actualPurchaseBatchId
       ? await this.readSourcePurchase(claim.actualPurchaseBatchId)
       : null;
-    const canEditReturnedDraft = claim.claimType !== "loan" && claim.handledByUserId === actorUserId && isReturnedExpenseDraft(claim);
+    const canEditReturnedDraft = claim.handledByUserId === actorUserId && isReturnedExpenseDraft(claim);
     const latestRejection =
       claim.status === "draft" || claim.status === "rejected"
         ? (await loadLatestApprovalRejections(this.prisma, "expense_claim", [claim.id])).get(claim.id) ?? null
@@ -978,12 +1082,15 @@ export class ExpenseClaimService {
     const { companyEntityId, voidedAt, ...displayClaim } = claim;
     return {
       ...displayClaim,
-      paymentSubject: paymentSubjectKind,
-      paymentSubjectNameSnapshot: resolvedPaymentSubjectName,
+      paymentSubject: claim.claimType === "loan" ? claim.paymentSubject : paymentSubjectKind,
+      paymentSubjectNameSnapshot: claim.claimType === "loan" ? claim.paymentSubjectNameSnapshot : resolvedPaymentSubjectName,
+      loanFundingChannelAdjustedByName: claim.loanFundingChannelAdjustedByUserId
+        ? loanActorNameById.get(claim.loanFundingChannelAdjustedByUserId) ?? null
+        : null,
       latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
-      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId
+      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && claim.claimType !== "loan"
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
       canWithdrawApproval: parallel && canConsiderIdentity && !voidedAt && !claim.approvedAt &&
@@ -993,7 +1100,7 @@ export class ExpenseClaimService {
       ...((claim.claimType === "reimbursement" || claim.claimType === "incidental_expense") ? {
         originalDebtorCompanyId: claim.companyEntityNameSnapshot?.trim() ? companyEntityId : null
       } : {}),
-      canDeleteDraft: claim.claimType !== "loan" && claim.status === "draft" && !claim.submittedAt && claim.handledByUserId === actorUserId,
+      canDeleteDraft: claim.status === "draft" && !claim.submittedAt && claim.handledByUserId === actorUserId,
       generalProcurement: claim.generalProcurementId ? await this.prisma.generalProcurement.findUnique({ where: { id: claim.generalProcurementId }, select: { id: true, code: true } }) : null,
       project,
       entrySnapshots: await this.prisma.expenseClaimEntrySnapshot.findMany({ where: { expenseClaimId: claim.id }, orderBy: [{ frozenAt: "asc" }, { id: "asc" }] }),
@@ -1010,7 +1117,7 @@ export class ExpenseClaimService {
         ...(reviewBlockedReason ? { reviewBlockedReason } : {}),
         ...(parallel ? { approvalInstanceId: instance?.id, actionableDuties: duties } : {})
       } : null,
-      attachmentPermissions: { canAppendEvidence: claim.claimType !== "loan" && canReadExistingExpenseEvidence },
+      attachmentPermissions: { canAppendEvidence: canReadExistingExpenseEvidence },
       paymentSubjectPermissions: { canAdjust: canAdjustPaymentSubject },
       paymentSubjectCompanyEntities,
       fundsPermissions: {
@@ -1018,11 +1125,18 @@ export class ExpenseClaimService {
         canRecordPublicCashPayment,
         canRecordReimbursementPayment: claim.claimType === "reimbursement" && ["approved_pending_payment", "partially_paid"].includes(claim.status) && roles.includes("finance_staff"),
         canGenerateFinalPaymentPdf: claim.claimType === "reimbursement" && claim.status === "paid" && roles.includes("finance_staff"),
-        canGenerateLoanFinalDisbursementPdf: false,
-        canRecordLoanDisbursement: false,
-        canRecordLoanRepayment: false,
+        canGenerateLoanFinalDisbursementPdf: claim.claimType === "loan" && claim.status === "disbursed" && (
+          effectiveLoanChannel === "public_cash"
+            ? isPublicCashCustodian
+            : (roles.includes("finance_staff") || roles.includes("finance_director"))
+        ),
+        canAdjustLoanFundingChannel: canDisburseLoan && LOAN_FUNDING_CHANNEL_ADJUSTMENT_ROLES.some((role) => roles.includes(role)),
+        canRecordLoanDisbursement: canDisburseLoan && effectiveLoanChannel === "company" && roles.includes("finance_staff"),
+        canRecordLoanPublicCashDisbursement: canDisburseLoan && effectiveLoanChannel === "public_cash" && isPublicCashCustodian,
+        canRecordLoanRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && (roles.includes("finance_staff") || roles.includes("finance_director")),
+        canRecordLoanPublicCashRepayment: claim.claimType === "loan" && loanAvailableToRepayCents > 0n && isPublicCashCustodian,
         canConfirmLoanRepayment: false,
-        canReverseLoanRepayment: false,
+        canReverseLoanRepayment: claim.claimType === "loan" && roles.includes("finance_director") && loanRepayments.some((repayment) => repayment.status === "confirmed"),
         canRecordRefund: claim.claimType === "incidental_expense" &&
           ["approved_pending_payment", "partially_paid", "paid"].includes(claim.status) &&
           ["finance_staff", "finance_director", "comprehensive_director"].some((role) => roles.includes(role as RoleKey)),
@@ -1067,10 +1181,22 @@ export class ExpenseClaimService {
         offsetAmountCents: moneyCentsToApi(loanAccount.offsetAmountCents),
         repaidAmountCents: moneyCentsToApi(loanAccount.repaidAmountCents),
         reservedOffsetAmountCents: moneyCentsToApi(loanAccount.reservedOffsetAmountCents),
-        balanceAmountCents: moneyCentsToApi(loanAccount.balanceAmountCents)
+        balanceAmountCents: moneyCentsToApi(loanAccount.balanceAmountCents),
+        availableToRepayCents: moneyCentsToApi(loanAvailableToRepayCents)
       },
-      loanDisbursements: loanDisbursements.map((entry) => ({ ...entry, amountCents: moneyCentsToApi(entry.amountCents) })),
-      loanRepayments: loanRepayments.map((repayment) => ({ ...repayment, amountCents: moneyCentsToApi(repayment.amountCents) })),
+      loanDisbursements: loanDisbursements.map((entry) => ({
+        ...entry,
+        amountCents: moneyCentsToApi(entry.amountCents),
+        ...(entry.fundAccountId ? { fundAccountName: loanFundAccountNameById.get(entry.fundAccountId) ?? null } : {})
+      })),
+      loanRepayments: loanRepayments.map((repayment) => ({
+        ...repayment,
+        amountCents: moneyCentsToApi(repayment.amountCents),
+        ...(repayment.fundAccountId ? { fundAccountName: loanFundAccountNameById.get(repayment.fundAccountId) ?? null } : {}),
+        ...(repayment.recordedByUserId ? { recordedByName: loanActorNameById.get(repayment.recordedByUserId) ?? null } : {}),
+        ...(repayment.confirmedByUserId ? { confirmedByName: loanActorNameById.get(repayment.confirmedByUserId) ?? null } : {}),
+        ...(repayment.reversedByUserId ? { reversedByName: loanActorNameById.get(repayment.reversedByUserId) ?? null } : {})
+      })),
       finalPaymentPdf,
       lines: lines.map((line) => ({ ...line, amountCents: moneyCentsToApi(line.amountCents), amountYuan: line.amountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(line.amountCents) })),
       attachments: attachments.map((attachment) => {
@@ -1096,7 +1222,7 @@ export class ExpenseClaimService {
     if (detail.canEditReturnedDraft) availableActions.push("edit_returned_expense_claim");
     if (detail.canWithdrawApproval) availableActions.push("withdraw_expense_claim");
 
-    if (detail.claimType !== "loan" && detail.status === "draft" && isHandler) {
+    if (detail.status === "draft" && isHandler) {
       availableActions.push("submit_expense_claim", "attach_expense_claim_attachment");
       if (detail.attachments.some((attachment) => !attachment.removedAt)) {
         availableActions.push("remove_expense_claim_attachment");
@@ -1111,6 +1237,9 @@ export class ExpenseClaimService {
     if (detail.paymentSubjectPermissions.canAdjust) {
       availableActions.push("adjust_expense_claim_payment_subject");
     }
+    if (detail.fundsPermissions.canAdjustLoanFundingChannel) {
+      availableActions.push("adjust_expense_claim_loan_funding_channel");
+    }
     if (paymentScope === "public_cash"
       ? detail.fundsPermissions.canRecordPublicCashPayment
       : detail.fundsPermissions.canRecordPayment) {
@@ -1122,11 +1251,30 @@ export class ExpenseClaimService {
     if (detail.fundsPermissions.canGenerateFinalPaymentPdf) {
       availableActions.push("generate_expense_claim_final_payment_pdf");
     }
+    if (paymentScope === "public_cash"
+      ? detail.fundsPermissions.canRecordLoanPublicCashDisbursement
+      : detail.fundsPermissions.canRecordLoanDisbursement) {
+      availableActions.push("record_expense_claim_loan_disbursement");
+    }
+    if (detail.fundsPermissions.canRecordLoanPublicCashDisbursement) {
+      availableActions.push("record_expense_claim_loan_public_cash_disbursement");
+    }
+    if (detail.fundsPermissions.canGenerateLoanFinalDisbursementPdf) {
+      availableActions.push("generate_expense_claim_loan_final_disbursement_pdf");
+    }
+    if (paymentScope === "public_cash"
+      ? detail.fundsPermissions.canRecordLoanPublicCashRepayment
+      : detail.fundsPermissions.canRecordLoanRepayment) {
+      availableActions.push("record_expense_claim_loan_repayment");
+    }
+    if (detail.fundsPermissions.canRecordLoanPublicCashRepayment) {
+      availableActions.push("record_expense_claim_loan_public_cash_repayment");
+    }
     return {
       claimId: detail.id,
       availableActions,
       removableAttachmentIds:
-        detail.claimType !== "loan" && detail.status === "draft" && isHandler
+        detail.status === "draft" && isHandler
           ? detail.attachments
               .filter((attachment) => !attachment.removedAt)
               .map((attachment) => attachment.id)
@@ -1146,16 +1294,21 @@ export class ExpenseClaimService {
     if (!repayment || !detail.loanAccount) {
       throw new NotFoundException("员工还款记录不存在或不属于当前借款账户");
     }
+    const availableActions: string[] = [];
+    if (repayment.status === "confirmed" && detail.fundsPermissions.canReverseLoanRepayment) {
+      availableActions.push("reverse_expense_claim_loan_repayment");
+    }
 
-    return { claimId: detail.id, repaymentId: repayment.id, availableActions: [] };
+    return { claimId: detail.id, repaymentId: repayment.id, availableActions };
   }
 
   async assertActionAvailable(
     claimId: string,
     actorUserId: string,
-    action: string
+    action: string,
+    paymentScope?: "public_cash"
   ) {
-    const capability = await this.getActionCapability(claimId, actorUserId);
+    const capability = await this.getActionCapability(claimId, actorUserId, paymentScope);
     if (!capability.availableActions.includes(action)) {
       throw new ForbiddenException("当前费用申请不允许执行该文件上传动作");
     }
@@ -1259,6 +1412,103 @@ export class ExpenseClaimService {
     );
   }
 
+  async adjustLoanFundingChannel(
+    claimId: string,
+    actorUserId: string,
+    input: AdjustLoanFundingChannelDto
+  ) {
+    const nextChannel = input.fundingChannel;
+    if (nextChannel !== "public_cash" && nextChannel !== "company") {
+      throw new BadRequestException("放款渠道只能选择「现金」或「公司」");
+    }
+    const reason = requiredText(input.reason, "变更放款渠道必须填写原因");
+    let notificationQueued = false;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const claims = await tx.$queryRaw<Array<{
+        id: string;
+        code: string;
+        claimType: string;
+        status: string;
+        projectId: string | null;
+        requestedAmountCents: bigint;
+        companyPayableAmountCents: bigint;
+        fundedAmountCents: bigint;
+        loanFundingChannel: string | null;
+        voidedAt: Date | null;
+      }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "requestedAmountCents", "companyPayableAmountCents", "fundedAmountCents", "loanFundingChannel", "voidedAt" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+      const claim = claims[0];
+      if (!claim) throw new NotFoundException("暂支备用金申请不存在");
+      if (claim.claimType !== "loan") {
+        throw new BadRequestException("只有暂支备用金/借款申请可以变更放款渠道");
+      }
+      if (!["approved_pending_disbursement", "partially_disbursed"].includes(claim.status) || claim.requestedAmountCents <= claim.fundedAmountCents) {
+        throw new BadRequestException("仅审批通过后、尚未全部放款的暂支单可以变更放款渠道");
+      }
+      const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+      const adjustedByRoleKey = LOAN_FUNDING_CHANNEL_ADJUSTMENT_ROLES.find((role) => roles.includes(role));
+      if (!adjustedByRoleKey) {
+        throw new ForbiddenException("只有财务主管或综合部主管可以留痕变更放款渠道");
+      }
+      const currentChannel: LoanFundingChannel =
+        claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
+      if (currentChannel === nextChannel) {
+        throw new BadRequestException("放款渠道未发生变化，无需变更");
+      }
+      const adjustedAt = new Date();
+      const updated = await tx.expenseClaim.update({
+        where: { id: claim.id },
+        data: {
+          loanFundingChannel: nextChannel,
+          loanFundingChannelAdjustmentReason: reason,
+          loanFundingChannelAdjustedAt: adjustedAt,
+          loanFundingChannelAdjustedByUserId: actorUserId,
+          loanFundingChannelAdjustedByRoleKey: adjustedByRoleKey
+        },
+        select: {
+          id: true,
+          code: true,
+          claimType: true,
+          status: true,
+          projectId: true,
+          requestedAmountCents: true,
+          companyPayableAmountCents: true,
+          fundedAmountCents: true,
+          voidedAt: true,
+          loanFundingChannel: true,
+          loanFundingChannelAdjustmentReason: true,
+          loanFundingChannelAdjustedAt: true,
+          loanFundingChannelAdjustedByUserId: true,
+          loanFundingChannelAdjustedByRoleKey: true
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "expense_claim.loan_funding_channel.adjust",
+        businessType: "expense_claim",
+        businessId: claim.id,
+        metadata: {
+          previousFundingChannel: currentChannel,
+          fundingChannel: nextChannel,
+          reason,
+          adjustedByRoleKey
+        }
+      });
+      if (this.fundingNotifications) {
+        notificationQueued = await this.fundingNotifications.queue(tx, updated, actorUserId);
+      }
+      return {
+        id: updated.id,
+        loanFundingChannel: updated.loanFundingChannel,
+        loanFundingChannelAdjustmentReason: updated.loanFundingChannelAdjustmentReason,
+        loanFundingChannelAdjustedAt: updated.loanFundingChannelAdjustedAt,
+        loanFundingChannelAdjustedByUserId: updated.loanFundingChannelAdjustedByUserId,
+        loanFundingChannelAdjustedByRoleKey: updated.loanFundingChannelAdjustedByRoleKey
+      };
+    });
+    if (notificationQueued) void this.fundingNotifications?.afterCommit();
+    return result;
+  }
+
   async attachAttachment(claimId: string, actorUserId: string, input: AttachExpenseClaimAttachmentDto) {
     if (!this.files) throw new ServiceUnavailableException("费用附件服务暂不可用，请稍后重试");
     const fileId = requiredText(input.fileId, "请选择费用附件");
@@ -1270,7 +1520,6 @@ export class ExpenseClaimService {
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.status !== "draft") throw new BadRequestException("费用申请提交后不能替换已冻结附件");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以维护草稿费用附件");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       const file = await this.files!.assertFileHasNoBusinessBinding(tx, fileId);
       if (file.uploadedByUserId !== actorUserId) throw new ForbiddenException("费用附件必须由当前经办人本人上传");
       const attachment = await (tx as unknown as {
@@ -1315,7 +1564,6 @@ export class ExpenseClaimService {
         claim.handledByUserId === actorUserId ||
         roleKeys.some((role) => ["comprehensive_director", "finance_staff", "finance_director"].includes(role));
       if (!canAppend) throw new ForbiddenException("当前账号无权追加费用资料");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       const file = await this.files!.assertFileHasNoBusinessBinding(tx, fileId);
       if (file.uploadedByUserId !== actorUserId) throw new ForbiddenException("费用附件必须由追加人本人上传");
       const attachment = await (tx as unknown as {
@@ -1352,7 +1600,6 @@ export class ExpenseClaimService {
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.status !== "draft") throw new BadRequestException("费用申请提交后不能移除已冻结附件");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以维护草稿费用附件");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       const attachments = await (tx as unknown as {
         expenseClaimAttachment: {
           findFirst(args: { where: { id: string; expenseClaimId: string; removedAt: null }; select: { id: true; fileId: true } }): Promise<{ id: string; fileId: string } | null>;
@@ -1387,7 +1634,6 @@ export class ExpenseClaimService {
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用草稿不存在或已删除");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以删除费用草稿");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
       if (claim.generalProcurementId) {
@@ -1443,7 +1689,6 @@ export class ExpenseClaimService {
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有原经办人可以修改退回的费用申请");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       await this.assertActiveExpenseActor(tx, actorUserId);
       if (!isReturnedExpenseDraft(claim) || claim.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
         throw new ConflictException("费用草稿状态或版本已变化，请刷新后重试");
@@ -1451,7 +1696,7 @@ export class ExpenseClaimService {
 
       let paymentSubjectUpdate: Record<string, unknown> = {};
       let effectiveCompanyId = claim.companyEntityId;
-      if (input.paymentSubjectKind !== undefined) {
+      if (claim.claimType !== "loan" && input.paymentSubjectKind !== undefined) {
         if (input.paymentSubjectKind === "pending" && !claim.projectId) {
           throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
         }
@@ -1535,13 +1780,28 @@ export class ExpenseClaimService {
           : claim.projectId && effectiveCompanyId === null && !claim.costBearingCompanySpecified
             ? null
             : undefined;
-      const costBearingCompany = await expenseCostBearingCompanySelection(tx, {
-        companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
-        linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId)
-      });
+      const costBearingCompany = claim.claimType === "loan"
+        ? undefined
+        : await expenseCostBearingCompanySelection(tx, {
+            companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
+            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId)
+          });
+      const loanDraftPatch = claim.claimType === "loan"
+        ? {
+            ...(input.loanFundingChannel !== undefined ? { loanFundingChannel: input.loanFundingChannel } : {}),
+            ...(input.loanExpectedClearanceOn !== undefined
+              ? { loanExpectedClearanceAt: input.loanExpectedClearanceOn ? dateOnly(input.loanExpectedClearanceOn, "预计清账日期") : null }
+              : {}),
+            ...(input.paymentMethod !== undefined ? { paymentMethod: optionalText(input.paymentMethod) } : {}),
+            ...(input.payeeName !== undefined ? { payeeNameSnapshot: optionalText(input.payeeName) } : {}),
+            ...(input.payeeAccountName !== undefined ? { payeeAccountNameSnapshot: optionalText(input.payeeAccountName) } : {}),
+            ...(input.payeeBankName !== undefined ? { payeeBankNameSnapshot: optionalText(input.payeeBankName) } : {}),
+            ...(input.payeeBankAccount !== undefined ? { payeeBankAccountSnapshot: optionalText(input.payeeBankAccount) } : {})
+          }
+        : {};
       const updated = await tx.expenseClaim.update({
         where: { id: claimId },
-        data: { reason, requestedAmountCents, ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }), ...paymentSubjectUpdate, ...costBearingCompany, updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1)) },
+        data: { reason, requestedAmountCents, ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }), ...paymentSubjectUpdate, ...costBearingCompany, ...loanDraftPatch, updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1)) },
         select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
       });
       await this.audit.record(tx, {
@@ -1589,7 +1849,6 @@ export class ExpenseClaimService {
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以提交费用申请");
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       if (claim.status !== "draft") throw new BadRequestException("当前费用申请不可提交");
       const source = await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { generalProcurementId: true, costBearingCompanySpecified: true, costBearingCompanyEntityId: true } });
       if (source?.costBearingCompanySpecified) {
@@ -1731,7 +1990,6 @@ export class ExpenseClaimService {
       if (!identity) {
         throw new ForbiddenException("当前用户不是费用申请的冻结审批人");
       }
-      if (claim.claimType === "loan") throw new GoneException(RETIRED_EMPLOYEE_LOAN);
       if (parallel && input.decision === "reject") await this.assertActiveExpenseActor(tx, actorUserId);
       const selfReview = this.selfReviewMetadata(instance.applicantUserId, actorUserId, identity, input);
       if (selfReview.isSelfReview) {
@@ -1798,7 +2056,15 @@ export class ExpenseClaimService {
         ? await this.postLoanOffsetReservations(tx, claim, actorUserId)
         : 0n;
       const claimUpdate = completed
-        ? { status: claim.companyPayableAmountCents > 0n ? "approved_pending_payment" : "offset_completed", approvedAt }
+        ? {
+            status:
+              claim.claimType === "loan"
+                ? "approved_pending_disbursement"
+                : claim.companyPayableAmountCents > 0n
+                  ? "approved_pending_payment"
+                  : "offset_completed",
+            approvedAt
+          }
         : { status: "approval_pending" };
       const updated = await tx.expenseClaim.update({ where: { id: claim.id }, data: claimUpdate });
       await tx.approvalInstance.update({
@@ -2138,6 +2404,791 @@ export class ExpenseClaimService {
     });
   }
 
+  async recordLoanDisbursement(claimId: string, actorUserId: string, input: RecordLoanDisbursementDto) {
+    const amountCents = positiveCents(input.amountCents, "放款金额必须大于零");
+    const voucherFileId = requiredText(input.voucherFileId, "放款凭证必填");
+    const paymentMethod = requiredText(input.paymentMethod, "放款方式必填");
+    const paidAt = dateOnly(input.paidAt, "放款日期");
+    const note = optionalText(input.note);
+    if (paidAt.getTime() > Date.now()) throw new BadRequestException("放款日期不能晚于当前时间");
+    if (!this.auth || !input.confirmationPassword?.trim()) {
+      throw new BadRequestException("放款登记需要当前登录密码确认");
+    }
+    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+
+    const result = await translateProjectOperatingSerializationConflict(
+      this.prisma.$transaction(async (tx) => {
+        const claims = await tx.$queryRaw<Array<{
+          id: string;
+          code: string;
+          claimType: string;
+          status: string;
+          projectId: string | null;
+          companyEntityId: string | null;
+          applicantUserId: string | null;
+          requestedAmountCents: bigint;
+          fundedAmountCents: bigint;
+          loanFundingChannel: string | null;
+        }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "applicantUserId", "requestedAmountCents", "fundedAmountCents", "loanFundingChannel" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        const claim = claims[0];
+        if (!claim) throw new NotFoundException("暂支备用金申请不存在");
+        if (claim.claimType !== "loan" || !claim.applicantUserId) {
+          throw new BadRequestException("当前申请不支持登记暂支放款");
+        }
+        const existingEntry = await tx.employeeProjectLoanEntry.findFirst({
+          where: { voucherFileId, entryType: "disbursement" }
+        });
+        if (existingEntry) {
+          if (
+            existingEntry.sourceExpenseClaimId !== claim.id ||
+            existingEntry.amountCents !== amountCents ||
+            existingEntry.balanceDeltaCents !== amountCents ||
+            existingEntry.occurredAt.getTime() !== paidAt.getTime() ||
+            existingEntry.createdByUserId !== actorUserId ||
+            existingEntry.paymentMethod !== paymentMethod ||
+            existingEntry.note !== note
+          ) {
+            throw new ConflictException("该放款凭证已绑定不同的暂支放款事实");
+          }
+          return {
+            id: existingEntry.id,
+            expenseClaimId: claim.id,
+            loanAccountId: existingEntry.loanAccountId,
+            amountCents: moneyCentsToApi(amountCents),
+            fundedAmountCents: moneyCentsToApi(claim.fundedAmountCents),
+            status: claim.status,
+            replayed: true
+          };
+        }
+        if (!["approved_pending_disbursement", "partially_disbursed"].includes(claim.status)) {
+          throw new BadRequestException("当前暂支单不可登记放款");
+        }
+        if (amountCents > claim.requestedAmountCents - claim.fundedAmountCents) {
+          throw new BadRequestException("放款金额超过暂支单剩余可放金额");
+        }
+        const voucher = await tx.fileObject.findUnique({
+          where: { id: voucherFileId },
+          select: { id: true, uploadedByUserId: true }
+        });
+        if (!voucher) throw new NotFoundException("放款凭证不存在");
+        if (voucher.uploadedByUserId !== actorUserId) {
+          throw new BadRequestException("放款凭证必须由放款登记人本人上传");
+        }
+        if (this.files) {
+          await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId);
+        }
+
+        const expectedChannel: LoanFundingChannel =
+          claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
+        const actorRoles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        const debited = await debitFundAccountForLoanDisbursement(tx, {
+          claimId: claim.id,
+          claimCode: claim.code,
+          projectId: claim.projectId,
+          expectedChannel,
+          amountCents,
+          paidAt,
+          actorUserId,
+          actorRoles,
+          funding: input.registeredFunding
+        });
+
+        const scopeKey = claim.projectId ? `project:${claim.projectId}` : "general";
+        let accountRows = await tx.$queryRaw<Array<{
+          id: string;
+          fundedAmountCents: bigint;
+          balanceAmountCents: bigint;
+        }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${scopeKey} FOR UPDATE`);
+        let account = accountRows[0];
+        if (!account) {
+          const created = await tx.employeeProjectLoanAccount.create({
+            data: {
+              userId: claim.applicantUserId,
+              projectId: claim.projectId,
+              companyEntityId: null,
+              scopeKey,
+              fundedAmountCents: 0n,
+              offsetAmountCents: 0n,
+              repaidAmountCents: 0n,
+              reservedOffsetAmountCents: 0n,
+              balanceAmountCents: 0n
+            },
+            select: { id: true, fundedAmountCents: true, balanceAmountCents: true }
+          });
+          account = created;
+          accountRows = await tx.$queryRaw<Array<{
+            id: string;
+            fundedAmountCents: bigint;
+            balanceAmountCents: bigint;
+          }>>(Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`);
+          account = accountRows[0]!;
+        }
+
+        const sequences = await tx.$queryRaw<Array<{ nextSequenceNo: bigint }>>(
+          Prisma.sql`SELECT COALESCE(MAX("sequenceNo"), 0) + 1 AS "nextSequenceNo" FROM "EmployeeProjectLoanEntry" WHERE "loanAccountId" = ${account.id}`
+        );
+        const entry = await tx.employeeProjectLoanEntry.create({
+          data: {
+            loanAccountId: account.id,
+            sequenceNo: sequences[0]!.nextSequenceNo,
+            entryType: "disbursement",
+            amountCents,
+            balanceDeltaCents: amountCents,
+            sourceExpenseClaimId: claim.id,
+            voucherFileId,
+            paymentMethod,
+            fundingChannel: debited.fundingChannel,
+            fundAccountId: debited.accountId,
+            fundRegistrationId: debited.registrationId,
+            occurredAt: paidAt,
+            createdByUserId: actorUserId,
+            note
+          }
+        });
+        await tx.employeeProjectLoanAccount.update({
+          where: { id: account.id },
+          data: {
+            fundedAmountCents: account.fundedAmountCents + amountCents,
+            balanceAmountCents: account.balanceAmountCents + amountCents
+          }
+        });
+        const fundedAmountCents = claim.fundedAmountCents + amountCents;
+        const status =
+          fundedAmountCents === claim.requestedAmountCents ? "disbursed" : "partially_disbursed";
+        await tx.expenseClaim.update({
+          where: { id: claim.id },
+          data: { fundedAmountCents, status }
+        });
+
+        if (
+          claim.projectId &&
+          debited.fundingChannel === "company" &&
+          debited.companyEntityId &&
+          (await this.isActiveProjectParticipatingCompany(
+            tx,
+            claim.projectId,
+            debited.companyEntityId,
+            paidAt
+          ))
+        ) {
+          await this.appendOperatingEmployeeLoanEntry(tx, claim.projectId, entry.id, actorUserId);
+        }
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.loan.disbursement.record",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: {
+            loanAccountId: account.id,
+            loanEntryId: entry.id,
+            amountCents: amountCents.toString(),
+            fundingChannel: debited.fundingChannel,
+            fundAccountId: debited.accountId,
+            fundAccountName: debited.accountName,
+            fundRegistrationId: debited.registrationId,
+            voucherFileId,
+            paymentMethod,
+            status
+          }
+        });
+
+        return {
+          id: entry.id,
+          expenseClaimId: claim.id,
+          loanAccountId: account.id,
+          amountCents: moneyCentsToApi(amountCents),
+          fundedAmountCents: moneyCentsToApi(fundedAmountCents),
+          fundAccountName: debited.accountName,
+          fundingChannel: debited.fundingChannel,
+          status,
+          replayed: false
+        };
+      }),
+      "暂支放款遇到并发变化，请刷新后重试"
+    );
+
+    if (result.status === "disbursed" && !result.replayed) {
+      await this.ensureLoanFinalDisbursementPdf(claimId, actorUserId).catch(async () => {
+        await this.audit.record(this.prisma, {
+          actorUserId,
+          action: "expense_claim.loan.final_pdf.generation_failed",
+          businessType: "expense_claim",
+          businessId: claimId,
+          metadata: {}
+        });
+      });
+    }
+    return result;
+  }
+
+  async generateLoanFinalDisbursementPdf(claimId: string, actorUserId: string) {
+    return this.ensureLoanFinalDisbursementPdf(claimId, actorUserId);
+  }
+
+  private async ensureLoanFinalDisbursementPdf(claimId: string, actorUserId: string) {
+    if (!this.files) {
+      throw new ServiceUnavailableException("暂支放款归档文件服务暂不可用，请稍后重试");
+    }
+    const [claim, existingPdf, disbursements] = await Promise.all([
+      this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: {
+          id: true,
+          code: true,
+          claimType: true,
+          status: true,
+          companyEntityNameSnapshot: true,
+          loanFundingChannel: true,
+          projectId: true,
+          applicantNameSnapshot: true,
+          reason: true,
+          requestedAmountCents: true,
+          fundedAmountCents: true
+        }
+      }),
+      this.prisma.pdfDocument.findFirst({
+        where: {
+          businessType: "expense_claim",
+          businessId: claimId,
+          templateKey: "expense_claim_loan_final_disbursement_a5"
+        }
+      }),
+      this.prisma.employeeProjectLoanEntry.findMany({
+        where: { sourceExpenseClaimId: claimId, entryType: "disbursement" },
+        select: {
+          occurredAt: true,
+          paymentMethod: true,
+          amountCents: true,
+          note: true,
+          fundingChannel: true,
+          fundAccountId: true
+        },
+        orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }]
+      })
+    ]);
+    if (!claim || claim.claimType !== "loan") throw new NotFoundException("暂支备用金申请不存在");
+    if (existingPdf) {
+      return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
+    }
+    const totalDisbursed = disbursements.reduce((sum, entry) => sum + entry.amountCents, 0n);
+    if (
+      claim.status !== "disbursed" ||
+      claim.fundedAmountCents !== claim.requestedAmountCents ||
+      totalDisbursed !== claim.requestedAmountCents
+    ) {
+      throw new BadRequestException("暂支放款全部完成后才能生成放款归档 PDF");
+    }
+    const accountIds = [...new Set(disbursements.flatMap((entry) => entry.fundAccountId ? [entry.fundAccountId] : []))];
+    const [project, accounts] = await Promise.all([
+      claim.projectId
+        ? this.prisma.project.findUnique({ where: { id: claim.projectId }, select: { code: true, name: true } })
+        : Promise.resolve(null),
+      accountIds.length
+        ? this.prisma.registeredFundAccount.findMany({
+            where: { id: { in: accountIds } },
+            select: { id: true, kind: true, company: { select: { name: true } } }
+          })
+        : Promise.resolve([])
+    ]);
+    const accountNameById = new Map(
+      accounts.map((account) => [
+        account.id,
+        account.kind === "public_cash" ? "公共现金" : account.company?.name ?? "公司账户"
+      ])
+    );
+    const buffer = await renderExpenseClaimFinalPaymentPdf({
+      title: "暂支备用金放款归档单",
+      footerText: "放款归档版：仅在暂支备用金全部放款登记完成后生成；放款事实、凭证与审批单均独立冻结，不得覆盖。",
+      offsetLabel: "放款渠道",
+      payableLabel: "批准放款",
+      paidLabel: "实际放款",
+      code: claim.code,
+      companyName:
+        claim.companyEntityNameSnapshot ??
+        (claim.loanFundingChannel === "public_cash" ? "公共现金（现金放款）" : "公司账户（财务放款）"),
+      paymentSubjectName: "详见下方放款明细",
+      projectName: project ? `${project.code} · ${project.name}` : "无项目（公司日常）",
+      applicantName: claim.applicantNameSnapshot,
+      reason: claim.reason,
+      requestedAmountCents: claim.requestedAmountCents,
+      loanOffsetAmountCents: 0n,
+      companyPayableAmountCents: claim.requestedAmountCents,
+      paidAmountCents: totalDisbursed,
+      payments: disbursements.map((entry) => ({
+        paidAt: entry.occurredAt,
+        paymentMethod: entry.paymentMethod ?? "未填写",
+        amountCents: entry.amountCents,
+        note: entry.note,
+        actualPayerName: entry.fundAccountId
+          ? accountNameById.get(entry.fundAccountId) ?? (entry.fundingChannel === "public_cash" ? "公共现金" : "公司账户")
+          : claim.companyEntityNameSnapshot ?? "历史放款"
+      }))
+    });
+    const file = await this.files.uploadPrivateFile({
+      originalName: `${claim.code}-loan-final-disbursement-a5.pdf`,
+      mimeType: "application/pdf",
+      sizeBytes: buffer.length,
+      uploadedByUserId: actorUserId,
+      buffer
+    });
+    return this.prisma.$transaction(async (tx) => {
+      const duplicate = await tx.pdfDocument.findFirst({
+        where: {
+          businessType: "expense_claim",
+          businessId: claim.id,
+          templateKey: "expense_claim_loan_final_disbursement_a5"
+        }
+      });
+      if (duplicate) {
+        return { pdfDocumentId: duplicate.id, fileId: duplicate.fileId, existed: true };
+      }
+      const pdfDocument = await tx.pdfDocument.create({
+        data: {
+          businessType: "expense_claim",
+          businessId: claim.id,
+          fileId: file.id,
+          templateKey: "expense_claim_loan_final_disbursement_a5"
+        }
+      });
+      const archiveRecord = await tx.archiveRecord.create({
+        data: {
+          businessType: "expense_claim",
+          businessId: claim.id,
+          fileId: file.id,
+          departmentScope: "finance"
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "expense_claim.loan.final_pdf.archive",
+        businessType: "expense_claim",
+        businessId: claim.id,
+        metadata: {
+          code: claim.code,
+          fileId: file.id,
+          pdfDocumentId: pdfDocument.id,
+          archiveRecordId: archiveRecord.id
+        }
+      });
+      return { pdfDocumentId: pdfDocument.id, fileId: file.id, existed: false };
+    });
+  }
+
+  async recordEmployeeLoanRepayment(
+    claimId: string,
+    actorUserId: string,
+    input: RecordEmployeeLoanRepaymentDto
+  ) {
+    const amountCents = positiveCents(input.amountCents, "退还金额必须大于零");
+    const repaidAt = dateOnly(input.repaidAt, "退还日期");
+    const paymentMethod = requiredText(input.paymentMethod, "退还方式必填");
+    const voucherFileId = requiredText(input.voucherFileId, "收款凭据必填");
+    const accountScopeKey = requiredText(input.accountScopeKey, "请选择实际收款的资金账户");
+    const expectedRegistrationId = requiredText(input.expectedRegistrationId, "请刷新页面核对最新账户余额版本");
+    const note = optionalText(input.note);
+    if (repaidAt.getTime() > Date.now()) {
+      throw new BadRequestException("退还日期不能晚于当前时间");
+    }
+    if (!this.auth || !input.confirmationPassword?.trim()) {
+      throw new BadRequestException("登记余款退回需要当前登录密码确认");
+    }
+    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+
+    return translateProjectOperatingSerializationConflict(
+      this.prisma.$transaction(async (tx) => {
+        const claim = await tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: {
+            id: true,
+            code: true,
+            claimType: true,
+            projectId: true,
+            companyEntityId: true,
+            applicantUserId: true
+          }
+        });
+        if (!claim || claim.claimType !== "loan" || !claim.applicantUserId) {
+          throw new NotFoundException("暂支备用金申请不存在");
+        }
+        const existingRepayment = await tx.employeeLoanRepayment.findFirst({
+          where: { voucherFileId }
+        });
+        if (existingRepayment) {
+          throw new ConflictException("该收款凭据已绑定其他退还记录，请勿重复使用");
+        }
+        const voucher = await tx.fileObject.findUnique({
+          where: { id: voucherFileId },
+          select: { id: true, uploadedByUserId: true }
+        });
+        if (!voucher) throw new NotFoundException("收款凭据不存在");
+        if (voucher.uploadedByUserId !== actorUserId) {
+          throw new BadRequestException("收款凭据必须由当前收款登记人本人上传");
+        }
+        if (this.files) {
+          await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId);
+        }
+
+        const primaryScopeKey = claim.projectId ? `project:${claim.projectId}` : "general";
+        let accountRows = await tx.$queryRaw<Array<{
+          id: string;
+          repaidAmountCents: bigint;
+          reservedOffsetAmountCents: bigint;
+          balanceAmountCents: bigint;
+        }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${primaryScopeKey} FOR UPDATE`);
+        if (!accountRows.length && !claim.projectId && claim.companyEntityId) {
+          accountRows = await tx.$queryRaw<Array<{
+            id: string;
+            repaidAmountCents: bigint;
+            reservedOffsetAmountCents: bigint;
+            balanceAmountCents: bigint;
+          }>>(Prisma.sql`SELECT "id", "repaidAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${`company:${claim.companyEntityId}`} FOR UPDATE`);
+        }
+        const account = accountRows[0];
+        if (!account) {
+          throw new BadRequestException("当前借款人尚未产生可退还的借款余额");
+        }
+        const availableToRepay = account.balanceAmountCents - account.reservedOffsetAmountCents;
+        if (availableToRepay <= 0n) {
+          throw new BadRequestException("当前借款余额已清零或已全部被在途报销冲账预留，无需退还");
+        }
+        if (amountCents > availableToRepay) {
+          throw new BadRequestException(
+            "退还金额超过当前可退余额（已扣除正在审批中的报销预留冲抵金额）"
+          );
+        }
+
+        const actorRoles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        const confirmedAt = new Date();
+        const repayment = await tx.employeeLoanRepayment.create({
+          data: {
+            loanAccountId: account.id,
+            amountCents,
+            repaidAt,
+            paymentMethod,
+            voucherFileId,
+            status: "confirmed",
+            recordedByUserId: actorUserId,
+            confirmedByUserId: actorUserId,
+            confirmedAt,
+            confirmationNote: note
+          }
+        });
+
+        const credited = await creditFundAccountForLoanRepayment(tx, {
+          claimId: claim.id,
+          claimCode: claim.code,
+          repaymentId: repayment.id,
+          projectId: claim.projectId,
+          accountScopeKey,
+          expectedRegistrationId,
+          amountCents,
+          repaidAt,
+          actorUserId,
+          actorRoles
+        });
+
+        await tx.employeeLoanRepayment.update({
+          where: { id: repayment.id },
+          data: {
+            fundingChannel: credited.fundingChannel,
+            fundAccountId: credited.accountId,
+            fundRegistrationId: credited.registrationId
+          }
+        });
+
+        const sequences = await tx.$queryRaw<Array<{ nextSequenceNo: bigint }>>(
+          Prisma.sql`SELECT COALESCE(MAX("sequenceNo"), 0) + 1 AS "nextSequenceNo" FROM "EmployeeProjectLoanEntry" WHERE "loanAccountId" = ${account.id}`
+        );
+        const entry = await tx.employeeProjectLoanEntry.create({
+          data: {
+            loanAccountId: account.id,
+            sequenceNo: sequences[0]!.nextSequenceNo,
+            entryType: "repayment",
+            amountCents,
+            balanceDeltaCents: -amountCents,
+            sourceRepaymentId: repayment.id,
+            fundingChannel: credited.fundingChannel,
+            fundAccountId: credited.accountId,
+            fundRegistrationId: credited.registrationId,
+            occurredAt: repaidAt,
+            createdByUserId: actorUserId,
+            note
+          }
+        });
+
+        const nextBalance = account.balanceAmountCents - amountCents;
+        await tx.employeeProjectLoanAccount.update({
+          where: { id: account.id },
+          data: {
+            repaidAmountCents: account.repaidAmountCents + amountCents,
+            balanceAmountCents: nextBalance
+          }
+        });
+
+        if (
+          claim.projectId &&
+          credited.fundingChannel === "company" &&
+          credited.companyEntityId &&
+          (await this.hasMatchingCompanyOperatingLoanDisbursement(
+            tx,
+            account.id,
+            claim.projectId,
+            credited.companyEntityId,
+            repaidAt
+          ))
+        ) {
+          await this.appendOperatingEmployeeLoanEntry(tx, claim.projectId, entry.id, actorUserId);
+        }
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.loan.repayment.record",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: {
+            repaymentId: repayment.id,
+            loanAccountId: account.id,
+            loanEntryId: entry.id,
+            amountCents: amountCents.toString(),
+            balanceAmountCents: nextBalance.toString(),
+            fundingChannel: credited.fundingChannel,
+            fundAccountId: credited.accountId,
+            fundAccountName: credited.accountName,
+            fundRegistrationId: credited.registrationId,
+            voucherFileId,
+            paymentMethod
+          }
+        });
+
+        return {
+          id: repayment.id,
+          loanAccountId: account.id,
+          loanEntryId: entry.id,
+          amountCents: moneyCentsToApi(amountCents),
+          balanceAmountCents: moneyCentsToApi(nextBalance),
+          fundingChannel: credited.fundingChannel,
+          fundAccountName: credited.accountName,
+          status: "confirmed"
+        };
+      }),
+      "暂支余款退回遇到并发变化，请刷新后重试"
+    );
+  }
+
+  async reverseEmployeeLoanRepayment(
+    claimId: string,
+    repaymentId: string,
+    actorUserId: string,
+    input: ReverseEmployeeLoanRepaymentDto
+  ) {
+    const reason = requiredText(input.reason, "冲销原因不能为空");
+    if (!this.auth || !input.confirmationPassword?.trim()) {
+      throw new BadRequestException("冲销余款退回记录需要当前登录密码确认");
+    }
+    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
+
+    return translateProjectOperatingSerializationConflict(
+      this.prisma.$transaction(async (tx) => {
+        const claim = await tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: { id: true, code: true, claimType: true, projectId: true, companyEntityId: true, applicantUserId: true }
+        });
+        if (!claim || claim.claimType !== "loan" || !claim.applicantUserId) {
+          throw new NotFoundException("暂支备用金申请不存在");
+        }
+        const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+        if (!roles.includes("finance_director")) {
+          throw new ForbiddenException("只有财务主管可以冲销已入账的余款退回记录");
+        }
+
+        const repaymentRows = await tx.$queryRaw<Array<{
+          id: string;
+          loanAccountId: string;
+          amountCents: bigint;
+          status: string;
+          fundingChannel: string | null;
+          fundAccountId: string | null;
+          fundRegistrationId: string | null;
+        }>>(Prisma.sql`SELECT "id", "loanAccountId", "amountCents", "status", "fundingChannel", "fundAccountId", "fundRegistrationId" FROM "EmployeeLoanRepayment" WHERE "id" = ${repaymentId} FOR UPDATE`);
+        const repayment = repaymentRows[0];
+        if (!repayment) throw new NotFoundException("余款退回记录不存在");
+        if (repayment.status !== "confirmed") {
+          throw new BadRequestException("仅已生效的余款退回记录可以冲销");
+        }
+
+        const accountRows = await tx.$queryRaw<Array<{
+          id: string;
+          userId: string;
+          projectId: string | null;
+          repaidAmountCents: bigint;
+          balanceAmountCents: bigint;
+        }>>(Prisma.sql`SELECT "id", "userId", "projectId", "repaidAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${repayment.loanAccountId} FOR UPDATE`);
+        const account = accountRows[0];
+        if (
+          !account ||
+          account.userId !== claim.applicantUserId ||
+          account.projectId !== claim.projectId ||
+          account.repaidAmountCents < repayment.amountCents
+        ) {
+          throw new ConflictException("余款退回记录与当前暂支账户不一致");
+        }
+
+        const originalEntry = await tx.employeeProjectLoanEntry.findFirst({
+          where: {
+            loanAccountId: account.id,
+            sourceRepaymentId: repayment.id,
+            entryType: "repayment"
+          },
+          select: { id: true, occurredAt: true }
+        });
+        if (!originalEntry) {
+          throw new ConflictException("原余款退回分录不存在，无法冲销");
+        }
+
+        const reversedFunding = repayment.fundAccountId
+          ? await debitFundAccountForLoanRepaymentReversal(tx, {
+              claimCode: claim.code,
+              repaymentId: repayment.id,
+              accountId: repayment.fundAccountId,
+              projectId: claim.projectId,
+              amountCents: repayment.amountCents,
+              reason,
+              actorUserId
+            })
+          : null;
+
+        const sequences = await tx.$queryRaw<Array<{ nextSequenceNo: bigint }>>(
+          Prisma.sql`SELECT COALESCE(MAX("sequenceNo"), 0) + 1 AS "nextSequenceNo" FROM "EmployeeProjectLoanEntry" WHERE "loanAccountId" = ${account.id}`
+        );
+        const reversalEntry = await tx.employeeProjectLoanEntry.create({
+          data: {
+            loanAccountId: account.id,
+            sequenceNo: sequences[0]!.nextSequenceNo,
+            entryType: "reversal",
+            amountCents: repayment.amountCents,
+            balanceDeltaCents: repayment.amountCents,
+            reversalOfEntryId: originalEntry.id,
+            fundingChannel: reversedFunding ? repayment.fundingChannel : null,
+            fundAccountId: reversedFunding ? repayment.fundAccountId : null,
+            fundRegistrationId: reversedFunding?.registrationId ?? null,
+            occurredAt: new Date(),
+            createdByUserId: actorUserId,
+            note: reason
+          }
+        });
+
+        await tx.employeeLoanRepayment.update({
+          where: { id: repayment.id },
+          data: {
+            status: "reversed",
+            reversedAt: new Date(),
+            reversedByUserId: actorUserId,
+            reversalReason: reason,
+            ...(reversedFunding ? { reversalFundRegistrationId: reversedFunding.registrationId } : {})
+          }
+        });
+
+        const nextBalance = account.balanceAmountCents + repayment.amountCents;
+        await tx.employeeProjectLoanAccount.update({
+          where: { id: account.id },
+          data: {
+            repaidAmountCents: account.repaidAmountCents - repayment.amountCents,
+            balanceAmountCents: nextBalance
+          }
+        });
+
+        if (claim.projectId) {
+          const originalOperatingFact = await tx.operatingFact.findUnique({
+            where: {
+              sourceType_sourceBusinessId: {
+                sourceType: EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE,
+                sourceBusinessId: originalEntry.id
+              }
+            },
+            select: { id: true }
+          });
+          if (originalOperatingFact) {
+            await this.appendOperatingEmployeeLoanEntry(
+              tx,
+              claim.projectId,
+              reversalEntry.id,
+              actorUserId
+            );
+          }
+        }
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "expense_claim.loan.repayment.reverse",
+          businessType: "expense_claim",
+          businessId: claim.id,
+          metadata: {
+            repaymentId: repayment.id,
+            reversalEntryId: reversalEntry.id,
+            amountCents: repayment.amountCents.toString(),
+            balanceAmountCents: nextBalance.toString(),
+            reversalFundRegistrationId: reversedFunding?.registrationId ?? null,
+            reason
+          }
+        });
+
+        return {
+          id: repayment.id,
+          reversalEntryId: reversalEntry.id,
+          status: "reversed",
+          balanceAmountCents: moneyCentsToApi(nextBalance)
+        };
+      }),
+      "暂支退回冲销遇到并发变化，请刷新后重试"
+    );
+  }
+
+  private async isActiveProjectParticipatingCompany(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    companyEntityId: string,
+    occurredAt: Date
+  ): Promise<boolean> {
+    const day = dateOnly(chinaDateOnly(occurredAt), "业务日期");
+    const row = await tx.projectParticipatingCompany.findFirst({
+      where: {
+        projectId,
+        companyEntityId,
+        effectiveFrom: { lte: day },
+        OR: [{ endedAt: null }, { endedAt: { gt: day } }]
+      },
+      select: { id: true }
+    });
+    return Boolean(row);
+  }
+
+  private async hasMatchingCompanyOperatingLoanDisbursement(
+    tx: Prisma.TransactionClient,
+    loanAccountId: string,
+    projectId: string,
+    companyEntityId: string,
+    occurredAt: Date
+  ): Promise<boolean> {
+    if (!(await this.isActiveProjectParticipatingCompany(tx, projectId, companyEntityId, occurredAt))) {
+      return false;
+    }
+    const existing = await tx.employeeProjectLoanEntry.findFirst({
+      where: {
+        loanAccountId,
+        entryType: "disbursement",
+        fundingChannel: "company"
+      },
+      select: { fundAccountId: true }
+    });
+    if (!existing?.fundAccountId) return false;
+    const account = await tx.registeredFundAccount.findUnique({
+      where: { id: existing.fundAccountId },
+      select: { companyEntityId: true }
+    });
+    return account?.companyEntityId === companyEntityId;
+  }
+
   private async prepareExpenseLines(
     tx: Prisma.TransactionClient, expenseClaimId: string, companyId: string | null, lines: ExpenseClaimLineDto[], advanceCategory?: string,
     exactAmounts?: ReturnType<typeof exactReimbursementAmounts>["lineAmounts"]
@@ -2402,7 +3453,7 @@ export class ExpenseClaimService {
       generalProcurementRequestKey: input.generalProcurementRequestKey,
       actualPurchaseBatchId: batch.id,
       projectId: input.projectId?.trim() || undefined,
-      companyEntityId: input.companyEntityId,
+      companyEntityId: requiredText(input.companyEntityId, "使用单位不能为空"),
       applicantUserId: input.applicantUserId?.trim(),
       actorUserId
     }, batch, categoryLabel);
@@ -2526,26 +3577,63 @@ export class ExpenseClaimService {
     claim: { id: string; claimType: string; projectId: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint },
     actorUserId: string
   ) {
-    if (claim.claimType !== "reimbursement" || !claim.projectId || !claim.applicantUserId) return { amountCents: 0n };
-    const scopeKey = `project:${claim.projectId}`;
-    const accounts = await tx.$queryRaw<Array<{ id: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" = ${scopeKey} FOR UPDATE`);
-    const account = accounts[0];
-    if (!account) return { amountCents: 0n };
-    const entries = await tx.employeeProjectLoanEntry.findMany({ where: { loanAccountId: account.id, entryType: "disbursement" }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }], select: { id: true, amountCents: true } });
-    const existing = await tx.expenseLoanOffsetReservation.findMany({ where: { loanAccountId: account.id, status: { in: ["reserved", "posted"] } }, select: { loanEntryId: true, amountCents: true } });
-    const used = new Map<string, bigint>();
-    for (const reservation of existing) {
-      if (reservation.loanEntryId) used.set(reservation.loanEntryId, (used.get(reservation.loanEntryId) ?? 0n) + reservation.amountCents);
-    }
+    if (claim.claimType !== "reimbursement" || !claim.applicantUserId) return { amountCents: 0n };
+    const scopeKeys = claim.projectId
+      ? [`project:${claim.projectId}`]
+      : ["general", ...(claim.companyEntityId ? [`company:${claim.companyEntityId}`] : [])];
+    const accounts = await tx.$queryRaw<Array<{ id: string; scopeKey: string; balanceAmountCents: bigint; reservedOffsetAmountCents: bigint }>>(Prisma.sql`SELECT "id", "scopeKey", "balanceAmountCents", "reservedOffsetAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${claim.applicantUserId} AND "scopeKey" IN (${Prisma.join(scopeKeys)}) ORDER BY CASE WHEN "scopeKey" = 'general' THEN 0 ELSE 1 END, "id" ASC FOR UPDATE`);
+    if (!accounts.length) return { amountCents: 0n };
+
     let remaining = claim.requestedAmountCents;
     const reservations: Array<{ expenseClaimId: string; loanAccountId: string; loanEntryId: string; amountCents: bigint; status: string; sequenceNo: number }> = [];
-    for (const entry of entries) {
-      const available = entry.amountCents - (used.get(entry.id) ?? 0n);
-      if (available <= 0n || remaining <= 0n) continue;
-      const amountCents = available < remaining ? available : remaining;
-      reservations.push({ expenseClaimId: claim.id, loanAccountId: account.id, loanEntryId: entry.id, amountCents, status: "reserved", sequenceNo: reservations.length + 1 });
-      remaining -= amountCents;
+    const reservedByAccount = new Map<string, bigint>();
+
+    for (const account of accounts) {
+      if (remaining <= 0n) break;
+      if (typeof account?.balanceAmountCents !== "bigint" || typeof account?.reservedOffsetAmountCents !== "bigint") {
+        continue;
+      }
+      const availableBalance = account.balanceAmountCents - account.reservedOffsetAmountCents;
+      if (availableBalance <= 0n) continue;
+      let accountRemaining = remaining < availableBalance ? remaining : availableBalance;
+      const entries = (await tx.employeeProjectLoanEntry.findMany({
+        where: { loanAccountId: account.id, entryType: "disbursement" },
+        orderBy: [{ occurredAt: "asc" }, { id: "asc" }],
+        select: { id: true, amountCents: true }
+      })) ?? [];
+      const existing = await tx.expenseLoanOffsetReservation.findMany({
+        where: { loanAccountId: account.id, status: { in: ["reserved", "posted"] } },
+        select: { loanEntryId: true, amountCents: true }
+      });
+      const used = new Map<string, bigint>();
+      for (const reservation of existing) {
+        if (reservation.loanEntryId) {
+          used.set(reservation.loanEntryId, (used.get(reservation.loanEntryId) ?? 0n) + reservation.amountCents);
+        }
+      }
+      let accountReserved = 0n;
+      for (const entry of entries) {
+        if (accountRemaining <= 0n) break;
+        const entryAvailable = entry.amountCents - (used.get(entry.id) ?? 0n);
+        if (entryAvailable <= 0n) continue;
+        const amountCents = entryAvailable < accountRemaining ? entryAvailable : accountRemaining;
+        reservations.push({
+          expenseClaimId: claim.id,
+          loanAccountId: account.id,
+          loanEntryId: entry.id,
+          amountCents,
+          status: "reserved",
+          sequenceNo: reservations.length + 1
+        });
+        accountRemaining -= amountCents;
+        remaining -= amountCents;
+        accountReserved += amountCents;
+      }
+      if (accountReserved > 0n) {
+        reservedByAccount.set(account.id, accountReserved);
+      }
     }
+
     const amountCents = claim.requestedAmountCents - remaining;
     if (!reservations.length) return { amountCents: 0n };
     const historic = await tx.expenseLoanOffsetReservation.aggregate({
@@ -2555,8 +3643,25 @@ export class ExpenseClaimService {
     await tx.expenseLoanOffsetReservation.createMany({
       data: reservations.map(reservation => ({ ...reservation, sequenceNo: previousSequence + reservation.sequenceNo }))
     });
-    await tx.employeeProjectLoanAccount.update({ where: { id: account.id }, data: { reservedOffsetAmountCents: account.reservedOffsetAmountCents + amountCents } });
-    await this.audit.record(tx, { actorUserId, action: "expense_claim.loan_offset.reserve", businessType: "expense_claim", businessId: claim.id, metadata: { loanAccountId: account.id, amountCents: amountCents.toString(), allocationCount: reservations.length } });
+    for (const account of accounts) {
+      const add = reservedByAccount.get(account.id);
+      if (!add) continue;
+      await tx.employeeProjectLoanAccount.update({
+        where: { id: account.id },
+        data: { reservedOffsetAmountCents: account.reservedOffsetAmountCents + add }
+      });
+    }
+    await this.audit.record(tx, {
+      actorUserId,
+      action: "expense_claim.loan_offset.reserve",
+      businessType: "expense_claim",
+      businessId: claim.id,
+      metadata: {
+        loanAccountIds: [...reservedByAccount.keys()],
+        amountCents: amountCents.toString(),
+        allocationCount: reservations.length
+      }
+    });
     return { amountCents };
   }
 
@@ -2632,11 +3737,11 @@ export class ExpenseClaimService {
     claim: { id: string; claimType: string; projectId: string | null; applicantUserId: string | null; loanOffsetAmountCents: bigint },
     actorUserId: string
   ) {
-    const reservations = await tx.expenseLoanOffsetReservation.findMany({ where: { expenseClaimId: claim.id, status: "reserved" }, orderBy: { sequenceNo: "asc" }, select: { id: true, loanAccountId: true, amountCents: true } });
+    const reservations = await tx.expenseLoanOffsetReservation.findMany({ where: { expenseClaimId: claim.id, status: "reserved" }, orderBy: { sequenceNo: "asc" }, select: { id: true, loanAccountId: true, loanEntryId: true, amountCents: true } });
     if (!reservations.length) return 0n;
     const byAccount = groupReservationAmounts(reservations);
     for (const [loanAccountId, amountCents] of byAccount) {
-      const accounts = await tx.$queryRaw<Array<{ id: string; offsetAmountCents: bigint; reservedOffsetAmountCents: bigint; balanceAmountCents: bigint }>>(Prisma.sql`SELECT "id", "offsetAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${loanAccountId} FOR UPDATE`);
+      const accounts = await tx.$queryRaw<Array<{ id: string; companyEntityId: string | null; offsetAmountCents: bigint; reservedOffsetAmountCents: bigint; balanceAmountCents: bigint }>>(Prisma.sql`SELECT "id", "companyEntityId", "offsetAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${loanAccountId} FOR UPDATE`);
       const account = accounts[0];
       if (!account || account.reservedOffsetAmountCents < amountCents || account.balanceAmountCents < amountCents) throw new BadRequestException("借款冲销预留状态异常，暂不能入账");
       const sequences = await tx.$queryRaw<Array<{ nextSequenceNo: bigint }>>(Prisma.sql`SELECT COALESCE(MAX("sequenceNo"), 0) + 1 AS "nextSequenceNo" FROM "EmployeeProjectLoanEntry" WHERE "loanAccountId" = ${account.id}`);
@@ -2687,7 +3792,7 @@ export class ExpenseClaimService {
     });
     if (instance?.applicantUserId !== actorUserId) return;
     const claim = await this.prisma.expenseClaim.findUnique({ where: { id: claimId }, select: { status: true, projectId: true, claimType: true } });
-    if (claim?.status !== "approval_pending" || claim.claimType === "loan") return;
+    if (claim?.status !== "approval_pending") return;
     const nodeIndex = resolveExpenseReviewNodeIndex(instance, input);
     const nodes = instance.frozenNodes as unknown as ExpenseClaimApprovalNode[];
     const node = nodes[nodeIndex];
@@ -2801,6 +3906,7 @@ type ExpenseLedgerRow = {
   claimType: string;
   claimTypeLabel: string;
   categoryLabel: string;
+  loanFundingChannel?: string | null;
   status: string;
   statusLabel: string;
   latestRejection: LatestApprovalRejection | null;
@@ -2889,9 +3995,21 @@ function positiveInteger(value: unknown, fallback: number) {
   return Number.isFinite(parsed) ? Math.max(1, Math.trunc(parsed)) : fallback;
 }
 
+function expenseClaimCompanyDisplay(
+  companyEntityNameSnapshot: string | null,
+  claimType: string,
+  loanFundingChannel?: string | null
+): string {
+  if (companyEntityNameSnapshot?.trim()) return companyEntityNameSnapshot;
+  if (claimType === "loan") {
+    return loanFundingChannel === "public_cash" ? "公共现金（现金放款）" : "公司账户（财务放款）";
+  }
+  return "";
+}
+
 function expenseClaimTypeLabel(value: string): string {
   return value === "loan"
-    ? "借款申请"
+    ? "暂支备用金"
     : value === "incidental_expense"
       ? "零星费用付款"
       : "费用报销";
@@ -2921,8 +4039,16 @@ const INCIDENTAL_EXPENSE_CATEGORY_LABELS: Record<string, string> = {
 function expenseCategoryLabel(
   claimType: string,
   incidentalExpenseCategory: string | null,
-  lineCategory: string | null
+  lineCategory: string | null,
+  loanFundingChannel?: string | null
 ): string {
+  if (claimType === "loan") {
+    return loanFundingChannel === "public_cash"
+      ? "现金放款"
+      : loanFundingChannel === "company"
+        ? "公司放款"
+        : "暂支备用金";
+  }
   if (claimType === "incidental_expense") {
     return incidentalExpenseCategory
       ? INCIDENTAL_EXPENSE_CATEGORY_LABELS[incidentalExpenseCategory] ?? "待确认类别"
@@ -2934,12 +4060,15 @@ function expenseCategoryLabel(
 function expenseCurrentNodeLabel(
   status: string,
   hasRejection: boolean,
-  activeNodeName?: string
+  activeNodeName?: string,
+  loanFundingChannel?: string | null
 ): string {
   if (status === "approval_pending") return activeNodeName ?? "审批中";
   if (status === "draft") return hasRejection ? "已退回修改" : "草稿填写";
   if (status === "approved_pending_payment" || status === "partially_paid") return "待公司付款";
-  if (status === "approved_pending_disbursement" || status === "partially_disbursed") return "待放款";
+  if (status === "approved_pending_disbursement" || status === "partially_disbursed") {
+    return loanFundingChannel === "public_cash" ? "待现金放款" : "待公司放款";
+  }
   if (status === "disbursed" || status === "offset_completed") return "已办结";
   if (status === "rejected") return "已驳回";
   return "—";
@@ -2948,11 +4077,15 @@ function expenseCurrentNodeLabel(
 function expensePendingOwnerLabel(
   status: string,
   applicantName: string,
-  pendingApproverNames?: string
+  pendingApproverNames?: string,
+  loanFundingChannel?: string | null
 ): string {
   if (status === "approval_pending") return pendingApproverNames ?? "审批人";
   if (status === "draft") return applicantName || "申请人";
-  if (["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(status)) {
+  if (status === "approved_pending_disbursement" || status === "partially_disbursed") {
+    return loanFundingChannel === "public_cash" ? "综合部主管" : "财务";
+  }
+  if (status === "approved_pending_payment" || status === "partially_paid") {
     return "财务";
   }
   return "—";

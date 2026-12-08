@@ -952,9 +952,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       });
       return isRetiredProjectEmployeeLoan(expense);
     }
-    if (instance.businessType !== "expense_claim") return false;
-    const claim = await client.expenseClaim.findUnique({ where: { id: instance.businessId }, select: { claimType: true } });
-    return claim?.claimType === "loan";
+    return false;
   }
 
   private async retiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
@@ -2507,6 +2505,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         companyPayableAmountCents: true,
         paymentMethod: true,
         payeeNameSnapshot: true,
+        loanFundingChannel: true,
         loanExpectedClearanceAt: true
       }
     });
@@ -2559,6 +2558,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       companyPayableAmountCents: dbMoneyToBigInt(claim.companyPayableAmountCents, "费用公司支付金额"),
       paymentMethod: claim.paymentMethod,
       payeeName: claim.payeeNameSnapshot,
+      loanFundingChannel: claim.loanFundingChannel ?? null,
       loanExpectedClearanceAt: claim.loanExpectedClearanceAt,
       lines: lines.map((line) => ({
         ...line,
@@ -2896,12 +2896,23 @@ export class ApprovalFormService implements OnModuleDestroy {
 
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       const contractAdvance = payment.sourceType === "contract_advance";
-      const [submittedAgreement] = (textAgreement || contractAdvance) && typeof prisma.$queryRaw === "function"
-        ? await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+      let submittedAgreement: { submittedText: string | null; currentText?: string | null } | undefined;
+      if (textAgreement && typeof prisma.$queryRaw === "function") {
+        [submittedAgreement] = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+          SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
+            ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+        `;
+      } else if (contractAdvance && typeof prisma.$queryRaw === "function") {
+        const [routine] = await prisma.$queryRaw<Array<{ installed: boolean }>>`
+          SELECT pg_catalog.to_regprocedure('public.jg_read_payment_contract_agreement_detail_v1(text,text,text)') IS NOT NULL AS installed
+        `;
+        if (routine?.installed) {
+          [submittedAgreement] = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
             SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
               ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-          `
-        : [];
+          `;
+        }
+      }
       if (textAgreement && !submittedAgreement?.submittedText) {
         throw new BadRequestException("付款申请缺少提交时的合同付款约定，暂不能下载审批单");
       }

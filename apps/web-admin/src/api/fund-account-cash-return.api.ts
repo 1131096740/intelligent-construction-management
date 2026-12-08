@@ -4,6 +4,7 @@ import { formatApiErrorMessage } from "./error-message";
 export type ProjectCashReturnSourceKind = "inside_contract" | "outside_contract" | "other";
 
 export interface ProjectCashReturnOptions {
+  canRegister: boolean;
   project: { id: string; code: string; name: string };
   publicCash: {
     accountId: string | null;

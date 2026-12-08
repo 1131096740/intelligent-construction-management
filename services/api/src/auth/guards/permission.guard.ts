@@ -572,6 +572,30 @@ export class PermissionGuard implements CanActivate {
     )) {
       return "expense_claim.public_cash_payment.execute";
     }
+    if (
+      (declaredAction === "expense_claim.payment.execute" &&
+        (handler === "dutySmsStatus" || handler === "retryDutySms")) ||
+      (declaredAction === "expense_claim.disburse" &&
+        handler === "generateLoanFinalDisbursementPdf")
+    ) {
+      const claimId = request.params?.claimId;
+      if (typeof claimId === "string" && claimId.trim()) {
+        const claim = await this.prisma.expenseClaim.findUnique({
+          where: { id: claimId.trim() },
+          select: { claimType: true, loanFundingChannel: true }
+        });
+        if (claim?.claimType === "loan" && claim.loanFundingChannel === "public_cash") {
+          return "expense_claim.public_cash_disburse";
+        }
+      }
+    }
+    if (declaredAction === "expense_claim.disburse" && (
+      (handler === "recordLoanDisbursement" && funding !== null && typeof funding === "object" &&
+        "scopeKey" in funding && funding.scopeKey === "public_cash") ||
+      (handler === "uploadDisbursementVoucherFile" && request.query?.scopeKey === "public_cash")
+    )) {
+      return "expense_claim.public_cash_disburse";
+    }
 
     const eventId = request.params?.eventId;
     if (

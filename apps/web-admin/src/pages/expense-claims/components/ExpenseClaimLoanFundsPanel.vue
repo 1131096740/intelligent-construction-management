@@ -1,0 +1,1052 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import type { UploadFile } from "tdesign-vue-next";
+import { formatUnknownApiError } from "../../../api/error-message";
+import { fetchFundAccounts, type FundAccount } from "../../../api/fund-account.api";
+import {
+  adjustExpenseClaimLoanFundingChannel,
+  fetchExpenseClaimActionCapability,
+  fetchExpenseClaimRepaymentActionCapability,
+  generateExpenseClaimLoanFinalDisbursementPdf,
+  recordExpenseClaimLoanDisbursement,
+  recordExpenseClaimLoanRepayment,
+  reverseExpenseClaimLoanRepayment,
+  uploadExpenseClaimDisbursementVoucherFile,
+  uploadExpenseClaimRepaymentVoucherFile,
+  type ExpenseClaimDetailReadModel
+} from "../../../api/expense-claim.api";
+import { formatBeijingDateTime } from "../../../lib/date-display";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+
+const props = defineProps<{
+  detail: ExpenseClaimDetailReadModel;
+  mode?: "actions" | "ledger";
+}>();
+
+const emit = defineEmits<{
+  updated: [];
+}>();
+
+const error = ref("");
+const accounts = ref<FundAccount[]>([]);
+const accountsLoading = ref(false);
+const accountsError = ref("");
+
+// 1. 留痕改换放款渠道
+const channelDialogVisible = ref(false);
+const channelSubmitting = ref(false);
+const channelForm = ref<{ fundingChannel: "public_cash" | "company"; reason: string }>({
+  fundingChannel: "company",
+  reason: ""
+});
+
+// 2. 暂支放款
+const disburseDialogVisible = ref(false);
+const disburseSubmitting = ref(false);
+const disburseForm = ref({
+  scopeKey: "",
+  amountYuan: "",
+  paidAt: chinaDateOnly(new Date()),
+  paymentMethod: "银行转账",
+  note: "",
+  confirmationPassword: ""
+});
+const disburseAllocations = ref<Record<string, string>>({});
+const disburseVoucherFiles = ref<UploadFile[]>([]);
+
+// 3. 一步登记余款退回
+const repayDialogVisible = ref(false);
+const repaySubmitting = ref(false);
+const repayForm = ref({
+  accountScopeKey: "",
+  amountYuan: "",
+  repaidAt: chinaDateOnly(new Date()),
+  paymentMethod: "银行转账",
+  note: "",
+  confirmationPassword: ""
+});
+const repayVoucherFiles = ref<UploadFile[]>([]);
+
+// 4. 财务主管冲销退回记录
+const reverseDialogVisible = ref(false);
+const reverseSubmitting = ref(false);
+const reverseTarget = ref<ExpenseClaimDetailReadModel["loanRepayments"][number] | null>(null);
+const reverseForm = ref({ reason: "", confirmationPassword: "" });
+
+// 5. 生成放款归档 PDF
+const pdfGenerating = ref(false);
+
+const effectiveChannel = computed<"public_cash" | "company">(() =>
+  props.detail.loanFundingChannel === "public_cash" ? "public_cash" : "company"
+);
+const canDisburse = computed(() =>
+  Boolean(
+    props.detail.fundsPermissions?.canRecordLoanDisbursement ||
+      props.detail.fundsPermissions?.canRecordLoanPublicCashDisbursement
+  )
+);
+const canRepay = computed(() =>
+  Boolean(
+    props.detail.fundsPermissions?.canRecordLoanRepayment ||
+      props.detail.fundsPermissions?.canRecordLoanPublicCashRepayment
+  )
+);
+const remainingDisburseCents = computed(() => {
+  const remaining = BigInt(props.detail.requestedAmountCents) - BigInt(props.detail.fundedAmountCents);
+  return remaining > 0n ? remaining.toString() : "0";
+});
+const availableRepayCents = computed(() => {
+  if (props.detail.loanAccount?.availableToRepayCents !== undefined) {
+    return props.detail.loanAccount.availableToRepayCents;
+  }
+  if (!props.detail.loanAccount) return "0";
+  const available =
+    BigInt(props.detail.loanAccount.balanceAmountCents) -
+    BigInt(props.detail.loanAccount.reservedOffsetAmountCents);
+  return available > 0n ? available.toString() : "0";
+});
+
+function formatMoney(cents: string) {
+  return `¥${centsTextToYuanText(cents)}`;
+}
+
+function formatDate(value: string | null | undefined) {
+  return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录";
+}
+
+function eligibleLoanDisbursementSources(account: FundAccount) {
+  return account.sources.filter((source) => {
+    if (!source.id || !source.amountYuan) return false;
+    const normalized = normalizeBusinessAmount(source.amountYuan);
+    if (!normalized || BigInt(normalized.replace(".", "")) <= 0n) return false;
+    if (props.detail.projectId) {
+      return (
+        (source.projectStatus === "project" && source.projectId === props.detail.projectId) ||
+        source.projectStatus === "pending" ||
+        source.projectStatus === "company_daily"
+      );
+    }
+    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+  });
+}
+
+function sourceDisplayLabel(source: FundAccount["sources"][number]) {
+  const scopeLabel =
+    source.projectStatus === "project"
+      ? "本项目专款"
+      : source.projectStatus === "company_daily"
+        ? "公司日常资金"
+        : "统筹/待归属资金";
+  return `${source.sourceName || "已登记来源"}（${scopeLabel} · 可用 ¥${source.amountYuan}）`;
+}
+
+const eligibleDisburseAccounts = computed(() =>
+  accounts.value.filter((account) => {
+    const channelMatch =
+      effectiveChannel.value === "public_cash"
+        ? account.kind === "public_cash"
+        : account.kind === "company" && Boolean(account.companyEntityId);
+    return (
+      channelMatch &&
+      account.active &&
+      Boolean(account.currentRegistrationId) &&
+      account.balanceYuan !== null &&
+      Boolean(account.asOfDate) &&
+      account.asOfDate!.slice(0, 10) < disburseForm.value.paidAt &&
+      eligibleLoanDisbursementSources(account).length > 0
+    );
+  })
+);
+
+const selectedDisburseAccount = computed(() =>
+  eligibleDisburseAccounts.value.find((account) => account.scopeKey === disburseForm.value.scopeKey) ?? null
+);
+const selectedDisburseSources = computed(() =>
+  selectedDisburseAccount.value ? eligibleLoanDisbursementSources(selectedDisburseAccount.value) : []
+);
+
+const eligibleRepayAccounts = computed(() =>
+  accounts.value.filter((account) => {
+    const allowed =
+      account.kind === "public_cash"
+        ? Boolean(props.detail.fundsPermissions?.canRecordLoanPublicCashRepayment)
+        : account.kind === "company" &&
+          Boolean(account.companyEntityId) &&
+          Boolean(props.detail.fundsPermissions?.canRecordLoanRepayment);
+    return (
+      allowed &&
+      account.active &&
+      Boolean(account.currentRegistrationId) &&
+      account.balanceYuan !== null &&
+      Boolean(account.asOfDate) &&
+      account.asOfDate!.slice(0, 10) < repayForm.value.repaidAt
+    );
+  })
+);
+
+const selectedRepayAccount = computed(() =>
+  eligibleRepayAccounts.value.find((account) => account.scopeKey === repayForm.value.accountScopeKey) ?? null
+);
+
+watch(
+  () => disburseForm.value.scopeKey,
+  () => {
+    disburseAllocations.value = {};
+    autoFillSingleSource();
+  }
+);
+
+watch(
+  () => disburseForm.value.amountYuan,
+  () => {
+    if (selectedDisburseSources.value.length === 1) {
+      autoFillSingleSource();
+    }
+  }
+);
+
+watch(
+  () => repayForm.value.accountScopeKey,
+  (scopeKey) => {
+    if (scopeKey === "public_cash") {
+      repayForm.value.paymentMethod = "现金";
+    } else if (scopeKey.startsWith("company:") && repayForm.value.paymentMethod === "现金") {
+      repayForm.value.paymentMethod = "银行转账";
+    }
+  }
+);
+
+function autoFillSingleSource() {
+  const sources = selectedDisburseSources.value;
+  if (sources.length === 1 && sources[0]?.id && disburseForm.value.amountYuan.trim()) {
+    disburseAllocations.value = { [sources[0].id]: disburseForm.value.amountYuan.trim() };
+  }
+}
+
+async function loadAccounts() {
+  accountsLoading.value = true;
+  accountsError.value = "";
+  try {
+    const res = await fetchFundAccounts(() => true);
+    accounts.value = res.accounts;
+  } catch (cause) {
+    accountsError.value = formatUnknownApiError(cause, "读取资金账户失败，请刷新重试");
+  } finally {
+    accountsLoading.value = false;
+  }
+}
+
+function openChannelDialog() {
+  error.value = "";
+  channelForm.value = {
+    fundingChannel: effectiveChannel.value === "public_cash" ? "company" : "public_cash",
+    reason: ""
+  };
+  channelDialogVisible.value = true;
+}
+
+async function adjustLoanFundingChannelWithCapability(
+  claimId: string,
+  body: Parameters<typeof adjustExpenseClaimLoanFundingChannel>[1]
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("adjust_expense_claim_loan_funding_channel");
+  if (!operationAllowed) throw new Error("当前暂支单不能改换放款渠道，请刷新后核对");
+  return adjustExpenseClaimLoanFundingChannel(claimId, body);
+}
+
+async function uploadLoanDisbursementVoucherWithCapability(
+  claimId: string,
+  file: File,
+  scopeKey?: string
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId, { scopeKey });
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_expense_claim_loan_disbursement");
+  if (!operationAllowed) throw new Error("当前暂支单放款状态或权限已变化，请刷新后核对");
+  return uploadExpenseClaimDisbursementVoucherFile(claimId, file, file.name, undefined, scopeKey);
+}
+
+async function recordLoanDisbursementWithCapability(
+  claimId: string,
+  body: Parameters<typeof recordExpenseClaimLoanDisbursement>[1]
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId, body.registeredFunding);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_expense_claim_loan_disbursement");
+  if (!operationAllowed) throw new Error("当前暂支单放款状态或权限已变化，请刷新后核对");
+  return recordExpenseClaimLoanDisbursement(claimId, body);
+}
+
+async function uploadLoanRepaymentVoucherWithCapability(
+  claimId: string,
+  file: File,
+  scopeKey?: string
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId, { scopeKey });
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_expense_claim_loan_repayment");
+  if (!operationAllowed) throw new Error("当前借款余额或收款权限已变化，请刷新后核对");
+  return uploadExpenseClaimRepaymentVoucherFile(claimId, file, file.name, undefined, scopeKey);
+}
+
+async function recordLoanRepaymentWithCapability(
+  claimId: string,
+  body: Parameters<typeof recordExpenseClaimLoanRepayment>[1]
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId, { scopeKey: body.accountScopeKey });
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_expense_claim_loan_repayment");
+  if (!operationAllowed) throw new Error("当前借款余额或收款权限已变化，请刷新后核对");
+  return recordExpenseClaimLoanRepayment(claimId, body);
+}
+
+async function reverseLoanRepaymentWithCapability(
+  claimId: string,
+  repaymentId: string,
+  body: Parameters<typeof reverseExpenseClaimLoanRepayment>[2]
+) {
+  const capability = await fetchExpenseClaimRepaymentActionCapability(claimId, repaymentId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("退还记录所属单据已变化，请刷新后重试");
+  const matchesRequestedRepayment = capability.repaymentId === repaymentId;
+  if (!matchesRequestedRepayment) throw new Error("退还记录已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("reverse_expense_claim_loan_repayment");
+  if (!operationAllowed) throw new Error("当前退还记录不能冲销，请刷新后核对");
+  return reverseExpenseClaimLoanRepayment(claimId, repaymentId, body);
+}
+
+async function generateLoanFinalDisbursementPdfWithCapability(claimId: string) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("暂支申请已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("generate_expense_claim_loan_final_disbursement_pdf");
+  if (!operationAllowed) throw new Error("当前暂支单不能生成放款归档 PDF，请刷新后核对");
+  return generateExpenseClaimLoanFinalDisbursementPdf(claimId);
+}
+
+async function submitChannelAdjustment() {
+  if (channelSubmitting.value) return;
+  if (!channelForm.value.reason.trim()) {
+    error.value = "请填写改换放款渠道的原因";
+    return;
+  }
+  channelSubmitting.value = true;
+  error.value = "";
+  try {
+    await adjustLoanFundingChannelWithCapability(props.detail.id, {
+      fundingChannel: channelForm.value.fundingChannel,
+      reason: channelForm.value.reason.trim()
+    });
+    channelDialogVisible.value = false;
+    emit("updated");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "改换放款渠道失败");
+  } finally {
+    channelSubmitting.value = false;
+  }
+}
+
+async function openDisburseDialog() {
+  error.value = "";
+  const remainingYuan = centsTextToYuanText(remainingDisburseCents.value).replaceAll(",", "");
+  disburseForm.value = {
+    scopeKey: effectiveChannel.value === "public_cash" ? "public_cash" : "",
+    amountYuan: remainingDisburseCents.value === "0" ? "" : remainingYuan,
+    paidAt: chinaDateOnly(new Date()),
+    paymentMethod: effectiveChannel.value === "public_cash" ? "现金" : "银行转账",
+    note: "",
+    confirmationPassword: ""
+  };
+  disburseAllocations.value = {};
+  disburseVoucherFiles.value = [];
+  disburseDialogVisible.value = true;
+  await loadAccounts();
+  if (eligibleDisburseAccounts.value.length === 1) {
+    disburseForm.value.scopeKey = eligibleDisburseAccounts.value[0]!.scopeKey;
+    autoFillSingleSource();
+  }
+}
+
+async function submitDisbursement() {
+  if (disburseSubmitting.value) return;
+  error.value = "";
+  try {
+    if (!disburseForm.value.amountYuan.trim()) throw new Error("请填写本次放款金额（元）");
+    const amountCents = yuanTextToCentsText(disburseForm.value.amountYuan.trim());
+    if (BigInt(amountCents) <= 0n) throw new Error("放款金额必须大于 0");
+    if (!disburseForm.value.paidAt) throw new Error("请选择放款日期");
+    if (!disburseForm.value.paymentMethod.trim()) throw new Error("请填写放款方式");
+    if (!disburseForm.value.confirmationPassword) throw new Error("请输入当前登录密码完成二次确认");
+    const account = selectedDisburseAccount.value;
+    if (!account?.currentRegistrationId) throw new Error("请选择可用的放款资金账户");
+    const voucher = disburseVoucherFiles.value
+      .map((file) => file.raw)
+      .find((file): file is File => file instanceof File);
+    if (!voucher) throw new Error("请上传本次放款凭证");
+
+    const sourceAllocations = selectedDisburseSources.value.flatMap((source) => {
+      const yuan = (disburseAllocations.value[source.id!] ?? "").trim();
+      if (!yuan) return [];
+      const cents = yuanTextToCentsText(yuan);
+      if (BigInt(cents) <= 0n) return [];
+      return [{ sourceBatchId: source.id!, amountCents: cents }];
+    });
+    const allocatedTotal = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+    if (!sourceAllocations.length || allocatedTotal !== BigInt(amountCents)) {
+      throw new Error("请填写资金来源分摊，且合计必须等于本次放款金额");
+    }
+
+    disburseSubmitting.value = true;
+    const scopeParam = account.kind === "public_cash" ? "public_cash" : undefined;
+    const uploaded = await uploadLoanDisbursementVoucherWithCapability(
+      props.detail.id,
+      voucher,
+      scopeParam
+    );
+    await recordLoanDisbursementWithCapability(props.detail.id, {
+      amountCents,
+      paidAt: disburseForm.value.paidAt,
+      paymentMethod: disburseForm.value.paymentMethod.trim(),
+      voucherFileId: uploaded.id,
+      confirmationPassword: disburseForm.value.confirmationPassword,
+      ...(disburseForm.value.note.trim() ? { note: disburseForm.value.note.trim() } : {}),
+      registeredFunding: {
+        scopeKey: account.scopeKey,
+        expectedRegistrationId: account.currentRegistrationId,
+        sourceAllocations
+      }
+    });
+    disburseDialogVisible.value = false;
+    emit("updated");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "登记暂支放款失败");
+  } finally {
+    disburseSubmitting.value = false;
+  }
+}
+
+async function openRepayDialog() {
+  error.value = "";
+  const availableYuan = centsTextToYuanText(availableRepayCents.value).replaceAll(",", "");
+  repayForm.value = {
+    accountScopeKey: "",
+    amountYuan: availableRepayCents.value === "0" ? "" : availableYuan,
+    repaidAt: chinaDateOnly(new Date()),
+    paymentMethod: props.detail.fundsPermissions?.canRecordLoanPublicCashRepayment && !props.detail.fundsPermissions?.canRecordLoanRepayment ? "现金" : "银行转账",
+    note: "",
+    confirmationPassword: ""
+  };
+  repayVoucherFiles.value = [];
+  repayDialogVisible.value = true;
+  await loadAccounts();
+  if (eligibleRepayAccounts.value.length === 1) {
+    repayForm.value.accountScopeKey = eligibleRepayAccounts.value[0]!.scopeKey;
+  }
+}
+
+async function submitRepayment() {
+  if (repaySubmitting.value) return;
+  error.value = "";
+  try {
+    if (!repayForm.value.amountYuan.trim()) throw new Error("请填写退还金额（元）");
+    const amountCents = yuanTextToCentsText(repayForm.value.amountYuan.trim());
+    if (BigInt(amountCents) <= 0n) throw new Error("退还金额必须大于 0");
+    if (!repayForm.value.repaidAt) throw new Error("请选择退还日期");
+    if (!repayForm.value.paymentMethod.trim()) throw new Error("请填写退还方式");
+    if (!repayForm.value.confirmationPassword) throw new Error("请输入当前登录密码完成二次确认");
+    const account = selectedRepayAccount.value;
+    if (!account?.currentRegistrationId) throw new Error("请选择实际收款的资金账户");
+    const voucher = repayVoucherFiles.value
+      .map((file) => file.raw)
+      .find((file): file is File => file instanceof File);
+    if (!voucher) throw new Error("请上传收款凭据或转账回单");
+
+    repaySubmitting.value = true;
+    const scopeParam = account.kind === "public_cash" ? "public_cash" : undefined;
+    const uploaded = await uploadLoanRepaymentVoucherWithCapability(
+      props.detail.id,
+      voucher,
+      scopeParam
+    );
+    await recordLoanRepaymentWithCapability(props.detail.id, {
+      amountCents,
+      repaidAt: repayForm.value.repaidAt,
+      paymentMethod: repayForm.value.paymentMethod.trim(),
+      voucherFileId: uploaded.id,
+      accountScopeKey: account.scopeKey,
+      expectedRegistrationId: account.currentRegistrationId,
+      confirmationPassword: repayForm.value.confirmationPassword,
+      ...(repayForm.value.note.trim() ? { note: repayForm.value.note.trim() } : {})
+    });
+    repayDialogVisible.value = false;
+    emit("updated");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "登记余款退回失败");
+  } finally {
+    repaySubmitting.value = false;
+  }
+}
+
+function openReverseDialog(repayment: ExpenseClaimDetailReadModel["loanRepayments"][number]) {
+  error.value = "";
+  reverseTarget.value = repayment;
+  reverseForm.value = { reason: "", confirmationPassword: "" };
+  reverseDialogVisible.value = true;
+}
+
+async function submitReverseRepayment() {
+  const target = reverseTarget.value;
+  if (!target || reverseSubmitting.value) return;
+  error.value = "";
+  try {
+    if (!reverseForm.value.reason.trim()) throw new Error("请填写冲销原因");
+    if (!reverseForm.value.confirmationPassword) throw new Error("请输入当前登录密码完成二次确认");
+    reverseSubmitting.value = true;
+    await reverseLoanRepaymentWithCapability(props.detail.id, target.id, {
+      reason: reverseForm.value.reason.trim(),
+      confirmationPassword: reverseForm.value.confirmationPassword
+    });
+    reverseDialogVisible.value = false;
+    emit("updated");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "冲销退还记录失败");
+  } finally {
+    reverseSubmitting.value = false;
+  }
+}
+
+async function generateFinalDisbursementPdf() {
+  if (pdfGenerating.value) return;
+  pdfGenerating.value = true;
+  error.value = "";
+  try {
+    await generateLoanFinalDisbursementPdfWithCapability(props.detail.id);
+    emit("updated");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "生成放款归档 PDF 失败");
+  } finally {
+    pdfGenerating.value = false;
+  }
+}
+</script>
+
+<template>
+  <template v-if="mode === 'actions'">
+    <t-button
+      v-if="canDisburse"
+      theme="primary"
+      @click="openDisburseDialog"
+    >
+      {{ detail.fundsPermissions?.canRecordLoanPublicCashDisbursement ? "登记现金放款" : "登记公司放款" }}
+    </t-button>
+    <t-button
+      v-if="detail.fundsPermissions?.canAdjustLoanFundingChannel"
+      variant="outline"
+      @click="openChannelDialog"
+    >
+      改换放款渠道
+    </t-button>
+    <t-button
+      v-if="canRepay"
+      theme="primary"
+      variant="outline"
+      @click="openRepayDialog"
+    >
+      登记余款退回
+    </t-button>
+    <t-button
+      v-if="detail.fundsPermissions?.canGenerateLoanFinalDisbursementPdf && !detail.finalPaymentPdf"
+      variant="outline"
+      :loading="pdfGenerating"
+      @click="generateFinalDisbursementPdf"
+    >
+      生成放款归档 PDF
+    </t-button>
+  </template>
+
+  <div
+    v-else
+    class="loan-funds-panel"
+  >
+    <t-alert
+      v-if="error"
+      theme="error"
+      :message="error"
+      close
+      @close="error = ''"
+    />
+
+    <div
+      v-if="canDisburse || detail.fundsPermissions?.canAdjustLoanFundingChannel || canRepay"
+      class="loan-funds-panel__actions"
+    >
+      <t-button
+        v-if="canDisburse"
+        theme="primary"
+        @click="openDisburseDialog"
+      >
+        {{ detail.fundsPermissions?.canRecordLoanPublicCashDisbursement ? "登记现金放款" : "登记公司放款" }}
+      </t-button>
+      <t-button
+        v-if="detail.fundsPermissions?.canAdjustLoanFundingChannel"
+        variant="outline"
+        @click="openChannelDialog"
+      >
+        改换放款渠道
+      </t-button>
+      <t-button
+        v-if="canRepay"
+        theme="primary"
+        variant="outline"
+        @click="openRepayDialog"
+      >
+        登记余款退回
+      </t-button>
+    </div>
+
+    <t-descriptions
+      :column="1"
+      bordered
+    >
+      <t-descriptions-item label="当前放款渠道">
+        {{ effectiveChannel === "public_cash" ? "现金（综合部主管现金放款）" : "公司（财务/出纳公司放款）" }}
+        <span
+          v-if="detail.loanFundingChannelAdjustmentReason"
+          class="loan-funds-panel__note"
+        >
+          （已留痕变更：{{ detail.loanFundingChannelAdjustmentReason }} · {{ detail.loanFundingChannelAdjustedByName || "主管" }} · {{ formatDate(detail.loanFundingChannelAdjustedAt) }}）
+        </span>
+      </t-descriptions-item>
+      <t-descriptions-item label="本单放款进度">
+        已放款 {{ formatMoney(detail.fundedAmountCents) }} / 批准 {{ formatMoney(detail.requestedAmountCents) }}（待放 {{ formatMoney(remainingDisburseCents) }}）
+      </t-descriptions-item>
+      <t-descriptions-item
+        v-if="detail.loanAccount"
+        label="个人暂支余额"
+      >
+        待结清 <strong>{{ formatMoney(detail.loanAccount.balanceAmountCents) }}</strong>
+        （累计放款 {{ formatMoney(detail.loanAccount.fundedAmountCents) }}、报销冲销 {{ formatMoney(detail.loanAccount.offsetAmountCents) }}、已退还 {{ formatMoney(detail.loanAccount.repaidAmountCents) }}、报销审批中预留 {{ formatMoney(detail.loanAccount.reservedOffsetAmountCents) }}、当前可退 {{ formatMoney(availableRepayCents) }}）
+      </t-descriptions-item>
+      <t-descriptions-item label="本单放款明细">
+        <div
+          v-if="detail.loanDisbursements.length"
+          class="loan-funds-panel__list"
+        >
+          <div
+            v-for="item in detail.loanDisbursements"
+            :key="item.id"
+            class="loan-funds-panel__row"
+          >
+            <span>
+              {{ formatDate(item.occurredAt) }} · {{ item.fundAccountName || (item.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ item.paymentMethod ?? "未记录方式" }} · {{ formatMoney(item.amountCents) }}
+              <template v-if="item.note">（{{ item.note }}）</template>
+            </span>
+          </div>
+        </div>
+        <span v-else>尚未登记实际放款</span>
+      </t-descriptions-item>
+      <t-descriptions-item label="余款退回记录">
+        <div
+          v-if="detail.loanRepayments.length"
+          class="loan-funds-panel__list"
+        >
+          <div
+            v-for="repayment in detail.loanRepayments"
+            :key="repayment.id"
+            class="loan-funds-panel__row"
+          >
+            <span>
+              {{ formatDate(repayment.repaidAt) }} · {{ repayment.fundAccountName || (repayment.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ repayment.paymentMethod }} · {{ formatMoney(repayment.amountCents) }} ·
+              {{ repayment.status === "confirmed" ? "已收款生效" : repayment.status === "reversed" ? "已冲销" : "待确认" }}
+              <template v-if="repayment.confirmedByName">（收款人：{{ repayment.confirmedByName }}）</template>
+              <template v-if="repayment.reversalReason">（冲销原因：{{ repayment.reversalReason }}）</template>
+            </span>
+            <t-button
+              v-if="repayment.status === 'confirmed' && detail.fundsPermissions?.canReverseLoanRepayment"
+              size="small"
+              theme="danger"
+              variant="text"
+              @click="openReverseDialog(repayment)"
+            >
+              冲销
+            </t-button>
+          </div>
+        </div>
+        <span v-else>尚无余款退回记录</span>
+      </t-descriptions-item>
+      <t-descriptions-item label="放款归档 PDF">
+        <span v-if="detail.finalPaymentPdf">
+          已归档（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）
+        </span>
+        <span v-else>待全部放款完成后自动生成</span>
+      </t-descriptions-item>
+    </t-descriptions>
+  </div>
+
+  <!-- 1. 留痕改换放款渠道弹窗 -->
+  <t-dialog
+    v-model:visible="channelDialogVisible"
+    header="改换放款渠道（留痕）"
+    :confirm-btn="{ content: '确认变更', loading: channelSubmitting }"
+    :close-on-overlay-click="false"
+    @confirm="submitChannelAdjustment"
+  >
+    <t-alert
+      v-if="error"
+      theme="error"
+      :message="error"
+    />
+    <t-form label-align="top">
+      <t-form-item label="当前渠道">
+        <span>{{ effectiveChannel === "public_cash" ? "现金（综合部主管现金放款）" : "公司（财务/出纳公司放款）" }}</span>
+      </t-form-item>
+      <t-form-item
+        label="变更为"
+        required-mark
+      >
+        <t-radio-group v-model="channelForm.fundingChannel">
+          <t-radio value="public_cash">
+            现金（综合部主管现金放款）
+          </t-radio>
+          <t-radio value="company">
+            公司（财务/出纳公司放款）
+          </t-radio>
+        </t-radio-group>
+      </t-form-item>
+      <t-form-item
+        label="变更原因"
+        required-mark
+      >
+        <t-textarea
+          v-model="channelForm.reason"
+          placeholder="请填写改换放款渠道的原因，系统将永久留痕并同步切换放款待办"
+        />
+      </t-form-item>
+    </t-form>
+  </t-dialog>
+
+  <!-- 2. 登记暂支放款弹窗 -->
+  <t-dialog
+    v-model:visible="disburseDialogVisible"
+    :header="effectiveChannel === 'public_cash' ? '登记公共现金放款' : '登记公司账户放款'"
+    width="620px"
+    :confirm-btn="{ content: '确认放款并扣减资金账户', loading: disburseSubmitting }"
+    :close-on-overlay-click="false"
+    @confirm="submitDisbursement"
+  >
+    <t-alert
+      v-if="error || accountsError"
+      theme="error"
+      :message="error || accountsError"
+    />
+    <t-loading :loading="accountsLoading">
+      <t-form label-align="top">
+        <div class="jg-form-grid--2">
+          <t-form-item
+            label="本次放款金额（元）"
+            required-mark
+          >
+            <t-input
+              v-model="disburseForm.amountYuan"
+              inputmode="decimal"
+              placeholder="例如 2000.00"
+              suffix="元"
+            />
+          </t-form-item>
+          <t-form-item
+            label="放款日期"
+            required-mark
+          >
+            <t-input
+              v-model="disburseForm.paidAt"
+              type="date"
+            />
+          </t-form-item>
+        </div>
+
+        <t-form-item
+          label="放款资金账户"
+          required-mark
+        >
+          <t-select
+            v-model="disburseForm.scopeKey"
+            :options="eligibleDisburseAccounts.map((acc) => ({
+              label: `${acc.name}（可用余额 ¥${acc.balanceYuan}）`,
+              value: acc.scopeKey
+            }))"
+            placeholder="请选择已完成期初核对的放款资金账户"
+          />
+          <p
+            v-if="!accountsLoading && !eligibleDisburseAccounts.length"
+            class="loan-funds-panel__hint"
+          >
+            暂无满足条件的放款资金账户：请确认对应账户已在「资金账户」完成期初余额登记、核对日期早于放款日期且有可用非受限资金来源。
+          </p>
+        </t-form-item>
+
+        <t-form-item
+          v-if="selectedDisburseSources.length"
+          label="资金来源分摊（元）"
+          required-mark
+        >
+          <div class="loan-funds-panel__sources">
+            <div
+              v-for="source in selectedDisburseSources"
+              :key="source.id"
+              class="loan-funds-panel__source-item"
+            >
+              <span>{{ sourceDisplayLabel(source) }}</span>
+              <t-input
+                v-model="disburseAllocations[source.id!]"
+                inputmode="decimal"
+                placeholder="填本次使用金额"
+                suffix="元"
+              />
+            </div>
+          </div>
+        </t-form-item>
+
+        <div class="jg-form-grid--2">
+          <t-form-item
+            label="放款方式"
+            required-mark
+          >
+            <t-input
+              v-model="disburseForm.paymentMethod"
+              placeholder="现金 / 银行转账 / 微信等"
+            />
+          </t-form-item>
+          <t-form-item label="备注（选填）">
+            <t-input
+              v-model="disburseForm.note"
+              placeholder="补充说明"
+            />
+          </t-form-item>
+        </div>
+
+        <t-form-item
+          label="放款凭证（收条 / 付款回单）"
+          required-mark
+        >
+          <t-upload
+            v-model="disburseVoucherFiles"
+            :auto-upload="false"
+            :max="1"
+            theme="file"
+            tips="上传放款收条或银行付款回单"
+          />
+        </t-form-item>
+
+        <t-form-item
+          label="当前登录密码（二次确认）"
+          required-mark
+        >
+          <t-input
+            v-model="disburseForm.confirmationPassword"
+            type="password"
+            placeholder="请输入当前登录密码确认扣减资金账户并入账"
+          />
+        </t-form-item>
+      </t-form>
+    </t-loading>
+  </t-dialog>
+
+  <!-- 3. 一步登记余款退回弹窗 -->
+  <t-dialog
+    v-model:visible="repayDialogVisible"
+    header="登记暂支余款退回（收款方一步生效）"
+    width="560px"
+    :confirm-btn="{ content: '确认收款并加回资金账户', loading: repaySubmitting }"
+    :close-on-overlay-click="false"
+    @confirm="submitRepayment"
+  >
+    <t-alert
+      v-if="error || accountsError"
+      theme="error"
+      :message="error || accountsError"
+    />
+    <t-alert
+      theme="info"
+      :message="`当前可退余额 ${formatMoney(availableRepayCents)}（已扣除在途报销预留冲抵）；允许按实际收到钱的渠道入回公共现金或公司账户。`"
+    />
+    <t-loading :loading="accountsLoading">
+      <t-form label-align="top">
+        <div class="jg-form-grid--2">
+          <t-form-item
+            label="退还金额（元）"
+            required-mark
+          >
+            <t-input
+              v-model="repayForm.amountYuan"
+              inputmode="decimal"
+              placeholder="输入实际收到退回金额"
+              suffix="元"
+            />
+          </t-form-item>
+          <t-form-item
+            label="退还收款日期"
+            required-mark
+          >
+            <t-input
+              v-model="repayForm.repaidAt"
+              type="date"
+            />
+          </t-form-item>
+        </div>
+
+        <t-form-item
+          label="实际收款资金账户"
+          required-mark
+        >
+          <t-select
+            v-model="repayForm.accountScopeKey"
+            :options="eligibleRepayAccounts.map((acc) => ({
+              label: `${acc.name}（当前余额 ¥${acc.balanceYuan}）`,
+              value: acc.scopeKey
+            }))"
+            placeholder="选择实际收到退回款项的资金账户"
+          />
+          <p
+            v-if="!accountsLoading && !eligibleRepayAccounts.length"
+            class="loan-funds-panel__hint"
+          >
+            暂无可登记收款的资金账户：请确认对应账户已完成期初登记且核对日期早于退还日期。
+          </p>
+        </t-form-item>
+
+        <div class="jg-form-grid--2">
+          <t-form-item
+            label="退还方式"
+            required-mark
+          >
+            <t-input
+              v-model="repayForm.paymentMethod"
+              placeholder="现金 / 银行转账 / 微信转账等"
+            />
+          </t-form-item>
+          <t-form-item label="备注（选填）">
+            <t-input
+              v-model="repayForm.note"
+              placeholder="收款说明"
+            />
+          </t-form-item>
+        </div>
+
+        <t-form-item
+          label="收款凭据（现金收据 / 银行回单）"
+          required-mark
+        >
+          <t-upload
+            v-model="repayVoucherFiles"
+            :auto-upload="false"
+            :max="1"
+            theme="file"
+            tips="上传退还收款凭据"
+          />
+        </t-form-item>
+
+        <t-form-item
+          label="当前登录密码（二次确认）"
+          required-mark
+        >
+          <t-input
+            v-model="repayForm.confirmationPassword"
+            type="password"
+            placeholder="请输入当前登录密码确认收款并加回资金账户余额"
+          />
+        </t-form-item>
+      </t-form>
+    </t-loading>
+  </t-dialog>
+
+  <!-- 4. 财务主管冲销退回记录弹窗 -->
+  <t-dialog
+    v-model:visible="reverseDialogVisible"
+    header="冲销误登的余款退回记录"
+    :confirm-btn="{ content: '确认冲销并扣回资金账户', theme: 'danger', loading: reverseSubmitting }"
+    :close-on-overlay-click="false"
+    @confirm="submitReverseRepayment"
+  >
+    <t-alert
+      v-if="error"
+      theme="error"
+      :message="error"
+    />
+    <p v-if="reverseTarget">
+      将冲销 {{ formatDate(reverseTarget.repaidAt) }} · {{ reverseTarget.fundAccountName || "资金账户" }} · {{ formatMoney(reverseTarget.amountCents) }} 的退还记录，同步恢复员工借款余额并从原收款资金账户扣回。
+    </p>
+    <t-form label-align="top">
+      <t-form-item
+        label="冲销原因"
+        required-mark
+      >
+        <t-textarea
+          v-model="reverseForm.reason"
+          placeholder="请填写冲销纠错原因"
+        />
+      </t-form-item>
+      <t-form-item
+        label="当前登录密码（二次确认）"
+        required-mark
+      >
+        <t-input
+          v-model="reverseForm.confirmationPassword"
+          type="password"
+          placeholder="请输入当前登录密码确认冲销"
+        />
+      </t-form-item>
+    </t-form>
+  </t-dialog>
+</template>
+
+<style scoped>
+.loan-funds-panel {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.loan-funds-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.loan-funds-panel__list {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.loan-funds-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  flex-wrap: wrap;
+}
+
+.loan-funds-panel__note,
+.loan-funds-panel__hint {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  margin: var(--jg-space-xs) 0 0;
+}
+
+.loan-funds-panel__sources {
+  display: grid;
+  gap: var(--jg-space-sm);
+  width: 100%;
+}
+
+.loan-funds-panel__source-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+</style>

@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 385,
+    "activeBusinessActionCount": 396,
     "technicalActionCount": 6,
-    "activeBindingCount": 484,
+    "activeBindingCount": 496,
     "retiredWriteEntryCount": 0,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -2219,6 +2219,118 @@
       "causalVerified": true
     },
     {
+      "id": "expense-claim.loan-disbursement-voucher.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/disbursement-voucher-file-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-disbursement.record",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/disbursements"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-final-disbursement-pdf.generate",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/final-disbursement-pdf"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-funding-channel.adjust",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/loan-funding-channel"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-repayment-voucher.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/repayment-voucher-file-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-repayment.record",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/repayments"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.loan-repayment.reverse",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "POST /expense-claims/:param/repayments/:param/reversal"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "expense-claim.payment-subject.adjust",
       "status": "unified_candidate",
       "usage": "background",
@@ -2444,6 +2556,71 @@
         "POST /fund-account-advance-receipts/company-owned"
       ],
       "bindingCount": 2,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.evidence.download",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "GET /files/:param/download-ticket-capability",
+        "POST /files/:param/download-ticket"
+      ],
+      "bindingCount": 2,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.evidence.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns/evidence-file-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.register",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns/:param/reversals"
+      ],
+      "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },

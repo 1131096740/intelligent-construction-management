@@ -1,6 +1,6 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
-import { IsCanonicalMoneyText, IsRequiredText } from "../../validation/static-field-validation";
+import { IsCanonicalMoneyText, IsOptionalNonBlankText, IsRequiredText, IsStrictDateOnly } from "../../validation/static-field-validation";
 import { ExpenseClaimLineDto } from "./create-expense-claim.dto";
 
 export class WithdrawExpenseClaimDto {
@@ -33,6 +33,34 @@ export class EditReturnedExpenseClaimDto {
   @ValidateIf((_input, value) => value !== undefined)
   @IsCanonicalMoneyText({ typeMessage: "申请金额必须是文字", formatMessage: "申请金额必须按分填写为大于 0 的整数" })
   requestedAmountCents?: string;
+
+  @ValidateIf((_input, value) => value !== undefined)
+  @IsIn(["public_cash", "company"], { message: "放款渠道只能选择「现金」或「公司」" })
+  loanFundingChannel?: "public_cash" | "company";
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsStrictDateOnly({ message: "预计清账日期必须为 YYYY-MM-DD 格式的有效日期" })
+  loanExpectedClearanceOn?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "收款方式必须是文字", blankMessage: "收款方式不能为空白" })
+  paymentMethod?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "收款对象必须是文字", blankMessage: "收款对象不能为空白" })
+  payeeName?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "收款账户名称必须是文字", blankMessage: "收款账户名称不能为空白" })
+  payeeAccountName?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "开户银行必须是文字", blankMessage: "开户银行不能为空白" })
+  payeeBankName?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "收款账号必须是文字", blankMessage: "收款账号不能为空白" })
+  payeeBankAccount?: string | null;
 
   @ValidateIf((_input, value) => value !== undefined)
   @IsArray({ message: "费用明细必须是数组" })

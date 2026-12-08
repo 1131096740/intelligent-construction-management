@@ -91,6 +91,7 @@ export interface FundFlowPage {
 const SOURCE_LABELS: Record<string, string> = {
   payment_execution: "合同付款",
   expense_claim_payment_execution: "费用报销付款",
+  employee_project_loan_entry: "员工暂支/借款",
   spot_procurement_payment_execution: "零星材料付款",
   fund_execution: "资金执行",
   fund_movement: "资金调度",

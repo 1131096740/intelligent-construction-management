@@ -87,7 +87,7 @@ ALTER TABLE public."FundAccountBalanceRegistration"
     ("kind" = 'opening' AND "transferId" IS NULL AND "approvalInstanceId" IS NULL AND "version" = 1 AND "previousRegistrationId" IS NULL AND "status" = 'confirmed')
     OR ("kind" = 'correction' AND "transferId" IS NULL AND "approvalInstanceId" IS NOT NULL AND "version" > 1 AND "previousRegistrationId" IS NOT NULL AND "status" IN ('pending_review', 'confirmed', 'returned', 'withdrawn'))
     OR ("kind" = 'transfer' AND "transferId" IS NOT NULL AND "approvalInstanceId" IS NULL AND "version" > 1 AND "previousRegistrationId" IS NOT NULL AND "status" = 'confirmed' AND "balanceYuan" IS NOT NULL)
-    OR ("kind" IN ('advance_receipt', 'principal_return', 'operational_payment', 'payment_refund', 'payment_correction', 'cash_return_receipt', 'cash_return_reversal') AND "transferId" IS NULL AND "approvalInstanceId" IS NULL AND "version" > 1 AND "previousRegistrationId" IS NOT NULL AND "status" = 'confirmed' AND "balanceYuan" IS NOT NULL)
+    OR ("kind" IN ('advance_receipt', 'principal_return', 'operational_payment', 'payment_refund', 'payment_correction', 'employee_loan_disbursement', 'employee_loan_repayment', 'employee_loan_repayment_reversal', 'cash_return_receipt', 'cash_return_reversal') AND "transferId" IS NULL AND "approvalInstanceId" IS NULL AND "version" > 1 AND "previousRegistrationId" IS NOT NULL AND "status" = 'confirmed' AND "balanceYuan" IS NOT NULL)
   );
 
 -- Enforce that cash_return_receipt / cash_return_reversal always target locked public_cash

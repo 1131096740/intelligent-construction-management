@@ -198,8 +198,8 @@ function unadmittedGroups366(groups) {
 }
 function matchesBaseline366(baseline) {
   return baseline?.expectedDirectoryCount===366&&
-    baseline.terminalMigration==='20261208180000_public_cash_payment_subject_and_project_cost'&&
-    baseline.terminalMigrationChecksum==='07fce101c5fe8c465c43488b11e2d95f22fcd5131dee3b04df4beaeb985fdde2';
+    baseline.terminalMigration==='20261208173000_restore_employee_loan_advance'&&
+    baseline.terminalMigrationChecksum==='0da582223f1350f191fa9ed8b7018637cc1327ed043221909444320f011a73b6';
 }
 function commandFor367(groupId,sha,shard) {
   return commandFor366(groupId,sha,shard);
@@ -209,8 +209,19 @@ function unadmittedGroups367(groups) {
 }
 function matchesBaseline367(baseline) {
   return baseline?.expectedDirectoryCount===367&&
+    baseline.terminalMigration==='20261208180000_public_cash_payment_subject_and_project_cost'&&
+    baseline.terminalMigrationChecksum==='c573f1cd8d848574d6298ef795d63edbbe63118d3bf0bb63b2e37066df575d24';
+}
+function commandFor368(groupId,sha,shard) {
+  return commandFor367(groupId,sha,shard);
+}
+function unadmittedGroups368(groups) {
+  return unadmittedGroups367(groups);
+}
+function matchesBaseline368(baseline) {
+  return baseline?.expectedDirectoryCount===368&&
     baseline.terminalMigration==='20261208210000_project_cash_return_registration'&&
-    baseline.terminalMigrationChecksum==='08d98fc352dcf0061028f2563075c380fcd77c162861635d2d66dc2ea467e615';
+    baseline.terminalMigrationChecksum==='3b8f4f0cafaa3f35822e170d18520b4881420b4345be50032b6b0eded3b4c019';
 }
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
@@ -225,4 +236,5 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor364,unadmittedGroups364,matchesBaseline364,
   commandFor365,unadmittedGroups365,matchesBaseline365,
   commandFor366,unadmittedGroups366,matchesBaseline366,
-  commandFor367,unadmittedGroups367,matchesBaseline367};
+  commandFor367,unadmittedGroups367,matchesBaseline367,
+  commandFor368,unadmittedGroups368,matchesBaseline368};

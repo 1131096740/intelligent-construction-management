@@ -13,7 +13,7 @@ import {
   type ProjectCashReturnSourceKind,
   type RegisterProjectCashReturnInput
 } from "../../api/fund-account-cash-return.api";
-import { downloadPrivateFileByTicket } from "../../api/core-flow-read.api";
+import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import type { FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
@@ -231,13 +231,52 @@ function openDialog() {
   if (form.projectId) void loadProjectOptions(form.projectId);
 }
 
+async function uploadCashReturnEvidenceWithCapability(projectId: string, raw: File, idempotencyKey: string) {
+  const capability = await fetchProjectCashReturnOptions(projectId);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前账号不是公共现金在任保管人，不能上传现金回流凭证");
+  return uploadProjectCashReturnEvidence(raw, idempotencyKey);
+}
+
+async function registerCashReturnWithCapability(body: RegisterProjectCashReturnInput) {
+  const capability = await fetchProjectCashReturnOptions(body.projectId);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前账号不是公共现金在任保管人，不能登记项目现金回流");
+  return registerProjectCashReturn(body);
+}
+
+async function reverseCashReturnWithCapability(
+  id: string,
+  projectId: string,
+  body: Parameters<typeof reverseProjectCashReturn>[1]
+) {
+  const capability = await fetchProjectCashReturnOptions(projectId);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前账号不是公共现金在任保管人，不能冲销项目现金回流");
+  return reverseProjectCashReturn(id, body);
+}
+
+async function downloadCashReturnEvidenceWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前用户无权下载该现金回流凭证");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
 async function handleEvidenceUpload(request: { file?: { raw?: File } }) {
   const raw = request.file?.raw;
   if (!raw) return { status: "fail", error: "未选择文件" };
+  if (!form.projectId) {
+    error.value = "请先选择所属项目后再上传凭证附件";
+    return { status: "fail", error: error.value };
+  }
   uploading.value = true;
   error.value = "";
   try {
-    const uploaded = await uploadProjectCashReturnEvidence(raw, crypto.randomUUID());
+    const uploaded = await uploadCashReturnEvidenceWithCapability(form.projectId, raw, crypto.randomUUID());
     form.evidenceFileId = uploaded.id;
     form.evidenceFileName = uploaded.originalName;
     return { status: "success", response: uploaded };
@@ -313,7 +352,7 @@ async function submitRegister() {
 
   busy.value = true;
   try {
-    const receipt = await registerProjectCashReturn(payload);
+    const receipt = await registerCashReturnWithCapability(payload);
     visible.value = false;
     status.value = `项目现金回流已登记（单号 ${receipt.code}），公共现金余额已更新为 ¥${formatYuanText(receipt.registeredBalanceYuan)}`;
     emit("saved");
@@ -375,7 +414,7 @@ async function confirmReverse() {
   reversalBusy.value = true;
   reversalError.value = "";
   try {
-    const receipt = await reverseProjectCashReturn(reversing.value.id, {
+    const receipt = await reverseCashReturnWithCapability(reversing.value.id, reversing.value.project.id, {
       expectedRegistrationId,
       idempotencyKey: reversalIdempotencyKey.value,
       reason
@@ -398,7 +437,7 @@ async function downloadEvidence(row: ProjectCashReturnRecord) {
   if (!row.evidenceFile) return;
   listError.value = "";
   try {
-    await downloadPrivateFileByTicket(row.evidenceFile.id, {});
+    await downloadCashReturnEvidenceWithCapability(row.evidenceFile.id, {});
   } catch (failure) {
     listError.value = formatUnknownApiError(failure, "凭证附件下载失败");
   }

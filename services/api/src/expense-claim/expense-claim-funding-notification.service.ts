@@ -1,6 +1,6 @@
 import { expenseReminderIntent } from "../approval/approval-reminder-business-intent";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
-import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
+import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalCandidateIds, loadExpenseApprovalRoleScopes, parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { expenseClaimFundingDuty } from "./expense-claim-funding-duty";
@@ -15,7 +15,7 @@ const kind = "expense_claim_funding_duty_notification";
 const approvalKind = "expense_claim_approval_duty_notification";
 const roles = ["finance_staff"];
 type Claim = Pick<ExpenseClaim, "id" | "code" | "projectId" | "claimType" | "status" | "requestedAmountCents" |
-  "companyPayableAmountCents" | "fundedAmountCents" | "voidedAt">;
+  "companyPayableAmountCents" | "fundedAmountCents" | "voidedAt"> & { loanFundingChannel?: string | null };
 
 @Injectable()
 export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnModuleDestroy {
@@ -36,9 +36,43 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
 
   async queue(tx: Prisma.TransactionClient, claim: Claim, actorUserId: string) {
     const duty = expenseClaimFundingDuty(claim, false)?.duty;
-    if (!duty || claim.voidedAt || !claim.projectId || !(await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true } }))?.isActive) return false;
-    const positions = await loadEffectiveProjectApprovalAssignments(tx, claim.projectId, roles);
-    const recipients = new Set(positions.filter(row => row.userIsActive).map(row => row.userId));
+    if (!duty || claim.voidedAt) return false;
+    if (claim.projectId && !(await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true } }))?.isActive) return false;
+    if (!claim.projectId && claim.claimType !== "loan") return false;
+    const targetRoles = duty === "loan_public_cash_disbursement" ? ["comprehensive_director"] : roles;
+    let recipients: Set<string>;
+    if (duty === "loan_public_cash_disbursement") {
+      const cash = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: "public_cash" },
+        select: { publicCashCustody: { select: { currentCustodianId: true } } }
+      });
+      const custodianId = cash?.publicCashCustody?.currentCustodianId;
+      if (custodianId) {
+        const user = await tx.user.findUnique({ where: { id: custodianId }, select: { isActive: true } });
+        recipients = user?.isActive ? new Set([custodianId]) : new Set();
+      } else {
+        recipients = new Set();
+      }
+    } else if (claim.projectId) {
+      const positions = await loadEffectiveProjectApprovalAssignments(tx, claim.projectId, targetRoles);
+      recipients = new Set(positions.filter(row => row.userIsActive).map(row => row.userId));
+    } else {
+      const targetPositions = await tx.position.findMany({
+        where: { key: { in: targetRoles } },
+        select: { id: true }
+      });
+      const assignments = targetPositions.length
+        ? await tx.userPosition.findMany({
+            where: { projectId: null, positionId: { in: targetPositions.map(row => row.id) } },
+            select: { userId: true }
+          })
+        : [];
+      const userIds = [...new Set(assignments.map(row => row.userId))];
+      const activeUsers = userIds.length
+        ? await tx.user.findMany({ where: { id: { in: userIds }, isActive: true }, select: { id: true } })
+        : [];
+      recipients = new Set(activeUsers.map(row => row.id));
+    }
     if (!recipients.size) return false;
     const write = await tx.auditLog.createMany({ skipDuplicates: true, data: [...recipients].map(recipientId => ({
       id: auditDutyNoticeId(kind, claim.id, duty, recipientId), action: "queued", businessType: kind, businessId: claim.id,
@@ -91,7 +125,7 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
       // A newly staffed duty enters the same persistent queue as a duty that
       // had an assignee at submission. Migrated frozen candidates are not reseated.
       const claims = await this.prisma.expenseClaim.findMany({
-        where: { OR: [parallelReimbursementWhere, projectIncidentalExpenseWhere],
+        where: { OR: [parallelReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere],
           status: "approval_pending", voidedAt: null, approvalInstanceId: { not: null },
           ...(this.approvalCursor ? { id: { gt: this.approvalCursor } } : {}) },
         select: { id: true },
@@ -194,7 +228,7 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
         approvalInstanceId: true, status: true, voidedAt: true }
     });
     if (data?.duty === "correction") {
-      if (!claim || claim.claimType === "loan" || claim.voidedAt || !["draft", "rejected"].includes(claim.status)) return null;
+      if (!claim || claim.voidedAt || !["draft", "rejected"].includes(claim.status)) return null;
       const round = await tx.approvalInstance.findFirst({
         where: { businessId: claim.id, businessType: "expense_claim", flowType: "expense_claim.approve" },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -230,7 +264,8 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
     const message = await expenseReminderIntent(tx, claim.id, {
       projectId: claim.projectId, projectName: project?.name, dutyName: node.name,
       businessLabel: claim.claimType === "reimbursement" ? "费用报销"
-        : claim.generalProcurementId ? "综合采购付款" : "零星费用"
+        : claim.claimType === "loan" ? "暂支备用金"
+          : claim.generalProcurementId ? "综合采购付款" : "零星费用"
     });
     return message ? { phone: user.phone ?? "", intent: message } : null;
   }
@@ -241,24 +276,50 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
     const recipientId = data?.recipientId;
     if (!id || typeof recipientId !== "string") return null;
     const claim = await tx.expenseClaim.findUnique({ where: { id } });
-    if (!claim?.projectId || claim.voidedAt) return null;
+    if (!claim || claim.voidedAt) return null;
+    if (!claim.projectId && claim.claimType !== "loan") return null;
     const duty = expenseClaimFundingDuty(claim, true);
     if (!duty || duty.duty !== data?.duty) return null;
-    const project = await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true, name: true } });
-    if (!project?.isActive) return null;
-    const assignments = await loadEffectiveProjectApprovalAssignments(tx, claim.projectId, roles, recipientId);
-    if (!assignments.some(row => row.userIsActive && row.userId === recipientId)) return null;
+    const project = claim.projectId
+      ? await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true, name: true } })
+      : null;
+    if (claim.projectId && !project?.isActive) return null;
+    if (duty.duty === "loan_public_cash_disbursement") {
+      const cash = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: "public_cash" },
+        select: { publicCashCustody: { select: { currentCustodianId: true } } }
+      });
+      if (cash?.publicCashCustody?.currentCustodianId !== recipientId) return null;
+    } else if (claim.projectId) {
+      const assignments = await loadEffectiveProjectApprovalAssignments(tx, claim.projectId, roles, recipientId);
+      if (!assignments.some(row => row.userIsActive && row.userId === recipientId)) return null;
+    } else {
+      const financePositions = await tx.position.findMany({
+        where: { key: { in: roles } },
+        select: { id: true }
+      });
+      const globalFinance = financePositions.length
+        ? await tx.userPosition.findFirst({
+            where: { userId: recipientId, projectId: null, positionId: { in: financePositions.map(row => row.id) } },
+            select: { id: true }
+          })
+        : null;
+      if (!globalFinance) return null;
+    }
     const user = await tx.user.findUnique({ where: { id: recipientId }, select: { phone: true, isActive: true } });
     if (!user?.isActive) return null;
     const lines = claim.claimType === "reimbursement" ? await tx.expenseClaimLine.findMany({
       where: { expenseClaimId: claim.id }, select: { expenseCategory: true, amountCents: true },
       orderBy: { sortOrder: "asc" }, take: 3
     }) : [];
+    const payerLabel = claim.paymentSubjectNameSnapshot
+      ?? claim.companyEntityNameSnapshot
+      ?? (claim.loanFundingChannel === "public_cash" ? "公共现金" : claim.claimType === "loan" ? "公司账户" : "待付款时确定");
     return { phone: user.phone ?? "", intent: {
-      businessLabel: "费用待办", dutyName: duty.label, businessCode: claim.code,
-      scopeName: project.name, initiatorName: claim.applicantNameSnapshot,
-      subject: claim.claimType === "reimbursement" ? "费用报销" : "零星费用",
-      participants: [claim.paymentSubjectNameSnapshot ?? claim.companyEntityNameSnapshot ?? "待付款时确定", claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
+      businessLabel: claim.claimType === "loan" ? "暂支待办" : "费用待办", dutyName: duty.label, businessCode: claim.code,
+      scopeName: project?.name ?? "公司日常（无项目）", initiatorName: claim.applicantNameSnapshot,
+      subject: claim.claimType === "reimbursement" ? "费用报销" : claim.claimType === "loan" ? "暂支备用金" : "零星费用",
+      participants: [payerLabel, claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
       amountText: `${formatMoneyCentsAsPlainYuan(duty.remaining)} 元`,
       totalText: `${formatMoneyCentsAsPlainYuan(claim.requestedAmountCents)} 元`,
       details: lines.map(line => `${line.expenseCategory.trim().replace(/\s+/gu, " ").slice(0, 24)} ${formatMoneyCentsAsPlainYuan(line.amountCents)} 元`),

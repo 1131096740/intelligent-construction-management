@@ -58,6 +58,8 @@ function emptyLine(): ExpenseClaimLineDraft {
 
 const form = reactive({
   claimType: "reimbursement" as ClaimType,
+  loanFundingChannel: "company" as "public_cash" | "company",
+  loanExpectedClearanceOn: "",
   actualPurchaseBatchId: "",
   incidentalExpenseCategory: "" as IncidentalExpenseCategory | "",
   paymentSubjectChoice: "",
@@ -77,7 +79,11 @@ const form = reactive({
   lines: [emptyLine()] as ExpenseClaimLineDraft[]
 });
 
-const stepLabels = ["业务与身份", "费用明细", "收款信息", "复核保存"];
+const stepLabels = computed(() =>
+  form.claimType === "loan"
+    ? ["业务与身份", "借款事由与金额", "收款信息", "复核保存"]
+    : ["业务与身份", "费用明细", "收款信息", "复核保存"]
+);
 const recoveryMessage = ref("");
 const submissionUncertain = ref(false);
 let recovery: ReturnType<typeof localBusinessForm<{ form: typeof form; step: number; submissionUncertain: boolean }>> | undefined;
@@ -189,7 +195,11 @@ const availableProjects = computed(() => options.value?.projects.filter((project
   !isSelfApplicant.value || options.value?.selfProjectIds.includes(project.id)
 ) ?? []);
 const projectOptions = computed(() => [
-  ...(form.claimType === "reimbursement" ? [{ label: "非项目报销（公司日常）", value: "" }] : []),
+  ...(form.claimType === "reimbursement"
+    ? [{ label: "非项目报销（公司日常）", value: "" }]
+    : form.claimType === "loan"
+      ? [{ label: "无项目（公司日常，免项目经理审批）", value: "" }]
+      : []),
   ...availableProjects.value.map((item) => ({ label: `${item.code} · ${item.name}`, value: item.id }))
 ]);
 const applicantOptions = computed(() => options.value?.applicantUsers.map((item) => ({ label: item.name, value: item.id })) ?? []);
@@ -224,15 +234,20 @@ const selectedCostBearingLabel = computed(() =>
   form.projectId ? "归属本项目" : selectedPaymentSubjectLabel.value
 );
 const selectedProjectLabel = computed(() => {
-  if (!form.projectId) return "非项目报销（公司日常）";
+  if (!form.projectId) return form.claimType === "loan" ? "无项目（免项目经理审批）" : "非项目报销（公司日常）";
   const matched = options.value?.projects.find((item) => item.id === form.projectId);
   return matched ? `${matched.code} · ${matched.name}` : "未选择";
 });
+const loanFundingChannelLabel = computed(() =>
+  form.loanFundingChannel === "public_cash" ? "现金（综合部主管现金放款）" : "公司（财务/出纳公司放款）"
+);
 
 function resetForm() {
   step.value = 0;
   error.value = "";
   form.claimType = "reimbursement";
+  form.loanFundingChannel = "company";
+  form.loanExpectedClearanceOn = "";
   form.actualPurchaseBatchId = "";
   form.incidentalExpenseCategory = "";
   const firstCompanyId = options.value?.companyEntities[0]?.id ?? "";
@@ -279,9 +294,7 @@ async function loadOptions() {
       recovery = localBusinessForm(localStorage, owner, "expense-create");
       try {
         const saved = queryBatchId ? null : recovery.restore();
-        if (saved?.form.claimType === "loan") {
-          recoveryMessage.value = "员工借款申请已停止办理，旧借款暂存未载入。";
-        } else if (saved) {
+        if (saved) {
           const restored = saved.form as Record<string, unknown>;
           delete restored.factWitnessUserId;
           delete restored.costBearingCompany;
@@ -320,8 +333,22 @@ async function loadOptions() {
 watch(() => auth.user?.id, () => { void loadOptions(); });
 watch(() => form.claimType, (claimType) => {
   if (claimType !== "reimbursement") form.actualPurchaseBatchId = "";
-  if (claimType !== "reimbursement" && !form.projectId && availableProjects.value.length === 1) form.projectId = availableProjects.value[0].id;
+  if (claimType === "loan" && form.applicantMode === "no_account") {
+    form.applicantMode = "self";
+    form.applicantUserId = options.value?.selfApplicantUserId ?? "";
+  }
+  if (claimType === "incidental_expense" && !form.projectId && availableProjects.value.length === 1) {
+    form.projectId = availableProjects.value[0].id;
+  }
+  if (claimType === "loan") {
+    form.paymentMethod = form.loanFundingChannel === "public_cash" ? "cash" : "bank_transfer";
+  }
   void loadSelectableBatches();
+});
+watch(() => form.loanFundingChannel, (channel) => {
+  if (form.claimType === "loan") {
+    form.paymentMethod = channel === "public_cash" ? "cash" : "bank_transfer";
+  }
 });
 watch(() => form.companyEntityId, () => {
   void loadExpenseCategories();
@@ -401,15 +428,19 @@ function incidentalPayeeError(): string {
 
 function validateStep(currentStep: number): string {
   if (currentStep === 0) {
+    if (form.claimType === "loan" && form.loanFundingChannel !== "public_cash" && form.loanFundingChannel !== "company") {
+      return "请选择放款渠道（现金或公司）";
+    }
     if (form.claimType === "incidental_expense" && !form.projectId) return "零星费用申请必须选择项目";
     if (form.claimType === "incidental_expense" && !form.incidentalExpenseCategory) return "请选择零星费用分类";
-    if (!resolvedPaymentSubject.value.kind) {
+    if (form.claimType !== "loan" && !resolvedPaymentSubject.value.kind) {
       return form.projectId ? "请选择拟付款主体" : "请选择承担与付款主体";
     }
-    if (!form.projectId && resolvedPaymentSubject.value.kind === "pending") {
+    if (form.claimType !== "loan" && !form.projectId && resolvedPaymentSubject.value.kind === "pending") {
       return "非项目报销（公司日常）请明确主体公司或公共现金";
     }
     if (lockedToSelfApplicant.value && !isSelfApplicant.value) return "原采购批次垫付报销仅限垫付人本人发起";
+    if (form.claimType === "loan" && form.applicantMode === "no_account") return "暂支备用金的借款人须选择系统内在职员工";
     if (form.applicantMode === "no_account" && !form.applicantName.trim()) return "请填写报销人姓名";
     if (form.applicantMode !== "no_account" && !form.applicantUserId) return "请选择报销人或借款人";
   }
@@ -428,6 +459,15 @@ function validateStep(currentStep: number): string {
       if (lineTotalYuan.value !== requested) return "费用明细合计必须等于申请金额";
     } catch (validationError) {
       return (validationError as Error).message;
+    }
+  }
+  if (currentStep === 1 && form.claimType === "loan") {
+    if (!form.reason.trim()) return "请填写借款事由";
+    if (!form.requestedAmountYuan.trim()) return "请填写借款金额";
+    try {
+      if (BigInt(yuanTextToCentsText(form.requestedAmountYuan.trim())) <= 0n) return "借款金额必须大于 0";
+    } catch {
+      return "金额必须是非负数字，最多保留两位小数";
     }
   }
   if (currentStep === 2) {
@@ -458,11 +498,17 @@ function payload(): CreateExpenseClaimPayload {
   const subject = resolvedPaymentSubject.value;
   const base: Omit<CreateExpenseClaimPayload, "requestedAmountCents" | "requestedAmountYuan" | "lines"> = {
     claimType: form.claimType,
+    ...(form.claimType === "loan" ? { loanFundingChannel: form.loanFundingChannel } : {}),
+    ...(form.claimType === "loan" && form.loanExpectedClearanceOn ? { loanExpectedClearanceOn: form.loanExpectedClearanceOn } : {}),
     actualPurchaseBatchId: form.claimType === "reimbursement" && form.actualPurchaseBatchId ? form.actualPurchaseBatchId : undefined,
     incidentalExpenseCategory: form.claimType === "incidental_expense" && form.incidentalExpenseCategory ? form.incidentalExpenseCategory : undefined,
-    paymentSubjectKind: subject.kind ?? "company",
-    companyEntityId: subject.kind === "company" ? subject.companyEntityId : null,
-    ...(form.projectId ? { costBearingCompanyEntityId: null } : {}),
+    ...(form.claimType !== "loan"
+      ? {
+          paymentSubjectKind: subject.kind ?? "company",
+          companyEntityId: subject.kind === "company" ? subject.companyEntityId : null,
+          ...(form.projectId ? { costBearingCompanyEntityId: null } : {})
+        }
+      : {}),
     projectId: form.projectId || undefined,
     applicantUserId: form.applicantMode === "no_account" ? undefined : form.applicantMode === "self" ? options.value?.selfApplicantUserId : form.applicantUserId,
     applicantName: form.applicantMode === "no_account" ? form.applicantName.trim() : undefined,
@@ -674,6 +720,9 @@ onBeforeUnmount(() => {
                   <t-radio value="reimbursement">
                     费用报销
                   </t-radio>
+                  <t-radio value="loan">
+                    暂支备用金 / 借款
+                  </t-radio>
                   <t-radio value="incidental_expense">
                     零星费用
                   </t-radio>
@@ -713,20 +762,39 @@ onBeforeUnmount(() => {
                 />
               </t-form-item>
 
+              <t-form-item
+                v-if="form.claimType === 'loan'"
+                label="放款渠道"
+                required-mark
+              >
+                <t-radio-group v-model="form.loanFundingChannel">
+                  <t-radio value="public_cash">
+                    现金（综合部主管现金放款）
+                  </t-radio>
+                  <t-radio value="company">
+                    公司（财务/出纳公司放款）
+                  </t-radio>
+                </t-radio-group>
+                <p class="expense-claim-create__hint">
+                  无需提前选择使用单位；审批通过后按所选渠道放款（财务主管或综合部主管可留痕改换渠道），后续通过同范围报销自动冲账或退还余款结清。
+                </p>
+              </t-form-item>
+
               <div class="jg-form-grid--2">
                 <t-form-item
-                  label="项目"
+                  :label="form.claimType === 'loan' ? '所属项目（选填）' : '项目'"
                   :required-mark="form.claimType === 'incidental_expense'"
                 >
                   <t-select
                     :key="`${form.claimType}:${isSelfApplicant}`"
                     v-model="form.projectId"
                     :options="projectOptions"
-                    :disabled="form.claimType !== 'reimbursement' && !availableProjects.length"
-                    :placeholder="form.claimType !== 'reimbursement' && !availableProjects.length ? '暂无可申请的所属项目' : '选择所属项目，或选择非项目报销（公司日常）'"
+                    :disabled="form.claimType === 'incidental_expense' && !availableProjects.length"
+                    :placeholder="form.claimType === 'incidental_expense' && !availableProjects.length ? '暂无可申请的所属项目' : form.claimType === 'loan' ? '选项目须项目经理审批；不选则免项目经理审批' : '选择所属项目，或选择非项目报销（公司日常）'"
                   />
                 </t-form-item>
                 <t-form-item
+                  v-if="form.claimType !== 'loan'"
                   :label="form.projectId ? '拟付款主体' : '承担与付款主体'"
                   required-mark
                 >
@@ -736,10 +804,19 @@ onBeforeUnmount(() => {
                     :placeholder="form.projectId ? '选择我方公司、公共现金或待付款时确定' : '选择主体公司或公共现金'"
                   />
                 </t-form-item>
+                <t-form-item
+                  v-if="form.claimType === 'loan'"
+                  label="预计清账日期（选填）"
+                >
+                  <t-input
+                    v-model="form.loanExpectedClearanceOn"
+                    type="date"
+                  />
+                </t-form-item>
               </div>
 
               <t-alert
-                v-if="form.projectId"
+                v-if="form.projectId && form.claimType !== 'loan'"
                 theme="info"
                 message="成本归属：归属本项目（审批通过后直接计入本项目经营成本，无需再指定单一公司承担；实际付款时仍可按真实出钱账户选择公司户或公共现金）。"
               />
@@ -762,7 +839,7 @@ onBeforeUnmount(() => {
                     选择系统同事
                   </t-radio>
                   <t-radio
-                    v-if="options.canProxy !== false"
+                    v-if="options.canProxy !== false && form.claimType !== 'loan'"
                     value="no_account"
                   >
                     手填报销人姓名
@@ -845,6 +922,11 @@ onBeforeUnmount(() => {
               :definition="reimbursementDefinition ?? options.entryDefinition"
             />
             <t-alert
+              v-else-if="form.claimType === 'loan'"
+              theme="info"
+              message="暂支备用金无需填写报销明细；审批通过后按渠道放款，后续通过同范围报销自动冲账或退还余款结清。"
+            />
+            <t-alert
               v-else
               theme="info"
               message="零星费用不填写报销明细，按所选分类提交审批。"
@@ -880,16 +962,34 @@ onBeforeUnmount(() => {
               bordered
             >
               <t-descriptions-item label="业务类型">
-                {{ form.claimType === "incidental_expense" ? "零星费用" : "费用报销" }}
+                {{ form.claimType === "loan" ? "暂支备用金 / 借款" : form.claimType === "incidental_expense" ? "零星费用" : "费用报销" }}
+              </t-descriptions-item>
+              <t-descriptions-item
+                v-if="form.claimType === 'loan'"
+                label="放款渠道"
+              >
+                {{ loanFundingChannelLabel }}
               </t-descriptions-item>
               <t-descriptions-item label="项目">
                 {{ selectedProjectLabel }}
               </t-descriptions-item>
-              <t-descriptions-item label="成本归属">
+              <t-descriptions-item
+                v-if="form.claimType !== 'loan'"
+                label="成本归属"
+              >
                 {{ selectedCostBearingLabel }}
               </t-descriptions-item>
-              <t-descriptions-item label="拟付款主体">
+              <t-descriptions-item
+                v-if="form.claimType !== 'loan'"
+                label="拟付款主体"
+              >
                 {{ selectedPaymentSubjectLabel }}
+              </t-descriptions-item>
+              <t-descriptions-item
+                v-if="form.claimType === 'loan' && form.loanExpectedClearanceOn"
+                label="预计清账日期"
+              >
+                {{ form.loanExpectedClearanceOn }}
               </t-descriptions-item>
               <t-descriptions-item label="报销人 / 借款人">
                 {{ applicantSummaryText }}

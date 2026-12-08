@@ -191,7 +191,9 @@ export class FundAccountCashReturnService {
         ? [...participatingMap.entries()].map(([id, name]) => ({ id, name }))
         : activeCompanies;
 
+      const canRegister = Boolean(account && isCustodian && latestConfirmed?.balanceYuan != null && !pendingReview);
       return {
+        canRegister,
         project,
         publicCash: {
           accountId: account?.id ?? null,
@@ -199,7 +201,7 @@ export class FundAccountCashReturnService {
           balanceYuan: latestConfirmed?.balanceYuan?.toFixed(4) ?? null,
           pendingReview,
           isCustodian,
-          canRegister: Boolean(account && isCustodian && latestConfirmed?.balanceYuan != null && !pendingReview)
+          canRegister
         },
         insideContracts,
         outsideContracts: outsideFacts.map(fact => ({

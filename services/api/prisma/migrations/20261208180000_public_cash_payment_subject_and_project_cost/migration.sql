@@ -7,6 +7,19 @@ BEGIN;
 ALTER TABLE public."ExpenseClaim"
   ALTER COLUMN "companyEntityId" DROP NOT NULL,
   ALTER COLUMN "companyEntityNameSnapshot" DROP NOT NULL,
+  DROP CONSTRAINT IF EXISTS "ExpenseClaim_company_entity_required_check",
+  ADD CONSTRAINT "ExpenseClaim_company_entity_required_check" CHECK (
+    (
+      ("companyEntityId" IS NULL AND "companyEntityNameSnapshot" IS NULL)
+      OR ("companyEntityId" IS NOT NULL AND "companyEntityNameSnapshot" IS NOT NULL AND btrim("companyEntityNameSnapshot") <> '')
+    )
+    AND (
+      "claimType" = 'loan'
+      OR "projectId" IS NOT NULL
+      OR "paymentSubject" IN ('public_cash', 'pending')
+      OR ("companyEntityId" IS NOT NULL AND "companyEntityNameSnapshot" IS NOT NULL AND btrim("companyEntityNameSnapshot") <> '')
+    )
+  ),
   DROP CONSTRAINT IF EXISTS "ExpenseClaim_cost_bearing_company_check",
   ADD CONSTRAINT "ExpenseClaim_cost_bearing_company_check" CHECK (
     ("costBearingCompanySpecified" AND "projectId" IS NOT NULL AND "claimType" IN ('reimbursement', 'incidental_expense')

@@ -1,5 +1,42 @@
-import { IsString, ValidateIf } from "class-validator";
+import { Type } from "class-transformer";
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsObject,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+  ValidateNested
+} from "class-validator";
 import { IsCanonicalMoneyText, IsMaxUnicodeTextLength } from "../../validation/static-field-validation";
+
+class LoanDisbursementSourceAllocationDto {
+  @IsUUID("4", { message: "请选择有效的资金来源" })
+  sourceBatchId!: string;
+
+  @IsCanonicalMoneyText({ typeMessage: "来源分摊金额格式不正确", formatMessage: "来源分摊金额须为大于 0 的整数分" })
+  amountCents!: string;
+}
+
+class LoanDisbursementRegisteredFundingDto {
+  @IsString({ message: "请选择放款资金账户" })
+  @MinLength(1)
+  @MaxLength(200)
+  scopeKey!: string;
+
+  @IsUUID("4", { message: "请重新选择有效的余额核对版本" })
+  expectedRegistrationId!: string;
+
+  @IsArray({ message: "请逐笔选择放款资金来源" })
+  @ArrayNotEmpty({ message: "请至少选择一个放款资金来源" })
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => LoanDisbursementSourceAllocationDto)
+  sourceAllocations!: LoanDisbursementSourceAllocationDto[];
+}
 
 export class RecordLoanDisbursementDto {
   @IsCanonicalMoneyText({ typeMessage: "放款金额格式不正确", formatMessage: "放款金额必须按分填写为大于 0 的整数" })
@@ -23,4 +60,9 @@ export class RecordLoanDisbursementDto {
   @IsString({ message: "备注必须是文字" })
   @IsMaxUnicodeTextLength({ max: 500, message: "备注不能超过 500 个字符" })
   note?: string;
+
+  @IsObject({ message: "放款资金账户信息必填" })
+  @ValidateNested()
+  @Type(() => LoanDisbursementRegisteredFundingDto)
+  registeredFunding!: LoanDisbursementRegisteredFundingDto;
 }
