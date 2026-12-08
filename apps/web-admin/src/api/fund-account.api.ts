@@ -31,7 +31,9 @@ export interface FundBalanceRegistration {
     | "payment_correction"
     | "employee_loan_disbursement"
     | "employee_loan_repayment"
-    | "employee_loan_repayment_reversal";
+    | "employee_loan_repayment_reversal"
+    | "cash_return_receipt"
+    | "cash_return_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
@@ -68,6 +70,7 @@ export interface FundAccount {
   projectBalances: Array<Pick<FundAvailableSource, "projectStatus" | "projectId" | "amountYuan">>;
   history: FundBalanceRegistration[];
   canRegisterAdvance?: boolean;
+  canRegisterCashReturn?: boolean;
   canRegisterCompanyOwned?: boolean;
   canRecoverAdvance?: boolean;
   canRecoverCompanyOwned?: boolean;

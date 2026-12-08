@@ -206,7 +206,8 @@ function schemaFileBindings(): string[] {
           binding === "ContractEconomicReviewFileReference.fileId" ||
           binding === "TemporaryContractAdvanceAttachment.fileId" ||
           binding === "TemporaryContractAdvanceExecution.voucherFileId" ||
-          binding === "TemporaryContractAdvanceRefund.voucherFileId") continue;
+          binding === "TemporaryContractAdvanceRefund.voucherFileId" ||
+          binding === "ProjectCashReturnRegistration.evidenceFileId") continue;
       bindings.push(binding);
     }
   }
@@ -217,6 +218,8 @@ const ownerSettlementVoucherBindingMigration = readFileSync(join(process.cwd(),
   "prisma/migrations/20261118185000_project_owner_settlement_voucher_binding/migration.sql"), "utf8");
 const signedSettlementBindingMigration = readFileSync(join(process.cwd(),
   "prisma/migrations/20261119007500_signed_change_and_settlement_attachment_file_binding/migration.sql"), "utf8");
+const projectCashReturnBindingMigration = readFileSync(join(process.cwd(),
+  "prisma/migrations/20261208210000_project_cash_return_registration/migration.sql"), "utf8");
 
 const contractLedgerBindings=["20261019210000_contract_proxy_execution","20261019230000_upward_contract_amount_revision","20261020000000_contract_bank_verification_entry","20261020120000_company_transfer"].map(name=>readFileSync(join(process.cwd(),"prisma/migrations",name,"migration.sql"),"utf8")).join("\n");
 function migrationBindings(): Array<{
@@ -307,6 +310,9 @@ describe("unified file business binding migration", () => {
       'CREATE TRIGGER "FileObject_contract_direct_review_retention_v1"\nBEFORE INSERT OR UPDATE OR DELETE ON public."FileObject"'
     );
     expect(contractReviewRetentionMigration).toContain('r."fileId"=OLD."id" OR r."objectKey"=OLD."objectKey"');
+    expect(projectCashReturnBindingMigration).toContain('CREATE TRIGGER jg_efb_project_cash_return_evidence');
+    expect(projectCashReturnBindingMigration).toContain('REFERENCES public."FileObject"("id") ON DELETE RESTRICT');
+    expect(projectCashReturnBindingMigration).not.toContain('ON public."FileObject"');
   });
 
   it("protects TemporaryContractAdvance file columns with a dedicated advisory-locked physical guard", () => {

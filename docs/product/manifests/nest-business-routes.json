@@ -4311,6 +4311,51 @@
     },
     {
       "method": "GET",
+      "path": "/project-cash-returns",
+      "normalizedKey": "GET /project-cash-returns",
+      "controller": "FundAccountCashReturnController",
+      "handler": "list",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
+      "path": "/project-cash-returns/options",
+      "normalizedKey": "GET /project-cash-returns/options",
+      "controller": "FundAccountCashReturnController",
+      "handler": "options",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/project-fund-disputes/workbench",
       "normalizedKey": "GET /project-fund-disputes/workbench",
       "controller": "ProjectFundDisputeController",
@@ -12493,6 +12538,66 @@
       "isPublic": false,
       "requiredPositions": [],
       "requiredProjectAction": "payment.create",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns",
+      "normalizedKey": "POST /project-cash-returns",
+      "controller": "FundAccountCashReturnController",
+      "handler": "register",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/reversals",
+      "normalizedKey": "POST /project-cash-returns/:param/reversals",
+      "controller": "FundAccountCashReturnController",
+      "handler": "reverse",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/evidence-file-uploads",
+      "normalizedKey": "POST /project-cash-returns/evidence-file-uploads",
+      "controller": "FundAccountCashReturnController",
+      "handler": "uploadEvidenceFile",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director"
+      ],
+      "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,

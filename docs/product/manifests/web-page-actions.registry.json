@@ -10599,6 +10599,103 @@
           "name": "reviewTemporaryContractAdvanceExpenseConversion"
         }
       ]
+    },
+    {
+      "id": "fund-cash-return.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCashReturnEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "uploadProjectCashReturnEvidence"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "registerProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "reverseProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCashReturnEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
     }
   ]
 }

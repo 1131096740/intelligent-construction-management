@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 411,
+    "activeBusinessActionCount": 415,
     "technicalActionCount": 6,
-    "activeBindingCount": 513,
+    "activeBindingCount": 518,
     "retiredWriteEntryCount": 0,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -2605,6 +2605,71 @@
         "POST /fund-account-advance-receipts/company-owned"
       ],
       "bindingCount": 2,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.evidence.download",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "GET /files/:param/download-ticket-capability",
+        "POST /files/:param/download-ticket"
+      ],
+      "bindingCount": 2,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.evidence.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns/evidence-file-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.register",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /project-cash-returns/:param/reversals"
+      ],
+      "bindingCount": 1,
       "productionConsumerCount": 1,
       "causalVerified": true
     },

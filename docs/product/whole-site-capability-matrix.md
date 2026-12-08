@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `0755f5d9887bd528f2075d0de019edca3e3f259affecdd0a6b4f23af6c60c9ed` |
-| webApiWrappers | ready | `1e15dc63b192aa3555ed69ce0f80de00b684beefcda9a0e81e167959f0b76d6a` |
-| webPageActions | ready | `684de739231a7bca62d8023f6ad0ab7659b2a07db377898cae679439e78089b0` |
-| routeUsage | ready | `5fbed516a158a60350ce6011cb2a721e475445eb4e9e1f127352073eb2ea3a30` |
+| nestRoutes | ready | `95eaf3227b936238e3e6d92bb2081fec356e8f6ea1b903d7ef930ea1480ccf05` |
+| webApiWrappers | ready | `42f7cdab0026090ed610baf5bd85c8e129812b53931e89bd14618a72b4c81d48` |
+| webPageActions | ready | `538cfba0a7b6d10a4a4a6022db2b2d9c6554f289e170cc5afd6a1a51aaea3592` |
+| routeUsage | ready | `a852d7ccbbbd118531fb726dcb887fa37f51dac3fde25f8ca0727f020872834d` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 833 |
-| pageRouteCount | 642 |
+| routeCount | 838 |
+| pageRouteCount | 647 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 13 |
 | internalTaskRouteCount | 105 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 815 |
+| mainRequestBindingCount | 820 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 420 |
-| actionBindingCount | 523 |
-| acceptedActionBindingCount | 480 |
+| registeredActionCount | 424 |
+| actionBindingCount | 528 |
+| acceptedActionBindingCount | 484 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 412 |
-| coveredProductionMutationConsumerPairCount | 412 |
+| productionMutationConsumerPairCount | 416 |
+| coveredProductionMutationConsumerPairCount | 416 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -170,7 +170,7 @@
 | GET | /expense-claims/ledger-export | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#downloadExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/ledger | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/selectable-purchase-batches | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimSelectablePurchaseBatches | — | not_applicable | — |
-| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>temporary-contract-advance.file.download | not_applicable | — |
+| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>fund-cash-return.evidence.download<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>temporary-contract-advance.file.download | not_applicable | — |
 | GET | /files/:fileId/download | page | signed_ticket_delivery | — | — | not_applicable | — |
 | GET | /files/download-package-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#getArchiveDownloadPackageCapability | archive.download-package | not_applicable | — |
 | GET | /fund-account-advance-receipts/company-owned-bank-options | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#fetchCompanyOwnedBankOptions | — | not_applicable | — |
@@ -254,6 +254,8 @@
 | GET | /payments/create-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchPaymentCreateCapability | — | not_applicable | — |
 | GET | /payments/ledger-export | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPaymentLedgerExport | — | not_applicable | — |
 | GET | /payments | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchPaymentLedger<br>apps/web-admin/src/api/core-flow-read.api.ts#fetchPaymentLifecycleLedger | — | not_applicable | — |
+| GET | /project-cash-returns/options | page | web_api_wrapper | apps/web-admin/src/api/fund-account-cash-return.api.ts#fetchProjectCashReturnOptions | — | not_applicable | — |
+| GET | /project-cash-returns | page | web_api_wrapper | apps/web-admin/src/api/fund-account-cash-return.api.ts#fetchProjectCashReturns | — | not_applicable | — |
 | GET | /project-fund-disputes/workbench | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#fetchProjectFundDisputeCapabilities<br>apps/web-admin/src/api/project-fund-dispute.api.ts#fetchProjectFundDisputeWorkbench | — | not_applicable | — |
 | GET | /projects/:projectId/affiliate-business-facts/:factId/capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectAffiliateFactCapability | — | not_applicable | — |
 | GET | /projects/:projectId/affiliate-business-facts | external_takeover | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#fetchProjectAffiliateBusinessFacts | — | not_applicable | — |
@@ -575,7 +577,7 @@
 | POST | /expense-claims/:claimId/submission | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#submitExpenseClaim | expense-claim.submit | covered | — |
 | POST | /expense-claims/:claimId/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#withdrawExpenseClaim | expense-claim.withdrawal | covered | — |
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |
-| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket<br>temporary-contract-advance.file.download | covered | — |
+| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>fund-cash-return.evidence.download<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket<br>temporary-contract-advance.file.download | covered | — |
 | POST | /files/download-package | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createArchiveDownloadPackage | archive.download-package | covered | — |
 | POST | /files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadPrivateFile | company-transfer.uploadPrivateFile<br>contract-archive.upload-file<br>contract-bank-verification.uploadPrivateFile<br>contract-final.upload-file<br>contract-generated-archive.confirm<br>contract-generated-archive.submit-for-director<br>contract-proxy-execution.uploadPrivateFile<br>contract-signed-change.submit<br>layout-template.create<br>layout-template.save<br>necessary-expense-reserve.evidence.upload<br>project-fund-dispute.evidence.upload<br>template-workbench.create-source<br>template-workbench.save-source<br>upward-contract-amount.uploadPrivateFile | covered | — |
 | POST | /fund-account-advance-receipts/company-owned | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#registerCompanyOwnedFund | fund-advance.recover-original<br>fund-advance.register | covered | — |
@@ -673,6 +675,9 @@
 | POST | /payments/:paymentRequestId/remainder-withdrawal | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#withdrawPaymentRemainder | payment-detail.withdraw-remainder | covered | — |
 | POST | /payments/:paymentId/revision-submission | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviseAndSubmitPaymentRequest | payment-detail.revise-and-submit | covered | — |
 | POST | /payments | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPaymentRequest | payment-request.create-local-form | covered | — |
+| POST | /project-cash-returns/:id/reversals | page | web_api_wrapper | apps/web-admin/src/api/fund-account-cash-return.api.ts#reverseProjectCashReturn | fund-cash-return.reverse | covered | — |
+| POST | /project-cash-returns/evidence-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/fund-account-cash-return.api.ts#uploadProjectCashReturnEvidence | fund-cash-return.evidence.upload | covered | — |
+| POST | /project-cash-returns | page | web_api_wrapper | apps/web-admin/src/api/fund-account-cash-return.api.ts#registerProjectCashReturn | fund-cash-return.register | covered | — |
 | POST | /project-fund-disputes/drafts | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#saveProjectFundDisputeDraft | project-fund-dispute.draft.save | covered | — |
 | POST | /project-fund-disputes/entries/:entryId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#deleteProjectFundDisputeDraft | project-fund-dispute.draft.delete | covered | — |
 | POST | /project-fund-disputes/entries/:entryId/transition | page | web_api_wrapper | apps/web-admin/src/api/project-fund-dispute.api.ts#transitionProjectFundDispute | project-fund-dispute.attest<br>project-fund-dispute.confirm<br>project-fund-dispute.return<br>project-fund-dispute.submit | covered | — |

@@ -2670,6 +2670,30 @@ export class FileService {
     );
     if (wageEvidenceAccess === false) throw new WageSensitiveFileAccessDeniedException();
 
+    const cashReturnClient = tx as unknown as {
+      projectCashReturnRegistration?: Prisma.TransactionClient["projectCashReturnRegistration"];
+    };
+    const cashReturnEvidence = typeof cashReturnClient.projectCashReturnRegistration?.findUnique === "function"
+      ? await cashReturnClient.projectCashReturnRegistration.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (cashReturnEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取项目现金回流凭证");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];

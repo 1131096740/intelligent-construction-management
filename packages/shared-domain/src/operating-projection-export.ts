@@ -29,7 +29,7 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   "project_affiliate_contract_fact", "project_affiliate_settlement_fact",
   "project_affiliate_payment_fact", "project_proxy_payment", "contract_version", "contract_signed_change", "contract_economic_review", "contract_work_completion", "contract_proxy_execution", "company_transfer_event", "company_transfer_debt_correction", "upward_receipt_match",
   "fund_execution_counterparty",
-  "settlement", "signed_contract_settlement", "payment_execution", "payment_execution_refund", "payment_execution_correction", "expense_claim_approval",
+  "settlement", "signed_contract_settlement", "payment_execution", "payment_execution_refund", "payment_execution_correction", "project_cash_return", "expense_claim_approval",
   "expense_claim_payment_execution", "employee_project_loan_entry",
   "spot_procurement_receipt_review", "spot_procurement_payment_execution",
   "spot_procurement_refund", "spot_procurement_invoice_record",
@@ -45,6 +45,7 @@ export const OPERATING_PROJECTION_RISK_IMPACTS = Object.freeze([
 ] as const);
 export const OPERATING_PROJECTION_REFUND_IMPACTS = Object.freeze([
   "payment_refund_company_inflow", "payment_refund_public_cash_inflow",
+  "cash_return_public_cash_inflow",
   "payment_correction_company_cash", "payment_correction_enterprise_cash", "payment_correction_public_cash", "payment_correction_opening_basis"
 ] as const);
 type ExportImpactKind = OperatingImpactKind | (typeof OPERATING_PROJECTION_RISK_IMPACTS)[number] |
@@ -68,7 +69,7 @@ export const OPERATING_EXPORT_SOURCE_KINDS = Object.freeze({
   owner_settlement: none, project_upstream_settlement: none, project_owner_settlement_entry: none, project_upstream_fund_fact: none, construction_enterprise_fee: none,
   project_affiliate_contract_fact: none, project_affiliate_settlement_fact: none,
   project_affiliate_payment_fact: none, project_proxy_payment: none, contract_version: none, contract_signed_change: none, contract_economic_review: none, contract_work_completion: none, contract_proxy_execution: none, company_transfer_event:none, company_transfer_debt_correction:none, upward_receipt_match: none, fund_execution_counterparty:none,
-  settlement: none, signed_contract_settlement: none, payment_execution: none, payment_execution_refund: none, payment_execution_correction: none, expense_claim_approval: none,
+  settlement: none, signed_contract_settlement: none, payment_execution: none, payment_execution_refund: none, payment_execution_correction: none, project_cash_return: none, expense_claim_approval: none,
   expense_claim_payment_execution: none, employee_project_loan_entry: none,
   spot_procurement_receipt_review: none, spot_procurement_payment_execution: none,
   spot_procurement_refund: none, spot_procurement_invoice_record: none,
@@ -94,6 +95,7 @@ export const OPERATING_EXPORT_IMPACT_KINDS = Object.freeze({
   construction_enterprise_funds_decrease: ceCash, construction_enterprise_funds_freeze: ce,
   construction_enterprise_funds_release: ce, company_project_funds_increase: coCash,
   public_cash_funds_decrease: flow, payment_refund_public_cash_inflow: flow, payment_refund_company_inflow: coCash,
+  cash_return_public_cash_inflow: flow,
   payment_correction_company_cash: coCash, payment_correction_enterprise_cash: ceCash, payment_correction_public_cash: flow,
   payment_correction_opening_basis: all,
   company_project_funds_decrease: coCash, company_advance_for_project_increase: co,

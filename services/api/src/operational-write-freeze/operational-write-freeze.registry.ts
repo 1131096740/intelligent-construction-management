@@ -46,6 +46,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   GeneralProcurementController: "procurement",
   FileController: "files",
   FundAccountAdvanceController: "finance",
+  FundAccountCashReturnController: "finance",
   FundAccountController: "finance",
   FundAccountTransferController: "finance",
   FundPrincipalReturnController: "finance",

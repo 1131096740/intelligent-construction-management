@@ -44,6 +44,11 @@ import {
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
+  loadActiveProjectCashReturns,
+  projectCashReturnProjectionFacts,
+  summarizeProjectCashReturnPublicCashInflow
+} from "./project-cash-return-projection";
+import {
   type OperatingProjectionExportKind
 } from "./dto/operating-projection-export.dto";
 import {
@@ -1433,6 +1438,16 @@ export class OperatingProjectionService {
         accumulator.addImpacts(cashFact.impacts.map((impact) => ({ ...impact, factId: cashFact.id })));
         accumulator.finishFacts();
       }
+      const activeCashReturns = await loadActiveProjectCashReturns(tx, projectIds, cutoffAt, readAt);
+      for (const cashReturn of activeCashReturns) {
+        const project = projectById.get(cashReturn.projectId);
+        if (!project) continue;
+        for (const fact of projectCashReturnProjectionFacts(cashReturn, project)) {
+          accumulator.startFacts([{ ...fact, impacts: [] }]);
+          accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
+          accumulator.finishFacts();
+        }
+      }
       const streamed = accumulator.result();
       const includedExecutions = collectRefunds && scope.filters?.sourceType !== "payment_execution_refund"
         ? [...refundSnapshot.originals].filter(([, fact]) =>
@@ -1723,7 +1738,9 @@ export class OperatingProjectionService {
             ]
           : undefined,
         refundPayableRestorations,
-        publicCashRefundInflowCents: refundSummary.publicCashInflowCents,
+        publicCashRefundInflowCents:
+          refundSummary.publicCashInflowCents +
+          summarizeProjectCashReturnPublicCashInflow(activeCashReturns, scope.filters),
         projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
         integrityFacts: [
           ...streamed.integrityFacts,

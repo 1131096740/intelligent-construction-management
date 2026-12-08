@@ -1,0 +1,122 @@
+import {
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength
+} from "class-validator";
+
+export const PROJECT_CASH_RETURN_SOURCE_KINDS = [
+  "inside_contract",
+  "outside_contract",
+  "other"
+] as const;
+export type ProjectCashReturnSourceKind = (typeof PROJECT_CASH_RETURN_SOURCE_KINDS)[number];
+
+export class RegisterProjectCashReturnDto {
+  @IsString({ message: "请选择原确认登记" })
+  @IsNotEmpty({ message: "请选择原确认登记" })
+  @MaxLength(200, { message: "原登记选择异常，请刷新后重选" })
+  expectedRegistrationId!: string;
+
+  @IsString({ message: "提交凭据缺失，请保留原输入" })
+  @Matches(/^\S+$/u, { message: "提交凭据异常，请保留输入后重试" })
+  @MaxLength(100, { message: "提交凭据异常，请保留输入后重试" })
+  idempotencyKey!: string;
+
+  @IsString({ message: "请选择所属项目" })
+  @IsNotEmpty({ message: "请选择所属项目" })
+  @MaxLength(200, { message: "所属项目选择异常，请刷新后重选" })
+  projectId!: string;
+
+  @IsIn(PROJECT_CASH_RETURN_SOURCE_KINDS, { message: "请选择现金回流来源类型" })
+  sourceKind!: ProjectCashReturnSourceKind;
+
+  @IsOptional()
+  @IsString({ message: "关联合同选择异常，请刷新后重选" })
+  @MaxLength(200, { message: "关联合同选择异常，请刷新后重选" })
+  contractId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "关联表外合同选择异常，请刷新后重选" })
+  @MaxLength(200, { message: "关联表外合同选择异常，请刷新后重选" })
+  affiliateContractFactId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "关联主体公司选择异常，请刷新后重选" })
+  @MaxLength(200, { message: "关联主体公司选择异常，请刷新后重选" })
+  linkedCompanyEntityId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "对方单位名称格式不正确" })
+  @MaxLength(200, { message: "对方单位名称请控制在二百字以内" })
+  counterpartyName?: string | null;
+
+  @IsString({ message: "回流对应金额请填写正数金额" })
+  grossReturnedAmountYuan!: string;
+
+  @IsString({ message: "实收现金金额请填写正数金额" })
+  netCashReceivedYuan!: string;
+
+  @IsString({ message: "手续费金额请填写非负金额" })
+  handlingFeeYuan!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "请填写实际到账日期" })
+  receivedOn!: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "是否同步冲减原成本参数不正确" })
+  reduceOriginalCost?: boolean;
+
+  @IsString({ message: "请填写到账核对文字依据" })
+  @IsNotEmpty({ message: "请填写到账核对文字依据" })
+  @MaxLength(1000, { message: "到账核对依据请控制在一千字以内" })
+  evidenceReference!: string;
+
+  @IsOptional()
+  @IsString({ message: "凭证附件编号格式不正确" })
+  @MaxLength(200, { message: "凭证附件编号格式不正确" })
+  evidenceFileId?: string | null;
+
+  @IsOptional()
+  @IsString({ message: "备注说明请控制在五百字以内" })
+  @MaxLength(500, { message: "备注说明请控制在五百字以内" })
+  note?: string | null;
+}
+
+export class ReverseProjectCashReturnDto {
+  @IsString({ message: "请选择原确认登记" })
+  @IsNotEmpty({ message: "请选择原确认登记" })
+  @MaxLength(200, { message: "原登记选择异常，请刷新后重选" })
+  expectedRegistrationId!: string;
+
+  @IsString({ message: "冲销提交凭据缺失，请保留原输入" })
+  @Matches(/^\S+$/u, { message: "冲销提交凭据异常，请保留输入后重试" })
+  @MaxLength(100, { message: "冲销提交凭据异常，请保留输入后重试" })
+  idempotencyKey!: string;
+
+  @IsString({ message: "请填写冲销原因" })
+  @IsNotEmpty({ message: "请填写冲销原因" })
+  @MaxLength(500, { message: "冲销原因请控制在五百字以内" })
+  reason!: string;
+}
+
+export class CashReturnOptionsQueryDto {
+  @IsString({ message: "请选择所属项目" })
+  @IsNotEmpty({ message: "请选择所属项目" })
+  @MaxLength(200, { message: "所属项目选择异常，请刷新后重选" })
+  projectId!: string;
+}
+
+export class ListProjectCashReturnsQueryDto {
+  @IsOptional()
+  @IsString({ message: "项目筛选参数不正确" })
+  @MaxLength(200, { message: "项目筛选参数不正确" })
+  projectId?: string;
+
+  @IsOptional()
+  @IsIn(["true", "false"], { message: "是否包含已冲销参数不正确" })
+  includeReversed?: "true" | "false";
+}

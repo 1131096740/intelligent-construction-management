@@ -846,6 +846,7 @@ const PROJECT_EXTERNAL_PAYMENT_KINDS = new Set<OperatingImpactKind>([
 ]);
 const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   payment_execution_refund: "付款退款",
+  project_cash_return: "项目现金回流",
   owner_settlement: "业主结算",
   project_upstream_settlement: "对上结算",
   project_owner_settlement_entry: "业主结算登记",

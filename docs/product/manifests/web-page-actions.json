@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 420,
+    "registeredActionCount": 424,
     "pageActionCount": 103,
-    "backgroundActionCount": 317,
-    "reachableVueFileCount": 227,
+    "backgroundActionCount": 321,
+    "reachableVueFileCount": 228,
     "routeRootCount": 89,
-    "totalVueFileCount": 227,
-    "parsedVueFileCount": 227,
-    "reachableProductionModuleCount": 388,
-    "templateEventDirectiveCount": 1428,
+    "totalVueFileCount": 228,
+    "parsedVueFileCount": 228,
+    "reachableProductionModuleCount": 390,
+    "templateEventDirectiveCount": 1445,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 412,
-    "candidateProductionMutationConsumerCount": 412,
-    "acceptedProductionMutationConsumerCount": 412,
-    "productionMutationConsumerPairCount": 412,
+    "coveredProductionMutationConsumerCount": 416,
+    "candidateProductionMutationConsumerCount": 416,
+    "acceptedProductionMutationConsumerCount": 416,
+    "productionMutationConsumerPairCount": 416,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 393,
-    "reachableProductionModuleCount": 388,
-    "totalVueFileCount": 227,
-    "parsedVueFileCount": 227
+    "totalProductionModuleCount": 395,
+    "reachableProductionModuleCount": 390,
+    "totalVueFileCount": 228,
+    "parsedVueFileCount": 228
   },
   "actions": [
     {
@@ -11717,7 +11717,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 846,
+        "sourceLine": 869,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11782,7 +11782,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 737,
+        "sourceLine": 760,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11851,7 +11851,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 744,
+        "sourceLine": 767,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11920,7 +11920,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 839,
+        "sourceLine": 862,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11986,7 +11986,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 860,
+        "sourceLine": 883,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -12246,6 +12246,325 @@
             "localCallChain": [
               "submitRegistration",
               "registerFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.evidence.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCashReturnEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 259,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCashReturnEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5751,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCashReturnEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 5751,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCashReturnEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 234,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "uploadProjectCashReturnEvidence",
+          "method": "POST",
+          "path": "/project-cash-returns/evidence-file-uploads",
+          "normalizedKey": "POST /project-cash-returns/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/evidence-file-uploads",
+            "normalizedKey": "POST /project-cash-returns/evidence-file-uploads",
+            "controller": "FundAccountCashReturnController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadCashReturnEvidenceWithCapability",
+              "uploadProjectCashReturnEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 241,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "registerProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns",
+          "normalizedKey": "POST /project-cash-returns",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns",
+            "normalizedKey": "POST /project-cash-returns",
+            "controller": "FundAccountCashReturnController",
+            "handler": "register",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "registerCashReturnWithCapability",
+              "registerProjectCashReturn"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 248,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "reverseProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns/:param/reversals",
+          "normalizedKey": "POST /project-cash-returns/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/:id/reversals",
+            "normalizedKey": "POST /project-cash-returns/:param/reversals",
+            "controller": "FundAccountCashReturnController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseCashReturnWithCapability",
+              "reverseProjectCashReturn"
             ]
           },
           "ticketFollowups": []

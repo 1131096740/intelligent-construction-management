@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 61,
-    "exportedFunctionCount": 750,
-    "transportWrapperCount": 731,
+    "apiModuleCount": 62,
+    "exportedFunctionCount": 755,
+    "transportWrapperCount": 736,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 815,
+    "mainRequestBindingCount": 820,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 757,
-    "productionConsumerCount": 618,
+    "requestEdgeCount": 762,
+    "productionConsumerCount": 623,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 393,
-    "reachableProductionModuleCount": 388
+    "productionModuleCount": 395,
+    "reachableProductionModuleCount": 390
   },
   "wrappers": [
     {
@@ -6040,6 +6040,7 @@
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
@@ -8658,6 +8659,7 @@
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
@@ -13478,6 +13480,141 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchProjectCashReturnOptions",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 135,
+          "method": "GET",
+          "path": "/project-cash-returns/options?:param",
+          "normalizedPath": "/project-cash-returns/options",
+          "normalizedKey": "GET /project-cash-returns/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectCashReturnOptions"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchProjectCashReturns",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 146,
+          "method": "GET",
+          "path": "/project-cash-returns",
+          "normalizedPath": "/project-cash-returns",
+          "normalizedKey": "GET /project-cash-returns",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectCashReturns"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "registerProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 173,
+          "method": "POST",
+          "path": "/project-cash-returns",
+          "normalizedPath": "/project-cash-returns",
+          "normalizedKey": "POST /project-cash-returns",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "registerProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 195,
+          "method": "POST",
+          "path": "/project-cash-returns/:param/reversals",
+          "normalizedPath": "/project-cash-returns/:param/reversals",
+          "normalizedKey": "POST /project-cash-returns/:param/reversals",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadProjectCashReturnEvidence",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 156,
+          "method": "POST",
+          "path": "/project-cash-returns/evidence-file-uploads",
+          "normalizedPath": "/project-cash-returns/evidence-file-uploads",
+          "normalizedKey": "POST /project-cash-returns/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadProjectCashReturnEvidence"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "actOnFundAccountTransfer",
       "apiFile": "apps/web-admin/src/api/fund-account-transfer.api.ts",
       "kind": "transport",
@@ -13570,7 +13707,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 105,
+          "sourceLine": 108,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -13597,7 +13734,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 106,
+          "sourceLine": 109,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -13624,7 +13761,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 101,
+          "sourceLine": 104,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -13656,7 +13793,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 107,
+          "sourceLine": 110,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -13683,7 +13820,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 110,
+          "sourceLine": 113,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -13710,7 +13847,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 103,
+          "sourceLine": 106,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -13737,7 +13874,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 104,
+          "sourceLine": 107,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -13764,7 +13901,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 108,
+          "sourceLine": 111,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -13791,7 +13928,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 109,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",

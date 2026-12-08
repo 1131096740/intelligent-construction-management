@@ -23,8 +23,9 @@ describe("non-receipt file binding registry", () => {
           (model === "ContractArchiveEvidenceFile" || model === "ContractV2ArchiveReview") &&
           fieldMatch[1] === "archiveFileId"
         ) continue;
-        // The review keeps the original file's binding and uses a dedicated physical retention guard.
+        // Dedicated physical retention & exclusive-collision guards protect these files without disturbing sealed central closures.
         if (model === "ContractEconomicReviewFileReference" && fieldMatch[1] === "fileId") continue;
+        if (model === "ProjectCashReturnRegistration" && fieldMatch[1] === "evidenceFileId") continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
       }
     }
