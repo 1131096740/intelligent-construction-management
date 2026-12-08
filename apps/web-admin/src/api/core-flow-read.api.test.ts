@@ -610,9 +610,11 @@ describe("core flow read API client", () => {
     } as Response);
 
     await fetchContractPaymentApplication("contract-version/1");
+    await fetchContractPaymentApplication("contract-version/1", "contract_advance");
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/payments/contract-application?contractVersionId=contract-version%2F1"
+      "/api/payments/contract-application?contractVersionId=contract-version%2F1",
+      "/api/payments/contract-application?contractVersionId=contract-version%2F1&sourceType=contract_advance"
     ]);
   });
 

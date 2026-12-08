@@ -28,7 +28,7 @@ describe("cash HTTP Beijing date preflight (no resources)", () => {
   const payments = new PaymentRequestService({} as never, prisma as never, {} as never, files as never, auth as never, {} as never, {} as never, isolated as never, {} as never, isolated as never, {} as never);
   const expenses = new ProjectExpenseService(prisma as never, {} as never, auth as never, files as never, isolated as never, {} as never);
   const spotPayments = new SpotProcurementPaymentService(prisma as never, {} as never, {} as never, {} as never, auth as never, files as never, {} as never, {} as never, isolated as never, {} as never, isolated as never);
-  const refunds = new SpotProcurementSettlementService(prisma as never, {} as never, {} as never, {} as never, auth as never, files as never, {} as never, {} as never, isolated as never, {} as never, isolated as never);
+  const refunds = new SpotProcurementSettlementService(prisma as never, {} as never, {} as never, {} as never, files as never, {} as never, {} as never, isolated as never, {} as never, isolated as never);
   const receipts = new ProjectService(prisma as never, {} as never, auth as never, isolated as never, isolated as never, {} as never, {} as never, {} as never);
   let app: INestApplication;
   const cash = { amountCents: "100", idempotencyKey: "a8181385-f0ba-49da-b1d5-0f25bbbc7950", voucherFileId: "synthetic-file", confirmationPassword: "synthetic-only", paymentMethod: "bank_transfer", expectedPaymentUpdatedAt: "2026-01-01T00:00:00Z", expectedExpenseUpdatedAt: "2026-01-01T00:00:00Z" };

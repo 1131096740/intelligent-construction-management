@@ -17,7 +17,7 @@
     "totalVueFileCount": 225,
     "parsedVueFileCount": 225,
     "reachableProductionModuleCount": 385,
-    "templateEventDirectiveCount": 1383,
+    "templateEventDirectiveCount": 1384,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 395,
     "candidateProductionMutationConsumerCount": 395,
@@ -687,7 +687,7 @@
         "event": "call",
         "handler": "batchMergeRetainedApprovalFormsWithCapability",
         "kind": "background_call",
-        "sourceLine": 570,
+        "sourceLine": 592,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -751,7 +751,7 @@
         "event": "call",
         "handler": "downloadRetainedApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 551,
+        "sourceLine": 573,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2612,7 +2612,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -2658,7 +2658,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3676,7 +3676,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3720,7 +3720,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5171,7 +5171,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5217,7 +5217,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6633,7 +6633,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6677,7 +6677,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -10120,7 +10120,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -10164,7 +10164,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -13811,7 +13811,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -13855,7 +13855,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15251,7 +15251,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15295,7 +15295,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -17921,7 +17921,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 829,
+        "sourceLine": 841,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -17986,7 +17986,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 857,
+        "sourceLine": 869,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18051,7 +18051,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 872,
+        "sourceLine": 884,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18164,7 +18164,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -18208,7 +18208,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5744,
+              "sourceLine": 5751,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -18320,7 +18320,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2480,
+        "sourceLine": 2492,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18385,7 +18385,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2504,
+        "sourceLine": 2516,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18452,7 +18452,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2492,
+        "sourceLine": 2504,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18517,7 +18517,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2577,
+        "sourceLine": 2589,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18582,7 +18582,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2527,
+        "sourceLine": 2539,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18647,7 +18647,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2539,
+        "sourceLine": 2551,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18748,7 +18748,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2518,
+        "sourceLine": 2530,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18813,7 +18813,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2468,
+        "sourceLine": 2480,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18878,7 +18878,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2556,
+        "sourceLine": 2568,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18943,7 +18943,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2568,
+        "sourceLine": 2580,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19008,7 +19008,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2456,
+        "sourceLine": 2468,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19073,7 +19073,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 887,
+        "sourceLine": 899,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -19210,7 +19210,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 853,
+        "sourceLine": 994,
         "sourceColumn": 0
       },
       "semantic": "business_write",

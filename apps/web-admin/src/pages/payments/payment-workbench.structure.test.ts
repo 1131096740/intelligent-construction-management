@@ -37,7 +37,10 @@ describe("payment workbench structure", () => {
     expect(workbench).not.toContain('v-model="createForm.paymentTermsStageId"');
     expect(workbench).not.toContain("冻结付款阶段");
     expect(workbench).not.toContain("请选择合同已冻结的付款阶段");
-    expect(workbench).not.toContain("contract_advance");
+    expect(workbench).toContain("contract_advance");
+    expect(workbench).toContain("evaluateClientAdvanceWarning");
+    expect(workbench).toContain("advanceWarningDialogVisible");
+    expect(detail).toContain("paymentDetail.advanceWarning?.exceedsThreshold");
   });
 
   it("makes the contract-specific payment route explicit and only exposes valid sources", () => {

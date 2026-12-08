@@ -1,3 +1,4 @@
+import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { currentPublicCashCustodian } from "../fund-account/public-cash-custodian";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
@@ -451,6 +452,13 @@ export async function executePayment(
 
       const newPaymentPaidAmountCents = payment.paidAmountCents + amountCents;
       if (textAgreementPayment) await assertTextAgreementCapacity(tx, payment, newPaymentPaidAmountCents);
+      if (payment.sourceType === "contract_advance") {
+        await assertContractAdvanceCapacityForExistingPayment(tx, payment, newPaymentPaidAmountCents, {
+          lock: false,
+          errorPrefix: "合同预付款实付后超过有效合同总额",
+          actionVerb: "实付"
+        });
+      }
       const newPaymentStatus =
         newPaymentPaidAmountCents >= approvedAmountCents ? "paid" : "partially_paid";
       let settlement:

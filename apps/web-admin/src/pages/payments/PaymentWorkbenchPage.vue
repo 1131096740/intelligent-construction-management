@@ -156,14 +156,22 @@
 
         <h3 id="payment-request-fields" class="create-grid__section-heading">申请信息</h3>
 
-        <template v-if="textAgreement">
+        <template v-if="requiresPaymentMatterAndExplanation">
           <label class="create-field create-field--wide">
             <span>付款事项 <b aria-hidden="true">*</b></span>
-            <t-input v-model="createForm.paymentMatter" :maxlength="500" />
+            <t-input
+              v-model="createForm.paymentMatter"
+              :placeholder="isContractAdvanceSource ? '例如：按合同约定支付首批材料备料预付款' : '请填写本次付款事项'"
+              :maxlength="500"
+            />
           </label>
           <label class="create-field create-field--wide">
             <span>金额计算说明 <b aria-hidden="true">*</b></span>
-            <t-textarea v-model="createForm.amountCalculationExplanation" :maxlength="2000" />
+            <t-textarea
+              v-model="createForm.amountCalculationExplanation"
+              :placeholder="isContractAdvanceSource ? '例如：合同总额 100 万元 × 20% = 20 万元，发货结算后抵扣' : '请填写金额计算依据与说明'"
+              :maxlength="2000"
+            />
           </label>
         </template>
 
@@ -200,7 +208,7 @@
       />
 
       <div
-        v-if="createForm.sourceType === 'contract_due'"
+        v-if="createForm.sourceType === 'contract_due' || createForm.sourceType === 'contract_advance'"
         class="preview-actions"
       >
         <t-button
@@ -209,16 +217,74 @@
           :disabled="!selectedContract || loadingContracts"
           @click="loadContractPaymentPreview"
         >
-          {{ selectedContract?.canApplyContractDirectPayment ? "核对付款约定" : "校验可付款额度" }}
+          {{
+            createForm.sourceType === "contract_advance"
+              ? "核对预付款额度"
+              : selectedContract?.canApplyContractDirectPayment
+                ? "核对付款约定"
+                : "校验可付款额度"
+          }}
         </t-button>
         <div
           v-if="visibleContractPaymentPreview"
           class="preview-strip"
         >
           <span>{{ visibleContractPaymentPreview.contract.contractNo }}</span>
-          <span v-if="contractPaymentRoute === 'generic_direct'">付款依据：已生效付款条款</span>
+          <span v-if="createForm.sourceType === 'contract_advance'">付款依据：合同预付款（实付不计成本，后续结算自动抵扣）</span>
+          <span v-else-if="contractPaymentRoute === 'generic_direct'">付款依据：已生效付款条款</span>
           <span v-else>纳入 {{ visibleContractPaymentPreview.includedSettlements.length }} 张结算</span>
         </div>
+      </div>
+
+      <div
+        v-if="visibleContractPaymentPreview && createForm.sourceType === 'contract_advance'"
+        class="application-preview"
+      >
+        <section
+          class="direct-payment-basis"
+          aria-label="合同预付款依据"
+        >
+          <div>
+            <strong>已生效合同付款约定</strong>
+          </div>
+          <p>{{ visibleContractPaymentPreview.paymentAgreementText || "当前合同未填写付款约定正文，请在付款事项和金额计算说明中写明依据。" }}</p>
+          <p>合同预付款实付后仅减少项目资金余额，不提前计入项目成本，后续录入结算单时自动抵扣。</p>
+        </section>
+
+        <div
+          class="capacity-explanation"
+          aria-label="合同预付款金额关系"
+        >
+          <span class="capacity-explanation__title">金额关系</span>
+          <div
+            v-for="item in contractPaymentCapacityExplanation"
+            :key="item.label"
+            class="capacity-explanation-item"
+          >
+            <strong>{{ item.label }}</strong>
+            <b>{{ item.value }}</b>
+            <span v-if="item.note">{{ item.note }}</span>
+          </div>
+        </div>
+
+        <t-alert
+          v-if="liveAdvanceEvaluation?.exceedsContractLimit"
+          theme="error"
+          title="超出有效合同剩余额度"
+          :message="liveAdvanceEvaluation.limitErrorMessage || ''"
+        />
+        <t-alert
+          v-else-if="liveAdvanceEvaluation?.exceedsThreshold"
+          theme="error"
+          :title="liveAdvanceEvaluation.warningLabel || '预付超 30% 重点关注'"
+          :message="liveAdvanceEvaluation.warningMessage || ''"
+        />
+        <t-alert
+          v-else-if="liveAdvanceEvaluation?.unlimitedTotal"
+          theme="info"
+          :title="liveAdvanceEvaluation.warningLabel || '无固定总价合同'"
+          :message="liveAdvanceEvaluation.warningMessage || ''"
+        />
       </div>
 
       <div
@@ -297,6 +363,16 @@
       @confirm="confirmLeave"
       @cancel="resolveLeaveDecision(false)"
     />
+
+    <SensitiveActionDialog
+      v-model="advanceWarningDialogVisible"
+      title="预付款已超合同有效总额 30%，确认提交审批？"
+      :description="liveAdvanceEvaluation?.warningMessage || '本次或累计合同预付款已超过 30% 重点关注线，提交后将标红提醒各节点审批人重点核查。'"
+      confirm-text="确认提交审批"
+      confirm-theme="danger"
+      @confirm="confirmAdvanceWarningSubmit"
+      @cancel="advanceWarningDialogVisible = false"
+    />
   </section>
 </template>
 
@@ -338,6 +414,7 @@ import {
 import type { PaymentCreateSourceType } from "./payment-list.config";
 import {
   canShowContractPaymentApplicationPreview,
+  evaluateClientAdvanceWarning,
   paymentCreateSourceOptions,
   resolveDefaultDirectPaymentStage,
   toGenericDirectCapacityItems,
@@ -362,6 +439,7 @@ const paymentEntryDefinition = ref<Awaited<ReturnType<typeof fetchPaymentCreateC
 const previewContractVersionId = ref("");
 const baselineFormSnapshot = ref("");
 const leaveDialogVisible = ref(false);
+const advanceWarningDialogVisible = ref(false);
 const allowNavigation = ref(false);
 let resolvePendingLeave: ((decision: boolean) => void) | null = null;
 const createForm = reactive({
@@ -383,6 +461,7 @@ const latestSignedSettlement = computed<ConfirmedPaymentSettlement | null>(
   () => signedSettlementBasis.value?.latestConfirmed ?? null
 );
 let signedSettlementBasisGeneration = 0;
+let previewGeneration = 0;
 
 const projectSelectOptions = computed(() =>
   projects.value.map((project) => ({
@@ -418,11 +497,14 @@ const contractPaymentRoute = computed<
     : "unsupported";
 });
 const isAffiliatePayment = computed(() => selectedContract.value?.paymentSubjectType === "affiliate");
+const isContractAdvanceSource = computed(() => createForm.sourceType === "contract_advance");
 const availablePaymentSourceOptions = computed(() => {
   if (["unselected", "unsupported"].includes(contractPaymentRoute.value)) return [];
   const allowed = contractPaymentRoute.value === "generic_direct"
     ? new Set<PaymentCreateSourceType>(["contract_due"])
-    : new Set<PaymentCreateSourceType>(["signed_settlement", "settlement"]);
+    : isAffiliatePayment.value
+      ? new Set<PaymentCreateSourceType>(["signed_settlement", "settlement"])
+      : new Set<PaymentCreateSourceType>(["contract_advance", "signed_settlement", "settlement"]);
   return paymentCreateSourceOptions.filter((option) => allowed.has(option.value));
 });
 const paymentSourceSelectOptions = computed(() => {
@@ -450,7 +532,7 @@ const contractPaymentRouteDescription = computed(() =>
       ? "当前合同类型尚未明确，不能判断合法付款来源。请先由合同部核对合同类型。"
       : isAffiliatePayment.value
         ? "施工企业付款从已生效结算发起。"
-        : "需要结算的合同从已生效结算发起付款。"
+        : "需要结算的合同从已生效结算发起付款；我方合同先款后货也可申请合同预付款。"
 );
 const paymentSourceHint = computed(() => {
   if (!selectedContract.value) return "请先选择合同，系统将按合同类型限定付款来源。";
@@ -461,7 +543,7 @@ const paymentSourceHint = computed(() => {
     ? "只能依据已生效合同版本和合同付款约定办理。"
     : isAffiliatePayment.value
       ? "请选择已生效结算。"
-      : "请选择已签结算或已生效结算。";
+      : "先款后货可选「合同预付款」，已出结算可选「已签结算」或「单张结算」。";
 });
 const selectedContractHint = computed(() => {
   const contract = selectedContract.value;
@@ -488,6 +570,17 @@ const visibleContractPaymentPreview = computed(() =>
   showContractPaymentPreview.value ? contractPaymentPreview.value : null
 );
 const textAgreement = computed(() => visibleContractPaymentPreview.value?.textAgreement ?? null);
+const requiresPaymentMatterAndExplanation = computed(
+  () => Boolean(textAgreement.value) || isContractAdvanceSource.value
+);
+const liveAdvanceEvaluation = computed(() =>
+  isContractAdvanceSource.value
+    ? evaluateClientAdvanceWarning(
+        visibleContractPaymentPreview.value?.advanceSummary,
+        createForm.requestedAmountYuan
+      )
+    : null
+);
 const resolvedDirectStage = computed(() =>
   resolveDefaultDirectPaymentStage(visibleContractPaymentPreview.value)
 );
@@ -564,6 +657,17 @@ const submitDisabledReason = computed(() => {
     return selectedContract.value.canApplyContractDirectPayment
       ? "请先核对合同付款约定和可申请金额。" : "请先校验可付款额度，确认当前可申请金额。";
   }
+  if (createForm.sourceType === "contract_advance") {
+    if (!visibleContractPaymentPreview.value) {
+      return "请先核对合同预付款额度与付款约定。";
+    }
+    if (!createForm.paymentMatter.trim() || !createForm.amountCalculationExplanation.trim()) {
+      return "请填写付款事项和金额计算说明。";
+    }
+    if (liveAdvanceEvaluation.value?.exceedsContractLimit && liveAdvanceEvaluation.value.limitErrorMessage) {
+      return liveAdvanceEvaluation.value.limitErrorMessage;
+    }
+  }
   try {
     if (yuanTextToCentsText(createForm.requestedAmountYuan) === "0") return "申请金额必须大于 0。";
   } catch {
@@ -598,6 +702,20 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
       { label: "付款依据", value: textAgreement.value.agreementText },
       { label: "付款事项", value: createForm.paymentMatter },
       { label: "金额计算说明", value: createForm.amountCalculationExplanation }
+    ] : isContractAdvanceSource.value ? [
+      { label: "付款方式", value: paymentSourceLabel(createForm.sourceType) },
+      { label: "付款事项", value: createForm.paymentMatter },
+      { label: "金额计算说明", value: createForm.amountCalculationExplanation },
+      ...(liveAdvanceEvaluation.value?.cumulativePercentText
+        ? [
+            {
+              label: "预付占比提醒",
+              value: liveAdvanceEvaluation.value.exceedsThreshold
+                ? `累计预付占比 ${liveAdvanceEvaluation.value.cumulativePercentText}（超 30% 重点关注）`
+                : `累计预付占比 ${liveAdvanceEvaluation.value.cumulativePercentText}`
+            }
+          ]
+        : [])
     ] : [{ label: "付款方式", value: paymentSourceLabel(createForm.sourceType) }]),
     {
       label: "可申请额度",
@@ -683,6 +801,8 @@ function paymentSourceText() {
 }
 
 async function loadContractPaymentPreview() {
+  previewGeneration += 1;
+  const generation = previewGeneration;
   previewBusy.value = true;
   createForm.paymentTermsStageId = "";
   message.value = "";
@@ -691,10 +811,24 @@ async function loadContractPaymentPreview() {
     if (!contractVersionId || !selectedContract.value?.canCreatePayment) {
       throw new Error(selectedContract.value?.paymentUnavailableReason ?? "请选择可付款合同");
     }
+    if (createForm.sourceType === "contract_advance") {
+      if (contractPaymentRoute.value !== "settlement_required" || isAffiliatePayment.value) {
+        throw new Error("当前合同不支持发起合同预付款");
+      }
+      const preview = await fetchContractPaymentApplication(contractVersionId, "contract_advance");
+      if (generation !== previewGeneration) return;
+      if (preview.paymentMode !== "contract_advance") {
+        throw new Error("当前合同不支持发起合同预付款");
+      }
+      contractPaymentPreview.value = preview;
+      previewContractVersionId.value = contractVersionId;
+      return;
+    }
     if (contractPaymentRoute.value !== "generic_direct") {
       throw new Error("该合同类型必须从已生效结算发起付款");
     }
     const preview = await fetchContractPaymentApplication(contractVersionId);
+    if (generation !== previewGeneration) return;
     if (preview.paymentMode !== "generic_contract_stage" && preview.paymentMode !== "text_agreement") {
       throw new Error("该合同类型必须从已生效结算发起付款");
     }
@@ -707,17 +841,21 @@ async function loadContractPaymentPreview() {
         ? (resolveDefaultDirectPaymentStage(preview)?.paymentTermsStageId ?? "")
         : "";
   } catch (error) {
+    if (generation !== previewGeneration) return;
     contractPaymentPreview.value = null;
     previewContractVersionId.value = "";
     const reason = formatUnknownApiError(error, "未知错误");
     message.value = `可付款额度校验失败：${reason}。当前无法确认可申请金额，请核对合同状态和权限后重试。`;
     messageState.value = "error";
   } finally {
-    previewBusy.value = false;
+    if (generation === previewGeneration) {
+      previewBusy.value = false;
+    }
   }
 }
 
 function clearPaymentPreview() {
+  previewGeneration += 1;
   contractPaymentPreview.value = null;
   previewContractVersionId.value = "";
   createForm.paymentTermsStageId = "";
@@ -743,6 +881,9 @@ function clearSourceState() {
   clearPaymentPreview();
   createForm.settlementOptionValue = "";
   createForm.paymentTermsStageId = "";
+  if (createForm.sourceType === "contract_advance" && selectedContract.value?.canCreatePayment) {
+    void loadContractPaymentPreview();
+  }
   void loadSignedSettlementBasis();
 }
 
@@ -863,6 +1004,20 @@ async function createPaymentRequestWithCapability(
 }
 
 async function submitCreatePayment() {
+  if (submitDisabledReason.value) return;
+  if (isContractAdvanceSource.value && liveAdvanceEvaluation.value?.exceedsThreshold) {
+    advanceWarningDialogVisible.value = true;
+    return;
+  }
+  await executeCreatePayment();
+}
+
+async function confirmAdvanceWarningSubmit() {
+  advanceWarningDialogVisible.value = false;
+  await executeCreatePayment();
+}
+
+async function executeCreatePayment() {
   if (submitDisabledReason.value) return;
   createBusy.value = true;
   message.value = "";

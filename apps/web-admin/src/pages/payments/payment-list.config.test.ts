@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canShowContractPaymentApplicationPreview,
   emptyPaymentLedgerFilters,
+  evaluateClientAdvanceWarning,
   filterPaymentLedgerRows,
   paymentApplicationPreviewColumns,
   paymentApplicationPreviewRowClassName,
@@ -129,9 +130,10 @@ describe("payment ledger page configuration", () => {
     ]);
   });
 
-  it("exposes direct-agreement and settlement payment sources without contract_advance", () => {
+  it("exposes direct-agreement, contract advance, and settlement payment sources", () => {
     expect(paymentCreateSourceOptions).toEqual([
       { value: "contract_due", label: "按合同付款约定直接付款" },
+      { value: "contract_advance", label: "合同预付款（先款后货）" },
       { value: "signed_settlement", label: "已签结算最近确认一期" },
       { value: "settlement", label: "单张结算付款" }
     ]);
@@ -247,15 +249,78 @@ describe("payment ledger page configuration", () => {
     ]);
   });
 
-  it("only shows contract payment application preview for contract-level due payments", () => {
-    const preview = contractPaymentApplicationPreview();
+  it("shows contract payment application preview only when sourceType matches paymentMode and contractVersionId", () => {
+    const duePreview = contractPaymentApplicationPreview();
+    const advancePreview = contractPaymentApplicationPreview({
+      paymentMode: "contract_advance"
+    });
 
-    expect(canShowContractPaymentApplicationPreview("contract_due", preview, "contract-version-1", "contract-version-1")).toBe(true);
-    expect(canShowContractPaymentApplicationPreview("contract_due", preview, " contract-version-1 ", "contract-version-1")).toBe(true);
-    expect(canShowContractPaymentApplicationPreview("contract_due", preview, "contract-version-1", "contract-version-2")).toBe(false);
+    expect(canShowContractPaymentApplicationPreview("contract_due", duePreview, "contract-version-1", "contract-version-1")).toBe(true);
+    expect(canShowContractPaymentApplicationPreview("contract_due", duePreview, " contract-version-1 ", "contract-version-1")).toBe(true);
+    expect(canShowContractPaymentApplicationPreview("contract_due", duePreview, "contract-version-1", "contract-version-2")).toBe(false);
     expect(canShowContractPaymentApplicationPreview("contract_due", null, "contract-version-1", "contract-version-1")).toBe(false);
-    expect(canShowContractPaymentApplicationPreview("settlement", preview, "contract-version-1", "contract-version-1")).toBe(false);
-    expect(canShowContractPaymentApplicationPreview("contract_advance", preview, "contract-version-1", "contract-version-1")).toBe(false);
+    expect(canShowContractPaymentApplicationPreview("settlement", duePreview, "contract-version-1", "contract-version-1")).toBe(false);
+    expect(canShowContractPaymentApplicationPreview("contract_advance", duePreview, "contract-version-1", "contract-version-1")).toBe(false);
+    expect(canShowContractPaymentApplicationPreview("contract_advance", advancePreview, "contract-version-1", "contract-version-1")).toBe(true);
+    expect(canShowContractPaymentApplicationPreview("contract_due", advancePreview, "contract-version-1", "contract-version-1")).toBe(false);
+  });
+
+  it("evaluates live 30% red warning and contract limit for contract advance payments (#559)", () => {
+    const fixedSummary = {
+      unlimitedTotal: false,
+      contractAmountCents: "100000000",
+      contractOccupiedCents: "20000000",
+      contractRemainingCents: "80000000",
+      advancePaidCents: "15000000",
+      advanceInFlightCents: "5000000",
+      historicalUnsettledAdvanceCents: "0",
+      existingAdvanceOccupiedCents: "20000000",
+      warningThresholdRatioBps: 3000,
+      warningThresholdPercentText: "30%",
+      warningThresholdAmountCents: "30000000",
+      currentWarning: {
+        thresholdRatioBps: 3000,
+        thresholdPercentText: "30%",
+        unlimitedContractTotal: false,
+        contractAmountCents: "100000000",
+        existingAdvanceOccupiedCents: "20000000",
+        currentRequestAmountCents: "0",
+        projectedCumulativeAdvanceCents: "20000000",
+        singleRequestRatioBps: 0,
+        singleRequestPercentText: "0.00%",
+        cumulativeRatioBps: 2000,
+        cumulativePercentText: "20.00%",
+        singleRequestExceedsThreshold: false,
+        cumulativeExceedsThreshold: false,
+        exceedsThreshold: false,
+        severity: "none" as const,
+        label: null,
+        message: null
+      }
+    };
+
+    const exact30 = evaluateClientAdvanceWarning(fixedSummary, "100000");
+    expect(exact30?.exceedsThreshold).toBe(false);
+    expect(exact30?.exceedsContractLimit).toBe(false);
+    expect(exact30?.cumulativePercentText).toBe("30.00%");
+
+    const over30 = evaluateClientAdvanceWarning(fixedSummary, "100000.01");
+    expect(over30?.exceedsThreshold).toBe(true);
+    expect(over30?.exceedsContractLimit).toBe(false);
+    expect(over30?.warningLabel).toBe("预付超 30% 重点关注");
+    expect(over30?.cumulativePercentText).toBe("30.01%");
+
+    const overLimit = evaluateClientAdvanceWarning(fixedSummary, "800000.01");
+    expect(overLimit?.exceedsContractLimit).toBe(true);
+    expect(overLimit?.limitErrorMessage).toContain("¥800,000.00");
+
+    const unlimited = evaluateClientAdvanceWarning(
+      { ...fixedSummary, unlimitedTotal: true, contractAmountCents: null, contractRemainingCents: null },
+      "500000"
+    );
+    expect(unlimited?.unlimitedTotal).toBe(true);
+    expect(unlimited?.exceedsThreshold).toBe(false);
+    expect(unlimited?.exceedsContractLimit).toBe(false);
   });
 
   it("silently resolves the default direct-payment stage for legacy generic contracts", () => {

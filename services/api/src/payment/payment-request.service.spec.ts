@@ -10859,4 +10859,207 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       noAction.service.abandonReturnedRequest("payment-1", "applicant-1", noAction.input)
     ).rejects.toThrow("付款申请缺少退回审批动作记录，不能放弃申请");
   });
+
+  describe("lightweight contract_advance without PaymentTermsStage (#559)", () => {
+    function buildStageLessAdvanceTx(overrides: {
+      contractTypeKey?: string;
+      settlementMode?: string | null;
+      amountCents?: bigint;
+      amountYuan?: Prisma.Decimal | null;
+      amountLimitType?: string;
+      numericProtocolVersion?: number;
+      existingPayments?: Array<{
+        id: string;
+        sourceType: string;
+        status: string;
+        requestedAmountCents: bigint;
+        approvedAmountCents: bigint | null;
+        paidAmountCents: bigint;
+        remainingWithdrawnCents?: bigint | null;
+      }>;
+      effectiveSignedChangeYuan?: string | null;
+    } = {}) {
+      const existingPayments = overrides.existingPayments ?? [];
+      const tx = {
+        $queryRaw: jest.fn((query: TemplateStringsArray | { strings?: readonly string[] }) => {
+          const sql = Array.isArray(query)
+            ? query.join(" ")
+            : "strings" in query
+              ? (query.strings ?? []).join(" ")
+              : "";
+          if (sql.includes("jg_read_effective_contract_change_amount_v1")) {
+            return Promise.resolve(
+              overrides.effectiveSignedChangeYuan !== undefined
+                ? [{ effectiveAmountYuan: overrides.effectiveSignedChangeYuan }]
+                : []
+            );
+          }
+          return Promise.resolve([{ id: "contract-1" }]);
+        }),
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "contract-version-v2",
+            contractId: "contract-1",
+            status: "effective",
+            amountCents: overrides.amountCents ?? 100_000_000n,
+            amountYuan:
+              overrides.amountYuan === undefined
+                ? new Prisma.Decimal("1000000.0000")
+                : overrides.amountYuan,
+            amountLimitType: overrides.amountLimitType ?? "capped",
+            numericProtocolVersion: overrides.numericProtocolVersion ?? 2,
+            effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+            settlementMode: overrides.settlementMode ?? "settlement_required",
+            signingSubjectType: "our_company"
+          })
+        },
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "contract-1",
+            projectId: "project-1",
+            contractTypeKey: overrides.contractTypeKey ?? "material_purchase",
+            voidedAt: null
+          })
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "terms-v2",
+            contractId: "contract-1",
+            contractVersionId: "contract-version-v2",
+            status: "effective",
+            originalText: "签合同后 5 日内付 20% 备料预付款，后续结算扣回"
+          })
+        },
+        paymentTermsStage: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue(existingPayments),
+          create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "payment-advance-v2",
+            ...data
+          }))
+        }
+      };
+      return tx;
+    }
+
+    it("creates a stage-less contract_advance with required matter/explanation and allows >30% while staying within contract total", async () => {
+      const tx = buildStageLessAdvanceTx();
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      const created = await paymentService.create({
+        sourceType: "contract_advance",
+        contractVersionId: "contract-version-v2",
+        code: "FK-YF-V2-001",
+        requestedAmountCents: "35000000", // 35% of ¥1,000,000 -> allowed (soft red warning, not blocked)
+        paymentMatter: "首批钢材备料预付款",
+        amountCalculationExplanation: "按双方约定先付 35% 备料款，后续结算抵扣"
+      } as never);
+
+      expect(created.code).toBe("FK-YF-V2-001");
+      expect(tx.paymentRequest.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          sourceType: "contract_advance",
+          requestedAmountCents: 35_000_000n,
+          paymentMatter: "首批钢材备料预付款",
+          amountCalculationExplanation: "按双方约定先付 35% 备料款，后续结算抵扣"
+        })
+      });
+    });
+
+    it("requires paymentMatter and amountCalculationExplanation for stage-less contract_advance", async () => {
+      const tx = buildStageLessAdvanceTx();
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      await expect(
+        paymentService.create({
+          sourceType: "contract_advance",
+          contractVersionId: "contract-version-v2",
+          code: "FK-YF-V2-002",
+          requestedAmountCents: "10000000"
+        } as never)
+      ).rejects.toThrow("合同预付款须填写本次付款事项和金额计算说明");
+      expect(tx.paymentRequest.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects stage-less contract_advance on direct_payment contracts", async () => {
+      const tx = buildStageLessAdvanceTx({
+        contractTypeKey: "generic_contract",
+        settlementMode: "direct_payment"
+      });
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      await expect(
+        paymentService.create({
+          sourceType: "contract_advance",
+          contractVersionId: "contract-version-v2",
+          code: "FK-YF-V2-003",
+          requestedAmountCents: "10000000",
+          paymentMatter: "预付",
+          amountCalculationExplanation: "说明"
+        } as never)
+      ).rejects.toThrow("按合同直接付款的合同请从「按合同付款约定直接付款」发起");
+      expect(tx.paymentRequest.create).not.toHaveBeenCalled();
+    });
+
+    it("enforces effective contract total (including negative signed changes) on stage-less contract_advance", async () => {
+      const tx = buildStageLessAdvanceTx({
+        effectiveSignedChangeYuan: "500000.0000", // shrank from 1M to 500k
+        existingPayments: [
+          {
+            id: "pay-old",
+            sourceType: "contract_advance",
+            status: "paid",
+            requestedAmountCents: 30_000_000n,
+            approvedAmountCents: 30_000_000n,
+            paidAmountCents: 30_000_000n
+          }
+        ]
+      });
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      await expect(
+        paymentService.create({
+          sourceType: "contract_advance",
+          contractVersionId: "contract-version-v2",
+          code: "FK-YF-V2-004",
+          requestedAmountCents: "20000001", // 200,000.01 > remaining 200,000.00
+          paymentMatter: "第二笔预付",
+          amountCalculationExplanation: "超有效合同总额测试"
+        } as never)
+      ).rejects.toThrow("合同预付款超过有效合同可申请总额，当前最多可申请 200,000.00 元");
+      expect(tx.paymentRequest.create).not.toHaveBeenCalled();
+    });
+
+    it("allows open-ended V2 contract (null amountYuan) without hard total cap", async () => {
+      const tx = buildStageLessAdvanceTx({
+        amountCents: 0n,
+        amountYuan: null,
+        amountLimitType: "unlimited"
+      });
+      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
+      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+
+      const created = await paymentService.create({
+        sourceType: "contract_advance",
+        contractVersionId: "contract-version-v2",
+        code: "FK-YF-V2-OPEN",
+        requestedAmountCents: "80000000",
+        paymentMatter: "敞口框架合同备料预付款",
+        amountCalculationExplanation: "按首批发货清单估价预付 80 万元"
+      } as never);
+
+      expect(created.code).toBe("FK-YF-V2-OPEN");
+      expect(tx.paymentRequest.create).toHaveBeenCalledTimes(1);
+    });
+  });
 });
