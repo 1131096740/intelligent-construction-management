@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "a083ca04011d5507ab4049762851a2cdb84f4932a3a31661352f62cb5f091738",
+      "sha256": "2d4ba22fd4bbcebb8de13fc3c59236005bcb76d8c3946411845d687b25275f2e",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "42e176dedfd40c3f51200e6c6ea6934f1339273888e5300e9c2e38de3edb0e42",
+      "sha256": "8e5565c2fb94556f0d60c381b95ec83a1c685ebf2d49a4c5afa336638b2ebb96",
       "status": "ready",
       "summary": {
         "registeredActionCount": 401,
