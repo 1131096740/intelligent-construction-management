@@ -2887,4 +2887,68 @@ describe("PermissionGuard", () => {
       )
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it("explains clearly why a dual-role super_admin + chairman account cannot handle business approval", async () => {
+    const prisma = {
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([
+          { positionId: "pos-super-admin", projectId: null },
+          { positionId: "pos-chairman", projectId: null }
+        ])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pos-super-admin", key: "super_admin" },
+          { id: "pos-chairman", key: "chairman" }
+        ])
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "proj-1",
+          claimType: "reimbursement",
+          status: "approval_pending",
+          approvalInstanceId: "round-1"
+        })
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "round-1",
+          flowType: "expense_claim.approve",
+          currentNodeIndex: 0,
+          frozenNodes: [
+            {
+              name: "董事长/总经理",
+              protocolVersion: 1,
+              executionMode: "parallel",
+              mode: "any",
+              candidatePolicy: "current_role_scope",
+              roleKeys: ["chairman", "general_manager"],
+              roleScopesByRole: { chairman: "global", general_manager: "global" },
+              approvedRoleKeys: []
+            }
+          ]
+        })
+      }
+    };
+    const guard = new PermissionGuard(
+      {
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("expense_claim.approve")
+      } as never,
+      prisma as never
+    );
+
+    await expect(
+      guard.canActivate(
+        contextWithRequest({
+          user: { id: "dual-role-admin-chairman" },
+          params: { claimId: "claim-1" },
+          body: { approvalInstanceId: "round-1", approvalDutyIndex: 0 }
+        })
+      )
+    ).rejects.toThrow("系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理");
+  });
 });

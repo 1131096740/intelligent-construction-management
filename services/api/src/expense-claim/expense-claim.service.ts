@@ -695,7 +695,11 @@ export class ExpenseClaimService {
       return [{ index, name: node.name }];
     });
     const currentNode = nodes?.[duties[0]?.index ?? activeIndexes[0]] ?? null;
-    const canReview = claim.claimType !== "loan" && duties.length > 0;
+    const isGlobalSuperAdmin = Boolean(roleScopes?.isGlobalSuperAdmin || roles.includes("super_admin"));
+    const canReview = !isGlobalSuperAdmin && claim.claimType !== "loan" && duties.length > 0;
+    const reviewBlockedReason = isGlobalSuperAdmin && currentNode
+      ? "当前账号兼任系统管理员，按安全规则系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理。"
+      : undefined;
     const isOwner = claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId;
     const canReadExistingExpenseEvidence =
       !["draft", "rejected"].includes(claim.status) &&
@@ -891,6 +895,7 @@ export class ExpenseClaimService {
         currentNodeName: currentNode.name,
         canReview,
         requiresSelfReviewConfirmation: canReview && instance?.applicantUserId === actorUserId,
+        ...(reviewBlockedReason ? { reviewBlockedReason } : {}),
         ...(parallel ? { approvalInstanceId: instance?.id, actionableDuties: duties } : {})
       } : null,
       attachmentPermissions: { canAppendEvidence: claim.claimType !== "loan" && canReadExistingExpenseEvidence },

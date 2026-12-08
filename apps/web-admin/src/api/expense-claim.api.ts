@@ -120,6 +120,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     currentNodeName: string;
     canReview: boolean;
     requiresSelfReviewConfirmation: boolean;
+    reviewBlockedReason?: string;
     approvalInstanceId?: string;
     actionableDuties?: Array<{ index: number; name: string }>;
   } | null;

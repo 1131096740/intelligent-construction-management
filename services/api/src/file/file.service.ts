@@ -11,7 +11,9 @@ import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES } from "../approval
 import { resolveLayoutTemplateFileAccess } from "../contract-template/layout-template-file-access";
 import {companyTransferRoles} from "../company-transfer/company-transfer.access";
 import { companyRepaymentApprovals } from "../company-transfer/company-transfer-repayment-approval";
-import { isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
+import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import { loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "../expense-claim/expense-claim-parallel-approval";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { canReadGeneralProcurement, generalProcurementActor } from "../general-procurement/general-procurement-access";
 import {
@@ -221,6 +223,12 @@ const CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp"
+]);
+const EXPENSE_ATTACHMENT_PREVIEW_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
 ]);
 const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director"];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
@@ -1414,7 +1422,7 @@ export class FileService {
       }
 
       if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, file))) {
-        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
 
       const access = await this.assertCanDownloadFileObject(
@@ -1660,7 +1668,7 @@ export class FileService {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
       if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
-        throw new BadRequestException("仅 PDF 文件或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2532,6 +2540,25 @@ export class FileService {
     );
   }
 
+  private async isActiveExpenseClaimAttachmentFile(
+    tx: Prisma.TransactionClient,
+    fileId: string
+  ): Promise<boolean> {
+    if (typeof tx.$queryRaw !== "function") return false;
+    const [attachment] = await tx.$queryRaw<Array<{
+      expenseClaimId: string;
+      attachedByUserId: string;
+      removedAt: Date | null;
+    }>>(Prisma.sql`
+      /* private_file_expense_attachment_binding */
+      SELECT "expenseClaimId", "attachedByUserId", "removedAt"
+      FROM public."ExpenseClaimAttachment"
+      WHERE "fileId" = ${fileId}
+      LIMIT 1
+    `);
+    return Boolean(attachment && !attachment.removedAt);
+  }
+
   private async canPreviewPrivateFile(
     tx: Prisma.TransactionClient,
     file: FileObject
@@ -2539,6 +2566,12 @@ export class FileService {
     if (
       file.mimeType === "application/pdf" ||
       (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType))
+    ) {
+      return true;
+    }
+    if (
+      EXPENSE_ATTACHMENT_PREVIEW_IMAGE_MIMES.has(file.mimeType) &&
+      (await this.isActiveExpenseClaimAttachmentFile(tx, file.id))
     ) {
       return true;
     }
@@ -3722,12 +3755,57 @@ export class FileService {
       "finance_director",
       "chairman",
       "general_manager",
-      "deputy_general_manager"
+      "deputy_general_manager",
+      ...(claim.projectId ? ["project_manager" as const] : [])
     ];
     const roles = claim.projectId
       ? await this.loadActorRoleKeys(tx, actorUserId, claim.projectId)
       : await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
-    return roles.some((role) => readerRoles.includes(role));
+    if (roles.some((role) => readerRoles.includes(role))) {
+      return true;
+    }
+    const approvalClient = (tx as unknown as {
+      approvalInstance?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: { status: true; currentNodeIndex: true; frozenNodes: true };
+        }) => Promise<{ status: string; currentNodeIndex: number; frozenNodes: unknown } | null>;
+      };
+    }).approvalInstance;
+    if (claim.approvalInstanceId && typeof approvalClient?.findUnique === "function") {
+      const instance = await approvalClient.findUnique({
+        where: { id: claim.approvalInstanceId },
+        select: { status: true, currentNodeIndex: true, frozenNodes: true }
+      });
+      if (instance && Array.isArray(instance.frozenNodes)) {
+        const nodes = instance.frozenNodes as FrozenApprovalNode[];
+        const activeIndexes = instance.status === "in_progress"
+          ? activeApprovalNodeIndexes(nodes, instance.currentNodeIndex)
+          : [];
+        if (isParallelApprovalRound(nodes)) {
+          const scopes = await loadExpenseApprovalRoleScopes(tx, actorUserId, claim.projectId);
+          if (
+            activeIndexes.some((index) => {
+              const node = nodes[index];
+              return Boolean(node && resolveExpenseParallelDutyIdentity({ node, actorUserId, actorRoleScopes: scopes }));
+            })
+          ) {
+            return true;
+          }
+        } else if (
+          activeIndexes.some((index) => {
+            const node = nodes[index];
+            return Boolean(node && resolveApprovalReviewIdentity({ node, actorUserId, actorRoleKeys: roles }));
+          })
+        ) {
+          return true;
+        }
+        if (!roles.includes("super_admin") && nodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private async governedSettlementSignedDocumentAccess(

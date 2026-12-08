@@ -41,6 +41,8 @@ import JgResultState from "../../components/JgResultState.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHistory.vue";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
+import ExpenseClaimAttachmentGallery from "./components/ExpenseClaimAttachmentGallery.vue";
+import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentUploader.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
@@ -123,6 +125,8 @@ let initialActionDigest = "";
 const detailPagePath = computed(() => `/费用与报销/${encodeURIComponent(String(route.params.claimId ?? detail.value?.id ?? ""))}`);
 const attachmentFiles = ref<UploadFile[]>([]);
 const attachmentUploading = ref(false);
+const attachmentUploadProgress = ref("");
+const failedAttachmentFiles = ref<File[]>([]);
 const attachmentCategory = ref<"invoice" | "receipt_or_other" | "other">("receipt_or_other");
 const attachmentExpenseCategory = ref("");
 const reviewForm = ref({ decision: "approve" as "approve" | "reject", comment: "", selfReviewReason: "", confirmationPassword: "" });
@@ -134,6 +138,8 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   draftEditTarget.value = null;
   draftForm.value = { reason: "", costBearingCompany: "organization", amountYuan: "", lines: [] };
   draftWriteError.value = "";
+  failedAttachmentFiles.value = [];
+  attachmentUploadProgress.value = "";
 });
 const reviewTarget = ref<{ claimId: string; actorId?: string; parallel: boolean; approvalInstanceId?: string } | null>(null);
 const selectedApprovalDutyIndex = ref<number>();
@@ -232,7 +238,21 @@ watch(paymentScope, (scope) => {
   }
 }, { immediate: true });
 const tab = ref("business");
-const tabs = [{ value: "business", label: "业务信息" }, { value: "lines", label: "费用明细" }, { value: "attachments", label: "附件与证据" }, { value: "history", label: "提交记录" }, { value: "funds", label: "资金结果" }];
+const activeAttachmentCount = computed(() =>
+  (detail.value?.attachments ?? []).filter((attachment) => !attachment.removedAt).length
+);
+const canManageAttachments = computed(() => Boolean(
+  detail.value &&
+  detail.value.claimType !== "loan" &&
+  (detail.value.status === "draft" || detail.value.attachmentPermissions?.canAppendEvidence)
+));
+const tabs = computed(() => [
+  { value: "business", label: "业务信息" },
+  { value: "lines", label: "费用明细" },
+  { value: "attachments", label: activeAttachmentCount.value > 0 ? `附件与证据 (${activeAttachmentCount.value})` : "附件与证据" },
+  { value: "history", label: "提交记录" },
+  { value: "funds", label: "资金结果" }
+]);
 const columns = [
   { colKey: "sortOrder", title: "序号", width: 70 },
   { colKey: "expenseCategory", title: "费用类别", width: 120 },
@@ -495,6 +515,14 @@ async function submit() {
   const claimId = detail.value?.id;
   const actorId = auth.user?.id;
   if (!claimId || detail.value?.claimType === "loan" || !actorId || submitting.value || !matchesExpenseActor(claimId, actorId)) return;
+  if (attachmentUploading.value) {
+    actionError.value = "附件正在上传中，请等待上传完成后再提交审批";
+    return;
+  }
+  if (failedAttachmentFiles.value.length > 0) {
+    actionError.value = "仍有未上传成功的附件，请先重试上传或清除失败记录后再提交审批";
+    return;
+  }
   submitting.value = true;
   actionError.value = "";
   try {
@@ -900,33 +928,62 @@ function selectedAttachmentFiles() {
   return attachmentFiles.value.map((file) => file.raw).filter((file): file is File => file instanceof File);
 }
 const isRetiredLoanDraft = computed(() => detail.value?.claimType === "loan" && detail.value.status === "draft");
-async function uploadAttachments() {
+async function uploadAttachments(incomingFiles?: File[]) {
   if (!detail.value || detail.value.claimType === "loan" || attachmentUploading.value) return;
   if (detail.value.status !== "draft" && !detail.value.attachmentPermissions?.canAppendEvidence) {
     actionError.value = "当前岗位不能在此阶段追加费用资料";
     return;
   }
-  const files = selectedAttachmentFiles();
+  const files = incomingFiles?.length ? incomingFiles : selectedAttachmentFiles();
   if (!files.length) { actionError.value = "请先选择需要上传的费用附件"; return; }
+  const claimId = detail.value.id;
+  const isDraft = detail.value.status === "draft";
   attachmentUploading.value = true;
   actionError.value = "";
+  const nextFailed: File[] = [];
+  let succeeded = 0;
+  let lastError: unknown = null;
   try {
-    for (const file of files) {
-      const uploaded = detail.value.status === "draft"
-        ? await uploadExpenseClaimDraftAttachmentWithCapability(detail.value.id, file)
-        : await uploadExpenseClaimAppendAttachmentWithCapability(detail.value.id, file);
-      const attach = detail.value.status === "draft" ? attachExpenseClaimAttachmentWithCapability : appendExpenseClaimAttachmentWithCapability;
-      await attach(detail.value.id, {
-        fileId: uploaded.id,
-        category: attachmentCategory.value,
-        ...(attachmentExpenseCategory.value.trim() ? { expenseCategory: attachmentExpenseCategory.value.trim() } : {})
-      });
+    for (const [index, file] of files.entries()) {
+      attachmentUploadProgress.value = `正在自动上传并绑定第 ${index + 1} / ${files.length} 份：${file.name}`;
+      try {
+        const uploaded = isDraft
+          ? await uploadExpenseClaimDraftAttachmentWithCapability(claimId, file)
+          : await uploadExpenseClaimAppendAttachmentWithCapability(claimId, file);
+        const attach = isDraft ? attachExpenseClaimAttachmentWithCapability : appendExpenseClaimAttachmentWithCapability;
+        await attach(claimId, {
+          fileId: uploaded.id,
+          category: attachmentCategory.value,
+          ...(attachmentExpenseCategory.value.trim() ? { expenseCategory: attachmentExpenseCategory.value.trim() } : {})
+        });
+        succeeded += 1;
+      } catch (failure) {
+        nextFailed.push(file);
+        lastError = failure;
+      }
     }
     attachmentFiles.value = [];
-    attachmentExpenseCategory.value = "";
-    await loadDetail();
-  } catch (error) { actionError.value = formatUnknownApiError(error, "费用附件上传失败"); }
-  finally { attachmentUploading.value = false; }
+    failedAttachmentFiles.value = nextFailed;
+    if (succeeded > 0) {
+      attachmentExpenseCategory.value = "";
+      await loadDetail();
+    }
+    if (nextFailed.length > 0) {
+      actionError.value = formatUnknownApiError(lastError, "部分费用附件上传失败，请点击重试");
+    }
+  } finally {
+    attachmentUploading.value = false;
+    attachmentUploadProgress.value = "";
+  }
+}
+function retryFailedAttachments() {
+  if (!failedAttachmentFiles.value.length || attachmentUploading.value) return;
+  const retryBatch = [...failedAttachmentFiles.value];
+  failedAttachmentFiles.value = [];
+  void uploadAttachments(retryBatch);
+}
+function clearFailedAttachments() {
+  failedAttachmentFiles.value = [];
 }
 async function removeAttachment(attachmentId: string) {
   if (!detail.value || isRetiredLoanDraft.value || attachmentUploading.value) return;
@@ -1320,7 +1377,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           :status-tone="tone(detail.status)"
           back-label="返回费用详情"
           :busy="actionPageBusy"
-          :wide="actionPage === 'edit-draft'"
+          :wide="actionPage === 'edit-draft' || actionPage === 'review'"
           @back="returnToDetail"
         >
           <section class="expense-action-context jg-surface-panel">
@@ -1331,6 +1388,97 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               <div><dt>项目</dt><dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : "非项目费用" }}</dd></div>
               <div><dt>申请金额</dt><dd class="jg-money">{{ displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents) }}</dd></div>
             </dl>
+          </section>
+
+          <section
+            v-if="actionPage === 'review'"
+            class="expense-review-evidence jg-surface-panel"
+            aria-label="审批核对资料"
+          >
+            <div class="expense-review-evidence__block">
+              <h2 class="expense-review-evidence__heading">
+                费用事由与主体核对
+              </h2>
+              <dl class="expense-claim-detail__business-fields">
+                <div>
+                  <dt>使用单位</dt>
+                  <dd>{{ detail.companyEntityNameSnapshot }}</dd>
+                </div>
+                <div>
+                  <dt>实际付款主体</dt>
+                  <dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                </div>
+                <div v-if="detail.claimType === 'incidental_expense'">
+                  <dt>零星费用分类</dt>
+                  <dd>{{ incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory) }}</dd>
+                </div>
+                <div class="expense-claim-detail__wide-field">
+                  <dt>事由</dt>
+                  <dd class="expense-claim-detail__reason">
+                    {{ detail.reason }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div
+              v-if="detail.claimType === 'reimbursement' && detail.lines.length"
+              class="expense-review-evidence__block"
+            >
+              <h2 class="expense-review-evidence__heading">
+                费用明细（{{ detail.lines.length }} 项）
+              </h2>
+              <t-table
+                class="jg-desktop-record-list"
+                row-key="id"
+                size="small"
+                :columns="columns"
+                :data="detail.lines"
+                :scroll="{ x: 960 }"
+                horizontal-scroll-affixed-bottom
+              >
+                <template #amount="{ row }">
+                  {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
+                </template>
+                <template #evidenceType="{ row }">
+                  {{ evidenceType(row.evidenceType) }}
+                </template>
+              </t-table>
+              <div
+                class="jg-mobile-record-list"
+                aria-label="审批费用明细"
+              >
+                <t-card
+                  v-for="line in detail.lines"
+                  :key="line.id"
+                  class="expense-claim-detail__line-card"
+                  size="small"
+                  :bordered="true"
+                >
+                  <div class="expense-claim-detail__line-heading">
+                    <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
+                    <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
+                  </div>
+                  <p>{{ line.purpose }}</p>
+                  <dl class="expense-claim-detail__business-fields">
+                    <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
+                    <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
+                    <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
+                  </dl>
+                </t-card>
+              </div>
+            </div>
+
+            <div class="expense-review-evidence__block">
+              <h2 class="expense-review-evidence__heading">
+                附件与凭证（{{ activeAttachmentCount }} 份）
+              </h2>
+              <ExpenseClaimAttachmentGallery
+                :attachments="detail.attachments"
+                preview-reason="费用审批查看附件"
+                empty-message="当前费用申请未上传附件凭证。"
+              />
+            </div>
           </section>
 
           <section
@@ -1405,7 +1553,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             <t-alert
               v-if="!detail.approval?.canReview"
               theme="warning"
-              message="当前费用申请审批状态已变化或您暂无待办理职责，请返回费用详情核对。"
+              :message="detail.approval?.reviewBlockedReason || '当前费用申请审批状态已变化或您暂无待办理职责，请返回费用详情核对。'"
             />
             <div
               v-else
@@ -1810,6 +1958,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               <t-button
                 theme="primary"
                 :loading="submitting"
+                :disabled="attachmentUploading"
               >
                 {{ detail.canEditReturnedDraft ? "重新提交审批" : "提交审批" }}
               </t-button>
@@ -1832,6 +1981,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             </t-button>
           </template>
         </JgPageHeader>
+        <t-alert
+          v-if="!workbenchAction && !actionPage && detail.approval?.reviewBlockedReason"
+          theme="warning"
+          :message="detail.approval.reviewBlockedReason"
+        />
         <t-alert
           v-if="!workbenchAction && !actionPage && actionError"
           theme="error"
@@ -1900,111 +2054,190 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           v-model="tab"
           :tabs="tabs"
         />
-        <t-card
+        <div
           v-if="!workbenchAction && !actionPage && tab === 'business'"
-          title="费用信息"
-          :bordered="true"
+          class="expense-claim-detail__overview-stack"
         >
-          <dl class="expense-claim-detail__business-fields">
-            <div>
-              <dt>使用单位</dt>
-              <dd>{{ detail.companyEntityNameSnapshot }}</dd>
-            </div>
-            <div v-if="detail.projectId && detail.claimType !== 'loan' && !detail.actualPurchaseBatchId && !detail.generalProcurement">
-              <dt>成本承担公司</dt>
-              <dd>{{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}</dd>
-            </div>
-            <div>
-              <dt>实际付款主体</dt>
-              <dd>
-                <div class="expense-claim-detail__payment-subject">
-                  <span>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</span>
-                  <t-button
-                    v-if="detail.paymentSubjectPermissions.canAdjust"
-                    variant="text"
-                    theme="primary"
-                    @click="openPaymentSubjectAdjustment"
+          <t-card
+            title="费用信息"
+            :bordered="true"
+          >
+            <dl class="expense-claim-detail__business-fields">
+              <div>
+                <dt>使用单位</dt>
+                <dd>{{ detail.companyEntityNameSnapshot }}</dd>
+              </div>
+              <div v-if="detail.projectId && detail.claimType !== 'loan' && !detail.actualPurchaseBatchId && !detail.generalProcurement">
+                <dt>成本承担公司</dt>
+                <dd>{{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}</dd>
+              </div>
+              <div>
+                <dt>实际付款主体</dt>
+                <dd>
+                  <div class="expense-claim-detail__payment-subject">
+                    <span>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</span>
+                    <t-button
+                      v-if="detail.paymentSubjectPermissions.canAdjust"
+                      variant="text"
+                      theme="primary"
+                      @click="openPaymentSubjectAdjustment"
+                    >
+                      调整
+                    </t-button>
+                  </div>
+                  <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
+                </dd>
+              </div>
+              <div>
+                <dt>项目</dt>
+                <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}</dd>
+              </div>
+              <div v-if="detail.claimType === 'incidental_expense'">
+                <dt>零星费用分类</dt>
+                <dd>{{ incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory) }}</dd>
+              </div>
+              <div>
+                <dt>报销人 / 借款人</dt>
+                <dd>
+                  {{ detail.applicantNameSnapshot }}
+                  <small
+                    v-if="detail.applicantPhoneSnapshot"
+                    class="expense-claim-detail__field-note"
+                  >（{{ detail.applicantPhoneSnapshot }}）</small>
+                </dd>
+              </div>
+              <div>
+                <dt>经办人</dt>
+                <dd>
+                  {{ detail.handledByNameSnapshot }}
+                  <small
+                    v-if="detail.proxyReason"
+                    class="expense-claim-detail__field-note"
+                  >（{{ detail.proxyReason }}）</small>
+                </dd>
+              </div>
+              <div v-if="detail.factWitnessNameSnapshot">
+                <dt>历史事实证明人</dt>
+                <dd>{{ detail.factWitnessNameSnapshot }}</dd>
+              </div>
+              <div>
+                <dt>提交时间</dt>
+                <dd>{{ date(detail.submittedAt) }}</dd>
+              </div>
+              <div
+                v-if="detail.sourcePurchase"
+                class="expense-claim-detail__wide-field"
+              >
+                <dt>原采购来源</dt>
+                <dd class="expense-claim-detail__source-purchase">
+                  <router-link
+                    v-if="detail.sourcePurchase.procurementCode"
+                    :to="detail.sourcePurchase.kind === 'general'
+                      ? `/综合采购申请/${encodeURIComponent(detail.sourcePurchase.procurementId)}`
+                      : `/零星采购/${encodeURIComponent(detail.sourcePurchase.procurementId)}`"
                   >
-                    调整
-                  </t-button>
-                </div>
-                <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
-              </dd>
-            </div>
-            <div>
-              <dt>项目</dt>
-              <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}</dd>
-            </div>
-            <div v-if="detail.claimType === 'incidental_expense'">
-              <dt>零星费用分类</dt>
-              <dd>{{ incidentalExpenseCategoryLabel(detail.incidentalExpenseCategory) }}</dd>
-            </div>
-            <div>
-              <dt>报销人 / 借款人</dt>
-              <dd>
-                {{ detail.applicantNameSnapshot }}
-                <small
-                  v-if="detail.applicantPhoneSnapshot"
-                  class="expense-claim-detail__field-note"
-                >（{{ detail.applicantPhoneSnapshot }}）</small>
-              </dd>
-            </div>
-            <div>
-              <dt>经办人</dt>
-              <dd>
-                {{ detail.handledByNameSnapshot }}
-                <small
-                  v-if="detail.proxyReason"
-                  class="expense-claim-detail__field-note"
-                >（{{ detail.proxyReason }}）</small>
-              </dd>
-            </div>
-            <div v-if="detail.factWitnessNameSnapshot">
-              <dt>历史事实证明人</dt>
-              <dd>{{ detail.factWitnessNameSnapshot }}</dd>
-            </div>
-            <div>
-              <dt>提交时间</dt>
-              <dd>{{ date(detail.submittedAt) }}</dd>
-            </div>
-            <div
-              v-if="detail.sourcePurchase"
-              class="expense-claim-detail__wide-field"
+                    {{ detail.sourcePurchase.procurementCode }}
+                  </router-link>
+                  <span v-else>原采购编号待核对</span>
+                  <span>供应商：{{ detail.sourcePurchase.supplierName }}</span>
+                  <span>原采购类别：{{ detail.sourcePurchase.categoryLabel ?? '待核对' }}</span>
+                  <span>批次金额：{{ amount(detail.sourcePurchase.effectiveTotalAmountCents) }}</span>
+                  <span>批次成本：{{ detail.sourcePurchase.costConfirmed ? '已确认（只计一次）' : '尚未确认' }}</span>
+                  <span v-if="detail.sourcePurchase.attachments.length">
+                    原采购附件：
+                    <template
+                      v-for="attachment in detail.sourcePurchase.attachments"
+                      :key="attachment.fileId"
+                    >
+                      {{ attachment.fileName }}（{{ attachment.fileStatus === 'active' ? '可查阅' : '文件待核对' }}）
+                    </template>
+                  </span>
+                  <span v-else>原采购附件：未上传</span>
+                  <small>垫付报销只清偿员工垫付部分，不重复计采购成本。</small>
+                </dd>
+              </div>
+              <div class="expense-claim-detail__wide-field">
+                <dt>事由</dt>
+                <dd class="expense-claim-detail__reason">{{ detail.reason }}</dd>
+              </div>
+            </dl>
+          </t-card>
+
+          <t-card
+            v-if="detail.claimType === 'reimbursement' && detail.lines.length"
+            :title="`费用明细（${detail.lines.length} 项）`"
+            class="jg-table-region jg-table-region--wide"
+            :bordered="true"
+          >
+            <t-table
+              class="jg-desktop-record-list"
+              row-key="id"
+              size="small"
+              :columns="columns"
+              :data="detail.lines"
+              :scroll="{ x: 1000 }"
+              horizontal-scroll-affixed-bottom
             >
-              <dt>原采购来源</dt>
-              <dd class="expense-claim-detail__source-purchase">
-                <router-link
-                  v-if="detail.sourcePurchase.procurementCode"
-                  :to="detail.sourcePurchase.kind === 'general'
-                    ? `/综合采购申请/${encodeURIComponent(detail.sourcePurchase.procurementId)}`
-                    : `/零星采购/${encodeURIComponent(detail.sourcePurchase.procurementId)}`"
-                >
-                  {{ detail.sourcePurchase.procurementCode }}
-                </router-link>
-                <span v-else>原采购编号待核对</span>
-                <span>供应商：{{ detail.sourcePurchase.supplierName }}</span>
-                <span>原采购类别：{{ detail.sourcePurchase.categoryLabel ?? '待核对' }}</span>
-                <span>批次金额：{{ amount(detail.sourcePurchase.effectiveTotalAmountCents) }}</span>
-                <span>批次成本：{{ detail.sourcePurchase.costConfirmed ? '已确认（只计一次）' : '尚未确认' }}</span>
-                <span v-if="detail.sourcePurchase.attachments.length">
-                  原采购附件：
-                  <template
-                    v-for="attachment in detail.sourcePurchase.attachments"
-                    :key="attachment.fileId"
-                  >
-                    {{ attachment.fileName }}（{{ attachment.fileStatus === 'active' ? '可查阅' : '文件待核对' }}）
-                  </template>
-                </span>
-                <span v-else>原采购附件：未上传</span>
-                <small>垫付报销只清偿员工垫付部分，不重复计采购成本。</small>
-              </dd>
+              <template #amount="{ row }">
+                {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
+              </template>
+              <template #evidenceType="{ row }">
+                {{ evidenceType(row.evidenceType) }}
+              </template>
+            </t-table>
+            <div
+              class="jg-mobile-record-list"
+              aria-label="费用明细概览"
+            >
+              <t-card
+                v-for="line in detail.lines"
+                :key="line.id"
+                class="expense-claim-detail__line-card"
+                size="small"
+                :bordered="true"
+              >
+                <div class="expense-claim-detail__line-heading">
+                  <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
+                  <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
+                </div>
+                <p>{{ line.purpose }}</p>
+                <dl class="expense-claim-detail__business-fields">
+                  <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
+                  <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
+                  <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
+                </dl>
+              </t-card>
             </div>
-            <div class="expense-claim-detail__wide-field">
-              <dt>事由</dt>
-              <dd class="expense-claim-detail__reason">{{ detail.reason }}</dd>
+          </t-card>
+
+          <t-card
+            :title="`附件与凭证（${activeAttachmentCount} 份）`"
+            class="expense-claim-detail__attachment-panel"
+            :bordered="true"
+          >
+            <div class="expense-claim-detail__attachments">
+              <ExpenseClaimAttachmentUploader
+                v-if="canManageAttachments"
+                v-model:category="attachmentCategory"
+                v-model:expense-category="attachmentExpenseCategory"
+                :uploading="attachmentUploading"
+                :upload-progress="attachmentUploadProgress"
+                :failed-files="failedAttachmentFiles"
+                :is-draft="detail.status === 'draft'"
+                @select-files="(files) => uploadAttachments(files)"
+                @retry-failed="retryFailedAttachments"
+                @clear-failed="clearFailedAttachments"
+              />
+              <ExpenseClaimAttachmentGallery
+                :attachments="detail.attachments"
+                :can-remove-draft="!isRetiredLoanDraft && detail.status === 'draft'"
+                :busy="attachmentUploading"
+                :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
+                @remove="removeAttachment"
+              />
             </div>
-          </dl>
-        </t-card>
+          </t-card>
+        </div>
         <t-card
           v-else-if="!workbenchAction && !actionPage && tab === 'lines'"
           class="jg-table-region jg-table-region--wide"
@@ -2061,130 +2294,33 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
         </t-card>
         <t-card
           v-else-if="!workbenchAction && !actionPage && tab === 'attachments'"
-          class="expense-claim-detail__attachment-panel jg-table-region jg-table-region--wide"
+          class="expense-claim-detail__attachment-panel"
           :bordered="true"
         >
           <div class="expense-claim-detail__attachments">
             <t-alert
               theme="info"
-              :message="detail.claimType === 'loan' ? '保留旧借款及附件供查阅。' : '附件属于整张费用申请。草稿阶段可移除；提交后审批快照冻结，后续追加将以新版本留痕。'"
+              :message="detail.claimType === 'loan' ? '保留旧借款及附件供查阅。' : '附件属于整张费用申请。选完文件即自动上传并直接展示；草稿阶段可移除，提交后审批稿冻结，后续追加将以新版本留痕。'"
             />
-            <template v-if="detail.claimType !== 'loan' && (detail.status === 'draft' || detail.attachmentPermissions?.canAppendEvidence)">
-              <t-select
-                v-model="attachmentCategory"
-                label="资料类别"
-                :options="[
-                  { label: '发票', value: 'invoice' },
-                  { label: '收据或其他凭证', value: 'receipt_or_other' },
-                  { label: '其他说明', value: 'other' }
-                ]"
-              />
-              <t-input
-                v-model="attachmentExpenseCategory"
-                label="关联费用类别（可选）"
-                placeholder="例如：交通费"
-              />
-              <t-upload
-                v-model="attachmentFiles"
-                theme="file"
-                :auto-upload="false"
-                multiple
-                :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
-                :tips="`支持 ${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptText}，${SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText}`"
-              />
-              <t-button
-                theme="primary"
-                :loading="attachmentUploading"
-                @click="uploadAttachments"
-              >
-                {{ detail.status === 'draft' ? '上传并绑定附件' : '追加并绑定资料' }}
-              </t-button>
-            </template>
-            <t-table
-              class="expense-claim-detail__attachment-table"
-              row-key="id"
-              size="small"
-              :columns="[
-                { colKey: 'fileName', title: '文件', minWidth: 200 },
-                { colKey: 'category', title: '类别', width: 150 },
-                { colKey: 'expenseCategory', title: '关联费用类别', width: 150 },
-                { colKey: 'stage', title: '状态', width: 130 },
-                { colKey: 'attachedByName', title: '上传人', width: 130 },
-                { colKey: 'createdAt', title: '上传时间', width: 180 },
-                { colKey: 'operation', title: '操作', width: 110 }
-              ]"
-              :data="detail.attachments"
-              :scroll="{ x: 900 }"
-            >
-              <template #category="{ row }">
-                {{ row.category === 'invoice' ? '发票' : row.category === 'receipt_or_other' ? '收据或其他凭证' : '其他说明' }}
-              </template>
-              <template #stage="{ row }">
-                {{ row.removedAt ? '已从草稿移除' : row.stage === 'approval_frozen' ? '审批快照已冻结' : row.stage === 'post_submit_append' ? '后续追加资料' : '草稿附件' }}
-              </template>
-              <template #createdAt="{ row }">
-                {{ date(row.createdAt) }}
-              </template>
-              <template #operation="{ row }">
-                <t-popconfirm
-                  v-if="!isRetiredLoanDraft && detail.status === 'draft' && !row.removedAt"
-                  content="仅移除本次草稿中的附件绑定，原文件和审计记录仍会保留。"
-                  confirm-btn="确认移除"
-                  @confirm="removeAttachment(row.id)"
-                >
-                  <t-button
-                    theme="danger"
-                    variant="text"
-                    :loading="attachmentUploading"
-                  >
-                    移除
-                  </t-button>
-                </t-popconfirm>
-                <span v-else>已留痕</span>
-              </template>
-            </t-table>
-            <section
-              class="expense-claim-detail__attachment-cards"
-              aria-label="费用附件列表"
-            >
-              <p v-if="!detail.attachments.length">
-                暂无附件
-              </p>
-              <t-card
-                v-for="attachment in detail.attachments"
-                :key="attachment.id"
-                size="small"
-                :bordered="true"
-              >
-                <strong>{{ attachment.fileName }}</strong>
-                <dl>
-                  <dt>类别</dt>
-                  <dd>{{ attachment.category === 'invoice' ? '发票' : attachment.category === 'receipt_or_other' ? '收据或其他凭证' : '其他说明' }}</dd>
-                  <dt>关联费用类别</dt>
-                  <dd>{{ attachment.expenseCategory || '未填写' }}</dd>
-                  <dt>状态</dt>
-                  <dd>{{ attachment.removedAt ? '已从草稿移除' : attachment.stage === 'approval_frozen' ? '审批快照已冻结' : attachment.stage === 'post_submit_append' ? '后续追加资料' : '草稿附件' }}</dd>
-                  <dt>上传人</dt>
-                  <dd>{{ attachment.attachedByName }}</dd>
-                  <dt>上传时间</dt>
-                  <dd>{{ date(attachment.createdAt) }}</dd>
-                </dl>
-                <t-popconfirm
-                  v-if="!isRetiredLoanDraft && detail.status === 'draft' && !attachment.removedAt"
-                  content="仅移除本次草稿中的附件绑定，原文件和审计记录仍会保留。"
-                  confirm-btn="确认移除"
-                  @confirm="removeAttachment(attachment.id)"
-                >
-                  <t-button
-                    theme="danger"
-                    variant="text"
-                    :loading="attachmentUploading"
-                  >
-                    移除
-                  </t-button>
-                </t-popconfirm>
-              </t-card>
-            </section>
+            <ExpenseClaimAttachmentUploader
+              v-if="canManageAttachments"
+              v-model:category="attachmentCategory"
+              v-model:expense-category="attachmentExpenseCategory"
+              :uploading="attachmentUploading"
+              :upload-progress="attachmentUploadProgress"
+              :failed-files="failedAttachmentFiles"
+              :is-draft="detail.status === 'draft'"
+              @select-files="(files) => uploadAttachments(files)"
+              @retry-failed="retryFailedAttachments"
+              @clear-failed="clearFailedAttachments"
+            />
+            <ExpenseClaimAttachmentGallery
+              :attachments="detail.attachments"
+              :can-remove-draft="!isRetiredLoanDraft && detail.status === 'draft'"
+              :busy="attachmentUploading"
+              :empty-message="canManageAttachments ? '暂未上传附件，点击上方按钮选择照片或 PDF 后将自动上传并直接展示在此处。' : '当前费用申请未上传附件凭证。'"
+              @remove="removeAttachment"
+            />
           </div>
         </t-card>
         <ExpenseClaimSubmissionHistory
@@ -2622,12 +2758,26 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
   }
 }
 .expense-claim-detail__attachments { display: grid; gap: var(--jg-space-md); min-width: 0; }
-.expense-claim-detail__attachment-cards { display: none; }
-@media (max-width: 767px) {
-  .expense-claim-detail__attachment-table { display: none; }
-  .expense-claim-detail__attachment-cards { display: grid; gap: var(--jg-space-md); min-width: 0; overflow-wrap: anywhere; }
-  .expense-claim-detail__attachment-cards dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--jg-space-sm); }
-  .expense-claim-detail__attachment-cards dd { margin: 0; }
+.expense-claim-detail__overview-stack { display: grid; gap: var(--jg-space-lg); min-width: 0; }
+.expense-review-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-xl);
+  min-width: 0;
+  overflow: hidden;
+}
+.expense-review-evidence__block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+.expense-review-evidence__heading {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
 }
 .expense-claim-detail__review-form { display: grid; gap: var(--jg-space-md); }
 .expense-action-context,
@@ -2643,7 +2793,8 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
 }
 @media (max-width: 720px) {
   .expense-action-context,
-  .expense-action-form {
+  .expense-action-form,
+  .expense-review-evidence {
     padding: var(--jg-space-lg);
   }
 }

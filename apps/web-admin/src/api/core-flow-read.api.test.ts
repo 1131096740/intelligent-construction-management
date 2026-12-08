@@ -4478,6 +4478,31 @@ describe("core flow read API client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(9);
   });
 
+  it("preview-blob 模式经受控票据返回图片或 PDF 的 blob 与 mimeType，并拒绝非法地址", async () => {
+    const blob = new Blob(["fake-png"], { type: "image/png" });
+    const ticket = {
+      downloadUrl: "/files/att-img/download?token=preview-token",
+      fileName: "发票.png",
+      mimeType: "image/png"
+    };
+    const body = { downloadReason: "费用附件查看", accessMode: "preview" as const };
+    const capability = { availableActions: ["create_private_file_download_ticket"] };
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(capability)))
+      .mockResolvedValueOnce(new Response(JSON.stringify(ticket)))
+      .mockResolvedValueOnce(new Response(blob, { headers: { "content-type": "image/png" } }));
+
+    const result = await downloadPrivateFileByTicket("att-img", body, "preview-blob");
+    expect(result?.blob).toBeInstanceOf(Blob);
+    expect(result?.fileName).toBe("发票.png");
+    expect(result && "mimeType" in result ? result.mimeType : "").toBe("image/png");
+
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify(capability)))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...ticket, downloadUrl: "https://evil.invalid/a.png" })));
+    await expect(downloadPrivateFileByTicket("att-img", body, "preview-blob")).rejects.toThrow("附件访问地址无效");
+  });
+
   it("searches archives by project, contract, counterparty, type, date, and keyword", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
