@@ -10,6 +10,10 @@ import { readQualifiedGeneratedUpwardReference } from "./contract-generated-upwa
 import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
+import {
+  loadConvertedTemporaryAdvancesForContractDetail,
+  type ConvertedTemporaryAdvanceContractRecord
+} from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import { Prisma } from "@prisma/client";
 import { assertContractDraftNumericProtocol } from "../contract-workbench/contract-draft-numeric-protocol";
@@ -1932,13 +1936,16 @@ export class ContractReadService {
     const currentTax = effectiveFacts?.tax ?? version;
     const precisionDraft = version.numericProtocolVersion === 2 && version.status === "draft";
     const directEnded = directPending && draftLifecycle.contractLifecycleStage === "ended_retained";
+    const convertedTempAdvances = precisionDraft || directEnded
+      ? []
+      : await loadConvertedTemporaryAdvancesForContractDetail(this.prisma, contract.id);
     const financialReadModel = precisionDraft || directEnded ? {
       summary: [], settlementRows: [], paymentRows: [],
       calculationNote: directEnded
         ? "合同资料已结束并保留，财务余额不适用。"
         : "合同草稿尚未生效，财务余额不适用；请进入合同草稿工作台查看并保存精确金额。"
     } : this.settlementPayment(version.amountCents, settlements, settlementArchiveFiles,
-      paymentRequests, executionVoucherViews, projectProxyPayments, historicalBalance, effectiveAmount);
+      paymentRequests, executionVoucherViews, projectProxyPayments, historicalBalance, effectiveAmount, convertedTempAdvances);
     if (!precisionDraft && !directEnded && actorUserId && (!hasSensitiveLedgerReadRole("settlement", roleKeys) || !hasSensitiveLedgerReadRole("payment_request", roleKeys))) {
       financialReadModel.summary = [];
       financialReadModel.calculationNote = "仅展示本人发起或参与的结算及付款记录；因资料权限范围有限，不展示汇总余额，请由有权岗位核对。";
@@ -2253,7 +2260,8 @@ export class ContractReadService {
       amountCents: bigint;
     }>,
     historicalBalance?: HistoricalContractPaymentBalance,
-    effectiveAmount?: Prisma.Decimal | null
+    effectiveAmount?: Prisma.Decimal | null,
+    convertedTempAdvances: readonly ConvertedTemporaryAdvanceContractRecord[] = []
   ): ContractSettlementPaymentReadModel {
     const historicalSettledCents = this.toBigIntCents(historicalBalance?.settledCents ?? 0n);
     const historicalApprovalPendingCents = this.toBigIntCents(
@@ -2401,6 +2409,21 @@ export class ContractReadService {
         voucherStatus: execution?.hasVoucher ? "已上传" : paidCents > 0n ? "待上传" : "未上传"
       };
     });
+    for (const converted of convertedTempAdvances) {
+      actualPaidCents += converted.amountCents;
+      paymentRows.push({
+        id: converted.temporaryAdvanceCode,
+        paymentNo: converted.temporaryAdvanceCode,
+        settlementNo: "待补合同暂付转挂（预付款）",
+        requestedAmount: this.formatMoney(converted.amountCents),
+        approvedAmount: this.formatMoney(converted.amountCents),
+        paidAmount: this.formatMoney(converted.amountCents),
+        paymentDate: converted.originalPaidAt ? this.date(converted.originalPaidAt) : "-",
+        approvalStatus: "已特批转挂",
+        paymentStatus: "已实付",
+        voucherStatus: converted.voucherFileId ? "已上传" : "未上传"
+      });
+    }
     for (const proxyAmountCents of proxyPaidBySettlementId.values()) {
       proxyPaidCents += proxyAmountCents;
     }

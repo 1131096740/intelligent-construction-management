@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `ceee0970947dbe18f65377e7f75da1872cf0efc20ce877fb89c0d10bdbb135be` |
-| webApiWrappers | ready | `0d626db8348c538e9e359505cebad6a3e8af9acb2cbfd3d9ec48f0e73b28c298` |
-| webPageActions | ready | `0ce463031dbfcd87adf3f15230a5ecacfe7eb63f8118950ac190bb0e174be31f` |
-| routeUsage | ready | `68263f282551b1fb0451702ff2e40dba7ae06f994e58ff6b5c01e6f7e4f57dd2` |
+| nestRoutes | ready | `0755f5d9887bd528f2075d0de019edca3e3f259affecdd0a6b4f23af6c60c9ed` |
+| webApiWrappers | ready | `1e15dc63b192aa3555ed69ce0f80de00b684beefcda9a0e81e167959f0b76d6a` |
+| webPageActions | ready | `684de739231a7bca62d8023f6ad0ab7659b2a07db377898cae679439e78089b0` |
+| routeUsage | ready | `5fbed516a158a60350ce6011cb2a721e475445eb4e9e1f127352073eb2ea3a30` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 818 |
-| pageRouteCount | 627 |
+| routeCount | 833 |
+| pageRouteCount | 642 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 13 |
 | internalTaskRouteCount | 105 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 800 |
+| mainRequestBindingCount | 815 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 405 |
-| actionBindingCount | 507 |
-| acceptedActionBindingCount | 465 |
+| registeredActionCount | 420 |
+| actionBindingCount | 523 |
+| acceptedActionBindingCount | 480 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 398 |
-| coveredProductionMutationConsumerPairCount | 398 |
+| productionMutationConsumerPairCount | 412 |
+| coveredProductionMutationConsumerPairCount | 412 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -170,7 +170,7 @@
 | GET | /expense-claims/ledger-export | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#downloadExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/ledger | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimLedger | — | not_applicable | — |
 | GET | /expense-claims/selectable-purchase-batches | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimSelectablePurchaseBatches | — | not_applicable | — |
-| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment | not_applicable | — |
+| GET | /files/:fileId/download-ticket-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#getPrivateFileDownloadTicketCapability | company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>temporary-contract-advance.file.download | not_applicable | — |
 | GET | /files/:fileId/download | page | signed_ticket_delivery | — | — | not_applicable | — |
 | GET | /files/download-package-capability | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#getArchiveDownloadPackageCapability | archive.download-package | not_applicable | — |
 | GET | /fund-account-advance-receipts/company-owned-bank-options | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#fetchCompanyOwnedBankOptions | — | not_applicable | — |
@@ -361,6 +361,9 @@
 | GET | /spot-procurements | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#fetchSpotProcurements | — | not_applicable | — |
 | GET | /standard-clauses/history | exit_candidate | none | apps/web-admin/src/api/contract-workbench.api.ts#listStandardClauseHistory | — | not_applicable | — |
 | GET | /standard-clauses | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#listPublishedStandardClauses | — | not_applicable | — |
+| GET | /temporary-contract-advances/:advanceId | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#fetchTemporaryContractAdvanceDetail | — | not_applicable | — |
+| GET | /temporary-contract-advances/create-options | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#fetchTemporaryContractAdvanceCreateOptions | — | not_applicable | — |
+| GET | /temporary-contract-advances | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#fetchTemporaryContractAdvances | — | not_applicable | — |
 | GET | /upward-contract-amount-revisions/:id/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /upward-contract-amount-revisions | page | web_api_wrapper | apps/web-admin/src/api/upward-contract-amount.api.ts#fetchUpwardAmounts | — | not_applicable | — |
 | GET | /upward-receipt-matches/:id/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
@@ -572,7 +575,7 @@
 | POST | /expense-claims/:claimId/submission | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#submitExpenseClaim | expense-claim.submit | covered | — |
 | POST | /expense-claims/:claimId/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#withdrawExpenseClaim | expense-claim.withdrawal | covered | — |
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |
-| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket | covered | — |
+| POST | /files/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createPrivateFileDownloadTicket<br>apps/web-admin/src/api/core-flow-read.api.ts#downloadPrivateFileByTicket | archive.download-private-attachment<br>company-transfer.downloadPrivateFileByTicket<br>contract-bank-verification.downloadPrivateFileByTicket<br>contract-file.download-private-file-by-ticket<br>contract-file.download-ticket<br>contract-signed-change.download-original<br>expense-claim.attachment.read-private-file<br>general-procurement.downloadPrivateFileByTicket<br>layout-sample.read-private-pdf<br>payment-basis.download-signed-attachment<br>payment-detail.file-download-ticket<br>settlement-detail.file-download-ticket<br>settlement-draft.file-download-ticket<br>temporary-contract-advance.file.download | covered | — |
 | POST | /files/download-package | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createArchiveDownloadPackage | archive.download-package | covered | — |
 | POST | /files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadPrivateFile | company-transfer.uploadPrivateFile<br>contract-archive.upload-file<br>contract-bank-verification.uploadPrivateFile<br>contract-final.upload-file<br>contract-generated-archive.confirm<br>contract-generated-archive.submit-for-director<br>contract-proxy-execution.uploadPrivateFile<br>contract-signed-change.submit<br>layout-template.create<br>layout-template.save<br>necessary-expense-reserve.evidence.upload<br>project-fund-dispute.evidence.upload<br>template-workbench.create-source<br>template-workbench.save-source<br>upward-contract-amount.uploadPrivateFile | covered | — |
 | POST | /fund-account-advance-receipts/company-owned | page | web_api_wrapper | apps/web-admin/src/api/fund-account-advance.api.ts#registerCompanyOwnedFund | fund-advance.recover-original<br>fund-advance.register | covered | — |
@@ -842,6 +845,18 @@
 | POST | /spot-procurements/:procurementId/voiding | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#voidSpotProcurement | spot-procurement.void | covered | — |
 | POST | /spot-procurements/projects/:projectId/draft-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementCreateFile | spot-procurement.create-file.upload | covered | — |
 | POST | /spot-procurements | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#createSpotProcurementDraft | spot-procurement.create | covered | — |
+| POST | /temporary-contract-advances/:advanceId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#abandonTemporaryContractAdvance | temporary-contract-advance.abandon | covered | — |
+| POST | /temporary-contract-advances/:advanceId/approval-withdrawal | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#withdrawTemporaryContractAdvanceApproval | temporary-contract-advance.withdraw | covered | — |
+| POST | /temporary-contract-advances/:advanceId/approval | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#reviewTemporaryContractAdvanceApproval | temporary-contract-advance.approve | covered | — |
+| POST | /temporary-contract-advances/:advanceId/contract-bindings | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#bindTemporaryContractAdvanceToContract | temporary-contract-advance.bind-contract | covered | — |
+| POST | /temporary-contract-advances/:advanceId/executions | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#recordTemporaryContractAdvanceExecution | temporary-contract-advance.execute | covered | — |
+| POST | /temporary-contract-advances/:advanceId/expense-conversions/:conversionId/approval | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#reviewTemporaryContractAdvanceExpenseConversion | temporary-contract-advance.expense-conversion.approve | covered | — |
+| POST | /temporary-contract-advances/:advanceId/expense-conversions | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#requestTemporaryContractAdvanceExpenseConversion | temporary-contract-advance.expense-conversion.request | covered | — |
+| POST | /temporary-contract-advances/:advanceId/refunds | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#recordTemporaryContractAdvanceRefund | temporary-contract-advance.refund | covered | — |
+| POST | /temporary-contract-advances/:advanceId/revision-submission | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#reviseTemporaryContractAdvance | temporary-contract-advance.revise | covered | — |
+| POST | /temporary-contract-advances/:advanceId/voucher-uploads | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#uploadTemporaryContractAdvanceVoucher | temporary-contract-advance.refund-voucher.upload<br>temporary-contract-advance.voucher.upload | covered | — |
+| POST | /temporary-contract-advances/attachment-uploads | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#uploadTemporaryContractAdvanceAttachment | temporary-contract-advance.attachment.upload<br>temporary-contract-advance.revision-attachment.upload | covered | — |
+| POST | /temporary-contract-advances | page | web_api_wrapper | apps/web-admin/src/api/temporary-contract-advance.api.ts#createTemporaryContractAdvance | temporary-contract-advance.create | covered | — |
 | POST | /upward-contract-amount-revisions/:id/decision | page | web_api_wrapper | apps/web-admin/src/api/upward-contract-amount.api.ts#decideUpwardAmount | upward-contract-amount.decideUpwardAmount | covered | — |
 | POST | /upward-contract-amount-revisions/:id/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /upward-contract-amount-revisions | page | web_api_wrapper | apps/web-admin/src/api/upward-contract-amount.api.ts#prepareUpwardAmount | upward-contract-amount.prepareUpwardAmount | covered | — |

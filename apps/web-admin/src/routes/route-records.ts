@@ -135,6 +135,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "资金账户", path: "/资金账户", access: "fund_account" },
       { label: "资金流水", path: "/资金流水", access: "fund_flow" },
       { label: "付款工作台", path: "/付款工作台", access: "payment_workbench" },
+      { label: "待补合同暂付款", path: "/待补合同暂付款", access: "temporary_contract_advance" },
       { label: "资金办理工作台", path: "/统一资金办理工作台", access: "fund_handling_workbench" },
       { label: "资金执行案件", path: "/资金执行案件", access: "fund_execution_cases" },
       { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" },
@@ -548,6 +549,25 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/payments/PaymentDetailPage.vue")
       },
       {
+        path: "待补合同暂付款",
+        component: () =>
+          import("../pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"),
+        meta: {
+          title: "待补合同暂付款",
+          requiredRoleKeys: navigationEntryRoleKeys("temporary_contract_advance")
+        }
+      },
+      {
+        path: "待补合同暂付款/:advanceId",
+        component: () =>
+          import("../pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"),
+        meta: {
+          title: "待补合同暂付款详情",
+          activeNavigationPath: "/待补合同暂付款",
+          requiredRoleKeys: navigationEntryRoleKeys("temporary_contract_advance")
+        }
+      },
+      {
         path: "零星采购工作台",
         component: () =>
           import(
@@ -718,6 +738,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "payments", redirect: "/付款管理" },
       { path: "payments/new", redirect: "/付款工作台" },
       { path: "payments/:paymentId", redirect: paymentRedirect },
+      { path: "temporary-contract-advances", redirect: "/待补合同暂付款" },
       { path: "spot-procurements", redirect: "/零星采购工作台" },
       {
         path: "spot-procurements/:procurementId",

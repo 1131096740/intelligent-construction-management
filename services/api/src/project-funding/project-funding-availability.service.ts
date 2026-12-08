@@ -24,7 +24,8 @@ export type ProjectFundingExecutionType =
   | "spot_procurement_payment_execution"
   | "expense_claim_payment_execution"
   | "employee_loan_disbursement"
-  | "fund_execution";
+  | "fund_execution"
+  | "temporary_contract_advance_execution";
 
 type FundingSourceType = "project_cash" | "financing_quota";
 

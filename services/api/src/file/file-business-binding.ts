@@ -105,6 +105,9 @@ export const NON_RECEIPT_FILE_BINDINGS = [
   },
   { table: "SpotProcurementPaymentArchiveFile", columns: ["fileId"] },
   { table: "SpotProcurementRefund", columns: ["voucherFileId"] },
+  { table: "TemporaryContractAdvanceAttachment", columns: ["fileId"] },
+  { table: "TemporaryContractAdvanceExecution", columns: ["voucherFileId"] },
+  { table: "TemporaryContractAdvanceRefund", columns: ["voucherFileId"] },
   { table: "InvoiceRecord", columns: ["fileId"] },
   {
     table: "InvoiceEvidenceRepairResolution",
@@ -214,6 +217,12 @@ export const SIGNED_CONTRACT_FILE_BINDING_SOURCES: ReadonlyMap<string, Prisma.Sq
     SELECT x."settlementId" AS "rowId", x."fileId"
     FROM public."SignedContractSettlementAttachment" x
   )`],
+]);
+
+export const TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES: ReadonlySet<string> = new Set([
+  "TemporaryContractAdvanceAttachment",
+  "TemporaryContractAdvanceExecution",
+  "TemporaryContractAdvanceRefund"
 ]);
 
 export interface NonReceiptFileBindingExclusion {
@@ -352,7 +361,8 @@ export async function nonReceiptBusinessFileBindingIds(
     `)
     : [];
   const availableBindings = NON_RECEIPT_FILE_BINDINGS.filter(({ table }) =>
-    catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table)
+    (catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table)) &&
+    (catalog.temporaryContractAdvanceFileBindings || !TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES.has(table))
   );
   const bindingQueries = availableBindings.flatMap(
     ({ table, columns }) =>

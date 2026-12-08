@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import { dbMoneyToBigInt, formatMoneyCentsAsYuan, moneyCentsToApi } from "../money/decimal-money";
 import { historicalAdvancePaymentBasis } from "./contract-takeover-balance";
 import { readDirectPaymentContractLimit } from "./payment-text-agreement";
@@ -186,6 +187,7 @@ export function calculateContractAdvanceCapacitySummary(input: {
   contractAmountCents: bigint | null;
   paymentRequests: readonly ContractAdvanceCapacityRequestRow[];
   proxyPaidCents: bigint;
+  convertedTemporaryAdvanceCents?: bigint;
   historicalBalance?: ContractAdvanceHistoricalBalanceInput | null;
   excludePaymentRequestId?: string;
 }): ContractAdvanceCapacitySummary {
@@ -233,8 +235,16 @@ export function calculateContractAdvanceCapacitySummary(input: {
     : 0n;
 
   const proxyPaidCents = input.proxyPaidCents > 0n ? input.proxyPaidCents : 0n;
+  const convertedTemporaryAdvanceCents =
+    input.convertedTemporaryAdvanceCents && input.convertedTemporaryAdvanceCents > 0n
+      ? input.convertedTemporaryAdvanceCents
+      : 0n;
+  advancePaidCents += convertedTemporaryAdvanceCents;
   const contractOccupiedCents =
-    allRequestsOccupiedCents + proxyPaidCents + historicalOccupiedCents;
+    allRequestsOccupiedCents +
+    convertedTemporaryAdvanceCents +
+    proxyPaidCents +
+    historicalOccupiedCents;
   const historicalUnsettledAdvanceCents = historicalAdvance.netAdvanceCents;
   const existingAdvanceOccupiedCents =
     advancePaidCents + advanceInFlightCents + historicalUnsettledAdvanceCents;
@@ -425,8 +435,13 @@ export async function loadContractAdvanceCapacitySnapshot(
     excludePaymentRequestId?: string;
   }
 ): Promise<ContractAdvanceCapacitySummary> {
-  const [contractAmountCents, paymentRequests, proxyPaidCents, historicalBalance] =
-    await Promise.all([
+  const [
+    contractAmountCents,
+    paymentRequests,
+    proxyPaidCents,
+    convertedTemporaryAdvanceCents,
+    historicalBalance
+  ] = await Promise.all([
       resolveContractAdvanceLimitCents(tx, input.contractVersion, input.projectId),
       tx.paymentRequest.findMany({
         where: {
@@ -445,6 +460,7 @@ export async function loadContractAdvanceCapacitySnapshot(
         }
       }),
       loadContractProxyPaidSafely(tx, input.contractId),
+      loadConvertedTemporaryAdvanceForContract(tx, input.contractId),
       loadConfirmedHistoricalBalanceSafely(tx, input.contractId)
     ]);
 
@@ -452,6 +468,7 @@ export async function loadContractAdvanceCapacitySnapshot(
     contractAmountCents,
     paymentRequests,
     proxyPaidCents,
+    convertedTemporaryAdvanceCents,
     historicalBalance,
     excludePaymentRequestId: input.excludePaymentRequestId
   });

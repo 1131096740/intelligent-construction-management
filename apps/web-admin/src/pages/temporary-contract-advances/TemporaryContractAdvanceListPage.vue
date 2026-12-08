@@ -1,0 +1,868 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import type {
+  TemporaryContractAdvanceCreateOptionsReadModel,
+  TemporaryContractAdvanceListItemReadModel,
+  TemporaryContractAdvanceListResponseReadModel
+} from "@jiangkong/shared-domain";
+import {
+  createTemporaryContractAdvance,
+  fetchTemporaryContractAdvanceCreateOptions,
+  fetchTemporaryContractAdvances,
+  uploadTemporaryContractAdvanceAttachment,
+  type TemporaryContractAdvanceWorkbenchView
+} from "../../api/temporary-contract-advance.api";
+import { listBusinessParties } from "../../api/contract-workbench.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import MoneyInput from "../../components/MoneyInput.vue";
+import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+
+const router = useRouter();
+
+const loading = ref(false);
+const loadError = ref("");
+const activeView = ref<TemporaryContractAdvanceWorkbenchView>("all");
+const projectFilter = ref("");
+const keyword = ref("");
+const listData = ref<TemporaryContractAdvanceListResponseReadModel>({
+  summary: {
+    totalCount: 0,
+    pendingApprovalCount: 0,
+    pendingPaymentCount: 0,
+    openUnsettledCount: 0,
+    overdueCount: 0,
+    closedCount: 0,
+    openBalanceTotalCents: "0",
+    overdueBalanceTotalCents: "0"
+  },
+  items: []
+});
+
+const createOptions = ref<TemporaryContractAdvanceCreateOptionsReadModel>({ projects: [] });
+const creatableProjects = computed(() =>
+  createOptions.value.projects.filter((project) => project.canCreate)
+);
+const canCreateAny = computed(() => creatableProjects.value.length > 0);
+
+const projectFilterOptions = computed(() => [
+  { label: "全部可见项目", value: "" },
+  ...createOptions.value.projects.map((p) => ({ label: `${p.code} ${p.name}`, value: p.id }))
+]);
+
+const viewTabs: ReadonlyArray<{ label: string; value: TemporaryContractAdvanceWorkbenchView }> = [
+  { label: "全部", value: "all" },
+  { label: "特批审批中", value: "pending_approval" },
+  { label: "待财务实付", value: "pending_payment" },
+  { label: "待补合同核销", value: "open_unsettled" },
+  { label: "超期红警催办", value: "overdue" },
+  { label: "已核销闭环", value: "closed" }
+];
+
+const columns: PrimaryTableCol<TemporaryContractAdvanceListItemReadModel>[] = [
+  { colKey: "code", title: "暂付单号", width: 170 },
+  { colKey: "projectName", title: "所属项目", minWidth: 160 },
+  { colKey: "payeeNameSnapshot", title: "收款方", minWidth: 160 },
+  { colKey: "expectedContractSummary", title: "拟签合同事项", minWidth: 180, ellipsis: true },
+  { colKey: "expectedSignDate", title: "预计补签日", width: 150 },
+  { colKey: "approvedOrRequested", title: "申请/批准金额", width: 140, align: "right" },
+  { colKey: "paidAmountCents", title: "已实付", width: 130, align: "right" },
+  { colKey: "openBalanceCents", title: "未核销余额", width: 140, align: "right" },
+  { colKey: "statusLabel", title: "状态", width: 150 },
+  { colKey: "applicantName", title: "经办人", width: 100 },
+  { colKey: "actions", title: "操作", width: 90, fixed: "right" }
+];
+
+function statusTagTheme(status: string): "default" | "primary" | "warning" | "danger" | "success" {
+  switch (status) {
+    case "approval_pending":
+      return "primary";
+    case "returned_for_revision":
+    case "approved_pending_payment":
+    case "partially_paid":
+      return "warning";
+    case "paid_open":
+      return "primary";
+    case "closed":
+      return "success";
+    case "rejected":
+    case "abandoned":
+      return "danger";
+    default:
+      return "default";
+  }
+}
+
+async function loadList() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    listData.value = await fetchTemporaryContractAdvances({
+      view: activeView.value,
+      projectId: projectFilter.value || undefined,
+      keyword: keyword.value.trim() || undefined
+    });
+  } catch (error) {
+    loadError.value = formatUnknownApiError(error, "加载待补合同暂付款台账失败，请稍后重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadOptions() {
+  try {
+    createOptions.value = await fetchTemporaryContractAdvanceCreateOptions();
+  } catch {
+    createOptions.value = { projects: [] };
+  }
+}
+
+// Create Drawer state
+const drawerVisible = ref(false);
+const submitting = ref(false);
+const uploadingAttachment = ref(false);
+const formError = ref("");
+const partyOptions = ref<Array<{ id: string; name: string; unifiedSocialCreditCode: string | null }>>([]);
+
+const formProjectId = ref("");
+const formPayerCompanyId = ref("");
+const formPartyId = ref("");
+const formPayeeName = ref("");
+const formPayeeCreditCode = ref("");
+const formPayeeBankName = ref("");
+const formPayeeBankAccount = ref("");
+const formSummary = ref("");
+const formUrgencyReason = ref("");
+const formExpectedSignDate = ref("");
+const formAmountYuan = ref("");
+const uploadedAttachments = ref<Array<{ id: string; originalName: string; sizeBytes: number }>>([]);
+
+const selectedProjectCompanies = computed(() => {
+  const project = creatableProjects.value.find((p) => p.id === formProjectId.value);
+  return project?.participatingCompanies ?? [];
+});
+
+watch(formProjectId, (nextProjectId) => {
+  const project = creatableProjects.value.find((p) => p.id === nextProjectId);
+  formPayerCompanyId.value = project?.participatingCompanies[0]?.companyEntityId ?? "";
+  uploadedAttachments.value = [];
+});
+
+function handlePartySelect(selectedId: unknown) {
+  const id = typeof selectedId === "string" ? selectedId : "";
+  formPartyId.value = id;
+  if (!id) return;
+  const party = partyOptions.value.find((p) => p.id === id);
+  if (party) {
+    formPayeeName.value = party.name;
+    formPayeeCreditCode.value = party.unifiedSocialCreditCode ?? "";
+  }
+}
+
+async function openCreateDrawer() {
+  formError.value = "";
+  formProjectId.value = creatableProjects.value[0]?.id ?? "";
+  formPayerCompanyId.value =
+    creatableProjects.value[0]?.participatingCompanies[0]?.companyEntityId ?? "";
+  formPartyId.value = "";
+  formPayeeName.value = "";
+  formPayeeCreditCode.value = "";
+  formPayeeBankName.value = "";
+  formPayeeBankAccount.value = "";
+  formSummary.value = "";
+  formUrgencyReason.value = "";
+  const defaultDate = new Date(Date.now() + 14 * 86_400_000);
+  formExpectedSignDate.value = defaultDate.toISOString().slice(0, 10);
+  formAmountYuan.value = "";
+  uploadedAttachments.value = [];
+  drawerVisible.value = true;
+  if (!partyOptions.value.length) {
+    try {
+      const parties = (await listBusinessParties("")) as Array<{
+        id?: string;
+        name?: string;
+        status?: string;
+        unifiedSocialCreditCode?: string | null;
+      }>;
+      partyOptions.value = parties
+        .filter((p) => p.status === "active" && typeof p.id === "string" && typeof p.name === "string")
+        .map((p) => ({
+          id: p.id!,
+          name: p.name!,
+          unifiedSocialCreditCode: p.unifiedSocialCreditCode ?? null
+        }));
+    } catch {
+      partyOptions.value = [];
+    }
+  }
+}
+
+async function handleAttachmentUpload(files: UploadFile[]) {
+  if (!canCreateAny.value || !files.length) return;
+  if (!formProjectId.value) {
+    formError.value = "请先选择所属项目，再上传急付依据附件。";
+    return;
+  }
+  uploadingAttachment.value = true;
+  formError.value = "";
+  try {
+    for (const item of files) {
+      if (!item.raw) continue;
+      if (uploadedAttachments.value.length >= 10) {
+        formError.value = "急付依据附件最多上传 10 份。";
+        break;
+      }
+      const uploaded = await uploadTemporaryContractAdvanceAttachment(
+        formProjectId.value,
+        item.raw,
+        item.name || item.raw.name || "急付附件"
+      );
+      if (!uploadedAttachments.value.some((f) => f.id === uploaded.id)) {
+        uploadedAttachments.value.push(uploaded);
+      }
+    }
+  } catch (error) {
+    formError.value = formatUnknownApiError(error, "上传急付依据附件失败");
+  } finally {
+    uploadingAttachment.value = false;
+  }
+}
+
+function removeAttachment(fileId: string) {
+  uploadedAttachments.value = uploadedAttachments.value.filter((f) => f.id !== fileId);
+}
+
+async function submitCreate() {
+  if (!canCreateAny.value) return;
+  formError.value = "";
+  if (!formProjectId.value) {
+    formError.value = "请选择所属项目。";
+    return;
+  }
+  if (!formPayerCompanyId.value) {
+    formError.value = "请选择我方付款主体公司。";
+    return;
+  }
+  if (!formPayeeName.value.trim()) {
+    formError.value = "请填写或选择收款方名称。";
+    return;
+  }
+  if (!formSummary.value.trim()) {
+    formError.value = "请填写拟签合同事项。";
+    return;
+  }
+  if (!formUrgencyReason.value.trim()) {
+    formError.value = "请填写未签合同急付原因。";
+    return;
+  }
+  if (!formExpectedSignDate.value.trim()) {
+    formError.value = "请选择预计补签合同日期。";
+    return;
+  }
+  if (!uploadedAttachments.value.length) {
+    formError.value = "请至少上传 1 份急付依据附件（如报价单、请示或沟通确认）。";
+    return;
+  }
+
+  let requestedAmountCents: string;
+  try {
+    requestedAmountCents = yuanTextToCentsText(formAmountYuan.value.trim());
+    if (BigInt(requestedAmountCents) <= 0n) {
+      throw new Error("申请金额必须大于 0 元");
+    }
+  } catch (error) {
+    formError.value = formatUnknownApiError(error, "请填写正确的申请金额");
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    const created = await createTemporaryContractAdvance({
+      projectId: formProjectId.value,
+      payerCompanyEntityId: formPayerCompanyId.value,
+      ...(formPartyId.value ? { payeeBusinessPartyId: formPartyId.value } : {}),
+      payeeName: formPayeeName.value.trim(),
+      ...(formPayeeCreditCode.value.trim()
+        ? { payeeCreditCode: formPayeeCreditCode.value.trim() }
+        : {}),
+      ...(formPayeeBankName.value.trim()
+        ? { payeeBankName: formPayeeBankName.value.trim() }
+        : {}),
+      ...(formPayeeBankAccount.value.trim()
+        ? { payeeBankAccount: formPayeeBankAccount.value.trim() }
+        : {}),
+      expectedContractSummary: formSummary.value.trim(),
+      urgencyReason: formUrgencyReason.value.trim(),
+      expectedSignDate: formExpectedSignDate.value.trim(),
+      requestedAmountCents,
+      attachmentFileIds: uploadedAttachments.value.map((f) => f.id)
+    });
+    drawerVisible.value = false;
+    await router.push(`/待补合同暂付款/${encodeURIComponent(created.id)}`);
+  } catch (error) {
+    formError.value = formatUnknownApiError(error, "发起未签合同急付申请失败");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function openDetail(id: string) {
+  void router.push(`/待补合同暂付款/${encodeURIComponent(id)}`);
+}
+
+watch([activeView, projectFilter], () => {
+  void loadList();
+});
+
+onMounted(async () => {
+  await Promise.all([loadOptions(), loadList()]);
+});
+</script>
+
+<template>
+  <div class="temp-advance-page">
+    <header class="temp-advance-header">
+      <div class="temp-advance-header__copy">
+        <h1 class="temp-advance-header__title">
+          待补合同暂付款
+        </h1>
+        <p class="temp-advance-header__subtitle">
+          合同未及签订时的受控急付特批台账：实付暂不确认项目成本，须通过「补签合同转挂 / 对方退款 / 审批转无合同费用」三出口核销闭环。
+        </p>
+      </div>
+      <div class="temp-advance-header__actions">
+        <t-button
+          variant="outline"
+          :loading="loading"
+          @click="loadList"
+        >
+          刷新台账
+        </t-button>
+        <t-button
+          v-if="canCreateAny"
+          theme="primary"
+          @click="openCreateDrawer"
+        >
+          发起未签合同急付
+        </t-button>
+      </div>
+    </header>
+
+    <t-alert
+      v-if="listData.summary.overdueCount > 0"
+      theme="error"
+      title="超期未补签红警提醒"
+      :message="`当前有 ${listData.summary.overdueCount} 笔暂付款超过预计补签日期仍未核销闭环，超期未核销总额 ${formatCentsDisplay(listData.summary.overdueBalanceTotalCents)}。同一项目对同一收款方在超期单据核销前将自动拦截新增未签合同急付。`"
+    />
+
+    <section
+      class="temp-advance-kpi-grid"
+      aria-label="暂付款汇总指标"
+    >
+      <t-card
+        :bordered="true"
+        class="temp-advance-kpi"
+      >
+        <div class="temp-advance-kpi__label">
+          未核销暂付总额
+        </div>
+        <div class="temp-advance-kpi__value">
+          {{ formatCentsDisplay(listData.summary.openBalanceTotalCents) }}
+        </div>
+        <div class="temp-advance-kpi__hint">
+          待补签核销 {{ listData.summary.openUnsettledCount }} 笔
+        </div>
+      </t-card>
+
+      <t-card
+        :bordered="true"
+        class="temp-advance-kpi"
+        :class="{ 'temp-advance-kpi--danger': listData.summary.overdueCount > 0 }"
+      >
+        <div class="temp-advance-kpi__label">
+          超期未补签红警
+        </div>
+        <div
+          class="temp-advance-kpi__value"
+          :class="{ 'temp-advance-text-danger': listData.summary.overdueCount > 0 }"
+        >
+          {{ listData.summary.overdueCount }} 笔
+        </div>
+        <div class="temp-advance-kpi__hint">
+          超期余额 {{ formatCentsDisplay(listData.summary.overdueBalanceTotalCents) }}
+        </div>
+      </t-card>
+
+      <t-card
+        :bordered="true"
+        class="temp-advance-kpi"
+      >
+        <div class="temp-advance-kpi__label">
+          特批审批中
+        </div>
+        <div class="temp-advance-kpi__value">
+          {{ listData.summary.pendingApprovalCount }} 笔
+        </div>
+        <div class="temp-advance-kpi__hint">
+          四岗位全链路串行特批
+        </div>
+      </t-card>
+
+      <t-card
+        :bordered="true"
+        class="temp-advance-kpi"
+      >
+        <div class="temp-advance-kpi__label">
+          已批准待财务实付
+        </div>
+        <div class="temp-advance-kpi__value">
+          {{ listData.summary.pendingPaymentCount }} 笔
+        </div>
+        <div class="temp-advance-kpi__hint">
+          财务打款并上传银行回单
+        </div>
+      </t-card>
+
+      <t-card
+        :bordered="true"
+        class="temp-advance-kpi"
+      >
+        <div class="temp-advance-kpi__label">
+          已核销闭环
+        </div>
+        <div class="temp-advance-kpi__value">
+          {{ listData.summary.closedCount }} 笔
+        </div>
+        <div class="temp-advance-kpi__hint">
+          共 {{ listData.summary.totalCount }} 笔历史记录
+        </div>
+      </t-card>
+    </section>
+
+    <t-card :bordered="true">
+      <div class="temp-advance-toolbar">
+        <t-tabs v-model="activeView">
+          <t-tab-panel
+            v-for="tab in viewTabs"
+            :key="tab.value"
+            :value="tab.value"
+            :label="tab.label"
+          />
+        </t-tabs>
+
+        <div class="temp-advance-filters">
+          <t-select
+            v-model="projectFilter"
+            :options="projectFilterOptions"
+            placeholder="按项目筛选"
+            class="temp-advance-filter-select"
+          />
+          <t-input
+            v-model="keyword"
+            placeholder="搜索单号、收款方或拟签合同事项"
+            clearable
+            class="temp-advance-filter-search"
+            @enter="loadList"
+            @clear="loadList"
+          />
+          <t-button
+            variant="outline"
+            @click="loadList"
+          >
+            搜索
+          </t-button>
+        </div>
+      </div>
+
+      <t-alert
+        v-if="loadError"
+        theme="error"
+        :message="loadError"
+        class="temp-advance-gap-bottom"
+      />
+
+      <t-table
+        row-key="id"
+        :data="listData.items"
+        :columns="columns"
+        :loading="loading"
+        hover
+        empty="当前筛选条件下暂无待补合同暂付款记录"
+      >
+        <template #code="{ row }">
+          <t-link
+            theme="primary"
+            @click="openDetail(row.id)"
+          >
+            {{ row.code }}
+          </t-link>
+        </template>
+
+        <template #expectedSignDate="{ row }">
+          <div class="temp-advance-date-cell">
+            <span>{{ row.expectedSignDate }}</span>
+            <t-tag
+              v-if="row.isOverdue"
+              theme="danger"
+              variant="light"
+              size="small"
+            >
+              超期 {{ row.overdueDays }} 天
+            </t-tag>
+          </div>
+        </template>
+
+        <template #approvedOrRequested="{ row }">
+          {{ formatCentsDisplay(row.approvedAmountCents ?? row.requestedAmountCents) }}
+        </template>
+
+        <template #paidAmountCents="{ row }">
+          {{ formatCentsDisplay(row.paidAmountCents) }}
+        </template>
+
+        <template #openBalanceCents="{ row }">
+          <span :class="{ 'temp-advance-text-danger': row.isOverdue && row.openBalanceCents !== '0' }">
+            {{ formatCentsDisplay(row.openBalanceCents) }}
+          </span>
+        </template>
+
+        <template #statusLabel="{ row }">
+          <t-tag
+            :theme="row.isOverdue ? 'danger' : statusTagTheme(row.status)"
+            variant="light"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+        </template>
+
+        <template #actions="{ row }">
+          <t-button
+            size="small"
+            variant="text"
+            theme="primary"
+            @click="openDetail(row.id)"
+          >
+            办理/查看
+          </t-button>
+        </template>
+      </t-table>
+    </t-card>
+
+    <t-dialog
+      v-model:visible="drawerVisible"
+      header="发起未签合同急付特批"
+      width="680px"
+      placement="top"
+      :close-on-overlay-click="false"
+    >
+      <div class="temp-advance-form">
+        <t-alert
+          theme="warning"
+          title="受控特批规则"
+          message="提交后须依次经「项目经理 → 合同部主管 → 财务主管 → 董事长/总经理」四岗位串行特批。实付仅记项目往来、不提前确认成本；超过预计补签日未核销将红警并拦截本项目对同一收款方的新增急付。"
+        />
+
+        <t-alert
+          v-if="formError"
+          theme="error"
+          :message="formError"
+        />
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">所属项目 <b aria-hidden="true">*</b></span>
+          <t-select
+            v-model="formProjectId"
+            placeholder="请选择项目"
+            :options="creatableProjects.map((p) => ({ label: `${p.code} ${p.name}`, value: p.id }))"
+          />
+        </div>
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">我方付款主体公司 <b aria-hidden="true">*</b></span>
+          <t-select
+            v-model="formPayerCompanyId"
+            placeholder="请选择我方付款公司"
+            :options="selectedProjectCompanies.map((c) => ({ label: c.name, value: c.companyEntityId }))"
+          />
+        </div>
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">从合作单位档案选择收款方（可选）</span>
+          <t-select
+            :model-value="formPartyId"
+            filterable
+            clearable
+            placeholder="可搜索已有合作单位自动带出名称，或直接在下方手填"
+            :options="partyOptions.map((p) => ({ label: p.name, value: p.id }))"
+            @change="handlePartySelect"
+          />
+        </div>
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">收款方名称 <b aria-hidden="true">*</b></span>
+          <t-input
+            v-model="formPayeeName"
+            placeholder="填写收款单位全称或收款个人姓名"
+            :maxlength="120"
+          />
+        </div>
+
+        <div class="temp-advance-two-col">
+          <div class="temp-advance-field">
+            <span class="temp-advance-field__label">统一社会信用代码（可选）</span>
+            <t-input
+              v-model="formPayeeCreditCode"
+              placeholder="单位收款方建议填写"
+              :maxlength="64"
+            />
+          </div>
+          <div class="temp-advance-field">
+            <span class="temp-advance-field__label">预计补签合同日期 <b aria-hidden="true">*</b></span>
+            <t-date-picker
+              v-model="formExpectedSignDate"
+              value-type="YYYY-MM-DD"
+              placeholder="选择预计补签日期"
+            />
+          </div>
+        </div>
+
+        <div class="temp-advance-two-col">
+          <div class="temp-advance-field">
+            <span class="temp-advance-field__label">收款开户行（可选）</span>
+            <t-input
+              v-model="formPayeeBankName"
+              placeholder="例如：中国建设银行贵阳支行"
+              :maxlength="120"
+            />
+          </div>
+          <div class="temp-advance-field">
+            <span class="temp-advance-field__label">收款银行账号（可选）</span>
+            <t-input
+              v-model="formPayeeBankAccount"
+              placeholder="填写打款账号"
+              :maxlength="64"
+            />
+          </div>
+        </div>
+
+        <MoneyInput
+          v-model="formAmountYuan"
+          label="申请急付金额"
+          placeholder="0.00"
+          required
+        />
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">拟签合同事项 <b aria-hidden="true">*</b></span>
+          <t-input
+            v-model="formSummary"
+            placeholder="例如：3#楼抢工钢筋采购合同（待走用印）"
+            :maxlength="500"
+          />
+        </div>
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">未签合同急付原因 <b aria-hidden="true">*</b></span>
+          <t-textarea
+            v-model="formUrgencyReason"
+            placeholder="说明为何来不及签完合同必须先行打款，以及补签安排"
+            :maxlength="1000"
+            :autosize="{ minRows: 3, maxRows: 5 }"
+          />
+        </div>
+
+        <div class="temp-advance-field">
+          <span class="temp-advance-field__label">急付依据附件（至少 1 份，如报价单、请示或沟通确认） <b aria-hidden="true">*</b></span>
+          <t-upload
+            :model-value="[]"
+            theme="custom"
+            :auto-upload="false"
+            multiple
+            :disabled="uploadingAttachment || !formProjectId"
+            @change="handleAttachmentUpload"
+          >
+            <t-button
+              variant="outline"
+              :loading="uploadingAttachment"
+              :disabled="!formProjectId"
+            >
+              上传急付依据附件
+            </t-button>
+          </t-upload>
+          <div
+            v-if="uploadedAttachments.length"
+            class="temp-advance-file-list"
+          >
+            <t-tag
+              v-for="file in uploadedAttachments"
+              :key="file.id"
+              closable
+              variant="light"
+              theme="primary"
+              @close="removeAttachment(file.id)"
+            >
+              {{ file.originalName }}
+            </t-tag>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="temp-advance-drawer-footer">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="drawerVisible = false"
+          >
+            取消
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            @click="submitCreate"
+          >
+            提交四级特批
+          </t-button>
+        </div>
+      </template>
+    </t-dialog>
+  </div>
+</template>
+
+<style scoped>
+.temp-advance-page {
+  display: grid;
+  gap: var(--jg-space-lg);
+}
+
+.temp-advance-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--jg-space-md);
+}
+
+.temp-advance-header__title {
+  margin: 0;
+  font-size: var(--jg-font-size-page-title);
+  color: var(--jg-color-text-primary);
+}
+
+.temp-advance-header__subtitle {
+  margin: var(--jg-space-xs) 0 0;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
+}
+
+.temp-advance-header__actions {
+  display: flex;
+  gap: var(--jg-space-sm);
+}
+
+.temp-advance-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--jg-space-md);
+}
+
+.temp-advance-kpi--danger {
+  border-color: var(--jg-color-danger);
+  background: var(--jg-color-bg-danger-soft);
+}
+
+.temp-advance-kpi__label {
+  font-size: var(--jg-font-size-summary-label);
+  color: var(--jg-color-text-secondary);
+}
+
+.temp-advance-kpi__value {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-summary-value);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.temp-advance-kpi__hint {
+  margin-top: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.temp-advance-text-danger {
+  color: var(--jg-color-danger);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.temp-advance-toolbar {
+  display: grid;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.temp-advance-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  align-items: center;
+}
+
+.temp-advance-filter-select {
+  width: 240px;
+}
+
+.temp-advance-filter-search {
+  width: 280px;
+}
+
+.temp-advance-gap-bottom {
+  margin-bottom: var(--jg-space-md);
+}
+
+.temp-advance-date-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.temp-advance-form {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.temp-advance-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.temp-advance-field__label {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  color: var(--jg-color-text-secondary);
+}
+
+.temp-advance-field__label b {
+  color: var(--jg-color-danger);
+}
+
+.temp-advance-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--jg-space-md);
+}
+
+.temp-advance-file-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+  margin-top: var(--jg-space-xs);
+}
+
+.temp-advance-drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+</style>

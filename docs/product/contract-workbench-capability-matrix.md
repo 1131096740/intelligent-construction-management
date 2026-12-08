@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 268 条 |
+| Controller 源码路由 | 已扫描 283 条 |
 | Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 818 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 833 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -18,7 +18,7 @@
 | --- | ---: |
 | matched | 81 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 177 |
+| backend_without_frontend | 192 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -34,7 +34,7 @@
 | Method | Route | API wrapper | 生产消费者 | 分类 | 决策 | 物理删除授权 | 退出/删除缺失证据 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POST | `/archives/contracts/:param/bundle/download` | downloadContractArchiveBundle | apps/web-admin/src/pages/archives/ArchiveListPage.vue<br>apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
-| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue | matched | 保留 | 否 | — |
+| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/business-parties/:param` | getBusinessParty | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | GET | `/business-parties/:param/maintenance-capability` | getBusinessPartyMaintenanceCapability | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
@@ -296,6 +296,21 @@
 | POST | `/settlement-workbench/contract-versions/:param/preview` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/source-lines` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/settlement-workbench/projects/:param/contract-versions/:param/template-recommendations` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/temporary-contract-advances` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/temporary-contract-advances/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/abandonment` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/approval` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/approval-withdrawal` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/contract-bindings` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/executions` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/expense-conversions` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/expense-conversions/:param/approval` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/refunds` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/revision-submission` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/:param/voucher-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/temporary-contract-advances/attachment-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/temporary-contract-advances/create-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/upward-contract-amount-revisions` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/upward-contract-amount-revisions/:param/decision` | — |  | backend_without_frontend | 补入口 | 否 | — |
