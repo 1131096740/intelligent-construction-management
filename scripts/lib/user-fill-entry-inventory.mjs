@@ -191,7 +191,14 @@ export async function inspectUserFillEntryInventory({ root }) {
       resolve(resolvedRoot, "docs/product/manifests/route-usage.json"),
       "utf8"
     ).then(JSON.parse),
-    readFile(resolve(resolvedRoot, RETIRED_WRITE_ENTRY_GUARD_PATH), "utf8")
+    readFile(resolve(resolvedRoot, RETIRED_WRITE_ENTRY_GUARD_PATH), "utf8").catch(
+      (error) => {
+        if (error && typeof error === "object" && error.code === "ENOENT") {
+          return "";
+        }
+        throw error;
+      }
+    )
   ]);
   return buildUserFillEntryInventory({
     pageManifest,

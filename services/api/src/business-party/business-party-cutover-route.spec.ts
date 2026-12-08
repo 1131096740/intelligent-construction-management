@@ -53,7 +53,7 @@ describe("合同工作台切换：普通 party 写入永久 tombstone", () => {
     ["release-b-maintenance", "DELETE", "/contract-workbench/version-1/parties/party-1"],
     ["release-b", "POST", "/contract-workbench/version-1/parties"]
   ])(
-    "在 %s 下普通 party 写入永久返回 410 且不调用业务写入（%s %s）",
+    "在 %s 下普通 party 写入永久删除后返回 404 且不调用业务写入（%s %s）",
     async (mode, method, path) => {
       process.env.CONTRACT_CUTOVER_MODE = mode;
 
@@ -63,11 +63,7 @@ describe("合同工作台切换：普通 party 写入永久 tombstone", () => {
         body: "{}"
       });
 
-      expect(response.status).toBe(410);
-      expect(await response.json()).toMatchObject({
-        statusCode: 410,
-        code: "CONTRACT_WORKBENCH_CLIENT_UPGRADE_REQUIRED"
-      });
+      expect(response.status).toBe(404);
       expect(partyWrites.addContractParty).not.toHaveBeenCalled();
       expect(partyWrites.updateContractPartyRole).not.toHaveBeenCalled();
       expect(partyWrites.removeContractParty).not.toHaveBeenCalled();

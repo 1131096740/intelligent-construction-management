@@ -3,7 +3,6 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 
 import { AuthService } from "../auth/auth.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { WageStatementController } from "./wage-statement.controller";
 import { WageStatementService } from "./wage-statement.service";
 
@@ -37,7 +36,6 @@ describe("工资承担历史入口", () => {
       request.user = { id: "finance-reviewer" };
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard());
     await app.listen(0, "127.0.0.1");
   });
 

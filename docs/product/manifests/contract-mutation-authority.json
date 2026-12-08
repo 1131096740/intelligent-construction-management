@@ -12,11 +12,11 @@
     "deletionAuthorized": false
   },
   "summary": {
-    "routeCount": 70,
+    "routeCount": 67,
     "authorityCounts": {
       "aggregate_member_writer": 1,
       "governed_specialized_command": 66,
-      "exit_candidate": 3
+      "exit_candidate": 0
     },
     "actionTargetCount": 19,
     "advertisedActionCount": 19,
@@ -49,24 +49,6 @@
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"
-    },
-    {
-      "method": "DELETE",
-      "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-      "controller": "BusinessPartyController",
-      "handler": "removeContractParty",
-      "tombstoned": true,
-      "authority": "exit_candidate",
-      "authorityRule": "tombstoned_cutover_exit"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-      "controller": "BusinessPartyController",
-      "handler": "updateContractPartyRole",
-      "tombstoned": true,
-      "authority": "exit_candidate",
-      "authorityRule": "tombstoned_cutover_exit"
     },
     {
       "method": "PATCH",
@@ -256,15 +238,6 @@
       "tombstoned": false,
       "authority": "governed_specialized_command",
       "authorityRule": "governed_specialized_command"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/parties",
-      "controller": "BusinessPartyController",
-      "handler": "addContractParty",
-      "tombstoned": true,
-      "authority": "exit_candidate",
-      "authorityRule": "tombstoned_cutover_exit"
     },
     {
       "method": "POST",

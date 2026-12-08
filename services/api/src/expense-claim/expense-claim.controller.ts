@@ -1,7 +1,7 @@
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { DeleteExpenseClaimDraftDto } from "./dto/delete-expense-claim-draft.dto";
-import { BadRequestException, Body, Controller, Get, GoneException, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -17,7 +17,6 @@ import { RecordExpenseClaimPaymentDto } from "./dto/record-expense-claim-payment
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import { ExpenseClaimService } from "./expense-claim.service";
 
-const RETIRED_LOAN_CASH = "员工借款资金办理已停止";
 const approvalDutyIndexPipe = new ParseIntPipe({
   optional: true,
   exceptionFactory: () => new BadRequestException("审批职责编号无效，请刷新")
@@ -189,18 +188,6 @@ export class ExpenseClaimController {
     );
   }
 
-  @Post(":claimId/disbursement-voucher-file-uploads")
-  @RequireProjectRole("expense_claim.disburse")
-  uploadDisbursementVoucherFile() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
-  @Post(":claimId/repayment-voucher-file-uploads")
-  @RequireProjectRole("expense_claim.repayment.record")
-  uploadRepaymentVoucherFile() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
   @Post(":claimId/payment-subject")
   @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
   adjustPaymentSubject(
@@ -319,12 +306,6 @@ export class ExpenseClaimController {
     }
   }
 
-  @Post(":claimId/disbursements")
-  @RequireProjectRole("expense_claim.disburse")
-  recordLoanDisbursement() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
   @Post(":claimId/payments")
   @RequireProjectRole("expense_claim.payment.execute")
   recordReimbursementPayment(
@@ -339,30 +320,6 @@ export class ExpenseClaimController {
   @RequireProjectRole("expense_claim.payment.execute")
   generateFinalPaymentPdf(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.claims.generateReimbursementFinalPaymentPdf(claimId, user.id);
-  }
-
-  @Post(":claimId/final-disbursement-pdf")
-  @RequireProjectRole("expense_claim.disburse")
-  generateLoanFinalDisbursementPdf() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
-  @Post(":claimId/repayments")
-  @RequireProjectRole("expense_claim.repayment.record")
-  recordRepayment() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
-  @Post(":claimId/repayments/:repaymentId/confirmation")
-  @RequireProjectRole("expense_claim.repayment.confirm")
-  confirmRepayment() {
-    throw new GoneException(RETIRED_LOAN_CASH);
-  }
-
-  @Post(":claimId/repayments/:repaymentId/reversal")
-  @RequireProjectRole("expense_claim.repayment.reverse")
-  reverseRepayment() {
-    throw new GoneException(RETIRED_LOAN_CASH);
   }
 
   private async uploadPrivateFile(

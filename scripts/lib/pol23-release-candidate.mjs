@@ -66,7 +66,7 @@ export function inspectPol23ReleaseCandidate({
   if (
     userFillInventory?.status !== "ready" ||
     !Number.isInteger(fillSummary?.retiredWriteEntryCount) ||
-    fillSummary.retiredWriteEntryCount < 1 ||
+    fillSummary.retiredWriteEntryCount < 0 ||
     fillSummary.uncoveredRetiredWriteCount !== 0 ||
     fillSummary.staleRetiredWriteCount !== 0 ||
     fillSummary.blockerCount !== 0

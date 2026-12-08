@@ -3,7 +3,6 @@ import { Reflector } from "@nestjs/core";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../auth/guards/permission.guard";
 import { JwtTokenService } from "../auth/jwt-token.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { ContractWorkbenchService } from "./contract-workbench.service";
 import { Prisma } from "@prisma/client";
@@ -702,7 +701,7 @@ describe("ContractDraftAggregateService.saveAggregate", () => {
     ] }).compile();
     const app = module.createNestApplication({ logger: false });
     const tokens = new JwtTokenService();
-    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma as never), new PermissionGuard(new Reflector(), prisma as never), new RetiredWriteEntryGuard());
+    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma as never), new PermissionGuard(new Reflector(), prisma as never));
     app.useGlobalPipes(createApiValidationPipe());
     try {
       await app.listen(0, "127.0.0.1");

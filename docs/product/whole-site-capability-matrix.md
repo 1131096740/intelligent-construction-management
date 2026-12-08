@@ -6,22 +6,22 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `15cabf3da1582cc0f3f8661039cd0b97747d9e80e9044e65e67be80f93f27889` |
-| webApiWrappers | ready | `6cdb990327787a3cfdfdb45369212a9f4fcdd20753f47e7ed78a01705b66e7cf` |
-| webPageActions | ready | `40184c8e536f32bac771ffdbbc22460a6a886638e84378e5d0628cc45bbd0e14` |
-| routeUsage | ready | `8008ace9bff02708f08e2deb22345e0d063f5406e5d73033a45812d60fda6d53` |
+| nestRoutes | ready | `6f00740a3aa383e5646c1581068139770a6ff7392602d9aa56e4c67aa0f13b43` |
+| webApiWrappers | ready | `33f2edda0260012517bced7ac79baa62e9093b2081930ef4d0e658d90dcb030c` |
+| webPageActions | ready | `a798953bace29f3166e8d184c6a3d25f94f4af61da7e4571247081fa55aba39f` |
+| routeUsage | ready | `fc3f16f83d2f20c83f9877b515cdf287600e2fe6a92099de0c255579a501bf4b` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 830 |
+| routeCount | 808 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
-| exitCandidateRouteCount | 35 |
+| exitCandidateRouteCount | 13 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 792 |
+| mainRequestBindingCount | 787 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
@@ -44,7 +44,6 @@
 | DELETE | /contract-drafts/:contractVersionId/edit-lease | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#releaseContractDraftEditLease | — | not_applicable | — |
 | DELETE | /contract-drafts/:contractVersionId/simple/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#deleteSimpleContractFile | contract-draft.simple-file.delete | covered | — |
 | DELETE | /contract-takeovers/simple/:takeoverId/files/:fileId | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#removeSimpleTakeoverSignedScan | contract-takeover.remove-signed-scan | covered | — |
-| DELETE | /contract-workbench/:contractVersionId/parties/:partySnapshotId | exit_candidate | none | — | — | not_applicable | — |
 | DELETE | /projects/:projectId/participating-companies/:participantId | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#removeProjectParticipatingCompany | project-operating-profile.remove-participating-company | covered | — |
 | GET | /account-security/options | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#fetchAccountOptions | — | not_applicable | — |
 | GET | /actual-purchase-batches/:batchId | internal_task | operator_endpoint | apps/web-admin/src/api/actual-purchase-batch.api.ts#fetchActualPurchaseBatch | — | not_applicable | — |
@@ -379,7 +378,6 @@
 | PATCH | /company-entities/:companyEntityId/history-expenses/batches/:batchId/rows/:rowId | page | web_api_wrapper | apps/web-admin/src/api/history-expense.api.ts#verifyHistoryExpenseRow | history-expense.verify-row | covered | — |
 | PATCH | /contract-layout-template-versions/:versionId | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#updateLayoutTemplateVersion | layout-template.save | covered | — |
 | PATCH | /contract-layout-template-versions/:versionId/source-mapping | page | web_api_wrapper | apps/web-admin/src/api/contract-template-mapping.api.ts#saveLayoutSourceMapping | layout-template.mapping-save | covered | — |
-| PATCH | /contract-workbench/:contractVersionId/parties/:partySnapshotId | exit_candidate | none | — | — | not_applicable | — |
 | PATCH | /contracts/:contractVersionId/work-completions/:completionId | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#reviseWorkCompletionDraft | contract-work-completion.revise-draft | covered | — |
 | PATCH | /expense-claims/:claimId/draft | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#editReturnedExpenseClaimDraft | expense-claim.returned-draft.edit | covered | — |
 | PATCH | /fund-executions/cases/:caseId | page | web_api_wrapper | apps/web-admin/src/api/fund-execution.api.ts#updateFundExecutionCase | fund-execution.case.update | covered | — |
@@ -399,7 +397,6 @@
 | PATCH | /spot-procurement-payments/:paymentId/draft | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentDraft | spot-procurement-payment.draft.update | covered | — |
 | PATCH | /spot-procurement-payments/:paymentId/payer | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentPayer | spot-procurement-payment.payer.update | covered | — |
 | PATCH | /spot-procurements/:procurementId/draft | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementDraft | spot-procurement.create-draft.update<br>spot-procurement.draft.update | covered | — |
-| PATCH | /vat-rate-options/:optionId | exit_candidate | none | — | — | not_applicable | — |
 | POST | /account-security/applications/:id/reset-password | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#resetEmployeePassword | employee.admin-reset | covered | — |
 | POST | /account-security/phone-change-sms | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#sendPhoneChangeSms | employee.phone-change-sms | covered | — |
 | POST | /account-security/recover | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#recoverWithCode | employee.code-recovery | covered | — |
@@ -510,7 +507,6 @@
 | POST | /contract-takeovers/simple/:takeoverId/submit-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#submitSimpleTakeoverReview | contract-takeover.submit-review | covered | — |
 | POST | /contract-takeovers/simple | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#createSimpleTakeover | contract-takeover.create | covered | — |
 | POST | /contract-workbench/:contractVersionId/documents | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#queueContractDocument | — | not_applicable | — |
-| POST | /contract-workbench/:contractVersionId/parties | exit_candidate | none | — | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/settlement-mode/confirm | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#confirmContractSettlementMode | — | not_applicable | — |
 | POST | /contract-workbench/:contractId/transfer | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#transferContractDraft | — | not_applicable | — |
 | POST | /contract-workbench/:contractVersionId/type-change-preview | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#previewContractTypeChange | — | not_applicable | — |
@@ -557,20 +553,13 @@
 | POST | /expense-claims/:claimId/attachments/:attachmentId/removal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#removeExpenseClaimAttachment | expense-claim.attachment.remove | covered | — |
 | POST | /expense-claims/:claimId/attachments/append | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#appendExpenseClaimAttachment | expense-claim.attachment.append | covered | — |
 | POST | /expense-claims/:claimId/attachments | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#attachExpenseClaimAttachment | expense-claim.attachment.attach | covered | — |
-| POST | /expense-claims/:claimId/disbursement-voucher-file-uploads | exit_candidate | none | — | — | not_applicable | — |
-| POST | /expense-claims/:claimId/disbursements | exit_candidate | none | — | — | not_applicable | — |
 | POST | /expense-claims/:claimId/draft-attachment-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimDraftAttachmentFile | expense-claim.attachment.draft-upload | covered | — |
 | POST | /expense-claims/:claimId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#deleteExpenseClaimDraft | expense-claim.delete-draft | covered | — |
 | POST | /expense-claims/:claimId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
-| POST | /expense-claims/:claimId/final-disbursement-pdf | exit_candidate | none | — | — | not_applicable | — |
 | POST | /expense-claims/:claimId/final-payment-pdf | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#generateExpenseClaimFinalPaymentPdf | expense-claim.final-payment-pdf.generate | covered | — |
 | POST | /expense-claims/:claimId/payment-subject | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#adjustExpenseClaimPaymentSubject | expense-claim.payment-subject.adjust | covered | — |
 | POST | /expense-claims/:claimId/payment-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimPaymentVoucherFile | expense-claim.payment-voucher.upload | covered | — |
 | POST | /expense-claims/:claimId/payments | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#recordExpenseClaimPayment | expense-claim.payment.record | covered | — |
-| POST | /expense-claims/:claimId/repayment-voucher-file-uploads | exit_candidate | none | — | — | not_applicable | — |
-| POST | /expense-claims/:claimId/repayments/:repaymentId/confirmation | exit_candidate | none | — | — | not_applicable | — |
-| POST | /expense-claims/:claimId/repayments/:repaymentId/reversal | exit_candidate | none | — | — | not_applicable | — |
-| POST | /expense-claims/:claimId/repayments | exit_candidate | none | — | — | not_applicable | — |
 | POST | /expense-claims/:claimId/submission | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#submitExpenseClaim | expense-claim.submit | covered | — |
 | POST | /expense-claims/:claimId/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#withdrawExpenseClaim | expense-claim.withdrawal | covered | — |
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |
@@ -616,7 +605,6 @@
 | POST | /me/signature/canvas-handoffs/:token/complete | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#completeCanvasSignatureHandoff | signature.complete-canvas-handoff | covered | — |
 | POST | /me/signature/canvas-handoffs | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createCanvasSignatureHandoff | signature.create-canvas-handoff | covered | — |
 | POST | /me/signature/canvas | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadCanvasSignature | signature.upload-canvas | covered | — |
-| POST | /me/signature | exit_candidate | none | — | — | not_applicable | — |
 | POST | /necessary-expense-reserves/drafts | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#saveNecessaryExpenseReserveDraft | necessary-expense-reserve.draft.save | covered | — |
 | POST | /necessary-expense-reserves/entries/:entryId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#deleteNecessaryExpenseReserveDraft | necessary-expense-reserve.draft.delete | covered | — |
 | POST | /necessary-expense-reserves/entries/:entryId/transition | page | web_api_wrapper | apps/web-admin/src/api/necessary-expense-reserve.api.ts#transitionNecessaryExpenseReserve | necessary-expense-reserve.attest<br>necessary-expense-reserve.confirm<br>necessary-expense-reserve.return<br>necessary-expense-reserve.submit | covered | — |
@@ -635,7 +623,6 @@
 | POST | /organization/role-additions/apply | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#applyOrganizationRoleAddition | organization.role-addition.apply | covered | — |
 | POST | /organization/role-additions/preview | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#previewOrganizationRoleAddition | organization.role-addition.preview | covered | — |
 | POST | /organization/role-changes/apply | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#applyOrganizationRoleRemoval | organization.role-removal.apply | covered | — |
-| POST | /organization/role-changes/batch-preview | exit_candidate | none | apps/web-admin/src/api/organization.api.ts#previewOrganizationRoleRemovalBatch | — | not_applicable | — |
 | POST | /organization/role-changes/preview | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#previewOrganizationRoleRemoval | organization.role-removal.preview | covered | — |
 | POST | /organization/users | page | web_api_wrapper | apps/web-admin/src/api/organization.api.ts#createOrganizationUser | organization.user.create | covered | — |
 | POST | /other-project-payments/:claimId/approval | internal_task | operator_endpoint | — | — | not_applicable | — |
@@ -660,7 +647,6 @@
 | POST | /payment-financial/payments/:paymentId/executions/:executionId/refunds | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /payments/:paymentId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#abandonPaymentRequest | payment-detail.abandon | covered | — |
 | POST | /payments/:paymentId/approval-delegation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#delegatePaymentApproval | payment-detail.delegate | covered | — |
-| POST | /payments/:paymentId/approval-reminder | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#remindPaymentApproval | — | not_applicable | — |
 | POST | /payments/:paymentId/approval-transfer | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#transferPaymentApproval | payment-detail.transfer | covered | — |
 | POST | /payments/:paymentId/approval-withdrawal | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#withdrawPaymentApproval | payment-detail.withdraw | covered | — |
 | POST | /payments/:paymentId/approval/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
@@ -743,14 +729,11 @@
 | POST | /projects/:projectId/expense-requests/:expenseRequestId/executions | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseExecution<br>apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseExecutionWithUpload | project-expense.execution-local-status | covered | — |
 | POST | /projects/:projectId/expense-requests/:expenseRequestId/finance-records | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseFinance<br>apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpenseFinanceWithPreflight | project-expense.finance-local-status | covered | — |
 | POST | /projects/:projectId/expense-requests/:expenseRequestId/purchase-execution | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectExpensePurchaseExecution | project-expense.purchase-execution | covered | — |
-| POST | /projects/:projectId/expense-requests/:expenseRequestId/receipt-confirmation | exit_candidate | none | — | — | not_applicable | — |
 | POST | /projects/:projectId/expense-requests/:expenseRequestId/voiding | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#voidProjectExpenseRequest | project-expense.void | covered | — |
 | POST | /projects/:projectId/expense-requests/file-uploads | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadProjectExpensePrivateFile | project-expense.attachment-upload | covered | — |
 | POST | /projects/:projectId/expense-requests | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createProjectExpenseRequest | project-expense.create-local-role | covered | — |
 | POST | /projects/:projectId/financing-quotas/:quotaId/approval | page | web_api_wrapper | apps/web-admin/src/api/project-financing-quota.api.ts#executeProjectFinancingQuotaReviewAction | project-financing-quota.review-approve<br>project-financing-quota.review-reject | covered | — |
 | POST | /projects/:projectId/financing-quotas/:quotaId/termination | page | web_api_wrapper | apps/web-admin/src/api/project-financing-quota.api.ts#executeProjectFinancingQuotaTerminationAction | project-financing-quota.terminate | covered | — |
-| POST | /projects/:projectId/financing-quotas/file-uploads | exit_candidate | none | — | — | not_applicable | — |
-| POST | /projects/:projectId/financing-quotas | exit_candidate | none | — | — | not_applicable | — |
 | POST | /projects/:projectId/history-expenses/batches/:batchId/activation | page | web_api_wrapper | apps/web-admin/src/api/history-expense.api.ts#activateHistoryExpenseBatch | history-expense.activate-batch | covered | — |
 | POST | /projects/:projectId/history-expenses/batches/:batchId/confirmations | page | web_api_wrapper | apps/web-admin/src/api/history-expense.api.ts#confirmHistoryExpenseBatch | history-expense.confirm-batch | covered | — |
 | POST | /projects/:projectId/history-expenses/batches/:batchId/rows/:rowId/corrections | page | web_api_wrapper | apps/web-admin/src/api/history-expense.api.ts#correctHistoryExpenseRow | history-expense.correct-row | covered | — |
@@ -782,10 +765,6 @@
 | POST | /projects/:projectId/owner-settlements | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectOwnerSettlement | project.owner-settlement.record | covered | — |
 | POST | /projects/:projectId/participating-companies/:participantId/deactivation/validate | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#validateProjectParticipatingCompanyDeactivation | project-operating-profile.deactivate-participating-company | covered | — |
 | POST | /projects/:projectId/participating-companies | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#addProjectParticipatingCompany | project-operating-profile.add-participating-company | covered | — |
-| POST | /projects/:projectId/proxy-payments | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectProxyPayment | — | not_applicable | — |
-| POST | /projects/:projectId/receipts | exit_candidate | none | — | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-exception-quotas/:quotaId/approval | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#reviewSettlementExceptionQuota | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-exception-quotas | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#requestSettlementExceptionQuota | — | not_applicable | — |
 | POST | /projects/:projectId/signed-contract-settlements/:id/attachments/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/signed-contract-settlement.api.ts#readSignedSettlementAttachment | payment-basis.download-signed-attachment<br>signed-settlement.attachment-access | covered | — |
 | POST | /projects/:projectId/signed-contract-settlements/:id/review | page | web_api_wrapper | apps/web-admin/src/api/signed-contract-settlement.api.ts#reviewSignedSettlement | signed-settlement.review | covered | — |
 | POST | /projects/:projectId/signed-contract-settlements/:id/submission | page | web_api_wrapper | apps/web-admin/src/api/signed-contract-settlement.api.ts#submitSignedSettlement | signed-settlement.save | covered | — |
@@ -859,7 +838,6 @@
 | POST | /upward-receipt-matches/:id/decision | page | web_api_wrapper | apps/web-admin/src/api/upward-receipt-match.api.ts#decideReceiptMatch | upward-receipt-match.decideReceiptMatch | covered | — |
 | POST | /upward-receipt-matches/:id/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /upward-receipt-matches | page | web_api_wrapper | apps/web-admin/src/api/upward-receipt-match.api.ts#prepareReceiptMatch | upward-receipt-match.prepareReceiptMatch | covered | — |
-| POST | /vat-rate-options | exit_candidate | none | — | — | not_applicable | — |
 | POST | /wage-statements/:statementId/sensitive-export-ticket | internal_task | operator_endpoint | — | — | not_applicable | — |
 | PUT | /contract-drafts/:contractVersionId | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#saveContractDraftAggregate | — | not_applicable | — |
 | PUT | /contract-drafts/:contractVersionId/rich-body | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#saveRichBody | contract-draft.rich-body.save | covered | — |

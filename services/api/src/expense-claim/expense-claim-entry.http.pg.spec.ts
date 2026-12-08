@@ -408,7 +408,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     for (const endpoint of ["approval", "payments"]) {
       expect(await request(`${path}/${endpoint}`, { decision: "approve" }, accessToken)).toMatchObject({ status: 403 });
     }
-    expect((await request(path + "/disbursements", {}, accessToken)).status).toBe(410);
+    expect((await request(path + "/disbursements", {}, accessToken)).status).toBe(404);
     expect(await request(path, undefined, accessToken)).toMatchObject({ status: 200, body: { status: "approval_pending", fundedAmountCents: "0" } });
   });
 
@@ -550,7 +550,7 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
       body.append("file", new Blob(["合成凭证"], { type: "application/pdf" }), "合成凭证.pdf");
       body.append("idempotencyKey", randomUUID());
       const upload = await fetch(baseUrl + path + "/" + route, { method: "POST", headers: { authorization: `Bearer ${financeToken}` }, body });
-      expect(upload.status).toBe(410);
+      expect(upload.status).toBe(404);
     }
     expect(await db.fileObject.count()).toBe(originalFiles);
   });
@@ -611,11 +611,11 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
       ["repayments", { ...payload, repaidAt: at.toISOString().slice(0, 10) }, financeToken],
       [`repayments/${repayment.id}/confirmation`, { confirmationPassword: accountPassword }, financeDirectorToken],
       [`repayments/${repayment.id}/reversal`, { confirmationPassword: accountPassword, reason: "合成更正" }, financeDirectorToken],
-      ["final-disbursement-pdf", {}, financeToken],
-      ["attachments/append", { fileId: pdf.fileId, category: "receipt_or_other" }, financeToken]
+      ["final-disbursement-pdf", {}, financeToken]
     ] as const) {
-      expect(await request(path + "/" + route, input, accessToken)).toMatchObject({ status: 410 });
+      expect(await request(path + "/" + route, input, accessToken)).toMatchObject({ status: 404 });
     }
+    expect(await request(path + "/attachments/append", { fileId: pdf.fileId, category: "receipt_or_other" }, financeToken)).toMatchObject({ status: 410 });
     expect(await db.employeeProjectLoanAccount.findUnique({ where: { id: account.id } })).toEqual(account);
     expect(await db.employeeProjectLoanEntry.count({ where: { loanAccountId: account.id } })).toBe(1);
     expect(await db.employeeLoanRepayment.findMany({ where: { loanAccountId: account.id } })).toEqual([repayment]);

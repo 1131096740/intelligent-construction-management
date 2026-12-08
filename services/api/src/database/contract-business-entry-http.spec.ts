@@ -13,6 +13,7 @@ import * as ExcelJS from "exceljs";
 import { createRequire } from "node:module";
 import type { BusinessEntryFrozenSnapshot, BusinessEntrySceneDefinition, ContractDetailReadModel, ContractPaymentApplicationPreviewReadModel, PaymentDetailReadModel } from "@jiangkong/shared-domain";
 import { AppModule } from "../app.module";
+import { ProjectService } from "../project/project.service";
 import { SEED_LAYOUT_FONT } from "../contract-document/seed-layout-docx-source";
 import { PrismaService } from "./prisma.service";
 import { apiJsonReplacer } from "../api-json-replacer";
@@ -731,7 +732,7 @@ if (enabled) {
         businessType: "payment_request", businessId: payment.id,
         roles: ["comprehensive_director", "project_manager", "finance_director", "contract_director", "chairman"], label: settlementFinance ? "结算付款" : "直接付款" });
       const quotaEvidence = await upload("synthetic-quota.pdf", "application/pdf", await pdf.save());
-      const quota = await request<{ quotaId: string }>("POST", `/projects/${project.id}/financing-quotas`, {
+      const quota = await app.get(ProjectService).requestProjectFinancingQuota(project.id, projectFinanceUserId, {
         idempotencyKey: randomUUID(), amountCents: "10000", reason: "合成公开付款链额度", attachmentFileId: quotaEvidence.id
       });
       for (const reviewerId of [projectFinanceUserId, actorUserId]) {

@@ -3,7 +3,6 @@ import { Reflector } from "@nestjs/core";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../auth/guards/permission.guard";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { SpotProcurementPaymentController } from "./spot-procurement-payment.controller";
@@ -993,7 +992,7 @@ describe("旧零采付款公开HTTP的未知申请数量围栏", () => {
     const app = module.createNestApplication({logger: false});
     const tokens = new JwtTokenService();
     app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
-    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, database as never), new PermissionGuard(new Reflector(), database as never), new RetiredWriteEntryGuard());
+    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, database as never), new PermissionGuard(new Reflector(), database as never));
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
     try {

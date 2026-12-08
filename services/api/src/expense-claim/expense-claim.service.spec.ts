@@ -3,7 +3,6 @@ import { Reflector } from "@nestjs/core";
 import { Prisma } from "@prisma/client";
 import { PermissionGuard } from "../auth/guards/permission.guard";
 import { Test } from "@nestjs/testing";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { FileService } from "../file/file.service";
 import { ExpenseClaimController } from "./expense-claim.controller";
 import { createApiValidationPipe } from "../validation/api-validation";
@@ -278,7 +277,6 @@ it("retires dedicated loan cash HTTP writes while preserving history and ordinar
     request.user = actor;
     next();
   });
-  app.useGlobalGuards(new RetiredWriteEntryGuard());
   app.useGlobalPipes(createApiValidationPipe());
   await app.listen(0, "127.0.0.1");
   try {
@@ -290,7 +288,7 @@ it("retires dedicated loan cash HTTP writes while preserving history and ordinar
       return fetch(url, { method: "POST", body });
     };
     for (const route of ["disbursement-voucher-file-uploads", "repayment-voucher-file-uploads"]) {
-      expect((await upload(historicalUrl + "/" + route)).status).toBe(410);
+      expect((await upload(historicalUrl + "/" + route)).status).toBe(404);
     }
     const confirmationPassword = "test-only-password";
     const common = { amountCents: "100", paymentMethod: "现金", voucherFileId: "unbound-file", confirmationPassword };
@@ -303,7 +301,7 @@ it("retires dedicated loan cash HTTP writes while preserving history and ordinar
     ] as const) {
       const result = await fetch(historicalUrl + "/" + route, { method: "POST",
         headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      expect(result.status).toBe(410);
+      expect(result.status).toBe(404);
     }
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
@@ -1952,7 +1950,7 @@ it.each(["reimbursement", "incidental_expense"])(
       request.user = keeper;
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard(), new PermissionGuard(new Reflector(), prisma as never));
+    app.useGlobalGuards(new PermissionGuard(new Reflector(), prisma as never));
     app.useGlobalPipes(createApiValidationPipe());
     const registeredFunding = {
       scopeKey: "public_cash", expectedRegistrationId: previousId,

@@ -73,11 +73,8 @@ import {
   createProjectAffiliateCompanyContractRecordAttemptState,
   recordProjectAffiliateCompanyContractWithUpload,
   confirmProjectAffiliateCompanyContract,
-  recordProjectProxyPayment,
   recordProjectUpstreamSettlement,
   confirmProjectUpstreamSettlement,
-  requestSettlementExceptionQuota,
-  reviewSettlementExceptionQuota,
   createProjectExpenseRequest,
   executeProjectExpenseApprovalReviewAction,
   executeContractApprovalReviewAction,
@@ -135,7 +132,6 @@ import {
   uploadMutuallySignedContract,
   returnMutuallySignedContractForCorrection,
   confirmMutuallySignedContract,
-  remindPaymentApproval,
   uploadContractArchiveFile,
   uploadCanvasSignature,
   createCanvasSignatureHandoff,
@@ -1377,41 +1373,6 @@ describe("core flow read API client", () => {
     expect(fetchMock.mock.calls[0][1]?.method).toBeUndefined();
   });
 
-  it("records project proxy payments through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "direct-payment-1" })
-    } as Response);
-
-    await recordProjectProxyPayment("project-1", {
-      paidAt: "2026-07-02",
-      amountCents: "123456",
-      generalContractorName: "总包单位",
-      paidTargetName: "材料供应商",
-      paymentType: "material",
-      description: "总包代付材料款",
-      voucherFileId: "file-direct-payment-1",
-      confirmationPassword: "current-password"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/proxy-payments"
-    ]);
-    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(
-      JSON.stringify({
-        paidAt: "2026-07-02",
-        amountCents: "123456",
-        generalContractorName: "总包单位",
-        paidTargetName: "材料供应商",
-        paymentType: "material",
-        description: "总包代付材料款",
-        voucherFileId: "file-direct-payment-1",
-        confirmationPassword: "current-password"
-      })
-    );
-  });
-
   it("uses encoded affiliate downstream fact routes without direct page fetch calls", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -1606,48 +1567,6 @@ describe("core flow read API client", () => {
     );
     expect(fetchMock.mock.calls[1][1]?.body).toBe(
       JSON.stringify({ confirmationPassword: "current-password" })
-    );
-  });
-
-  it("requests and reviews settlement exception quotas through the backend", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "quota-1" })
-    } as Response);
-
-    await requestSettlementExceptionQuota("project-1", {
-      contractId: "contract-1",
-      amountCents: "1200000",
-      reason: "对上审定暂未覆盖的现场签证",
-      validUntil: "2026-08-31",
-      attachmentFileId: "file-quota-1"
-    });
-    await reviewSettlementExceptionQuota("project-1", "quota-1", {
-      decision: "approve",
-      confirmationPassword: "current-password",
-      comment: "同意"
-    });
-
-    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/projects/project-1/settlement-exception-quotas",
-      "/api/projects/project-1/settlement-exception-quotas/quota-1/approval"
-    ]);
-    expect(fetchMock.mock.calls.every((call) => call[1]?.method === "POST")).toBe(true);
-    expect(fetchMock.mock.calls[0][1]?.body).toBe(
-      JSON.stringify({
-        contractId: "contract-1",
-        amountCents: "1200000",
-        reason: "对上审定暂未覆盖的现场签证",
-        validUntil: "2026-08-31",
-        attachmentFileId: "file-quota-1"
-      })
-    );
-    expect(fetchMock.mock.calls[1][1]?.body).toBe(
-      JSON.stringify({
-        decision: "approve",
-        confirmationPassword: "current-password",
-        comment: "同意"
-      })
     );
   });
 
@@ -2542,7 +2461,6 @@ describe("core flow read API client", () => {
     } as Response);
 
     await withdrawPaymentApproval("FK-2026-006");
-    await remindPaymentApproval("FK-2026-006");
     await transferPaymentApproval("FK-2026-006", {
       toUserId: "payment-transfer-user"
     });
@@ -2571,7 +2489,6 @@ describe("core flow read API client", () => {
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/payments/FK-2026-006/approval-withdrawal",
-      "/api/payments/FK-2026-006/approval-reminder",
       "/api/payments/FK-2026-006/approval-transfer",
       "/api/payments/FK-2026-006/approval-delegation",
       "/api/payments/FK-2026-006/executions",
@@ -2580,7 +2497,7 @@ describe("core flow read API client", () => {
       "/api/payments/FK-2026-006/pdf-generation"
     ]);
     expect(fetchMock.mock.calls.every((call) => call[1]?.method === "POST")).toBe(true);
-    expect(fetchMock.mock.calls[5][1]?.body).toBe(
+    expect(fetchMock.mock.calls[4][1]?.body).toBe(
       JSON.stringify({
         amountCents: "5000000",
         occurredAt: "2026-06-22T01:00:00.000Z",

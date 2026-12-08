@@ -11,7 +11,6 @@ type OrganizationBodyMethod =
   | "updateDepartment"
   | "updateUser"
   | "previewRoleRemoval"
-  | "previewRoleRemovalBatch"
   | "applyRoleRemoval"
   | "previewRoleAddition"
   | "applyRoleAddition";
@@ -22,7 +21,6 @@ const BODY_INDEX: Record<OrganizationBodyMethod, number> = {
   updateDepartment: 2,
   updateUser: 2,
   previewRoleRemoval: 1,
-  previewRoleRemovalBatch: 0,
   applyRoleRemoval: 1,
   previewRoleAddition: 1,
   applyRoleAddition: 1
@@ -78,7 +76,6 @@ describe("OrganizationController", () => {
     const controller = new OrganizationController(
       service as never,
       undefined as never,
-      undefined as never,
       undefined as never
     );
 
@@ -114,7 +111,6 @@ describe("OrganizationController", () => {
     const controller = new OrganizationController(
       service as never,
       undefined as never,
-      undefined as never,
       undefined as never
     ) as OrganizationController & {
       permissionIntegrity(): Promise<unknown>;
@@ -144,7 +140,6 @@ describe("OrganizationController", () => {
     };
     const controller = new OrganizationController(
       service as never,
-      undefined as never,
       undefined as never,
       undefined as never
     ) as OrganizationController &
@@ -228,90 +223,26 @@ describe("OrganizationController", () => {
     expect(bodyMetatype("previewRoleRemoval").name).toBe("PreviewRoleRemovalDto");
     const readModel = { snapshotHash: "sha256:abc", canApply: true };
     const organization = {};
-    const impacts = {};
     const roles = { previewRoleRemoval: jest.fn().mockResolvedValue(readModel) };
-    const Controller = OrganizationController as unknown as new (
-      organizationService: unknown,
-      permissionImpactService: unknown,
-      organizationRoleService: unknown
-    ) => { previewRoleRemoval(actor: unknown, body: unknown): Promise<unknown> };
-    const controller = new Controller(organization, impacts, roles);
+    const controller = new OrganizationController(
+      organization as never,
+      roles as never,
+      undefined as never
+    );
     const body = {
-      operation: "remove",
+      operation: "remove" as const,
       userId: "user-1",
-      scope: "global",
-      roleKey: "super_admin"
+      scope: "global" as const,
+      roleKey: "super_admin" as const
     };
 
-    const actor = { id: "actor-session" };
-    await expect(controller.previewRoleRemoval(actor, body)).resolves.toBe(readModel);
+    const actor = { id: "actor-session" } as never;
+    await expect(controller.previewRoleRemoval(actor, body as never)).resolves.toBe(readModel);
     expect(roles.previewRoleRemoval).toHaveBeenCalledWith("actor-session", body);
   });
 
-  it("批量岗位撤销预览使用运行时 DTO 且只调用累计预览", async () => {
-    expect(bodyMetatype("previewRoleRemovalBatch").name).toBe("PreviewRoleRemovalBatchDto");
-    const readModel = {
-      combinedSnapshotHash: `sha256:${"a".repeat(64)}`,
-      canApply: true,
-      simulatedTargets: 2,
-      blockingTarget: null,
-      steps: []
-    };
-    const impacts = { previewRoleRemovalBatch: jest.fn().mockResolvedValue(readModel) };
-    const controller = new OrganizationController({} as never, impacts as never, {} as never, {} as never) as
-      OrganizationController & { previewRoleRemovalBatch(body: unknown): Promise<unknown> };
-    const body = {
-      targets: [
-        {
-          operation: "remove",
-          userId: "user-1",
-          scope: "project",
-          projectId: "project-1",
-          roleKey: "project_manager"
-        },
-        {
-          operation: "remove",
-          userId: "user-2",
-          scope: "project",
-          projectId: "project-1",
-          roleKey: "project_manager"
-        }
-      ]
-    };
-
-    await expect(controller.previewRoleRemovalBatch(body)).resolves.toBe(readModel);
-    expect(impacts.previewRoleRemovalBatch).toHaveBeenCalledWith(body);
-  });
-
-  it("批量岗位撤销 DTO 限制 2..20 条并拒绝嵌套未知字段", async () => {
-    const target = {
-      operation: "remove",
-      userId: "user-1",
-      scope: "project",
-      projectId: "project-1",
-      roleKey: "project_manager"
-    };
-    await expect(
-      validateBody("previewRoleRemovalBatch", { targets: [target, { ...target, userId: "user-2" }] })
-    ).resolves.toMatchObject({ targets: [target, { ...target, userId: "user-2" }] });
-
-    expect((await validationResponse("previewRoleRemovalBatch", { targets: [target] })).errors).toContain(
-      "批量撤销至少需要 2 个目标"
-    );
-    expect(
-      (
-        await validationResponse("previewRoleRemovalBatch", {
-          targets: Array.from({ length: 21 }, (_, index) => ({ ...target, userId: `user-${index}` }))
-        })
-      ).errors
-    ).toContain("批量撤销一次最多 20 个目标");
-    expect(
-      (
-        await validationResponse("previewRoleRemovalBatch", {
-          targets: [target, { ...target, userId: "user-2", assignmentId: "client-id" }]
-        })
-      ).errors
-    ).toContain("targets[1].assignmentId 不是允许提交的字段");
+  it("已永久移除批量岗位撤销预览入口", () => {
+    expect(OrganizationController.prototype).not.toHaveProperty("previewRoleRemovalBatch");
   });
 
   it("岗位新增预览/apply 使用独立运行时 DTO 且 apply actor 只取登录态", async () => {
@@ -319,12 +250,11 @@ describe("OrganizationController", () => {
     expect(bodyMetatype("applyRoleAddition").name).toBe("ApplyRoleAdditionDto");
     const previewResult = { snapshotHash: `sha256:${"a".repeat(64)}`, canApply: true };
     const applyResult = { assignmentId: "assignment-new", source: "project_member" };
-    const impacts = {};
     const roles = {
       previewRoleAddition: jest.fn().mockResolvedValue(previewResult),
       applyRoleAddition: jest.fn().mockResolvedValue(applyResult)
     };
-    const controller = new OrganizationController({} as never, impacts as never, roles as never, {} as never) as
+    const controller = new OrganizationController({} as never, roles as never, {} as never) as
       OrganizationController & {
         previewRoleAddition(actor: unknown, body: unknown): Promise<unknown>;
         applyRoleAddition(actor: unknown, body: unknown): Promise<unknown>;
@@ -501,23 +431,18 @@ describe("OrganizationController", () => {
     expect(bodyMetatype("applyRoleRemoval").name).toBe("ApplyRoleRemovalDto");
     const response = { assignmentId: "assignment-1", source: "user_position" };
     const roles = { applyRoleRemoval: jest.fn().mockResolvedValue(response) };
-    const Controller = OrganizationController as unknown as new (
-      organizationService: unknown,
-      permissionImpactService: unknown,
-      organizationRoleService: unknown
-    ) => { applyRoleRemoval(actor: unknown, body: unknown): Promise<unknown> };
-    const controller = new Controller({}, {}, roles);
-    const actor = { id: "actor-from-session", name: "管理员", phone: null };
+    const controller = new OrganizationController({} as never, roles as never, {} as never);
+    const actor = { id: "actor-from-session", name: "管理员", phone: null } as never;
     const body = {
-      operation: "remove",
+      operation: "remove" as const,
       userId: "target",
-      scope: "global",
-      roleKey: "finance_director",
+      scope: "global" as const,
+      roleKey: "finance_director" as const,
       snapshotHash: `sha256:${"a".repeat(64)}`,
       confirmationPassword: "  original-password  "
     };
 
-    await expect(controller.applyRoleRemoval(actor, body)).resolves.toBe(response);
+    await expect(controller.applyRoleRemoval(actor, body as never)).resolves.toBe(response);
     expect(roles.applyRoleRemoval).toHaveBeenCalledWith("actor-from-session", body);
   });
 

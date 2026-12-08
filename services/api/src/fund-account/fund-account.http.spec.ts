@@ -9,7 +9,6 @@ import { PrismaService } from "../database/prisma.service";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../auth/guards/permission.guard";
 import { JwtTokenService } from "../auth/jwt-token.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { AuthService } from "../auth/auth.service";
 import { JwtTokenService as JwtProvider } from "../auth/jwt-token.service";
@@ -40,7 +39,7 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     const module = await Test.createTestingModule({ controllers: [FundAccountController, AuditController, ApprovalDelegationController, MeController], providers: [{ provide: FundBalanceReviewNotificationService, useValue: notifications }, FundAccountService, ApprovalDelegationService, AuthService, JwtProvider, AuditService, MeService, { provide: FileService, useValue: {} }, { provide: PrismaService, useValue: prisma }] }).compile();
     app = module.createNestApplication({ logger: false });
     const reflector = new Reflector();
-    app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, prisma as never), new RetiredWriteEntryGuard(), new PermissionGuard(reflector, prisma as never));
+    app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, prisma as never), new PermissionGuard(reflector, prisma as never));
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
   });

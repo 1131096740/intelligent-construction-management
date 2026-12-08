@@ -14,24 +14,24 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "15cabf3da1582cc0f3f8661039cd0b97747d9e80e9044e65e67be80f93f27889",
+      "sha256": "6f00740a3aa383e5646c1581068139770a6ff7392602d9aa56e4c67aa0f13b43",
       "status": "ready",
       "summary": {
-        "routeCount": 830
+        "routeCount": 808
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "6cdb990327787a3cfdfdb45369212a9f4fcdd20753f47e7ed78a01705b66e7cf",
+      "sha256": "33f2edda0260012517bced7ac79baa62e9093b2081930ef4d0e658d90dcb030c",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 729,
-        "transportWrapperCount": 710,
+        "exportedFunctionCount": 724,
+        "transportWrapperCount": 705,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 792,
+        "mainRequestBindingCount": 787,
         "ticketFollowupCount": 4,
-        "requestEdgeCount": 735,
+        "requestEdgeCount": 730,
         "productionConsumerCount": 592,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "40184c8e536f32bac771ffdbbc22460a6a886638e84378e5d0628cc45bbd0e14",
+      "sha256": "a798953bace29f3166e8d184c6a3d25f94f4af61da7e4571247081fa55aba39f",
       "status": "ready",
       "summary": {
         "registeredActionCount": 394,
@@ -64,20 +64,20 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "8008ace9bff02708f08e2deb22345e0d063f5406e5d73033a45812d60fda6d53",
+      "sha256": "fc3f16f83d2f20c83f9877b515cdf287600e2fe6a92099de0c255579a501bf4b",
       "status": "ready",
       "summary": {
-        "routeCount": 830,
-        "exactRouteCount": 830,
-        "normalizedRouteCount": 830,
-        "classificationOverrideCount": 233,
+        "routeCount": 808,
+        "exactRouteCount": 808,
+        "normalizedRouteCount": 808,
+        "classificationOverrideCount": 211,
         "consumerSurfaceOverrideCount": 108,
-        "classificationOverrideSha256": "c5a3191009e2704f9f5941ae55f5d25b04bfff9af37f8639336c5567818e4356",
+        "classificationOverrideSha256": "be2c76aa096ff868f9e8d3571184c2d2c416c3711cf413c2c310b4607d13dbbd",
         "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
         "derivedProductionPageCount": 597,
         "pageRouteCount": 616,
         "externalTakeoverCount": 73,
-        "exitCandidateCount": 35,
+        "exitCandidateCount": 13,
         "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
@@ -86,20 +86,20 @@
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
           "operator_endpoint": 104,
-          "none": 90
+          "none": 68
         },
         "blockerCount": 0
       }
     }
   },
   "summary": {
-    "routeCount": 830,
+    "routeCount": 808,
     "pageRouteCount": 616,
     "externalTakeoverRouteCount": 73,
-    "exitCandidateRouteCount": 35,
+    "exitCandidateRouteCount": 13,
     "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 792,
+    "mainRequestBindingCount": 787,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
@@ -444,33 +444,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "DELETE",
-        "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-        "normalizedKey": "DELETE /contract-workbench/:param/parties/:param",
-        "controller": "BusinessPartyController",
-        "handler": "removeContractParty",
-        "sourceFile": "services/api/src/business-party/business-party.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -16463,33 +16436,6 @@
     {
       "route": {
         "method": "PATCH",
-        "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-        "normalizedKey": "PATCH /contract-workbench/:param/parties/:param",
-        "controller": "BusinessPartyController",
-        "handler": "updateContractPartyRole",
-        "sourceFile": "services/api/src/business-party/business-party.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
         "path": "/contracts/:contractVersionId/work-completions/:completionId",
         "normalizedKey": "PATCH /contracts/:param/work-completions/:param",
         "controller": "ContractController",
@@ -17772,35 +17718,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/vat-rate-options/:optionId",
-        "normalizedKey": "PATCH /vat-rate-options/:param",
-        "controller": "VatRateOptionController",
-        "handler": "update",
-        "sourceFile": "services/api/src/invoice-ledger/vat-rate-option.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "finance_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -24993,33 +24910,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-workbench/:contractVersionId/parties",
-        "normalizedKey": "POST /contract-workbench/:param/parties",
-        "controller": "BusinessPartyController",
-        "handler": "addContractParty",
-        "sourceFile": "services/api/src/business-party/business-party.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contract-workbench/:contractVersionId/settlement-mode/confirm",
         "normalizedKey": "POST /contract-workbench/:param/settlement-mode/confirm",
         "controller": "ContractWorkbenchController",
@@ -27927,60 +27817,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/expense-claims/:claimId/disbursement-voucher-file-uploads",
-        "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
-        "controller": "ExpenseClaimController",
-        "handler": "uploadDisbursementVoucherFile",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.disburse",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/disbursements",
-        "normalizedKey": "POST /expense-claims/:param/disbursements",
-        "controller": "ExpenseClaimController",
-        "handler": "recordLoanDisbursement",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.disburse",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/expense-claims/:claimId/draft-attachment-file-uploads",
         "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
         "controller": "ExpenseClaimController",
@@ -28178,33 +28014,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/final-disbursement-pdf",
-        "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
-        "controller": "ExpenseClaimController",
-        "handler": "generateLoanFinalDisbursementPdf",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.disburse",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -28483,114 +28292,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/repayment-voucher-file-uploads",
-        "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
-        "controller": "ExpenseClaimController",
-        "handler": "uploadRepaymentVoucherFile",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.repayment.record",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/repayments/:repaymentId/confirmation",
-        "normalizedKey": "POST /expense-claims/:param/repayments/:param/confirmation",
-        "controller": "ExpenseClaimController",
-        "handler": "confirmRepayment",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.repayment.confirm",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/repayments/:repaymentId/reversal",
-        "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
-        "controller": "ExpenseClaimController",
-        "handler": "reverseRepayment",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.repayment.reverse",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/expense-claims/:claimId/repayments",
-        "normalizedKey": "POST /expense-claims/:param/repayments",
-        "controller": "ExpenseClaimController",
-        "handler": "recordRepayment",
-        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "expense_claim.repayment.record",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -32494,33 +32195,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/me/signature",
-        "normalizedKey": "POST /me/signature",
-        "controller": "MeController",
-        "handler": "uploadSignature",
-        "sourceFile": "services/api/src/me/me.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/necessary-expense-reserves/drafts",
         "normalizedKey": "POST /necessary-expense-reserves/drafts",
         "controller": "NecessaryExpenseReserveController",
@@ -33631,48 +33305,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/organization/role-changes/batch-preview",
-        "normalizedKey": "POST /organization/role-changes/batch-preview",
-        "controller": "OrganizationController",
-        "handler": "previewRoleRemovalBatch",
-        "sourceFile": "services/api/src/organization/organization.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "super_admin"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/organization.api.ts",
-          "wrapper": "previewOrganizationRoleRemovalBatch",
-          "method": "POST",
-          "path": "/organization/role-changes/batch-preview",
-          "normalizedKey": "POST /organization/role-changes/batch-preview",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/organization.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/organization/role-changes/preview",
         "normalizedKey": "POST /organization/role-changes/preview",
         "controller": "OrganizationController",
@@ -34725,46 +34357,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/payments/:paymentId/approval-reminder",
-        "normalizedKey": "POST /payments/:param/approval-reminder",
-        "controller": "PaymentController",
-        "handler": "remindApproval",
-        "sourceFile": "services/api/src/payment/payment.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "remindPaymentApproval",
-          "method": "POST",
-          "path": "/payments/:param/approval-reminder",
-          "normalizedKey": "POST /payments/:param/approval-reminder",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -40012,33 +39604,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/projects/:projectId/expense-requests/:expenseRequestId/receipt-confirmation",
-        "normalizedKey": "POST /projects/:param/expense-requests/:param/receipt-confirmation",
-        "controller": "ProjectExpenseController",
-        "handler": "confirmPurchaseReceipt",
-        "sourceFile": "services/api/src/project-expense/project-expense.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project_expense.receipt_confirm",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/projects/:projectId/expense-requests/:expenseRequestId/voiding",
         "normalizedKey": "POST /projects/:param/expense-requests/:param/voiding",
         "controller": "ProjectExpenseController",
@@ -40400,60 +39965,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/financing-quotas/file-uploads",
-        "normalizedKey": "POST /projects/:param/financing-quotas/file-uploads",
-        "controller": "ProjectController",
-        "handler": "uploadProjectFinancingQuotaPrivateFile",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.financing_quota.request",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/financing-quotas",
-        "normalizedKey": "POST /projects/:param/financing-quotas",
-        "controller": "ProjectController",
-        "handler": "requestProjectFinancingQuota",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.financing_quota.request",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -42042,153 +41553,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/proxy-payments",
-        "normalizedKey": "POST /projects/:param/proxy-payments",
-        "controller": "ProjectController",
-        "handler": "recordProxyPayment",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.proxy_payment.record",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "recordProjectProxyPayment",
-          "method": "POST",
-          "path": "/projects/:param/proxy-payments",
-          "normalizedKey": "POST /projects/:param/proxy-payments",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/receipts",
-        "normalizedKey": "POST /projects/:param/receipts",
-        "controller": "ProjectController",
-        "handler": "recordReceipt",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.receipt.record",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/approval",
-        "normalizedKey": "POST /projects/:param/settlement-exception-quotas/:param/approval",
-        "controller": "ProjectController",
-        "handler": "reviewSettlementExceptionQuota",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.settlement_exception_quota.approve",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "reviewSettlementExceptionQuota",
-          "method": "POST",
-          "path": "/projects/:param/settlement-exception-quotas/:param/approval",
-          "normalizedKey": "POST /projects/:param/settlement-exception-quotas/:param/approval",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/projects/:projectId/settlement-exception-quotas",
-        "normalizedKey": "POST /projects/:param/settlement-exception-quotas",
-        "controller": "ProjectController",
-        "handler": "requestSettlementExceptionQuota",
-        "sourceFile": "services/api/src/project/project.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "project.settlement_exception_quota.request",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "requestSettlementExceptionQuota",
-          "method": "POST",
-          "path": "/projects/:param/settlement-exception-quotas",
-          "normalizedKey": "POST /projects/:param/settlement-exception-quotas",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -47585,35 +46949,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/vat-rate-options",
-        "normalizedKey": "POST /vat-rate-options",
-        "controller": "VatRateOptionController",
-        "handler": "create",
-        "sourceFile": "services/api/src/invoice-ledger/vat-rate-option.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "finance_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {

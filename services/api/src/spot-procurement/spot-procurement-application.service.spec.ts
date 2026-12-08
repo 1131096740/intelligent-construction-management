@@ -1,7 +1,6 @@
 import { Reflector } from "@nestjs/core";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../auth/guards/permission.guard";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { hash } from "bcryptjs";
 import { AuthService } from "../auth/auth.service";
@@ -328,7 +327,7 @@ describe("PUR-01 production material request", () => {
     ] }).compile();
     const app = module.createNestApplication({ logger: false });
     const tokens = new JwtTokenService();
-    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, tx as never), new PermissionGuard(new Reflector(), tx as never), new RetiredWriteEntryGuard());
+    app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, tx as never), new PermissionGuard(new Reflector(), tx as never));
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
     try {

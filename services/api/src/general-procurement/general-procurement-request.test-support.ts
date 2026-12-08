@@ -26,7 +26,6 @@ import { PrismaService } from "../database/prisma.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../auth/guards/permission.guard";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 
 type Row = Record<string, unknown>;
@@ -172,7 +171,7 @@ export async function createGeneralRequestHarness(port = 0) {
     { provide: FileService, useValue: { readPrivateBuffer: async () => png } }
   ] }).compile();
   const app = module.createNestApplication({ logger: ["error"] }); app.useGlobalPipes(createApiValidationPipe());
-  const reflector = new Reflector(); app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, db), new PermissionGuard(reflector, db), new RetiredWriteEntryGuard());
+  const reflector = new Reflector(); app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, db), new PermissionGuard(reflector, db));
   await app.listen(port, "127.0.0.1"); const base = await app.getUrl();
   const tokenFor = (id = userId) => tokens.signAccessToken({ id, name: "合成人员", phone: null, sessionVersion: 0 });
   const request = async (path: string, body?: object, actor = userId, method = body ? "POST" : "GET", headers: Record<string, string> = {}) => {

@@ -1,5 +1,4 @@
 import "reflect-metadata";
-import { GoneException } from "@nestjs/common";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { ExpenseClaimController } from "./expense-claim.controller";
 
@@ -79,19 +78,15 @@ describe("ExpenseClaimController capability and upload wiring", () => {
   );
 
   it.each([
-    ["uploadDisbursementVoucherFile", "expense_claim.disburse"],
-    ["uploadRepaymentVoucherFile", "expense_claim.repayment.record"]
-  ] as const)("%s stops before private-file storage", (method, projectAction) => {
-    const claims = { assertActionAvailable: jest.fn() };
-    const files = { uploadPrivateFile: jest.fn() };
-    const controller = new ExpenseClaimController(claims as never, files as never);
-
-    expect(() => controller[method]()).toThrow(GoneException);
-    expect(claims.assertActionAvailable).not.toHaveBeenCalled();
-    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
-    expect(
-      Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, ExpenseClaimController.prototype[method])
-    ).toBe(projectAction);
+    "uploadDisbursementVoucherFile",
+    "uploadRepaymentVoucherFile",
+    "recordLoanDisbursement",
+    "generateLoanFinalDisbursementPdf",
+    "recordRepayment",
+    "confirmRepayment",
+    "reverseRepayment"
+  ])("permanently removed retired loan cash handler %s", (method) => {
+    expect(ExpenseClaimController.prototype).not.toHaveProperty(method);
   });
 });
 

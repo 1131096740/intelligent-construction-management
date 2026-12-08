@@ -12,7 +12,6 @@ import { JwtTokenService } from "./jwt-token.service";
 import { ProjectVisibilityService } from "./project-visibility.service";
 import { CompanyRoleResolverService } from "./company-role-resolver.service";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { AccountSecurityController } from "./account-security.controller";
 import { AccountSecurityService } from "./account-security.service";
 import { SmsVerificationService } from "./sms-verification.service";
@@ -34,7 +33,6 @@ import { AccountRateLimitGuard } from "./guards/account-rate-limit.guard";
     OperationalWriteFreezeService,
     ProjectVisibilityService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useClass: RetiredWriteEntryGuard },
     { provide: APP_GUARD, useClass: OperationalWriteFreezeGuard },
     { provide: APP_GUARD, useClass: AccountRateLimitGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },

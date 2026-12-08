@@ -1,7 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { FileService } from "../file/file.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { SpotProcurementReceiptService } from "./spot-procurement-receipt.service";
 import { SpotProcurementReceiptReviewNotificationService } from "./spot-procurement-receipt-review-notification.service";
 import { RequestMethod } from "@nestjs/common";
@@ -68,7 +67,6 @@ describe("retired spot procurement receipt HTTP", () => {
       request.user = { id: "historical-actor" };
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard());
     await app.listen(0, "127.0.0.1");
     baseUrl = `${await app.getUrl()}/spot-procurements/historical-procurement`;
   });

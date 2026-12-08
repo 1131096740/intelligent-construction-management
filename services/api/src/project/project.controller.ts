@@ -6,7 +6,6 @@ import {
   Controller,
   Delete,
   Get,
-  GoneException,
   Optional,
   Param,
   Patch,
@@ -46,15 +45,10 @@ import { RecordProjectAffiliateCompanyContractDto } from "./dto/record-project-a
 import { RecordProjectAffiliateContractFactDto } from "./dto/record-project-affiliate-contract-fact.dto";
 import { RecordProjectAffiliatePaymentFactDto } from "./dto/record-project-affiliate-payment-fact.dto";
 import { RecordProjectAffiliateSettlementFactDto } from "./dto/record-project-affiliate-settlement-fact.dto";
-import { RecordProjectProxyPaymentDto } from "./dto/record-project-proxy-payment.dto";
-import { RecordProjectReceiptDto } from "./dto/record-project-receipt.dto";
 import { RecordProjectOwnerSettlementDto } from "./dto/record-project-owner-settlement.dto";
 import { RecordProjectUpstreamSettlementDto } from "./dto/record-project-upstream-settlement.dto";
 import { RecordProjectUpstreamFundFactDto } from "./dto/record-project-upstream-fund-fact.dto";
-import { RequestProjectFinancingQuotaDto } from "./dto/request-project-financing-quota.dto";
-import { RequestSettlementExceptionQuotaDto } from "./dto/request-settlement-exception-quota.dto";
 import { ReviewProjectFinancingQuotaDto } from "./dto/review-project-financing-quota.dto";
-import { ReviewSettlementExceptionQuotaDto } from "./dto/review-settlement-exception-quota.dto";
 import { TerminateProjectFinancingQuotaDto } from "./dto/terminate-project-financing-quota.dto";
 import { SupplementProjectAffiliateBusinessEvidenceDto } from "./dto/supplement-project-affiliate-business-evidence.dto";
 import type { UpdateProjectDto } from "./dto/update-project.dto";
@@ -455,16 +449,6 @@ export class ProjectController {
     return this.projects.assignAffiliate(projectId, user.id, body);
   }
 
-  @Post(":projectId/receipts")
-  @RequireProjectRole("project.receipt.record")
-  recordReceipt(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordProjectReceiptDto
-  ) {
-    return this.projects.recordReceipt(projectId, user.id, body);
-  }
-
   @Get(":projectId/upstream-fund-facts")
   @RequireProjectRole("project.upstream_fund_fact.record")
   upstreamFundFacts(
@@ -805,21 +789,6 @@ export class ProjectController {
     return this.uploadPrivateFile(file, user, idempotencyKey, "施工企业业务补充依据");
   }
 
-  @Post(":projectId/proxy-payments")
-  @RequireProjectRole("project.proxy_payment.record")
-  recordProxyPayment(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RecordProjectProxyPaymentDto
-  ) {
-    void projectId;
-    void user;
-    void body;
-    throw new GoneException(
-      "旧施工企业代付一步式写入口已停用，请使用施工企业业务持续接管的合同、结算、付款事实链"
-    );
-  }
-
   @Post(":projectId/owner-settlements")
   @RequireProjectRole("project.owner_settlement.record")
   recordOwnerSettlement(
@@ -916,63 +885,6 @@ export class ProjectController {
       buffer: file.buffer,
       ...(idempotencyKey === undefined ? {} : { idempotencyKey })
     });
-  }
-
-  @Post(":projectId/settlement-exception-quotas")
-  @RequireProjectRole("project.settlement_exception_quota.request")
-  requestSettlementExceptionQuota(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RequestSettlementExceptionQuotaDto
-  ) {
-    void projectId;
-    void user;
-    void body;
-    throw new GoneException(
-      "结算例外额度已停止新增；下游结算超过上游时改为风险提示和审计"
-    );
-  }
-
-  @Post(":projectId/settlement-exception-quotas/:quotaId/approval")
-  @RequireProjectRole("project.settlement_exception_quota.approve")
-  reviewSettlementExceptionQuota(
-    @Param("projectId") projectId: string,
-    @Param("quotaId") quotaId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ReviewSettlementExceptionQuotaDto
-  ) {
-    void projectId;
-    void quotaId;
-    void user;
-    void body;
-    throw new GoneException(
-      "结算例外额度审批写入已停止；历史记录仅保留查询和审计"
-    );
-  }
-
-  @Post(":projectId/financing-quotas")
-  @RequireProjectRole("project.financing_quota.request")
-  requestProjectFinancingQuota(
-    @Param("projectId") projectId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: RequestProjectFinancingQuotaDto
-  ) {
-    return this.projects.requestProjectFinancingQuota(projectId, user.id, body);
-  }
-
-  @Post(":projectId/financing-quotas/file-uploads")
-  @RequireProjectRole("project.financing_quota.request")
-  @UseInterceptors(
-    FileInterceptor("file", {
-      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
-    })
-  )
-  uploadProjectFinancingQuotaPrivateFile(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
-  ) {
-    return this.uploadPrivateFile(file, user, idempotencyKey, "项目垫资额度申请依据");
   }
 
   @Post(":projectId/financing-quotas/:quotaId/approval")

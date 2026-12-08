@@ -528,40 +528,6 @@ function roleRemovalRequestTarget(payload: OrganizationRoleRemovalTarget) {
   };
 }
 
-function roleRemovalBatchRequestTargets(targets: OrganizationRoleRemovalTarget[]) {
-  if (!Array.isArray(targets) || targets.length < 2) {
-    throw new Error("批量撤销至少需要 2 个目标");
-  }
-  if (targets.length > 20) {
-    throw new Error("批量撤销一次最多 20 个目标");
-  }
-  const coordinates = new Set<string>();
-  return targets.map((target) => {
-    const requestTarget = roleRemovalRequestTarget(target);
-    const normalized = {
-      ...requestTarget,
-      userId: requestTarget.userId.trim(),
-      ...(requestTarget.scope === "project"
-        ? { projectId: requestTarget.projectId.trim() }
-        : {})
-    };
-    if (normalized.scope === "project" && normalized.roleKey === "super_admin") {
-      throw new Error("项目岗位不得批量预览系统管理员清理");
-    }
-    const coordinate = [
-      normalized.userId,
-      normalized.scope,
-      normalized.scope === "project" ? normalized.projectId : "",
-      normalized.roleKey
-    ].join("\u0000");
-    if (coordinates.has(coordinate)) {
-      throw new Error("批量撤销目标不得重复");
-    }
-    coordinates.add(coordinate);
-    return normalized;
-  });
-}
-
 function roleAdditionRequestTarget(payload: OrganizationRoleAdditionTarget) {
   const operation: unknown = payload.operation;
   const scope: unknown = payload.scope;
@@ -598,18 +564,6 @@ export function previewOrganizationRoleRemoval(payload: OrganizationRoleRemovalT
     "POST",
     target,
     "读取岗位撤销影响失败"
-  );
-}
-
-export function previewOrganizationRoleRemovalBatch(
-  payload: PreviewOrganizationRoleRemovalBatchPayload
-) {
-  const targets = roleRemovalBatchRequestTargets(payload.targets);
-  return sendJson<RoleRemovalBatchImpactPreview>(
-    "/organization/role-changes/batch-preview",
-    "POST",
-    { targets },
-    "读取批量岗位撤销影响失败"
   );
 }
 

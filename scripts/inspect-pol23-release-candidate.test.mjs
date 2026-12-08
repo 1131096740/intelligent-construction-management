@@ -90,6 +90,16 @@ test("accepts one non-production cutover candidate only when all authoritative r
   assert.deepEqual(report.blockers, []);
 });
 
+test("accepts complete physical closure when zero retired write tombstones remain", () => {
+  const fixture = readyFixture();
+  fixture.userFillInventory.summary.retiredWriteEntryCount = 0;
+
+  const report = inspectPol23ReleaseCandidate(fixture);
+
+  assert.equal(report.status, "ready");
+  assert.deepEqual(report.blockers, []);
+});
+
 test("fails closed when a retired writer returns or the 15-mainline acceptance is not ready", () => {
   const fixture = readyFixture();
   fixture.userFillInventory.summary.uncoveredRetiredWriteCount = 1;

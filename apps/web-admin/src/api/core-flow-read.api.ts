@@ -3393,10 +3393,6 @@ export function supplementProjectAffiliateBusinessEvidence(
   );
 }
 
-export function recordProjectProxyPayment(projectId: string, body: RecordProjectProxyPaymentPayload) {
-  return postJson<unknown>(`/projects/${projectId}/proxy-payments`, body);
-}
-
 export function recordProjectUpstreamSettlement(
   projectId: string,
   body: RecordProjectUpstreamSettlementPayload
@@ -3429,24 +3425,6 @@ export function confirmProjectOwnerContract(
 ) {
   return postJson<unknown>(
     `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/confirmation`,
-    body
-  );
-}
-
-export function requestSettlementExceptionQuota(
-  projectId: string,
-  body: RequestSettlementExceptionQuotaPayload
-) {
-  return postJson<unknown>(`/projects/${projectId}/settlement-exception-quotas`, body);
-}
-
-export function reviewSettlementExceptionQuota(
-  projectId: string,
-  quotaId: string,
-  body: ReviewSettlementExceptionQuotaPayload
-) {
-  return postJson<unknown>(
-    `/projects/${projectId}/settlement-exception-quotas/${quotaId}/approval`,
     body
   );
 }
@@ -7176,10 +7154,6 @@ export function abandonPaymentRequest(
     `/payments/${encodeURIComponent(paymentId)}/abandonment`,
     body
   );
-}
-
-export function remindPaymentApproval(paymentId: string) {
-  return postJson<unknown>(`/payments/${paymentId}/approval-reminder`);
 }
 
 export function transferPaymentApproval(paymentId: string, body: AssignSettlementApprovalPayload) {
