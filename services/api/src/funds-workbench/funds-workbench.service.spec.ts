@@ -137,6 +137,8 @@ describe("FundsWorkbenchService", () => {
     ).find((sql) => sql.includes("normalized AS"));
     expect(countSql).toContain('CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN (\'reimbursement\', \'loan\')');
     expect(countSql).toContain('- claim."fundedAmountCents", 0)');
+    expect(countSql).not.toContain("jsonb_to_recordset");
+    expect(countSql).toContain("WHERE FALSE");
     const completed = await service.list("finance-1", { view: "completed" });
     expect(completed.items.map((item) => item.id).sort()).toEqual(["expense-done", "loan-done"]);
   });
@@ -543,5 +545,50 @@ describe("FundsWorkbenchService", () => {
 
     await expect(localService.list("finance-1", {}))
       .rejects.toBeInstanceOf(PayloadTooLargeException);
+  });
+
+  it("passes non-zero projected outflows via typed unnest arrays instead of JSON serialization (#558)", async () => {
+    for (const model of [
+      prisma.project,
+      prisma.paymentRequest,
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject,
+      prisma.expenseClaim
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    operatingProjection.readFundsCompatibilitySnapshot.mockImplementation(
+      async (_actorUserId, _input, readAdditional) => {
+        const totals = [
+          { sourceReferenceId: "pay-zero", confirmedProjectOutflowCents: "0" },
+          { sourceReferenceId: "pay-1", confirmedProjectOutflowCents: "1500" },
+          { sourceReferenceId: "pay-2", confirmedProjectOutflowCents: "2500" }
+        ];
+        return {
+          integrity: { moneyComplete: true },
+          sourceReferenceTotals: totals,
+          additional: await readAdditional(prisma, ["project-1"], {
+            readAt: new Date("2026-09-12T00:00:00.000Z"),
+            moneyComplete: true,
+            sourceReferenceTotals: totals
+          })
+        };
+      }
+    );
+
+    await service.list("finance-1", { view: "all" });
+
+    const countCall = prisma.$queryRaw.mock.calls.find(([query]) =>
+      (query as { strings: readonly string[] }).strings.join(" ").includes("normalized AS")
+    )?.[0] as { strings: readonly string[]; values: unknown[] };
+    expect(countCall).toBeDefined();
+    const sql = countCall.strings.join(" ");
+    expect(sql).toContain("unnest(");
+    expect(sql).not.toContain("jsonb_to_recordset");
+    expect(countCall.values).toContainEqual(["pay-1", "pay-2"]);
+    expect(countCall.values).toContainEqual([1500n, 2500n]);
   });
 });
