@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type ContractBankVerificationRequest } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { approvalIndependentDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { canReviewPendingBankVerification } from "./contract-bank-verification-access";
 import { PrismaService } from "../database/prisma.service";
@@ -14,20 +15,18 @@ type NoticeKind = typeof ownedKind | typeof projectKind;
 type Duty = Pick<ContractBankVerificationRequest,"id"|"projectId"|"status"|"recordedByUserId">;
 
 @Injectable()
-export class ContractBankVerificationNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(ContractBankVerificationNotificationService.name);
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService,
-    private readonly visibility: ProjectVisibilityService = new ProjectVisibilityService(prisma)) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class ContractBankVerificationNotificationService extends DutyNotificationPollingBase {
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    private readonly visibility: ProjectVisibilityService = new ProjectVisibilityService(prisma)
+  ) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx: Prisma.TransactionClient, row: Duty) {
     if (row.status !== "pending_confirm") return;

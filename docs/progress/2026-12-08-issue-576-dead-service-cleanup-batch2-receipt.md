@@ -34,3 +34,10 @@
 
 - 本批次为纯死代码删除与单测精简，不修改任何数据库表结构、Prisma 迁移、现役 HTTP 路由、前端页面或全站清单，且**未触碰生产环境（`jgzg-prod`）**。
 - 全量 API/Web 回归与质量门禁由 GitHub PR CI 兜底验证全绿后合入 `main`。
+
+## 合并后主干单测补齐回执（`approval-review-concurrency.spec.ts`）
+
+- **补充候选提交**：`4b7bc31dad8cc2619e3b7f196c6c11d2e5965a33`
+- **原因**：`services/api/src/database/approval-review-concurrency.spec.ts` 通过 `fs.readFileSync` 静态检索 `settlement.service.ts` 内的 `async reviewApproval(`，因不经过 `import` 依赖图，PR 增量测试未命中，合入 `main` 后在全量 `api-3` 分片暴露。
+- **修复**：保留 `contract/contract.service.ts` 与 `payment/payment-request-approval.ts` 现役并发锁序断言，并将原结算条目改为显式回归断言（验证已退役的 `async reviewApproval(` 永久不存在且 `Settlement` `FOR UPDATE` 行锁仍在），保持用例总数 5 条不变（与动态门禁基线一致，0 清单改动）。
+- **验证**：`jest src/database/approval-review-concurrency.spec.ts`（4 passed / 1 skipped / 5 total）、`typecheck`、`lint`、`verify:f11-state-machine:local`（`runId=c7acce02-7043-4f86-ac31-2db381f97bba`，40 runs / 374 invariantChecks / `removed_verified`）全部通过。

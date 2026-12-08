@@ -1,9 +1,10 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type Settlement } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { PrismaService } from "../database/prisma.service";
 
@@ -12,19 +13,13 @@ const role = ["contract_director"];
 type SettlementDuty = Pick<Settlement, "id" | "projectId" | "status" | "governanceVersion" | "code">;
 
 @Injectable()
-export class SettlementArchiveNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(SettlementArchiveNotificationService.name);
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
+export class SettlementArchiveNotificationService extends AuditDutyNotificationServiceBase {
+  protected readonly noticeKind = kind;
+  protected readonly afterCommitWarnMessage = "结算归档通知暂未完成，保留记录以供核对";
 
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
-
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
   private async pendingProject(tx: Prisma.TransactionClient, settlement: SettlementDuty | null) {
     if (settlement?.governanceVersion !== 1 || settlement.status !== "pending_archive_confirm") return null;
@@ -46,38 +41,19 @@ export class SettlementArchiveNotificationService implements OnModuleInit, OnMod
     });
   }
 
-  private async lockDuty(tx: Prisma.TransactionClient, businessId: string) {
+  protected async lockNoticeDuty(tx: Prisma.TransactionClient, businessId: string) {
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Settlement" WHERE "id" = ${businessId} FOR UPDATE`);
   }
 
-  async afterCommit() {
-    try {
-      await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
-        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent));
-    } catch {
-      this.logger.warn("结算归档通知暂未完成，保留记录以供核对");
-    }
-  }
-
-  private noticeAccess() {
-    return {
-      prisma: this.prisma, sms: this.sms, kind,
-      lockDuty: (tx: Prisma.TransactionClient, id: string) => this.lockDuty(tx, id),
-      currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => this.currentMessage(tx, intent)
-    };
-  }
-
   notificationStatus(id: string, actorId: string) {
-    return auditDutyNoticeStatus(this.noticeAccess(), id, actorId);
+    return this.readAuditNoticeStatus(id, actorId);
   }
 
-  async retry(id: string, actorId: string, attemptId: string) {
-    const result = await retryFailedAuditDutyNotice(this.noticeAccess(), id, actorId, attemptId);
-    if (result.enqueued) void this.afterCommit();
-    return result.status;
+  retry(id: string, actorId: string, attemptId: string) {
+    return this.retryAuditNotice(id, actorId, attemptId);
   }
 
-  private async currentMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<AuditDutySmsMessage | null> {
+  protected async buildNoticeMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<AuditDutySmsMessage | null> {
     const settlementId = intent.businessId;
     const recipientId = (intent.metadata as Prisma.JsonObject | null)?.recipientId;
     if (!settlementId || typeof recipientId !== "string") return null;

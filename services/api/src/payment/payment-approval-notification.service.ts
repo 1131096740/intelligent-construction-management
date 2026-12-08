@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
 import { canPerform, GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma, type ApprovalActionLog, type ApprovalInstance, type PaymentRequest } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
@@ -8,6 +8,7 @@ import { paymentReminderIntent } from "../approval/approval-reminder-business-in
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from "../approval/approval-sms.service";
 import { assertOrdinaryApplicantCannotReview } from "../approval/approval-self-review";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
 import { PrismaService } from "../database/prisma.service";
@@ -31,25 +32,19 @@ function dutyNode(round: ApprovalInstance, index: number): FrozenApprovalNode | 
 }
 
 @Injectable()
-export class PaymentApprovalNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(PaymentApprovalNotificationService.name);
-
+export class PaymentApprovalNotificationService extends DutyNotificationPollingBase {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly sms: ApprovalSmsService,
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
     private readonly visibility: ProjectVisibilityService,
     @Optional() private readonly writeFreeze: OperationalWriteFreezeService = new OperationalWriteFreezeService()
-  ) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+  ) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx: Prisma.TransactionClient, payment: PendingPayment, round: ApprovalInstance, transition: ApprovalActionLog | null) {
     if (payment.status !== "approval_pending" || round.businessId !== payment.id) return;

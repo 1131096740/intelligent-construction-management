@@ -22,7 +22,6 @@ describe("approval review concurrency boundary", () => {
 
   it.each([
     ["contract/contract.service.ts", "ContractVersion"],
-    ["settlement/settlement.service.ts", "Settlement"],
     ["payment/payment-request-approval.ts", "PaymentRequest"]
   ])("locks %s business row before ApprovalInstance", (relative, businessTable) => {
     const source = fs.readFileSync(path.resolve(process.cwd(), "src", relative), "utf8");
@@ -38,6 +37,15 @@ describe("approval review concurrency boundary", () => {
     expect(businessLock).toBeGreaterThanOrEqual(0);
     expect(instanceLock).toBeGreaterThan(businessLock);
     expect(review.indexOf("approvalActionLog.create")).toBeGreaterThan(instanceLock);
+  });
+
+  it("keeps retired settlement reviewApproval removed while preserving Settlement FOR UPDATE row locks", () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), "src/settlement/settlement.service.ts"),
+      "utf8"
+    );
+    expect(source.indexOf("async reviewApproval(")).toBe(-1);
+    expect(source).toContain('SELECT "id" FROM "Settlement" WHERE "id" = ${settlementId} FOR UPDATE');
   });
 
   integrationTest("serializes two independent approval connections so the node advances and logs once", async () => {

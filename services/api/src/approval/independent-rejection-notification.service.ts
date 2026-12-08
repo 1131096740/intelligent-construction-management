@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import { ApprovalSmsService } from "./approval-sms.service";
@@ -9,11 +9,9 @@ import {
 } from "./approval-sms-template-routing";
 import {
   auditDutyNoticeId,
-  auditDutyNoticeStatus,
-  dispatchAuditDutyNotices,
-  retryFailedAuditDutyNotice,
   type DutyDispatchMessage
 } from "./audit-duty-notification-delivery";
+import { AuditDutyNotificationServiceBase } from "./duty-notification-polling.base";
 
 export const INDEPENDENT_REJECTION_NOTIFICATION_KIND = "independent_rejection_duty_notification";
 
@@ -36,26 +34,12 @@ export interface QueueIndependentDutyInput {
 }
 
 @Injectable()
-export class IndependentRejectionNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(IndependentRejectionNotificationService.name);
+export class IndependentRejectionNotificationService extends AuditDutyNotificationServiceBase {
+  protected readonly noticeKind = INDEPENDENT_REJECTION_NOTIFICATION_KIND;
+  protected readonly afterCommitWarnMessage = "独立审核退回与待办短信暂未完成，保留记录以供核对";
 
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly sms: ApprovalSmsService
-  ) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => {
-      void this.afterCommit();
-    }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
-  }
-
-  onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
   async queueRejection(tx: Prisma.TransactionClient, input: QueueIndependentRejectionInput): Promise<boolean> {
@@ -120,46 +104,20 @@ export class IndependentRejectionNotificationService implements OnModuleInit, On
     return inserted.count > 0;
   }
 
-  async afterCommit() {
-    try {
-      await dispatchAuditDutyNotices(
-        this.prisma,
-        this.sms,
-        INDEPENDENT_REJECTION_NOTIFICATION_KIND,
-        (tx, id) => this.lockKey(tx, id),
-        (tx, intent) => this.currentMessage(tx, intent)
-      );
-    } catch {
-      this.logger.warn("独立审核退回与待办短信暂未完成，保留记录以供核对");
-    }
-  }
-
   status(businessId: string, actorId: string) {
-    return auditDutyNoticeStatus(this.noticeAccess(), businessId, actorId);
+    return this.readAuditNoticeStatus(businessId, actorId);
   }
 
-  async retry(businessId: string, actorId: string, attemptId: string) {
-    const result = await retryFailedAuditDutyNotice(this.noticeAccess(), businessId, actorId, attemptId);
-    if (result.enqueued) await this.afterCommit();
-    return (await this.status(businessId, actorId)) ?? result.status;
+  retry(businessId: string, actorId: string, attemptId: string) {
+    return this.retryAuditNotice(businessId, actorId, attemptId, { awaitAfterCommit: true });
   }
 
-  private noticeAccess() {
-    return {
-      prisma: this.prisma,
-      sms: this.sms,
-      kind: INDEPENDENT_REJECTION_NOTIFICATION_KIND,
-      lockDuty: (tx: Prisma.TransactionClient, id: string) => this.lockKey(tx, id),
-      currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => this.currentMessage(tx, intent)
-    };
-  }
-
-  private async lockKey(tx: Prisma.TransactionClient, businessId: string) {
+  protected async lockNoticeDuty(tx: Prisma.TransactionClient, businessId: string) {
     const key = `${INDEPENDENT_REJECTION_NOTIFICATION_KIND}:${businessId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 
-  private async currentMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<DutyDispatchMessage | null> {
+  protected async buildNoticeMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<DutyDispatchMessage | null> {
     const data = intent.metadata as Prisma.JsonObject | null;
     if (!intent.businessId || typeof data?.recipientId !== "string") return null;
     const reviewKind = typeof data.reviewKind === "string" ? data.reviewKind : "";

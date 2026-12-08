@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type CompanyTransfer } from "@prisma/client";
 import { auditDutyNoticeId, dispatchAuditDutyNotices, type AuditDutySmsMessage, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
 import { companyTransferDutyTarget } from "../approval/approval-duty-sms-intent";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { PrismaService } from "../database/prisma.service";
@@ -55,21 +56,18 @@ type TransferCashDuty = Pick<TransferSummary,"id"|"status"|"amountCents"|"approv
 type TransferDuty = Pick<CompanyTransfer,"id"|"status"|"approvalInstanceId"|"applicantUserId">;
 
 @Injectable()
-export class CompanyTransferNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(CompanyTransferNotificationService.name);
-
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService,
-    private readonly visibility: ProjectVisibilityService = new ProjectVisibilityService(prisma)) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class CompanyTransferNotificationService extends DutyNotificationPollingBase {
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    private readonly visibility: ProjectVisibilityService = new ProjectVisibilityService(prisma)
+  ) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queueFinalReview(tx: Prisma.TransactionClient, transfer: TransferDuty, round: ApprovalInstance, candidates: readonly string[]) {
     const recipients = [];
