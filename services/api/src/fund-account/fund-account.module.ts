@@ -4,8 +4,11 @@ import { FundBalanceReviewNotificationService } from "./fund-balance-review-noti
 import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
+import { FileModule } from "../file/file.module";
 import { FundAccountAdvanceController } from "./fund-account-advance.controller";
 import { FundAccountAdvanceService } from "./fund-account-advance.service";
+import { FundAccountCashReturnController } from "./fund-account-cash-return.controller";
+import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 import { FundAccountController } from "./fund-account.controller";
 import { FundAccountTransferController } from "./fund-account-transfer.controller";
 import { FundAccountTransferNotificationService } from "./fund-account-transfer-notification.service";
@@ -18,9 +21,27 @@ import { PublicCashHandoverController } from "./public-cash-handover.controller"
 import { PublicCashHandoverService } from "./public-cash-handover.service";
 
 @Module({
-  imports: [AuthModule, AuditModule, ApprovalModule],
-  controllers: [FundPrincipalReturnController, FundAccountController, FundAccountTransferController, FundAccountAdvanceController, PublicCashHandoverController],
-  providers: [FundBalanceNoticeWorker, FundBalanceReviewNotificationService, FundAccountTransferNotificationService, FundAccountService, FundAccountTransferService, FundAccountAdvanceService, PublicCashHandoverService, FundPrincipalReturnService, FundPrincipalReturnNotificationService],
+  imports: [AuthModule, AuditModule, ApprovalModule, FileModule],
+  controllers: [
+    FundPrincipalReturnController,
+    FundAccountController,
+    FundAccountTransferController,
+    FundAccountAdvanceController,
+    FundAccountCashReturnController,
+    PublicCashHandoverController
+  ],
+  providers: [
+    FundBalanceNoticeWorker,
+    FundBalanceReviewNotificationService,
+    FundAccountTransferNotificationService,
+    FundAccountService,
+    FundAccountTransferService,
+    FundAccountAdvanceService,
+    FundAccountCashReturnService,
+    PublicCashHandoverService,
+    FundPrincipalReturnService,
+    FundPrincipalReturnNotificationService
+  ],
   exports: [FundAccountService],
 })
 export class FundAccountModule {}

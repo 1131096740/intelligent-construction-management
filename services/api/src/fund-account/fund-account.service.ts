@@ -33,7 +33,7 @@ export class FundAccountService {
       const roles = await this.authorize(tx, actorUserId, READ_ROLES);
       const [companies, persisted] = await Promise.all([
         tx.companyEntity.findMany({ orderBy: { name: "asc" } }),
-        tx.registeredFundAccount.findMany({ include: { registrations: { include: { sources: true } } } })
+        tx.registeredFundAccount.findMany({ include: { registrations: { include: { sources: true } }, publicCashCustody: { select: { currentCustodianId: true } } } })
       ]);
       const availableByAccount = new Map<string, Awaited<ReturnType<typeof availableRegisteredBalance>>>();
       for (const account of persisted) {
@@ -90,6 +90,9 @@ export class FundAccountService {
           canRegisterAdvance: scope.active && current?.balanceYuan != null && !pendingReview &&
             (scope.kind === "public_cash" ? roles.includes("comprehensive_director") :
               roles.includes("finance_staff") || roles.includes("finance_director")),
+          canRegisterCashReturn: scope.kind === "public_cash" && scope.active && current?.balanceYuan != null && !pendingReview &&
+            roles.includes("comprehensive_director") &&
+            (!account?.publicCashCustody || account.publicCashCustody.currentCustodianId === actorUserId),
           canRecoverAdvance: scope.kind === "public_cash" ? roles.includes("comprehensive_director") :
             roles.includes("finance_staff") || roles.includes("finance_director"),
           canRecoverCompanyOwned: scope.kind === "company" && roles.includes("finance_director"),
