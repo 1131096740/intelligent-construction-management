@@ -6,8 +6,31 @@
   },
   "exclude": [
     "src/**/*.spec.ts",
+    "src/**/*.e2e-spec.ts",
     "src/**/*.test-support.ts",
-    "src/approval/approval-evidence-test-fixture.ts",
-    "src/database/operating-projection-postgresql.cases.ts"
+    "src/**/*.oracle.ts",
+    "src/**/*.prepared.ts",
+    "src/**/*.acceptance.ts",
+    "src/**/*-acceptance.ts",
+    "src/**/*-fixture.ts",
+    "src/**/*.fixture.ts",
+    "src/**/*.cases.ts",
+    "src/**/*.seed*.ts",
+    "src/**/testing/**",
+    "src/**/fixtures/**",
+    "src/database/issue400-funded-diagnostic.ts",
+    "src/database/registered-payment-ledger-competition-observer.ts",
+    "src/database/registered-payment-postgres.snapshot.ts",
+    "src/database/registered-payment-public-cash-*.ts",
+    "src/database/task12-con18-*.ts",
+    "src/database/task12-default-document-scope.ts",
+    "src/database/task12-first-*.ts",
+    "src/database/task12-generated-*.ts",
+    "src/database/task12-local-lifecycle-*.ts",
+    "src/database/task16-browser-*.ts",
+    "src/database/task16-real-browser-*.ts",
+    "src/database/task16-registered-application.module.ts",
+    "src/database/task16-revocation-application.module.ts",
+    "src/database/task16-shared-*.ts"
   ]
 }
