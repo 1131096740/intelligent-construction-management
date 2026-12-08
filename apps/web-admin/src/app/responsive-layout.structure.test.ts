@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadTDesignExportMap, resolveTDesignComponentName } from "../build/tdesign-auto-import";
+import { loadTDesignExportMap, resolveTDesignComponentName } from "../../scripts/tdesign-auto-import";
 
 function source(relativePath: string) {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");

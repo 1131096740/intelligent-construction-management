@@ -9,7 +9,7 @@ import {
   resolveTDesignManualChunk,
   transformTDesignAutoImports,
   wrapTDesignCssLayer
-} from "./tdesign-auto-import";
+} from "../../scripts/tdesign-auto-import";
 
 const SRC_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const require = createRequire(import.meta.url);
