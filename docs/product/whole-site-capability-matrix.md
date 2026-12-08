@@ -6,19 +6,19 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `4ebfd457d3aaf40fb066f5bf103f89de45a10e62c5698b4e493745a46bb98174` |
+| nestRoutes | ready | `40ea5d674324e062fa6a4d5458e05c2f98675464dedccb34e34e0e2aa41222f3` |
 | webApiWrappers | ready | `4074a1b3a36ea9e6fc9c05d28a8186b4068b3112b4fdb695561be084b43d51fa` |
-| webPageActions | ready | `7f7b870ff2d336f6a91b484dbb89934b61480b0d8dffe75a568468b14dca4abc` |
-| routeUsage | ready | `4b609030dd3043c10287c58bd917b897f1258caa80985e118cbe011ff6c8ab46` |
+| webPageActions | ready | `a080517e277668e271e02fee0f42ca78c3ece55d5d52d075ff677fe0ed4396a3` |
+| routeUsage | ready | `1ec3c19bdfb6dfdb39224968883ed1cc98c70b3c531970f39096b332fd84e384` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 943 |
+| routeCount | 942 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
-| exitCandidateRouteCount | 148 |
+| exitCandidateRouteCount | 147 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
 | mainRequestBindingCount | 856 |
@@ -442,7 +442,6 @@
 | POST | /auth/login | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/logout | page | auth_store | — | — | not_applicable | — |
 | POST | /auth/refresh | page | auth_store | — | — | not_applicable | — |
-| POST | /auth/wx-login | exit_candidate | none | — | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/create-target | external_takeover | none | apps/web-admin/src/api/business-entry.api.ts#issueBusinessEntryCreateTarget | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/excel-preview | external_takeover | none | apps/web-admin/src/api/business-entry.api.ts#previewBusinessEntryExcel | — | not_applicable | — |
 | POST | /business-entry-definitions/:sceneKey/freeze | external_takeover | web_api_wrapper | apps/web-admin/src/api/business-entry.api.ts#freezeBusinessEntrySnapshot | business-party.create | covered | — |

@@ -2,7 +2,7 @@ import * as bcrypt from "bcryptjs";
 import { createHmac } from "node:crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
-import { BadRequestException, Logger } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { AuthService } from "./auth.service";
 import { ChangePasswordDto } from "./dto/change-password.dto";
@@ -10,7 +10,6 @@ import { LoginDto } from "./dto/login.dto";
 import { LogoutDto } from "./dto/logout.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
-import { WxLoginDto } from "./dto/wx-login.dto";
 import { JwtTokenService } from "./jwt-token.service";
 
 const bodyMetadata = (metatype: new () => object) => ({
@@ -78,8 +77,7 @@ describe("authentication request validation", () => {
     {
       metatype: UpdateMyProfileDto,
       value: { name: "李明", phone: "13800000001", currentPassword: "current-password" }
-    },
-    { metatype: WxLoginDto, value: { code: "wx-code" } }
+    }
   ])("accepts a valid $metatype.name request", async ({ metatype, value }) => {
     const result = await createApiValidationPipe().transform(value, bodyMetadata(metatype));
 
@@ -111,12 +109,6 @@ describe("authentication request validation", () => {
       field: "newPassword",
       value: "",
       expectedMessage: "请输入新密码"
-    },
-    {
-      metatype: WxLoginDto,
-      field: "code",
-      value: "",
-      expectedMessage: "微信登录凭证不能为空"
     }
   ])(
     "rejects an empty $metatype.name.$field",
@@ -311,77 +303,6 @@ describe("AuthService", () => {
     await expect(
       service.login({ phone: "13800000001", password: "wrong-password" })
     ).rejects.toMatchObject({ status: 401, message: "手机号或密码不正确" });
-  });
-
-  it("returns deduped role keys and trusted global role keys for wx login", async () => {
-    process.env.WX_APP_ID = "wx-app";
-    process.env.WX_APP_SECRET = "wx-secret";
-    globalThis.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: jest.fn().mockResolvedValue({ openid: "openid-1" })
-    });
-    prisma.user.findUnique.mockResolvedValue({
-      id: "user-2",
-      name: "财务 张工",
-      phone: "13800000002",
-      wxOpenid: "openid-1",
-      mustChangePassword: false,
-      isActive: true
-    });
-    prisma.user.update.mockResolvedValue({});
-    prisma.refreshToken.create.mockResolvedValue({});
-    prisma.auditLog.create.mockResolvedValue({});
-    prisma.userPosition.findMany.mockResolvedValue([
-      { positionId: "pos-chairman", projectId: null },
-      { positionId: "pos-super-admin", projectId: "project-2" }
-    ]);
-    prisma.position.findMany.mockResolvedValue([
-      { id: "pos-chairman", key: "chairman" },
-      { id: "pos-super-admin", key: "super_admin" }
-    ]);
-    prisma.projectMember.findMany.mockResolvedValue([
-      { positionKey: "chairman" },
-      { positionKey: "finance_staff" }
-    ]);
-
-    const result = await service.wxLogin({ code: "wx-code" });
-
-    expect(result).toMatchObject({
-      user: {
-        id: "user-2",
-        roleKeys: ["chairman", "super_admin", "finance_staff"],
-        globalRoleKeys: ["chairman"]
-      },
-      tokens: {
-        accessToken: expect.any(String)
-      }
-    });
-  });
-
-  it("微信会话失败时不回显供应商 errmsg", async () => {
-    process.env.WX_APP_ID = "wx-app";
-    process.env.WX_APP_SECRET = "wx-secret";
-    const vendorMessage = "TOP-SECRET vendor diagnostic";
-    globalThis.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      status: 400,
-      json: jest.fn().mockResolvedValue({ errcode: 40029, errmsg: vendorMessage })
-    });
-    const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
-
-    try {
-      await expect(service.wxLogin({ code: "invalid-code" })).rejects.toMatchObject({
-        status: 401,
-        message: "微信登录失败，请重试"
-      });
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(vendorMessage);
-      expect(warn).toHaveBeenCalledWith(
-        "微信登录会话接口返回失败",
-        expect.objectContaining({ status: 400, errcode: 40029 })
-      );
-    } finally {
-      warn.mockRestore();
-    }
   });
 
   it("rotates refresh tokens", async () => {

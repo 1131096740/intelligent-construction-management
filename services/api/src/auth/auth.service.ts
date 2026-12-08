@@ -1,6 +1,5 @@
 import {
   Injectable,
-  Logger,
   UnauthorizedException,
   BadRequestException,
   ConflictException,
@@ -18,7 +17,6 @@ import type { LoginDto } from "./dto/login.dto";
 import type { LogoutDto } from "./dto/logout.dto";
 import type { RefreshTokenDto } from "./dto/refresh-token.dto";
 import type { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
-import type { WxLoginDto } from "./dto/wx-login.dto";
 import { JwtTokenService } from "./jwt-token.service";
 import { SmsVerificationService } from "./sms-verification.service";
 import { recordPersonnelFact } from "../organization/personnel-fact";
@@ -36,8 +34,6 @@ type PasswordConfirmationPersistence = {
 
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: JwtTokenService,
@@ -398,42 +394,6 @@ export class AuthService {
     }
   }
 
-  async wxLogin(input: WxLoginDto) {
-    const session = await this.fetchWxSession(input.code);
-    const user = await this.prisma.user.findUnique({
-      where: { wxOpenid: session.openid }
-    });
-
-    if (!user?.isActive) {
-      return {
-        bindingRequired: true
-      };
-    }
-
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() }
-    });
-    await this.audit.record(this.prisma, {
-      actorUserId: user.id,
-      action: "auth.wx_login",
-      businessType: "user",
-      businessId: user.id
-    });
-
-    const roleScopes = await this.loadUserRoleScopes(user.id);
-    const tokens = await this.issueTokens({
-      id: user.id,
-      name: user.name,
-      phone: user.phone
-    });
-
-    return {
-      user: this.userSummary(user, roleScopes),
-      tokens
-    };
-  }
-
   async issueTokens(
     user: AuthenticatedUser,
     persistence: RefreshTokenPersistence = this.prisma
@@ -455,33 +415,5 @@ export class AuthService {
       refreshToken,
       expiresIn: this.tokens.accessTokenTtlSeconds()
     };
-  }
-
-  private async fetchWxSession(code: string) {
-    const appId = process.env.WX_APP_ID ?? process.env.WECHAT_APP_ID;
-    const secret = process.env.WX_APP_SECRET ?? process.env.WECHAT_APP_SECRET;
-
-    if (!appId || !secret) {
-      throw new BadRequestException("微信登录尚未配置，请联系管理员");
-    }
-
-    const params = new URLSearchParams({
-      appid: appId,
-      secret,
-      js_code: code,
-      grant_type: "authorization_code"
-    });
-    const response = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${params}`);
-    const body = (await response.json()) as { openid?: string; errcode?: number; errmsg?: string };
-
-    if (!response.ok || !body.openid) {
-      this.logger.warn("微信登录会话接口返回失败", {
-        status: response.status,
-        errcode: typeof body.errcode === "number" ? body.errcode : null
-      });
-      throw new UnauthorizedException("微信登录失败，请重试");
-    }
-
-    return { openid: body.openid };
   }
 }

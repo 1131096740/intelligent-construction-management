@@ -14,10 +14,10 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "4ebfd457d3aaf40fb066f5bf103f89de45a10e62c5698b4e493745a46bb98174",
+      "sha256": "40ea5d674324e062fa6a4d5458e05c2f98675464dedccb34e34e0e2aa41222f3",
       "status": "ready",
       "summary": {
-        "routeCount": 943
+        "routeCount": 942
       }
     },
     "webApiWrappers": {
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "7f7b870ff2d336f6a91b484dbb89934b61480b0d8dffe75a568468b14dca4abc",
+      "sha256": "a080517e277668e271e02fee0f42ca78c3ece55d5d52d075ff677fe0ed4396a3",
       "status": "ready",
       "summary": {
         "registeredActionCount": 393,
@@ -64,20 +64,20 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "4b609030dd3043c10287c58bd917b897f1258caa80985e118cbe011ff6c8ab46",
+      "sha256": "1ec3c19bdfb6dfdb39224968883ed1cc98c70b3c531970f39096b332fd84e384",
       "status": "ready",
       "summary": {
-        "routeCount": 943,
-        "exactRouteCount": 943,
-        "normalizedRouteCount": 943,
-        "classificationOverrideCount": 346,
+        "routeCount": 942,
+        "exactRouteCount": 942,
+        "normalizedRouteCount": 942,
+        "classificationOverrideCount": 345,
         "consumerSurfaceOverrideCount": 108,
-        "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
+        "classificationOverrideSha256": "30cda2354f2f864e95cec0429a7e69cc2a3e762854c3de31ac7ced6d708ccee0",
         "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
         "derivedProductionPageCount": 597,
         "pageRouteCount": 616,
         "externalTakeoverCount": 73,
-        "exitCandidateCount": 148,
+        "exitCandidateCount": 147,
         "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
@@ -86,17 +86,17 @@
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
           "operator_endpoint": 104,
-          "none": 203
+          "none": 202
         },
         "blockerCount": 0
       }
     }
   },
   "summary": {
-    "routeCount": 943,
+    "routeCount": 942,
     "pageRouteCount": 616,
     "externalTakeoverRouteCount": 73,
-    "exitCandidateRouteCount": 148,
+    "exitCandidateRouteCount": 147,
     "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
     "mainRequestBindingCount": 856,
@@ -20107,33 +20107,6 @@
           "transport": "auth_store_exception"
         }
       ],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/auth/wx-login",
-        "normalizedKey": "POST /auth/wx-login",
-        "controller": "AuthController",
-        "handler": "wxLogin",
-        "sourceFile": "services/api/src/auth/auth.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "public",
-        "guardAuthorization": "public",
-        "isPublic": true,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",
       "blockerCodes": []

@@ -1,7 +1,0 @@
-<view class="page web-guide">
-  <view class="card web-guide-card">
-    <view>小程序办理入口已停用。请在浏览器打开建工智管网页版，登录后继续办理。</view>
-    <text class="muted" selectable>{{webAddress}}</text>
-    <button class="primary-button" bindtap="copyWebAddress">复制网址</button>
-  </view>
-</view>
