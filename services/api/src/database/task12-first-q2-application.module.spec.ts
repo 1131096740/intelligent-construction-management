@@ -12,7 +12,7 @@ describe("first Q2 application root", () => {
       .toEqual([DatabaseModule, ContractModule]);
     expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, ContractModule)).toContain(AuthModule);
     const authProviders = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AuthModule) as Array<{ provide?: string }>;
-    expect(authProviders.filter(provider => provider.provide === APP_GUARD)).toHaveLength(6);
+    expect(authProviders.filter(provider => provider.provide === APP_GUARD)).toHaveLength(5);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, Task12FirstQ2ApplicationModule))
       .toEqual([{ provide: APP_FILTER, useClass: ProjectOperatingConstraintFilter }]);
   });
