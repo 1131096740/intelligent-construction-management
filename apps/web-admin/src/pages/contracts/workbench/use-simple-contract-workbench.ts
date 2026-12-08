@@ -111,8 +111,8 @@ async function submitWithCapability(
 export const editableDraftStates = ["draft"];
 export const contractTypeOptions: Array<{ label: string; value: ContractHtmlTemplateKey }> = [
   { label: "材料采购", value: "material_purchase" }, { label: "设备租赁", value: "equipment_rental" },
-  { label: "劳务分包", value: "labor_subcontract" }, { label: "通用合同", value: "generic" },
-  { label: "变更补充协议", value: "change_supplement" }
+  { label: "劳务分包", value: "labor_subcontract" }, { label: "专业分包", value: "professional_subcontract" },
+  { label: "通用合同", value: "generic" }, { label: "变更补充协议", value: "change_supplement" }
 ];
 
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";

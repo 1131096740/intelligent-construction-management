@@ -12,6 +12,7 @@ const SAMPLE_ITEMS = {
   material_purchase: ["螺纹钢", "HRB400E Φ20", "吨", 60, 4000],
   equipment_rental: ["履带式挖掘机租赁", "20 吨级", "台班", 60, 1800],
   labor_subcontract: ["地下室钢筋安装", "按施工图计量", "吨", 120, 650],
+  professional_subcontract: ["地下室防水专业分包", "SBS改性沥青防水卷材", "平方米", 2000, 85],
   generic: ["施工场地临时防护", "按验收记录计量", "平方米", 600, 130],
   change_supplement: ["新增钢筋供应", "HRB400E Φ20", "吨", 12, 4000]
 } as const;
@@ -114,7 +115,7 @@ export class ContractRichTemplateService {
         draftData: { fieldValues: { signingDate: "2026-12-06", changeSigningDate: "2026-12-06", deliveryLocation: "滨河产业园二期项目现场" } },
         clauseSnapshot: [], amountCents: change ? baseVersion.amountCents + itemAmount : itemAmount,
         amountYuan: null, amountLimitType: "capped", invoiceType: "vat_special",
-        taxMode: "single_rate", defaultTaxRatePercent: new Prisma.Decimal(key === "labor_subcontract" ? 9 : 13) },
+        taxMode: "single_rate", defaultTaxRatePercent: new Prisma.Decimal(key === "labor_subcontract" || key === "professional_subcontract" ? 9 : 13) },
       baseVersion: change ? baseVersion : null,
       projectName: "滨河产业园二期",
       parties: [

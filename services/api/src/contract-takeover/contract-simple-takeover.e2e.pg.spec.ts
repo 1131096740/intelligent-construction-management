@@ -1182,4 +1182,122 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     });
     expect(genOverLimit.status).toBe(400);
   }, 60_000);
+
+  it("新签合同与历史合同接管均原生支持专业分包合同（professional_subcontract）", async () => {
+    const suffix = randomUUID().slice(0, 6);
+
+    // 1. 新签合同工作台：创建专业分包合同草稿 -> 生成内置专业分包正文 -> 合同模板列表包含专业分包
+    const draftCreate = await api<{
+      contract: { id: string; contractTypeKey: string };
+      version: { id: string };
+      form: { contractTypeKey: string };
+    }>("contract_staff", "/contract-drafts/simple", "POST", {
+      projectId,
+      form: {
+        contractName: `屋面防水专业分包合同-${suffix}`,
+        contractTypeKey: "professional_subcontract",
+        contractRelationship: "in_ledger",
+        partyB: { name: `云南防水专业分包公司-${suffix}` },
+        amountYuan: 25000,
+        taxRatePercent: "9",
+        invoiceType: "增值税专用发票",
+        paymentTermsText: "按专业分包进度验收结算付款"
+      }
+    });
+    expect(draftCreate.status).toBe(201);
+    expect(draftCreate.body.contract.contractTypeKey).toBe("professional_subcontract");
+    expect(draftCreate.body.form.contractTypeKey).toBe("professional_subcontract");
+
+    const draftVersionId = draftCreate.body.version.id;
+    const draftVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: draftVersionId } });
+    expect(draftVersion.settlementMode).toBe("settlement_required");
+
+    const generated = await api<{
+      document: { templateKey: string; title: string; html: string };
+    }>("contract_staff", `/contract-drafts/${draftVersionId}/rich-body/generate`, "POST", {
+      expectedRevision: 0
+    });
+    expect(generated.status).toBe(201);
+    expect(generated.body.document.templateKey).toBe("professional_subcontract");
+    expect(generated.body.document.html).toContain("专业分包资质");
+
+    const templates = await api<Array<{ key: string; builtInTitle: string }>>(
+      "contract_director",
+      "/contract-rich-templates"
+    );
+    expect(templates.status).toBe(200);
+    expect(templates.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "professional_subcontract", builtInTitle: "专业分包合同" })
+      ])
+    );
+
+    // 2. 历史合同接管：创建专业分包接管 -> 上传扫描件 -> 推财务确认期初（含历史已结）-> 主管归档生效
+    const proCreate = await api<{
+      takeover: { id: string };
+      contract: { id: string; contractTypeKey: string };
+      version: { id: string };
+      form: { contractTypeKey: string };
+    }>("contract_staff", "/contract-takeovers/simple", "POST", {
+      projectId,
+      form: {
+        contractName: `历史幕墙专业分包合同-${suffix}`,
+        contractNo: `HT-PRO-${suffix}`,
+        contractTypeKey: "professional_subcontract",
+        contractRelationship: "in_ledger",
+        partyB: { name: `云南幕墙专业分包公司-${suffix}` },
+        amountYuan: 80000,
+        taxRatePercent: "9",
+        invoiceType: "增值税专用发票",
+        paymentTermsText: "按幕墙工程进度验收结算付款"
+      },
+      historicalSettledYuan: 30000,
+      historicalPaidYuan: 20000
+    });
+    expect(proCreate.status).toBe(201);
+    expect(proCreate.body.contract.contractTypeKey).toBe("professional_subcontract");
+    expect(proCreate.body.form.contractTypeKey).toBe("professional_subcontract");
+
+    const proId = proCreate.body.takeover.id;
+    const proContractId = proCreate.body.contract.id;
+    const proVersionId = proCreate.body.version.id;
+
+    const proScanForm = new FormData();
+    proScanForm.append("file", new Blob([await makeSamplePdfBytes(`PRO-${suffix}`)], { type: "application/pdf" }), `pro-${suffix}.pdf`);
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${proId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: proScanForm
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${proId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_staff", `/contract-takeovers/simple/${proId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 30000,
+        historicalPaidYuan: 20000
+      })).status
+    ).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${proId}/approve-review`, "POST")).status).toBe(201);
+
+    const proContract = await prisma.contract.findUniqueOrThrow({ where: { id: proContractId } });
+    const proVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: proVersionId } });
+    const proTakeover = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: proId } });
+    expect(proContract.contractTypeKey).toBe("professional_subcontract");
+    expect(proVersion).toMatchObject({ status: "effective", settlementMode: "settlement_required" });
+    expect(proTakeover.historicalSettledCents).toBe(3_000_000n);
+    expect(proTakeover.historicalPaidCents).toBe(2_000_000n);
+    expect(proTakeover.historicalInitialSettlementId).toBeTruthy();
+
+    const settleOpts = await api<Array<{ contractId: string; canCreateSettlement: boolean; settlementUnavailableReason: string | null }>>(
+      "contract_staff",
+      `/contracts/settlement-create-options?projectId=${projectId}`
+    );
+    expect(settleOpts.status).toBe(200);
+    expect(settleOpts.body.find(item => item.contractId === proContractId)).toMatchObject({
+      contractId: proContractId,
+      canCreateSettlement: true,
+      settlementUnavailableReason: null
+    });
+  }, 60_000);
 });

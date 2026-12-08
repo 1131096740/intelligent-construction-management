@@ -129,9 +129,11 @@ const original: ContractRichBodyDocument = {
 function mount(disabled = false) {
   const root = new HostNode("root");
   const prepareForm = vi.fn(async () => true);
+  let capturedState: ReturnType<typeof useContractWordEditor> | undefined;
   const app = renderer.createApp(defineComponent({
     setup() {
       const state = useContractWordEditor({ disabled, contractVersionId: "draft-1", formRevision: 1, prepareForm }, () => {});
+      capturedState = state;
       const button = (label: string, onClick: () => unknown, disabled = false) => h("button", { onClick, disabled }, label);
       return () => h("section", { onKeydown: state.handleShortcut }, [
         button(state.body.value ? "重新生成正文" : "生成合同正文", state.requestGenerate, !state.editable.value || state.busy.value),
@@ -148,7 +150,7 @@ function mount(disabled = false) {
     }
   }));
   app.mount(root);
-  return { root, prepareForm, unmount: () => app.unmount() };
+  return { root, prepareForm, state: capturedState!, unmount: () => app.unmount() };
 }
 
 async function settle() {
@@ -249,5 +251,22 @@ describe("合同正文编辑器", () => {
     expect(harness.save).not.toHaveBeenCalled();
     expect(harness.generatePdf).not.toHaveBeenCalled();
     expect(harness.pdf).toHaveBeenCalledWith("draft-1", false);
+  });
+
+  it("提供专业分包合同模板选项并按推荐模板生成正文", async () => {
+    harness.fetch.mockResolvedValue({
+      document: null, canEdit: true, recommendedTemplateKey: "professional_subcontract",
+      formChangedSinceGenerate: false, contractStatus: "draft"
+    });
+    const mounted = mount();
+    unmount = mounted.unmount;
+    await settle();
+    expect(mounted.state.templates).toContainEqual({ value: "professional_subcontract", label: "专业分包合同" });
+    click(mounted.root, "生成合同正文");
+    await settle();
+    expect(harness.generate).toHaveBeenCalledWith("draft-1", {
+      templateKey: "professional_subcontract",
+      expectedRevision: 0
+    });
   });
 });

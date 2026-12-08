@@ -220,6 +220,7 @@ export const richContractTypeLabels: Record<SimpleContractForm["contractTypeKey"
   material_purchase: "材料采购合同",
   equipment_rental: "设备租赁合同",
   labor_subcontract: "劳务分包合同",
+  professional_subcontract: "专业分包合同",
   generic: "通用合同",
   change_supplement: "变更与补充协议"
 };

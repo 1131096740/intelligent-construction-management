@@ -388,6 +388,44 @@ describe("ContractNumberingService", () => {
     expect(code).toBe("HT-其他-001");
   });
 
+  it("maps professional_subcontract to the Chinese 专业分包 type token", async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          id: "rule-1",
+          name: "专业分包合同",
+          pattern: "HT-{type}-{sequence}",
+          companyEntityId: null,
+          projectId: null,
+          contractTypeKey: "professional_subcontract",
+          nextSequence: 1,
+          sequenceWidth: 3,
+          isActive: true
+        }
+      ]),
+      contractNumberRule: {
+        update: jest.fn().mockResolvedValue({ nextSequence: 2 })
+      },
+      contract: { findFirst: jest.fn().mockResolvedValue(null) },
+      ...availableNumberTombstones()
+    };
+    const service = new ContractNumberingService({} as never, audit as never);
+    const code = await service.allocate(
+      tx as never,
+      "rule-1",
+      {
+        projectId: "project-1",
+        contractTypeKey: "professional_subcontract",
+        companyEntityId: null,
+        companyEntityName: null
+      },
+      "staff-1",
+      {}
+    );
+
+    expect(code).toBe("HT-专业分包-001");
+  });
+
   it("never reuses a consumed sequence after a later contract is voided", async () => {
     let nextSequence = 5;
     const tx = {

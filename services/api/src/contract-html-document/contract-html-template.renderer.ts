@@ -57,6 +57,13 @@ const TEMPLATE_CLAUSES: Record<ContractHtmlTemplateKey, { title: string; clauses
       ["质量、安全与用工", "乙方应按施工图纸、技术交底及验收规范组织施工，落实现场安全和人员管理，并依法履行用工及工资支付义务。"]
     ]
   },
+  professional_subcontract: {
+    title: "专业分包合同",
+    clauses: [
+      ["专业分包范围与进度", "乙方应具备相应专业分包资质，按确认的施工图纸、专业分包范围、施工方案及工期进度要求组织施工。工程量及设计变更须经双方按约定书面确认。"],
+      ["质量、安全与验收", "乙方应按国家及行业施工规范、设计文件和技术交底施工，落实安全生产、文明施工及人员管理责任，竣工验收合格并移交完整竣工资料后按约定办理结算与质保。"]
+    ]
+  },
   generic: {
     title: "通用商务合同",
     clauses: [
@@ -135,6 +142,7 @@ export function recommendedContractHtmlTemplate(form: Pick<ContractHtmlForm, "co
     case "material_purchase":
     case "equipment_rental":
     case "labor_subcontract":
+    case "professional_subcontract":
       return businessType;
     default:
       return "generic";

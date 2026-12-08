@@ -463,9 +463,6 @@ export class ContractSimpleTakeoverService {
           ...rawForm,
           contractNo: simpleText(rawForm.contractNo)
         });
-        if (simpleText(rawForm.contractTypeKey) === "professional_subcontract") {
-          (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
-        }
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
         if (rawForm.partyA === undefined) {
@@ -578,9 +575,6 @@ export class ContractSimpleTakeoverService {
         const currentForm = this.readForm(scope.contract, scope.version, draft);
         const form = normalizeSimpleForm(rawForm, currentForm);
         const rawTypeKey = simpleText(rawForm.contractTypeKey);
-        if (rawTypeKey === "professional_subcontract" || (!rawTypeKey && (currentForm.contractTypeKey as string) === "professional_subcontract")) {
-          (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
-        }
         if (!form.contractName) throw new BadRequestException("请填写合同名称");
         form.contractRelationship ??= "in_ledger";
         assertSupportedTakeoverScope(rawForm, form);
@@ -1614,10 +1608,10 @@ export class ContractSimpleTakeoverService {
       none: "无票"
     };
     const mappedTypeKey = toSimpleFormContractTypeKey(contract.contractTypeKey);
-    const form = normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
+    return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
       contractName: contract.name,
       contractNo: contract.code ?? "",
-      contractTypeKey: mappedTypeKey === "professional_subcontract" ? "generic" : mappedTypeKey,
+      contractTypeKey: mappedTypeKey,
       partyA: { name: contract.companyEntityName ?? "" },
       partyB: { name: contract.counterparty },
       amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
@@ -1625,11 +1619,6 @@ export class ContractSimpleTakeoverService {
       taxRatePercent: version.defaultTaxRatePercent?.toString() ?? "",
       paymentTermsText: normalizePaymentAgreementText(version.paymentAgreementText) ?? ""
     }));
-    const rawDraftType = simpleText(recordValue(draft[SIMPLE_FORM_KEY]).contractTypeKey);
-    if (rawDraftType === "professional_subcontract" || (!rawDraftType && contract.contractTypeKey === "professional_subcontract")) {
-      (form as { contractTypeKey: string }).contractTypeKey = "professional_subcontract";
-    }
-    return form;
   }
 
   private async defaultPartyA(tx: Tx, projectId: string, relationship: SimpleContractForm["contractRelationship"]) {
