@@ -657,7 +657,10 @@ onMounted(load);
               :aria-label="`来源金额${index + 1}`"
             />
           </t-form-item>
-          <t-form-item label="出资方">
+          <t-form-item
+            label="出资方"
+            tips="基本户历史混存分不清来源时可保持「出资方待核对」，仍可直接用于本公司项目费用与零星付款。"
+          >
             <t-select
               v-model="source.sourceStatus"
               :options="[{ label: '出资方待核对', value: 'pending' }, { label: '出资方已知', value: 'known' }]"
@@ -667,9 +670,15 @@ onMounted(load);
             v-if="source.sourceStatus === 'known'"
             label="真实出资方名称"
           >
-            <t-input v-model="source.sourceName" />
+            <t-input
+              v-model="source.sourceName"
+              placeholder="如甲方单位、出资人或「基本户期初滚存余额」"
+            />
           </t-form-item>
-          <t-form-item label="项目归属">
+          <t-form-item
+            label="项目归属"
+            tips="分不清对应项目或属于基本户统筹周转时，选「项目归属待核对」或「公司日常」即可用于本公司项目付款。"
+          >
             <t-select
               v-model="source.projectStatus"
               :options="[{ label: '项目归属待核对', value: 'pending' }, { label: '属于具体项目', value: 'project' }, { label: '公司日常', value: 'company_daily' }]"

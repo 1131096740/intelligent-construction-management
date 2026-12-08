@@ -8,6 +8,10 @@ import { useRoute, useRouter } from "vue-router";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  eligibleOperationalFundingSources,
+  operationalFundingSourceLabel
+} from "../../lib/registered-operational-funding";
+import {
   abandonSpotProcurementPaymentDraft,
   executeSpotProcurementPaymentReviewAction,
   fetchSpotProcurementPaymentDetail,
@@ -1261,10 +1265,13 @@ function recordedRegisteredAttempt(view: SpotProcurementPaymentDetailReadModel, 
 }
 
 function eligibleFundingSources(account: FundAccount) {
-  return account.sources.filter(source => source.id && source.sourceStatus === "known" &&
-    source.amountYuan && source.pendingAllocation !== true && Number(source.amountYuan) > 0 &&
-    ((source.projectStatus === "project" && source.projectId === payment.value?.project.id) ||
-      (account.companyEntityId !== detail.value?.originalDebtorCompanyId && source.isCompanyOwnedUnadvanced === true)));
+  return eligibleOperationalFundingSources(account, {
+    projectId: payment.value?.project.id,
+    originalDebtorCompanyId: detail.value?.originalDebtorCompanyId
+  });
+}
+function fundingSourceLabel(source: FundAccount["sources"][number]) {
+  return operationalFundingSourceLabel(source, "已核对资金");
 }
 
 function payerAccountOptions(paidAt: string) {
@@ -2054,7 +2061,7 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
               /></label>
               <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
               <label v-for="source in (fundingAccount ? eligibleFundingSources(fundingAccount) : [])" :key="source.id">
-                <span>{{ source.sourceName ?? "已核对资金" }} · 可用 ¥{{ source.amountYuan }}</span>
+                <span>{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
                 <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
               </label>
             </template>

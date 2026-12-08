@@ -7,8 +7,8 @@
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
 | nestRoutes | ready | `15cabf3da1582cc0f3f8661039cd0b97747d9e80e9044e65e67be80f93f27889` |
-| webApiWrappers | ready | `45ba806467dc044b9d019653924023dfabb4d8c306ef46a0279e9eb783531820` |
-| webPageActions | ready | `78d76572bd9eb445652ca8579c70ceabf348cf68865092ff6bf6bb6be255f079` |
+| webApiWrappers | ready | `6cdb990327787a3cfdfdb45369212a9f4fcdd20753f47e7ed78a01705b66e7cf` |
+| webPageActions | ready | `40184c8e536f32bac771ffdbbc22460a6a886638e84378e5d0628cc45bbd0e14` |
 | routeUsage | ready | `8008ace9bff02708f08e2deb22345e0d063f5406e5d73033a45812d60fda6d53` |
 
 ## 汇总
