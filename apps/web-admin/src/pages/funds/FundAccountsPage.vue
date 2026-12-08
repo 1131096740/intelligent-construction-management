@@ -581,7 +581,7 @@ onMounted(load);
     >
       <t-alert
         theme="warning"
-        message="先核对实际余额与依据。历史支出已包含在期初；差额不自动登记为收入。余额未知留空，已知为零才填0。"
+        message="先核对实际余额与依据。历史支出已包含在期初；差额不自动登记为收入。余额未知留空，已知为零才填0。核对日期须早于后续要从该账户登记付款的日期。"
       />
       <t-form
         :disabled="saving"
@@ -595,30 +595,44 @@ onMounted(load);
             placeholder="未知请留空，最多四位小数"
           />
         </t-form-item>
-        <t-form-item label="核对日期">
+        <t-form-item
+          label="核对日期"
+          required-mark
+        >
           <t-input
             v-model="form.asOfDate"
             aria-label="核对日期"
-            placeholder="年-月-日"
+            placeholder="年-月-日（须早于待登记付款日期，例如 2026-10-31）"
           />
         </t-form-item>
-        <t-form-item label="核对依据">
+        <t-form-item
+          label="核对依据"
+          required-mark
+        >
           <t-textarea
             v-model="form.evidenceReference"
             aria-label="核对依据"
             placeholder="实际现金实点表、财务账或对账凭据的可追溯出处"
           />
         </t-form-item>
-        <t-form-item label="核对说明">
+        <t-form-item
+          label="核对说明"
+          required-mark
+        >
           <t-textarea
             v-model="form.reconciliationNote"
             aria-label="核对说明"
+            placeholder="例如：按对账单与实盘核对，历史支出已含在期初内"
           />
         </t-form-item>
-        <t-form-item label="登记或更正原因">
+        <t-form-item
+          label="登记或更正原因"
+          required-mark
+        >
           <t-textarea
             v-model="form.reason"
             aria-label="登记或更正原因"
+            placeholder="例如：系统启用首次登记公司资金期初"
           />
         </t-form-item>
         <t-form-item v-if="mode === 'correction' && coverageOptions.length" label="本次核对已包含的实付">
@@ -630,7 +644,7 @@ onMounted(load);
         </t-form-item>
         <t-alert
           theme="info"
-          message="余额已知时，请逐项填写来源金额，合计须等于核对余额；来源和项目可分别待核对。"
+          message="余额已知时，请点击下方「添加来源归属」逐项填写来源金额，合计须等于核对余额；来源和项目可分别待核对。"
         />
         <t-card
           v-for="(source, index) in sources"
