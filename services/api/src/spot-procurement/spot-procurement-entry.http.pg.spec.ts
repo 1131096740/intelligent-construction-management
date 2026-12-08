@@ -830,14 +830,11 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       paymentChannelId, idempotencyKey: randomUUID(), confirmationPassword: accountPassword
     }), 201);
 
-    const retired = { status: 410, code: "OLD_WRITE_ENTRY_RETIRED" };
-    expect(await uploadFile(`/spot-procurements/${id}/receipt-photo-file-uploads`, applicant, "退役收货现场.png")).toMatchObject(retired);
-    expect(await json(`/spot-procurements/${id}/receipt/submission`, applicant, "POST", {})).toMatchObject({
-      status: retired.status, body: { code: retired.code }
-    });
+    expect((await uploadFile(`/spot-procurements/${id}/receipt-photo-file-uploads`, applicant, "退役收货现场.png")).status).toBe(404);
+    expect((await json(`/spot-procurements/${id}/receipt/submission`, applicant, "POST", {})).status).toBe(404);
     expect(await json(`/spot-procurements/${id}/discrepancy`, applicant, "POST", {
       operation: "initiate", resolutionType: "full_refund", note: "退役差异发起"
-    })).toMatchObject({ status: retired.status, body: { code: retired.code } });
+    })).toMatchObject({ status: 410, body: { code: "OLD_WRITE_ENTRY_RETIRED" } });
     expect(await prisma.spotProcurementReceipt.count({ where: { procurementId: id } })).toBe(0);
     expect(await prisma.spotProcurementDiscrepancy.count({ where: { procurementId: id } })).toBe(0);
 

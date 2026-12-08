@@ -8,12 +8,12 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 767,
-    "transportWrapperCount": 748,
+    "exportedFunctionCount": 729,
+    "transportWrapperCount": 710,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 830,
-    "ticketFollowupCount": 5,
-    "requestEdgeCount": 774,
+    "mainRequestBindingCount": 792,
+    "ticketFollowupCount": 4,
+    "requestEdgeCount": 735,
     "productionConsumerCount": 592,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
@@ -2179,62 +2179,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "closeContractNegotiationRound",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-negotiation-rounds/:param/close",
-          "normalizedPath": "/contract-negotiation-rounds/:param/close",
-          "normalizedKey": "POST /contract-negotiation-rounds/:param/close",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "closeContractNegotiationRound",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "disposeContractDocumentDifference",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-document-differences/:param/disposition",
-          "normalizedPath": "/contract-document-differences/:param/disposition",
-          "normalizedKey": "POST /contract-document-differences/:param/disposition",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "disposeContractDocumentDifference",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "listContractNegotiationRounds",
       "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
       "kind": "transport",
@@ -2242,7 +2186,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 463,
+          "sourceLine": 347,
           "method": "GET",
           "path": "/contract-workbench/:param/negotiation-rounds",
           "normalizedPath": "/contract-workbench/:param/negotiation-rounds",
@@ -2270,7 +2214,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 463,
+          "sourceLine": 347,
           "method": "GET",
           "path": "/contract-workbench/:param/offline-revisions",
           "normalizedPath": "/contract-workbench/:param/offline-revisions",
@@ -2280,130 +2224,6 @@
             [
               "listContractOfflineRevisionHistory",
               "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "openContractNegotiationRound",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-workbench/:param/negotiation-rounds",
-          "normalizedPath": "/contract-workbench/:param/negotiation-rounds",
-          "normalizedKey": "POST /contract-workbench/:param/negotiation-rounds",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "openContractNegotiationRound",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "openContractRevisionPreview",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-offline-revisions/:param/preview-download-ticket",
-          "normalizedPath": "/contract-offline-revisions/:param/preview-download-ticket",
-          "normalizedKey": "POST /contract-offline-revisions/:param/preview-download-ticket",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "openContractRevisionPreview",
-              "postJson"
-            ]
-          ]
-        },
-        {
-          "kind": "ticket_followup",
-          "sourceLine": 170,
-          "method": "GET",
-          "ticketField": "downloadPath",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "openContractRevisionPreview"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "retryContractOfflineRevision",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-offline-revisions/:param/retry",
-          "normalizedPath": "/contract-offline-revisions/:param/retry",
-          "normalizedKey": "POST /contract-offline-revisions/:param/retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retryContractOfflineRevision",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadContractNegotiationRevision",
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 469,
-          "method": "POST",
-          "path": "/contract-workbench/:param/offline-revisions",
-          "normalizedPath": "/contract-workbench/:param/offline-revisions",
-          "normalizedKey": "POST /contract-workbench/:param/offline-revisions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "uploadContractNegotiationRevision",
-              "postJson"
             ]
           ]
         }
@@ -2609,64 +2429,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "createContractBusinessScenario",
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "POST",
-          "path": "/contract-business-scenarios",
-          "normalizedPath": "/contract-business-scenarios",
-          "normalizedKey": "POST /contract-business-scenarios",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createContractBusinessScenario",
-              "postJson",
-              "writeJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-scenario.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createContractScenarioMapping",
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "POST",
-          "path": "/contract-business-scenarios/:param/template-mappings",
-          "normalizedPath": "/contract-business-scenarios/:param/template-mappings",
-          "normalizedKey": "POST /contract-business-scenarios/:param/template-mappings",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createContractScenarioMapping",
-              "postJson",
-              "writeJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-scenario.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "listAvailableContractBusinessScenarios",
       "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
       "kind": "transport",
@@ -2674,7 +2436,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 85,
+          "sourceLine": 51,
           "method": "GET",
           "path": "/contract-business-scenarios/available?projectId=:param",
           "normalizedPath": "/contract-business-scenarios/available",
@@ -2702,7 +2464,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 85,
+          "sourceLine": 51,
           "method": "GET",
           "path": "/contract-business-scenarios",
           "normalizedPath": "/contract-business-scenarios",
@@ -2732,7 +2494,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 85,
+          "sourceLine": 51,
           "method": "GET",
           "path": "/contract-business-scenarios/recommendations?:param",
           "normalizedPath": "/contract-business-scenarios/recommendations",
@@ -2742,64 +2504,6 @@
             [
               "recommendContractScenarioTemplates",
               "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-scenario.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateContractBusinessScenario",
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "PATCH",
-          "path": "/contract-business-scenarios/:param",
-          "normalizedPath": "/contract-business-scenarios/:param",
-          "normalizedKey": "PATCH /contract-business-scenarios/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateContractBusinessScenario",
-              "patchJson",
-              "writeJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-scenario.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateContractScenarioMapping",
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 99,
-          "method": "PATCH",
-          "path": "/contract-scenario-template-mappings/:param",
-          "normalizedPath": "/contract-scenario-template-mappings/:param",
-          "normalizedKey": "PATCH /contract-scenario-template-mappings/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateContractScenarioMapping",
-              "patchJson",
-              "writeJson"
             ]
           ]
         }
@@ -3235,34 +2939,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "addBillRow",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-bills/:param/rows",
-          "normalizedPath": "/contract-bills/:param/rows",
-          "normalizedKey": "POST /contract-bills/:param/rows",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "addBillRow",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "applyContractTypeChange",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3307,34 +2983,6 @@
           "localCallChains": [
             [
               "checkContractSubmissionReadiness",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "cloneContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/clone",
-          "normalizedPath": "/contract-template-versions/:param/clone",
-          "normalizedKey": "POST /contract-template-versions/:param/clone",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "cloneContractTemplateVersion",
               "postJson"
             ]
           ]
@@ -3435,90 +3083,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "createContractNumberRule",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-number-rules",
-          "normalizedPath": "/contract-number-rules",
-          "normalizedKey": "POST /contract-number-rules",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createContractNumberRule",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createContractTemplate",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-templates",
-          "normalizedPath": "/contract-templates",
-          "normalizedKey": "POST /contract-templates",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createContractTemplate",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createDraftCheckpoint",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-workbench/:param/checkpoints",
-          "normalizedPath": "/contract-workbench/:param/checkpoints",
-          "normalizedKey": "POST /contract-workbench/:param/checkpoints",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createDraftCheckpoint",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "createLayoutTemplate",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3549,34 +3113,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "createStandardClause",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/standard-clauses",
-          "normalizedPath": "/standard-clauses",
-          "normalizedKey": "POST /standard-clauses",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createStandardClause",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "createWorkbenchDraft",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3594,34 +3130,6 @@
             [
               "createWorkbenchDraft",
               "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "deleteBillRow",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 209,
-          "method": "DELETE",
-          "path": "/contract-bills/:param/rows/:param",
-          "normalizedPath": "/contract-bills/:param/rows/:param",
-          "normalizedKey": "DELETE /contract-bills/:param/rows/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "deleteBillRow",
-              "deleteJson"
             ]
           ]
         }
@@ -3663,90 +3171,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "discardContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/discard",
-          "normalizedPath": "/contract-template-versions/:param/discard",
-          "normalizedKey": "POST /contract-template-versions/:param/discard",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "discardContractTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "discardLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/discard",
-          "normalizedPath": "/contract-layout-template-versions/:param/discard",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/discard",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "discardLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "discardStandardClauseVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/discard",
-          "normalizedPath": "/standard-clause-versions/:param/discard",
-          "normalizedKey": "POST /standard-clause-versions/:param/discard",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "discardStandardClauseVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "downloadBillExcelTemplate",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -3754,7 +3178,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2346,
+          "sourceLine": 2207,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -3782,7 +3206,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2346,
+          "sourceLine": 2207,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -3874,7 +3298,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 1910,
+          "sourceLine": 1775,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -4006,7 +3430,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2512,
+          "sourceLine": 2373,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
           "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
@@ -4178,7 +3602,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1428,
+          "sourceLine": 1397,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -4701,7 +4125,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2462,
+          "sourceLine": 2323,
           "method": "POST",
           "path": "/contract-rich-templates/:param/preview-pdf",
           "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
@@ -4777,34 +4201,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "publishContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/publication",
-          "normalizedPath": "/contract-template-versions/:param/publication",
-          "normalizedKey": "POST /contract-template-versions/:param/publication",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "publishContractTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "publishLayoutTemplateVersion",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -4832,34 +4228,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
       ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "publishStandardClauseVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/publication",
-          "normalizedPath": "/standard-clause-versions/:param/publication",
-          "normalizedKey": "POST /standard-clause-versions/:param/publication",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "publishStandardClauseVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -4977,34 +4345,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "reorderBillRows",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-bills/:param/rows/reorder",
-          "normalizedPath": "/contract-bills/:param/rows/reorder",
-          "normalizedKey": "POST /contract-bills/:param/rows/reorder",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reorderBillRows",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "resetContractRichTemplate",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5033,34 +4373,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "restoreDraftCheckpoint",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-workbench/:param/checkpoints/:param/restore",
-          "normalizedPath": "/contract-workbench/:param/checkpoints/:param/restore",
-          "normalizedKey": "POST /contract-workbench/:param/checkpoints/:param/restore",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "restoreDraftCheckpoint",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "retryContractDocument",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5078,90 +4390,6 @@
             [
               "retryContractDocument",
               "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "revokeContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/revoke",
-          "normalizedPath": "/contract-template-versions/:param/revoke",
-          "normalizedKey": "POST /contract-template-versions/:param/revoke",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "revokeContractTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "revokeLayoutTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/revoke",
-          "normalizedPath": "/contract-layout-template-versions/:param/revoke",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/revoke",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "revokeLayoutTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveContractDraft",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 173,
-          "method": "PATCH",
-          "path": "/contract-workbench/:param",
-          "normalizedPath": "/contract-workbench/:param",
-          "normalizedKey": "PATCH /contract-workbench/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveContractDraft",
-              "patchJson"
             ]
           ]
         }
@@ -5229,62 +4457,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "stopContractNumberRule",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-number-rules/:param/stop",
-          "normalizedPath": "/contract-number-rules/:param/stop",
-          "normalizedKey": "POST /contract-number-rules/:param/stop",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "stopContractNumberRule",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "stopContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/stop",
-          "normalizedPath": "/contract-template-versions/:param/stop",
-          "normalizedKey": "POST /contract-template-versions/:param/stop",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "stopContractTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "stopLayoutTemplateVersion",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5315,34 +4487,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "submitContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-template-versions/:param/submission",
-          "normalizedPath": "/contract-template-versions/:param/submission",
-          "normalizedKey": "POST /contract-template-versions/:param/submission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitContractTemplateVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "submitLayoutTemplateVersion",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5370,34 +4514,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue"
       ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitStandardClauseVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/submission",
-          "normalizedPath": "/standard-clause-versions/:param/submission",
-          "normalizedKey": "POST /standard-clause-versions/:param/submission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitStandardClauseVersion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -5457,34 +4573,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "updateBillRow",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 173,
-          "method": "PATCH",
-          "path": "/contract-bills/:param/rows/:param",
-          "normalizedPath": "/contract-bills/:param/rows/:param",
-          "normalizedKey": "PATCH /contract-bills/:param/rows/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateBillRow",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "updateBusinessPartyStatus",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5510,62 +4598,6 @@
         "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateContractNumberRule",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 173,
-          "method": "PATCH",
-          "path": "/contract-number-rules/:param",
-          "normalizedPath": "/contract-number-rules/:param",
-          "normalizedKey": "PATCH /contract-number-rules/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateContractNumberRule",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "updateContractTemplateVersion",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 173,
-          "method": "PATCH",
-          "path": "/contract-template-versions/:param",
-          "normalizedPath": "/contract-template-versions/:param",
-          "normalizedKey": "PATCH /contract-template-versions/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "updateContractTemplateVersion",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -5599,34 +4631,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "uploadContractFormalApprovalFile",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contracts/:param/formal-files/approval",
-          "normalizedPath": "/contracts/:param/formal-files/approval",
-          "normalizedKey": "POST /contracts/:param/formal-files/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "uploadContractFormalApprovalFile",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "uploadContractWorkbenchPrivateFile",
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "kind": "transport",
@@ -5644,34 +4648,6 @@
             [
               "uploadContractWorkbenchPrivateFile",
               "postForm"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/contract-workbench.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "voidContractDraft",
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 136,
-          "method": "POST",
-          "path": "/contract-workbench/:param/void",
-          "normalizedPath": "/contract-workbench/:param/void",
-          "normalizedKey": "POST /contract-workbench/:param/void",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "voidContractDraft",
-              "postJson"
             ]
           ]
         }
@@ -6411,34 +5387,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "copyAbandonedContractDraft",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/contracts/:param/copies",
-          "normalizedPath": "/contracts/:param/copies",
-          "normalizedKey": "POST /contracts/:param/copies",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "copyAbandonedContractDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "createApprovalDelegation",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -6477,7 +5425,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5808,
+          "sourceLine": 5801,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -6832,7 +5780,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7246,
+          "sourceLine": 7235,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -6865,7 +5813,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/contracts/ledger-export?:param",
           "normalizedPath": "/contracts/ledger-export",
@@ -6895,7 +5843,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/:param/detail-export",
           "normalizedPath": "/projects/:param/contract-takeovers/:param/detail-export",
@@ -6923,7 +5871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5920,
+          "sourceLine": 5913,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/import-template",
           "normalizedPath": "/projects/:param/contract-takeovers/import-template",
@@ -6950,7 +5898,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/ledger-export",
           "normalizedPath": "/projects/:param/contract-takeovers/ledger-export",
@@ -7008,7 +5956,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/payments/ledger-export?:param",
           "normalizedPath": "/payments/ledger-export",
@@ -7068,7 +6016,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 5772,
+          "sourceLine": 5765,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -7161,7 +6109,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7278,
+          "sourceLine": 7267,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -7190,7 +6138,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7265,
+          "sourceLine": 7254,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -7219,7 +6167,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7293,
+          "sourceLine": 7282,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",
@@ -7248,7 +6196,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/settlements/ledger-export",
           "normalizedPath": "/settlements/ledger-export",
@@ -7278,7 +6226,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7226,
+          "sourceLine": 7215,
           "method": "GET",
           "path": "/settlements/signed-ledger-export?:param",
           "normalizedPath": "/settlements/signed-ledger-export",
@@ -10848,34 +9796,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
       ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "remindContractApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/contracts/:param/approval-reminder",
-          "normalizedPath": "/contracts/:param/approval-reminder",
-          "normalizedKey": "POST /contracts/:param/approval-reminder",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "remindContractApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -23320,142 +22240,22 @@
       "reason": "Issue #210 uses dedicated server-owned business-party probe and submission paths; these generic create adapters have no active production or test consumer."
     },
     {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "wrapper": "createContractBusinessScenario",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "wrapper": "createContractScenarioMapping",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "wrapper": "updateContractBusinessScenario",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "wrapper": "updateContractScenarioMapping",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "closeContractNegotiationRound",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "disposeContractDocumentDifference",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
       "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
       "wrapper": "listContractNegotiationRounds",
       "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
+      "reason": "Contract negotiation flow retired in #13 and write endpoints permanently deleted in #523 Batch 4; read-only history wrappers are retained for tests."
     },
     {
       "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
       "wrapper": "listContractOfflineRevisionHistory",
       "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "openContractNegotiationRound",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "openContractRevisionPreview",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "retryContractOfflineRevision",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-      "wrapper": "uploadContractNegotiationRevision",
-      "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history."
+      "reason": "Contract negotiation flow retired in #13 and write endpoints permanently deleted in #523 Batch 4; read-only history wrappers are retained for tests."
     },
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "wrapper": "checkContractSubmissionReadiness",
       "classification": "test_only",
       "reason": "Issue #425: V2 submission uses generated-document and frozen-party validation; V1 readiness is no longer a Web submission step."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "addBillRow",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "cloneContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "createContractNumberRule",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "createContractTemplate",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "createDraftCheckpoint",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "createStandardClause",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "deleteBillRow",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "discardContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "discardLayoutTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "discardStandardClauseVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
     },
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
@@ -23476,102 +22276,6 @@
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "publishContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "publishStandardClauseVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "reorderBillRows",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "restoreDraftCheckpoint",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "revokeContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "revokeLayoutTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "saveContractDraft",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "stopContractNumberRule",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "stopContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "submitContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "submitStandardClauseVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "updateBillRow",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "updateContractNumberRule",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "updateContractTemplateVersion",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "uploadContractFormalApprovalFile",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-      "wrapper": "voidContractDraft",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "assignProjectAffiliate",
       "classification": "test_only",
@@ -23586,12 +22290,6 @@
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "confirmProjectUpstreamSettlement",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "copyAbandonedContractDraft",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
@@ -23664,12 +22362,6 @@
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "recordProjectUpstreamSettlement",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "remindContractApproval",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },

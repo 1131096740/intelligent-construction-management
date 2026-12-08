@@ -155,7 +155,7 @@ describe("template source positions through real HTTP, DTO pipe and private file
     await expect(server.documents.retry(String(failed.id), "staff")).rejects.toThrow("尚未发布");
     expect(await server.store.prisma.contractGeneratedDocument.findUnique({ where: { id: failed.id } })).toMatchObject({ status: "failed" });
     expect(await server.store.prisma.contractGeneratedDocument.findUnique({ where: { id: generated!.id } })).toMatchObject({ status: "success", docxFileId: generated!.docxFileId, pdfFileId: generated!.pdfFileId });
-    for (const retired of ["discard", "revoke"]) expect((await http(`/contract-layout-template-versions/${clone.id}/${retired}`, "POST", {})).status).toBe(410);
+    for (const retired of ["discard", "revoke"]) expect((await http(`/contract-layout-template-versions/${clone.id}/${retired}`, "POST", {})).status).toBe(404);
     expect(createHash("sha256").update((await server.files.getFileBuffer(layout.fileId)).buffer).digest("hex")).toBe(layout.sourceSha256);
 
     await expect(server.documents.queue(versionId, "staff", { purpose: "draft", layoutTemplateVersionId: layout.id })).rejects.toThrow("尚未发布");

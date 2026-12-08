@@ -11,7 +11,7 @@
     "activeBusinessActionCount": 385,
     "technicalActionCount": 6,
     "activeBindingCount": 484,
-    "retiredWriteEntryCount": 73,
+    "retiredWriteEntryCount": 22,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
     "staleRetiredWriteCount": 0,
@@ -6459,65 +6459,9 @@
   "retiredEntries": [
     {
       "method": "DELETE",
-      "path": "/contract-bills/:billId/rows/:rowKey",
-      "controller": "ContractBillController",
-      "handler": "deleteRow",
-      "status": "gone"
-    },
-    {
-      "method": "DELETE",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "controller": "ContractBillTransitionController",
-      "handler": "discard",
-      "status": "gone"
-    },
-    {
-      "method": "DELETE",
       "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
       "controller": "BusinessPartyController",
       "handler": "removeContractParty",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-bills/:billId/rows/:rowKey",
-      "controller": "ContractBillController",
-      "handler": "updateRow",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-business-scenarios/:scenarioId",
-      "controller": "ContractTemplateController",
-      "handler": "updateBusinessScenario",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-number-rules/:ruleId",
-      "controller": "ContractNumberRuleController",
-      "handler": "update",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-scenario-template-mappings/:mappingId",
-      "controller": "ContractTemplateController",
-      "handler": "updateScenarioTemplateMapping",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-template-versions/:versionId",
-      "controller": "ContractTemplateController",
-      "handler": "updateDraftVersion",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-workbench/:contractVersionId",
-      "controller": "ContractWorkbenchController",
-      "handler": "save",
       "status": "gone"
     },
     {
@@ -6536,261 +6480,9 @@
     },
     {
       "method": "POST",
-      "path": "/contract-bill-imports/:importId/apply",
-      "controller": "ContractBillExcelController",
-      "handler": "applyImport",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/excel-imports",
-      "controller": "ContractBillExcelController",
-      "handler": "previewImport",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/rows",
-      "controller": "ContractBillController",
-      "handler": "addRow",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/rows/reorder",
-      "controller": "ContractBillController",
-      "handler": "reorderRows",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-business-scenarios",
-      "controller": "ContractTemplateController",
-      "handler": "createBusinessScenario",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-business-scenarios/:scenarioId/template-mappings",
-      "controller": "ContractTemplateController",
-      "handler": "createScenarioTemplateMapping",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-document-differences/:differenceId/disposition",
-      "controller": "ContractDocumentController",
-      "handler": "disposeDifference",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-layout-template-versions/:versionId/discard",
-      "controller": "ContractTemplateController",
-      "handler": "discardLayout",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-layout-template-versions/:versionId/revoke",
-      "controller": "ContractTemplateController",
-      "handler": "revokeLayout",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-negotiation-rounds/:roundId/close",
-      "controller": "ContractDocumentController",
-      "handler": "closeNegotiationRound",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-number-rules",
-      "controller": "ContractNumberRuleController",
-      "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-number-rules/:ruleId/stop",
-      "controller": "ContractNumberRuleController",
-      "handler": "stop",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-offline-revisions/:revisionId/preview-download-ticket",
-      "controller": "ContractDocumentController",
-      "handler": "createOfflineRevisionPreviewDownloadTicket",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-offline-revisions/:revisionId/retry",
-      "controller": "ContractDocumentController",
-      "handler": "retryOfflineRevision",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/clone",
-      "controller": "ContractTemplateController",
-      "handler": "cloneVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/discard",
-      "controller": "ContractTemplateController",
-      "handler": "discardVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/publication",
-      "controller": "ContractTemplateController",
-      "handler": "publishVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/revoke",
-      "controller": "ContractTemplateController",
-      "handler": "revokeVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/stop",
-      "controller": "ContractTemplateController",
-      "handler": "stopVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/submission",
-      "controller": "ContractTemplateController",
-      "handler": "submitVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-templates",
-      "controller": "ContractTemplateController",
-      "handler": "createTemplate",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
-      "controller": "ContractBillTransitionController",
-      "handler": "confirm",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractId/restore",
-      "controller": "ContractWorkbenchController",
-      "handler": "restore",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractId/void",
-      "controller": "ContractWorkbenchController",
-      "handler": "void",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/checkpoints",
-      "controller": "ContractWorkbenchController",
-      "handler": "createCheckpoint",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/checkpoints/:checkpointId/restore",
-      "controller": "ContractWorkbenchController",
-      "handler": "restoreCheckpoint",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/negotiation-rounds",
-      "controller": "ContractDocumentController",
-      "handler": "openNegotiationRound",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/offline-revisions",
-      "controller": "ContractDocumentController",
-      "handler": "uploadOfflineRevision",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/contract-workbench/:contractVersionId/parties",
       "controller": "BusinessPartyController",
       "handler": "addContractParty",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/approval-reminder",
-      "controller": "ContractController",
-      "handler": "remindApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/approval-submission",
-      "controller": "ContractController",
-      "handler": "submitApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/change-drafts",
-      "controller": "ContractController",
-      "handler": "createChangeDraft",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/copies",
-      "controller": "ContractController",
-      "handler": "copyAbandonedDraft",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/formal-files/approval",
-      "controller": "ContractController",
-      "handler": "uploadFormalApprovalFile",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/seal-approval",
-      "controller": "ContractController",
-      "handler": "approveSeal",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/seal/approve",
-      "controller": "ContractController",
-      "handler": "approveGovernedSeal",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/seal/complete",
-      "controller": "ContractController",
-      "handler": "completeGovernedSeal",
       "status": "gone"
     },
     {
@@ -6865,13 +6557,6 @@
     },
     {
       "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/confirmation",
-      "controller": "ContractTakeoverController",
-      "handler": "confirm",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/projects/:projectId/expense-requests/:expenseRequestId/receipt-confirmation",
       "controller": "ProjectExpenseController",
       "handler": "confirmPurchaseReceipt",
@@ -6921,51 +6606,9 @@
     },
     {
       "method": "POST",
-      "path": "/standard-clause-versions/:versionId/discard",
-      "controller": "ContractTemplateController",
-      "handler": "discardClauseVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clause-versions/:versionId/publication",
-      "controller": "ContractTemplateController",
-      "handler": "publishClauseVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clause-versions/:versionId/submission",
-      "controller": "ContractTemplateController",
-      "handler": "submitClauseVersion",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clauses",
-      "controller": "ContractTemplateController",
-      "handler": "createClause",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/vat-rate-options",
       "controller": "VatRateOptionController",
       "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-bills/:billId/rows",
-      "controller": "ContractBillController",
-      "handler": "replaceRows",
-      "status": "gone"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "controller": "ContractBillTransitionController",
-      "handler": "save",
       "status": "gone"
     }
   ],

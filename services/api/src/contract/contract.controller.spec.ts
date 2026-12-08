@@ -16,25 +16,19 @@ type RuntimeDto = new () => object;
 
 const contractBodyRoutes = [
   ["contract.create", ContractController, "create", 0],
-  ["contract.createChangeDraft", ContractController, "createChangeDraft", 1],
   ["contract.abandonDraft", ContractController, "abandonDraft", 1],
-  ["contract.submitApproval", ContractController, "submitApproval", 2],
-  ["contract.uploadFormalApprovalFile", ContractController, "uploadFormalApprovalFile", 2],
   ["contract.setAuthorization", ContractController, "setAuthorization", 2],
   ["contract.reviewApproval", ContractController, "reviewApproval", 2],
   ["contract.withdrawApproval", ContractController, "withdrawApproval", 2],
   ["contract.transferApproval", ContractController, "transferApproval", 2],
   ["contract.delegateApproval", ContractController, "delegateApproval", 2],
-  ["contract.completeGovernedSeal", ContractController, "completeGovernedSeal", 2],
   ["contract.uploadMutuallySignedFinal", ContractController, "uploadMutuallySignedFinal", 2],
   ["contract.returnMutuallySignedFinal", ContractController, "returnMutuallySignedFinal", 2],
   ["contract.confirmMutuallySignedFinal", ContractController, "confirmMutuallySignedFinal", 2],
   ["contract.invalidateSigningForMaterialChange", ContractController, "invalidateSigningForMaterialChange", 2],
   ["contract.uploadArchiveFile", ContractController, "uploadArchiveFile", 2],
   ["contract.confirmArchiveFile", ContractController, "confirmArchiveFile", 2],
-  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2],
-  ["numberRule.create", ContractNumberRuleController, "create", 1],
-  ["numberRule.update", ContractNumberRuleController, "update", 2]
+  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2]
 ] as const;
 
 const validPaymentStage = {
@@ -79,25 +73,9 @@ const validExpectedOwnerContractRisk = {
 
 const validContractRouteBodies = [
   ["contract.create", ContractController, "create", 0, validContractDraft],
-  ["contract.createChangeDraft", ContractController, "createChangeDraft", 1, {
-    changeType: "change",
-    changeReason: "补充工程量",
-    changeDirection: "increase",
-    changeAmountCents: "100"
-  }],
   ["contract.abandonDraft", ContractController, "abandonDraft", 1, {
     expectedRevision: 1,
     action: "delete_pristine_draft"
-  }],
-  ["contract.submitApproval", ContractController, "submitApproval", 2, {}],
-  ["contract.uploadFormalApprovalFile", ContractController, "uploadFormalApprovalFile", 2, {
-    fileId: "file-1",
-    sourceRevision: 1,
-    counterpartySigned: true,
-    counterpartyStamped: true,
-    crossPageSealCompleted: true,
-    documentOrderConfirmed: true,
-    authorizationsBeforeSignaturePageConfirmed: true
   }],
   ["contract.setAuthorization", ContractController, "setAuthorization", 2, {
     side: "first_party",
@@ -113,12 +91,6 @@ const validContractRouteBodies = [
   }],
   ["contract.transferApproval", ContractController, "transferApproval", 2, { toUserId: "user-2" }],
   ["contract.delegateApproval", ContractController, "delegateApproval", 2, { toUserId: "user-2" }],
-  ["contract.completeGovernedSeal", ContractController, "completeGovernedSeal", 2, {
-    firstPartySignedOrStamped: true,
-    companySealCompleted: true,
-    crossPageSealCompleted: true,
-    signingDateCompleted: true
-  }],
   ["contract.uploadMutuallySignedFinal", ContractController, "uploadMutuallySignedFinal", 2, {
     fileId: "file-final",
     sourceRevision: 1,
@@ -156,15 +128,7 @@ const validContractRouteBodies = [
     2,
     { archiveFileId: "archive-1", confirmationPassword: "current password" }
   ],
-  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2, {}],
-  [
-    "numberRule.create",
-    ContractNumberRuleController,
-    "create",
-    1,
-    { name: "默认规则", pattern: "HT-{sequence}", sequenceWidth: 4 }
-  ],
-  ["numberRule.update", ContractNumberRuleController, "update", 2, { projectId: null }]
+  ["contract.generatePdfArchive", ContractController, "generatePdfArchive", 2, {}]
 ] as const;
 
 function contractBodyMetatype(
@@ -411,21 +375,6 @@ describe("ContractController authorization wiring", () => {
       "expectedOwnerContractRisk.internalRisk 不是允许提交的字段"
     ]);
     expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
-  });
-
-  it("拒绝客户端新建历史补充协议类型", async () => {
-    const response = await getContractValidationResponse(
-      ContractController,
-      "createChangeDraft",
-      1,
-      {
-        changeType: "supplement",
-        changeReason: "补充工程量",
-        changeDirection: "increase",
-        changeAmountCents: "100"
-      }
-    );
-    expect(response.errors).toEqual(["新建流程仅支持合同变更"]);
   });
 
   it("按 Unicode code point 校验合同自审字段边界", async () => {
@@ -678,84 +627,6 @@ describe("ContractController authorization wiring", () => {
     expect(response.errors).toEqual(["金额超出系统可保存范围"]);
   });
 
-  it("accepts an empty approval body after formal numbering moves to first draft save", async () => {
-    await expect(
-      validateContractBody(ContractController, "submitApproval", 2, {})
-    ).resolves.toEqual({});
-  });
-
-  it("allows null numbering scopes and an empty update for service-level handling", async () => {
-    const createResult = await validateContractBody(
-      ContractNumberRuleController,
-      "create",
-      1,
-      {
-        name: "默认规则",
-        pattern: "HT-{sequence}",
-        sequenceWidth: 4,
-        companyEntityId: null,
-        projectId: null,
-        contractTypeKey: null
-      }
-    );
-    const updateResult = await validateContractBody(
-      ContractNumberRuleController,
-      "update",
-      2,
-      {}
-    );
-
-    expect(createResult).toEqual({
-      name: "默认规则",
-      pattern: "HT-{sequence}",
-      sequenceWidth: 4,
-      companyEntityId: null,
-      projectId: null,
-      contractTypeKey: null
-    });
-    expect(updateResult).toEqual({});
-  });
-
-  it.each([
-    ["create", 1, { name: "规则", pattern: "HT-{sequence}", sequenceWidth: "4" }, "编号流水号位数必须是整数"],
-    ["update", 2, { projectId: "   " }, "项目编号不能为空白"]
-  ] as const)(
-    "rejects an invalid contract number rule %s body",
-    async (method, bodyIndex, value, message) => {
-      const response = await getContractValidationResponse(
-        ContractNumberRuleController,
-        method,
-        bodyIndex,
-        value
-      );
-
-      expect(response.errors).toContain(message);
-    }
-  );
-
-  it.each([
-    [12, undefined],
-    [13, "编号流水号位数必须在 1 到 12 之间"],
-    [1e100, "编号流水号位数必须是整数"],
-    ["4", "编号流水号位数必须是整数"],
-    [null, "编号流水号位数必须是整数"]
-  ] as const)("enforces one precise sequence-width boundary for %p", async (value, message) => {
-    const body = { name: "规则", pattern: "HT-{sequence}", sequenceWidth: value };
-    if (!message) {
-      await expect(
-        validateContractBody(ContractNumberRuleController, "create", 1, body)
-      ).resolves.toBeDefined();
-      return;
-    }
-    const response = await getContractValidationResponse(
-      ContractNumberRuleController,
-      "create",
-      1,
-      body
-    );
-    expect(response.errors).toEqual([message]);
-  });
-
   it.each([
     ["reviewApproval", {
       decision: "unsupported",
@@ -763,8 +634,7 @@ describe("ContractController authorization wiring", () => {
     }, "合同审批决定不正确"],
     ["transferApproval", { toUserId: "   " }, "请选择接收人"],
     ["uploadArchiveFile", { fileId: "   " }, "合同归档文件不能为空白"],
-    ["generatePdfArchive", { templateKey: 123 }, "模板标识必须是文字"],
-    ["submitApproval", { numberRuleId: "rule-1", formalCodeOverride: null }, "正式合同编号必须是文字"]
+    ["generatePdfArchive", { templateKey: 123 }, "模板标识必须是文字"]
   ] as const)("rejects an invalid %s field with one precise error", async (method, value, message) => {
     const response = await getContractValidationResponse(
       ContractController,
@@ -802,21 +672,16 @@ describe("ContractController authorization wiring", () => {
   it.each([
     ["create", "contract.create"],
     ["createCapability", "contract.create"],
-    ["createChangeDraft", "contract.create"],
     ["abandonDraft", "contract.draft.delete"],
     ["changeEligibility", "contract.create"],
     ["settlementCreateOptions", "settlement.create"],
     ["paymentCreateOptions", "payment.create"],
-    ["submitApproval", "contract.submit"],
     ["checkReadiness", "contract.submit"],
-    ["uploadFormalApprovalFile", "contract.submit"],
     ["setAuthorization", "contract.submit"],
     ["authorizationReadiness", "contract.submit"],
     ["reviewApproval", "contract.approve"],
     ["transferApproval", "contract.approve"],
     ["delegateApproval", "contract.approve"],
-    ["approveSeal", "contract.seal"],
-    ["approveGovernedSeal", "contract.seal"],
     ["uploadMutuallySignedFinal", "contract.archive.final.upload"],
     ["uploadArchiveFile", "contract.archive.upload"],
     ["confirmArchiveFile", "contract.archive.confirm"],
@@ -829,7 +694,25 @@ describe("ContractController authorization wiring", () => {
     expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler as object)).toBe(action);
   });
 
-  it.each(["createChangeDraft", "abandonDraft", "changeEligibility"])(
+  it("removes permanently retired legacy write handlers from ContractController and ContractNumberRuleController", () => {
+    for (const removed of [
+      "approveGovernedSeal",
+      "approveSeal",
+      "completeGovernedSeal",
+      "copyAbandonedDraft",
+      "createChangeDraft",
+      "remindApproval",
+      "submitApproval",
+      "uploadFormalApprovalFile"
+    ]) {
+      expect(ContractController.prototype).not.toHaveProperty(removed);
+    }
+    for (const removed of ["create", "update", "stop"]) {
+      expect(ContractNumberRuleController.prototype).not.toHaveProperty(removed);
+    }
+  });
+
+  it.each(["abandonDraft", "changeEligibility"])(
     "keeps %s on the PermissionGuard contractVersionId route coordinate",
     (method) => {
       const handler = (ContractController.prototype as unknown as Record<string, object>)[method];
@@ -839,21 +722,17 @@ describe("ContractController authorization wiring", () => {
   );
 
   it.each([
-    "completeGovernedSeal",
     "invalidateSigningForMaterialChange"
   ])("lets %s reach exact frozen-handler service authorization", (method) => {
     const handler = (ContractController.prototype as unknown as Record<string, object>)[method];
     expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler as object)).toBeUndefined();
   });
 
-  it.each([["withdrawApproval"], ["remindApproval"]])(
-    "allows the approval applicant to %s without project approval action metadata",
-    (method) => {
-      const handler = (ContractController.prototype as unknown as Record<string, object>)[method];
-
-      expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler as object)).toBeUndefined();
-    }
-  );
+  it("allows the approval applicant to withdrawApproval without project approval action metadata", () => {
+    expect(
+      Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, ContractController.prototype.withdrawApproval)
+    ).toBeUndefined();
+  });
 
   it("guards contract list and detail with the shared ledger read policy", () => {
     const handler = ContractController.prototype.list;
@@ -896,28 +775,6 @@ describe("ContractController authorization wiring", () => {
     );
   });
 
-  it("forwards an empty body on approval submission after first-save numbering", async () => {
-    const contracts = { submitApproval: jest.fn() };
-    const controller = new ContractController(
-      contracts as never,
-      {} as never,
-      {} as never,
-      {} as never
-    );
-
-    controller.submitApproval(
-      "version-1",
-      { id: "owner-1" } as never,
-      {}
-    );
-
-    expect(contracts.submitApproval).toHaveBeenCalledWith(
-      "version-1",
-      "owner-1",
-      {}
-    );
-  });
-
   it("delegates the legacy pristine-delete action to the aggregate cleanup service", async () => {
     const contracts = { abandonDraft: jest.fn() };
     const deletion = {
@@ -951,31 +808,6 @@ describe("ContractController authorization wiring", () => {
       { expectedRevision: 7 }
     );
     expect(contracts.abandonDraft).not.toHaveBeenCalled();
-  });
-
-  it("forwards direct copy requests to the ended-application service guard", async () => {
-    const blocked = new BadRequestException({
-      statusCode: 400,
-      code: "CONTRACT_ENDED_APPLICATION_READ_ONLY"
-    });
-    const contracts = { copyAbandonedDraft: jest.fn().mockRejectedValue(blocked) };
-    const controller = new ContractController(
-      contracts as never,
-      {} as never,
-      {} as never,
-      {} as never
-    );
-
-    await expect(controller.copyAbandonedDraft(
-      "ended-version",
-      { expectedUpdatedAt: "2026-08-08T00:00:00.000Z" },
-      { id: "owner-1" } as never
-    )).rejects.toBe(blocked);
-    expect(contracts.copyAbandonedDraft).toHaveBeenCalledWith(
-      "ended-version",
-      "owner-1",
-      { expectedUpdatedAt: "2026-08-08T00:00:00.000Z" }
-    );
   });
 
   it("forwards visible project ids to contract detail reads", async () => {
@@ -1025,35 +857,5 @@ describe("ContractController authorization wiring", () => {
       undefined,
       "2"
     );
-  });
-
-  it("forwards number-rule maintenance bodies to runtime-validating service methods", () => {
-    const numbering = {
-      create: jest.fn(),
-      update: jest.fn(),
-      stop: jest.fn()
-    };
-    const controller = new ContractNumberRuleController(numbering as never);
-    const user = { id: "director-1" } as never;
-
-    controller.create(user, {
-      name: "规则",
-      pattern: "HT-{sequence}",
-      sequenceWidth: 4
-    });
-    controller.update("rule-1", user, { pattern: "HT-{sequence}" });
-    controller.stop("rule-1", user);
-
-    expect(numbering.create).toHaveBeenCalledWith("director-1", {
-      name: "规则",
-      pattern: "HT-{sequence}",
-      sequenceWidth: 4
-    });
-    expect(numbering.update).toHaveBeenCalledWith(
-      "rule-1",
-      "director-1",
-      { pattern: "HT-{sequence}" }
-    );
-    expect(numbering.stop).toHaveBeenCalledWith("rule-1", "director-1");
   });
 });

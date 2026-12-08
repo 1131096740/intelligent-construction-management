@@ -104,19 +104,25 @@ describe("retired contract changes and approval reminders", () => {
   afterAll(async () => { if (app) await app.close(); });
   beforeEach(() => { jest.clearAllMocks(); });
 
-  it("returns 410 for the old contract change draft endpoint", async () => {
+  it("returns 404 now that the old contract change draft endpoint is permanently removed", async () => {
     const response = await fetch(`${await app!.getUrl()}/contracts/local-version/change-drafts`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ changeReason: "旧版草稿请求", changeDirection: "unchanged", changeAmountCents: "0" })
     });
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED", statusCode: 410 });
+    expect(response.status).toBe(404);
     expect(contract.createChangeDraft).not.toHaveBeenCalled();
   });
 
-  it.each(["contracts", "payments"])("rejects the old %s reminder before any reminder service executes", async domain => {
-    const response = await fetch(`${await app!.getUrl()}/${domain}/local-item/approval-reminder`, { method: "POST" });
+  it("returns 404 now that the old contract reminder entry is permanently removed", async () => {
+    const response = await fetch(`${await app!.getUrl()}/contracts/local-item/approval-reminder`, { method: "POST" });
+    expect(response.status).toBe(404);
+    expect(progress.remindBusiness).not.toHaveBeenCalled();
+    expect(progress.remind).not.toHaveBeenCalled();
+  });
+
+  it("rejects the old payments reminder before any reminder service executes", async () => {
+    const response = await fetch(`${await app!.getUrl()}/payments/local-item/approval-reminder`, { method: "POST" });
     expect(response.status).toBe(410);
     expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED", statusCode: 410 });
     expect(progress.remindBusiness).not.toHaveBeenCalled();

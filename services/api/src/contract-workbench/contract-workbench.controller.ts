@@ -4,7 +4,6 @@ import {
   Get,
   Headers,
   Param,
-  Patch,
   Post,
   Query
 } from "@nestjs/common";
@@ -14,16 +13,10 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import type {
   ApplyContractTypeChangeDto,
   ConfirmContractSettlementModeDto,
-  CreateDraftCheckpointDto,
   PreviewContractTypeChangeDto,
-  SaveContractDraftDto,
-  TransferContractDraftDto,
-  VoidDraftDto
+  TransferContractDraftDto
 } from "./dto/contract-workbench.dto";
-import {
-  ContractCutoverSurface,
-  ContractCutoverTombstoneWrite
-} from "../contract-cutover/contract-cutover.decorators";
+import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractWorkbenchService } from "./contract-workbench.service";
 
 @ContractCutoverSurface()
@@ -45,16 +38,6 @@ export class ContractWorkbenchController {
     return protocol === undefined ? this.workbench.getDraft(contractId, user.id) : this.workbench.getDraft(contractId, user.id, protocol);
   }
 
-  @Patch(":contractVersionId")
-  @ContractCutoverTombstoneWrite()
-  save(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: SaveContractDraftDto
-  ) {
-    return this.workbench.saveDraft(contractVersionId, user.id, body);
-  }
-
   @Post(":contractVersionId/settlement-mode/confirm")
   @RequireProjectRole("contract.create")
   confirmSettlementMode(
@@ -64,26 +47,6 @@ export class ContractWorkbenchController {
     @Headers("x-contract-numeric-protocol") protocol?: string
   ) {
     return protocol === undefined ? this.workbench.confirmSettlementMode(contractVersionId, user.id, body) : this.workbench.confirmSettlementMode(contractVersionId, user.id, body, protocol);
-  }
-
-  @Post(":contractVersionId/checkpoints")
-  @ContractCutoverTombstoneWrite()
-  createCheckpoint(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: CreateDraftCheckpointDto
-  ) {
-    return this.workbench.createCheckpoint(contractVersionId, user.id, body);
-  }
-
-  @Post(":contractVersionId/checkpoints/:checkpointId/restore")
-  @ContractCutoverTombstoneWrite()
-  restoreCheckpoint(
-    @Param("contractVersionId") contractVersionId: string,
-    @Param("checkpointId") checkpointId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.workbench.restoreCheckpoint(contractVersionId, checkpointId, user.id);
   }
 
   @Post(":contractVersionId/type-change-preview")
@@ -124,22 +87,5 @@ export class ContractWorkbenchController {
     @Body() body: TransferContractDraftDto
   ) {
     return this.workbench.transferDraft(contractId, user.id, body);
-  }
-
-  @Post(":contractId/void")
-  void(
-    @Param("contractId") contractId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: VoidDraftDto
-  ) {
-    return this.workbench.voidDraft(contractId, user.id, body);
-  }
-
-  @Post(":contractId/restore")
-  restore(
-    @Param("contractId") contractId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.workbench.restoreDraft(contractId, user.id);
   }
 }

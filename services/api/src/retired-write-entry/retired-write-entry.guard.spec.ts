@@ -2,6 +2,8 @@ import type { ExecutionContext } from "@nestjs/common";
 import { HttpException } from "@nestjs/common";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ContractBillTransitionController } from "../contract-bill/contract-bill-transition.controller";
+import { ContractController } from "../contract/contract.controller";
 import { InvoiceLedgerController } from "../invoice-ledger/invoice-ledger.controller";
 import { OrganizationController } from "../organization/organization.controller";
 import { SettlementController } from "../settlement/settlement.controller";
@@ -87,11 +89,9 @@ describe("POL-19E retired write entry guard", () => {
   });
 
   it.each(["approveSeal", "approveGovernedSeal", "completeGovernedSeal"])(
-    "blocks the independent contract seal entry %s",
+    "permanently removed the independent contract seal entry %s",
     (handler) => {
-      expect(() => new RetiredWriteEntryGuard().canActivate(contextFor({
-        controller: "ContractController", handler
-      }))).toThrow(HttpException);
+      expect(ContractController.prototype).not.toHaveProperty(handler);
     }
   );
 
@@ -152,17 +152,18 @@ describe("POL-19E retired write entry guard", () => {
 
 
 describe("unified approval reminder retirement", () => {
-  it.each(["ContractController", "PaymentController"])("returns 410 for %s.remindApproval", controller => {
+  it("returns 410 for PaymentController.remindApproval", () => {
     const guard = new RetiredWriteEntryGuard();
     try {
-      guard.canActivate(contextFor({ controller, handler: "remindApproval" }));
+      guard.canActivate(contextFor({ controller: "PaymentController", handler: "remindApproval" }));
       throw new Error("expected old reminder to be retired");
     } catch (error) {
       expect(error).toBeInstanceOf(HttpException);
       expect((error as HttpException).getStatus()).toBe(410);
     }
   });
-  it("permanently removed SettlementController.remindApproval", () => {
+  it("permanently removed ContractController.remindApproval and SettlementController.remindApproval", () => {
+    expect(ContractController.prototype).not.toHaveProperty("remindApproval");
     expect(SettlementController.prototype).not.toHaveProperty("remindApproval");
   });
   it("keeps the current unified SMS reminder entry executable", () => {
@@ -197,26 +198,12 @@ describe("issue #457 global invoice write retirement", () => {
 });
 
 describe("issue #459 legacy V1 contract bill transition write retirement", () => {
-  it.each([
-    ["save", "PUT"],
-    ["confirm", "POST"],
-    ["discard", "DELETE"]
-  ] as const)("returns 410 OLD_WRITE_ENTRY_RETIRED for ContractBillTransitionController.%s (%s)", (handler, method) => {
-    const guard = new RetiredWriteEntryGuard();
-    try {
-      guard.canActivate(contextFor({ controller: "ContractBillTransitionController", handler, method }));
-      throw new Error(`expected ContractBillTransitionController.${handler} to be retired`);
-    } catch (error) {
-      expect(error).toBeInstanceOf(HttpException);
-      expect((error as HttpException).getStatus()).toBe(410);
-      expect((error as HttpException).getResponse()).toEqual(
-        expect.objectContaining({
-          statusCode: 410,
-          code: "OLD_WRITE_ENTRY_RETIRED"
-        })
-      );
+  it.each(["save", "confirm", "discard"])(
+    "permanently removed retired write ContractBillTransitionController.%s",
+    (handler) => {
+      expect(ContractBillTransitionController.prototype).not.toHaveProperty(handler);
     }
-  });
+  );
 
   it.each(["list", "options"])("keeps read-only ContractBillTransitionController.%s accessible", (handler) => {
     expect(

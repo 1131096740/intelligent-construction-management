@@ -114,7 +114,7 @@ describe("合同工作台切换：普通 bill 写入永久 tombstone", () => {
       )
     )
   )(
-    "在 $mode 下普通 bill $label 永久返回 410 且不调用业务写入",
+    "在 $mode 下普通 bill $label 永久删除后返回 404 且不调用业务写入",
     async ({ mode, method, path, body, write }) => {
       process.env.CONTRACT_CUTOVER_MODE = mode;
 
@@ -124,11 +124,7 @@ describe("合同工作台切换：普通 bill 写入永久 tombstone", () => {
         body
       });
 
-      expect(response.status).toBe(410);
-      expect(await response.json()).toMatchObject({
-        statusCode: 410,
-        code: "CONTRACT_WORKBENCH_CLIENT_UPGRADE_REQUIRED"
-      });
+      expect(response.status).toBe(404);
       expect(write).not.toHaveBeenCalled();
     }
   );

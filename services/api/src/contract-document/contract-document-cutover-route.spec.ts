@@ -63,17 +63,13 @@ describe("合同工作台切换：#13 磋商与旧审批写接口退役（releas
     ["POST /contract-document-differences/:id/disposition", "/contract-document-differences/diff-1/disposition"],
     ["POST /contract-offline-revisions/:id/retry", "/contract-offline-revisions/rev-1/retry"],
     ["POST /contracts/:id/formal-files/approval", "/contracts/version-1/formal-files/approval"]
-  ])("在 release-b-maintenance 下退役写接口返回 410（%s）", async (_label, path) => {
+  ])("永久删除后退役写接口返回 404（%s）", async (_label, path) => {
     const response = await fetch(`${await app!.getUrl()}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}"
     });
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({
-      statusCode: 410,
-      code: "CONTRACT_WORKBENCH_CLIENT_UPGRADE_REQUIRED"
-    });
+    expect(response.status).toBe(404);
   });
 
   it("读接口在 release-b-maintenance 下保持只读可查", async () => {

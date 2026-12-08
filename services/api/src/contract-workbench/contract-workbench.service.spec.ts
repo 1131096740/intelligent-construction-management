@@ -234,12 +234,14 @@ describe("ContractWorkbenchService", () => {
     try {
       await app.listen(0, "127.0.0.1");
       const response = await fetch(`${await app.getUrl()}/contract-workbench/version-1`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedRevision: 4, draftData: {}, clauses: [], pricingNature: "fixed_total", amountSource: "manual", manualAmountCents: "153", taxFacts: VALID_TAX_FACTS }) });
-      expect(response.status).toBe(409);
-      expect(await response.text()).toContain("精度已升级");
-      for (const [path, body] of [["checkpoints", {}], ["checkpoints/old-point/restore", {}], ["type-change", { expectedRevision: 4, targetBusinessTemplateVersionId: "target", confirmed: true }]] as const) {
-        const old = await fetch(`${await app.getUrl()}/contract-workbench/version-1/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        expect({ path, status: old.status }).toEqual({ path, status: 409 });
+      expect(response.status).toBe(404);
+      for (const [path, body] of [["checkpoints", {}], ["checkpoints/old-point/restore", {}]] as const) {
+        const removed = await fetch(`${await app.getUrl()}/contract-workbench/version-1/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        expect({ path, status: removed.status }).toEqual({ path, status: 404 });
       }
+      const typeChange = await fetch(`${await app.getUrl()}/contract-workbench/version-1/type-change`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedRevision: 4, targetBusinessTemplateVersionId: "target", confirmed: true }) });
+      expect(typeChange.status).toBe(409);
+      expect(await typeChange.text()).toContain("精度已升级");
       expect(tx.contractVersion.updateMany).not.toHaveBeenCalled(); expect(tx.contractBill.createMany).not.toHaveBeenCalled(); expect(audit.record).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });

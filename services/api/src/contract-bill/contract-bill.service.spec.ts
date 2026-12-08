@@ -243,13 +243,14 @@ describe("ContractBillService", () => {
       await app.listen(0, "127.0.0.1");
       for (const [method, path, body] of [
         ["DELETE", "rows/key-0", { expectedBillRevision: 2 }],
-        ["POST", "rows/reorder", { expectedBillRevision: 2, rowKeys: ["key-0"] }],
-        ["POST", "rows/key-0/remainder-cancellation", { reason: "合成核对", expectedBillRevision: 2, expectedDraftRevision: 5, expectedOccupancyToken: occupancyToken }]
+        ["POST", "rows/reorder", { expectedBillRevision: 2, rowKeys: ["key-0"] }]
       ] as const) {
         const response = await fetch(`${await app.getUrl()}/contract-bills/bill-1/${path}`, { method, headers: { "content-type": "application/json", "x-contract-draft-lease": leaseToken }, body: JSON.stringify(body) });
-        expect({ method, path, status: response.status }).toEqual({ method, path, status: 409 });
-        const message = await response.text(); expect(message).toMatch(/核对|精度已升级/u); expect(message).not.toContain("numericProtocol");
+        expect({ method, path, status: response.status }).toEqual({ method, path, status: 404 });
       }
+      const cancellation = await fetch(`${await app.getUrl()}/contract-bills/bill-1/rows/key-0/remainder-cancellation`, { method: "POST", headers: { "content-type": "application/json", "x-contract-draft-lease": leaseToken }, body: JSON.stringify({ reason: "合成核对", expectedBillRevision: 2, expectedDraftRevision: 5, expectedOccupancyToken: occupancyToken }) });
+      expect(cancellation.status).toBe(409);
+      const message = await cancellation.text(); expect(message).toMatch(/核对|精度已升级/u); expect(message).not.toContain("numericProtocol");
       expect(tx.contractVersion.updateMany).not.toHaveBeenCalled(); expect(tx.contractBill.updateMany).not.toHaveBeenCalled();
       expect(tx.contractBillRow.deleteMany).not.toHaveBeenCalled(); expect(tx.contractBillRow.updateMany).not.toHaveBeenCalled();
       expect(lineage.remainderCancellationFacts).not.toHaveBeenCalled(); expect(lineage.assertRowsDeletable).not.toHaveBeenCalled(); expect(audit.record).not.toHaveBeenCalled();

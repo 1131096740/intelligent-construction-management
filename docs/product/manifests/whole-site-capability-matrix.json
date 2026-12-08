@@ -14,24 +14,24 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "09b286e369ab814b4345aa2e4930b965e0e44edc917075a0e8db0040f840b601",
+      "sha256": "15cabf3da1582cc0f3f8661039cd0b97747d9e80e9044e65e67be80f93f27889",
       "status": "ready",
       "summary": {
-        "routeCount": 881
+        "routeCount": 830
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "c635bf80a4827879278f98d4ee038a68dc1c1f409d864f03699d2a0652c0bd53",
+      "sha256": "45ba806467dc044b9d019653924023dfabb4d8c306ef46a0279e9eb783531820",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 767,
-        "transportWrapperCount": 748,
+        "exportedFunctionCount": 729,
+        "transportWrapperCount": 710,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 830,
-        "ticketFollowupCount": 5,
-        "requestEdgeCount": 774,
+        "mainRequestBindingCount": 792,
+        "ticketFollowupCount": 4,
+        "requestEdgeCount": 735,
         "productionConsumerCount": 592,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "6a2eb81e685779c5ec627a71a816a093e87a0f0da3292929f5faa112b2f112f9",
+      "sha256": "78d76572bd9eb445652ca8579c70ceabf348cf68865092ff6bf6bb6be255f079",
       "status": "ready",
       "summary": {
         "registeredActionCount": 394,
@@ -64,20 +64,20 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "19c78a8d47492dc007426ab2dd19f1b737d4b536cf4256c29cad6cb875854fdd",
+      "sha256": "8008ace9bff02708f08e2deb22345e0d063f5406e5d73033a45812d60fda6d53",
       "status": "ready",
       "summary": {
-        "routeCount": 881,
-        "exactRouteCount": 881,
-        "normalizedRouteCount": 881,
-        "classificationOverrideCount": 284,
+        "routeCount": 830,
+        "exactRouteCount": 830,
+        "normalizedRouteCount": 830,
+        "classificationOverrideCount": 233,
         "consumerSurfaceOverrideCount": 108,
-        "classificationOverrideSha256": "c3370b444c4a98015fa6ff83d370f6a6be058c33c81eb05b8db06689980eb5d7",
+        "classificationOverrideSha256": "c5a3191009e2704f9f5941ae55f5d25b04bfff9af37f8639336c5567818e4356",
         "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
         "derivedProductionPageCount": 597,
         "pageRouteCount": 616,
         "externalTakeoverCount": 73,
-        "exitCandidateCount": 86,
+        "exitCandidateCount": 35,
         "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
@@ -86,20 +86,20 @@
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
           "operator_endpoint": 104,
-          "none": 141
+          "none": 90
         },
         "blockerCount": 0
       }
     }
   },
   "summary": {
-    "routeCount": 881,
+    "routeCount": 830,
     "pageRouteCount": 616,
     "externalTakeoverRouteCount": 73,
-    "exitCandidateRouteCount": 86,
+    "exitCandidateRouteCount": 35,
     "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 830,
+    "mainRequestBindingCount": 792,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
@@ -191,46 +191,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "DELETE",
-        "path": "/contract-bills/:billId/rows/:rowKey",
-        "normalizedKey": "DELETE /contract-bills/:param/rows/:param",
-        "controller": "ContractBillController",
-        "handler": "deleteRow",
-        "sourceFile": "services/api/src/contract-bill/contract-bill.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "deleteBillRow",
-          "method": "DELETE",
-          "path": "/contract-bills/:param/rows/:param",
-          "normalizedKey": "DELETE /contract-bills/:param/rows/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -484,33 +444,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "DELETE",
-        "path": "/contract-versions/:toContractVersionId/bill-transitions",
-        "normalizedKey": "DELETE /contract-versions/:param/bill-transitions",
-        "controller": "ContractBillTransitionController",
-        "handler": "discard",
-        "sourceFile": "services/api/src/contract-bill/contract-bill-transition.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -16390,89 +16323,6 @@
     {
       "route": {
         "method": "PATCH",
-        "path": "/contract-bills/:billId/rows/:rowKey",
-        "normalizedKey": "PATCH /contract-bills/:param/rows/:param",
-        "controller": "ContractBillController",
-        "handler": "updateRow",
-        "sourceFile": "services/api/src/contract-bill/contract-bill.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "updateBillRow",
-          "method": "PATCH",
-          "path": "/contract-bills/:param/rows/:param",
-          "normalizedKey": "PATCH /contract-bills/:param/rows/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/contract-business-scenarios/:scenarioId",
-        "normalizedKey": "PATCH /contract-business-scenarios/:param",
-        "controller": "ContractTemplateController",
-        "handler": "updateBusinessScenario",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director",
-          "super_admin"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-          "wrapper": "updateContractBusinessScenario",
-          "method": "PATCH",
-          "path": "/contract-business-scenarios/:param",
-          "normalizedKey": "PATCH /contract-business-scenarios/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-scenario.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
         "path": "/contract-layout-template-versions/:versionId",
         "normalizedKey": "PATCH /contract-layout-template-versions/:param",
         "controller": "ContractTemplateController",
@@ -16608,171 +16458,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/contract-number-rules/:ruleId",
-        "normalizedKey": "PATCH /contract-number-rules/:param",
-        "controller": "ContractNumberRuleController",
-        "handler": "update",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "updateContractNumberRule",
-          "method": "PATCH",
-          "path": "/contract-number-rules/:param",
-          "normalizedKey": "PATCH /contract-number-rules/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/contract-scenario-template-mappings/:mappingId",
-        "normalizedKey": "PATCH /contract-scenario-template-mappings/:param",
-        "controller": "ContractTemplateController",
-        "handler": "updateScenarioTemplateMapping",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director",
-          "super_admin"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-          "wrapper": "updateContractScenarioMapping",
-          "method": "PATCH",
-          "path": "/contract-scenario-template-mappings/:param",
-          "normalizedKey": "PATCH /contract-scenario-template-mappings/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-scenario.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/contract-template-versions/:versionId",
-        "normalizedKey": "PATCH /contract-template-versions/:param",
-        "controller": "ContractTemplateController",
-        "handler": "updateDraftVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "updateContractTemplateVersion",
-          "method": "PATCH",
-          "path": "/contract-template-versions/:param",
-          "normalizedKey": "PATCH /contract-template-versions/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PATCH",
-        "path": "/contract-workbench/:contractVersionId",
-        "normalizedKey": "PATCH /contract-workbench/:param",
-        "controller": "ContractWorkbenchController",
-        "handler": "save",
-        "sourceFile": "services/api/src/contract-workbench/contract-workbench.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "saveContractDraft",
-          "method": "PATCH",
-          "path": "/contract-workbench/:param",
-          "normalizedKey": "PATCH /contract-workbench/:param",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -22549,60 +22234,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-bill-imports/:importId/apply",
-        "normalizedKey": "POST /contract-bill-imports/:param/apply",
-        "controller": "ContractBillExcelController",
-        "handler": "applyImport",
-        "sourceFile": "services/api/src/contract-bill/contract-bill-excel.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-bills/:billId/excel-imports",
-        "normalizedKey": "POST /contract-bills/:param/excel-imports",
-        "controller": "ContractBillExcelController",
-        "handler": "previewImport",
-        "sourceFile": "services/api/src/contract-bill/contract-bill-excel.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contract-bills/:billId/rows/:rowKey/remainder-cancellation",
         "normalizedKey": "POST /contract-bills/:param/rows/:param/remainder-cancellation",
         "controller": "ContractBillController",
@@ -22632,212 +22263,6 @@
           "productionConsumers": [],
           "testConsumers": [
             "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-bills/:billId/rows",
-        "normalizedKey": "POST /contract-bills/:param/rows",
-        "controller": "ContractBillController",
-        "handler": "addRow",
-        "sourceFile": "services/api/src/contract-bill/contract-bill.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "addBillRow",
-          "method": "POST",
-          "path": "/contract-bills/:param/rows",
-          "normalizedKey": "POST /contract-bills/:param/rows",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-bills/:billId/rows/reorder",
-        "normalizedKey": "POST /contract-bills/:param/rows/reorder",
-        "controller": "ContractBillController",
-        "handler": "reorderRows",
-        "sourceFile": "services/api/src/contract-bill/contract-bill.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "reorderBillRows",
-          "method": "POST",
-          "path": "/contract-bills/:param/rows/reorder",
-          "normalizedKey": "POST /contract-bills/:param/rows/reorder",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-business-scenarios/:scenarioId/template-mappings",
-        "normalizedKey": "POST /contract-business-scenarios/:param/template-mappings",
-        "controller": "ContractTemplateController",
-        "handler": "createScenarioTemplateMapping",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director",
-          "super_admin"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-          "wrapper": "createContractScenarioMapping",
-          "method": "POST",
-          "path": "/contract-business-scenarios/:param/template-mappings",
-          "normalizedKey": "POST /contract-business-scenarios/:param/template-mappings",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-scenario.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-business-scenarios",
-        "normalizedKey": "POST /contract-business-scenarios",
-        "controller": "ContractTemplateController",
-        "handler": "createBusinessScenario",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director",
-          "super_admin"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-          "wrapper": "createContractBusinessScenario",
-          "method": "POST",
-          "path": "/contract-business-scenarios",
-          "normalizedKey": "POST /contract-business-scenarios",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-scenario.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-document-differences/:differenceId/disposition",
-        "normalizedKey": "POST /contract-document-differences/:param/disposition",
-        "controller": "ContractDocumentController",
-        "handler": "disposeDifference",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "disposeContractDocumentDifference",
-          "method": "POST",
-          "path": "/contract-document-differences/:param/disposition",
-          "normalizedKey": "POST /contract-document-differences/:param/disposition",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
           ]
         }
       ],
@@ -24095,48 +23520,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-layout-template-versions/:versionId/discard",
-        "normalizedKey": "POST /contract-layout-template-versions/:param/discard",
-        "controller": "ContractTemplateController",
-        "handler": "discardLayout",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "discardLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/discard",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/discard",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contract-layout-template-versions/:versionId/inspection",
         "normalizedKey": "POST /contract-layout-template-versions/:param/inspection",
         "controller": "ContractTemplateController",
@@ -24345,48 +23728,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-layout-template-versions/:versionId/revoke",
-        "normalizedKey": "POST /contract-layout-template-versions/:param/revoke",
-        "controller": "ContractTemplateController",
-        "handler": "revokeLayout",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "revokeLayoutTemplateVersion",
-          "method": "POST",
-          "path": "/contract-layout-template-versions/:param/revoke",
-          "normalizedKey": "POST /contract-layout-template-versions/:param/revoke",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -24668,206 +24009,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-negotiation-rounds/:roundId/close",
-        "normalizedKey": "POST /contract-negotiation-rounds/:param/close",
-        "controller": "ContractDocumentController",
-        "handler": "closeNegotiationRound",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "closeContractNegotiationRound",
-          "method": "POST",
-          "path": "/contract-negotiation-rounds/:param/close",
-          "normalizedKey": "POST /contract-negotiation-rounds/:param/close",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-number-rules/:ruleId/stop",
-        "normalizedKey": "POST /contract-number-rules/:param/stop",
-        "controller": "ContractNumberRuleController",
-        "handler": "stop",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "stopContractNumberRule",
-          "method": "POST",
-          "path": "/contract-number-rules/:param/stop",
-          "normalizedKey": "POST /contract-number-rules/:param/stop",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-number-rules",
-        "normalizedKey": "POST /contract-number-rules",
-        "controller": "ContractNumberRuleController",
-        "handler": "create",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "createContractNumberRule",
-          "method": "POST",
-          "path": "/contract-number-rules",
-          "normalizedKey": "POST /contract-number-rules",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-offline-revisions/:revisionId/preview-download-ticket",
-        "normalizedKey": "POST /contract-offline-revisions/:param/preview-download-ticket",
-        "controller": "ContractDocumentController",
-        "handler": "createOfflineRevisionPreviewDownloadTicket",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "openContractRevisionPreview",
-          "method": "POST",
-          "path": "/contract-offline-revisions/:param/preview-download-ticket",
-          "normalizedKey": "POST /contract-offline-revisions/:param/preview-download-ticket",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-offline-revisions/:revisionId/retry",
-        "normalizedKey": "POST /contract-offline-revisions/:param/retry",
-        "controller": "ContractDocumentController",
-        "handler": "retryOfflineRevision",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "retryContractOfflineRevision",
-          "method": "POST",
-          "path": "/contract-offline-revisions/:param/retry",
-          "normalizedKey": "POST /contract-offline-revisions/:param/retry",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -25812,407 +24953,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-template-versions/:versionId/clone",
-        "normalizedKey": "POST /contract-template-versions/:param/clone",
-        "controller": "ContractTemplateController",
-        "handler": "cloneVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "cloneContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/clone",
-          "normalizedKey": "POST /contract-template-versions/:param/clone",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-template-versions/:versionId/discard",
-        "normalizedKey": "POST /contract-template-versions/:param/discard",
-        "controller": "ContractTemplateController",
-        "handler": "discardVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "discardContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/discard",
-          "normalizedKey": "POST /contract-template-versions/:param/discard",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-template-versions/:versionId/publication",
-        "normalizedKey": "POST /contract-template-versions/:param/publication",
-        "controller": "ContractTemplateController",
-        "handler": "publishVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "publishContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/publication",
-          "normalizedKey": "POST /contract-template-versions/:param/publication",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-template-versions/:versionId/revoke",
-        "normalizedKey": "POST /contract-template-versions/:param/revoke",
-        "controller": "ContractTemplateController",
-        "handler": "revokeVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "revokeContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/revoke",
-          "normalizedKey": "POST /contract-template-versions/:param/revoke",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-template-versions/:versionId/stop",
-        "normalizedKey": "POST /contract-template-versions/:param/stop",
-        "controller": "ContractTemplateController",
-        "handler": "stopVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "stopContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/stop",
-          "normalizedKey": "POST /contract-template-versions/:param/stop",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-template-versions/:versionId/submission",
-        "normalizedKey": "POST /contract-template-versions/:param/submission",
-        "controller": "ContractTemplateController",
-        "handler": "submitVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "submitContractTemplateVersion",
-          "method": "POST",
-          "path": "/contract-template-versions/:param/submission",
-          "normalizedKey": "POST /contract-template-versions/:param/submission",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-templates",
-        "normalizedKey": "POST /contract-templates",
-        "controller": "ContractTemplateController",
-        "handler": "createTemplate",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "createContractTemplate",
-          "method": "POST",
-          "path": "/contract-templates",
-          "normalizedKey": "POST /contract-templates",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
-        "normalizedKey": "POST /contract-versions/:param/bill-transitions/confirm",
-        "controller": "ContractBillTransitionController",
-        "handler": "confirm",
-        "sourceFile": "services/api/src/contract-bill/contract-bill-transition.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-workbench/:contractVersionId/checkpoints/:checkpointId/restore",
-        "normalizedKey": "POST /contract-workbench/:param/checkpoints/:param/restore",
-        "controller": "ContractWorkbenchController",
-        "handler": "restoreCheckpoint",
-        "sourceFile": "services/api/src/contract-workbench/contract-workbench.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "restoreDraftCheckpoint",
-          "method": "POST",
-          "path": "/contract-workbench/:param/checkpoints/:param/restore",
-          "normalizedKey": "POST /contract-workbench/:param/checkpoints/:param/restore",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-workbench/:contractVersionId/checkpoints",
-        "normalizedKey": "POST /contract-workbench/:param/checkpoints",
-        "controller": "ContractWorkbenchController",
-        "handler": "createCheckpoint",
-        "sourceFile": "services/api/src/contract-workbench/contract-workbench.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "createDraftCheckpoint",
-          "method": "POST",
-          "path": "/contract-workbench/:param/checkpoints",
-          "normalizedKey": "POST /contract-workbench/:param/checkpoints",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contract-workbench/:contractVersionId/documents",
         "normalizedKey": "POST /contract-workbench/:param/documents",
         "controller": "ContractDocumentController",
@@ -26253,86 +24993,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-workbench/:contractVersionId/negotiation-rounds",
-        "normalizedKey": "POST /contract-workbench/:param/negotiation-rounds",
-        "controller": "ContractDocumentController",
-        "handler": "openNegotiationRound",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "openContractNegotiationRound",
-          "method": "POST",
-          "path": "/contract-workbench/:param/negotiation-rounds",
-          "normalizedKey": "POST /contract-workbench/:param/negotiation-rounds",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-workbench/:contractVersionId/offline-revisions",
-        "normalizedKey": "POST /contract-workbench/:param/offline-revisions",
-        "controller": "ContractDocumentController",
-        "handler": "uploadOfflineRevision",
-        "sourceFile": "services/api/src/contract-document/contract-document.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
-          "wrapper": "uploadContractNegotiationRevision",
-          "method": "POST",
-          "path": "/contract-workbench/:param/offline-revisions",
-          "normalizedKey": "POST /contract-workbench/:param/offline-revisions",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-negotiation.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contract-workbench/:contractVersionId/parties",
         "normalizedKey": "POST /contract-workbench/:param/parties",
         "controller": "BusinessPartyController",
@@ -26348,33 +25008,6 @@
         "contractCutoverSurface": true,
         "contractCutoverLegacyWrite": false,
         "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contract-workbench/:contractId/restore",
-        "normalizedKey": "POST /contract-workbench/:param/restore",
-        "controller": "ContractWorkbenchController",
-        "handler": "restore",
-        "sourceFile": "services/api/src/contract-workbench/contract-workbench.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
       },
       "usage": "exit_candidate",
       "consumerSurface": "none",
@@ -26547,46 +25180,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contract-workbench/:contractId/void",
-        "normalizedKey": "POST /contract-workbench/:param/void",
-        "controller": "ContractWorkbenchController",
-        "handler": "void",
-        "sourceFile": "services/api/src/contract-workbench/contract-workbench.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "voidContractDraft",
-          "method": "POST",
-          "path": "/contract-workbench/:param/void",
-          "normalizedKey": "POST /contract-workbench/:param/void",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contracts/:contractVersionId/abandonment",
         "normalizedKey": "POST /contracts/:param/abandonment",
         "controller": "ContractController",
@@ -26732,73 +25325,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/approval-reminder",
-        "normalizedKey": "POST /contracts/:param/approval-reminder",
-        "controller": "ContractController",
-        "handler": "remindApproval",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "remindContractApproval",
-          "method": "POST",
-          "path": "/contracts/:param/approval-reminder",
-          "normalizedKey": "POST /contracts/:param/approval-reminder",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/approval-submission",
-        "normalizedKey": "POST /contracts/:param/approval-submission",
-        "controller": "ContractController",
-        "handler": "submitApproval",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.submit",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -27215,73 +25741,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contracts/:contractVersionId/change-drafts",
-        "normalizedKey": "POST /contracts/:param/change-drafts",
-        "controller": "ContractController",
-        "handler": "createChangeDraft",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/copies",
-        "normalizedKey": "POST /contracts/:param/copies",
-        "controller": "ContractController",
-        "handler": "copyAbandonedDraft",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "copyAbandonedContractDraft",
-          "method": "POST",
-          "path": "/contracts/:param/copies",
-          "normalizedKey": "POST /contracts/:param/copies",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/core-flow-read.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contracts/:contractVersionId/duty-sms/retry",
         "normalizedKey": "POST /contracts/:param/duty-sms/retry",
         "controller": "ContractController",
@@ -27345,46 +25804,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/formal-files/approval",
-        "normalizedKey": "POST /contracts/:param/formal-files/approval",
-        "controller": "ContractController",
-        "handler": "uploadFormalApprovalFile",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.submit",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": true,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "uploadContractFormalApprovalFile",
-          "method": "POST",
-          "path": "/contracts/:param/formal-files/approval",
-          "normalizedKey": "POST /contracts/:param/formal-files/approval",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -27760,33 +26179,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/contracts/:contractVersionId/seal-approval",
-        "normalizedKey": "POST /contracts/:param/seal-approval",
-        "controller": "ContractController",
-        "handler": "approveSeal",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.seal",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/contracts/:contractVersionId/seal-confirmation",
         "normalizedKey": "POST /contracts/:param/seal-confirmation",
         "controller": "ContractController",
@@ -27875,60 +26267,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/seal/approve",
-        "normalizedKey": "POST /contracts/:param/seal/approve",
-        "controller": "ContractController",
-        "handler": "approveGovernedSeal",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.seal",
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/contracts/:contractVersionId/seal/complete",
-        "normalizedKey": "POST /contracts/:param/seal/complete",
-        "controller": "ContractController",
-        "handler": "completeGovernedSeal",
-        "sourceFile": "services/api/src/contract/contract.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {
@@ -39966,33 +38304,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/projects/:projectId/contract-takeovers/:takeoverId/confirmation",
-        "normalizedKey": "POST /projects/:param/contract-takeovers/:param/confirmation",
-        "controller": "ContractTakeoverController",
-        "handler": "confirm",
-        "sourceFile": "services/api/src/contract-takeover/contract-takeover.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.archive.confirm",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/projects/:projectId/contract-takeovers/:takeoverId/contract-side/confirmation-withdrawal",
         "normalizedKey": "POST /projects/:param/contract-takeovers/:param/contract-side/confirmation-withdrawal",
         "controller": "ContractTakeoverController",
@@ -48879,174 +47190,6 @@
     {
       "route": {
         "method": "POST",
-        "path": "/standard-clause-versions/:versionId/discard",
-        "normalizedKey": "POST /standard-clause-versions/:param/discard",
-        "controller": "ContractTemplateController",
-        "handler": "discardClauseVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "discardStandardClauseVersion",
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/discard",
-          "normalizedKey": "POST /standard-clause-versions/:param/discard",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/standard-clause-versions/:versionId/publication",
-        "normalizedKey": "POST /standard-clause-versions/:param/publication",
-        "controller": "ContractTemplateController",
-        "handler": "publishClauseVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "publishStandardClauseVersion",
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/publication",
-          "normalizedKey": "POST /standard-clause-versions/:param/publication",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/standard-clause-versions/:versionId/submission",
-        "normalizedKey": "POST /standard-clause-versions/:param/submission",
-        "controller": "ContractTemplateController",
-        "handler": "submitClauseVersion",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "submitStandardClauseVersion",
-          "method": "POST",
-          "path": "/standard-clause-versions/:param/submission",
-          "normalizedKey": "POST /standard-clause-versions/:param/submission",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
-        "path": "/standard-clauses",
-        "normalizedKey": "POST /standard-clauses",
-        "controller": "ContractTemplateController",
-        "handler": "createClause",
-        "sourceFile": "services/api/src/contract-template/contract-template.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "positions",
-        "isPublic": false,
-        "requiredPositions": [
-          "contract_director"
-        ],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": false,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [
-        {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "createStandardClause",
-          "method": "POST",
-          "path": "/standard-clauses",
-          "normalizedKey": "POST /standard-clauses",
-          "bodyKind": "json",
-          "productionConsumers": [],
-          "testConsumers": [
-            "apps/web-admin/src/api/contract-workbench.api.test.ts"
-          ]
-        }
-      ],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "POST",
         "path": "/upward-contract-amount-revisions/:id/decision",
         "normalizedKey": "POST /upward-contract-amount-revisions/:param/decision",
         "controller": "UpwardContractAmountController",
@@ -49503,33 +47646,6 @@
     {
       "route": {
         "method": "PUT",
-        "path": "/contract-bills/:billId/rows",
-        "normalizedKey": "PUT /contract-bills/:param/rows",
-        "controller": "ContractBillController",
-        "handler": "replaceRows",
-        "sourceFile": "services/api/src/contract-bill/contract-bill.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "authenticated_only",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": null,
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": true
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PUT",
         "path": "/contract-drafts/:contractVersionId",
         "normalizedKey": "PUT /contract-drafts/:param",
         "controller": "ContractDraftController",
@@ -49832,33 +47948,6 @@
         }
       ],
       "mutationCoverage": "covered",
-      "blockerCodes": []
-    },
-    {
-      "route": {
-        "method": "PUT",
-        "path": "/contract-versions/:toContractVersionId/bill-transitions",
-        "normalizedKey": "PUT /contract-versions/:param/bill-transitions",
-        "controller": "ContractBillTransitionController",
-        "handler": "save",
-        "sourceFile": "services/api/src/contract-bill/contract-bill-transition.controller.ts",
-        "authorizationScope": "guard_metadata_only",
-        "authentication": "authenticated",
-        "guardAuthorization": "project_action",
-        "isPublic": false,
-        "requiredPositions": [],
-        "requiredProjectAction": "contract.create",
-        "authorizationCombination": null,
-        "contractCutoverSurface": true,
-        "contractCutoverLegacyWrite": false,
-        "contractCutoverTombstoneWrite": false
-      },
-      "usage": "exit_candidate",
-      "consumerSurface": "none",
-      "wrapperRequests": [],
-      "authTransports": [],
-      "actions": [],
-      "mutationCoverage": "not_applicable",
       "blockerCodes": []
     },
     {

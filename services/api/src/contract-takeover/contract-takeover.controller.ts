@@ -18,10 +18,7 @@ import {
   canPerform,
   type BusinessAction
 } from "@jiangkong/shared-domain";
-import {
-  ContractCutoverSurface,
-  ContractCutoverTombstoneWrite
-} from "../contract-cutover/contract-cutover.decorators";
+import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -47,7 +44,6 @@ import {
   AttachContractTakeoverEvidenceDto,
   AttachHistoricalPaymentVoucherDto
 } from "./dto/attach-contract-takeover-evidence.dto";
-import { ConfirmContractTakeoverDto } from "./dto/confirm-contract-takeover.dto";
 import { ConfirmContractChangeBaselineDto } from "./dto/confirm-contract-change-baseline.dto";
 import {
   ApplyContractTakeoverExcelDto,
@@ -706,18 +702,6 @@ export class ContractTakeoverController {
     @CurrentUser() user: AuthenticatedUser
   ) {
     return this.takeovers.submitReview(projectId, takeoverId, user.id);
-  }
-
-  @Post(":takeoverId/confirmation")
-  @ContractCutoverTombstoneWrite()
-  @RequireProjectRole("contract.archive.confirm")
-  confirm(
-    @Param("projectId") projectId: string,
-    @Param("takeoverId") takeoverId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ConfirmContractTakeoverDto
-  ) {
-    return this.takeovers.confirm(projectId, takeoverId, user.id, body);
   }
 
   @Post(":takeoverId/supplement-return")

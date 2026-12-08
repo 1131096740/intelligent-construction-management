@@ -441,23 +441,23 @@ if (enabled) {
     expect(await prisma.approvalInstance.count({ where: { businessType: "contract_version", businessId: draft.version.id } })).toBe(0);
     for (const retired of ["seal-approval", "seal/approve", "seal/complete"]) {
       await expect(request("POST", `/contracts/${draft.version.id}/${retired}`, {}))
-        .rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+        .rejects.toThrow(/404/u);
     }
     expect(await prisma.contractSealTask.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
     if (entryMode !== "aggregate") {
       const ownerToken = token;
       await expect(request("POST", `/contracts/${draft.version.id}/approval-submission`, {}))
-        .rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+        .rejects.toThrow(/404/u);
       const otherSubmitter = identities.get(roleUsers.get("contract_director")!)!;
       token = (await request<{ tokens: { accessToken: string } }>("POST", "/auth/login", otherSubmitter)).tokens.accessToken;
       try {
         await expect(request("POST", `/contracts/${draft.version.id}/approval-submission`, {}))
-          .rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+          .rejects.toThrow(/404/u);
       } finally {
         token = ownerToken;
       }
       if (entryMode === "legacy-ownerless") {
-        // Synthetic historical ownerless draft proves that the tombstone is
+        // Synthetic historical ownerless draft proves that permanent route removal is
         // independent from former owner exceptions and business authorization.
         await prisma.contract.update({ where: { id: draft.contract.id }, data: { ownerUserId: null } });
         const outsiderPhone = `114${Date.now()}`;
@@ -472,7 +472,7 @@ if (enabled) {
         })).tokens.accessToken;
         try {
           await expect(request("POST", `/contracts/${draft.version.id}/approval-submission`, {}))
-            .rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+            .rejects.toThrow(/404/u);
         } finally {
           token = authorizedToken;
         }
@@ -911,7 +911,7 @@ if (enabled) {
           ["approval-transfer", { toUserId: applicant }],
           ["approval-delegation", { toUserId: applicant }]
         ] as const) {
-          await expect(request("POST", `${path}/${action}`, body)).rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+          await expect(request("POST", `${path}/${action}`, body)).rejects.toThrow(/404/u);
         }
         const approvalProgressPath = `/approval-progress/${round.id}`;
         expect(await request("GET", approvalProgressPath)).toMatchObject({
@@ -921,7 +921,7 @@ if (enabled) {
         await expect(request("POST", path + "/approval-withdrawal", {
           expectedSettlementUpdatedAt: historical.updatedAt.toISOString(), expectedApprovalInstanceId: round.id,
           expectedNodeIndex: 0, expectedApprovalUpdatedAt: round.updatedAt.toISOString()
-        })).rejects.toThrow(/410.*OLD_WRITE_ENTRY_RETIRED/u);
+        })).rejects.toThrow(/404/u);
         const progress = await request<{ reminderToken: string }>("GET", approvalProgressPath);
         await expect(request("POST", approvalProgressPath + "/remind", {
           requestId: randomUUID(), reminderToken: progress.reminderToken

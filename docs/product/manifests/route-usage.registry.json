@@ -3,15 +3,15 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 881,
-    "classificationOverrideCount": 284,
+    "routeCount": 830,
+    "classificationOverrideCount": 233,
     "derivedProductionPageCount": 597,
-    "classificationOverrideSha256": "c3370b444c4a98015fa6ff83d370f6a6be058c33c81eb05b8db06689980eb5d7",
+    "classificationOverrideSha256": "c5a3191009e2704f9f5941ae55f5d25b04bfff9af37f8639336c5567818e4356",
     "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
     "usageCounts": {
       "page": 616,
       "external_takeover": 73,
-      "exit_candidate": 86,
+      "exit_candidate": 35,
       "internal_task": 106,
       "unclassified": 0
     },
@@ -21,7 +21,7 @@
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 104,
-      "none": 141
+      "none": 90
     }
   },
   "overrides": [
@@ -66,12 +66,6 @@
       "path": "/approval-delegations/:delegationId",
       "usage": "page",
       "reason": "task05_exact_duty_delegation_active_page_with_fresh_server_capability_and_transactional_authorization"
-    },
-    {
-      "method": "DELETE",
-      "path": "/contract-bills/:billId/rows/:rowKey",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
     },
     {
       "method": "DELETE",
@@ -237,42 +231,6 @@
     },
     {
       "method": "PATCH",
-      "path": "/contract-bills/:billId/rows/:rowKey",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-business-scenarios/:scenarioId",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-number-rules/:ruleId",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-scenario-template-mappings/:mappingId",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-template-versions/:versionId",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
-      "path": "/contract-workbench/:contractVersionId",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
       "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
       "usage": "exit_candidate",
       "reason": "superseded_contract_draft_aggregate_party_write_candidate_only_no_deletion_authorization"
@@ -345,189 +303,9 @@
     },
     {
       "method": "POST",
-      "path": "/contract-bill-imports/:importId/apply",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_bill_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/excel-imports",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_bill_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/rows",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-bills/:billId/rows/reorder",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-business-scenarios",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-business-scenarios/:scenarioId/template-mappings",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-document-differences/:differenceId/disposition",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-layout-template-versions/:versionId/discard",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-layout-template-versions/:versionId/revoke",
-      "usage": "exit_candidate",
-      "reason": "replaced_revoke_route_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-negotiation-rounds/:roundId/close",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-number-rules",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-number-rules/:ruleId/stop",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-offline-revisions/:revisionId/preview-download-ticket",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-offline-revisions/:revisionId/retry",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/clone",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/discard",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/publication",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/revoke",
-      "usage": "exit_candidate",
-      "reason": "replaced_revoke_route_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/stop",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-template-versions/:versionId/submission",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-templates",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractId/restore",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractId/void",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/checkpoints",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/checkpoints/:checkpointId/restore",
-      "usage": "exit_candidate",
-      "reason": "contract_workbench_task_12_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/negotiation-rounds",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/offline-revisions",
-      "usage": "exit_candidate",
-      "reason": "issue_13_contract_negotiation_retired_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/contract-workbench/:contractVersionId/parties",
       "usage": "exit_candidate",
       "reason": "superseded_contract_draft_aggregate_party_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/approval-submission",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_submission_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/copies",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_03_p1_04_readonly_isolation_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/formal-files/approval",
-      "usage": "exit_candidate",
-      "reason": "issue_13_legacy_approval_upload_retired_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -690,12 +468,6 @@
       "path": "/projects/:projectId/contract-takeovers/:takeoverId/company-entity-corrections/:correctionId/review",
       "usage": "external_takeover",
       "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/contract-takeovers/:takeoverId/confirmation",
-      "usage": "exit_candidate",
-      "reason": "issue_60_old_takeover_confirmation_tombstone_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -903,39 +675,9 @@
     },
     {
       "method": "POST",
-      "path": "/standard-clause-versions/:versionId/discard",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clause-versions/:versionId/publication",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clause-versions/:versionId/submission",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/standard-clauses",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_02_template_governance_readonly_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/vat-rate-options",
       "usage": "exit_candidate",
       "reason": "legacy_spot_procurement_vat_rate_dictionary_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-bills/:billId/rows",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_bill_write_candidate_only_no_deletion_authorization"
     },
     {
       "method": "PUT",
@@ -1179,12 +921,6 @@
     },
     {
       "method": "POST",
-      "path": "/contracts/:contractVersionId/approval-reminder",
-      "usage": "exit_candidate",
-      "reason": "unified_approval_progress_sms_ui_replaces_legacy_reminder_http_410_retired_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/payments/:paymentId/approval-reminder",
       "usage": "exit_candidate",
       "reason": "unified_approval_progress_sms_ui_replaces_legacy_reminder_http_410_retired_no_deletion_authorization"
@@ -1224,12 +960,6 @@
       "path": "/projects/:projectId/signed-contract-settlements/:id/attachments/:fileId/download",
       "usage": "page",
       "reason": "signed_settlement_attachment_ticket_followup_delivery_consumed_by_web_payment_basis_and_signed_registration"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/change-drafts",
-      "usage": "exit_candidate",
-      "reason": "issue_425_old_change_draft_write_returns_410_current_acceptance_uses_signed_supplement"
     },
     {
       "method": "GET",
@@ -1479,24 +1209,6 @@
     },
     {
       "method": "POST",
-      "path": "/contracts/:contractVersionId/seal-approval",
-      "usage": "exit_candidate",
-      "reason": "issue_425_independent_contract_seal_write_closed_use_parallel_approval_seal_confirmation"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/seal/approve",
-      "usage": "exit_candidate",
-      "reason": "issue_425_independent_contract_seal_write_closed_use_parallel_approval_seal_confirmation"
-    },
-    {
-      "method": "POST",
-      "path": "/contracts/:contractVersionId/seal/complete",
-      "usage": "exit_candidate",
-      "reason": "issue_425_independent_contract_seal_write_closed_use_parallel_approval_seal_confirmation"
-    },
-    {
-      "method": "POST",
       "path": "/contracts/:contractVersionId/readiness",
       "usage": "internal_task",
       "reason": "issue_425_legacy_contract_readiness_retained_for_controlled_diagnostics"
@@ -1506,12 +1218,6 @@
       "path": "/contract-drafts/:contractVersionId/edit-lease",
       "usage": "internal_task",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
-    },
-    {
-      "method": "DELETE",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "usage": "exit_candidate",
-      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
     },
     {
       "method": "GET",
@@ -1635,12 +1341,6 @@
     },
     {
       "method": "POST",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions/confirm",
-      "usage": "exit_candidate",
-      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
-    },
-    {
-      "method": "POST",
       "path": "/contract-workbench/:contractId/transfer",
       "usage": "internal_task",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
@@ -1698,12 +1398,6 @@
       "path": "/contract-drafts/:contractVersionId",
       "usage": "internal_task",
       "reason": "legacy_contract_workbench_route_retained_after_three_step_web_cutover"
-    },
-    {
-      "method": "PUT",
-      "path": "/contract-versions/:toContractVersionId/bill-transitions",
-      "usage": "exit_candidate",
-      "reason": "issue_459_legacy_v1_contract_bill_transition_write_retired_reads_preserved"
     },
     {
       "method": "POST",

@@ -13,7 +13,6 @@ import { ContractDraftController } from "../contract-workbench/contract-draft.co
 import { ContractWorkbenchController } from "../contract-workbench/contract-workbench.controller";
 import {
   CONTRACT_CUTOVER_SURFACE_KEY,
-  CONTRACT_CUTOVER_TOMBSTONE_WRITE_KEY,
   ContractCutoverLegacyWrite,
   ContractCutoverSurface
 } from "./contract-cutover.decorators";
@@ -185,30 +184,17 @@ describe("ContractCutoverGuard", () => {
         true
       );
     }
-    expect(
-      Reflect.getMetadata(
-        CONTRACT_CUTOVER_TOMBSTONE_WRITE_KEY,
-        ContractWorkbenchController.prototype.save
-      )
-    ).toBe(true);
-    expect(
-      Reflect.getMetadata(
-        CONTRACT_CUTOVER_TOMBSTONE_WRITE_KEY,
-        ContractTakeoverController.prototype.confirm
-      )
-    ).toBe(true);
+    expect(ContractWorkbenchController.prototype).not.toHaveProperty("save");
+    expect(ContractTakeoverController.prototype).not.toHaveProperty("confirm");
   });
 
-  it("marks draft mutations outside the aggregate controllers without blocking read-only tickets", () => {
+  it("marks retained draft mutations outside the aggregate controllers as cutover surfaces", () => {
     for (const [controller, methods] of [
       [
         ContractController,
         [
           "create",
-          "createChangeDraft",
-          "copyAbandonedDraft",
           "abandonDraft",
-          "submitApproval",
           "setAuthorization"
         ]
       ],
@@ -224,11 +210,6 @@ describe("ContractCutoverGuard", () => {
         ContractDocumentController,
         [
           "queue",
-          "uploadOfflineRevision",
-          "openNegotiationRound",
-          "closeNegotiationRound",
-          "disposeDifference",
-          "retryOfflineRevision",
           "retry"
         ]
       ]
@@ -242,11 +223,8 @@ describe("ContractCutoverGuard", () => {
         ).toBe(true);
       }
     }
-    expect(
-      Reflect.getMetadata(
-        CONTRACT_CUTOVER_SURFACE_KEY,
-        ContractDocumentController.prototype.createOfflineRevisionPreviewDownloadTicket
-      )
-    ).toBeUndefined();
+    expect(ContractDocumentController.prototype).not.toHaveProperty(
+      "createOfflineRevisionPreviewDownloadTicket"
+    );
   });
 });

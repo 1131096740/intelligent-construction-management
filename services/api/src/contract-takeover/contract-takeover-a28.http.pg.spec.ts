@@ -560,7 +560,7 @@ describe("A28 历史合同接管真实 HTTP 与 PostgreSQL 16", () => {
     }
 
     const retired = await request("contract_staff", `/projects/${projectId}/settlement-drafts`, "POST", {});
-    expect(retired).toMatchObject({ status: 410, body: { code: "OLD_WRITE_ENTRY_RETIRED" } });
+    expect(retired.status).toBe(404);
 
     signedQualification ??= await openSignedSettlementQualification(prisma, process.env.DATABASE_URL!, { historicalPaymentBasis: true });
     openingCheckpoint("SIGNED_APPLICATION_READY");
