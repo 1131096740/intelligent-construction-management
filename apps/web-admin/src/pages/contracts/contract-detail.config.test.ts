@@ -66,6 +66,10 @@ describe("contract detail page configuration", () => {
     expect(source).toContain("ownerContractRisk");
     expect(source).toContain("ownerContractRiskConfirmed");
     expect(source).toContain("<t-checkbox");
+    expect(source).toContain("canInitiateContractPayment");
+    expect(source).toContain("openPaymentWorkbench");
+    expect(source).toContain('path: "/付款工作台"');
+    expect(source).toContain("发起付款");
   });
 
   it("organizes contract facts by task instead of an infinite card stack", () => {

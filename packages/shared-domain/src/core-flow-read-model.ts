@@ -313,6 +313,9 @@ export interface ContractDetailReadModel {
     snapshot: import("./business-entry-definition").BusinessEntryFrozenSnapshot;
   }>;
   id: string;
+  contractId?: string;
+  projectId?: string;
+  canCreatePayment?: boolean;
   contractVersionId: string;
   title: string;
   meta: DetailMetaItem[];

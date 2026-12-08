@@ -4083,6 +4083,7 @@ export type ContractLifecycleLedgerRow = ContractLedgerListReadModel["rows"][num
   lifecycleUpdatedAt?: string;
   abandonedAt?: string | null;
   abandonReason?: string | null;
+  canCreatePayment?: boolean;
   copyAvailable?: boolean;
 };
 

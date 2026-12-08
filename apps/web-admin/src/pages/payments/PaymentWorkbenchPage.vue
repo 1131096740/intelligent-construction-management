@@ -330,6 +330,7 @@ import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   buildPaymentCreatePayload,
   findContractOption,
+  findPreselectedPaymentContract,
   findSettlementOption,
   toContractSelectOptions,
   toSettlementSelectOptions
@@ -353,6 +354,9 @@ const projects = ref<ProjectOptionReadModel[]>([]);
 const contracts = ref<ContractBusinessOptionReadModel[]>([]);
 const loadingProjects = ref(false);
 const loadingContracts = ref(false);
+const pendingPreselectContract = ref(
+  typeof route.query.contract === "string" ? route.query.contract.trim() : ""
+);
 const contractPaymentPreview = ref<Awaited<ReturnType<typeof fetchContractPaymentApplication>> | null>(null);
 const paymentEntryDefinition = ref<Awaited<ReturnType<typeof fetchPaymentCreateCapability>>["businessEntry"]>();
 const previewContractVersionId = ref("");
@@ -724,9 +728,14 @@ function clearContractSelectionState() {
   createForm.paymentMatter = "";
   createForm.amountCalculationExplanation = "";
   createForm.settlementOptionValue = "";
+  const hasPayableLegacySettlement = Boolean(
+    selectedContract.value?.settlements.some((settlement) => settlement.canCreatePayment)
+  );
   createForm.sourceType = contractPaymentRoute.value === "generic_direct"
     ? "contract_due"
-    : "settlement";
+    : contractPaymentRoute.value === "settlement_required" && !hasPayableLegacySettlement
+      ? "signed_settlement"
+      : "settlement";
   void loadSignedSettlementBasis();
 }
 
@@ -782,6 +791,11 @@ async function loadProjects() {
     const matchedProject = projects.value.find((project) =>
       [project.id, project.code, project.name].includes(requestedProject)
     );
+    if (requestedProject && !matchedProject) {
+      pendingPreselectContract.value = "";
+      message.value = "未找到目标项目或当前账号无该项目的付款权限，请从下方可选项目中重新选择。";
+      messageState.value = "info";
+    }
     createForm.projectId = matchedProject?.id ?? projects.value[0]?.id ?? "";
     if (createForm.projectId) await loadPaymentContracts();
   } catch (error) {
@@ -808,6 +822,21 @@ async function loadPaymentContracts() {
     ]);
     contracts.value = paymentContracts;
     paymentEntryDefinition.value = capability.businessEntry;
+    const requestedContract = pendingPreselectContract.value;
+    pendingPreselectContract.value = "";
+    if (requestedContract) {
+      const matchedContract = findPreselectedPaymentContract(paymentContracts, requestedContract);
+      if (matchedContract?.canCreatePayment) {
+        createForm.contractOptionValue =
+          matchedContract.contractVersionId ?? matchedContract.contractId;
+        clearContractSelectionState();
+      } else if (matchedContract) {
+        message.value =
+          matchedContract.paymentUnavailableReason ??
+          "当前合同暂不可发起付款，请核对合同状态或选择其他可付款合同。";
+        messageState.value = "info";
+      }
+    }
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");
     message.value = `未能加载项目合同：${reason}。请确认项目权限后重试。`;

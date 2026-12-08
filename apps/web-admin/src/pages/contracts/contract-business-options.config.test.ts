@@ -5,6 +5,7 @@ import {
   contractOptionHint,
   contractOptionLabel,
   findContractOption,
+  findPreselectedPaymentContract,
   findSettlementOption,
   toContractSelectOptions,
   toSettlementSelectOptions
@@ -30,6 +31,15 @@ describe("contract business options configuration", () => {
     expect(contractOptionHint(enabled.record)).toBe(
       "历史接管 · 财务台账 · B级已接管 · 已生效 · ¥1,000,000.00"
     );
+  });
+
+  it("resolves a preselected payment contract by contractId, contractVersionId, or contractNo", () => {
+    const list = [contract(), blockedContract()];
+    expect(findPreselectedPaymentContract(list, "contract-1")?.contractId).toBe("contract-1");
+    expect(findPreselectedPaymentContract(list, " version-1 ")?.contractId).toBe("contract-1");
+    expect(findPreselectedPaymentContract(list, "HT-002")?.contractId).toBe("contract-2");
+    expect(findPreselectedPaymentContract(list, "missing-id")).toBeNull();
+    expect(findPreselectedPaymentContract(list, "   ")).toBeNull();
   });
 
   it("formats settlement options and blocks fully paid settlements", () => {

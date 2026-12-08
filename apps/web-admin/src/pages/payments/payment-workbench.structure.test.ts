@@ -70,6 +70,13 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain("paymentSourceSelectOptions");
   });
 
+  it("preselects project and contract from route query when navigated from contract ledger or detail", () => {
+    expect(workbench).toContain("route.query.project");
+    expect(workbench).toContain("route.query.contract");
+    expect(workbench).toContain("findPreselectedPaymentContract");
+    expect(workbench).toContain("pendingPreselectContract");
+  });
+
   it("shows the unsettled advance, overpayment and suspension of the contract capacity (PAY-04/PAY-08)", () => {
     expect(workbench).toContain("unsettledAdvanceYuan");
     expect(workbench).toContain("尚未结算预付款");

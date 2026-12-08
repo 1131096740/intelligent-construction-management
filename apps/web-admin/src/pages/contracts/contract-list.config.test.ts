@@ -113,6 +113,16 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("openDetail(row.id)");
   });
 
+  it("exposes payment initiation from formal ledger rows only when server marks canCreatePayment", () => {
+    const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
+    expect(source).toContain("canInitiatePayment(row)");
+    expect(source).toContain('activeTab.value === "formal_ledger"');
+    expect(source).toContain("row.canCreatePayment === true");
+    expect(source).toContain("openPaymentWorkbench(row)");
+    expect(source).toContain('path: "/付款工作台"');
+    expect(source).toContain("发起付款");
+  });
+
   it("routes a coded draft by its internal contract id", () => {
     expect(
       contractWorkbenchRouteContractId(

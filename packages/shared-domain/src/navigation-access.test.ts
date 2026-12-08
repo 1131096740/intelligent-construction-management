@@ -136,4 +136,23 @@ describe("navigation entry access matrix", () => {
       visibleNavigationEntryKeys(["general_manager"])
     );
   });
+
+  it("综合部综合员可以看到合同台账和付款工作台，但不获得合同模板、历史接管、资金、经营、审计与组织管理入口", () => {
+    const staff = visible("comprehensive_staff");
+    for (const allowed of ["ledger_contract", "ledger_payment", "payment_workbench"] as NavigationEntryKey[]) {
+      expect(staff.has(allowed)).toBe(true);
+    }
+    for (const denied of [
+      "contract_template_library",
+      "historical_contract_takeover",
+      "project_workbench",
+      "fund_account",
+      "fund_handling_workbench",
+      "fund_movement_workbench",
+      "audit_logs",
+      "employee_management"
+    ] as NavigationEntryKey[]) {
+      expect(staff.has(denied)).toBe(false);
+    }
+  });
 });

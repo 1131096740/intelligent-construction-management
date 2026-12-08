@@ -2794,4 +2794,97 @@ describe("PermissionGuard", () => {
       where: expect.objectContaining({ projectId: "project-clearing-1" })
     }));
   });
+
+  it("allows global comprehensive_staff to create payments across any project while denying approval, execution, and seal", async () => {
+    const allowedGuard = new PermissionGuard(
+      {
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("payment.create")
+      } as never,
+      {
+        ...buildPrisma("comprehensive_staff"),
+        signedContractSettlement: {
+          findUnique: jest.fn().mockResolvedValue({ projectId: "project-any" })
+        }
+      } as never
+    );
+
+    await expect(
+      allowedGuard.canActivate(
+        contextWithRequest({
+          user: { id: "comp-staff-1" },
+          body: { sourceType: "signed_settlement", signedSettlementId: "ss-1" }
+        })
+      )
+    ).resolves.toBe(true);
+
+    for (const forbiddenAction of [
+      "payment.approve",
+      "payment.execution",
+      "payment.finance_record",
+      "contract.approve",
+      "contract.seal",
+      "settlement.approve"
+    ] as const) {
+      const deniedGuard = new PermissionGuard(
+        {
+          getAllAndOverride: jest
+            .fn()
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce(forbiddenAction)
+        } as never,
+        buildPrisma("comprehensive_staff") as never
+      );
+      await expect(
+        deniedGuard.canActivate(
+          contextWithRequest({
+            user: { id: "comp-staff-1" },
+            query: { projectId: "project-any" }
+          })
+        )
+      ).rejects.toThrow(ForbiddenException);
+    }
+  });
+
+  it("limits project_manager payment.create strictly to their own project", async () => {
+    const prisma = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([]) },
+      projectMember: {
+        findMany: jest.fn(({ where }: { where: { projectId?: string } }) =>
+          Promise.resolve(where.projectId === "project-own" ? [{ positionKey: "project_manager" }] : [])
+        )
+      },
+      position: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const makeGuard = () =>
+      new PermissionGuard(
+        {
+          getAllAndOverride: jest
+            .fn()
+            .mockReturnValueOnce(undefined)
+            .mockReturnValueOnce("payment.create")
+        } as never,
+        prisma as never
+      );
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "pm-1" },
+          query: { projectId: "project-own" }
+        })
+      )
+    ).resolves.toBe(true);
+
+    await expect(
+      makeGuard().canActivate(
+        contextWithRequest({
+          user: { id: "pm-1" },
+          query: { projectId: "project-other" }
+        })
+      )
+    ).rejects.toThrow(ForbiddenException);
+  });
 });
