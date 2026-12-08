@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 808,
-    "classificationOverrideCount": 211,
-    "derivedProductionPageCount": 597,
-    "classificationOverrideSha256": "be2c76aa096ff868f9e8d3571184c2d2c416c3711cf413c2c310b4607d13dbbd",
-    "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
+    "routeCount": 815,
+    "classificationOverrideCount": 210,
+    "derivedProductionPageCount": 605,
+    "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
+    "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
     "usageCounts": {
-      "page": 616,
+      "page": 624,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 106,
+      "internal_task": 105,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 627,
+      "web_api_wrapper": 635,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 104,
+      "operator_endpoint": 103,
       "none": 68
     }
   },
@@ -1028,12 +1028,6 @@
       "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
     },
     {
-      "method": "GET",
-      "path": "/expense-claims/:claimId/repayments/:repaymentId/capability",
-      "usage": "internal_task",
-      "reason": "issue_425_historical_employee_loan_repayment_capability_read"
-    },
-    {
       "method": "POST",
       "path": "/payable-settlements/wage-payable-cases/:payableRef/allocations",
       "usage": "internal_task",
@@ -1710,12 +1704,6 @@
       "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "GET",
-      "path": "/expense-claims/:claimId/repayments/:repaymentId/capability",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_historical_employee_loan_repayment_capability_read"
     },
     {
       "method": "POST",
