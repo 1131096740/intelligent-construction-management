@@ -34,6 +34,7 @@ interface Fixture {
   spotProcurements: Array<{ id: string; projectId: string }>;
   spotProcurementPayments: Array<{ id: string; projectId: string }>;
   generalProcurements: Array<{ id: string; projectId: string }>;
+  expenseClaims?: Array<{ id: string; projectId: string }>;
 }
 
 interface PreviewResult {
@@ -103,6 +104,7 @@ function createPrisma(fixture: Fixture) {
     paymentRequest: { findMany: jest.fn().mockResolvedValue(fixture.payments) },
     projectExpenseRequest: { findMany: jest.fn().mockResolvedValue(fixture.expenses) },
     generalProcurement: { findMany: jest.fn().mockResolvedValue(fixture.generalProcurements) },
+    expenseClaim: { findMany: jest.fn().mockResolvedValue(fixture.expenseClaims ?? []) },
     spotProcurementVersion: {
       findMany: jest.fn().mockResolvedValue(fixture.spotProcurementVersions)
     },
@@ -1332,5 +1334,89 @@ describe("PermissionImpactService snapshot hash", () => {
     const before = (await preview(beforeFixture, input)).result.snapshotHash;
     const after = (await preview(afterFixture, input)).result.snapshotHash;
     expect(after).not.toBe(before);
+  });
+
+  it("费用报销并联审批存在后置已批准节点时，撤销技术管理员不误阻断，但撤销待办节点唯一项目经理仍阻断", async () => {
+    const fixture = baseFixture();
+    fixture.expenseClaims = [{ id: "claim-parallel-1", projectId: "project-1" }];
+    fixture.instances.push({
+      id: "approval-expense-parallel-1",
+      businessType: "expense_claim",
+      businessId: "claim-parallel-1",
+      applicantUserId: "applicant",
+      currentNodeIndex: 1,
+      frozenNodes: [
+        {
+          name: "综合部主管",
+          mode: "any",
+          roleKeys: ["comprehensive_director"],
+          approvedRoleKeys: ["comprehensive_director"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["other-admin"],
+          roleScopesByRole: { comprehensive_director: "global" },
+          candidateUserIdsByRole: { comprehensive_director: ["other-admin"] }
+        },
+        {
+          name: "项目经理",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["target"],
+          roleScopesByRole: { project_manager: "project" },
+          candidateUserIdsByRole: { project_manager: ["target"] }
+        },
+        {
+          name: "财务主管",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          approvedRoleKeys: ["finance_director"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["approver"],
+          roleScopesByRole: { finance_director: "global" },
+          candidateUserIdsByRole: { finance_director: ["approver"] }
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["target"],
+          roleScopesByRole: { chairman: "global", general_manager: "global" },
+          candidateUserIdsByRole: { chairman: ["target"], general_manager: [] }
+        }
+      ]
+    });
+
+    const removeSuperAdmin = await preview(fixture, {
+      operation: "remove",
+      userId: "target",
+      scope: "global",
+      roleKey: "super_admin"
+    });
+    expect(removeSuperAdmin.result.canApply).toBe(true);
+    expect(removeSuperAdmin.result.impacts).toEqual([]);
+
+    const removeProjectManager = await preview(fixture, {
+      operation: "remove",
+      userId: "target",
+      scope: "project",
+      projectId: "project-1",
+      roleKey: "project_manager"
+    });
+    expect(removeProjectManager.result.canApply).toBe(false);
+    expect(removeProjectManager.result.impacts).toContainEqual(
+      expect.objectContaining({
+        approvalInstanceId: "approval-expense-parallel-1",
+        blocking: true
+      })
+    );
   });
 });
