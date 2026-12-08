@@ -34,11 +34,16 @@ const HTTP_HELPERS = new Map([
 ]);
 
 const API_FILES = [
+  "apps/web-admin/src/api/approval-delegation.api.ts",
   "apps/web-admin/src/api/archive-bundle.api.ts",
   "apps/web-admin/src/api/contract-detail.api.ts",
+  "apps/web-admin/src/api/contract-takeover.api.ts",
   "apps/web-admin/src/api/contract-workbench.api.ts",
   "apps/web-admin/src/api/core-flow-read.api.ts",
-  "apps/web-admin/src/api/simple-contract-workbench.api.ts"
+  "apps/web-admin/src/api/project-expense.api.ts",
+  "apps/web-admin/src/api/project-operating.api.ts",
+  "apps/web-admin/src/api/simple-contract-workbench.api.ts",
+  "apps/web-admin/src/api/workbench-audit.api.ts"
 ];
 
 export const DEFAULT_LEGACY_ROUTES = [

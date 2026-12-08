@@ -6,6 +6,7 @@ const listPage = readFileSync(new URL("./SettlementTemplateListPage.vue", import
 const editorPage = readFileSync(new URL("./SettlementTemplateEditorPage.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../../api/settlement-template-workbench.api.ts", import.meta.url), "utf8");
 const coreApi = readFileSync(new URL("../../api/core-flow-read.api.ts", import.meta.url), "utf8");
+const coreTypes = readFileSync(new URL("../../api/core-flow-read.types.ts", import.meta.url), "utf8");
 const businessOptions = readFileSync(
   new URL("../contracts/contract-business-options.config.ts", import.meta.url),
   "utf8"
@@ -53,8 +54,9 @@ describe("settlement template governance structure", () => {
   });
 
   it("preserves the template version requirement in the legacy settlement create client", () => {
-    expect(coreApi).toContain("settlementTemplateVersionId: string;");
-    expect(coreApi).not.toContain("settlementTemplateVersionId?: string;");
+    expect(coreApi).toContain('export * from "./core-flow-read.types"');
+    expect(coreTypes).toContain("settlementTemplateVersionId: string;");
+    expect(coreTypes).not.toContain("settlementTemplateVersionId?: string;");
     expect(businessOptions).not.toContain("buildSettlementCreatePayload");
     expect(businessOptions).not.toContain("amountYuan");
   });
