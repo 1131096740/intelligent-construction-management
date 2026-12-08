@@ -235,6 +235,115 @@ CREATE TRIGGER "TemporaryContractAdvanceRefund_append_only"
   BEFORE UPDATE OR DELETE ON public."TemporaryContractAdvanceRefund"
   FOR EACH ROW EXECUTE FUNCTION public."jg_temporary_contract_advance_fact_append_only_v1"();
 
+-- Dedicated physical file-binding guard for TemporaryContractAdvance file columns
+-- using the unified advisory lock (190731, 13) without modifying sealed closure routines.
+CREATE FUNCTION public."jg_guard_temporary_advance_file_binding_v1"()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  column_name TEXT := TG_ARGV[0];
+  is_exclusive BOOLEAN := TG_ARGV[1]::BOOLEAN;
+  candidate_file_id TEXT;
+  previous_file_id TEXT;
+BEGIN
+  IF column_name = 'fileId' THEN
+    candidate_file_id := NEW."fileId";
+    previous_file_id := CASE WHEN TG_OP = 'UPDATE' THEN OLD."fileId" ELSE NULL END;
+  ELSIF column_name = 'voucherFileId' THEN
+    candidate_file_id := NEW."voucherFileId";
+    previous_file_id := CASE WHEN TG_OP = 'UPDATE' THEN OLD."voucherFileId" ELSE NULL END;
+  ELSE
+    RAISE EXCEPTION '待补合同暂付款文件绑定守卫配置无效' USING ERRCODE = '23514';
+  END IF;
+
+  IF candidate_file_id IS NULL OR (TG_OP = 'UPDATE' AND candidate_file_id = previous_file_id) THEN
+    RETURN NEW;
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(190731, 13);
+
+  IF EXISTS (
+    SELECT 1 FROM public."FileObject" f
+    WHERE f."id" = candidate_file_id AND f."supersedesFileObjectId" IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM public."FileObject" f
+    WHERE f."supersedesFileObjectId" = candidate_file_id
+  ) THEN
+    RAISE EXCEPTION '文件已被替换或属于替换链文件，不能绑定到待补合同暂付款' USING ERRCODE = '23514';
+  END IF;
+
+  IF pg_catalog.to_regprocedure('public.jg_has_exclusive_file_business_binding(text)') IS NOT NULL
+     AND pg_catalog.has_function_privilege(
+       current_user,
+       'public.jg_has_exclusive_file_business_binding(text)',
+       'EXECUTE'
+     )
+     AND public.jg_has_exclusive_file_business_binding(candidate_file_id)
+  THEN
+    RAISE EXCEPTION '该文件已被其他独占业务记录绑定，不能重复用于待补合同暂付款' USING ERRCODE = '23514';
+  END IF;
+
+  IF is_exclusive THEN
+    IF EXISTS (
+      SELECT 1 FROM public."TemporaryContractAdvanceExecution" e
+      WHERE e."voucherFileId" = candidate_file_id
+        AND NOT (TG_TABLE_NAME = 'TemporaryContractAdvanceExecution' AND e."id" = NEW."id")
+    ) OR EXISTS (
+      SELECT 1 FROM public."TemporaryContractAdvanceRefund" r
+      WHERE r."voucherFileId" = candidate_file_id
+        AND NOT (TG_TABLE_NAME = 'TemporaryContractAdvanceRefund' AND r."id" = NEW."id")
+    ) OR EXISTS (
+      SELECT 1 FROM public."TemporaryContractAdvanceAttachment" a
+      WHERE a."fileId" = candidate_file_id
+        AND NOT (TG_TABLE_NAME = 'TemporaryContractAdvanceAttachment' AND a."id" = NEW."id")
+    ) THEN
+      RAISE EXCEPTION '该回单文件已被其他待补合同暂付款记录绑定，不能重复使用' USING ERRCODE = '23514';
+    END IF;
+  ELSE
+    IF EXISTS (
+      SELECT 1 FROM public."TemporaryContractAdvanceExecution" e
+      WHERE e."voucherFileId" = candidate_file_id
+    ) OR EXISTS (
+      SELECT 1 FROM public."TemporaryContractAdvanceRefund" r
+      WHERE r."voucherFileId" = candidate_file_id
+    ) THEN
+      RAISE EXCEPTION '该文件已被用作待补合同暂付款银行回单，不能作为依据附件复用' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public."jg_guard_temporary_advance_file_binding_v1"() FROM PUBLIC;
+
+CREATE TRIGGER "TemporaryContractAdvanceAttachment_file_binding_guard_v1"
+  BEFORE INSERT OR UPDATE OF "fileId" ON public."TemporaryContractAdvanceAttachment"
+  FOR EACH ROW EXECUTE FUNCTION public."jg_guard_temporary_advance_file_binding_v1"('fileId', 'false');
+
+CREATE TRIGGER "TemporaryContractAdvanceExecution_file_binding_guard_v1"
+  BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."TemporaryContractAdvanceExecution"
+  FOR EACH ROW EXECUTE FUNCTION public."jg_guard_temporary_advance_file_binding_v1"('voucherFileId', 'true');
+
+CREATE TRIGGER "TemporaryContractAdvanceRefund_file_binding_guard_v1"
+  BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."TemporaryContractAdvanceRefund"
+  FOR EACH ROW EXECUTE FUNCTION public."jg_guard_temporary_advance_file_binding_v1"('voucherFileId', 'true');
+
+-- Physical FileObject retention FKs (matching SpotProcurementRefund / ContractEconomicReviewFileReference)
+ALTER TABLE public."TemporaryContractAdvanceAttachment"
+  ADD CONSTRAINT "TemporaryContractAdvanceAttachment_fileId_fkey"
+    FOREIGN KEY ("fileId") REFERENCES public."FileObject"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE public."TemporaryContractAdvanceExecution"
+  ADD CONSTRAINT "TemporaryContractAdvanceExecution_voucherFileId_fkey"
+    FOREIGN KEY ("voucherFileId") REFERENCES public."FileObject"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE public."TemporaryContractAdvanceRefund"
+  ADD CONSTRAINT "TemporaryContractAdvanceRefund_voucherFileId_fkey"
+    FOREIGN KEY ("voucherFileId") REFERENCES public."FileObject"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
 -- Allow ProjectFundingAllocation to allocate and reverse temporary_contract_advance_execution
 ALTER TABLE public."ProjectFundingAllocation"
   DROP CONSTRAINT IF EXISTS "ProjectFundingAllocation_execution_type_check",

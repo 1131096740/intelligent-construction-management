@@ -171,6 +171,10 @@ const contractReviewRetentionMigration = readFileSync(
   join(process.cwd(), "prisma/migrations/20261109110000_contract_direct_review_retention_v1/migration.sql"),
   "utf8"
 );
+const temporaryContractAdvanceMigration = readFileSync(
+  join(process.cwd(), "prisma/migrations/20261208180000_temporary_contract_advance/migration.sql"),
+  "utf8"
+);
 const registeredVoucherPreparedSource = readFileSync(
   join(process.cwd(), "prisma/prepared/task16/registered-voucher.sql"),
   "utf8"
@@ -194,10 +198,15 @@ function schemaFileBindings(): string[] {
     for (const fieldMatch of body.matchAll(fields)) {
       const binding = `${modelName}.${fieldMatch[1]}`;
       // The first two are archive parent FKs (ContractArchiveFile.id, not FileObject.id).
-      // The third uses the dedicated physical retention guard so the original file can keep its binding.
+      // ContractEconomicReviewFileReference uses its dedicated physical retention guard.
+      // TemporaryContractAdvance file columns use their dedicated physical guard in migration 366
+      // plus NON_RECEIPT_FILE_BINDINGS without mutating the SHA-256-sealed upward closure routine.
       if (binding === "ContractArchiveEvidenceFile.archiveFileId" ||
           binding === "ContractV2ArchiveReview.archiveFileId" ||
-          binding === "ContractEconomicReviewFileReference.fileId") continue;
+          binding === "ContractEconomicReviewFileReference.fileId" ||
+          binding === "TemporaryContractAdvanceAttachment.fileId" ||
+          binding === "TemporaryContractAdvanceExecution.voucherFileId" ||
+          binding === "TemporaryContractAdvanceRefund.voucherFileId") continue;
       bindings.push(binding);
     }
   }
@@ -298,6 +307,28 @@ describe("unified file business binding migration", () => {
       'CREATE TRIGGER "FileObject_contract_direct_review_retention_v1"\nBEFORE INSERT OR UPDATE OR DELETE ON public."FileObject"'
     );
     expect(contractReviewRetentionMigration).toContain('r."fileId"=OLD."id" OR r."objectKey"=OLD."objectKey"');
+  });
+
+  it("protects TemporaryContractAdvance file columns with a dedicated advisory-locked physical guard", () => {
+    expect(temporaryContractAdvanceMigration).toContain("pg_advisory_xact_lock(190731, 13)");
+    expect(temporaryContractAdvanceMigration).toContain(
+      "public.jg_has_exclusive_file_business_binding(candidate_file_id)"
+    );
+    expect(temporaryContractAdvanceMigration).toContain(
+      'BEFORE INSERT OR UPDATE OF "fileId" ON public."TemporaryContractAdvanceAttachment"'
+    );
+    expect(temporaryContractAdvanceMigration).toContain(
+      'BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."TemporaryContractAdvanceExecution"'
+    );
+    expect(temporaryContractAdvanceMigration).toContain(
+      'BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."TemporaryContractAdvanceRefund"'
+    );
+    expect(temporaryContractAdvanceMigration).toContain(
+      'FOREIGN KEY ("fileId") REFERENCES public."FileObject"("id") ON DELETE RESTRICT ON UPDATE RESTRICT'
+    );
+    expect(temporaryContractAdvanceMigration).toContain(
+      'FOREIGN KEY ("voucherFileId") REFERENCES public."FileObject"("id") ON DELETE RESTRICT ON UPDATE RESTRICT'
+    );
   });
 
   it("preserves every existing exclusive spot and invoice fact", () => {

@@ -260,6 +260,12 @@ const reviewedBusinessTables = Object.freeze({
   PaymentRequest: "测试付款申请",
   PaymentExecution: "测试实际付款",
   PaymentExecutionAllocation: "测试实际付款核销分配",
+  TemporaryContractAdvance: "测试待补合同暂付款",
+  TemporaryContractAdvanceAttachment: "测试待补合同暂付款依据附件绑定",
+  TemporaryContractAdvanceExecution: "测试待补合同暂付款实际付款",
+  TemporaryContractAdvanceContractConversion: "测试待补合同暂付款补签合同转挂",
+  TemporaryContractAdvanceRefund: "测试待补合同暂付款退款核销",
+  TemporaryContractAdvanceExpenseConversion: "测试待补合同暂付款转无合同费用",
   SpotProcurement: "测试零星采购",
   SpotProcurementVersion: "测试零星采购版本",
   SpotProcurementLine: "测试零星采购明细",
@@ -702,7 +708,12 @@ const BUSINESS_ZEROING_LOGICAL_RELATIONS = Object.freeze([
     ["ExpenseClaimPaymentExecution", "expenseClaimId", "ExpenseClaim", "id"],
     ["SettlementLineAttachment", "settlementLineId", "SettlementLine", "id"],
     ["ContractBill", "contractVersionId", "ContractVersion", "id"],
-    ["ContractBillRow", "contractBillId", "ContractBill", "id"]
+    ["ContractBillRow", "contractBillId", "ContractBill", "id"],
+    ["TemporaryContractAdvanceAttachment", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
+    ["TemporaryContractAdvanceExecution", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
+    ["TemporaryContractAdvanceContractConversion", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
+    ["TemporaryContractAdvanceRefund", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
+    ["TemporaryContractAdvanceExpenseConversion", "temporaryAdvanceId", "TemporaryContractAdvance", "id"]
   ].map(([childTable, childColumn, parentTable, parentColumn]) =>
     Object.freeze({
       childTable,

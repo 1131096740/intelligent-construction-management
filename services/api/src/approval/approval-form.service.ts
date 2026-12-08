@@ -2883,12 +2883,25 @@ export class ApprovalFormService implements OnModuleDestroy {
 
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       const contractAdvance = payment.sourceType === "contract_advance";
-      const [submittedAgreement] = (textAgreement || contractAdvance) && typeof prisma.$queryRaw === "function"
-        ? await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+      let submittedAgreement: { submittedText: string | null; currentText?: string | null } | undefined;
+      if ((textAgreement || contractAdvance) && typeof prisma.$queryRaw === "function") {
+        try {
+          const rows = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
             SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
               ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-          `
-        : [];
+          `;
+          submittedAgreement = Array.isArray(rows) ? rows[0] : undefined;
+        } catch (error) {
+          const missingOptionalReader =
+            !textAgreement &&
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2010" &&
+            String(error.meta?.code ?? "") === "42883";
+          if (!missingOptionalReader) {
+            throw error;
+          }
+        }
+      }
       if (textAgreement && !submittedAgreement?.submittedText) {
         throw new BadRequestException("付款申请缺少提交时的合同付款约定，暂不能下载审批单");
       }
