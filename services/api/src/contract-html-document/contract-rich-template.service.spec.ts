@@ -51,7 +51,14 @@ describe("合同正文模板管理", () => {
   it("列出内置模板，将发布内容应用到生成读取，并在恢复后继续校验修订号", async () => {
     const { service, client, roots, audit } = fixture();
     const templates = await service.list("contract_director");
-    expect(templates.map(template => template.key)).toEqual(["material_purchase", "equipment_rental", "labor_subcontract", "generic", "change_supplement"]);
+    expect(templates.map(template => template.key)).toEqual([
+      "material_purchase",
+      "equipment_rental",
+      "labor_subcontract",
+      "professional_subcontract",
+      "generic",
+      "change_supplement"
+    ]);
     expect(templates.every(template => template.revision === 0 && !template.customized)).toBe(true);
     await expect(service.publish("change_supplement", "contract_director", 0, content)).resolves.toMatchObject({
       revision: 1, customized: true, content: { title: "项目补充协议", introduction: "双方确认调整事项。\n请查阅附件。" }
@@ -86,5 +93,13 @@ describe("合同正文模板管理", () => {
     }
     expect(html).not.toContain("<img");
     expect(audit.record).not.toHaveBeenCalled();
+
+    const professionalTemplate = (await service.list("contract_director")).find(item => item.key === "professional_subcontract")!;
+    expect(professionalTemplate).toMatchObject({ builtInTitle: "专业分包合同", revision: 0, customized: false });
+    await expect(service.preview("professional_subcontract", "contract_director", professionalTemplate.content)).resolves.toEqual(Buffer.from("%PDF"));
+    const [professionalHtml] = pdf.render.mock.calls[1];
+    expect(professionalHtml).toContain("专业分包合同");
+    expect(professionalHtml).toContain("地下室防水专业分包");
+    expect(professionalHtml).toContain("9%");
   });
 });

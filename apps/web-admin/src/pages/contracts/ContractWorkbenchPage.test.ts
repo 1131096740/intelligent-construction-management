@@ -2,7 +2,7 @@ import { effectScope, nextTick, reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContractRichBodyDocument } from "../../api/contract-workbench.api";
 import type { SimpleContractFile, SimpleContractForm, SimpleContractWorkbench } from "../../api/simple-contract-workbench.api";
-import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
+import { contractTypeOptions, useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
 import { emptyNotionBill, priceBill } from "./workbench/notion-bill.utils";
 
 const mocks = vi.hoisted(() => ({
@@ -326,5 +326,22 @@ describe("ContractWorkbenchPage state", () => {
         changeAmountDeltaYuan: "0.0000"
       })
     }));
+  });
+
+  it("includes professional_subcontract option and generates body with matching templateKey", async () => {
+    expect(contractTypeOptions).toContainEqual({ label: "专业分包", value: "professional_subcontract" });
+    route.query = { projectId: "p1", contractTypeKey: "professional_subcontract" };
+    mocks.create.mockResolvedValue(workbench({
+      richBody: null,
+      form: { ...form, contractName: "幕墙专业分包合同", contractTypeKey: "professional_subcontract" }
+    }));
+    const page = await mount();
+    expect(page.form.value.contractTypeKey).toBe("professional_subcontract");
+    page.form.value.contractName = "幕墙专业分包合同";
+    await page.advanceToBody();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      form: expect.objectContaining({ contractTypeKey: "professional_subcontract" })
+    }));
+    expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "professional_subcontract", expectedRevision: 0 });
   });
 });

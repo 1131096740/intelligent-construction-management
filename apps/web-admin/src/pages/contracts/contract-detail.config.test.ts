@@ -16,7 +16,8 @@ import {
   contractSettlementLedgerColumns,
   contractSettlementBlockMessage,
   detailEvidenceKinds,
-  contractOverviewBaseInfo
+  contractOverviewBaseInfo,
+  richContractTypeLabels
 } from "./contract-detail.config";
 
 describe("contract detail page configuration", () => {
@@ -237,5 +238,9 @@ describe("contract detail page configuration", () => {
       { id: "payment:payment-1", title: "付款 FK-001", amount: "¥50.00", tone: "warning" },
       { id: "settlement:settlement-1", title: "结算 JS-001", amount: "¥100.00", tone: "success" }
     ]);
+  });
+
+  it("includes professional_subcontract label in richContractTypeLabels", () => {
+    expect(richContractTypeLabels.professional_subcontract).toBe("专业分包合同");
   });
 });

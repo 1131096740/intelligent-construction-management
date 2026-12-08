@@ -2284,7 +2284,7 @@ export function retryContractDocument(documentId: string) {
   return postJson<unknown>(`/contract-documents/${documentId}/retry`);
 }
 
-export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "generic" | "change_supplement";
+export type ContractHtmlTemplateKey = "material_purchase" | "equipment_rental" | "labor_subcontract" | "professional_subcontract" | "generic" | "change_supplement";
 
 export interface ContractRichTemplateContent {
   title: string;
