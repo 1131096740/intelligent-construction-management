@@ -67,7 +67,6 @@ import { BusinessEntryDefinitionService } from "../business-entry-definition/bus
 import { BusinessEntrySceneAuthorizationService } from "../business-entry-definition/business-entry-scene-authorization.service";
 import { BusinessEntryExcelService } from "../business-entry-definition/business-entry-excel.service";
 import { BUSINESS_ENTRY_ACCESS_REGISTRY, BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition/business-entry-definition.scene-registry";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { ContractReadService } from "../contract/contract-read.service";
 import { CONTRACT_VERSION_FILE_READ_AUTHORITY } from "../contract/contract-version-file-read-authority";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -1277,7 +1276,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
   const app = module.createNestApplication({ logger: options.draftWorkbench ? ["error"] : false });
   app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
   app.useGlobalPipes(createApiValidationPipe());
-  app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma), new RetiredWriteEntryGuard(), new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()), new AccountRateLimitGuard(new AuthRateLimitService(prisma)), new PermissionGuard(new Reflector(), prisma), new ContractCutoverGuard(new Reflector()));
+  app.useGlobalGuards(new JwtAuthGuard(new Reflector(), tokens, prisma), new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()), new AccountRateLimitGuard(new AuthRateLimitService(prisma)), new PermissionGuard(new Reflector(), prisma), new ContractCutoverGuard(new Reflector()));
   await app.listen(0, "127.0.0.1");
   return { app, store, actors, password, files, layouts, documents, failNextPrivateRead: () => { failNextRead = true; }, templates: module.get(ContractTemplateService), moduleRef: module.get(ModuleRef), processor: new ContractDocumentProcessor(prisma, files, audit) };
 }

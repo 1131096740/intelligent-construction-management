@@ -26,7 +26,6 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { PaymentAmountService } from "./payment-amount.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { RegisteredPaymentExecutionController } from "./registered-payment-execution.controller";
 import { RegisteredPaymentExecutionService } from "./registered-payment-execution.service";
@@ -132,7 +131,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
     const reflector = new Reflector();
     app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, database.prisma as never),
-      new RetiredWriteEntryGuard(), new PermissionGuard(reflector, database.prisma as never));
+      new PermissionGuard(reflector, database.prisma as never));
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
   }

@@ -38,11 +38,7 @@ const AGGREGATE_MEMBER_WRITER: ContractMutationTarget = {
   handler: "saveDraft"
 };
 
-const EXIT_CANDIDATE_TARGETS = new Set([
-  "DELETE\u0000BusinessPartyController\u0000removeContractParty",
-  "PATCH\u0000BusinessPartyController\u0000updateContractPartyRole",
-  "POST\u0000BusinessPartyController\u0000addContractParty"
-]);
+const EXIT_CANDIDATE_TARGETS = new Set<string>();
 
 export const CONTRACT_DRAFT_OPERATION_TARGETS = {
   acquire_contract_draft_edit_lease: {

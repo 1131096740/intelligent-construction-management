@@ -8,12 +8,12 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 729,
-    "transportWrapperCount": 710,
+    "exportedFunctionCount": 724,
+    "transportWrapperCount": 705,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 792,
+    "mainRequestBindingCount": 787,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 735,
+    "requestEdgeCount": 730,
     "productionConsumerCount": 592,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
@@ -5425,7 +5425,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5801,
+          "sourceLine": 5779,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -5780,7 +5780,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7235,
+          "sourceLine": 7209,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -5813,7 +5813,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/contracts/ledger-export?:param",
           "normalizedPath": "/contracts/ledger-export",
@@ -5843,7 +5843,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/:param/detail-export",
           "normalizedPath": "/projects/:param/contract-takeovers/:param/detail-export",
@@ -5871,7 +5871,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5913,
+          "sourceLine": 5891,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/import-template",
           "normalizedPath": "/projects/:param/contract-takeovers/import-template",
@@ -5898,7 +5898,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/ledger-export",
           "normalizedPath": "/projects/:param/contract-takeovers/ledger-export",
@@ -5956,7 +5956,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/payments/ledger-export?:param",
           "normalizedPath": "/payments/ledger-export",
@@ -6016,7 +6016,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 5765,
+          "sourceLine": 5743,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -6050,7 +6050,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 4054,
+          "sourceLine": 4032,
           "method": "POST",
           "path": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
           "normalizedPath": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
@@ -6109,7 +6109,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7267,
+          "sourceLine": 7241,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -6138,7 +6138,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7254,
+          "sourceLine": 7228,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -6167,7 +6167,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7282,
+          "sourceLine": 7256,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",
@@ -6196,7 +6196,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/settlements/ledger-export",
           "normalizedPath": "/settlements/ledger-export",
@@ -6226,7 +6226,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7215,
+          "sourceLine": 7189,
           "method": "GET",
           "path": "/settlements/signed-ledger-export?:param",
           "normalizedPath": "/settlements/signed-ledger-export",
@@ -9682,34 +9682,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "recordProjectProxyPayment",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/projects/:param/proxy-payments",
-          "normalizedPath": "/projects/:param/proxy-payments",
-          "normalizedKey": "POST /projects/:param/proxy-payments",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectProxyPayment",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "recordProjectUpstreamFundFact",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -9799,34 +9771,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "remindPaymentApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/payments/:param/approval-reminder",
-          "normalizedPath": "/payments/:param/approval-reminder",
-          "normalizedKey": "POST /payments/:param/approval-reminder",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "remindPaymentApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "requestConstructionPaymentCorrection",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -9853,34 +9797,6 @@
         "apps/web-admin/src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "requestSettlementExceptionQuota",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/projects/:param/settlement-exception-quotas",
-          "normalizedPath": "/projects/:param/settlement-exception-quotas",
-          "normalizedKey": "POST /projects/:param/settlement-exception-quotas",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "requestSettlementExceptionQuota",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -10139,34 +10055,6 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
       ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviewSettlementExceptionQuota",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 84,
-          "method": "POST",
-          "path": "/projects/:param/settlement-exception-quotas/:param/approval",
-          "normalizedPath": "/projects/:param/settlement-exception-quotas/:param/approval",
-          "normalizedKey": "POST /projects/:param/settlement-exception-quotas/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviewSettlementExceptionQuota",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -16649,34 +16537,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "previewOrganizationRoleRemovalBatch",
-      "apiFile": "apps/web-admin/src/api/organization.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 398,
-          "method": "POST",
-          "path": "/organization/role-changes/batch-preview",
-          "normalizedPath": "/organization/role-changes/batch-preview",
-          "normalizedKey": "POST /organization/role-changes/batch-preview",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "previewOrganizationRoleRemovalBatch",
-              "sendJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/organization.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "previewPersonnelChange",
       "apiFile": "apps/web-admin/src/api/organization.api.ts",
       "kind": "transport",
@@ -22355,31 +22215,7 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "recordProjectProxyPayment",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "wrapper": "recordProjectUpstreamSettlement",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "remindPaymentApproval",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "requestSettlementExceptionQuota",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "reviewSettlementExceptionQuota",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
@@ -22400,12 +22236,6 @@
       "wrapper": "uploadProjectExpenseExecutionPrivateFile",
       "classification": "unreferenced",
       "reason": "No production or test consumer; not part of the active Phase 1 UI surface."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/organization.api.ts",
-      "wrapper": "previewOrganizationRoleRemovalBatch",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
     },
     {
       "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",

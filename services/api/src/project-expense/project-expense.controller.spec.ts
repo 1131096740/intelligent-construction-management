@@ -3,7 +3,6 @@ import { BadRequestException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { ProjectExpenseController } from "./project-expense.controller";
 import { ProjectExpenseService } from "./project-expense.service";
@@ -17,8 +16,7 @@ type ExpenseBodyMethod =
   | "voidRequest"
   | "recordExecution"
   | "recordPurchaseExecution"
-  | "recordFinance"
-  | "confirmPurchaseReceipt";
+  | "recordFinance";
 
 function expenseBodyMetatype(method: ExpenseBodyMethod) {
   const paramTypes = Reflect.getMetadata(
@@ -185,34 +183,6 @@ describe("ProjectExpenseController authorization wiring", () => {
       "cashier-1",
       body
     );
-  });
-
-  it("历史零星采购收货确认强制接收父记录 CAS 和稳定 UUIDv4 幂等键", async () => {
-    await expect(
-      validateExpenseBody(
-        "confirmPurchaseReceipt",
-        validExpenseReceiptBody
-      )
-    ).resolves.toEqual(validExpenseReceiptBody);
-
-    for (const invalid of [
-      { ...validExpenseReceiptBody, expectedExpenseUpdatedAt: undefined },
-      { ...validExpenseReceiptBody, expectedExpenseUpdatedAt: "not-a-date" },
-      { ...validExpenseReceiptBody, idempotencyKey: undefined },
-      { ...validExpenseReceiptBody, idempotencyKey: "not-a-uuid" },
-      {
-        ...validExpenseReceiptBody,
-        idempotencyKey: "7b5e5a60-4f7c-36b7-8f57-6ebd71573af4"
-      }
-    ]) {
-      const response = await getExpenseValidationResponse(
-        "confirmPurchaseReceipt",
-        invalid
-      );
-      expect(response.errors).toEqual(
-        expect.arrayContaining([expect.any(String)])
-      );
-    }
   });
 
   it.each([
@@ -439,8 +409,7 @@ describe("ProjectExpenseController authorization wiring", () => {
         occurredAt: "2026-07-11",
         confirmationPassword: "current-password"
       }
-    ],
-    ["confirmPurchaseReceipt", validExpenseReceiptBody]
+    ]
   ] as const)("accepts a valid %s body through its runtime DTO", async (method, value) => {
     const result = await validateExpenseBody(method, value);
 
@@ -548,14 +517,6 @@ describe("ProjectExpenseController authorization wiring", () => {
     ["recordExecution", { amountCents: "100", paidAt: "bad", voucherFileId: "", confirmationPassword: "" }],
     ["recordPurchaseExecution", { executedAt: "bad", confirmationPassword: "" }],
     ["recordFinance", { amountCents: "100", occurredAt: "bad", confirmationPassword: "" }],
-    [
-      "confirmPurchaseReceipt",
-      {
-        expectedExpenseUpdatedAt: "bad",
-        idempotencyKey: "not-a-uuid",
-        confirmationPassword: ""
-      }
-    ],
     ["voidRequest", { reason: "" }]
   ] as const)("rejects invalid required fields for %s", async (method, value) => {
     const response = await getExpenseValidationResponse(method, value);
@@ -591,8 +552,7 @@ describe("ProjectExpenseController authorization wiring", () => {
       "reviewApproval",
       { decision: "approve", ...validExpenseReviewCoordinates, comment: null }
     ],
-    ["recordPurchaseExecution", { executedAt: "2026-07-11", confirmationPassword: "pwd", note: null }],
-    ["confirmPurchaseReceipt", { ...validExpenseReceiptBody, note: null }]
+    ["recordPurchaseExecution", { executedAt: "2026-07-11", confirmationPassword: "pwd", note: null }]
   ] as const)("rejects explicit null for optional text in %s", async (method, value) => {
     const response = await getExpenseValidationResponse(method, value);
 
@@ -622,8 +582,7 @@ describe("ProjectExpenseController authorization wiring", () => {
     ["voidRequest", "project_expense.void"],
     ["recordPurchaseExecution", "project_expense.purchase_execute"],
     ["recordExecution", "project_expense.execution"],
-    ["recordFinance", "project_expense.finance_record"],
-    ["confirmPurchaseReceipt", "project_expense.receipt_confirm"]
+    ["recordFinance", "project_expense.finance_record"]
   ])("guards %s with the %s action", (method, action) => {
     const handler = (ProjectExpenseController.prototype as unknown as Record<string, object>)[method];
 
@@ -762,29 +721,13 @@ describe("ProjectExpenseController authorization wiring", () => {
     );
   });
 
-  it("forwards receipt confirmation requests with the authenticated user id", async () => {
-    const expenses = { confirmPurchaseReceipt: jest.fn() };
-    const controller = new ProjectExpenseController(expenses as never);
-    const body = validExpenseReceiptBody;
-
-    await controller.confirmPurchaseReceipt(
-      "project-1",
-      "expense-1",
-      { id: "user-1" } as never,
-      body
-    );
-
-    expect(expenses.confirmPurchaseReceipt).toHaveBeenCalledWith(
-      "project-1",
-      "expense-1",
-      "user-1",
-      body
-    );
+  it("permanently removed retired confirmPurchaseReceipt route", () => {
+    expect(ProjectExpenseController.prototype).not.toHaveProperty("confirmPurchaseReceipt");
   });
 });
 
 describe("project expense receipt retirement through HTTP", () => {
-  it("closes the old write while preserving historical detail and finance entry", async () => {
+  it("returns 404 for the permanently removed receipt write while preserving historical detail and finance entry", async () => {
     const history = {
       id: "expense-1",
       receiptConfirmedAt: "2026-08-01T04:00:01.000Z",
@@ -804,7 +747,6 @@ describe("project expense receipt retirement through HTTP", () => {
       request.user = { id: "finance-1" };
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard());
     app.useGlobalPipes(createApiValidationPipe());
     await app.listen(0, "127.0.0.1");
 
@@ -816,8 +758,7 @@ describe("project expense receipt retirement through HTTP", () => {
         body: JSON.stringify(body)
       });
       const retired = await write("receipt-confirmation", validExpenseReceiptBody);
-      expect(retired.status).toBe(410);
-      expect(await retired.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED" });
+      expect(retired.status).toBe(404);
       expect(expenses.confirmPurchaseReceipt).not.toHaveBeenCalled();
 
       const detail = await fetch(`${url}/approval-detail`);

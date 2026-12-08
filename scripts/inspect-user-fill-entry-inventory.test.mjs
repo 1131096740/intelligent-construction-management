@@ -85,3 +85,23 @@ test("任一旧写候选未进入墓碑都失败关闭", () => {
     "LegacyFixtureController.create"
   ]);
 });
+
+test("旧写入口全部物理清除后零墓碑状态保持 ready", () => {
+  const inventory = buildUserFillEntryInventory({
+    pageManifest: {
+      status: "ready",
+      blockers: {},
+      actions: [activeAction]
+    },
+    routeUsageManifest: {
+      status: "ready",
+      blockers: {},
+      routes: []
+    },
+    retiredWriteEntries: []
+  });
+
+  assert.equal(inventory.status, "ready");
+  assert.equal(inventory.summary.retiredWriteEntryCount, 0);
+  assert.equal(inventory.summary.blockerCount, 0);
+});

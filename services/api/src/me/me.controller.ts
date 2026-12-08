@@ -15,24 +15,6 @@ interface MemoryUploadedFile {
 export class MeController {
   constructor(private readonly me: MeService) {}
 
-  @Post("signature")
-  @UseInterceptors(FileInterceptor("file"))
-  uploadSignature(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    if (!file) {
-      throw new Error("请选择个人签名图片后再上传");
-    }
-
-    return this.me.setSignature(user.id, {
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      sizeBytes: file.size,
-      buffer: file.buffer
-    });
-  }
-
   @Get("signature/ticket")
   signatureTicket(@CurrentUser() user: AuthenticatedUser) {
     return this.me.getSignatureTicket(user.id);

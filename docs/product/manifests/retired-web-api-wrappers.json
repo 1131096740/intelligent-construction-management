@@ -65,11 +65,7 @@
         "recordProjectExpenseExecution",
         "recordProjectExpenseFinance",
         "recordProjectOwnerContract",
-        "recordProjectProxyPayment",
-        "recordProjectUpstreamSettlement",
-        "remindPaymentApproval",
-        "requestSettlementExceptionQuota",
-        "reviewSettlementExceptionQuota"
+        "recordProjectUpstreamSettlement"
       ]
     },
     {
@@ -80,14 +76,6 @@
         "uploadPaymentExecutionPrivateFile",
         "uploadProjectAffiliateCompanyContractPrivateFile",
         "uploadProjectExpenseExecutionPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/organization.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "previewOrganizationRoleRemovalBatch"
       ]
     },
     {

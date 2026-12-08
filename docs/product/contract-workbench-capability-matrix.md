@@ -6,11 +6,11 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 270 条 |
+| Controller 源码路由 | 已扫描 267 条 |
 | Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 830 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 808 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
-| route-usage 候选退出 | 已读取 13 条合同专项候选；物理删除授权固定为否 |
+| route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
 ## 分类汇总
 
@@ -21,7 +21,7 @@
 | backend_without_frontend | 176 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
-| exit_candidate | 13 |
+| exit_candidate | 10 |
 
 ## 不存在的页面 API wrapper
 
@@ -167,9 +167,6 @@
 | POST | `/contract-workbench/:param/documents` | queueContractDocument |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-workbench/:param/negotiation-rounds` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/contract-workbench/:param/offline-revisions` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
-| POST | `/contract-workbench/:param/parties` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
-| DELETE | `/contract-workbench/:param/parties/:param` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
-| PATCH | `/contract-workbench/:param/parties/:param` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | POST | `/contract-workbench/:param/settlement-mode/confirm` | confirmContractSettlementMode |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/contract-workbench/:param/transfer` | transferContractDraft |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-workbench/:param/transfer-capability` | — |  | backend_without_frontend | 补入口 | 否 | — |

@@ -23,7 +23,6 @@ import { prepareLayoutSourceMapping, readLayoutSourcePositions } from "../contra
 import { extractContractDocx } from "../contract-document/contract-docx-extractor";
 import { FileService, PrivateFileStorage } from "../file/file.service";
 import { AuditService } from "../audit/audit.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { ContractCutoverGuard } from "../contract-cutover/contract-cutover.guard";
 import { OperationalWriteFreezeGuard } from "../operational-write-freeze/operational-write-freeze.guard";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
@@ -142,7 +141,7 @@ it("runs native V2 withdrawal, resubmission, five approvals, seal, rollback and 
       app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
       app.useGlobalPipes(createApiValidationPipe());
       app.useGlobalGuards(new JwtAuthGuard(new Reflector(), module.get(JwtTokenService), application),
-        new RetiredWriteEntryGuard(), new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()),
+        new OperationalWriteFreezeGuard(new OperationalWriteFreezeService()),
         new AccountRateLimitGuard(new AuthRateLimitService(application)), new PermissionGuard(new Reflector(), application),
         new ContractCutoverGuard(new Reflector()));
       await app.listen(0, "127.0.0.1");

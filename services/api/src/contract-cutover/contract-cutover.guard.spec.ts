@@ -199,14 +199,6 @@ describe("ContractCutoverGuard", () => {
         ]
       ],
       [
-        BusinessPartyController,
-        [
-          "addContractParty",
-          "updateContractPartyRole",
-          "removeContractParty"
-        ]
-      ],
-      [
         ContractDocumentController,
         [
           "queue",
@@ -222,6 +214,13 @@ describe("ContractCutoverGuard", () => {
           )
         ).toBe(true);
       }
+    }
+    for (const removed of [
+      "addContractParty",
+      "updateContractPartyRole",
+      "removeContractParty"
+    ]) {
+      expect(BusinessPartyController.prototype).not.toHaveProperty(removed);
     }
     expect(ContractDocumentController.prototype).not.toHaveProperty(
       "createOfflineRevisionPreviewDownloadTicket"

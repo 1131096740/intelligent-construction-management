@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { BadRequestException, GoneException } from "@nestjs/common";
+import { BadRequestException } from "@nestjs/common";
 import { REQUIRED_POSITIONS_KEY } from "../auth/decorators/require-positions.decorator";
 import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
 import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
@@ -9,7 +9,6 @@ import { ProjectController } from "./project.controller";
 
 type ProjectMoneyBodyMethod =
   | "assignAffiliate"
-  | "recordReceipt"
   | "recordUpstreamFundFact"
   | "confirmUpstreamFundFact"
   | "recordAffiliateContractFact"
@@ -21,20 +20,15 @@ type ProjectMoneyBodyMethod =
   | "supplementAffiliateBusinessEvidence"
   | "recordAffiliateCompanyContract"
   | "confirmAffiliateCompanyContract"
-  | "recordProxyPayment"
   | "recordUpstreamSettlement"
   | "confirmUpstreamSettlement"
   | "recordOwnerContract"
   | "confirmOwnerContract"
-  | "requestSettlementExceptionQuota"
-  | "reviewSettlementExceptionQuota"
-  | "requestProjectFinancingQuota"
   | "reviewProjectFinancingQuota"
   | "terminateProjectFinancingQuota";
 
 const projectMoneyBodyIndex: Record<ProjectMoneyBodyMethod, number> = {
   assignAffiliate: 2,
-  recordReceipt: 2,
   recordUpstreamFundFact: 2,
   confirmUpstreamFundFact: 3,
   recordAffiliateContractFact: 2,
@@ -46,14 +40,10 @@ const projectMoneyBodyIndex: Record<ProjectMoneyBodyMethod, number> = {
   supplementAffiliateBusinessEvidence: 3,
   recordAffiliateCompanyContract: 2,
   confirmAffiliateCompanyContract: 3,
-  recordProxyPayment: 2,
   recordUpstreamSettlement: 2,
   confirmUpstreamSettlement: 3,
   recordOwnerContract: 2,
   confirmOwnerContract: 3,
-  requestSettlementExceptionQuota: 2,
-  reviewSettlementExceptionQuota: 3,
-  requestProjectFinancingQuota: 2,
   reviewProjectFinancingQuota: 3,
   terminateProjectFinancingQuota: 3
 };
@@ -92,17 +82,6 @@ async function getProjectMoneyValidationResponse(
   throw new Error("Expected project money body validation to reject the request");
 }
 
-const validProjectReceiptBody = {
-  receivedAt: "2026-07-11",
-  amountCents: "10000",
-  payerName: "总包单位",
-  sourceType: "general_contractor_payment",
-  voucherFileId: "file-1",
-  confirmationPassword: "current-password"
-};
-const validFinancingQuotaIdempotencyKey =
-  "11111111-1111-4111-8111-111111111111";
-
 describe("ProjectController authorization wiring", () => {
   type OwnerContractRecordBody = {
     ownerName: string;
@@ -117,25 +96,6 @@ describe("ProjectController authorization wiring", () => {
     fileId: string;
   };
   type OwnerContractConfirmBody = { confirmationPassword: string };
-  type SettlementExceptionQuotaRequestBody = {
-    contractId: string;
-    amountCents: string;
-    reason: string;
-    validUntil: string;
-    attachmentFileId: string;
-  };
-  type SettlementExceptionQuotaReviewBody = {
-    decision: "approve" | "reject";
-    confirmationPassword: string;
-    comment?: string;
-  };
-  type ProjectFinancingQuotaRequestBody = {
-    idempotencyKey: string;
-    amountCents: string;
-    reason: string;
-    validUntil: string;
-    attachmentFileId: string;
-  };
   type ProjectFinancingQuotaReviewBody = {
     actionId: string;
     expectedLifecycleToken: string;
@@ -151,6 +111,16 @@ describe("ProjectController authorization wiring", () => {
     confirmationPassword: string;
   };
 
+  it("no longer exposes the 6 permanently retired legacy project write handlers", () => {
+    expect(ProjectController.prototype).not.toHaveProperty("recordReceipt");
+    expect(ProjectController.prototype).not.toHaveProperty("recordProxyPayment");
+    expect(ProjectController.prototype).not.toHaveProperty("requestSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("reviewSettlementExceptionQuota");
+    expect(ProjectController.prototype).not.toHaveProperty("requestProjectFinancingQuota");
+    expect(ProjectController.prototype).not.toHaveProperty(
+      "uploadProjectFinancingQuotaPrivateFile"
+    );
+  });
 
   it.each([
     [
@@ -161,7 +131,6 @@ describe("ProjectController authorization wiring", () => {
         changeReason: "建立项目唯一挂靠企业映射"
       }
     ],
-    ["recordReceipt", validProjectReceiptBody],
     [
       "recordUpstreamFundFact",
       {
@@ -272,18 +241,6 @@ describe("ProjectController authorization wiring", () => {
       }
     ],
     [
-      "recordProxyPayment",
-      {
-        paidAt: "2026-07-11T10:00:00.000Z",
-        amountCents: "10000",
-        generalContractorName: "总包单位",
-        paidTargetName: "材料供应商",
-        paymentType: "material",
-        voucherFileId: "file-1",
-        confirmationPassword: "current-password"
-      }
-    ],
-    [
       "recordUpstreamSettlement",
       {
         settledAt: "2026-07-11",
@@ -312,30 +269,6 @@ describe("ProjectController authorization wiring", () => {
       }
     ],
     ["confirmOwnerContract", { confirmationPassword: "current-password" }],
-    [
-      "requestSettlementExceptionQuota",
-      {
-        contractId: "contract-1",
-        amountCents: "10000",
-        reason: "临时额度",
-        validUntil: "2099-07-11",
-        attachmentFileId: "file-1"
-      }
-    ],
-    [
-      "reviewSettlementExceptionQuota",
-      { decision: "approve", confirmationPassword: "current-password", comment: "同意" }
-    ],
-    [
-      "requestProjectFinancingQuota",
-      {
-        idempotencyKey: validFinancingQuotaIdempotencyKey,
-        amountCents: "10000",
-        reason: "项目垫资",
-        validUntil: "2099-07-11T10:00:00.000Z",
-        attachmentFileId: "file-1"
-      }
-    ],
     [
       "reviewProjectFinancingQuota",
       {
@@ -378,27 +311,6 @@ describe("ProjectController authorization wiring", () => {
     expect(updateTypes[2]).toBe(Object);
   });
 
-  it.each([100, -1, "-1", "1.2", "1e3", " 1", "01", ""])(
-    "rejects a non-canonical project receipt amount: %p",
-    async (amountCents) => {
-      const response = await getProjectMoneyValidationResponse("recordReceipt", {
-        ...validProjectReceiptBody,
-        amountCents
-      });
-
-      expect(response.errors).toEqual(expect.arrayContaining([expect.any(String)]));
-    }
-  );
-
-  it("allows zero through the receipt DTO and leaves the positive rule in the service", async () => {
-    const result = await validateProjectMoneyBody("recordReceipt", {
-      ...validProjectReceiptBody,
-      amountCents: "0"
-    });
-
-    expect(result).toEqual({ ...validProjectReceiptBody, amountCents: "0" });
-  });
-
   it("rejects invalid upstream fund enums, money text, and idempotency UUIDs", async () => {
     const response = await getProjectMoneyValidationResponse(
       "recordUpstreamFundFact",
@@ -432,65 +344,6 @@ describe("ProjectController authorization wiring", () => {
     );
 
     expect(response.errors).toContain("上游资金确认幂等键必须是 UUID");
-  });
-
-  it.each(["general_contractor_payment", "owner_direct_payment", "other"])(
-    "accepts the %s project receipt source",
-    async (sourceType) => {
-      await expect(
-        validateProjectMoneyBody("recordReceipt", { ...validProjectReceiptBody, sourceType })
-      ).resolves.toBeDefined();
-    }
-  );
-
-  it.each(["material", "equipment", "labor", "professional_subcontract", "other"])(
-    "accepts the %s proxy payment type",
-    async (paymentType) => {
-      await expect(
-        validateProjectMoneyBody("recordProxyPayment", {
-          paidAt: "2026-07-11",
-          amountCents: "10000",
-          generalContractorName: "总包单位",
-          paidTargetName: "收款方",
-          paymentType,
-          voucherFileId: "file-1",
-          confirmationPassword: "current-password"
-        })
-      ).resolves.toBeDefined();
-    }
-  );
-
-  it("accepts a proxy payment without optional contract or settlement association", async () => {
-    const result = await validateProjectMoneyBody("recordProxyPayment", {
-      paidAt: "2026-07-11",
-      amountCents: "10000",
-      generalContractorName: "总包单位",
-      paidTargetName: "收款方",
-      paymentType: "other",
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password"
-    });
-
-    expect(result).toBeInstanceOf(projectMoneyBodyMetatype("recordProxyPayment"));
-  });
-
-  it("rejects unsupported receipt and proxy payment enums", async () => {
-    const receiptResponse = await getProjectMoneyValidationResponse("recordReceipt", {
-      ...validProjectReceiptBody,
-      sourceType: "invoice"
-    });
-    const proxyResponse = await getProjectMoneyValidationResponse("recordProxyPayment", {
-      paidAt: "2026-07-11",
-      amountCents: "10000",
-      generalContractorName: "总包单位",
-      paidTargetName: "收款方",
-      paymentType: "salary",
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password"
-    });
-
-    expect(receiptResponse.errors).toContain("到账来源类型不正确");
-    expect(proxyResponse.errors).toContain("代付类型不正确");
   });
 
   it("rejects string isFinal without implicit boolean conversion", async () => {
@@ -541,36 +394,7 @@ describe("ProjectController authorization wiring", () => {
     expect(response.errors).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 
-  it.each(["not-a-date", "2026-13-40", "2099-07-11T10:00:00"])(
-    "rejects invalid quota date %s",
-    async (validUntil) => {
-    const response = await getProjectMoneyValidationResponse("requestProjectFinancingQuota", {
-      idempotencyKey: validFinancingQuotaIdempotencyKey,
-      amountCents: "10000",
-      reason: "项目垫资",
-      validUntil,
-      attachmentFileId: "file-1"
-    });
-
-    expect(response.errors).toContain("额度有效期格式不正确");
-    }
-  );
-
   it.each([
-    ["recordReceipt", { ...validProjectReceiptBody, receivedAt: "2026-02-30" }, "到账日期格式不正确"],
-    [
-      "recordProxyPayment",
-      {
-        paidAt: "2026-02-30",
-        amountCents: "100",
-        generalContractorName: "总包单位",
-        paidTargetName: "收款方",
-        paymentType: "other",
-        voucherFileId: "file-1",
-        confirmationPassword: "pwd"
-      },
-      "代付日期格式不正确"
-    ],
     [
       "recordUpstreamSettlement",
       {
@@ -598,22 +422,6 @@ describe("ProjectController authorization wiring", () => {
         fileId: "file-1"
       },
       "业主合同签订日期格式不正确"
-    ],
-    [
-      "requestSettlementExceptionQuota",
-      { contractId: "contract-1", amountCents: "100", reason: "临时", validUntil: "2026-02-30", attachmentFileId: "file-1" },
-      "额度有效期格式不正确"
-    ],
-    [
-      "requestProjectFinancingQuota",
-      {
-        idempotencyKey: validFinancingQuotaIdempotencyKey,
-        amountCents: "100",
-        reason: "垫资",
-        validUntil: "2026-02-30",
-        attachmentFileId: "file-1"
-      },
-      "额度有效期格式不正确"
     ]
   ] as const)("rejects a non-existent calendar date for %s", async (method, value, message) => {
     const response = await getProjectMoneyValidationResponse(method, value);
@@ -621,79 +429,12 @@ describe("ProjectController authorization wiring", () => {
     expect(response.errors).toContain(message);
   });
 
-  it.each(["2099-07-11", "2099-07-11T10:00:00.000Z"])(
-    "accepts supported quota date %s",
-    async (validUntil) => {
-      await expect(
-        validateProjectMoneyBody("requestProjectFinancingQuota", {
-          idempotencyKey: validFinancingQuotaIdempotencyKey,
-          amountCents: "10000",
-          reason: "项目垫资",
-          validUntil,
-          attachmentFileId: "file-1"
-        })
-      ).resolves.toBeDefined();
-    }
-  );
-
-  it("enforces the project financing quota reason Unicode boundary in the API", async () => {
-    await expect(
-      validateProjectMoneyBody("requestProjectFinancingQuota", {
-        idempotencyKey: validFinancingQuotaIdempotencyKey,
-        amountCents: "10000",
-        reason: "🚀".repeat(500),
-        attachmentFileId: "file-1"
-      })
-    ).resolves.toBeDefined();
-
-    const response = await getProjectMoneyValidationResponse(
-      "requestProjectFinancingQuota",
-      {
-        idempotencyKey: validFinancingQuotaIdempotencyKey,
-        amountCents: "10000",
-        reason: "🚀".repeat(501),
-        attachmentFileId: "file-1"
-      }
-    );
-    expect(response.errors).toContain("融资额度申请原因不能超过 500 个字符");
-  });
-
-  it("accepts a project financing quota without an expiry date", async () => {
-    await expect(
-      validateProjectMoneyBody("requestProjectFinancingQuota", {
-        idempotencyKey: validFinancingQuotaIdempotencyKey,
-        amountCents: "10000",
-        reason: "项目垫资",
-        attachmentFileId: "file-1"
-      })
-    ).resolves.toBeDefined();
-  });
-
-  it.each([undefined, "", "not-a-uuid", "11111111-1111-3111-8111-111111111111"])(
-    "rejects an invalid project financing quota idempotency key %p",
-    async (idempotencyKey) => {
-      const response = await getProjectMoneyValidationResponse(
-        "requestProjectFinancingQuota",
-        {
-          amountCents: "10000",
-          reason: "项目垫资",
-          attachmentFileId: "file-1",
-          ...(idempotencyKey === undefined ? {} : { idempotencyKey })
-        }
-      );
-
-      expect(response.errors).toContain("项目垫资申请幂等键必须是 UUID");
-    }
-  );
-
   it("rejects empty required project money fields and unknown fields", async () => {
-    const requiredResponse = await getProjectMoneyValidationResponse("recordReceipt", {
-      ...validProjectReceiptBody,
-      voucherFileId: "",
+    const requiredResponse = await getProjectMoneyValidationResponse("confirmUpstreamSettlement", {
       confirmationPassword: ""
     });
-    const unknownResponse = await getProjectMoneyValidationResponse("recordReceipt", {
-      ...validProjectReceiptBody,
+    const unknownResponse = await getProjectMoneyValidationResponse("confirmUpstreamSettlement", {
+      confirmationPassword: "current-password",
       internalSecret: "TOP-SECRET"
     });
 
@@ -702,56 +443,7 @@ describe("ProjectController authorization wiring", () => {
     expect(JSON.stringify(unknownResponse)).not.toContain("TOP-SECRET");
   });
 
-  it("rejects whitespace-only required project money fields without trimming values", async () => {
-    const response = await getProjectMoneyValidationResponse("recordReceipt", {
-      ...validProjectReceiptBody,
-      payerName: "   ",
-      voucherFileId: "   ",
-      confirmationPassword: "   "
-    });
-
-    expect(response.errors).toEqual(
-      expect.arrayContaining([
-        "付款方名称不能为空白",
-        "到账凭证不能为空白",
-        "请输入当前登录密码"
-      ])
-    );
-  });
-
   it.each([
-    { contractId: null },
-    { settlementId: "   " }
-  ])("rejects an invalid optional proxy association: %p", async (association) => {
-    const response = await getProjectMoneyValidationResponse("recordProxyPayment", {
-      paidAt: "2026-07-11",
-      amountCents: "10000",
-      generalContractorName: "总包单位",
-      paidTargetName: "收款方",
-      paymentType: "other",
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password",
-      ...association
-    });
-
-    expect(response.errors).toEqual(expect.arrayContaining([expect.any(String)]));
-  });
-
-  it.each([
-    ["recordReceipt", { ...validProjectReceiptBody, description: null }],
-    [
-      "recordProxyPayment",
-      {
-        paidAt: "2026-07-11",
-        amountCents: "100",
-        generalContractorName: "总包单位",
-        paidTargetName: "收款方",
-        paymentType: "other",
-        voucherFileId: "file-1",
-        confirmationPassword: "pwd",
-        description: null
-      }
-    ],
     ["reviewProjectFinancingQuota", {
       actionId: "22222222-2222-4222-8222-222222222222",
       expectedLifecycleToken: "a".repeat(64),
@@ -791,43 +483,6 @@ describe("ProjectController authorization wiring", () => {
     );
 
     expect(response.errors).toEqual([message]);
-  });
-
-  it.each([
-    [{ ...validProjectReceiptBody, payerName: "   " }, "付款方名称不能为空白"],
-    [{ ...validProjectReceiptBody, voucherFileId: "   " }, "到账凭证不能为空白"],
-    [{ ...validProjectReceiptBody, confirmationPassword: "   " }, "请输入当前登录密码"],
-    [{ ...validProjectReceiptBody, amountCents: 100 }, "到账金额格式不正确"]
-  ])("returns one precise project receipt field error for %p", async (value, message) => {
-    const response = await getProjectMoneyValidationResponse("recordReceipt", value);
-
-    expect(response.errors).toEqual([message]);
-  });
-
-  it("returns one precise optional project link error", async () => {
-    const response = await getProjectMoneyValidationResponse("recordProxyPayment", {
-      paidAt: "2026-07-11",
-      amountCents: "100",
-      generalContractorName: "总包单位",
-      paidTargetName: "收款方",
-      paymentType: "other",
-      voucherFileId: "file-1",
-      confirmationPassword: "pwd",
-      contractId: null
-    });
-
-    expect(response.errors).toEqual(["关联合同编号必须是文字"]);
-  });
-
-  it("passes the transformed receipt DTO to the project service exactly once", async () => {
-    const projects = { recordReceipt: jest.fn().mockResolvedValue({ id: "receipt-1" }) };
-    const controller = new ProjectController(projects as never);
-    const body = await validateProjectMoneyBody("recordReceipt", validProjectReceiptBody);
-
-    await controller.recordReceipt("project-1", { id: "finance-1" } as never, body as never);
-
-    expect(projects.recordReceipt).toHaveBeenCalledTimes(1);
-    expect(projects.recordReceipt).toHaveBeenCalledWith("project-1", "finance-1", body);
   });
 
   it("lets project list rely on authentication plus service-level project visibility", () => {
@@ -897,12 +552,6 @@ describe("ProjectController authorization wiring", () => {
         ProjectController.prototype.affiliateBusinessFacts
       )
     ).toEqual(PROJECT_OVERVIEW_READ_POSITION_KEYS);
-  });
-
-  it("guards project receipt recording with finance project role", () => {
-    expect(Reflect.getMetadata("requiredProjectAction", ProjectController.prototype.recordReceipt)).toBe(
-      "project.receipt.record"
-    );
   });
 
   it("guards upstream fund fact recording and confirmation with finance project roles", () => {
@@ -1044,12 +693,6 @@ describe("ProjectController authorization wiring", () => {
     );
   });
 
-  it("guards project proxy payment recording with finance project role", () => {
-    expect(
-      Reflect.getMetadata("requiredProjectAction", ProjectController.prototype.recordProxyPayment)
-    ).toBe("project.proxy_payment.record");
-  });
-
   it("guards project upstream settlement recording with budget project role", () => {
     expect(
       Reflect.getMetadata("requiredProjectAction", ProjectController.prototype.recordUpstreamSettlement)
@@ -1077,31 +720,7 @@ describe("ProjectController authorization wiring", () => {
     ).toBe("project.owner_contract.confirm");
   });
 
-  it("guards settlement exception quota request and approval with project roles", () => {
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as { requestSettlementExceptionQuota: object })
-          .requestSettlementExceptionQuota
-      )
-    ).toBe("project.settlement_exception_quota.request");
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as { reviewSettlementExceptionQuota: object })
-          .reviewSettlementExceptionQuota
-      )
-    ).toBe("project.settlement_exception_quota.approve");
-  });
-
-  it("guards project financing quota request, approval and termination with project roles", () => {
-    expect(
-      Reflect.getMetadata(
-        "requiredProjectAction",
-        (ProjectController.prototype as never as { requestProjectFinancingQuota: object })
-          .requestProjectFinancingQuota
-      )
-    ).toBe("project.financing_quota.request");
+  it("guards project financing quota approval and termination with project roles", () => {
     expect(
       Reflect.getMetadata(
         "requiredProjectAction",
@@ -1235,23 +854,6 @@ describe("ProjectController authorization wiring", () => {
     );
   });
 
-  it("forwards project receipt payload with authenticated user id", async () => {
-    const projects = { recordReceipt: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      receivedAt: "2026-07-02T00:00:00.000Z",
-      amountCents: "100000",
-      payerName: "总包单位",
-      sourceType: "general_contractor_payment" as const,
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password"
-    };
-
-    await controller.recordReceipt("project-1", { id: "finance-1" } as never, body);
-
-    expect(projects.recordReceipt).toHaveBeenCalledWith("project-1", "finance-1", body);
-  });
-
   it("forwards upstream fund fact recording and confirmation with authenticated user id", async () => {
     const projects = {
       listUpstreamFundFacts: jest.fn().mockResolvedValue([]),
@@ -1322,27 +924,6 @@ describe("ProjectController authorization wiring", () => {
       )).rejects.toBeInstanceOf(BadRequestException);
     }
   );
-
-  it("retires the legacy one-step proxy payment writer", async () => {
-    const projects = { recordProxyPayment: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      paidAt: "2026-07-02T00:00:00.000Z",
-      amountCents: "100000",
-      generalContractorName: "总包单位",
-      paidTargetName: "材料供应商",
-      paymentType: "material" as const,
-      voucherFileId: "file-1",
-      confirmationPassword: "current-password"
-    };
-
-    expect(() =>
-      controller.recordProxyPayment("project-1", { id: "finance-1" } as never, body)
-    ).toThrow(
-      "旧施工企业代付一步式写入口已停用，请使用施工企业业务持续接管的合同、结算、付款事实链"
-    );
-    expect(projects.recordProxyPayment).not.toHaveBeenCalled();
-  });
 
   it("forwards project upstream settlement payload with authenticated user id", async () => {
     const projects = { recordUpstreamSettlement: jest.fn() };
@@ -1435,82 +1016,6 @@ describe("ProjectController authorization wiring", () => {
       "project-1",
       "owner-contract-1",
       "director-1",
-      body
-    );
-  });
-
-  it("fails closed every new settlement exception quota request", () => {
-    const projects = { requestSettlementExceptionQuota: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      contractId: "contract-1",
-      amountCents: "1000000",
-      reason: "对上审定暂未覆盖本期必要结算",
-      validUntil: "2099-07-02T00:00:00.000Z",
-      attachmentFileId: "file-1"
-    };
-
-    expect(() => (controller as never as {
-      requestSettlementExceptionQuota: (
-        projectId: string,
-        user: { id: string },
-        body: SettlementExceptionQuotaRequestBody
-      ) => Promise<unknown>;
-    }).requestSettlementExceptionQuota(
-      "project-1",
-      { id: "project-manager-1" },
-      body
-    )).toThrow(GoneException);
-    expect(projects.requestSettlementExceptionQuota).not.toHaveBeenCalled();
-  });
-
-  it("fails closed every settlement exception quota approval write", () => {
-    const projects = { reviewSettlementExceptionQuota: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      decision: "approve" as const,
-      confirmationPassword: "current-password",
-      comment: "同意"
-    };
-
-    expect(() => (controller as never as {
-      reviewSettlementExceptionQuota: (
-        projectId: string,
-        quotaId: string,
-        user: { id: string },
-        body: SettlementExceptionQuotaReviewBody
-      ) => Promise<unknown>;
-    }).reviewSettlementExceptionQuota(
-      "project-1",
-      "quota-1",
-      { id: "budget-director-1" },
-      body
-    )).toThrow(GoneException);
-    expect(projects.reviewSettlementExceptionQuota).not.toHaveBeenCalled();
-  });
-
-  it("forwards project financing quota request payload with authenticated user id", async () => {
-    const projects = { requestProjectFinancingQuota: jest.fn() };
-    const controller = new ProjectController(projects as never);
-    const body = {
-      idempotencyKey: validFinancingQuotaIdempotencyKey,
-      amountCents: "1000000",
-      reason: "阶段性垫资保障项目付款",
-      validUntil: "2099-07-02T00:00:00.000Z",
-      attachmentFileId: "file-1"
-    };
-
-    await (controller as never as {
-      requestProjectFinancingQuota: (
-        projectId: string,
-        user: { id: string },
-        body: ProjectFinancingQuotaRequestBody
-      ) => Promise<unknown>;
-    }).requestProjectFinancingQuota("project-1", { id: "project-manager-1" }, body);
-
-    expect(projects.requestProjectFinancingQuota).toHaveBeenCalledWith(
-      "project-1",
-      "project-manager-1",
       body
     );
   });

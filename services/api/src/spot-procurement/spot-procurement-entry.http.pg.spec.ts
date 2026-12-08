@@ -15,6 +15,7 @@ import { HttpAdapterHost } from "@nestjs/core";
 import { Prisma } from "@prisma/client";
 import { projectTask16RegistrationError } from "../database/task16-registration-error-diagnostic";
 import { ProjectOperatingConstraintFilter } from "../project/project-operating-constraint.filter";
+import { ProjectService } from "../project/project.service";
 import { AuditService } from "../audit/audit.service";
 import { Test } from "@nestjs/testing";
 import { hash } from "bcryptjs";
@@ -428,7 +429,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     const { id, approved, paymentId, channelId, voucherId } = await prepareApprovedPayment(projectId, label);
     const executor = sessions.get("finance_staff")!;
     const quotaFile = await uploadGenericFile(executor, `${label}垫资依据.png`);
-    const quota = expectHttpStatus(`${label}垫资申请`, await json(`/projects/${projectId}/financing-quotas`, executor, "POST", { idempotencyKey: randomUUID(), amountCents: "100000", reason: `${label}测试垫资`, attachmentFileId: quotaFile.id }), 201).body as unknown as { quotaId: string };
+    const quota = await app.get(ProjectService).requestProjectFinancingQuota(projectId, (executor.user as { id: string }).id, { idempotencyKey: randomUUID(), amountCents: "100000", reason: `${label}测试垫资`, attachmentFileId: quotaFile.id });
     for (const role of ["finance_director", "chairman"] as const) {
       const capability = expectHttpStatus(`${label}垫资坐标`, await json(`/projects/${projectId}/financing-quotas/${quota.quotaId}/review-capability`, sessions.get(role)!), 200).body as unknown as { lifecycleToken: string };
       expectHttpStatus(`${label}垫资审批`, await json(`/projects/${projectId}/financing-quotas/${quota.quotaId}/approval`, sessions.get(role)!, "POST", { actionId: randomUUID(), expectedLifecycleToken: capability.lifecycleToken, decision: "approve", confirmationPassword: accountPassword }), 201);
@@ -808,13 +809,19 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
     expect(await uploadFile(`/spot-procurement-payments/${paymentId}/execution-voucher-file-uploads`, finance, "实付凭证.png", executionVoucherKey)).toEqual(paymentVoucher);
     const quotaAttachment = await uploadGenericFile(finance, "垫资依据.png");
     if (quotaAttachment.status !== 201) throw new Error(`垫资依据上传失败: ${safeResponseBody(quotaAttachment)}`);
-    const quotaRequest = expectHttpStatus("项目垫资申请", await json(`/projects/${projectIds.api}/financing-quotas`, finance, "POST", {
+    expect((await json(`/projects/${projectIds.api}/financing-quotas`, finance, "POST", {
       idempotencyKey: randomUUID(),
       amountCents: "100000",
       reason: "#115 零采退款合成项目垫资额度",
       attachmentFileId: quotaAttachment.id
-    }), 201);
-    const quotaId = (quotaRequest.body as unknown as { quotaId: string }).quotaId;
+    })).status).toBe(404);
+    const quotaRequest = await app.get(ProjectService).requestProjectFinancingQuota(projectIds.api, (finance.user as { id: string }).id, {
+      idempotencyKey: randomUUID(),
+      amountCents: "100000",
+      reason: "#115 零采退款合成项目垫资额度",
+      attachmentFileId: quotaAttachment.id
+    });
+    const quotaId = quotaRequest.quotaId;
     expect(quotaId).toEqual(expect.any(String));
     for (const role of ["finance_director", "chairman"] as const) {
       const capability = expectHttpStatus("垫资审批坐标读取", await json(`/projects/${projectIds.api}/financing-quotas/${quotaId}/review-capability`, sessions.get(role)!), 200);

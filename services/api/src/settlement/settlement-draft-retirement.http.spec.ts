@@ -1,7 +1,6 @@
 import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { SettlementDraftController } from "./settlement-draft.controller";
 import { SettlementDraftService } from "./settlement-draft.service";
 import { SettlementSubmissionService } from "./settlement-submission.service";
@@ -50,7 +49,6 @@ describe("历史结算草稿 HTTP 入口", () => {
       request.user = { id: "contract-handler" };
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard());
     await app.listen(0, "127.0.0.1");
   });
 

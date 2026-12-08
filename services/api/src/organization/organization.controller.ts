@@ -7,13 +7,11 @@ import { CreateOrganizationUserDto } from "./dto/create-organization-user.dto";
 import { ApplyRoleRemovalDto } from "./dto/apply-role-removal.dto";
 import { ApplyRoleAdditionDto } from "./dto/apply-role-addition.dto";
 import { PreviewRoleAdditionDto } from "./dto/preview-role-addition.dto";
-import { PreviewRoleRemovalBatchDto } from "./dto/preview-role-removal-batch.dto";
 import { PreviewRoleRemovalDto } from "./dto/preview-role-removal.dto";
 import { UpdateDepartmentDto } from "./dto/update-department.dto";
 import { UpdateOrganizationUserDto } from "./dto/update-organization-user.dto";
 import { OrganizationService } from "./organization.service";
 import { OrganizationRoleService } from "./organization-role.service";
-import { PermissionImpactService } from "./permission-impact.service";
 import { ORGANIZATION_MANAGER_ROLE_KEYS } from "./organization-management-policy";
 import { PersonnelLifecycleService } from "./personnel-lifecycle.service";
 import { ApplyPersonnelChangeDto, PersonnelChangeDto } from "./dto/personnel-change.dto";
@@ -23,7 +21,6 @@ import { ApplyPersonnelChangeDto, PersonnelChangeDto } from "./dto/personnel-cha
 export class OrganizationController {
   constructor(
     private readonly organization: OrganizationService,
-    private readonly permissionImpacts: PermissionImpactService,
     private readonly organizationRoles: OrganizationRoleService,
     private readonly personnel: PersonnelLifecycleService
   ) {}
@@ -85,11 +82,6 @@ export class OrganizationController {
     @Body() body: PreviewRoleRemovalDto
   ) {
     return this.organizationRoles.previewRoleRemoval(actor.id, body);
-  }
-
-  @Post("role-changes/batch-preview")
-  previewRoleRemovalBatch(@Body() body: PreviewRoleRemovalBatchDto) {
-    return this.permissionImpacts.previewRoleRemovalBatch(body);
   }
 
   @Post("role-changes/apply")

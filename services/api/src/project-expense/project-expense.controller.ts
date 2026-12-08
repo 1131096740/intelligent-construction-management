@@ -25,7 +25,6 @@ import {
   type MemoryUploadedFile,
   normalizeUploadedOriginalName
 } from "../file/uploaded-file";
-import { ConfirmProjectExpenseReceiptDto } from "./dto/confirm-project-expense-receipt.dto";
 import { CreateProjectExpenseDownloadTicketDto } from "./dto/create-project-expense-download-ticket.dto";
 import { CreateProjectExpenseRequestDto } from "./dto/create-project-expense-request.dto";
 import { RecordProjectExpenseExecutionDto } from "./dto/record-project-expense-execution.dto";
@@ -277,16 +276,5 @@ export class ProjectExpenseController {
     @Body() body: RecordProjectExpenseFinanceRecordDto
   ) {
     return this.expenses.recordFinance(projectId, expenseRequestId, user.id, body);
-  }
-
-  @Post(":expenseRequestId/receipt-confirmation")
-  @RequireProjectRole("project_expense.receipt_confirm")
-  confirmPurchaseReceipt(
-    @Param("projectId") projectId: string,
-    @Param("expenseRequestId") expenseRequestId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ConfirmProjectExpenseReceiptDto
-  ) {
-    return this.expenses.confirmPurchaseReceipt(projectId, expenseRequestId, user.id, body);
   }
 }

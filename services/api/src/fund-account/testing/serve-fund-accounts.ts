@@ -13,7 +13,6 @@ import { createFundAccountSyntheticDb } from "./fund-account.synthetic-db";
 import { PrismaService } from "../../database/prisma.service";
 import { JwtAuthGuard } from "../../auth/guards/jwt-auth.guard";
 import { PermissionGuard } from "../../auth/guards/permission.guard";
-import { RetiredWriteEntryGuard } from "../../retired-write-entry/retired-write-entry.guard";
 import { JwtTokenService } from "../../auth/jwt-token.service";
 import { AuthService } from "../../auth/auth.service";
 import { AuditService } from "../../audit/audit.service";
@@ -54,7 +53,7 @@ async function serve() {
     };
     next();
   });
-  app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, prisma as never), new RetiredWriteEntryGuard(), new PermissionGuard(reflector, prisma as never));
+  app.useGlobalGuards(new JwtAuthGuard(reflector, tokens, prisma as never), new PermissionGuard(reflector, prisma as never));
   app.useGlobalPipes(createApiValidationPipe());
   await app.listen(Number(process.env.FUND_ACCOUNT_SYNTHETIC_PORT ?? 0), "127.0.0.1");
   const sessions = Object.fromEntries([["keeper", "comprehensive_director"], ["finance", "finance_staff"], ["director", "finance_director"], ["delegate", "employee"], ["other_director", "finance_director"]].map(([id, role]) => [id, { accessToken: tokens.signAccessToken({ id, name: "合成验收人员", phone: null, sessionVersion: 0 }), refreshToken: "synthetic-unused", user: { id, name: "合成验收人员", phone: null, mustChangePassword: false, roleKeys: [role], globalRoleKeys: [role] } }]));

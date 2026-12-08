@@ -59,17 +59,17 @@ describe("contract mutation authority", () => {
       ])
     ).toEqual(["save_contract_draft"]);
   });
-  it("classifies a registered exit candidate target when not tombstoned", () => {
+  it("classifies a governed specialized cutover route when no exit flags apply", () => {
     expect(classifyContractMutationRoute({
       method: "POST",
-      controller: "BusinessPartyController",
-      handler: "addContractParty",
+      controller: "ContractWorkbenchController",
+      handler: "transfer",
       contractCutoverSurface: true,
       contractCutoverLegacyWrite: false,
       contractCutoverTombstoneWrite: false
     })).toEqual({
-      authority: "exit_candidate",
-      authorityRule: "registered_exit_candidate"
+      authority: "governed_specialized_command",
+      authorityRule: "governed_specialized_command"
     });
   });
 });

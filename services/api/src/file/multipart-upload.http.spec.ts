@@ -23,7 +23,6 @@ const cases: Array<{ controller: Type<unknown>; route: string; fields?: Record<s
   { controller: ProjectController, route: "/projects/:projectId/affiliate-settlement-facts/file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/affiliate-payment-facts/file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/affiliate-business-facts/:factId/evidence-file-uploads", fields: { businessType: "affiliate_contract" } },
-  { controller: ProjectController, route: "/projects/:projectId/financing-quotas/file-uploads" },
   { controller: ProjectExpenseController, route: "/projects/:projectId/expense-requests/file-uploads" },
   { controller: ProjectExpenseController, route: "/projects/:projectId/expense-requests/:expenseRequestId/execution-voucher-file-uploads" },
   { controller: SettlementController, route: "/settlements/:settlementId/recovery-file-uploads" },
@@ -75,7 +74,7 @@ describe.each(cases)("multipart $route", ({ controller, route, fields }) => {
     expect((await send(metadata)).status).toBe(400); expect(upload).not.toHaveBeenCalled();
   });
   it("reports missing file without storage", async () => { expect((await send({}, false)).status).toBe(400); expect(upload).not.toHaveBeenCalled(); });
-  if (!/affiliate-company-contracts|upstream-fund-facts|affiliate-contract-facts|affiliate-settlement-facts|affiliate-payment-facts|financing-quotas|settlement-drafts\/files|expense-requests\/file-uploads/.test(route)) {
+  if (!/affiliate-company-contracts|upstream-fund-facts|affiliate-contract-facts|affiliate-settlement-facts|affiliate-payment-facts|settlement-drafts\/files|expense-requests\/file-uploads/.test(route)) {
     it("preserves the business denial before storage", async () => { denied = true; expect((await send()).status).toBe(403); expect(upload).not.toHaveBeenCalled(); });
   }
 });

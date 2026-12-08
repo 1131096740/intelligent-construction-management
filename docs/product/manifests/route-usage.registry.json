@@ -3,15 +3,15 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 830,
-    "classificationOverrideCount": 233,
+    "routeCount": 808,
+    "classificationOverrideCount": 211,
     "derivedProductionPageCount": 597,
-    "classificationOverrideSha256": "c5a3191009e2704f9f5941ae55f5d25b04bfff9af37f8639336c5567818e4356",
+    "classificationOverrideSha256": "be2c76aa096ff868f9e8d3571184c2d2c416c3711cf413c2c310b4607d13dbbd",
     "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
     "usageCounts": {
       "page": 616,
       "external_takeover": 73,
-      "exit_candidate": 35,
+      "exit_candidate": 13,
       "internal_task": 106,
       "unclassified": 0
     },
@@ -21,7 +21,7 @@
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
       "operator_endpoint": 104,
-      "none": 90
+      "none": 68
     }
   },
   "overrides": [
@@ -66,12 +66,6 @@
       "path": "/approval-delegations/:delegationId",
       "usage": "page",
       "reason": "task05_exact_duty_delegation_active_page_with_fresh_server_capability_and_transactional_authorization"
-    },
-    {
-      "method": "DELETE",
-      "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_party_write_candidate_only_no_deletion_authorization"
     },
     {
       "method": "GET",
@@ -231,12 +225,6 @@
     },
     {
       "method": "PATCH",
-      "path": "/contract-workbench/:contractVersionId/parties/:partySnapshotId",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_party_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "PATCH",
       "path": "/organization/departments/:departmentId",
       "usage": "page",
       "reason": "owner_requested_organization_management_20261015"
@@ -264,12 +252,6 @@
       "path": "/projects/:projectId/contract-takeovers/import-batches/:batchId/review-result",
       "usage": "external_takeover",
       "reason": "historical_contract_takeover_external_workbench"
-    },
-    {
-      "method": "PATCH",
-      "path": "/vat-rate-options/:optionId",
-      "usage": "exit_candidate",
-      "reason": "legacy_spot_procurement_vat_rate_dictionary_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -303,12 +285,6 @@
     },
     {
       "method": "POST",
-      "path": "/contract-workbench/:contractVersionId/parties",
-      "usage": "exit_candidate",
-      "reason": "superseded_contract_draft_aggregate_party_write_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/draft-retention/controlled-entry",
       "usage": "internal_task",
       "reason": "super_admin_operator_preview_only"
@@ -333,12 +309,6 @@
     },
     {
       "method": "POST",
-      "path": "/me/signature",
-      "usage": "exit_candidate",
-      "reason": "legacy_uploaded_signature_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/organization/departments",
       "usage": "page",
       "reason": "owner_requested_organization_management_20261015"
@@ -360,12 +330,6 @@
       "path": "/organization/role-changes/apply",
       "usage": "page",
       "reason": "owner_requested_organization_management_20261015"
-    },
-    {
-      "method": "POST",
-      "path": "/organization/role-changes/batch-preview",
-      "usage": "exit_candidate",
-      "reason": "stage_d_c_p1_03_p1_04_readonly_isolation_candidate_only_no_deletion_authorization"
     },
     {
       "method": "POST",
@@ -615,42 +579,6 @@
     },
     {
       "method": "POST",
-      "path": "/projects/:projectId/financing-quotas",
-      "usage": "exit_candidate",
-      "reason": "fnd_05_new_financing_quota_application_retired_history_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/financing-quotas/file-uploads",
-      "usage": "exit_candidate",
-      "reason": "fnd_05_new_financing_quota_application_retired_history_preserved"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/proxy-payments",
-      "usage": "exit_candidate",
-      "reason": "project_legacy_fund_entry_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/receipts",
-      "usage": "exit_candidate",
-      "reason": "project_legacy_fund_entry_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas",
-      "usage": "exit_candidate",
-      "reason": "settlement_exception_quota_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/approval",
-      "usage": "exit_candidate",
-      "reason": "settlement_exception_quota_candidate_only_no_deletion_authorization"
-    },
-    {
-      "method": "POST",
       "path": "/projects/:projectId/upstream-fund-facts",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
@@ -672,12 +600,6 @@
       "path": "/projects/:projectId/upstream-settlements/:upstreamSettlementId/confirmation",
       "usage": "external_takeover",
       "reason": "project_historical_or_affiliate_external_fact"
-    },
-    {
-      "method": "POST",
-      "path": "/vat-rate-options",
-      "usage": "exit_candidate",
-      "reason": "legacy_spot_procurement_vat_rate_dictionary_candidate_only_no_deletion_authorization"
     },
     {
       "method": "PUT",
@@ -920,12 +842,6 @@
       "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
     },
     {
-      "method": "POST",
-      "path": "/payments/:paymentId/approval-reminder",
-      "usage": "exit_candidate",
-      "reason": "unified_approval_progress_sms_ui_replaces_legacy_reminder_http_410_retired_no_deletion_authorization"
-    },
-    {
       "method": "GET",
       "path": "/contract-business-scenarios/available",
       "usage": "exit_candidate",
@@ -1046,12 +962,6 @@
       "reason": "expense_claim_list_has_no_page_consumer_web_uses_ledger_and_create_endpoints_retire_pending_425"
     },
     {
-      "method": "POST",
-      "path": "/projects/:projectId/expense-requests/:expenseRequestId/receipt-confirmation",
-      "usage": "exit_candidate",
-      "reason": "issue_425_project_expense_receipt_confirmation_retired_preserve_historical_reads"
-    },
-    {
       "method": "GET",
       "path": "/spot-procurements/:procurementId/receipt/duty-sms",
       "usage": "internal_task",
@@ -1116,48 +1026,6 @@
       "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "usage": "internal_task",
       "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/disbursement-voucher-file-uploads",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/disbursements",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/final-disbursement-pdf",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/repayment-voucher-file-uploads",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/repayments",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/repayments/:repaymentId/confirmation",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
-    },
-    {
-      "method": "POST",
-      "path": "/expense-claims/:claimId/repayments/:repaymentId/reversal",
-      "usage": "exit_candidate",
-      "reason": "issue_425_employee_loan_cash_writes_retired_preserve_historical_reads"
     },
     {
       "method": "GET",

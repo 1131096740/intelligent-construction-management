@@ -1,6 +1,5 @@
 import { Test } from "@nestjs/testing";
 import { ApprovalDelegationController } from "./approval-delegation.controller";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { ApprovalDelegationService } from "./approval-delegation.service";
 import { AuditService } from "../audit/audit.service";
 import {SPOT_APPROVAL_DUTY_RESOURCE} from "./spot-approval-duty-access";
@@ -88,7 +87,6 @@ it.each(["create", "revoke"] as const)("当前精确职责委托公开HTTP %s可
   const module = await Test.createTestingModule({ controllers: [ApprovalDelegationController], providers: [{ provide: ApprovalDelegationService, useValue: service }] }).compile();
   const app = module.createNestApplication({ logger: false });
   app.use((req: { user?: unknown; headers: Record<string, string | undefined> }, _res: unknown, next: () => void) => { req.user = { id: req.headers["x-test-actor"] ?? "manager" }; next(); });
-  app.useGlobalGuards(new RetiredWriteEntryGuard());
   await app.listen(0, "127.0.0.1");
   try {
     const base = await app.getUrl();

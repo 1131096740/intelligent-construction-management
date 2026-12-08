@@ -497,7 +497,7 @@ describe("PaymentController authorization wiring", () => {
     expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBe(action);
   });
 
-  it.each([["withdrawApproval"], ["remindApproval"], ["abandonRequest"]])(
+  it.each([["withdrawApproval"], ["abandonRequest"]])(
     "allows the approval applicant to %s without project approval action metadata",
     (method) => {
       const handler = (PaymentController.prototype as unknown as Record<string, object>)[method];
@@ -505,6 +505,10 @@ describe("PaymentController authorization wiring", () => {
       expect(Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, handler)).toBeUndefined();
     }
   );
+
+  it("permanently removed retired remindApproval route", () => {
+    expect(PaymentController.prototype).not.toHaveProperty("remindApproval");
+  });
 
   it("guards the payment list with the shared ledger policy and lets detail enforce ledger-or-review access", () => {
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, PaymentController.prototype.list)).toEqual(

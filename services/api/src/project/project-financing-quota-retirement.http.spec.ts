@@ -4,7 +4,6 @@ import { Test } from "@nestjs/testing";
 import { FileService } from "../file/file.service";
 import { FundAccountAdvanceController } from "../fund-account/fund-account-advance.controller";
 import { FundAccountAdvanceService } from "../fund-account/fund-account-advance.service";
-import { RetiredWriteEntryGuard } from "../retired-write-entry/retired-write-entry.guard";
 import { ProjectController } from "./project.controller";
 import { ProjectService } from "./project.service";
 
@@ -35,7 +34,6 @@ describe("项目垫资额度历史入口", () => {
       request.user = { id: "finance-director" };
       next();
     });
-    app.useGlobalGuards(new RetiredWriteEntryGuard());
     await app.listen(0, "127.0.0.1");
   });
 
@@ -51,15 +49,12 @@ describe("项目垫资额度历史入口", () => {
     });
   }
 
-  it("对新申请和专用上传返回 410，且不进入写入处理", async () => {
+  it("对已永久删除的新申请和专用上传返回 404，且不进入写入处理", async () => {
     const multipart = new FormData();
     multipart.set("file", new Blob(["%PDF-1.4"], { type: "application/pdf" }), "quota.pdf");
     const create = await request("", JSON.stringify({ amountCents: "100" }));
     const upload = await request("/file-uploads", multipart);
-    expect([create.status, upload.status]).toEqual([410, 410]);
-    for (const response of [create, upload]) {
-      expect(await response.json()).toMatchObject({ statusCode: 410, code: "OLD_WRITE_ENTRY_RETIRED" });
-    }
+    expect([create.status, upload.status]).toEqual([404, 404]);
     expect(projects.requestProjectFinancingQuota).not.toHaveBeenCalled();
     expect(files.uploadPrivateFile).not.toHaveBeenCalled();
   });
