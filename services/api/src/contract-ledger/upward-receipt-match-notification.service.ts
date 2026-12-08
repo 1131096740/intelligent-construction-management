@@ -1,9 +1,10 @@
 import { ledgerDutySmsStatus, retryLedgerDutySms, retryLedgerDutySmsMessage } from "./independent-ledger-duty-sms";
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import type { AuditLog, UpwardReceiptMatch, Prisma } from "@prisma/client";
 import { auditDutyNoticeId, dispatchAuditDutyNotices, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { approvalIndependentDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
@@ -14,19 +15,18 @@ import { canConfirmUpwardReceipt } from "./upward-receipt-match-access";
 const kind="upward_receipt_match_duty_notification";
 type ReceiptDuty=Pick<UpwardReceiptMatch,"id"|"projectId"|"status"|"recordedByUserId">;
 @Injectable()
-export class UpwardReceiptMatchNotificationService implements OnModuleInit,OnModuleDestroy {
-  private timer?:ReturnType<typeof setInterval>;
-  private readonly logger=new Logger(UpwardReceiptMatchNotificationService.name);
-  constructor(private readonly prisma:PrismaService,private readonly sms:ApprovalSmsService,
-    private readonly visibility:ProjectVisibilityService=new ProjectVisibilityService(prisma)) {}
-
-  onModuleInit() {
-    if(process.env.NODE_ENV==="test" || process.env.SKIP_DATABASE_CONNECT==="true" || !this.sms.available())return;
-    this.timer=setInterval(()=>{void this.afterCommit();},60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class UpwardReceiptMatchNotificationService extends DutyNotificationPollingBase {
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    private readonly visibility: ProjectVisibilityService = new ProjectVisibilityService(prisma)
+  ) {
+    super(prisma, sms);
   }
-  onModuleDestroy() {if(this.timer)clearInterval(this.timer);}
+
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx:Prisma.TransactionClient,row:ReceiptDuty) {
     if(row.status!=="pending_confirm")return;
@@ -60,14 +60,12 @@ export class UpwardReceiptMatchNotificationService implements OnModuleInit,OnMod
     return retryLedgerDutySms(this.noticeAccess(), () => this.afterCommit(), id, actorId, attemptId);
   }
 
-  async afterCommit() {
-    try {
+  afterCommit() {
+    return this.runAfterCommit("对上到账核销通知暂未完成，保留记录以供核对", () => {
       const access = this.noticeAccess();
-      await dispatchAuditDutyNotices(this.prisma, this.sms, kind, access.lockDuty,
+      return dispatchAuditDutyNotices(this.prisma, this.sms, kind, access.lockDuty,
         (tx, intent) => retryLedgerDutySmsMessage(access, tx, intent));
-    } catch {
-      this.logger.warn("对上到账核销通知暂未完成，保留记录以供核对");
-    }
+    });
   }
 
   private async currentMessage(tx:Prisma.TransactionClient,attempt:AuditLog):Promise<AuditDutySmsMessage|null> {

@@ -927,74 +927,8 @@ describe("LayoutTemplateService", () => {
     expect(tx.contractLayoutPreviewJob.updateMany).not.toHaveBeenCalled();
   });
 
-  it("discards an unreferenced layout draft and stales preview bindings", async () => {
-    const tx = {
-      ...roleTx("contract_director"),
-      $queryRaw: jest.fn().mockResolvedValue([{
-        id: "version-1",
-        layoutTemplateId: "template-1",
-        status: "draft",
-        draftRevision: 2,
-        submittedByUserId: null,
-        publishedAt: null,
-        stoppedAt: null,
-        revokedAt: null,
-        discardedAt: null
-      }]),
-      contractVersion: { findFirst: jest.fn().mockResolvedValue(null) },
-      contractGeneratedDocument: { findFirst: jest.fn().mockResolvedValue(null) },
-      contractLayoutTemplateVersion: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      contractLayoutPreviewJob: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }
-    };
-    const prisma = {
-      $transaction: jest.fn(async (callback: (transaction: typeof tx) => unknown) => callback(tx))
-    } as unknown as PrismaService;
-    const service = new LayoutTemplateService(prisma, audit as never, files as never);
-
-    await expect(service.discardVersion("version-1", "staff-1", "重复版式", 2)).resolves.toMatchObject({
-      id: "version-1",
-      status: "discarded"
-    });
-    expect(tx.contractLayoutPreviewJob.updateMany).toHaveBeenCalledWith({
-      where: {
-        layoutTemplateVersionId: "version-1",
-        status: { in: ["queued", "processing", "succeeded"] }
-      },
-      data: expect.objectContaining({ status: "stale", previewPdfFileId: null })
-    });
-    expect(audit.record).toHaveBeenCalledTimes(1);
-  });
-
-  it("rejects stale layout discard before checking references or invalidating previews", async () => {
-    const tx = {
-      ...roleTx("contract_director"),
-      $queryRaw: jest.fn().mockResolvedValue([{
-        id: "version-1",
-        layoutTemplateId: "template-1",
-        status: "draft",
-        draftRevision: 3,
-        submittedByUserId: null,
-        publishedAt: null,
-        stoppedAt: null,
-        revokedAt: null,
-        discardedAt: null
-      }]),
-      contractVersion: { findFirst: jest.fn() },
-      contractGeneratedDocument: { findFirst: jest.fn() },
-      contractLayoutTemplateVersion: { updateMany: jest.fn() },
-      contractLayoutPreviewJob: { updateMany: jest.fn() }
-    };
-    const service = new LayoutTemplateService(
-      { $transaction: jest.fn(async (callback) => callback(tx)) } as never,
-      audit as never,
-      files as never
-    );
-
-    await expect(service.discardVersion("version-1", "staff-1", "重复版式", 2))
-      .rejects.toMatchObject({ status: 409 });
-    expect(tx.contractVersion.findFirst).not.toHaveBeenCalled();
-    expect(tx.contractGeneratedDocument.findFirst).not.toHaveBeenCalled();
-    expect(tx.contractLayoutTemplateVersion.updateMany).not.toHaveBeenCalled();
-    expect(tx.contractLayoutPreviewJob.updateMany).not.toHaveBeenCalled();
+  it("permanently removes retired layout discard and revoke methods", () => {
+    expect("discardVersion" in LayoutTemplateService.prototype).toBe(false);
+    expect("revokeVersion" in LayoutTemplateService.prototype).toBe(false);
   });
 });

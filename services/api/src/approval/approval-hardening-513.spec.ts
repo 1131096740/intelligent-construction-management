@@ -352,57 +352,9 @@ describe("issue #513 approval delegation, super_admin, self-review and legacy ar
       expect(tx2.approvalDelegation.create).not.toHaveBeenCalled();
     });
 
-    it("blocks delegating a serial settlement approval to super_admin or applicant", async () => {
-      const makeTx = () => ({
-        settlement: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: "set-1",
-            projectId: "proj-1",
-            status: "approval_pending"
-          })
-        },
-        approvalInstance: {
-          findFirst: jest.fn().mockResolvedValue({
-            id: "inst-1",
-            applicantUserId: "staff-1",
-            currentNodeIndex: 0,
-            frozenNodes: [
-              {
-                name: "合同部主管",
-                mode: "any",
-                roleKeys: ["contract_director"],
-                candidateUserIdsByRole: { contract_director: ["cd-1"] }
-              }
-            ]
-          }),
-          update: jest.fn()
-        },
-        approvalDelegation: { create: jest.fn() },
-        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
-        ...roleLookupTables({
-          "cd-1": ["contract_director"],
-          "admin-1": ["super_admin"],
-          "staff-1": ["contract_staff"]
-        })
-      });
-
-      const txAdmin = makeTx();
-      const serviceAdmin = new SettlementService(
-        { $transaction: jest.fn(async (cb) => cb(txAdmin)) } as never,
-        { record: jest.fn() } as never
-      );
-      await expect(
-        serviceAdmin.delegateApproval("set-1", "cd-1", { toUserId: "admin-1" })
-      ).rejects.toThrow("技术管理员不能作为业务审批接收人");
-
-      const txApp = makeTx();
-      const serviceApp = new SettlementService(
-        { $transaction: jest.fn(async (cb) => cb(txApp)) } as never,
-        { record: jest.fn() } as never
-      );
-      await expect(
-        serviceApp.delegateApproval("set-1", "cd-1", { toUserId: "staff-1" })
-      ).rejects.toThrow("不能将审批委托或转交给单据申请人本人");
+    it("keeps retired serial settlement delegation and transfer permanently removed from SettlementService", () => {
+      expect("delegateApproval" in SettlementService.prototype).toBe(false);
+      expect("transferApproval" in SettlementService.prototype).toBe(false);
     });
   });
 
@@ -728,7 +680,6 @@ describe("issue #513 approval delegation, super_admin, self-review and legacy ar
       const uploadService = new SettlementService(
         { $transaction: jest.fn(async (cb) => cb(uploadTx)) } as never,
         { record: jest.fn() } as never,
-        undefined,
         undefined,
         { assertCanDownloadFile: jest.fn().mockResolvedValue(undefined) } as never
       );

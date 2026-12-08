@@ -3,11 +3,12 @@ import { appendCorrectionIntentInTransaction } from "../approval/correction-noti
 import { normalizeBusinessAmount, type RoleKey } from "@jiangkong/shared-domain";
 import {activeSpotDutyMandates, delegatedSpotApprovalIdentity} from "../approval/spot-approval-duty-access";
 import type { AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
-import { ConflictException, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, Injectable, Optional } from "@nestjs/common";
 import { Prisma, type ApprovalActionLog, type ApprovalInstance } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { activeApprovalNodeIndexes, isParallelApprovalRound, SPOT_PARALLEL_NOTIFICATION_KIND } from "../approval/parallel-approval-protocol";
 import { loadProjectApprovalAssignments, loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
@@ -21,21 +22,25 @@ const metadata = (raw: unknown): Prisma.InputJsonObject => raw && typeof raw ===
 
 /** Only this vertical slice. Durable queued -> dispatching -> outcome; an uncertain send is never retried. */
 @Injectable()
-export class SpotProcurementApprovalNotificationService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(SpotProcurementApprovalNotificationService.name);
-  private timer?: ReturnType<typeof setInterval>;
+export class SpotProcurementApprovalNotificationService extends DutyNotificationPollingBase {
   private busy = false;
   private cursor?: string;
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService,
-    @Optional() private readonly pilot?: SpotProcurementPilotService) {}
 
-  onModuleInit() {
-    if (process.env.SKIP_DATABASE_CONNECT === "true" || process.env.NODE_ENV === "test" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.reconcilePending().catch(() => this.logger.warn("零采审批通知暂未完成，持久记录保留待核对")); }, 60_000);
-    this.timer.unref();
-    void this.reconcilePending().catch(() => this.logger.warn("零采审批通知暂未完成，持久记录保留待核对"));
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    @Optional() private readonly pilot?: SpotProcurementPilotService
+  ) {
+    super(prisma, sms);
   }
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  protected async runPollingTick(): Promise<void> {
+    try {
+      await this.reconcilePending();
+    } catch {
+      this.logger.warn("零采审批通知暂未完成，持久记录保留待核对");
+    }
+  }
 
   async queueInTransaction(tx: Prisma.TransactionClient,
     round: Pick<ApprovalInstance, "id" | "status" | "applicantUserId" | "frozenNodes">,

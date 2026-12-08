@@ -1,9 +1,10 @@
 import { generalProcurementDutySmsIntent } from "./general-procurement-request-facts";
-import { ConflictException, Injectable, Logger, type OnModuleInit, type OnModuleDestroy } from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type GeneralProcurement, type ApprovalInstance, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
 import type { AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
@@ -17,18 +18,25 @@ const object = (value: unknown): Prisma.InputJsonObject => value && typeof value
 
 /** Task 20 outbox only. Reservation commits before SMS; crash or unknown outcome is never auto-resent. */
 @Injectable()
-export class GeneralProcurementRequestNotificationService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(GeneralProcurementRequestNotificationService.name);
-  private timer?: ReturnType<typeof setInterval>;
+export class GeneralProcurementRequestNotificationService extends DutyNotificationPollingBase {
   private busy = false;
   private roundCursor?: string;
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService, private readonly visibility: ProjectVisibilityService) {}
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.reconcilePending().catch(() => this.logger.warn("综合采购通知暂未完成，持久记录保留待核对")); }, 60_000); this.timer.unref();
-    void this.reconcilePending().catch(() => this.logger.warn("综合采购通知暂未完成，持久记录保留待核对"));
+
+  constructor(
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
+    private readonly visibility: ProjectVisibilityService
+  ) {
+    super(prisma, sms);
   }
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  protected async runPollingTick(): Promise<void> {
+    try {
+      await this.reconcilePending();
+    } catch {
+      this.logger.warn("综合采购通知暂未完成，持久记录保留待核对");
+    }
+  }
 
   async queueInTransaction(tx: Prisma.TransactionClient, row: GeneralProcurement, round: ApprovalInstance) {
     if (row.requestProtocolVersion !== 2 || row.approvalInstanceId !== round.id || round.businessType !== "general_procurement" || round.businessId !== row.id) return;

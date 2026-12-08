@@ -11,23 +11,10 @@ import { lockContractDraftMutationBoundary } from "../contract/contract-draft-li
 import { PrismaService } from "../database/prisma.service";
 import { loadSettlementLineOccupancy } from "../settlement/settlement-line-occupancy";
 import type {
-  ConfirmContractBillTransitionsDto,
-  DiscardContractBillTransitionsDto,
-  SaveContractBillTransitionDto
+  ConfirmContractBillTransitionsDto
 } from "./dto/contract-bill-transition.dto";
 
 const EDITABLE_VERSION_STATUSES = new Set(["draft"]);
-const DECIMAL_SCALE = 6;
-
-type ParsedMapping = {
-  sourceContractBillRowId: string;
-  targetContractBillRowId: string;
-  sourceSettledQuantityAllocated: Prisma.Decimal;
-  targetOpeningQuantity: Prisma.Decimal;
-  settledAmountAllocatedCents: bigint;
-  quantityConversionBasis: string | null;
-  relationType: "one_to_one" | "split" | "merge";
-};
 
 @Injectable()
 export class ContractBillTransitionService {
@@ -35,124 +22,6 @@ export class ContractBillTransitionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService
   ) {}
-
-  saveDraftMappings(
-    toContractVersionId: string,
-    actorUserId: string,
-    rawInput: unknown
-  ) {
-    const input = this.parseSaveInput(rawInput);
-    return this.prisma.$transaction(async (tx) => {
-      const context = await this.lockEditablePair(
-        tx,
-        input.fromContractVersionId,
-        toContractVersionId,
-        actorUserId,
-        input.expectedTargetVersionRevision,
-        false
-      );
-      const mappings = await this.resolveMappings(tx, input.mappings, context);
-      const sourceIds = [...new Set(mappings.map((mapping) => mapping.sourceContractBillRowId))];
-      const targetIds = [...new Set(mappings.map((mapping) => mapping.targetContractBillRowId))];
-      await this.assertMappingsNotFrozenByRemainderCancellation(
-        tx,
-        context,
-        sourceIds,
-        targetIds
-      );
-      const existing = await tx.contractBillRowTransition.findMany({
-        where: {
-          fromContractVersionId: context.fromVersion.id,
-          toContractVersionId: context.toVersion.id,
-          status: "confirmed",
-          matchBasis: { not: "clone_row_key" },
-          OR: [
-            { sourceContractBillRowId: { in: sourceIds } },
-            { targetContractBillRowId: { in: targetIds } }
-          ]
-        }
-      });
-      if (existing.length) {
-        throw new ConflictException("存在合同部主任已确认的跨版本映射，不能原地修改；请通过新合同版本修正");
-      }
-      await tx.contractBillRowTransition.updateMany({
-        where: {
-          fromContractVersionId: context.fromVersion.id,
-          toContractVersionId: context.toVersion.id,
-          sourceContractBillRowId: { in: sourceIds },
-          status: "draft"
-        },
-        data: { status: "invalidated", revision: { increment: 1 } }
-      });
-      await tx.contractBillRowTransition.updateMany({
-        where: {
-          fromContractVersionId: context.fromVersion.id,
-          toContractVersionId: context.toVersion.id,
-          status: "confirmed",
-          matchBasis: "clone_row_key",
-          sourceSettledQuantityAllocated: null,
-          targetOpeningQuantity: null,
-          settledAmountAllocatedCents: null,
-          OR: [
-            { sourceContractBillRowId: { in: sourceIds } },
-            { targetContractBillRowId: { in: targetIds } }
-          ]
-        },
-        data: { status: "invalidated", revision: { increment: 1 } }
-      });
-      await Promise.all(mappings.map((mapping) => tx.contractBillRowTransition.upsert({
-        where: {
-          fromContractVersionId_toContractVersionId_sourceContractBillRowId_targetContractBillRowId: {
-            fromContractVersionId: context.fromVersion.id,
-            toContractVersionId: context.toVersion.id,
-            sourceContractBillRowId: mapping.sourceContractBillRowId,
-            targetContractBillRowId: mapping.targetContractBillRowId
-          }
-        },
-        create: {
-          contractId: context.toVersion.contractId,
-          fromContractVersionId: context.fromVersion.id,
-          toContractVersionId: context.toVersion.id,
-          sourceContractBillRowId: mapping.sourceContractBillRowId,
-          targetContractBillRowId: mapping.targetContractBillRowId,
-          relationType: mapping.relationType,
-          matchBasis: "manual",
-          sourceSettledQuantityAllocated: mapping.sourceSettledQuantityAllocated,
-          targetOpeningQuantity: mapping.targetOpeningQuantity,
-          settledAmountAllocatedCents: mapping.settledAmountAllocatedCents,
-          quantityConversionBasis: mapping.quantityConversionBasis,
-          status: "draft",
-          revision: 1
-        },
-        update: {
-          relationType: mapping.relationType,
-          matchBasis: "manual",
-          sourceSettledQuantityAllocated: mapping.sourceSettledQuantityAllocated,
-          targetOpeningQuantity: mapping.targetOpeningQuantity,
-          settledAmountAllocatedCents: mapping.settledAmountAllocatedCents,
-          quantityConversionBasis: mapping.quantityConversionBasis,
-          status: "draft",
-          confirmedByUserId: null,
-          confirmedAt: null,
-          revision: { increment: 1 }
-        }
-      })));
-      await this.bumpRevision(tx, context.toVersion.id, input.expectedTargetVersionRevision);
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.bill.transition.draft.save",
-        businessType: "contract_version",
-        businessId: context.toVersion.id,
-        metadata: {
-          fromContractVersionId: context.fromVersion.id,
-          mappingCount: mappings.length,
-          revisionBefore: input.expectedTargetVersionRevision,
-          revisionAfter: input.expectedTargetVersionRevision + 1
-        }
-      });
-      return this.readMappings(tx, context.fromVersion.id, context.toVersion.id);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  }
 
   confirmDraftMappings(
     toContractVersionId: string,
@@ -209,57 +78,6 @@ export class ContractBillTransitionService {
         metadata: {
           fromContractVersionId: context.fromVersion.id,
           mappingCount: transitions.length,
-          revisionBefore: input.expectedTargetVersionRevision,
-          revisionAfter: input.expectedTargetVersionRevision + 1
-        }
-      });
-      return this.readMappings(tx, context.fromVersion.id, context.toVersion.id);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-  }
-
-  discardDraftMappings(
-    toContractVersionId: string,
-    actorUserId: string,
-    rawInput: unknown
-  ) {
-    const input = this.parseDiscardInput(rawInput);
-    return this.prisma.$transaction(async (tx) => {
-      const context = await this.lockEditablePair(
-        tx,
-        input.fromContractVersionId,
-        toContractVersionId,
-        actorUserId,
-        input.expectedTargetVersionRevision,
-        false
-      );
-      await this.assertMappingsNotFrozenByRemainderCancellation(
-        tx,
-        context,
-        [],
-        [],
-        true
-      );
-      const discarded = await tx.contractBillRowTransition.updateMany({
-        where: {
-          fromContractVersionId: context.fromVersion.id,
-          toContractVersionId: context.toVersion.id,
-          status: "draft",
-          matchBasis: "manual"
-        },
-        data: { status: "invalidated", revision: { increment: 1 } }
-      });
-      if (!discarded.count) {
-        throw new BadRequestException("当前合同版本没有可撤销的未确认跨版本映射");
-      }
-      await this.bumpRevision(tx, context.toVersion.id, input.expectedTargetVersionRevision);
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.bill.transition.draft.discard",
-        businessType: "contract_version",
-        businessId: context.toVersion.id,
-        metadata: {
-          fromContractVersionId: context.fromVersion.id,
-          mappingCount: discarded.count,
           revisionBefore: input.expectedTargetVersionRevision,
           revisionAfter: input.expectedTargetVersionRevision + 1
         }
@@ -382,71 +200,6 @@ export class ContractBillTransitionService {
     return { fromVersion, toVersion };
   }
 
-  private async resolveMappings(
-    tx: Prisma.TransactionClient,
-    rawMappings: SaveContractBillTransitionDto["mappings"],
-    context: Awaited<ReturnType<ContractBillTransitionService["lockEditablePair"]>>
-  ) {
-    if (!rawMappings.length) throw new BadRequestException("请至少保留一条跨版本映射");
-    const pairKeys = new Set<string>();
-    const parsed = rawMappings.map((mapping, index) => {
-      const sourceContractBillRowId = this.requireId(mapping?.sourceContractBillRowId, `第 ${index + 1} 条映射的来源行`);
-      const targetContractBillRowId = this.requireId(mapping?.targetContractBillRowId, `第 ${index + 1} 条映射的目标行`);
-      const key = `${sourceContractBillRowId}:${targetContractBillRowId}`;
-      if (pairKeys.has(key)) throw new BadRequestException("同一来源行和目标行不能重复映射");
-      pairKeys.add(key);
-      return {
-        sourceContractBillRowId,
-        targetContractBillRowId,
-        sourceSettledQuantityAllocated: this.parsePositiveDecimal(mapping.sourceSettledQuantityAllocated, "来源历史数量分配"),
-        targetOpeningQuantity: this.parsePositiveDecimal(mapping.targetOpeningQuantity, "目标期初数量"),
-        settledAmountAllocatedCents: this.parseIntegerCents(mapping.settledAmountAllocatedCents),
-        quantityConversionBasis: typeof mapping.quantityConversionBasis === "string" && mapping.quantityConversionBasis.trim()
-          ? mapping.quantityConversionBasis.trim()
-          : null
-      };
-    });
-    const rowIds = [...new Set(parsed.flatMap((mapping) => [mapping.sourceContractBillRowId, mapping.targetContractBillRowId]))];
-    const rows = await tx.contractBillRow.findMany({ where: { id: { in: rowIds } } });
-    if (rows.length !== rowIds.length) throw new BadRequestException("存在已删除的合同清单行，请刷新后重试");
-    const rowsById = new Map(rows.map((row) => [row.id, row]));
-    const bills = await tx.contractBill.findMany({
-      where: { id: { in: [...new Set(rows.map((row) => row.contractBillId))] } },
-      select: { id: true, contractVersionId: true }
-    });
-    const versionByBillId = new Map(bills.map((bill) => [bill.id, bill.contractVersionId]));
-    for (const mapping of parsed) {
-      const source = rowsById.get(mapping.sourceContractBillRowId)!;
-      const target = rowsById.get(mapping.targetContractBillRowId)!;
-      if (versionByBillId.get(source.contractBillId) !== context.fromVersion.id || versionByBillId.get(target.contractBillId) !== context.toVersion.id) {
-        throw new BadRequestException("映射行不属于选定的相邻合同版本");
-      }
-      if (source.unit !== target.unit && !mapping.quantityConversionBasis) {
-        throw new BadRequestException("来源和目标单位不一致时必须填写数量换算依据");
-      }
-      if (source.unit === target.unit && !mapping.sourceSettledQuantityAllocated.equals(mapping.targetOpeningQuantity)) {
-        throw new BadRequestException("相同单位的来源数量分配与目标期初数量必须相等");
-      }
-    }
-    const sourceCounts = new Map<string, number>();
-    const targetCounts = new Map<string, number>();
-    for (const mapping of parsed) {
-      sourceCounts.set(mapping.sourceContractBillRowId, (sourceCounts.get(mapping.sourceContractBillRowId) ?? 0) + 1);
-      targetCounts.set(mapping.targetContractBillRowId, (targetCounts.get(mapping.targetContractBillRowId) ?? 0) + 1);
-    }
-    if (parsed.some((mapping) => (sourceCounts.get(mapping.sourceContractBillRowId) ?? 0) > 1 && (targetCounts.get(mapping.targetContractBillRowId) ?? 0) > 1)) {
-      throw new BadRequestException("一批人工映射不能形成多对多网状关系，请拆分为清晰的一对多或多对一关系");
-    }
-    return parsed.map((mapping): ParsedMapping => ({
-      ...mapping,
-      relationType: (sourceCounts.get(mapping.sourceContractBillRowId) ?? 0) > 1
-        ? "split"
-        : (targetCounts.get(mapping.targetContractBillRowId) ?? 0) > 1
-          ? "merge"
-          : "one_to_one"
-    }));
-  }
-
   private async assertDraftMappingsConserved(
     tx: Prisma.TransactionClient,
     context: Awaited<ReturnType<ContractBillTransitionService["lockEditablePair"]>>,
@@ -562,53 +315,13 @@ export class ContractBillTransitionService {
     return definitions.some((position) => position.key === "contract_director");
   }
 
-  private parseSaveInput(rawInput: unknown): SaveContractBillTransitionDto {
-    if (!rawInput || typeof rawInput !== "object") throw new BadRequestException("跨版本映射内容不正确");
-    const input = rawInput as Partial<SaveContractBillTransitionDto>;
-    return {
-      fromContractVersionId: this.requireId(input.fromContractVersionId, "直接来源合同版本"),
-      expectedTargetVersionRevision: this.requireRevision(input.expectedTargetVersionRevision),
-      mappings: Array.isArray(input.mappings) ? input.mappings : []
-    };
-  }
-
   private parseConfirmInput(rawInput: unknown): ConfirmContractBillTransitionsDto {
     if (!rawInput || typeof rawInput !== "object") throw new BadRequestException("跨版本映射确认内容不正确");
     return { expectedTargetVersionRevision: this.requireRevision((rawInput as Partial<ConfirmContractBillTransitionsDto>).expectedTargetVersionRevision) };
   }
 
-  private parseDiscardInput(rawInput: unknown): DiscardContractBillTransitionsDto {
-    if (!rawInput || typeof rawInput !== "object") throw new BadRequestException("跨版本映射撤销内容不正确");
-    const input = rawInput as Partial<DiscardContractBillTransitionsDto>;
-    return {
-      fromContractVersionId: this.requireId(input.fromContractVersionId, "直接来源合同版本"),
-      expectedTargetVersionRevision: this.requireRevision(input.expectedTargetVersionRevision)
-    };
-  }
-
   private requireRevision(value: unknown) {
     if (!Number.isInteger(value) || (value as number) < 1) throw new BadRequestException("合同草稿版本号不正确，请刷新后重试");
     return value as number;
-  }
-
-  private requireId(value: unknown, label: string) {
-    if (typeof value !== "string" || !value.trim()) throw new BadRequestException(`${label}不能为空`);
-    return value.trim();
-  }
-
-  private parsePositiveDecimal(value: unknown, label: string) {
-    if (typeof value !== "string" || !/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/u.test(value.trim())) {
-      throw new BadRequestException(`${label}必须是最多 ${DECIMAL_SCALE} 位小数的正数`);
-    }
-    const parsed = new Prisma.Decimal(value.trim());
-    if (parsed.lessThanOrEqualTo(0)) throw new BadRequestException(`${label}必须大于零`);
-    return parsed;
-  }
-
-  private parseIntegerCents(value: unknown) {
-    if (typeof value !== "string" || !/^-?(?:0|[1-9]\d*)$/u.test(value.trim())) {
-      throw new BadRequestException("历史金额分配必须填写整数分");
-    }
-    return BigInt(value.trim());
   }
 }

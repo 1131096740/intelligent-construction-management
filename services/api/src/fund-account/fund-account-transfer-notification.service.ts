@@ -1,7 +1,8 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { currentFundCompanyRoles } from "./fund-account-duty";
 import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, fundTransferRoles, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
@@ -12,19 +13,14 @@ const accounts = {sourceAccount: {include: {company: {select: {name: true}}}},
 type Transfer = Prisma.RegisteredFundTransferGetPayload<{include: typeof accounts}>;
 
 @Injectable()
-export class FundAccountTransferNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(FundAccountTransferNotificationService.name);
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class FundAccountTransferNotificationService extends DutyNotificationPollingBase {
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx: Prisma.TransactionClient, transferId: string, actorUserId: string) {
     const row = await tx.registeredFundTransfer.findUnique({where: {id: transferId}, include: accounts});
@@ -78,13 +74,11 @@ export class FundAccountTransferNotificationService implements OnModuleInit, OnM
     return result.status;
   }
 
-  async afterCommit() {
-    try {
+  afterCommit() {
+    return this.runAfterCommit("资金账户转款通知暂未完成，保留记录以供核对", () => {
       const access = this.noticeAccess();
-      await dispatchAuditDutyNotices(access.prisma, access.sms, access.kind, access.lockDuty, access.currentMessage);
-    } catch {
-      this.logger.warn("资金账户转款通知暂未完成，保留记录以供核对");
-    }
+      return dispatchAuditDutyNotices(access.prisma, access.sms, access.kind, access.lockDuty, access.currentMessage);
+    });
   }
 
   private async currentDuty(tx: Prisma.TransactionClient, row: Transfer, recipientId: string) {

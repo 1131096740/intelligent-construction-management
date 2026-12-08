@@ -12,8 +12,6 @@ import { isDeepStrictEqual } from "node:util";
 import { assertValidUnifiedSocialCreditCode } from "../company-entity/unified-social-credit-code";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
-import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
-import { bumpContractAggregateRevision } from "../contract-workbench/contract-render-input-revision";
 import { PrismaService } from "../database/prisma.service";
 import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
 import { BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition/business-entry-definition.scene-registry";
@@ -22,7 +20,6 @@ import {
   OperationalWriteFreezeService
 } from "../operational-write-freeze/operational-write-freeze.service";
 import type {
-  AddContractPartyDto,
   BusinessPartyAttachmentCategory,
   BusinessPartyCreateIntentDto,
   BusinessPartySnapshotDto,
@@ -37,15 +34,6 @@ const ATTACHMENT_CATEGORIES = new Set<BusinessPartyAttachmentCategory>([
   "legal_id",
   "authorization",
   "qualification",
-  "other"
-]);
-
-const CONTRACT_PARTY_ROLES = new Set<AddContractPartyDto["roleKey"]>([
-  "party_a",
-  "party_b",
-  "party_c",
-  "guarantor",
-  "consortium_member",
   "other"
 ]);
 
@@ -586,155 +574,6 @@ export class BusinessPartyService {
     });
   }
 
-  async addContractParty(
-    contractVersionId: string,
-    actorUserId: string,
-    input: AddContractPartyDto
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const { version, contract } = await this.assertDraftOwner(
-        tx,
-        contractVersionId,
-        actorUserId
-      );
-      this.assertContractPartyRole(input.roleKey);
-      this.assertNotGovernedCompanyRole(input.roleKey);
-      const hasVersion = Boolean(input.businessPartyVersionId);
-      const hasInlineSnapshot = Boolean(input.snapshot);
-      if (hasVersion === hasInlineSnapshot) {
-        throw new BadRequestException(
-          "合作单位版本和临时快照必须且只能选择一项"
-        );
-      }
-
-      let snapshot: BusinessPartySnapshotDto;
-      if (input.businessPartyVersionId) {
-        const version = await tx.businessPartyVersion.findUnique({
-          where: { id: input.businessPartyVersionId }
-        });
-        if (!version) throw new NotFoundException("合作单位版本不存在");
-        snapshot = this.normalizeSnapshot(version.snapshot as unknown as BusinessPartySnapshotDto, false);
-      } else {
-        snapshot = this.normalizeSnapshot(input.snapshot as BusinessPartySnapshotDto, false);
-      }
-      const newRevision = await this.lockDraftMutation(
-        tx,
-        version,
-        contract,
-        actorUserId
-      );
-
-      const latest = await tx.contractPartySnapshot.findFirst({
-        where: { contractVersionId, roleKey: input.roleKey },
-        orderBy: { displayOrder: "desc" }
-      });
-      const partySnapshot = await tx.contractPartySnapshot.create({
-        data: {
-          contractVersionId,
-          roleKey: input.roleKey,
-          displayOrder: (latest?.displayOrder ?? 0) + 1,
-          businessPartyVersionId: input.businessPartyVersionId ?? null,
-          snapshot: this.copySnapshot(snapshot)
-        }
-      });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract_party.attach",
-        businessType: "contract_version",
-        businessId: contractVersionId,
-        metadata: {
-          partySnapshotId: partySnapshot.id,
-          roleKey: input.roleKey,
-          businessPartyVersionId: input.businessPartyVersionId ?? null,
-          newRevision
-        }
-      });
-      return partySnapshot;
-    });
-  }
-
-  async updateContractPartyRole(
-    contractVersionId: string,
-    partySnapshotId: string,
-    actorUserId: string,
-    roleKey: AddContractPartyDto["roleKey"]
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const { version, contract } = await this.assertDraftOwner(
-        tx,
-        contractVersionId,
-        actorUserId
-      );
-      this.assertContractPartyRole(roleKey);
-      this.assertNotGovernedCompanyRole(roleKey);
-      const existing = await tx.contractPartySnapshot.findFirst({
-        where: { id: partySnapshotId, contractVersionId }
-      });
-      if (!existing) throw new NotFoundException("合同合作单位快照不存在");
-      const newRevision = await this.lockDraftMutation(
-        tx,
-        version,
-        contract,
-        actorUserId
-      );
-
-      let displayOrder = existing.displayOrder;
-      if (existing.roleKey !== roleKey) {
-        const latest = await tx.contractPartySnapshot.findFirst({
-          where: { contractVersionId, roleKey },
-          orderBy: { displayOrder: "desc" }
-        });
-        displayOrder = (latest?.displayOrder ?? 0) + 1;
-      }
-      const updated = await tx.contractPartySnapshot.update({
-        where: { id: partySnapshotId },
-        data: { roleKey, displayOrder }
-      });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract_party.update_role",
-        businessType: "contract_version",
-        businessId: contractVersionId,
-        metadata: { partySnapshotId, roleKey, displayOrder, newRevision }
-      });
-      return updated;
-    });
-  }
-
-  async removeContractParty(
-    contractVersionId: string,
-    partySnapshotId: string,
-    actorUserId: string
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const { version, contract } = await this.assertDraftOwner(
-        tx,
-        contractVersionId,
-        actorUserId
-      );
-      const existing = await tx.contractPartySnapshot.findFirst({
-        where: { id: partySnapshotId, contractVersionId }
-      });
-      if (!existing) throw new NotFoundException("合同合作单位快照不存在");
-      const newRevision = await this.lockDraftMutation(
-        tx,
-        version,
-        contract,
-        actorUserId
-      );
-
-      await tx.contractPartySnapshot.delete({ where: { id: partySnapshotId } });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract_party.remove_role",
-        businessType: "contract_version",
-        businessId: contractVersionId,
-        metadata: { partySnapshotId, roleKey: existing.roleKey, newRevision }
-      });
-      return { id: partySnapshotId };
-    });
-  }
-
   private normalizeSnapshot(
     input: BusinessPartySnapshotDto,
     serverOwnedAttachments: boolean
@@ -855,18 +694,6 @@ export class BusinessPartyService {
     return JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue;
   }
 
-  private assertContractPartyRole(roleKey: AddContractPartyDto["roleKey"]) {
-    if (!CONTRACT_PARTY_ROLES.has(roleKey)) {
-      throw new BadRequestException("合同合作单位角色不正确，请重新选择");
-    }
-  }
-
-  private assertNotGovernedCompanyRole(roleKey: AddContractPartyDto["roleKey"]) {
-    if (roleKey === "party_a") {
-      throw new BadRequestException("我方签约主体请回到基本信息从我方公司主体中选择");
-    }
-  }
-
   private async assertCreditCodeAvailable(
     tx: Prisma.TransactionClient,
     code?: string,
@@ -917,76 +744,4 @@ export class BusinessPartyService {
     return roleKeys;
   }
 
-  private async assertDraftOwner(
-    tx: Prisma.TransactionClient,
-    contractVersionId: string,
-    actorUserId: string
-  ) {
-    const mutationBoundary = await lockContractDraftMutationBoundary(
-      tx,
-      contractVersionId
-    );
-    if (!mutationBoundary) {
-      throw new NotFoundException("未找到合同草稿版本，请刷新后重试");
-    }
-    if (mutationBoundary.formalBlockers.length > 0) {
-      throw new BadRequestException(
-        "合同已存在正式业务事实，不能变更合作单位"
-      );
-    }
-    const version = await tx.contractVersion.findUnique({
-      where: { id: contractVersionId }
-    });
-    if (!version) throw new NotFoundException("未找到合同草稿版本，请刷新后重试");
-    if (version.contractId !== mutationBoundary.contractId) {
-      throw new NotFoundException("合同草稿版本与合同不匹配，请刷新后重试");
-    }
-    if (version.status !== "draft") {
-      throw new BadRequestException("当前合同版本不是草稿状态，不能变更合作单位");
-    }
-    if (version.changeType === "historical_takeover") {
-      throw new BadRequestException(
-        "历史接管草稿必须在历史接管工作台办理"
-      );
-    }
-    if (version.changeType === "change" || version.changeType === "supplement") {
-      throw new BadRequestException("合同变更不得修改签约主体；如需变更主体请另行办理新合同");
-    }
-    const contract = await tx.contract.findUnique({
-      where: { id: mutationBoundary.contractId }
-    });
-    if (!contract) throw new NotFoundException("未找到合同草稿，请刷新后重试");
-    if (contract.ownerUserId !== actorUserId) {
-      throw new ForbiddenException("只有合同草稿经办人可以变更合同合作单位");
-    }
-    if (contract.voidedAt) {
-      throw new BadRequestException("合同草稿已作废，不能变更合作单位");
-    }
-    return { version, contract };
-  }
-
-  private async lockDraftMutation(
-    tx: Prisma.TransactionClient,
-    version: { id: string; draftRevision: number },
-    contract: { id: string },
-    actorUserId: string
-  ) {
-    const newRevision = await bumpContractAggregateRevision(
-      tx,
-      version.id,
-      version.draftRevision
-    );
-    const ownerGate = await tx.contract.updateMany({
-      where: {
-        id: contract.id,
-        ownerUserId: actorUserId,
-        voidedAt: null
-      },
-      data: { ownerUserId: actorUserId }
-    });
-    if (ownerGate.count !== 1) {
-      throw new BadRequestException("合同草稿已变化或当前状态不可编辑，请刷新后重试");
-    }
-    return newRevision;
-  }
 }
