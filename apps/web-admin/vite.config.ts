@@ -1,8 +1,12 @@
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
+import {
+  createTDesignOnDemandPlugins,
+  resolveTDesignManualChunk
+} from "./src/build/tdesign-auto-import";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), ...createTDesignOnDemandPlugins()],
   optimizeDeps: {
     include: ["@jiangkong/shared-domain"]
   },
@@ -20,17 +24,8 @@ export default defineConfig({
           if (/^(?:vue|vue-router|vue-demi|pinia|@vue\/[^/]+)\//.test(packageId)) {
             return "vendor-vue";
           }
-          if (packageId.startsWith("tdesign-icons-vue-next/")) return "vendor-tdesign-icons";
-          if (/^tdesign-vue-next\/es\/(?:table|enhanced-table)\//.test(packageId)) {
-            return "vendor-tdesign-table";
-          }
-          if (/^tdesign-vue-next\/es\/(?:date-picker|upload)\//.test(packageId)) {
-            return "vendor-tdesign-form-controls";
-          }
-          // Keep the package barrel out of the chunks that contain its exports.
-          if (packageId.startsWith("tdesign-vue-next/") && packageId !== "tdesign-vue-next/es/index.mjs") {
-            return "vendor-tdesign";
-          }
+          const tdesignChunk = resolveTDesignManualChunk(packageId);
+          if (tdesignChunk) return tdesignChunk;
           if (/^(?:@tiptap\/[^/]+|prosemirror-[^/]+)\//.test(packageId)) {
             return "vendor-editor";
           }

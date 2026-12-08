@@ -100,10 +100,26 @@
 </template>
 
 <script setup lang="ts">
-import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+type PdfjsModule = typeof import("pdfjs-dist");
+let pdfjsPromise: Promise<PdfjsModule> | undefined;
+
+function loadPdfjs(): Promise<PdfjsModule> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist")
+      .then((module) => {
+        module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+        return module;
+      })
+      .catch((cause) => {
+        pdfjsPromise = undefined;
+        throw cause;
+      });
+  }
+  return pdfjsPromise;
+}
 const props = withDefaults(defineProps<{ url: string; contextLabel?: string; allowZoom?: boolean; fullHeight?: boolean }>(), {
   contextLabel: "版式样张", allowZoom: false, fullHeight: false
 });
@@ -150,6 +166,8 @@ async function load() {
   busy.value = true;
   error.value = "";
   try {
+    const { getDocument } = await loadPdfjs();
+    if (current !== generation) return;
     loadingTask = getDocument({ url: props.url });
     const pdf = await loadingTask.promise;
     if (current !== generation) return;
