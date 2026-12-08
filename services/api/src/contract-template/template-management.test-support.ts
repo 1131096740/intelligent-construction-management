@@ -139,6 +139,11 @@ function matches(row: Row, where: Row = {}): boolean {
     if (expected && typeof expected === "object" && !Array.isArray(expected)) {
       const rule = expected as Row;
       if ("in" in rule) return (rule.in as unknown[]).includes(value);
+      if ("array_contains" in rule) {
+        return Array.isArray(value) && (Array.isArray(rule.array_contains)
+          ? rule.array_contains.every((item: unknown) => value.includes(item))
+          : value.includes(rule.array_contains));
+      }
       if ("not" in rule) return value !== rule.not;
       if ("equals" in rule) return value === rule.equals;
       if ("lt" in rule) return Number(value) < Number(rule.lt);
@@ -375,6 +380,7 @@ export class TemplateSyntheticStore {
     handwrittenSignatureVersion: this.table("handwrittenSignatureVersion"),
     contractArchiveFile: this.table("contractArchiveFile"), archiveRecord: this.table("archiveRecord"),
     contractArchiveEvidenceFile: this.table("contractArchiveEvidenceFile"),
+    contractV2ArchiveReview: this.table("contractV2ArchiveReview"),
     contractEconomicReview: this.table("contractEconomicReview"),
     contractEconomicSettlementCoverage: this.table("contractEconomicSettlementCoverage"),
     projectAffiliateContractFact: this.table("projectAffiliateContractFact"), projectAffiliateSettlementFact: this.table("projectAffiliateSettlementFact"),
@@ -1074,6 +1080,7 @@ export class TemplateSyntheticStore {
       if (text === 'SELECT "id" FROM "CompanyEntity" WHERE "id" = ? FOR UPDATE') return this.prisma.companyEntity.findMany({ where: { id } });
       if (text === 'SELECT "id" FROM "ApprovalInstance" WHERE "id" = ? FOR UPDATE') return this.prisma.approvalInstance.findMany({ where: { id } });
       if (text === 'SELECT "id" FROM "ContractSealTask" WHERE "id" = ? FOR UPDATE') return this.prisma.contractSealTask.findMany({ where: { id } });
+      if (text === 'SELECT "id" FROM "ContractV2ArchiveReview" WHERE "id" = ? FOR UPDATE') return this.prisma.contractV2ArchiveReview.findMany({ where: { id } });
       if (text === 'SELECT "id" FROM "ApprovalDelegation" WHERE "id" = ? FOR SHARE') return this.prisma.approvalDelegation.findMany({ where: { id } });
       if (['SELECT "id", "isActive" FROM "User" WHERE "id" = ? FOR SHARE', 'SELECT "id", "isActive" FROM "User" WHERE "id" = ?'].includes(text)) return this.prisma.user.findMany({ where: { id } });
       if (text === 'SELECT "id", "isActive", "name" FROM "User" WHERE "id" = ? FOR UPDATE') return this.prisma.user.findMany({ where: { id } });

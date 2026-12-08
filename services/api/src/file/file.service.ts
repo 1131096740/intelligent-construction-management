@@ -1,6 +1,7 @@
 import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix, isContractQualificationObjectKey, isContractRichBodyObjectKey } from "./contract-rich-body-file";
 import { isPendingLegacyContractCutover } from "../contract/contract-approval-cutover";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
+import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-archive-access";
 import { contractApprovalFormHasReaderRole, contractPendingApprovalSnapshot, pendingContractApprovalFormHasReaderRole } from "../contract/contract-parallel-duty-access";
 import { generalRequestActor, generalRequestCanRead } from "../general-procurement/general-procurement-request-access";
 import { ModuleRef } from "@nestjs/core";
@@ -2417,6 +2418,27 @@ export class FileService {
     if (await this.isFileReferenced(tx, fileId, normalArchiveVersionId)) {
       throw new BadRequestException("该文件已用于其他业务，请重新上传专用的更正依据附件");
     }
+    const pendingV2ReviewClient = (tx as unknown as {
+      contractV2ArchiveReview?: { findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"] };
+    }).contractV2ArchiveReview;
+    if (typeof pendingV2ReviewClient?.findFirst === "function") {
+      try {
+        const conflictReview = await pendingV2ReviewClient.findFirst({
+          where: {
+            status: "pending_confirm",
+            fileIds: { array_contains: [fileId] },
+            ...(normalArchiveVersionId ? { contractVersionId: { not: normalArchiveVersionId } } : {})
+          },
+          select: { id: true }
+        });
+        if (conflictReview) {
+          throw new BadRequestException("该文件已提交其他合同待主管确认归档，请重新上传专用文件");
+        }
+      } catch (error) {
+        if (error instanceof BadRequestException) throw error;
+        // Historical prefix-migration DBs prior to #363 do not have ContractV2ArchiveReview yet.
+      }
+    }
     return file;
   }
 
@@ -3120,6 +3142,36 @@ export class FileService {
       const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
       if (contract && await this.hasProjectRole(tx, actorUserId, contract.projectId, CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES)) return;
       throw new ForbiddenException("当前账号无权下载该合同归档原件");
+    }
+
+    const contractV2ArchiveReview = await (async () => {
+      const reviewClient = (tx as unknown as {
+        contractV2ArchiveReview?: { findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"] };
+      }).contractV2ArchiveReview;
+      if (typeof reviewClient?.findFirst !== "function") return null;
+      try {
+        return await reviewClient.findFirst({
+          where: { status: "pending_confirm", fileIds: { array_contains: [file.id] } }
+        });
+      } catch {
+        return null;
+      }
+    })();
+    if (contractV2ArchiveReview) {
+      const version = await tx.contractVersion.findUnique({ where: { id: contractV2ArchiveReview.contractVersionId } });
+      const contract = version ? await tx.contract.findUnique({ where: { id: version.contractId } }) : null;
+      if (contract) {
+        const access = await resolveGovernedFinalArchiveAccess(tx, {
+          actorUserId,
+          projectId: contract.projectId,
+          handlerUserId: contract.ownerUserId,
+          uploadedByUserId: contractV2ArchiveReview.submittedByUserId
+        });
+        if (access.canConfirm || (contractV2ArchiveReview.submittedByUserId === actorUserId && access.canUpload)) {
+          return;
+        }
+      }
+      throw new ForbiddenException("当前账号无权下载待审核的双方签章原件");
     }
 
     const contractArchiveFile = await (

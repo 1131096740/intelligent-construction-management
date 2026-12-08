@@ -1329,21 +1329,21 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       expect({ status: sealed.status, body: sealResult }).toMatchObject({ status: 201, body: { status: "seal_approved_pending_archive" } });
       const completedSealDetail = await fetch(`${await server.app.getUrl()}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: draft.headers }).then(response => response.json());
       expect(completedSealDetail.v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", contractVersionId: draft.version.id, approvalInstanceId: secondRound!.id, sealTaskId: sealTask!.id, webWriteReleased: true,
-        sealOutcome: { status: "completed", completedByUserId: "director", completedAt: expect.any(String) }, sealAction: { eligible: false, enabled: false }, archiveAction: { eligible: true, enabled: true } });
+        sealOutcome: { status: "completed", completedByUserId: "director", completedAt: expect.any(String) }, sealAction: { eligible: false, enabled: false }, submitArchiveAction: { eligible: true, enabled: true } });
 
-      expect(completedSealDetail.availableActions).toEqual(expect.arrayContaining([expect.objectContaining({ key: "archive_signed_v2", enabled: true })]));
+      expect(completedSealDetail.availableActions).toEqual(expect.arrayContaining([expect.objectContaining({ key: "submit_archive_v2", enabled: true })]));
       if (contractType === "material_purchase" && !operatingEnabled && handlerRole === "project_staff") {
         const detailUrl = `${await server.app.getUrl()}/contracts/${draft.contract.id}?versionId=${draft.version.id}`;
         const readCurrent = () => fetch(detailUrl, { headers: draft.headers }).then(response => response.json());
         await server.store.prisma.project.update({ where: { id: draft.projectId }, data: { isActive: false } });
-        expect((await readCurrent()).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", archiveAction: { eligible: false, enabled: false, reason: "项目当前不可办理归档" } });
+        expect((await readCurrent()).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", archiveAction: { eligible: false, enabled: false, reason: "项目当前不可办理归档" }, submitArchiveAction: { eligible: false, enabled: false, reason: "项目当前不可办理归档" } });
         await server.store.prisma.project.update({ where: { id: draft.projectId }, data: { isActive: true } });
         const originalParticipant = await server.store.prisma.projectParticipatingCompany.findFirst({ where: { projectId: draft.projectId } });
         const originalEnd = originalParticipant!.endedAt;
         await server.store.prisma.projectParticipatingCompany.update({ where: { id: originalParticipant!.id }, data: { endedAt: new Date("2000-01-01T00:00:00.000Z") } });
-        expect((await readCurrent()).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", archiveAction: { eligible: false, enabled: false, reason: "签约公司在当前归档日期的项目参与资格已变化" } });
+        expect((await readCurrent()).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", archiveAction: { eligible: false, enabled: false, reason: "签约公司在当前归档日期的项目参与资格已变化" }, submitArchiveAction: { eligible: false, enabled: false, reason: "签约公司在当前归档日期的项目参与资格已变化" } });
         await server.store.prisma.projectParticipatingCompany.update({ where: { id: originalParticipant!.id }, data: { endedAt: originalEnd } });
-        expect((await readCurrent()).v2Lifecycle.archiveAction).toMatchObject({ eligible: true, enabled: true });
+        expect((await readCurrent()).v2Lifecycle.submitArchiveAction).toMatchObject({ eligible: true, enabled: true });
       }
 
       expect(await (await confirmSeal()).json()).toEqual(sealResult);
@@ -1361,7 +1361,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
       const archiveTodoResponse = await fetch(`${await server.app.getUrl()}/me/work-items`, { headers: draft.headers });
       const archiveTodo = await archiveTodoResponse.json();
       expect(archiveTodoResponse.status).toBe(200);
-      expect(archiveTodo.queues.pending.filter((item: { businessId: string; type: string }) => item.businessId === draft.version.id && item.type === "archive")).toEqual([expect.objectContaining({ currentNode: "归档双方签章原件", nextAction: "上传双方签章PDF后直接归档生效", amountText: sourceAmount === null ? "金额待确定" : `${sourceAmount} 元` })]);
+      expect(archiveTodo.queues.pending.filter((item: { businessId: string; type: string }) => item.businessId === draft.version.id && item.type === "archive")).toEqual([expect.objectContaining({ currentNode: "上传双方签章原件", nextAction: "上传双方签章PDF后提交合同部主管确认", amountText: sourceAmount === null ? "金额待确定" : `${sourceAmount} 元` })]);
 
       {
         await server.store.prisma.projectMember.create({ data: { projectId: draft.projectId, userId: "finance", positionKey: "finance_staff" } });
@@ -1401,14 +1401,65 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         const appendixBytes = Buffer.from(await signedAppendix.save());
         const appendixFile = await server.files.uploadPrivateFile({ originalName: "合成双方签章附件.pdf", mimeType: "application/pdf", buffer: appendixBytes, sizeBytes: appendixBytes.length, uploadedByUserId: "staff" });
         const serverUrl = await server.app.getUrl();
+        const directorToken = archiveInstant ? await loginTemplateActor(server, "director") : director;
+        const directorHeaders = { ...draft.headers, authorization: `Bearer ${directorToken}` };
         const archiveInput = { archiveProtocolVersion: 2, archiveSource: "generated_approval", idempotencyKey: randomUUID(), expectedApprovalInstanceId: secondRound!.id, expectedSealTaskId: sealTask!.id, documentContentRevision: sealConfirmation.documentContentRevision, documentContentFingerprint: sealConfirmation.documentContentFingerprint, fileIds: [signedFile.id, appendixFile.id], confirmedMatchingSignedDocument: true };
-        const sendArchive = (body: unknown = archiveInput, headers = draft.headers) => fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive`, { method: "POST", headers, body: JSON.stringify(body) });
-        if (!operatingEnabled && handlerRole === "project_staff") {
-          await server.store.prisma.projectMember.delete({ where: { id: staffMembership.id } });
-          expect((await sendArchive()).status).toBe(403);
-          expect(await server.store.prisma.contractArchiveFile.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
-          await server.store.prisma.projectMember.create({ data: staffMembership });
+        const sendDirectArchive = (body: unknown = archiveInput, headers: Record<string, string> = draft.headers) => fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive`, { method: "POST", headers, body: JSON.stringify(body) });
+        let pendingReviewId: string | null = null;
+        if (handlerRole === "project_staff") {
+          // Dual-control redline (#515-B2): ordinary contract_staff cannot direct-archive without contract_director confirmation.
+          expect((await sendDirectArchive()).status).toBe(403);
+          if (!operatingEnabled) {
+            await server.store.prisma.projectMember.delete({ where: { id: staffMembership.id } });
+            expect((await fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive-submissions`, {
+              method: "POST",
+              headers: draft.headers,
+              body: JSON.stringify({
+                expectedApprovalInstanceId: archiveInput.expectedApprovalInstanceId,
+                expectedSealTaskId: archiveInput.expectedSealTaskId,
+                documentContentRevision: archiveInput.documentContentRevision,
+                documentContentFingerprint: archiveInput.documentContentFingerprint,
+                fileIds: archiveInput.fileIds,
+                confirmedMatchingSignedDocument: true
+              })
+            })).status).toBe(403);
+            expect(await server.store.prisma.contractArchiveFile.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
+            await server.store.prisma.projectMember.create({ data: staffMembership });
+          }
+          const submittedRes = await fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive-submissions`, {
+            method: "POST",
+            headers: draft.headers,
+            body: JSON.stringify({
+              expectedApprovalInstanceId: archiveInput.expectedApprovalInstanceId,
+              expectedSealTaskId: archiveInput.expectedSealTaskId,
+              documentContentRevision: archiveInput.documentContentRevision,
+              documentContentFingerprint: archiveInput.documentContentFingerprint,
+              fileIds: archiveInput.fileIds,
+              confirmedMatchingSignedDocument: true
+            })
+          });
+          const submittedBody = await submittedRes.json() as { reviewId: string };
+          expect({ status: submittedRes.status, body: submittedBody }).toMatchObject({ status: 201, body: { reviewId: expect.any(String) } });
+          pendingReviewId = submittedBody.reviewId;
+          const directorDetail = await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: directorHeaders }).then(response => response.json());
+          expect(directorDetail.v2Lifecycle).toMatchObject({
+            status: "ready",
+            state: "pending_archive_confirm",
+            confirmArchiveAction: { eligible: true, enabled: true },
+            returnArchiveAction: { eligible: true, enabled: true }
+          });
         }
+        const sendArchive = (body: Record<string, unknown> = archiveInput, headers?: Record<string, string>) =>
+          handlerRole === "project_staff" && pendingReviewId
+            ? fetch(`${serverUrl}/contracts/${draft.version.id}/signed-archive-submissions/${pendingReviewId}/confirm`, {
+                method: "POST",
+                headers: headers ?? directorHeaders,
+                body: JSON.stringify({
+                  idempotencyKey: body.idempotencyKey ?? archiveInput.idempotencyKey,
+                  confirmedMatchingSignedDocument: true
+                })
+              })
+            : sendDirectArchive(body, headers ?? draft.headers);
         if (!operatingEnabled && handlerRole === "project_staff") {
           const currentRound = await server.store.prisma.approvalInstance.findUnique({ where: { id: secondRound!.id } });
           const nodes = currentRound!.frozenNodes as Prisma.JsonArray;
@@ -1421,7 +1472,7 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           expect(await server.store.prisma.contractArchiveFile.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
           expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.archive.complete" } })).toBe(0);
           await server.store.prisma.approvalInstance.update({ where: { id: secondRound!.id }, data: { frozenNodes: nodes } });
-          expect((await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: draft.headers }).then(response => response.json())).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", archiveAction: { eligible: true, enabled: true } });
+          expect((await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: directorHeaders }).then(response => response.json())).v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive_confirm", confirmArchiveAction: { eligible: true, enabled: true } });
         }
         const archiveDocumentId = String(((secondRound!.frozenNodes as Array<Record<string, unknown>>)[0].submissionSnapshot as Record<string, unknown>).generatedDocumentId);
         const archiveDocument = await server.store.prisma.contractGeneratedDocument.findUnique({ where: { id: archiveDocumentId } });
@@ -1446,10 +1497,16 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           expect((await server.store.prisma.contractVersion.findUnique({ where: { id: draft.version.id } }))!.status).toBe("seal_approved_pending_archive");
           expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.archive.complete" } })).toBe(0);
           expect(await (await readArchiveResult()).json()).toEqual({ status: "unknown" });
-          const freshRecoveryContext = await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: draft.headers }).then(response => response.json());
-          expect(freshRecoveryContext.v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", actorUserId: "staff", contractVersionId: draft.version.id,
-            approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
-            archiveAction: { eligible: true, enabled: true }, webWriteReleased: true });
+          const freshRecoveryContext = await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: handlerRole === "project_staff" ? directorHeaders : draft.headers }).then(response => response.json());
+          expect(freshRecoveryContext.v2Lifecycle).toMatchObject(
+            handlerRole === "project_staff"
+              ? { status: "ready", state: "pending_archive_confirm", actorUserId: "director", contractVersionId: draft.version.id,
+                  approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
+                  confirmArchiveAction: { eligible: true, enabled: true }, webWriteReleased: true }
+              : { status: "ready", state: "pending_archive", actorUserId: "staff", contractVersionId: draft.version.id,
+                  approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
+                  archiveAction: { eligible: true, enabled: true }, webWriteReleased: true }
+          );
 
         }
         server.store.archiveBindingLockResult = "available";
@@ -1460,10 +1517,16 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
           expect(await server.store.prisma.contractArchiveFile.count({ where: { contractVersionId: draft.version.id } })).toBe(0);
           expect(await server.store.prisma.auditLog.count({ where: { businessId: draft.version.id, action: "contract.archive.complete" } })).toBe(0);
           expect(await (await readArchiveResult()).json()).toEqual({ status: "unknown" });
-          const freshRecoveryContext = await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: draft.headers }).then(response => response.json());
-          expect(freshRecoveryContext.v2Lifecycle).toMatchObject({ status: "ready", state: "pending_archive", actorUserId: "staff", contractVersionId: draft.version.id,
-            approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
-            archiveAction: { eligible: true, enabled: true }, webWriteReleased: true });
+          const freshRecoveryContext = await fetch(`${serverUrl}/contracts/${draft.contract.id}?versionId=${draft.version.id}`, { headers: handlerRole === "project_staff" ? directorHeaders : draft.headers }).then(response => response.json());
+          expect(freshRecoveryContext.v2Lifecycle).toMatchObject(
+            handlerRole === "project_staff"
+              ? { status: "ready", state: "pending_archive_confirm", actorUserId: "director", contractVersionId: draft.version.id,
+                  approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
+                  confirmArchiveAction: { eligible: true, enabled: true }, webWriteReleased: true }
+              : { status: "ready", state: "pending_archive", actorUserId: "staff", contractVersionId: draft.version.id,
+                  approvalInstanceId: archiveInput.expectedApprovalInstanceId, sealTaskId: archiveInput.expectedSealTaskId, documentContentRevision: archiveInput.documentContentRevision, documentContentFingerprint: archiveInput.documentContentFingerprint,
+                  archiveAction: { eligible: true, enabled: true }, webWriteReleased: true }
+          );
 
           server.store.archiveCommitOutcome = "persist";
           // This explicit next POST models the operator's new deliberate action;
@@ -1516,7 +1579,12 @@ describe("任务12 当前正文正式提交（真实HTTP，合成持久层及私
         const archiveReceipt = await readArchiveResult();
         expect({ status: archiveReceipt.status, body: await archiveReceipt.json() }).toMatchObject({ status: 200, body: { status: "archived", result: archiveResult, requestSha256: expect.any(String), intent: archiveInput } });
         expect((await (await readArchiveResult(randomUUID())).json())).toEqual({ status: "unknown" });
-        expect((await sendArchive({ ...archiveInput, fileIds: [...archiveInput.fileIds].reverse() })).status).toBe(409);
+        if (handlerRole === "project_staff") {
+          expect((await sendDirectArchive({ ...archiveInput, fileIds: [...archiveInput.fileIds].reverse() })).status).toBe(409);
+          expect((await sendArchive({ ...archiveInput, idempotencyKey: randomUUID() })).status).toBe(409);
+        } else {
+          expect((await sendArchive({ ...archiveInput, fileIds: [...archiveInput.fileIds].reverse() })).status).toBe(409);
+        }
         server.store.archiveBindingLockResult = "busy";
         const replayArchive = await sendArchive();
         expect({ status: replayArchive.status, body: await replayArchive.json() }).toEqual({ status: 201, body: archiveResult });
@@ -1787,7 +1855,7 @@ async function assertGeneratedLifecycleWorkItemPending(
   expect(await generatedSealWorkItems(server, draft, token)).toEqual({
     status: 200, blocked: [], pending: [expect.objectContaining({
       id: `contract-v2-${phase}:${draft.version.id}`, type: "archive",
-      currentNode: phase === "seal" ? "确认已盖章" : "归档双方签章原件"
+      currentNode: phase === "seal" ? "确认已盖章" : "上传双方签章原件"
     })]
   });
 }
@@ -2050,7 +2118,8 @@ async function exerciseGeneratedSealConfirmation({ server, draft, director, conf
     expect({ status: lifecycle.status, body: await lifecycle.json() }).toMatchObject({ status: 200, body: {
       v2Lifecycle: { status: "ready", scope: `${archiveSource.relationship}_original`, state: "pending_archive", webWriteReleased: true,
         actorUserId: "staff", contractVersionId, approvalInstanceId, sealTaskId,
-        archiveAction: { key: "archive_signed_v2", eligible: true, enabled: true } }
+        archiveMode: "submit_for_director_confirm",
+        submitArchiveAction: { key: "submit_archive_v2", eligible: true, enabled: true } }
     } });
     const archiveHandler = await loginTemplateActor(server, "staff");
     await assertGeneratedLifecycleWorkItemPending(server, draft, archiveHandler, "archive");
@@ -2188,6 +2257,9 @@ async function exerciseGeneratedArchivePreparation(server: Awaited<ReturnType<ty
   const deletes = server.store.privateStorageDeletes;
   const readVersion = jest.spyOn(storage, "readVerifiedVersion");
   const binder = jest.spyOn(generatedArchiveInstallation, "readGeneratedArchiveRequestBinding").mockResolvedValue(null);
+  // Dual-control redline (#515-B2): ordinary contract_staff cannot direct-archive; promote handler to contract_director for low-level writer-preparation assertions.
+  expect((await archive()).status).toBe(403);
+  const promotedDirector = await store.userPosition.create({ data: { userId: "staff", positionId: "contract_director", projectId: null } });
   try {
     if (!preparationEnabled) {
       const denied = await archive();
@@ -2497,6 +2569,7 @@ async function exerciseGeneratedArchivePreparation(server: Awaited<ReturnType<ty
       await store.contractVersion.update({ where: { id: draft.version.id }, data: { status: "seal_approved_pending_archive", effectiveAt: null } });
     }
   } finally {
+    await store.userPosition.delete({ where: { id: promotedDirector.id } });
     binder.mockRestore();
     readVersion.mockRestore();
   }
@@ -2530,6 +2603,9 @@ async function exerciseGeneratedArchiveWriter(server: Awaited<ReturnType<typeof 
     documentContentRevision: seal.documentContentRevision, documentContentFingerprint: seal.documentContentFingerprint,
     fileIds, confirmedMatchingSignedDocument: true };
   const archive = (body = input) => fetch(url + "/signed-archive", { method: "POST", headers: draft.headers, body: JSON.stringify(body) });
+  // Dual-control redline (#515-B2): ordinary contract_staff cannot direct-archive; promote handler to contract_director for writer-qualification assertions.
+  expect((await archive()).status).toBe(403);
+  const promotedWriterDirector = await store.userPosition.create({ data: { userId: "staff", positionId: "contract_director", projectId: null } });
   const lookup = () => fetch(url + "/archive-requests/" + idempotencyKey, { headers: draft.headers });
   const project = { id: draft.projectId };
   const archiveWhere = { contractVersionId: draft.version.id };
@@ -2864,6 +2940,7 @@ async function exerciseGeneratedArchiveWriter(server: Awaited<ReturnType<typeof 
       expect((await lookup()).status).toBe(503);
     }
   } finally {
+    await store.userPosition.delete({ where: { id: promotedWriterDirector.id } });
     server.store.archiveCommitOutcome = "persist";
     if (priorSecret === undefined) delete process.env.OPERATING_LEDGER_DB_WRITE_SECRET;
     else process.env.OPERATING_LEDGER_DB_WRITE_SECRET = priorSecret;

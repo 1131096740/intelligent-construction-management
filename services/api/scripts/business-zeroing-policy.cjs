@@ -242,6 +242,7 @@ const reviewedBusinessTables = Object.freeze({
   PaymentTermsVersion: "测试付款条款版本",
   PaymentTermsStage: "测试付款条款阶段",
   ContractArchiveFile: "测试合同归档文件绑定",
+  ContractV2ArchiveReview: "测试合同归档双人复核记录",
   ContractFormalFile: "测试正式合同文件绑定",
   ContractAuthorization: "测试合同授权",
   ContractVersionAuthorizationLink: "测试合同版本授权绑定",

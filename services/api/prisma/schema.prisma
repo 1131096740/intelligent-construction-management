@@ -3270,6 +3270,27 @@ model ContractArchiveEvidenceFile {
   @@index([contractVersionId])
 }
 
+model ContractV2ArchiveReview {
+  id                         String    @id @default(uuid())
+  contractVersionId          String
+  approvalInstanceId         String
+  sealTaskId                 String
+  documentContentRevision    Int
+  documentContentFingerprint String
+  fileIds                    Json
+  submittedByUserId          String
+  status                     String    @default("pending_confirm")
+  reviewedByUserId           String?
+  reviewedAt                 DateTime?
+  returnReason               String?
+  archiveFileId              String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  @@index([contractVersionId, status])
+  @@index([status, createdAt])
+}
+
 model ContractFormalFile {
   signedChange         ContractSignedChange?
   id                   String                @id @default(uuid())
