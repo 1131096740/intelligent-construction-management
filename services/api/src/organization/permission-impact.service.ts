@@ -1398,6 +1398,36 @@ function buildImpact(
   };
 }
 
+function collectCandidateNodeIndexes(instance: MappedApprovalInstance): number[] | null {
+  if (
+    !Array.isArray(instance.frozenNodes) ||
+    !Number.isInteger(instance.currentNodeIndex) ||
+    instance.currentNodeIndex < 0 ||
+    instance.currentNodeIndex >= instance.frozenNodes.length
+  ) {
+    return null;
+  }
+  if (
+    usesProcurementFrozenCandidates(instance.businessType) &&
+    isParallelApprovalRound(instance.frozenNodes)
+  ) {
+    const activeIndexes = activeApprovalNodeIndexes(
+      instance.frozenNodes,
+      instance.currentNodeIndex
+    );
+    return activeIndexes.length > 0 ? activeIndexes : null;
+  }
+  const indexes: number[] = [];
+  for (
+    let nodeIndex = instance.currentNodeIndex;
+    nodeIndex < instance.frozenNodes.length;
+    nodeIndex += 1
+  ) {
+    indexes.push(nodeIndex);
+  }
+  return indexes;
+}
+
 function collectRelevantAdditionNodes(
   instances: MappedApprovalInstance[],
   change: NormalizedRoleAdditionChange
@@ -1411,16 +1441,12 @@ function collectRelevantAdditionNodes(
     ) {
       continue;
     }
-    if (
-      !Array.isArray(instance.frozenNodes) ||
-      !Number.isInteger(instance.currentNodeIndex) ||
-      instance.currentNodeIndex < 0 ||
-      instance.currentNodeIndex >= instance.frozenNodes.length
-    ) {
+    const candidateIndexes = collectCandidateNodeIndexes(instance);
+    if (!candidateIndexes) {
       relevant.push({ ...instance, parsedNode: null });
       continue;
     }
-    for (let nodeIndex = instance.currentNodeIndex; nodeIndex < instance.frozenNodes.length; nodeIndex += 1) {
+    for (const nodeIndex of candidateIndexes) {
       const allowedRoles = approvalRoleSetForBusinessType(instance.businessType);
       const parsedNode = allowedRoles ? parseNodeAt(instance, nodeIndex, allowedRoles) : null;
       const mayUnlockFrozenAssignment =
@@ -1452,24 +1478,12 @@ function collectRelevantRemovalNodes(
     ) {
       continue;
     }
-    if (
-      !Array.isArray(instance.frozenNodes) ||
-      !Number.isInteger(instance.currentNodeIndex) ||
-      instance.currentNodeIndex < 0 ||
-      instance.currentNodeIndex >= instance.frozenNodes.length
-    ) {
+    const candidateIndexes = collectCandidateNodeIndexes(instance);
+    if (!candidateIndexes) {
       relevant.push({ ...instance, parsedNode: null });
       continue;
     }
-    const activeProcurementDuties = instance.businessType === "general_procurement" && isParallelApprovalRound(instance.frozenNodes)
-      ? activeApprovalNodeIndexes(instance.frozenNodes, instance.currentNodeIndex)
-      : null;
-    for (
-      let nodeIndex = instance.currentNodeIndex;
-      nodeIndex < instance.frozenNodes.length;
-      nodeIndex += 1
-    ) {
-      if (activeProcurementDuties && !activeProcurementDuties.includes(nodeIndex)) continue;
+    for (const nodeIndex of candidateIndexes) {
       const parsedNode = parseNodeAt(
         instance,
         nodeIndex,

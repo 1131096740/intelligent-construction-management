@@ -29,6 +29,8 @@ interface Fixture {
   settlements: Array<{ id: string; projectId: string }>;
   payments: Array<{ id: string; projectId: string }>;
   expenses: Array<{ id: string; projectId: string }>;
+  expenseClaims: Array<{ id: string; projectId: string }>;
+  generalProcurements: Array<{ id: string; projectId: string }>;
 }
 
 function fixture(): Fixture {
@@ -62,7 +64,9 @@ function fixture(): Fixture {
     contracts: [],
     settlements: [],
     payments: [],
-    expenses: []
+    expenses: [],
+    expenseClaims: [],
+    generalProcurements: []
   };
 }
 
@@ -79,7 +83,9 @@ function prisma(data: Fixture) {
     contract: { findMany: jest.fn().mockResolvedValue(data.contracts) },
     settlement: { findMany: jest.fn().mockResolvedValue(data.settlements) },
     paymentRequest: { findMany: jest.fn().mockResolvedValue(data.payments) },
-    projectExpenseRequest: { findMany: jest.fn().mockResolvedValue(data.expenses) }
+    projectExpenseRequest: { findMany: jest.fn().mockResolvedValue(data.expenses) },
+    expenseClaim: { findMany: jest.fn().mockResolvedValue(data.expenseClaims) },
+    generalProcurement: { findMany: jest.fn().mockResolvedValue(data.generalProcurements) }
   };
 }
 
@@ -1045,5 +1051,90 @@ describe("PermissionImpactService role addition", () => {
     (changed.instances[0].frozenNodes as Array<Record<string, unknown>>)[1].roleKeys = ["finance_director", "project_manager"];
     const third = await evaluate(changed, input);
     expect(third.result.preview.snapshotHash).not.toBe(first.result.preview.snapshotHash);
+  });
+
+  it("费用报销并联审批存在乱序已批准节点时跳过已完结职责，不误报实例数据不完整，且全完结畸形实例仍 fail closed", async () => {
+    const data = fixture();
+    data.expenseClaims.push({ id: "claim-1", projectId: "project-1" });
+    data.instances.push({
+      id: "expense-parallel-1",
+      businessType: "expense_claim",
+      businessId: "claim-1",
+      applicantUserId: "applicant",
+      currentNodeIndex: 1,
+      frozenNodes: [
+        {
+          name: "综合部主管",
+          mode: "any",
+          roleKeys: ["comprehensive_director"],
+          approvedRoleKeys: ["comprehensive_director"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["comp-1"],
+          roleScopesByRole: { comprehensive_director: "global" },
+          candidateUserIdsByRole: { comprehensive_director: ["comp-1"] }
+        },
+        {
+          name: "项目经理",
+          mode: "any",
+          roleKeys: ["project_manager"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["pm-1"],
+          roleScopesByRole: { project_manager: "project" },
+          candidateUserIdsByRole: { project_manager: ["pm-1"] }
+        },
+        {
+          name: "财务主管",
+          mode: "any",
+          roleKeys: ["finance_director"],
+          approvedRoleKeys: ["finance_director"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["finance"],
+          roleScopesByRole: { finance_director: "global" },
+          candidateUserIdsByRole: { finance_director: ["finance"] }
+        },
+        {
+          name: "董事长/总经理",
+          mode: "any",
+          roleKeys: ["chairman", "general_manager"],
+          executionMode: "parallel",
+          protocolVersion: 1,
+          candidatePolicy: "current_role_scope",
+          candidateUserIds: ["chair-1"],
+          roleScopesByRole: { chairman: "global", general_manager: "global" },
+          candidateUserIdsByRole: { chairman: ["chair-1"], general_manager: [] }
+        }
+      ]
+    });
+
+    const addAdmin = await evaluate(data, {
+      operation: "add",
+      userId: "target",
+      scope: "global",
+      roleKey: "super_admin"
+    });
+    expect(addAdmin.result.preview.canApply).toBe(true);
+    expect(addAdmin.result.preview.impacts).toEqual([]);
+
+    const corrupted = structuredClone(data);
+    (corrupted.instances[0].frozenNodes as Array<Record<string, unknown>>)[1].approvedRoleKeys = ["project_manager"];
+    (corrupted.instances[0].frozenNodes as Array<Record<string, unknown>>)[3].approvedRoleKeys = ["chairman"];
+    const corruptedResult = await evaluate(corrupted, {
+      operation: "add",
+      userId: "target",
+      scope: "global",
+      roleKey: "super_admin"
+    });
+    expect(corruptedResult.result.preview.canApply).toBe(false);
+    expect(corruptedResult.result.preview.impacts[0]).toMatchObject({
+      approvalInstanceId: "expense-parallel-1",
+      reasonCode: "invalid_approval_instance_data",
+      blocking: true
+    });
   });
 });
