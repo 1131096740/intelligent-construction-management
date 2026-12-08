@@ -1396,7 +1396,15 @@ describe("OperatingProjectionService", () => {
     });
     expect(refundCandidateQueries).toHaveLength(3);
     expect(refundCandidateQueries.every((query) => query.values.includes(project.id))).toBe(true);
-    expect(queries.filter((query) => !refundCandidateQueries.includes(query))).toHaveLength(4);
+    const watermarkQueries = queries.filter((query) =>
+      query.strings.join(" ").includes('AS "watermarkSchema"')
+    );
+    expect(watermarkQueries).toHaveLength(1);
+    expect(
+      queries.filter(
+        (query) => !refundCandidateQueries.includes(query) && !watermarkQueries.includes(query)
+      )
+    ).toHaveLength(4);
     expect(tx.paymentExecutionCorrection.findMany).not.toHaveBeenCalled();
   });
 
