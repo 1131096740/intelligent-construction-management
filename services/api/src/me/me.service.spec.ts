@@ -2197,7 +2197,7 @@ describe("MeService", () => {
 
   it("费用资金待办只展示可办项目的非零余额，办结或撤岗后消失", async () => {
     const approvedAt = new Date();
-    const row = { id: "loan/1", code: "JK-01", claimType: "loan", status: "partially_disbursed", projectId: "project-1",
+    const row = { id: "loan/1", code: "JK-01", claimType: "loan", loanFundingChannel: "company", status: "partially_disbursed", projectId: "project-1",
       approvedAt, updatedAt: approvedAt, requestedAmountCents: 1000n, companyPayableAmountCents: 0n, fundedAmountCents: 100n };
     const findMany = jest.fn().mockResolvedValue([
       row,
@@ -2212,11 +2212,14 @@ describe("MeService", () => {
     const scopes = [{ projectId: "project-1", roleKeys: ["finance_staff"] }];
     const names = new Map([["project-1", "合成项目"]]);
     await expect(service.expenseFundingWorkItems(scopes, names)).resolves.toEqual([
+      expect.objectContaining({ id: "expense-funding:loan_disbursement:loan/1", targetPath: "/费用与报销/loan%2F1",
+        type: "payment_execution", currentNode: "登记公司放款", amountText: "¥9.00" }),
       expect.objectContaining({ id: "expense-funding:payment:expense-1", targetPath: "/费用与报销/expense-1",
         type: "payment_execution", currentNode: "登记实际付款", amountText: "¥2.00" })
     ]);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { voidedAt: null, OR: [
-      { projectId: { in: ["project-1"] }, claimType: { in: ["reimbursement", "incidental_expense"] }, status: { in: ["approved_pending_payment", "partially_paid"] } }
+      { projectId: { in: ["project-1"] }, claimType: { in: ["reimbursement", "incidental_expense"] }, status: { in: ["approved_pending_payment", "partially_paid"] } },
+      { projectId: { in: ["project-1"] }, claimType: "loan", status: { in: ["approved_pending_disbursement", "partially_disbursed"] }, OR: [{ loanFundingChannel: "company" }, { loanFundingChannel: null }] }
     ] } }));
     await expect(service.expenseFundingWorkItems([{ projectId: "project-1", roleKeys: ["finance_director"] }], names)).resolves.toEqual([]);
     expect(findMany).toHaveBeenCalledTimes(1);

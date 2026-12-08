@@ -17,6 +17,7 @@ export async function freezeExpenseClaimEntryInTransaction(tx: Prisma.Transactio
     valuesSnapshot: {
       generalProcurementId: claim.generalProcurementId,
       claimType: claim.claimType, companyEntityId: claim.companyEntityId, companyEntityName: claim.companyEntityNameSnapshot, projectId: claim.projectId,
+      ...(claim.loanFundingChannel ? { loanFundingChannel: claim.loanFundingChannel } : {}),
       ...(claim.costBearingCompanySpecified ? { costBearingCompanyEntityId: claim.costBearingCompanyEntityId } : {}),
       applicantUserId: claim.applicantUserId, applicantName: claim.applicantNameSnapshot, applicantPhone: claim.applicantPhoneSnapshot, factWitnessUserId: claim.factWitnessUserId, factWitnessName: claim.factWitnessNameSnapshot,
       reason: claim.reason, requestedAmountCents: claim.requestedAmountCents.toString(), loanOffsetAmountCents: claim.loanOffsetAmountCents.toString(), companyPayableAmountCents: claim.companyPayableAmountCents.toString(),

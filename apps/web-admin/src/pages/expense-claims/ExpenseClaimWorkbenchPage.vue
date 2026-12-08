@@ -203,13 +203,13 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   ],
   nextAction: row.latestRejection
     ? "查看驳回意见并修改重提"
-    : row.status === "draft" && row.claimType !== "loan"
+    : row.status === "draft"
       ? "继续填写"
       : "查看办理进度"
 })));
 
 function claimTypeLabel(value: string) {
-  return value === "loan" ? "借款申请" : value === "incidental_expense" ? "费用付款" : "费用报销";
+  return value === "loan" ? "暂支备用金" : value === "incidental_expense" ? "费用付款" : "费用报销";
 }
 
 function statusTone(value: string, hasRejection = false) {
@@ -224,6 +224,10 @@ function settledAmount(row: ExpenseClaimLedgerRow) {
 }
 
 function outstandingAmount(row: ExpenseClaimLedgerRow) {
+  if (row.claimType === "loan") {
+    const remaining = BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents);
+    return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
+  }
   return `¥${centsTextToYuanText(row.companyPayableAmountCents)}`;
 }
 

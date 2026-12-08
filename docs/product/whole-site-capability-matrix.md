@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `6f00740a3aa383e5646c1581068139770a6ff7392602d9aa56e4c67aa0f13b43` |
-| webApiWrappers | ready | `58c3741ab0a0c6f52c9c853153e9fbfba6403d861c25e327975257220305675a` |
-| webPageActions | ready | `01941dc153da8df919d3da4b1aba3f652ba9e61db13b6bc5752e2689c397642a` |
-| routeUsage | ready | `fff7293e1c361f433c1bbb2b2ca91bd54febb10926d8cb0d902177a6a2b22a6c` |
+| nestRoutes | ready | `0876e69c75cd54fb30d393b0cf0b1c927b861743bdfe7cf0aabb802253d18913` |
+| webApiWrappers | ready | `8d892e521474310c9e70c11d4af263665aaf1ee67db516734a9612e67a3482da` |
+| webPageActions | ready | `af17207f20d329a5dc44f6574086264ceafe0c36ae5318fdadb9ae98281e800b` |
+| routeUsage | ready | `a2ec38aa1610220f5a9b2db6ff1d0366fc703ca98f3f0a44d12f61a38f28f31f` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 808 |
-| pageRouteCount | 616 |
+| routeCount | 815 |
+| pageRouteCount | 624 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 13 |
-| internalTaskRouteCount | 106 |
+| internalTaskRouteCount | 105 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 787 |
+| mainRequestBindingCount | 795 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 394 |
-| actionBindingCount | 494 |
-| acceptedActionBindingCount | 454 |
+| registeredActionCount | 401 |
+| actionBindingCount | 501 |
+| acceptedActionBindingCount | 461 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 388 |
-| coveredProductionMutationConsumerPairCount | 388 |
+| productionMutationConsumerPairCount | 395 |
+| coveredProductionMutationConsumerPairCount | 395 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -163,7 +163,7 @@
 | GET | /expense-claims/:claimId/capability | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#deleteExpenseClaimDraft<br>apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimActionCapability | expense-claim.delete-draft | not_applicable | — |
 | GET | /expense-claims/:claimId/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /expense-claims/:claimId | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimDetail | — | not_applicable | — |
-| GET | /expense-claims/:claimId/repayments/:repaymentId/capability | internal_task | operator_endpoint | — | — | not_applicable | — |
+| GET | /expense-claims/:claimId/repayments/:repaymentId/capability | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimRepaymentActionCapability | — | not_applicable | — |
 | GET | /expense-claims/create-options | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimCreateOptions | — | not_applicable | — |
 | GET | /expense-claims/expense-categories | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimExpenseCategories | — | not_applicable | — |
 | GET | /expense-claims | internal_task | operator_endpoint | — | — | not_applicable | — |
@@ -553,13 +553,20 @@
 | POST | /expense-claims/:claimId/attachments/:attachmentId/removal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#removeExpenseClaimAttachment | expense-claim.attachment.remove | covered | — |
 | POST | /expense-claims/:claimId/attachments/append | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#appendExpenseClaimAttachment | expense-claim.attachment.append | covered | — |
 | POST | /expense-claims/:claimId/attachments | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#attachExpenseClaimAttachment | expense-claim.attachment.attach | covered | — |
+| POST | /expense-claims/:claimId/disbursement-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimDisbursementVoucherFile | expense-claim.loan-disbursement-voucher.upload | covered | — |
+| POST | /expense-claims/:claimId/disbursements | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#recordExpenseClaimLoanDisbursement | expense-claim.loan-disbursement.record | covered | — |
 | POST | /expense-claims/:claimId/draft-attachment-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimDraftAttachmentFile | expense-claim.attachment.draft-upload | covered | — |
 | POST | /expense-claims/:claimId/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#deleteExpenseClaimDraft | expense-claim.delete-draft | covered | — |
 | POST | /expense-claims/:claimId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
+| POST | /expense-claims/:claimId/final-disbursement-pdf | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#generateExpenseClaimLoanFinalDisbursementPdf | expense-claim.loan-final-disbursement-pdf.generate | covered | — |
 | POST | /expense-claims/:claimId/final-payment-pdf | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#generateExpenseClaimFinalPaymentPdf | expense-claim.final-payment-pdf.generate | covered | — |
+| POST | /expense-claims/:claimId/loan-funding-channel | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#adjustExpenseClaimLoanFundingChannel | expense-claim.loan-funding-channel.adjust | covered | — |
 | POST | /expense-claims/:claimId/payment-subject | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#adjustExpenseClaimPaymentSubject | expense-claim.payment-subject.adjust | covered | — |
 | POST | /expense-claims/:claimId/payment-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimPaymentVoucherFile | expense-claim.payment-voucher.upload | covered | — |
 | POST | /expense-claims/:claimId/payments | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#recordExpenseClaimPayment | expense-claim.payment.record | covered | — |
+| POST | /expense-claims/:claimId/repayment-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimRepaymentVoucherFile | expense-claim.loan-repayment-voucher.upload | covered | — |
+| POST | /expense-claims/:claimId/repayments/:repaymentId/reversal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#reverseExpenseClaimLoanRepayment | expense-claim.loan-repayment.reverse | covered | — |
+| POST | /expense-claims/:claimId/repayments | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#recordExpenseClaimLoanRepayment | expense-claim.loan-repayment.record | covered | — |
 | POST | /expense-claims/:claimId/submission | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#submitExpenseClaim | expense-claim.submit | covered | — |
 | POST | /expense-claims/:claimId/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#withdrawExpenseClaim | expense-claim.withdrawal | covered | — |
 | POST | /expense-claims | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#createExpenseClaim | expense-claim.create<br>general-procurement.createExpenseClaim | covered | — |

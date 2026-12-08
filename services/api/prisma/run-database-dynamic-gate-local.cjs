@@ -58,7 +58,9 @@ const exactGates = new Map([
   [364, { commandFor: gate353.commandFor364, unadmittedGroups: gate353.unadmittedGroups364,
     matchesBaseline: gate353.matchesBaseline364, issue418Tests: gate353.issue418Tests353 }],
   [365, { commandFor: gate353.commandFor365, unadmittedGroups: gate353.unadmittedGroups365,
-    matchesBaseline: gate353.matchesBaseline365, issue418Tests: gate353.issue418Tests353 }]
+    matchesBaseline: gate353.matchesBaseline365, issue418Tests: gate353.issue418Tests353 }],
+  [366, { commandFor: gate353.commandFor366, unadmittedGroups: gate353.unadmittedGroups366,
+    matchesBaseline: gate353.matchesBaseline366, issue418Tests: gate353.issue418Tests353 }]
 ]);
 
 const root = path.resolve(__dirname, "../../..");
@@ -172,8 +174,8 @@ function validateRunner(runner, groupId, rootPackage, apiPackage, migrationCount
     fail(`coveredGroups.${groupId}.runner.kind 不受支持`);
   }
   const exactGate = exactGates.get(migrationCount);
-  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365) && groupId === "issue418_operating_dedup") {
-    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
+  if ((exactGate?.issue418Tests || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366) && groupId === "issue418_operating_dedup") {
+    const [expected] = (migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366 ? gate352.commandFor352(groupId) : exactGate.commandFor(groupId));
     if (runner.kind !== "exactLedgerShell" || runner.path !== expected ||
         Object.keys(runner).sort().join(",") !== "kind,path" ||
         !statSync(resolveRepositoryPath(expected, `${migrationCount} PostgreSQL 隔离入口`), { throwIfNoEntry: false })?.isFile()) {

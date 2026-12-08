@@ -55,7 +55,7 @@ type ExpenseClaimApprovalRow = {
   incidentalExpenseCategory: string | null;
   actualPurchaseBatchId: string | null;
   projectId: string | null;
-  companyEntityId: string;
+  companyEntityId: string | null;
   costBearingCompanySpecified: boolean;
   costBearingCompanyEntityId: string | null;
   applicantUserId: string | null;
@@ -88,9 +88,12 @@ type EmployeeProjectLoanEntryRow = {
   balanceDeltaCents: bigint;
   sourceExpenseClaimId: string | null;
   sourceRepaymentId: string | null;
+  sourceReservationId: string | null;
   reversalOfEntryId: string | null;
   voucherFileId: string | null;
   paymentMethod: string | null;
+  fundingChannel: string | null;
+  fundAccountId: string | null;
   occurredAt: Date;
   createdByUserId: string;
   note: string | null;
@@ -101,7 +104,7 @@ type EmployeeProjectLoanAccountRow = {
   id: string;
   projectId: string | null;
   userId: string;
-  companyEntityId: string;
+  companyEntityId: string | null;
 };
 
 export class ExpenseClaimApprovalOperatingSourceAdapter
@@ -538,13 +541,16 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       },
       orderBy: [{ occurredAt: "asc" }, { id: "asc" }]
     });
-    return Promise.all(
-      rows.map((row) => {
+    const snapshots = await Promise.all(
+      rows.map(async (row) => {
         const account = accountById.get(row.loanAccountId);
         if (!account) throw new BadRequestException("员工借款分录缺少借款账户");
-        return this.snapshot(tx, row as EmployeeProjectLoanEntryRow, account);
+        const companyId = await this.resolveOperatingCompanyId(tx, row as EmployeeProjectLoanEntryRow, account);
+        if (!companyId) return null;
+        return this.snapshot(tx, row as EmployeeProjectLoanEntryRow, account, companyId);
       })
     );
+    return snapshots.filter((item): item is OperatingSourceSnapshot => item !== null);
   }
 
   async readSourceSnapshot(
@@ -562,11 +568,56 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
       select: { id: true, projectId: true, userId: true, companyEntityId: true }
     });
     if (!account || account.projectId !== locator.projectId) return null;
-    return this.snapshot(
+    const companyId = await this.resolveOperatingCompanyId(
       tx,
       row as EmployeeProjectLoanEntryRow,
       account as EmployeeProjectLoanAccountRow
     );
+    if (!companyId) return null;
+    return this.snapshot(
+      tx,
+      row as EmployeeProjectLoanEntryRow,
+      account as EmployeeProjectLoanAccountRow,
+      companyId
+    );
+  }
+
+  private async resolveOperatingCompanyId(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    row: EmployeeProjectLoanEntryRow,
+    account: EmployeeProjectLoanAccountRow
+  ): Promise<string | null> {
+    if (!account.projectId) return null;
+    if (row.fundingChannel === "public_cash") return null;
+    if (row.fundAccountId) {
+      const fundAccount = await tx.registeredFundAccount.findUnique({
+        where: { id: row.fundAccountId },
+        select: { kind: true, companyEntityId: true }
+      });
+      if (!fundAccount || fundAccount.kind !== "company" || !fundAccount.companyEntityId) return null;
+      return fundAccount.companyEntityId;
+    }
+    if (row.entryType === "offset" && row.sourceReservationId) {
+      const reservation = await tx.expenseLoanOffsetReservation.findUnique({
+        where: { id: row.sourceReservationId },
+        select: { loanEntryId: true }
+      });
+      if (reservation?.loanEntryId) {
+        const sourceEntry = await tx.employeeProjectLoanEntry.findUnique({
+          where: { id: reservation.loanEntryId },
+          select: { fundingChannel: true, fundAccountId: true }
+        });
+        if (sourceEntry?.fundingChannel === "public_cash") return null;
+        if (sourceEntry?.fundAccountId) {
+          const fundAccount = await tx.registeredFundAccount.findUnique({
+            where: { id: sourceEntry.fundAccountId },
+            select: { kind: true, companyEntityId: true }
+          });
+          return fundAccount?.kind === "company" ? fundAccount.companyEntityId : null;
+        }
+      }
+    }
+    return account.companyEntityId ?? null;
   }
 
   toOperatingFactInput(
@@ -677,7 +728,8 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
   private async snapshot(
     tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
     row: EmployeeProjectLoanEntryRow,
-    account: EmployeeProjectLoanAccountRow
+    account: EmployeeProjectLoanAccountRow,
+    operatingCompanyEntityId: string
   ): Promise<OperatingSourceSnapshot> {
     if (!account.projectId) throw new BadRequestException("员工借款账户未关联项目");
     const [
@@ -779,7 +831,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
         formalStatus: "confirmed",
         loanAccountId: account.id,
         employeeUserId: account.userId,
-        companyEntityId: account.companyEntityId,
+        companyEntityId: operatingCompanyEntityId,
         entryType: row.entryType,
         amountCents: row.amountCents.toString(),
         balanceDeltaCents: row.balanceDeltaCents.toString(),
