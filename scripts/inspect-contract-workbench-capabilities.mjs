@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspectWholeSiteWebApiManifest } from "./lib/whole-site-web-api-manifest.mjs";
+import { inspectWholeSiteRouteUsageManifest } from "./lib/whole-site-route-usage-manifest.mjs";
 
 const require = createRequire(
   new URL("../services/api/package.json", import.meta.url)
@@ -1264,26 +1265,72 @@ function parseArgs(argv) {
   return result;
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+async function loadContractRouteUsage(root, liveWebManifest) {
+  const routeUsagePath = resolve(root, "docs/product/manifests/route-usage.json");
+  let source;
+  try {
+    source = await readFile(routeUsagePath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      try {
+        return await inspectWholeSiteRouteUsageManifest({
+          root,
+          webManifest: liveWebManifest
+        });
+      } catch {
+        throw capabilityInputError(
+          "CAPABILITY_ROUTE_USAGE_INVALID",
+          "Route usage manifest failed validation"
+        );
+      }
+    }
+    throw capabilityInputError(
+      "CAPABILITY_JSON_UNREADABLE",
+      "Capability evidence JSON could not be read"
+    );
+  }
+  try {
+    return JSON.parse(source);
+  } catch {
+    throw capabilityInputError(
+      "CAPABILITY_JSON_INVALID",
+      "Capability evidence JSON failed validation"
+    );
+  }
+}
+
+export async function runContractWorkbenchCapabilitiesCli(
+  argv,
+  {
+    root = resolve(dirname(fileURLToPath(import.meta.url)), ".."),
+    runtimeRoutes: providedRuntimeRoutes,
+    liveWebManifest: providedLiveWebManifest,
+    routeUsage: providedRouteUsage
+  } = {}
+) {
+  const args = parseArgs(argv);
   if (Boolean(args.write) === Boolean(args.check)) {
     throw new Error("Exactly one of --write or --check is required");
   }
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const runtimeManifest = args.runtime_manifest
-    ? await readJson(resolve(root, args.runtime_manifest))
-    : args.no_runtime_manifest
-      ? undefined
-      : await collectNestRuntimeRoutes(root);
+  const runtimeManifest =
+    providedRuntimeRoutes !== undefined
+      ? providedRuntimeRoutes
+      : args.runtime_manifest
+        ? await readJson(resolve(root, args.runtime_manifest))
+        : args.no_runtime_manifest
+          ? undefined
+          : await collectNestRuntimeRoutes(root);
   const legacyHits = args.legacy_hits
     ? await readJson(resolve(root, args.legacy_hits))
     : undefined;
-  const routeUsage = await readJson(
-    resolve(root, "docs/product/manifests/route-usage.json")
-  );
-  const liveWebManifest = await inspectWholeSiteWebApiManifest({
-    root
-  });
+  const liveWebManifest =
+    providedLiveWebManifest !== undefined
+      ? providedLiveWebManifest
+      : await inspectWholeSiteWebApiManifest({ root });
+  const routeUsage =
+    providedRouteUsage !== undefined
+      ? providedRouteUsage
+      : await loadContractRouteUsage(root, liveWebManifest);
   const report = await inspectCapabilityProject({
     root,
     exitCandidates: extractContractExitCandidates(routeUsage),
@@ -1300,21 +1347,40 @@ async function main() {
   const target = resolve(root, args.write ?? args.check);
   if (args.write) {
     await writeFile(target, markdown, "utf8");
-    process.stdout.write(
-      `${JSON.stringify({ status: "written", target: posixPath(relative(root, target)), ...report.evidence })}\n`
-    );
-    return;
+    return {
+      status: "written",
+      target: posixPath(relative(root, target)),
+      evidence: report.evidence
+    };
   }
   const current = await readFile(target, "utf8");
   if (current !== markdown) {
+    return {
+      status: "drift",
+      target: posixPath(relative(root, target)),
+      evidence: report.evidence
+    };
+  }
+  return {
+    status: "matched",
+    target: posixPath(relative(root, target)),
+    evidence: report.evidence
+  };
+}
+
+async function main() {
+  const result = await runContractWorkbenchCapabilitiesCli(
+    process.argv.slice(2)
+  );
+  if (result.status === "drift") {
     process.stderr.write(
-      `${JSON.stringify({ status: "drift", target: posixPath(relative(root, target)) })}\n`
+      `${JSON.stringify({ status: "drift", target: result.target })}\n`
     );
     process.exitCode = 1;
     return;
   }
   process.stdout.write(
-    `${JSON.stringify({ status: "matched", target: posixPath(relative(root, target)), ...report.evidence })}\n`
+    `${JSON.stringify({ status: result.status, target: result.target, ...result.evidence })}\n`
   );
 }
 

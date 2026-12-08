@@ -3458,3 +3458,128 @@ test("resolves exactly the registered duty SMS routes and rejects a cross-domain
     assert.ok(wrongPath.wrappers.some(wrapper => wrapper.requests.some(request => request.normalizedKey === "POST /spot-procurements/:param/duty-sms/retry")));
   });
 });
+
+test("resolves consumer imports through named, aliased, wildcard, and multi-hop API re-exports", async () => {
+  await withFixture(
+    {
+      "apps/web-admin/src/api/sub-read.api.ts": `
+        import { apiFetch } from "./api-fetch";
+        export function fetchSubDetail(id: string) {
+          return apiFetch("/sub/" + encodeURIComponent(id));
+        }
+        export function fetchWildcardList() {
+          return apiFetch("/sub/list");
+        }
+      `,
+      "apps/web-admin/src/api/sub-write.api.ts": `
+        import { apiFetch } from "./api-fetch";
+        export function submitSubAction(id: string) {
+          return apiFetch("/sub/" + encodeURIComponent(id) + "/submit", { method: "POST" });
+        }
+        export function localReExportedAction() {
+          return apiFetch("/sub/local", { method: "POST" });
+        }
+      `,
+      "apps/web-admin/src/api/mid-barrel.api.ts": `
+        export { submitSubAction as submitSubViaMid } from "./sub-write.api";
+        export * from "./sub-read.api";
+      `,
+      "apps/web-admin/src/api/barrel.api.ts": `
+        import { localReExportedAction } from "./sub-write.api";
+        export { fetchSubDetail as loadDetail, submitSubViaMid, fetchWildcardList } from "./mid-barrel.api";
+        export { localReExportedAction };
+      `,
+      "apps/web-admin/src/pages/FixturePage.vue": `
+        <script setup lang="ts">
+        import {
+          loadDetail,
+          submitSubViaMid as runSubmit,
+          fetchWildcardList,
+          localReExportedAction
+        } from "../api/barrel.api";
+        void loadDetail("1");
+        void runSubmit("1");
+        void fetchWildcardList();
+        void localReExportedAction();
+        </script>
+        <template><main>fixture</main></template>
+      `,
+      "docs/product/manifests/nest-business-routes.json": JSON.stringify({
+        schemaVersion: 1,
+        routes: [
+          { method: "GET", path: "/sub/:id", normalizedKey: "GET /sub/:param" },
+          { method: "GET", path: "/sub/list", normalizedKey: "GET /sub/list" },
+          { method: "POST", path: "/sub/:id/submit", normalizedKey: "POST /sub/:param/submit" },
+          { method: "POST", path: "/sub/local", normalizedKey: "POST /sub/local" }
+        ]
+      })
+    },
+    async (root) => {
+      const manifest = await inspectWholeSiteWebApiManifest({ root });
+      assert.equal(manifest.status, "ready", JSON.stringify(manifest.blockers));
+      assert.equal(manifest.blockers.orphanWrappers.length, 0);
+      assert.equal(manifest.blockers.duplicateWriteWrappers.length, 0);
+      const byName = new Map(manifest.wrappers.map((item) => [item.name, item]));
+      for (const [name, expectedFile] of [
+        ["fetchSubDetail", "apps/web-admin/src/api/sub-read.api.ts"],
+        ["fetchWildcardList", "apps/web-admin/src/api/sub-read.api.ts"],
+        ["submitSubAction", "apps/web-admin/src/api/sub-write.api.ts"],
+        ["localReExportedAction", "apps/web-admin/src/api/sub-write.api.ts"]
+      ]) {
+        const entry = byName.get(name);
+        assert.ok(entry, `missing wrapper ${name}`);
+        assert.equal(entry.apiFile, expectedFile);
+        assert.deepEqual(entry.productionConsumers, [
+          "apps/web-admin/src/pages/FixturePage.vue"
+        ]);
+      }
+    }
+  );
+});
+
+test("fails closed on cyclic or ambiguous wildcard API re-exports", async () => {
+  await withFixture(
+    {
+      "apps/web-admin/src/api/ambiguous-a.api.ts": `
+        import { apiFetch } from "./api-fetch";
+        export function sharedName() {
+          return apiFetch("/ambiguous-a");
+        }
+      `,
+      "apps/web-admin/src/api/ambiguous-b.api.ts": `
+        import { apiFetch } from "./api-fetch";
+        export function sharedName() {
+          return apiFetch("/ambiguous-b");
+        }
+      `,
+      "apps/web-admin/src/api/cycle-a.api.ts": `
+        export { missingCycle } from "./cycle-b.api";
+        export * from "./ambiguous-a.api";
+        export * from "./ambiguous-b.api";
+      `,
+      "apps/web-admin/src/api/cycle-b.api.ts": `
+        export { missingCycle } from "./cycle-a.api";
+      `,
+      "apps/web-admin/src/pages/FixturePage.vue": `
+        <script setup lang="ts">
+        import { sharedName, missingCycle } from "../api/cycle-a.api";
+        void sharedName();
+        void missingCycle();
+        </script>
+        <template><main>fixture</main></template>
+      `,
+      "docs/product/manifests/nest-business-routes.json": JSON.stringify({
+        schemaVersion: 1,
+        routes: [
+          { method: "GET", path: "/ambiguous-a", normalizedKey: "GET /ambiguous-a" },
+          { method: "GET", path: "/ambiguous-b", normalizedKey: "GET /ambiguous-b" }
+        ]
+      })
+    },
+    async (root) => {
+      const manifest = await inspectWholeSiteWebApiManifest({ root });
+      assert.equal(manifest.status, "blocked");
+      assert.equal(manifest.blockers.orphanWrappers.length, 2);
+    }
+  );
+});

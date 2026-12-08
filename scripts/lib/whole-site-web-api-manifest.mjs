@@ -5104,7 +5104,133 @@ function classifyBlockers({
   };
 }
 
-export async function inspectWholeSiteWebApiManifest({ root }) {
+function collectApiReExports(apiFiles, asts, sourceFileSet) {
+  const namedReExports = new Map();
+  const wildcardReExports = new Map();
+  for (const apiFile of apiFiles) {
+    const ast = asts.get(apiFile);
+    if (!ast) continue;
+    const importedFromApi = new Map();
+    for (const statement of ast.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteralLike(statement.moduleSpecifier) ||
+        !statement.importClause ||
+        statement.importClause.isTypeOnly
+      ) {
+        continue;
+      }
+      const targetFile = resolveModuleSpecifier(
+        apiFile,
+        statement.moduleSpecifier.text,
+        sourceFileSet
+      );
+      if (!targetFile || !isApiModule(targetFile)) continue;
+      const bindings = statement.importClause.namedBindings;
+      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      for (const element of bindings.elements) {
+        if (element.isTypeOnly) continue;
+        importedFromApi.set(element.name.text, {
+          targetFile,
+          targetName: element.propertyName?.text ?? element.name.text
+        });
+      }
+    }
+    for (const statement of ast.statements) {
+      if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) continue;
+      if (
+        statement.moduleSpecifier &&
+        ts.isStringLiteralLike(statement.moduleSpecifier)
+      ) {
+        const targetFile = resolveModuleSpecifier(
+          apiFile,
+          statement.moduleSpecifier.text,
+          sourceFileSet
+        );
+        if (!targetFile || !isApiModule(targetFile)) continue;
+        if (!statement.exportClause) {
+          const targets = wildcardReExports.get(apiFile) ?? [];
+          if (!targets.includes(targetFile)) targets.push(targetFile);
+          wildcardReExports.set(apiFile, targets);
+          continue;
+        }
+        if (ts.isNamedExports(statement.exportClause)) {
+          for (const element of statement.exportClause.elements) {
+            if (element.isTypeOnly) continue;
+            const exportedName = element.name.text;
+            const targetName =
+              element.propertyName?.text ?? element.name.text;
+            namedReExports.set(`${apiFile}\0${exportedName}`, {
+              targetFile,
+              targetName
+            });
+          }
+        }
+        continue;
+      }
+      if (
+        !statement.moduleSpecifier &&
+        statement.exportClause &&
+        ts.isNamedExports(statement.exportClause)
+      ) {
+        for (const element of statement.exportClause.elements) {
+          if (element.isTypeOnly) continue;
+          const localName =
+            element.propertyName?.text ?? element.name.text;
+          const exportedName = element.name.text;
+          const origin = importedFromApi.get(localName);
+          if (!origin) continue;
+          namedReExports.set(`${apiFile}\0${exportedName}`, origin);
+        }
+      }
+    }
+  }
+  return { namedReExports, wildcardReExports };
+}
+
+function resolveWrapperIdentity(
+  apiFile,
+  wrapperName,
+  wrapperByIdentity,
+  reExports,
+  seen = new Set()
+) {
+  const key = `${apiFile}\0${wrapperName}`;
+  const direct = wrapperByIdentity.get(key);
+  if (direct) return direct;
+  if (seen.has(key)) return null;
+  const nextSeen = new Set(seen).add(key);
+  const named = reExports.namedReExports.get(key);
+  if (named) {
+    return resolveWrapperIdentity(
+      named.targetFile,
+      named.targetName,
+      wrapperByIdentity,
+      reExports,
+      nextSeen
+    );
+  }
+  const wildcards = reExports.wildcardReExports.get(apiFile) ?? [];
+  let matched = null;
+  for (const targetFile of wildcards) {
+    const candidate = resolveWrapperIdentity(
+      targetFile,
+      wrapperName,
+      wrapperByIdentity,
+      reExports,
+      nextSeen
+    );
+    if (!candidate) continue;
+    if (matched && matched !== candidate) return null;
+    matched = candidate;
+  }
+  return matched;
+}
+
+export async function inspectWholeSiteWebApiManifest({
+  root,
+  nestManifest: providedNestManifest
+}) {
   const resolvedRoot = resolve(root);
   const apiFiles = await collectFiles(
     resolvedRoot,
@@ -5176,6 +5302,11 @@ export async function inspectWholeSiteWebApiManifest({ root }) {
       wrapper
     ])
   );
+  const apiReExports = collectApiReExports(
+    apiFiles,
+    asts,
+    sourceFileSet
+  );
   const consumerIssues = [];
   for (const path of allSourceFiles) {
     if (isApiModule(path)) continue;
@@ -5193,8 +5324,11 @@ export async function inspectWholeSiteWebApiManifest({ root }) {
         });
         continue;
       }
-      const wrapper = wrapperByIdentity.get(
-        `${imported.apiFile}\0${imported.wrapper}`
+      const wrapper = resolveWrapperIdentity(
+        imported.apiFile,
+        imported.wrapper,
+        wrapperByIdentity,
+        apiReExports
       );
       if (!wrapper) {
         // API modules also export types, constants, and error classes. They are
@@ -5224,13 +5358,15 @@ export async function inspectWholeSiteWebApiManifest({ root }) {
     ].sort(compareStrings);
   }
 
-  let nestManifest;
-  try {
-    nestManifest = JSON.parse(
-      await readFile(join(resolvedRoot, NEST_MANIFEST_PATH), "utf8")
-    );
-  } catch {
-    throw manifestError("WEB_API_MANIFEST_NEST_MANIFEST_UNREADABLE");
+  let nestManifest = providedNestManifest;
+  if (nestManifest === undefined) {
+    try {
+      nestManifest = JSON.parse(
+        await readFile(join(resolvedRoot, NEST_MANIFEST_PATH), "utf8")
+      );
+    } catch {
+      throw manifestError("WEB_API_MANIFEST_NEST_MANIFEST_UNREADABLE");
+    }
   }
   if (
     nestManifest?.schemaVersion !== 1 ||

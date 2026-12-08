@@ -942,7 +942,9 @@ export async function inspectWholeSiteRouteUsageManifest({
   root,
   nestManifestPath = NEST_MANIFEST_PATH,
   webManifestPath = WEB_MANIFEST_PATH,
-  registryPath = REGISTRY_PATH
+  registryPath = REGISTRY_PATH,
+  nestManifest: providedNestManifest,
+  webManifest: providedWebManifest
 }) {
   const resolvedRoot = resolve(root);
   const resolvedNestManifestPath = resolve(
@@ -958,14 +960,18 @@ export async function inspectWholeSiteRouteUsageManifest({
     registryPath
   );
   const [nestManifest, webManifest, registry] = await Promise.all([
-    readJson(
-      resolvedNestManifestPath,
-      "ROUTE_USAGE_NEST_MANIFEST_UNREADABLE"
-    ),
-    readJson(
-      resolvedWebManifestPath,
-      "ROUTE_USAGE_WEB_MANIFEST_UNREADABLE"
-    ),
+    providedNestManifest !== undefined
+      ? Promise.resolve(providedNestManifest)
+      : readJson(
+          resolvedNestManifestPath,
+          "ROUTE_USAGE_NEST_MANIFEST_UNREADABLE"
+        ),
+    providedWebManifest !== undefined
+      ? Promise.resolve(providedWebManifest)
+      : readJson(
+          resolvedWebManifestPath,
+          "ROUTE_USAGE_WEB_MANIFEST_UNREADABLE"
+        ),
     readJson(
       resolvedRegistryPath,
       "ROUTE_USAGE_REGISTRY_UNREADABLE"
@@ -996,7 +1002,8 @@ export function renderWholeSiteRouteUsageManifest(manifest) {
 export async function writeOrCheckWholeSiteRouteUsageManifest({
   mode,
   targetPath,
-  rendered
+  rendered,
+  allowMissing = false
 }) {
   if (
     !isNonEmptyString(targetPath) ||
@@ -1015,7 +1022,10 @@ export async function writeOrCheckWholeSiteRouteUsageManifest({
   let existing;
   try {
     existing = await readFile(targetPath, "utf8");
-  } catch {
+  } catch (error) {
+    if (allowMissing && error?.code === "ENOENT") {
+      return;
+    }
     throw manifestError("ROUTE_USAGE_MANIFEST_MISSING");
   }
   if (existing !== rendered) {

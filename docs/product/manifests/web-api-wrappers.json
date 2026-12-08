@@ -20712,6 +20712,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts"
       ],
       "testConsumers": [],

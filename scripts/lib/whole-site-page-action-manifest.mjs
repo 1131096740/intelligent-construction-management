@@ -2247,7 +2247,159 @@ function importedBinding(specifier, sourceFile) {
   return null;
 }
 
+const apiReExportsBySourceFiles = new WeakMap();
+
+function isApiModulePath(path) {
+  return (
+    typeof path === "string" &&
+    path.startsWith(`${WEB_SOURCE_ROOT}/api/`) &&
+    path.endsWith(".api.ts")
+  );
+}
+
+function buildApiReExportResolver(asts, sourceFileSet, wrapperIndex) {
+  const namedReExports = new Map();
+  const wildcardReExports = new Map();
+  for (const path of sourceFileSet) {
+    if (!isApiModulePath(path)) continue;
+    const ast = asts.get(path);
+    if (!ast) continue;
+    const importedFromApi = new Map();
+    for (const statement of ast.body ?? []) {
+      if (
+        statement.type !== "ImportDeclaration" ||
+        statement.importKind === "type" ||
+        !statement.source
+      ) {
+        continue;
+      }
+      const specifierText = literalString(statement.source);
+      const targetFile = specifierText
+        ? resolveModuleSpecifier(path, specifierText, sourceFileSet)
+        : null;
+      if (!targetFile || !isApiModulePath(targetFile)) continue;
+      for (const specifier of statement.specifiers ?? []) {
+        if (
+          specifier.type !== "ImportSpecifier" ||
+          specifier.importKind === "type" ||
+          !specifier.local?.name
+        ) {
+          continue;
+        }
+        const importedName =
+          specifier.imported?.type === "Identifier"
+            ? specifier.imported.name
+            : literalString(specifier.imported);
+        if (!importedName) continue;
+        importedFromApi.set(specifier.local.name, {
+          targetFile,
+          targetName: importedName
+        });
+      }
+    }
+    for (const statement of ast.body ?? []) {
+      if (
+        statement.type === "ExportAllDeclaration" &&
+        statement.exportKind !== "type" &&
+        !statement.exported &&
+        statement.source
+      ) {
+        const specifierText = literalString(statement.source);
+        const targetFile = specifierText
+          ? resolveModuleSpecifier(path, specifierText, sourceFileSet)
+          : null;
+        if (!targetFile || !isApiModulePath(targetFile)) continue;
+        const targets = wildcardReExports.get(path) ?? [];
+        if (!targets.includes(targetFile)) targets.push(targetFile);
+        wildcardReExports.set(path, targets);
+        continue;
+      }
+      if (
+        statement.type !== "ExportNamedDeclaration" ||
+        statement.exportKind === "type"
+      ) {
+        continue;
+      }
+      if (statement.source) {
+        const specifierText = literalString(statement.source);
+        const targetFile = specifierText
+          ? resolveModuleSpecifier(path, specifierText, sourceFileSet)
+          : null;
+        if (!targetFile || !isApiModulePath(targetFile)) continue;
+        for (const specifier of statement.specifiers ?? []) {
+          if (specifier.exportKind === "type") continue;
+          const exportedName =
+            specifier.exported?.type === "Identifier"
+              ? specifier.exported.name
+              : literalString(specifier.exported);
+          const localName =
+            specifier.local?.type === "Identifier"
+              ? specifier.local.name
+              : literalString(specifier.local);
+          if (!exportedName || !localName) continue;
+          namedReExports.set(`${path}\u0000${exportedName}`, {
+            targetFile,
+            targetName: localName
+          });
+        }
+      } else if (Array.isArray(statement.specifiers) && statement.specifiers.length) {
+        for (const specifier of statement.specifiers) {
+          if (specifier.exportKind === "type") continue;
+          const exportedName =
+            specifier.exported?.type === "Identifier"
+              ? specifier.exported.name
+              : literalString(specifier.exported);
+          const localName =
+            specifier.local?.type === "Identifier"
+              ? specifier.local.name
+              : literalString(specifier.local);
+          if (!exportedName || !localName) continue;
+          const origin = importedFromApi.get(localName);
+          if (!origin) continue;
+          namedReExports.set(`${path}\u0000${exportedName}`, origin);
+        }
+      }
+    }
+  }
+  const resolveCanonical = (apiFile, exportedName, seen = new Set()) => {
+    const identity = wrapperIdentity(apiFile, exportedName);
+    if (wrapperIndex.has(identity)) {
+      return { apiFile, name: exportedName };
+    }
+    if (seen.has(identity)) return null;
+    const nextSeen = new Set(seen).add(identity);
+    const named = namedReExports.get(identity);
+    if (named) {
+      return resolveCanonical(named.targetFile, named.targetName, nextSeen);
+    }
+    const wildcards = wildcardReExports.get(apiFile) ?? [];
+    let matched = null;
+    for (const targetFile of wildcards) {
+      const candidate = resolveCanonical(targetFile, exportedName, nextSeen);
+      if (!candidate) continue;
+      if (
+        matched &&
+        (matched.apiFile !== candidate.apiFile || matched.name !== candidate.name)
+      ) {
+        return null;
+      }
+      matched = candidate;
+    }
+    return matched;
+  };
+  return {
+    resolve(apiFile, exportedName) {
+      if (!isApiModulePath(apiFile)) return null;
+      if (wrapperIndex.has(wrapperIdentity(apiFile, exportedName))) {
+        return null;
+      }
+      return resolveCanonical(apiFile, exportedName);
+    }
+  };
+}
+
 function buildSymbolContext(ast, sourcePath, sourceFiles) {
+  const apiReExports = apiReExportsBySourceFiles.get(sourceFiles) ?? null;
   const definitions = new Map();
   const declarations = new Map();
   const imports = new Map();
@@ -2307,7 +2459,23 @@ function buildSymbolContext(ast, sourcePath, sourceFiles) {
         specifier,
         resolvedSource
       );
-      if (binding) imports.set(binding.localName, binding);
+      if (binding) {
+        if (binding.kind === "named" && apiReExports) {
+          const canonical = apiReExports.resolve(
+            binding.sourceFile,
+            binding.importedName
+          );
+          if (canonical) {
+            imports.set(binding.localName, {
+              ...binding,
+              sourceFile: canonical.apiFile,
+              importedName: canonical.name
+            });
+            continue;
+          }
+        }
+        imports.set(binding.localName, binding);
+      }
     }
   }
   const recordWrite = (root, identifier, write) => {
@@ -23115,7 +23283,9 @@ export async function inspectWholeSitePageActionManifest({
   root,
   registryPath,
   webManifestPath,
-  nestManifestPath
+  nestManifestPath,
+  webManifest: providedWebManifest,
+  nestManifest: providedNestManifest
 }) {
   if (!isNonEmptyString(root)) {
     throw manifestError("PAGE_ACTION_MANIFEST_ROOT_INVALID");
@@ -23142,14 +23312,18 @@ export async function inspectWholeSitePageActionManifest({
         resolvedRegistryPath,
         "PAGE_ACTION_REGISTRY_UNREADABLE"
       ),
-      readJson(
-        resolvedWebManifestPath,
-        "PAGE_ACTION_WEB_MANIFEST_UNREADABLE"
-      ),
-      readJson(
-        resolvedNestManifestPath,
-        "PAGE_ACTION_NEST_MANIFEST_UNREADABLE"
-      ),
+      providedWebManifest !== undefined
+        ? Promise.resolve(providedWebManifest)
+        : readJson(
+            resolvedWebManifestPath,
+            "PAGE_ACTION_WEB_MANIFEST_UNREADABLE"
+          ),
+      providedNestManifest !== undefined
+        ? Promise.resolve(providedNestManifest)
+        : readJson(
+            resolvedNestManifestPath,
+            "PAGE_ACTION_NEST_MANIFEST_UNREADABLE"
+          ),
       collectSourceFiles(resolvedRoot)
     ]);
   if (
@@ -23382,6 +23556,10 @@ export async function inspectWholeSitePageActionManifest({
       );
     }
   }
+  apiReExportsBySourceFiles.set(
+    sourceFileSet,
+    buildApiReExportResolver(asts, sourceFileSet, wrapperIndex)
+  );
   const nestRouteIndex = buildNestRouteIndex(nestManifest.routes);
 
   const manifestActions = [];
