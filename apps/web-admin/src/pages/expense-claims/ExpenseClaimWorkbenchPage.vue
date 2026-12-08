@@ -176,23 +176,30 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   code: row.code,
   meta: row.projectName,
   status: row.statusLabel,
-  tone: statusTone(row.status),
+  tone: statusTone(row.status, Boolean(row.latestRejection)),
   amount: `申请 ${displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents)}`,
   facts: [
+    ...(row.latestRejection
+      ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
+      : []),
     { label: "报销单位", value: row.companyName },
     { label: "报销人 / 借款人", value: row.applicantName },
     { label: "收款对象", value: row.payeeName }
   ],
-  nextAction: row.status === "draft" && row.claimType !== "loan" ? "继续填写" : "查看办理进度"
+  nextAction: row.latestRejection
+    ? "查看驳回意见并修改重提"
+    : row.status === "draft" && row.claimType !== "loan"
+      ? "继续填写"
+      : "查看办理进度"
 })));
 
 function claimTypeLabel(value: string) {
   return value === "loan" ? "借款申请" : value === "incidental_expense" ? "费用付款" : "费用报销";
 }
 
-function statusTone(value: string) {
+function statusTone(value: string, hasRejection = false) {
   if (["offset_completed", "disbursed"].includes(value)) return "success" as const;
-  if (value === "rejected") return "danger" as const;
+  if (value === "rejected" || (value === "draft" && hasRejection)) return "danger" as const;
   if (["approval_pending", "approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(value)) return "warning" as const;
   return "default" as const;
 }
@@ -587,10 +594,19 @@ onMounted(async () => {
               <span class="expense-amount">{{ outstandingAmount(row) }}</span>
             </template>
             <template #statusLabel="{ row }">
-              <JgStatusTag
-                :label="row.statusLabel"
-                :tone="statusTone(row.status)"
-              />
+              <div class="expense-status-cell">
+                <JgStatusTag
+                  :label="row.statusLabel"
+                  :tone="statusTone(row.status, Boolean(row.latestRejection))"
+                />
+                <small
+                  v-if="row.latestRejection"
+                  class="expense-status-cell__rejection"
+                  :title="`${row.latestRejection.nodeName}·${row.latestRejection.actorName}：${row.latestRejection.comment || '已驳回'}`"
+                >
+                  {{ row.latestRejection.actorName }}：{{ row.latestRejection.comment || "已驳回，请修改" }}
+                </small>
+              </div>
             </template>
             <template #updatedAt="{ row }">
               <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
@@ -811,6 +827,22 @@ onMounted(async () => {
 .expense-amount--strong {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
+}
+
+.expense-status-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  justify-items: start;
+}
+
+.expense-status-cell__rejection {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.35;
 }
 
 .expense-mobile-wrap {

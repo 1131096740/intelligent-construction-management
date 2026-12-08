@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
@@ -2148,6 +2149,13 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
         theme="warning"
         title="历史付款单据"
         message="此记录保留历史格式供查阅。新的付款申请不再使用供应商余额抵扣或旧版票据字段。"
+      />
+      <ApprovalRejectionBanner
+        v-if="!workbenchAction && payment"
+        business-type="spot_procurement_payment"
+        :business-id="payment.id"
+        :active="['draft', 'rejected', 'returned'].includes(payment.status)"
+        :refresh-key="`${payment.id}:${payment.status}`"
       />
       <JgDetailTabs
         v-if="!workbenchAction"

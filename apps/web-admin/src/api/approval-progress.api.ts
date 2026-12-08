@@ -2,12 +2,30 @@ import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 
 export interface ApprovalPerson { id: string; name: string }
+export interface ApprovalNodeRejection {
+  id: string;
+  actor: ApprovalPerson;
+  role: string;
+  action: "reject" | "return_to_applicant";
+  comment: string | null;
+  actedAt: string;
+}
+export interface ApprovalRoundRejection {
+  nodeName: string;
+  actor: ApprovalPerson;
+  action: "reject" | "return_to_applicant";
+  comment: string | null;
+  actedAt: string;
+  canResubmit: boolean;
+}
 export interface ApprovalProgress {
   id: string; businessType: string; businessId: string; title: string; businessCode: string;
   projectName: string; applicant: ApprovalPerson; status: string; createdAt: string;
   currentNodeIndex: number; currentNodeName: string;
+  rejection?: ApprovalRoundRejection | null;
   nodes: Array<{ name: string; mode: string; status: string; participants: ApprovalPerson[]; pending: ApprovalPerson[]; legacyRoster: boolean;
-    signatures?: Array<{ id: string; name: string; role: string; signedAt: string }> }>;
+    signatures?: Array<{ id: string; name: string; role: string; signedAt: string }>;
+    rejection?: ApprovalNodeRejection | null }>;
   pendingRecipients: ApprovalPerson[]; remindableRecipients?: ApprovalPerson[]; reminderToken: string; canRemind: boolean; reminderUnavailableReason: string | null; nextRemindAt: string | null;
   parallelCompletion?: { completed: number; total: number };
   viewerOnly: boolean;

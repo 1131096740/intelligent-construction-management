@@ -44,12 +44,30 @@ interface ApprovalDirectorySnapshot {
   projectRoleKeysByProject: Map<string, Promise<Map<string, RoleKey[]>>>;
   projectById: Map<string, Promise<{ name: string; isActive: boolean } | null>>;
 }
-const ROUND_BOUNDARY_ACTIONS = new Set(["submit", "resubmit", "reject", "return_to_applicant", "withdraw", "terminate", "void", "payer_changed_reapproval"]);
-/** 审批单与签字只取最近一次提交/驳回/退回之后的当前轮，旧轮签字不得补入新轮。 */
-function currentApprovalRoundApprovals<T extends { action: string }>(logs: readonly T[]): T[] {
+const ROUND_START_ACTIONS = new Set(["submit", "resubmit", "payer_changed_reapproval"]);
+const ROUND_END_ACTIONS = new Set(["reject", "return_to_applicant", "withdraw", "terminate", "void"]);
+const ROUND_BOUNDARY_ACTIONS = new Set([...ROUND_START_ACTIONS, ...ROUND_END_ACTIONS]);
+const REJECTION_ACTIONS = new Set(["reject", "return_to_applicant"]);
+/** 取出当前轮有效记录：活跃轮只取最近边界之后，旧轮签字不得补入新轮；已结束轮保留本轮签字与最终驳回/退回记录。 */
+function currentApprovalRoundLogs<T extends { action: string }>(logs: readonly T[], active: boolean): T[] {
+  if (active) {
+    let boundary = -1;
+    logs.forEach((log, index) => { if (ROUND_BOUNDARY_ACTIONS.has(log.action)) boundary = index; });
+    return logs.slice(boundary + 1);
+  }
+  let lastEnd = -1;
+  for (let i = logs.length - 1; i >= 0; i -= 1) {
+    if (ROUND_END_ACTIONS.has(logs[i].action)) {
+      lastEnd = i;
+      break;
+    }
+  }
+  const searchUntil = lastEnd >= 0 ? lastEnd : logs.length;
   let boundary = -1;
-  logs.forEach((log, index) => { if (ROUND_BOUNDARY_ACTIONS.has(log.action)) boundary = index; });
-  return logs.slice(boundary + 1).filter(log => log.action === "approve");
+  for (let i = 0; i < searchUntil; i += 1) {
+    if (ROUND_BOUNDARY_ACTIONS.has(logs[i].action)) boundary = i;
+  }
+  return logs.slice(boundary + 1, lastEnd >= 0 ? lastEnd + 1 : logs.length);
 }
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
@@ -729,23 +747,51 @@ export class ApprovalProgressService {
         throw error;
       }
     }) : [];
-    return { instance, business, project, rawNodes, nodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, expensePendingByDuty, currentPendingByDuty };
+    const fallbackDisplayNodeIds = !ACTIVE.has(instance.status)
+      ? rawNodes.map((node) => {
+        const frozen = typeof node.selectedUserId === "string" ? [node.selectedUserId] : frozenCandidateUserIds(node);
+        return frozen.length ? frozen : legacyCandidates(node);
+      })
+      : null;
+    return { instance, business, project, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, businessUnavailable, retiredReminderReason, participant, expensePendingByDuty, currentPendingByDuty };
   }
 
   private project(context: Awaited<ReturnType<ApprovalProgressService["context"]>>, actorId: string) {
-    const { instance, rawNodes, nodeIds, byId, pending, logs, effectiveApprovals, business, project } = context;
+    const { instance, rawNodes, nodeIds, fallbackDisplayNodeIds, byId, pending, logs, effectiveApprovals, business, project } = context;
     const person = (id: string) => ({ id, name: byId.get(id)?.name ?? "历史人员（姓名缺失）" });
+    const actorNameForLog = (log: { actorUserId: string; metadata: unknown }) => {
+      const frozen = object(log.metadata).approverName;
+      return typeof frozen === "string" && frozen.trim() ? frozen : person(log.actorUserId).name;
+    };
     const requests = logs.filter(l => l.action === "remind" && object(l.metadata).kind === "sms_request");
     const active = ACTIVE.has(instance.status);
     const parallel = isParallelApprovalRound(instance.frozenNodes);
-    // 当前轮有效签字：旧轮（驳回/重提之前）的签字不得继续展示或计入完成数。
-    const roundApprovals = effectiveApprovals ?? currentApprovalRoundApprovals(logs);
+    // 当前轮有效记录：活跃轮绝不混入旧轮签字；已结束轮保留本轮签字与最终驳回/退回人及意见。
+    const roundLogs = currentApprovalRoundLogs(logs, active);
+    const roundApprovals = effectiveApprovals ?? roundLogs.filter(log => log.action === "approve");
+    const roundRejectionLog = !active && ["rejected", "returned", "returned_to_applicant"].includes(instance.status)
+      ? [...roundLogs].reverse().find(log => REJECTION_ACTIONS.has(log.action)) ?? null
+      : null;
+    const rejectionNodeIndex = (() => {
+      if (!roundRejectionLog) return -1;
+      if (roundRejectionLog.approvedRoleKey) {
+        const matched = rawNodes.findIndex(node => strings(node.roleKeys).includes(roundRejectionLog.approvedRoleKey!));
+        if (matched >= 0) return matched;
+      }
+      if (!parallel && instance.currentNodeIndex >= 0 && instance.currentNodeIndex < rawNodes.length) {
+        return instance.currentNodeIndex;
+      }
+      return rawNodes.findIndex((node, idx) =>
+        !isApprovalDutyComplete(node as unknown as Record<string, unknown>) &&
+        (nodeIds[idx]?.includes(roundRejectionLog.actorUserId) ||
+          (fallbackDisplayNodeIds?.[idx]?.includes(roundRejectionLog.actorUserId) ?? false))
+      );
+    })();
     const signaturesFor = (node: FrozenApprovalNode) => roundApprovals
       .filter(log => strings(node.roleKeys).includes(log.approvedRoleKey ?? ""))
       .map(log => ({
         id: log.id,
-        name: (() => { const frozen = object(log.metadata).approverName;
-          return typeof frozen === "string" && frozen.trim() ? frozen : person(log.actorUserId).name; })(),
+        name: actorNameForLog(log),
         role: log.approvedRoleKey ?? "",
         signedAt: log.createdAt.toISOString()
       }));
@@ -766,24 +812,50 @@ export class ApprovalProgressService {
     const remindableRecipients = context.retiredReminderReason ? [] : pending.filter(user => !pendingByDuty.some((people, index) =>
       cooldowns.has(index) && people.some(person => person.id === user.id))).map(user => person(user.id));
     const nextRemindAt = cooldowns.size ? new Date(Math.min(...cooldowns.values())).toISOString() : null;
+    const rejectionSummary = roundRejectionLog ? {
+      nodeName: rejectionNodeIndex >= 0 && typeof rawNodes[rejectionNodeIndex]?.name === "string"
+        ? rawNodes[rejectionNodeIndex].name
+        : "审批节点",
+      actor: { id: roundRejectionLog.actorUserId, name: actorNameForLog(roundRejectionLog) },
+      action: roundRejectionLog.action as "reject" | "return_to_applicant",
+      comment: roundRejectionLog.comment?.trim() || null,
+      actedAt: roundRejectionLog.createdAt.toISOString(),
+      canResubmit: instance.status === "returned" || instance.status === "returned_to_applicant" || roundRejectionLog.action === "return_to_applicant"
+    } : null;
     return {
       id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
       title: LABELS[instance.businessType], businessCode: "code" in business ? business.code : "额度申请",
       projectName: project?.name ?? "非项目费用", applicant: person(instance.applicantUserId), status: instance.status,
       createdAt: instance.createdAt.toISOString(), currentNodeIndex: instance.currentNodeIndex,
       currentNodeName: active ? (parallel ? "并联审批" : String(rawNodes[instance.currentNodeIndex]?.name ?? "待核对审批节点")) : "流程已结束",
+      rejection: rejectionSummary,
       nodes: rawNodes.map((node, index) => {
         const signatures = signaturesFor(node);
-        // 以实际职责签字判断已通过，不再用“第N节点以前都已通过”的序号推断。
+        const nodeRejection = index === rejectionNodeIndex && roundRejectionLog ? {
+          id: roundRejectionLog.id,
+          actor: { id: roundRejectionLog.actorUserId, name: actorNameForLog(roundRejectionLog) },
+          role: roundRejectionLog.approvedRoleKey ?? "",
+          action: roundRejectionLog.action as "reject" | "return_to_applicant",
+          comment: roundRejectionLog.comment?.trim() || null,
+          actedAt: roundRejectionLog.createdAt.toISOString()
+        } : null;
+        // 以实际职责动作判断已驳回/已通过，已结束且未审节点统一展示「未审批」并保留原定候选人。
         const status = parallel
-          ? (isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "已结束" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
-          : signatures.length > 0 ? "已通过"
-            : index === instance.currentNodeIndex ? (active ? "处理中" : instance.status === "rejected" ? "已驳回" : "已结束")
-              : (active ? "未开始" : "未执行");
+          ? (nodeRejection ? "已驳回" : isApprovalDutyComplete(node as unknown as Record<string, unknown>) ? "已通过" : !active ? "未审批" : nodeIds[index].length ? (pendingByDuty[index].length ? "处理中" : "待其他有权人员") : "待配置")
+          : nodeRejection ? "已驳回"
+            : signatures.length > 0 ? "已通过"
+              : index === instance.currentNodeIndex ? (active ? "处理中" : ["rejected", "returned", "returned_to_applicant"].includes(instance.status) ? "已驳回" : "未审批")
+                : (active ? "未开始" : "未审批");
+        const displayIds = nodeRejection
+          ? [nodeRejection.actor.id]
+          : nodeIds[index].length > 0
+            ? nodeIds[index]
+            : (!active ? (fallbackDisplayNodeIds?.[index] ?? []) : []);
         return {
           name: typeof node.name === "string" ? node.name : "审批节点", mode: node.mode === "all" ? "会签" : "或签",
-          status, signatures,
-          participants: nodeIds[index].map(id => {
+          status, signatures, rejection: nodeRejection,
+          participants: displayIds.map(id => {
+            if (nodeRejection && id === nodeRejection.actor.id) return nodeRejection.actor;
             const evidence = parallel && isApprovalDutyComplete(node as unknown as Record<string, unknown>)
               ? roundApprovals.find(log => log.action === "approve" && log.actorUserId === id && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")) : null;
             const frozenName = object(evidence?.metadata).approverName;

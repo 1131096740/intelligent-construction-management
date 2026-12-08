@@ -174,6 +174,12 @@
         title="已结束申请的只读历史"
         message="此申请保留审批、文件和审计历史；不能修改、提交、重新生成文件或重新办理。"
       />
+      <ApprovalRejectionBanner
+        business-type="contract_version"
+        :business-id="contractDetail.contractVersionId"
+        :active="['draft', 'rejected', 'returned', 'returned_to_applicant'].includes(contractDetailVersionStatus ?? '')"
+        :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
+      />
 
       <JgDetailTabs
         v-model="activeTab"
@@ -1289,6 +1295,7 @@ import ContractSignedArchiveDualReviewSection from "./ContractSignedArchiveDualR
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
