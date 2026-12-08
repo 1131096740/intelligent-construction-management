@@ -51,10 +51,17 @@ describe("expense claim stage D capability gates", () => {
     ["adjust_expense_claim_payment_subject", "adjustExpenseClaimPaymentSubjectWithCapability"],
     ["record_expense_claim_payment", "recordExpenseClaimPaymentWithCapability"],
     ["generate_expense_claim_final_payment_pdf", "generateExpenseClaimFinalPaymentPdfWithCapability"],
+    ["abandon_expense_claim", "abandonExpenseClaimWithCapability"],
   ])("rechecks the fresh %s action before mutation", (action, helper) => {
     expect(detailPage).toContain(`async function ${helper}(`);
     expect(detailPage).toContain(`"${action}"`);
     expect(detailPage).toContain("fetchExpenseClaimActionCapability");
+  });
+
+  it("exposes ended view tab on workbench and abandon dialog on detail", () => {
+    expect(workbenchPage).toContain('{ label: "已结束", value: "ended" }');
+    expect(detailPage).toContain("放弃费用申请（移出主台账）");
+    expect(expenseClaimApi).toContain("export async function abandonExpenseClaim(");
   });
 
   it.each([

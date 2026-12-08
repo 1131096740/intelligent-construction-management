@@ -305,7 +305,8 @@ async function resolveUnresolvedBusinesses(
             reason: true,
             handledByUserId: true,
             applicantUserId: true,
-            requestedAmountCents: true
+            requestedAmountCents: true,
+            voidedAt: true
           }
         })
       : Promise.resolve([]),
@@ -445,6 +446,7 @@ async function resolveUnresolvedBusinesses(
   const spotById = new Map(spotProcurements.map((s) => [s.id, s]));
 
   for (const claim of claims) {
+    if (!["draft", "rejected"].includes(claim.status) || claim.voidedAt) continue;
     if (claim.handledByUserId !== userId && claim.applicantUserId !== userId) continue;
     const prefix =
       claim.claimType === "loan"
@@ -464,6 +466,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const version of contractVersions) {
+    if (!["draft", "rejected"].includes(version.status)) continue;
     const contract = contractById.get(version.contractId);
     if (!contract) continue;
     const code = contract.code ?? contract.temporaryCode ?? contract.id;
@@ -479,6 +482,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const settlement of settlements) {
+    if (!["draft", "rejected"].includes(settlement.status)) continue;
     const contract = contractById.get(settlement.contractId);
     result.set(`settlement:${settlement.id}`, {
       businessId: settlement.id,
@@ -492,6 +496,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const payment of payments) {
+    if (!["draft", "rejected"].includes(payment.status)) continue;
     const contract = contractById.get(payment.contractId);
     result.set(`payment_request:${payment.id}`, {
       businessId: payment.id,
@@ -519,6 +524,7 @@ async function resolveUnresolvedBusinesses(
   }
 
   for (const payment of spotPayments) {
+    if (!["draft", "rejected"].includes(payment.status)) continue;
     const procurement = spotById.get(payment.procurementId);
     result.set(`spot_procurement_payment:${payment.id}`, {
       businessId: payment.id,

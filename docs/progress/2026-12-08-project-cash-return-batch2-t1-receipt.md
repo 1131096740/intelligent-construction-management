@@ -1,15 +1,15 @@
 # 项目现金回流登记（第二批）T1 验收回执
 
 - **日期**：2026-12-08
-- **变更分档**：`T1`（涉及公共现金资金池余额入账/冲销、项目经营账与公司主体分账联动、数据库迁移 `#368` 与私有凭证权限控制）
+- **变更分档**：`T1`（涉及公共现金资金池余额入账/冲销、项目经营账与公司主体分账联动、数据库迁移 `#369` 与私有凭证权限控制）
 - **需求规格**：[2026-12-08-public-cash-operational-payment-and-cash-return.md](../specs/2026-12-08-public-cash-operational-payment-and-cash-return.md)
-- **分支**：`feat/project-cash-return-registration`（PR `#586`，已同步主干 `efc0208cc`）
+- **分支**：`feat/project-cash-return-registration`（PR `#586`，已同步主干 `96d1f2cad`，含第一批 `#580` 与 `#584`）
 - **真库验收干净候选 SHA**：`0e943d72c1c451a8492cc1e5356a5171d648cca4`（`worktreeClean: true`，并由 PR `#586` GitHub Actions 全量 PG16 门禁复验）
-- **终端迁移**：`20261208210000_project_cash_return_registration`（第 368 条迁移，SHA-256：`b5bdb8d5b71ee4cd8b85781cfa781fe7c4cb47c00e4ac539812ebb6e6b71137e`，`CANDIDATE368`: `e4103de146bfe0a701055fcc6eeff4aee5b20f867ffbbdb7e56b860c6d0a75bc`）
+- **终端迁移**：`20261208210000_project_cash_return_registration`（第 369 条迁移，SHA-256：`b5bdb8d5b71ee4cd8b85781cfa781fe7c4cb47c00e4ac539812ebb6e6b71137e`，`CANDIDATE369`: `e1508b835d6faaf759f7f32e17d0aa581906f113e1145c7f24417c2498b9e384`）
 
 ## 1. 交付能力范围
 
-1. **数据库与触发器防线（迁移 `#368`）**：
+1. **数据库与触发器防线（迁移 `#369`）**：
    - 新增 `ProjectCashReturnRegistration` 表，强制约束 `grossReturnedAmountYuan = netCashReceivedYuan + handlingFeeYuan`、`netCashReceivedYuan > 0`、`handlingFeeYuan >= 0`、来源类型（表内合同 / 表外合同 / 其他）与关联合同/公司一致性，以及冲销四元组完整性。
    - 扩展 `FundAccountBalanceRegistration_transfer_kind_check` 允许 `cash_return_receipt` 与 `cash_return_reversal`（同时完整保留 `#578` 的 `employee_loan_*` 三种类型）。
    - 新增 5 个数据库触发器：公共现金保管人前置校验、入账余额与专款批次守恒校验、冲销时沿批次血缘检查剩余可用余额/在途转款/旧版分配阻断、历史记录不可删除/不可篡改保护，以及独立的凭证文件独占碰撞/有效状态守卫（`jg_efb_project_cash_return_evidence` + `ON DELETE RESTRICT` 外键，不扰动已封存的 `FileObject` 与中心文件绑定闭包）。
@@ -32,8 +32,8 @@
 | 后端单元测试与边界分类 | `pnpm --filter @jiangkong/api exec jest --runTestsByPath src/fund-account/fund-account-cash-return.service.spec.ts src/operating-projection/project-cash-return-projection.spec.ts src/operating-projection/operating-projection.service.spec.ts src/operating-projection/projection-snapshot-cache.spec.ts src/operational-write-freeze/operational-write-freeze.classification.spec.ts` | **5/5 套件，115/115 用例通过** |
 | 后端类型、规范与构建 | `pnpm --filter @jiangkong/api typecheck && pnpm --filter @jiangkong/api lint && pnpm --filter @jiangkong/api build` | **0 错误通过** |
 | 前端单测、类型、规范、UI 规则与构建 | `pnpm --filter @jiangkong/web-admin typecheck && pnpm --filter @jiangkong/web-admin lint && pnpm --filter @jiangkong/web-admin check:ui && pnpm --filter @jiangkong/web-admin exec vitest run src/pages/funds/ && pnpm --filter @jiangkong/web-admin build` | **全部通过（0 错误，Vite 12.82s 构建成功）** |
-| 全站发布清单与能力矩阵 | `pnpm inspect:release-manifests` | **PASSED**（820 路由，718 封装，405 页面动作，0 阻塞，POL-21 15/15，POL-23 就绪） |
-| 368 迁移基线与 CI 编排单测 | `pnpm check:migration-baseline && pnpm test:ci-orchestration` | **368 基线无漂移，266/266 通过** |
+| 全站发布清单与能力矩阵 | `pnpm inspect:release-manifests` | **PASSED**（823 路由，0 阻塞，POL-21 15/15，POL-23 就绪） |
+| 369 迁移基线与 CI 编排单测 | `pnpm check:migration-baseline && pnpm test:ci-orchestration` | **369 基线无漂移，266/266 通过** |
 | 业务语言与分档自检 | `pnpm check:business-language && node scripts/verify-verification-tier.mjs --explain --declare T1` | **通过（自动分档 T1 ✓）** |
 | 本地 Docker 一次性容器与匿名卷清理 | `pnpm verify:docker-cleanup:local` | **57/57 脚本通过，`leakedVolumes: 0`** |
 

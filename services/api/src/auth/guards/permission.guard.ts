@@ -35,6 +35,7 @@ import { CompanyRoleResolverService } from "../company-role-resolver.service";
 import { SpotProcurementAccessService } from "../../spot-procurement/spot-procurement-access.service";
 import { resolveGovernedFinalArchiveAccess } from "../../contract/contract-final-archive-access";
 import type { AuthenticatedRequest } from "../auth.types";
+import { ALLOW_SUPER_ADMIN_CLEANUP_KEY } from "../decorators/allow-super-admin-cleanup.decorator";
 import {
   ANY_PROJECT_POSITION_SCOPE_KEY,
   REQUIRED_POSITIONS_KEY
@@ -147,6 +148,14 @@ export class PermissionGuard implements CanActivate {
       }
       if (!canPerform(requiredAction, actionRoleKeys)) {
         const isSuperAdminActor = roleScopes.globalRoleKeys.includes("super_admin");
+        const allowSuperAdminCleanup =
+          isSuperAdminActor &&
+          Boolean(
+            this.reflector.getAllAndOverride<boolean>(ALLOW_SUPER_ADMIN_CLEANUP_KEY, [
+              context.getHandler(),
+              context.getClass()
+            ])
+          );
         const scopedClearingAllowed =
           !isSuperAdminActor && requiredAction.startsWith("clearing.")
             ? await this.hasScopedClearingAction(
@@ -157,18 +166,19 @@ export class PermissionGuard implements CanActivate {
               )
             : false;
         const delegatedApprovalAllowed =
-          !isSuperAdminActor &&
-          (scopedClearingAllowed ||
-            (requiredAction === FUND_REVIEW_ACTION &&
-              (await this.scopedFundDutyAccess(request, request.user.id))) ||
-            (requiredAction === "spot_procurement.approve" &&
-              projectId &&
-              (await this.scopedSpotDutyAccess(request, request.user.id, projectId))) ||
-            governedApprovalAccess === true ||
-            (requiredAction !== "project_expense.approve" &&
-              projectId &&
-              this.isDelegatedApprovalAction(requiredAction) &&
-              (await this.hasDelegatedProjectActionRole(request.user.id, projectId, requiredAction))));
+          allowSuperAdminCleanup ||
+          (!isSuperAdminActor &&
+            (scopedClearingAllowed ||
+              (requiredAction === FUND_REVIEW_ACTION &&
+                (await this.scopedFundDutyAccess(request, request.user.id))) ||
+              (requiredAction === "spot_procurement.approve" &&
+                projectId &&
+                (await this.scopedSpotDutyAccess(request, request.user.id, projectId))) ||
+              governedApprovalAccess === true ||
+              (requiredAction !== "project_expense.approve" &&
+                projectId &&
+                this.isDelegatedApprovalAction(requiredAction) &&
+                (await this.hasDelegatedProjectActionRole(request.user.id, projectId, requiredAction)))));
         if (!delegatedApprovalAllowed) {
           throw new ForbiddenException("当前账号缺少执行该项目操作所需的岗位权限");
         }

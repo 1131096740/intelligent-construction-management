@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 396,
+    "activeBusinessActionCount": 400,
     "technicalActionCount": 6,
-    "activeBindingCount": 496,
+    "activeBindingCount": 502,
     "retiredWriteEntryCount": 0,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -1493,6 +1493,22 @@
       "causalVerified": true
     },
     {
+      "id": "contract-takeover.abandon-returned",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-takeovers/simple/:param/abandonment"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "contract-takeover.approve-review",
       "status": "unified_candidate",
       "usage": "background",
@@ -1519,6 +1535,22 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /contract-takeovers/simple"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-takeover.delete-draft",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contract-takeovers/simple/:param/abandonment"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,
@@ -2069,6 +2101,23 @@
         "POST /account-security/reset-with-sms"
       ],
       "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "expense-claim.abandon-returned",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "GET /expense-claims/:param/capability",
+        "POST /expense-claims/:param/abandonment"
+      ],
+      "bindingCount": 2,
       "productionConsumerCount": 1,
       "causalVerified": true
     },
@@ -2868,6 +2917,23 @@
         "POST /fund-account-transfers"
       ],
       "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "general-procurement.abandon-returned",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "GET /general-procurements/:param",
+        "POST /general-procurements/:param/abandonment"
+      ],
+      "bindingCount": 2,
       "productionConsumerCount": 1,
       "causalVerified": true
     },

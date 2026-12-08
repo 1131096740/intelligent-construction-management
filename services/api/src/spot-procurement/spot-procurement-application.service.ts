@@ -1,6 +1,7 @@
 import { currentSpotMaterialRoleKeys } from "./spot-procurement-material-role-scope";
 import { delegatedSpotApprovalIdentity } from "../approval/spot-approval-duty-access";
 import { AuthService } from "../auth/auth.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { SpotProcurementApprovalNotificationService } from "./spot-procurement-approval-notification.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
@@ -887,8 +888,9 @@ export class SpotProcurementApplicationService {
       this.prisma.$transaction(async (tx) => {
         const procurement = await this.requireLockedProcurement(tx, procurementId);
         this.pilot.assertEnabled(procurement.projectId);
+        const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
         if (procurement.status === "abandoned") {
-          if (procurement.abandonedByUserId !== actorUserId) {
+          if (procurement.abandonedByUserId !== actorUserId && !isSuperAdmin) {
             throw new ForbiddenException("只有当前采购经办人可以查看放弃结果");
           }
           return {
@@ -908,7 +910,10 @@ export class SpotProcurementApplicationService {
         if (currentVersion.status !== "draft") {
           throw new ConflictException("当前采购版本不是可放弃草稿");
         }
-        await this.requireDraftHandlerRole(tx, procurement, actorUserId);
+        const isProxySuperAdmin = isSuperAdmin && procurement.handlerUserId !== actorUserId;
+        if (!isProxySuperAdmin) {
+          await this.requireDraftHandlerRole(tx, procurement, actorUserId);
+        }
         const facts = await this.lockTerminationFacts(tx, procurement);
         this.assertNoFormalTerminationFacts(facts);
 
@@ -919,6 +924,9 @@ export class SpotProcurementApplicationService {
         const expectedAction = hasApprovalHistory
           ? "abandon_application"
           : "delete_pristine_draft";
+        if (isProxySuperAdmin && !hasApprovalHistory) {
+          throw new ConflictException("未提交的采购草稿请由经办人删除，管理员仅可放弃已退回申请");
+        }
         if (input.action !== expectedAction) {
           throw new ConflictException(
             hasApprovalHistory

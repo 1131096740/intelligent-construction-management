@@ -9,20 +9,20 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 405,
+    "registeredActionCount": 409,
     "pageActionCount": 103,
-    "backgroundActionCount": 302,
+    "backgroundActionCount": 306,
     "reachableVueFileCount": 226,
     "routeRootCount": 87,
     "totalVueFileCount": 226,
     "parsedVueFileCount": 226,
     "reachableProductionModuleCount": 387,
-    "templateEventDirectiveCount": 1402,
+    "templateEventDirectiveCount": 1413,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 399,
-    "candidateProductionMutationConsumerCount": 399,
-    "acceptedProductionMutationConsumerCount": 399,
-    "productionMutationConsumerPairCount": 399,
+    "coveredProductionMutationConsumerCount": 402,
+    "candidateProductionMutationConsumerCount": 402,
+    "acceptedProductionMutationConsumerCount": 402,
+    "productionMutationConsumerPairCount": 402,
     "blockerCount": 0
   },
   "evidence": {
@@ -6856,6 +6856,74 @@
       ]
     },
     {
+      "id": "contract-takeover.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "ownerRoutePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonTakeoverWithCapability",
+        "kind": "background_call",
+        "sourceLine": 919,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canAbandon",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "abandonSimpleTakeover",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/abandonment",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-takeovers/simple/:takeoverId/abandonment",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+            "controller": "ContractSimpleTakeoverController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonTakeoverWithCapability",
+              "abandonSimpleTakeover"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "contract-takeover.approve-review",
       "usage": "background",
       "routePaths": [
@@ -6870,7 +6938,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 807,
+        "sourceLine": 901,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6934,7 +7002,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 714,
+        "sourceLine": 808,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6985,6 +7053,74 @@
       ]
     },
     {
+      "id": "contract-takeover.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "ownerRoutePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteTakeoverDraftWithCapability",
+        "kind": "background_call",
+        "sourceLine": 910,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canDeleteDraft",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "abandonSimpleTakeover",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/abandonment",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contract-takeovers/simple/:takeoverId/abandonment",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+            "controller": "ContractSimpleTakeoverController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff",
+              "super_admin"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "deleteTakeoverDraftWithCapability",
+              "abandonSimpleTakeover"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "contract-takeover.export-bill",
       "usage": "background",
       "routePaths": [
@@ -6999,7 +7135,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 759,
+        "sourceLine": 853,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -7033,7 +7169,8 @@
               "contract_director",
               "contract_staff",
               "finance_director",
-              "finance_staff"
+              "finance_staff",
+              "super_admin"
             ],
             "requiredProjectAction": null
           },
@@ -7069,7 +7206,7 @@
         "event": "call",
         "handler": "confirmTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 777,
+        "sourceLine": 871,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7133,7 +7270,7 @@
         "event": "call",
         "handler": "rejectTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 789,
+        "sourceLine": 883,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7197,7 +7334,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 750,
+        "sourceLine": 844,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7261,7 +7398,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 798,
+        "sourceLine": 892,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7325,7 +7462,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 741,
+        "sourceLine": 835,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7389,7 +7526,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 723,
+        "sourceLine": 817,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7453,7 +7590,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 768,
+        "sourceLine": 862,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7517,7 +7654,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 732,
+        "sourceLine": 826,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9777,6 +9914,111 @@
       ]
     },
     {
+      "id": "expense-claim.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonExpenseClaimWithCapability",
+        "kind": "background_call",
+        "sourceLine": 610,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "abandon_expense_claim",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "method": "GET",
+          "path": "/expense-claims/:param/capability",
+          "normalizedKey": "GET /expense-claims/:param/capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/expense-claims/:claimId/capability",
+            "normalizedKey": "GET /expense-claims/:param/capability",
+            "controller": "ExpenseClaimController",
+            "handler": "actionCapability",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonExpenseClaimWithCapability",
+              "abandonExpenseClaim"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "method": "POST",
+          "path": "/expense-claims/:param/abandonment",
+          "normalizedKey": "POST /expense-claims/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/abandonment",
+            "normalizedKey": "POST /expense-claims/:param/abandonment",
+            "controller": "ExpenseClaimController",
+            "handler": "abandonReturnedClaim",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonExpenseClaimWithCapability",
+              "abandonExpenseClaim"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "expense-claim.attachment.append",
       "usage": "background",
       "routePaths": [
@@ -9795,7 +10037,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 513,
+        "sourceLine": 522,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9864,7 +10106,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 577,
+        "sourceLine": 586,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9933,7 +10175,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 502,
+        "sourceLine": 511,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10002,7 +10244,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 569,
+        "sourceLine": 578,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10192,7 +10434,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 524,
+        "sourceLine": 533,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10326,7 +10568,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 593,
+        "sourceLine": 602,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10431,7 +10673,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 561,
+        "sourceLine": 570,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10990,7 +11232,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 539,
+        "sourceLine": 548,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11063,7 +11305,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 585,
+        "sourceLine": 594,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11132,7 +11374,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 550,
+        "sourceLine": 559,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11201,7 +11443,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 456,
+        "sourceLine": 465,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11270,7 +11512,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 480,
+        "sourceLine": 489,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11339,7 +11581,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 415,
+        "sourceLine": 424,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11408,7 +11650,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 432,
+        "sourceLine": 441,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13601,6 +13843,106 @@
       ]
     },
     {
+      "id": "general-procurement.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonProcurementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 95,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandon",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "method": "GET",
+          "path": "/general-procurements/:param",
+          "normalizedKey": "GET /general-procurements/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/general-procurements/:id",
+            "normalizedKey": "GET /general-procurements/:param",
+            "controller": "GeneralProcurementController",
+            "handler": "detail",
+            "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonProcurementWithCapability",
+              "abandonProcurement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "method": "POST",
+          "path": "/general-procurements/:param/abandonment",
+          "normalizedKey": "POST /general-procurements/:param/abandonment",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/general-procurements/:id/abandonment",
+            "normalizedKey": "POST /general-procurements/:param/abandonment",
+            "controller": "GeneralProcurementController",
+            "handler": "abandonReturnedRequest",
+            "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "abandonProcurementWithCapability",
+              "abandonProcurement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "general-procurement.archiveProcurement",
       "usage": "background",
       "routePaths": [
@@ -13615,7 +13957,7 @@
         "event": "call",
         "handler": "archiveProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 159,
+        "sourceLine": 188,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13715,7 +14057,7 @@
         "event": "call",
         "handler": "cancelProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 171,
+        "sourceLine": 200,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13815,7 +14157,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 177,
+        "sourceLine": 206,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13981,7 +14323,7 @@
         "event": "call",
         "handler": "deleteProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 75,
+        "sourceLine": 76,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14081,7 +14423,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 183,
+        "sourceLine": 212,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14299,7 +14641,7 @@
         "event": "call",
         "handler": "reviewProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 147,
+        "sourceLine": 176,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14399,7 +14741,7 @@
         "event": "call",
         "handler": "submitProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 141,
+        "sourceLine": 170,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14605,7 +14947,7 @@
         "event": "call",
         "handler": "uploadProcurementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 165,
+        "sourceLine": 194,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14705,7 +15047,7 @@
         "event": "call",
         "handler": "withdrawProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 153,
+        "sourceLine": 182,
         "sourceColumn": 0
       },
       "semantic": "business_write",

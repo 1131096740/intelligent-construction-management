@@ -6619,6 +6619,31 @@
       ]
     },
     {
+      "id": "expense-claim.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonExpenseClaimWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "abandon_expense_claim"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "abandonExpenseClaim"
+        }
+      ]
+    },
+    {
       "id": "general-procurement.delete-draft",
       "usage": "background",
       "routePaths": [
@@ -6639,6 +6664,30 @@
         {
           "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
           "name": "deleteProcurementDraft"
+        }
+      ]
+    },
+    {
+      "id": "general-procurement.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonProcurementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "name": "abandonProcurement"
         }
       ]
     },
@@ -9819,6 +9868,54 @@
         {
           "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
           "name": "approveSimpleTakeoverReview"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.delete-draft",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "deleteTakeoverDraftWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canDeleteDraft"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "abandonSimpleTakeover"
+        }
+      ]
+    },
+    {
+      "id": "contract-takeover.abandon-returned",
+      "usage": "background",
+      "routePaths": [
+        "/历史合同接管"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "abandonTakeoverWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "latest.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "name": "abandonSimpleTakeover"
         }
       ]
     },

@@ -4,6 +4,7 @@ import {
   type OperationalPaymentResult
 } from "../fund-account/registered-operational-payment";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { effectiveSpotCompanyPaymentAmount } from "./spot-payment-execution-duty";
@@ -2241,11 +2242,12 @@ export class SpotProcurementPaymentService {
           actorUserId,
           "付款作废操作人不存在或已停用"
         );
-        this.requireAnyRole(
-          actorRoles,
-          VOID_ROLES,
-          "只有项目经理或财务主管可以作废付款申请"
-        );
+        const hasVoidRole = actorRoles.some((role) => VOID_ROLES.has(role));
+        const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
+        const isAdminDraftCleanup = payment.status === "draft" && isSuperAdmin;
+        if (!hasVoidRole && !isAdminDraftCleanup) {
+          throw new ForbiddenException("只有项目经理或财务主管可以作废付款申请");
+        }
         const reason = requiredText(reasonInput, "请填写付款申请作废原因");
         let approval: ApprovalLockRow | null = null;
         if (payment.status === "approval_pending") {

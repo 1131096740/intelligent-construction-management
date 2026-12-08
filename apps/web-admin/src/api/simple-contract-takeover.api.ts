@@ -28,8 +28,12 @@ export interface SimpleTakeoverListItem {
   signedScanCount: number;
   takeoverStatus: SimpleTakeoverStatus;
   reviewComment: string | null;
+  abandonReason?: string | null;
+  abandonedAt?: string | null;
   createdByName: string;
   canEdit: boolean;
+  canDeleteDraft?: boolean;
+  canAbandon?: boolean;
   canFinanceReview: boolean;
   canReview: boolean;
   createdAt: string;
@@ -45,6 +49,8 @@ export interface SimpleTakeoverSnapshot {
     contractVersionId: string;
     takeoverStatus: SimpleTakeoverStatus;
     reviewComment: string | null;
+    abandonReason?: string | null;
+    abandonedAt?: string | null;
     historicalSettledYuan: number;
     historicalPaidYuan: number;
     financeConfirmedByName: string | null;
@@ -79,6 +85,8 @@ export interface SimpleTakeoverSnapshot {
   notionBill: NotionBillDocument;
   signedScans: SimpleContractFile[];
   canEdit: boolean;
+  canDeleteDraft?: boolean;
+  canAbandon?: boolean;
   canFinanceReview: boolean;
   canReview: boolean;
   readiness: {
@@ -286,5 +294,25 @@ export async function approveSimpleTakeoverReview(takeoverId: string) {
       method: "POST"
     }),
     "复核通过并归档历史合同失败"
+  );
+}
+
+export async function abandonSimpleTakeover(
+  takeoverId: string,
+  payload: { action: "delete_pristine_draft" | "abandon_application"; reason?: string }
+) {
+  return json<{
+    takeoverId: string;
+    status: "deleted" | "abandoned";
+    action: "delete_pristine_draft" | "abandon_application";
+    abandonedAt: string | null;
+    alreadyEnded?: boolean;
+  }>(
+    await apiFetch(`/contract-takeovers/simple/${enc(takeoverId)}/abandonment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }),
+    payload.action === "delete_pristine_draft" ? "删除历史合同接管草稿失败" : "放弃历史合同接管申请失败"
   );
 }

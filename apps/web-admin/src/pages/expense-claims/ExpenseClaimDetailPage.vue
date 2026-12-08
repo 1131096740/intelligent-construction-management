@@ -16,6 +16,7 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  abandonExpenseClaim,
   adjustExpenseClaimPaymentSubject,
   appendExpenseClaimAttachment,
   attachExpenseClaimAttachment,
@@ -99,6 +100,10 @@ const loadError = ref("");
 const actionError = ref("");
 const submitting = ref(false);
 const withdrawalVisible = ref(false);
+const abandonVisible = ref(false);
+const abandonReason = ref("");
+const abandonError = ref("");
+const abandonTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string } | null>(null);
 const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
@@ -218,6 +223,10 @@ const reviewForm = ref({ decision: "approve" as "approve" | "reject", comment: "
 const detail = ref<ExpenseClaimDetailReadModel | null>(null);
 watch([() => route.params.claimId, () => auth.user?.id], () => {
   withdrawalVisible.value = false;
+  abandonVisible.value = false;
+  abandonReason.value = "";
+  abandonError.value = "";
+  abandonTarget.value = null;
   draftEditorVisible.value = false;
   withdrawalTarget.value = null;
   draftEditTarget.value = null;
@@ -367,9 +376,9 @@ function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["inci
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function statusLabel(value: string, hasRejection = false) {
   if (value === "draft" && hasRejection) return "已驳回（待修改）";
-  return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回" } as Record<string, string>)[value] ?? value;
+  return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回", voided: "已放弃", withdrawn: "已放弃" } as Record<string, string>)[value] ?? value;
 }
-function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : value === "draft" ? "default" as const : "warning" as const; }
+function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : ["draft", "voided", "withdrawn"].includes(value) ? "default" as const : "warning" as const; }
 function evidenceType(value: string) { return ({ invoice: "发票", receipt_or_other: "收据或其他凭证", none: "无凭证" } as Record<string, string>)[value] ?? value; }
 function date(value: string | null) { return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录"; }
 function matchesRecordedCashPayment(
@@ -597,6 +606,52 @@ async function deleteExpenseClaimDraftWithCapability(claimId: string, updatedAt:
   const operationAllowed = capability.availableActions.includes("delete_expense_claim_draft");
   if (!operationAllowed) throw new Error("当前草稿不能删除，请刷新后核对");
   return deleteExpenseClaimDraft(claimId, updatedAt);
+}
+async function abandonExpenseClaimWithCapability(
+  claimId: string,
+  body: { expectedUpdatedAt: string; reason: string }
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const matchesRequestedClaim = capability.claimId === claimId;
+  if (!matchesRequestedClaim) throw new Error("当前费用申请已变化，请刷新后核对");
+  const operationAllowed = capability.availableActions.includes("abandon_expense_claim");
+  if (!operationAllowed) throw new Error("当前费用申请不可放弃，请刷新后核对");
+  return abandonExpenseClaim(claimId, body);
+}
+function openAbandonDialog() {
+  const row = detail.value;
+  const actorId = auth.user?.id;
+  if (!row || !actorId || !row.canAbandonReturnedDraft || submitting.value || !matchesExpenseActor(row.id, actorId)) return;
+  abandonTarget.value = { claimId: row.id, actorId, expectedUpdatedAt: row.updatedAt };
+  abandonReason.value = "";
+  abandonError.value = "";
+  abandonVisible.value = true;
+}
+async function confirmAbandonClaim() {
+  const target = abandonTarget.value;
+  if (!target || submitting.value || !matchesExpenseActor(target.claimId, target.actorId)) return;
+  const reason = abandonReason.value.trim();
+  if (!reason) {
+    abandonError.value = "请填写放弃申请的原因";
+    return;
+  }
+  submitting.value = true;
+  abandonError.value = "";
+  try {
+    await abandonExpenseClaimWithCapability(target.claimId, {
+      expectedUpdatedAt: target.expectedUpdatedAt,
+      reason
+    });
+    if (abandonTarget.value === target) abandonVisible.value = false;
+    MessagePlugin.success("费用申请已放弃，原记录已移至台账「已结束」视图保留留痕");
+    await router.replace(returnPath);
+  } catch (cause) {
+    if (abandonTarget.value === target) {
+      abandonError.value = formatUnknownApiError(cause, "放弃费用申请失败，请刷新后重试");
+    }
+  } finally {
+    submitting.value = false;
+  }
 }
 async function deleteDraft() {
   if (!detail.value || submitting.value) return;
@@ -2169,6 +2224,15 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 删除草稿
               </t-button>
             </t-popconfirm>
+            <t-button
+              v-if="detail.claimType !== 'loan' && detail.canAbandonReturnedDraft"
+              theme="danger"
+              variant="outline"
+              :disabled="submitting"
+              @click="openAbandonDialog"
+            >
+              放弃申请
+            </t-button>
             <t-popconfirm
               v-if="detail.status === 'draft' && (!detail.submittedAt || detail.canEditReturnedDraft)"
               :content="detail.canEditReturnedDraft
@@ -2205,6 +2269,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           </template>
         </JgPageHeader>
         <t-alert
+          v-if="!workbenchAction && !actionPage && (detail.status === 'voided' || detail.status === 'withdrawn')"
+          theme="info"
+          message="本费用申请已放弃并移出主台账，历史填写与审批记录仅作留痕查看。"
+        />
+        <t-alert
           v-if="!workbenchAction && !actionPage && detail.approval?.reviewBlockedReason"
           theme="warning"
           :message="detail.approval.reviewBlockedReason"
@@ -2232,6 +2301,30 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             v-if="draftWriteError"
             theme="error"
             :message="draftWriteError"
+          />
+        </t-dialog>
+        <t-dialog
+          v-if="!workbenchAction && !actionPage"
+          v-model:visible="abandonVisible"
+          header="放弃费用申请（移出主台账）"
+          :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: submitting }"
+          :cancel-btn="{ content: '暂不放弃', disabled: submitting }"
+          :close-btn="!submitting"
+          :close-on-overlay-click="false"
+          :close-on-esc-keydown="!submitting"
+          @confirm="confirmAbandonClaim"
+        >
+          <p>放弃后，本单据将移出主台账与首页待办，原审批留痕仍可在台账「已结束」视图按权限查看。</p>
+          <t-textarea
+            v-model="abandonReason"
+            placeholder="请填写放弃原因（必填）"
+            :maxlength="500"
+            :autosize="{ minRows: 3, maxRows: 5 }"
+          />
+          <t-alert
+            v-if="abandonError"
+            theme="error"
+            :message="abandonError"
           />
         </t-dialog>
         <t-dialog

@@ -14,74 +14,74 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "475eb1a6dc4b36d93e39fd221f8f961a63e298ebf70f29a99d6dfa251ac97f07",
+      "sha256": "4c983595e77a1d4f65d9eb26248e8a3b7f16f6584ead68035d64029b334f2520",
       "status": "ready",
       "summary": {
-        "routeCount": 820
+        "routeCount": 823
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "1ea48b22ddb2739f350c1845a34647e16f511ec51f6934f94c2545758bbcffb2",
+      "sha256": "7e4952198160d6ca489b2b63326244d4f7644ce547bb367df3a9f81ca30001eb",
       "status": "ready",
       "summary": {
         "apiModuleCount": 61,
-        "exportedFunctionCount": 737,
-        "transportWrapperCount": 718,
+        "exportedFunctionCount": 740,
+        "transportWrapperCount": 721,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 800,
+        "mainRequestBindingCount": 805,
         "ticketFollowupCount": 4,
-        "requestEdgeCount": 743,
-        "productionConsumerCount": 605,
+        "requestEdgeCount": 747,
+        "productionConsumerCount": 608,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
-        "duplicateNormalizedRouteGroupCount": 18,
+        "duplicateNormalizedRouteGroupCount": 19,
         "authTransportExceptionCount": 5
       }
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "13a1b035e3f164b351efb923a9423828a5ce9e72079bb03a9dc45f29071131b6",
+      "sha256": "156f5301a6b92cf676d67405312da0662f7a7f6ad8510ddffad09b176ac30689",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 405,
+        "registeredActionCount": 409,
         "pageActionCount": 103,
-        "backgroundActionCount": 302,
+        "backgroundActionCount": 306,
         "reachableVueFileCount": 226,
         "routeRootCount": 87,
         "totalVueFileCount": 226,
         "parsedVueFileCount": 226,
         "reachableProductionModuleCount": 387,
-        "templateEventDirectiveCount": 1402,
+        "templateEventDirectiveCount": 1413,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 399,
-        "candidateProductionMutationConsumerCount": 399,
-        "acceptedProductionMutationConsumerCount": 399,
-        "productionMutationConsumerPairCount": 399,
+        "coveredProductionMutationConsumerCount": 402,
+        "candidateProductionMutationConsumerCount": 402,
+        "acceptedProductionMutationConsumerCount": 402,
+        "productionMutationConsumerPairCount": 402,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "8a6129da2e299aaf5de7256e3c3ddf0009446f5bb78f536177bc8740b32fe415",
+      "sha256": "554c88d36f95606990db1c1f5c8c4c3cdda2a5b23939e212413af762269cded1",
       "status": "ready",
       "summary": {
-        "routeCount": 820,
-        "exactRouteCount": 820,
-        "normalizedRouteCount": 820,
+        "routeCount": 823,
+        "exactRouteCount": 823,
+        "normalizedRouteCount": 823,
         "classificationOverrideCount": 210,
         "consumerSurfaceOverrideCount": 107,
         "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
         "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
-        "derivedProductionPageCount": 610,
-        "pageRouteCount": 629,
+        "derivedProductionPageCount": 613,
+        "pageRouteCount": 632,
         "externalTakeoverCount": 73,
         "exitCandidateCount": 13,
         "internalTaskCount": 105,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 640,
+          "web_api_wrapper": 643,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
@@ -93,23 +93,23 @@
     }
   },
   "summary": {
-    "routeCount": 820,
-    "pageRouteCount": 629,
+    "routeCount": 823,
+    "pageRouteCount": 632,
     "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 13,
     "internalTaskRouteCount": 105,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 800,
+    "mainRequestBindingCount": 805,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 405,
-    "actionBindingCount": 506,
-    "acceptedActionBindingCount": 465,
+    "registeredActionCount": 409,
+    "actionBindingCount": 512,
+    "acceptedActionBindingCount": 469,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 399,
-    "coveredProductionMutationConsumerPairCount": 399,
+    "productionMutationConsumerPairCount": 402,
+    "coveredProductionMutationConsumerPairCount": 402,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -4084,7 +4084,8 @@
           "contract_director",
           "contract_staff",
           "finance_director",
-          "finance_staff"
+          "finance_staff",
+          "super_admin"
         ],
         "requiredProjectAction": null,
         "authorizationCombination": null,
@@ -4130,7 +4131,8 @@
           "contract_director",
           "contract_staff",
           "finance_director",
-          "finance_staff"
+          "finance_staff",
+          "super_admin"
         ],
         "requiredProjectAction": null,
         "authorizationCombination": null,
@@ -4176,7 +4178,8 @@
           "contract_director",
           "contract_staff",
           "finance_director",
-          "finance_staff"
+          "finance_staff",
+          "super_admin"
         ],
         "requiredProjectAction": null,
         "authorizationCombination": null,
@@ -5593,6 +5596,18 @@
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "method": "GET",
+          "path": "/expense-claims/:param/capability",
+          "normalizedKey": "GET /expense-claims/:param/capability",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "testConsumers": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "wrapper": "deleteExpenseClaimDraft",
           "method": "GET",
           "path": "/expense-claims/:param/capability",
@@ -5621,6 +5636,32 @@
       ],
       "authTransports": [],
       "actions": [
+        {
+          "actionId": "expense-claim.abandon-returned",
+          "bindingIndex": 0,
+          "identity": "expense-claim.abandon-returned\u0000apps/web-admin/src/api/expense-claim.api.ts\u0000abandonExpenseClaim\u0000GET\u0000GET /expense-claims/:param/capability\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "abandon_expense_claim",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": false,
+          "blockerCodes": []
+        },
         {
           "actionId": "expense-claim.delete-draft",
           "bindingIndex": 0,
@@ -7511,6 +7552,18 @@
       "wrapperRequests": [
         {
           "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "method": "GET",
+          "path": "/general-procurements/:param",
+          "normalizedKey": "GET /general-procurements/:param",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "testConsumers": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
           "wrapper": "archiveProcurement",
           "method": "GET",
           "path": "/general-procurements/:param",
@@ -7623,6 +7676,31 @@
       ],
       "authTransports": [],
       "actions": [
+        {
+          "actionId": "general-procurement.abandon-returned",
+          "bindingIndex": 0,
+          "identity": "general-procurement.abandon-returned\u0000apps/web-admin/src/api/general-procurement.api.ts\u0000abandonProcurement\u0000GET\u0000GET /general-procurements/:param\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capability.canAbandon",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": false,
+          "blockerCodes": []
+        },
         {
           "actionId": "general-procurement.archiveProcurement",
           "bindingIndex": 0,
@@ -24403,6 +24481,101 @@
     {
       "route": {
         "method": "POST",
+        "path": "/contract-takeovers/simple/:takeoverId/abandonment",
+        "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+        "controller": "ContractSimpleTakeoverController",
+        "handler": "abandon",
+        "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "positions",
+        "isPublic": false,
+        "requiredPositions": [
+          "contract_director",
+          "contract_staff",
+          "super_admin"
+        ],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "abandonSimpleTakeover",
+          "method": "POST",
+          "path": "/contract-takeovers/simple/:param/abandonment",
+          "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-takeover.abandon-returned",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.abandon-returned\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000abandonSimpleTakeover\u0000POST\u0000POST /contract-takeovers/simple/:param/abandonment\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canAbandon",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "abandonSimpleTakeover",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "contract-takeover.delete-draft",
+          "bindingIndex": 0,
+          "identity": "contract-takeover.delete-draft\u0000apps/web-admin/src/api/simple-contract-takeover.api.ts\u0000abandonSimpleTakeover\u0000POST\u0000POST /contract-takeovers/simple/:param/abandonment\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "latest.canDeleteDraft",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+          "wrapper": "abandonSimpleTakeover",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
         "path": "/contract-takeovers/simple/:takeoverId/approve-review",
         "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
         "controller": "ContractSimpleTakeoverController",
@@ -24483,7 +24656,8 @@
           "contract_director",
           "contract_staff",
           "finance_director",
-          "finance_staff"
+          "finance_staff",
+          "super_admin"
         ],
         "requiredProjectAction": null,
         "authorizationCombination": null,
@@ -27528,6 +27702,73 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/login/EmployeeRegisterPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/expense-claims/:claimId/abandonment",
+        "normalizedKey": "POST /expense-claims/:param/abandonment",
+        "controller": "ExpenseClaimController",
+        "handler": "abandonReturnedClaim",
+        "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "method": "POST",
+          "path": "/expense-claims/:param/abandonment",
+          "normalizedKey": "POST /expense-claims/:param/abandonment",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "expense-claim.abandon-returned",
+          "bindingIndex": 1,
+          "identity": "expense-claim.abandon-returned\u0000apps/web-admin/src/api/expense-claim.api.ts\u0000abandonExpenseClaim\u0000POST\u0000POST /expense-claims/:param/abandonment\u00001",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "abandon_expense_claim",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "abandonExpenseClaim",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
@@ -31894,6 +32135,72 @@
       "authTransports": [],
       "actions": [],
       "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/general-procurements/:id/abandonment",
+        "normalizedKey": "POST /general-procurements/:param/abandonment",
+        "controller": "GeneralProcurementController",
+        "handler": "abandonReturnedRequest",
+        "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "method": "POST",
+          "path": "/general-procurements/:param/abandonment",
+          "normalizedKey": "POST /general-procurements/:param/abandonment",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "testConsumers": []
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "general-procurement.abandon-returned",
+          "bindingIndex": 1,
+          "identity": "general-procurement.abandon-returned\u0000apps/web-admin/src/api/general-procurement.api.ts\u0000abandonProcurement\u0000POST\u0000POST /general-procurements/:param/abandonment\u00001",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capability.canAbandon",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "abandonProcurement",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
       "blockerCodes": []
     },
     {
